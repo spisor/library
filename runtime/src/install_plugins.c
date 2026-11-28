@@ -13,6 +13,7 @@
 #include "install_items.h"
 #include "install_report.h"
 #include "install_settings.h"
+#include "required_plugins.h"
 #include "install_support.h"
 #include "json_service.h"
 #include "platform_key.h"
@@ -95,7 +96,7 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
     cJSON *ids = cJSON_CreateArray();
     for (const cJSON *version = ids == NULL ? NULL : install->installed->child; version != NULL;
          version = version->next) {
-        if (!runtime_install_plugin_enabled(install->layers.settings, version->string) &&
+        if (!runtime_plugin_enabled(install->layers.settings, version->string) &&
             !runtime_install_add_text(ids, version->string)) {
             cJSON_Delete(ids);
             return NULL;
