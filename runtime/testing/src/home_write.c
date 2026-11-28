@@ -111,11 +111,21 @@ static spisor_status write_catalog(const runtime_testing_prepared_home *home, sp
     return written(status, "the catalog index cannot be written", refusal);
 }
 
+/** The version the host is registered at: its staged host item's, else REGISTERED_HOST_VERSION. */
+static const char *registered_version(const runtime_testing_prepared_home *home) {
+    for (size_t index = 0; index < home->item_count; index++) {
+        if (strcmp(home->items[index].kind, "host") == 0) {
+            return home->items[index].version;
+        }
+    }
+    return REGISTERED_HOST_VERSION;
+}
+
 /** What the host's start would tell hosts' register: who it is, at the home it runs in, with no command. */
 static cJSON *identity_of(const runtime_testing_prepared_home *home) {
     cJSON *identity = cJSON_CreateObject();
     if (identity == NULL || cJSON_AddStringToObject(identity, "id", home->host_id) == NULL ||
-        cJSON_AddStringToObject(identity, "version", REGISTERED_HOST_VERSION) == NULL ||
+        cJSON_AddStringToObject(identity, "version", registered_version(home)) == NULL ||
         cJSON_AddStringToObject(identity, "home", home->layout.application) == NULL ||
         cJSON_AddFalseToObject(identity, "requiresCommand") == NULL ||
         cJSON_AddArrayToObject(identity, "commands") == NULL) {
@@ -133,7 +143,7 @@ static cJSON *provenance_of(const runtime_testing_prepared_home *home, const cJS
                                                 INSTALLED_AT_MILLISECONDS};
     *refusal = NULL;
     if (origin != NULL && cJSON_AddStringToObject(origin, "method", PROVENANCE_METHOD) != NULL &&
-        cJSON_AddStringToObject(origin, "version", REGISTERED_HOST_VERSION) != NULL) {
+        cJSON_AddStringToObject(origin, "version", registered_version(home)) != NULL) {
         provenance = runtime_hosts_provenance(&request, refusal);
     }
     cJSON_Delete(origin);
