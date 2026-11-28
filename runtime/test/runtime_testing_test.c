@@ -460,6 +460,10 @@ static void expect_staged(const char *cache, const cJSON *catalog, const char *i
     spisor_memory_release(bundle);
 }
 
+#define LOADER_HOST_JSON                                                                                            \
+    "{\"kind\": \"host\", \"id\": \"" HOST "\", \"version\": \"4.0.0\", \"runtime\": \"native\", "\
+    "\"plugins\": [\"a\"]}"
+
 static cJSON *read_home_catalog(void) {
     char *path = joined(base, "catalog/index.json");
     size_t length = 0;
@@ -505,6 +509,37 @@ static void staged_items_are_installed_listed_and_hinted_beside_the_layers(void)
     finish_parent();
 }
 
+/** A staged item of kind host is the registered host: its standard is installed, and it is registered at its version. */
+static void a_staged_host_item_is_the_registered_host_at_its_version(void) {
+    runtime_boot_library libraries[2];
+    start_parent("staged-host");
+    char *loader = staged_item(HOST, LOADER_HOST_JSON, "unused");
+    const char *items[1] = {loader};
+    default_libraries(libraries);
+    runtime_testing_home_argument argument = home_argument(base, NULL, 0, libraries);
+    argument.items = items;
+    argument.item_count = 1;
+    laid_out result = lay_out_argument(&argument);
+    CHECK(result.status == SPISOR_OK);
+    const char *cache = variable(&result.answer, "SPISOR_CACHE");
+    cJSON *catalog = read_home_catalog();
+    expect_staged(cache, catalog, HOST, "4.0.0", "host");
+    cJSON *refusal = NULL;
+    cJSON *registration = runtime_usable_registration(variable(&result.answer, "SPISOR_STATE"), HOST, &refusal);
+    check_text(text_at(registration, "version"), "4.0.0", "the host registered at the staged item's version");
+    int out_of_memory = 0;
+    cJSON *standard = runtime_loader_standard(cache, HOST, "4.0.0", &out_of_memory);
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(value_at(standard, "plugins"), 0)), "a",
+               "the staged standard read at the registered version");
+    cJSON_Delete(standard);
+    cJSON_Delete(registration);
+    cJSON_Delete(refusal);
+    cJSON_Delete(catalog);
+    release(&result);
+    spisor_memory_release(loader);
+    finish_parent();
+}
+
 static void a_staged_item_out_of_shape_is_refused(void) {
     runtime_boot_library libraries[2];
     start_parent("staged-malformed");
@@ -523,18 +558,23 @@ static void a_staged_item_out_of_shape_is_refused(void) {
                                "{\"kind\": \"interface\", \"id\": \"drawer\", \"version\": \"0.4.0\", \"language\": "
                                "\"fixture-one\", \"runtime\": \"native\", \"entry\": \"bin/host\"}",
                                "host");
-    const char *cases[5] = {misnamed, layered, plain, spoken, "relative/folder"};
-    const char *labels[5] = {"a language host not named for its language", "a language a layer names",
-                             "an item of kind host", "an interface naming a language", "a relative folder"};
+    char *stranger = staged_item("stranger", "{\"kind\": \"host\", \"id\": \"other-host\", \"version\": \"1.0.0\", "
+                                             "\"runtime\": \"native\"}",
+                                 "host");
+    const char *cases[6] = {misnamed, layered, plain, spoken, "relative/folder", stranger};
+    const char *labels[6] = {"a language host not named for its language", "a language a layer names",
+                             "an item of no kind", "an interface naming a language", "a relative folder",
+                             "a host item that is not the registered host"};
     char *before = tree_snapshot(parent, NULL);
     default_libraries(libraries);
-    for (size_t index = 0; index < 5; index++) {
+    for (size_t index = 0; index < 6; index++) {
         runtime_testing_home_argument argument = home_argument(base, NULL, 0, libraries);
         argument.items = &cases[index];
         argument.item_count = 1;
         expect_malformed_argument(&argument, "an item is no absolute folder", labels[index], before);
     }
     spisor_memory_release(before);
+    spisor_memory_release(stranger);
     spisor_memory_release(spoken);
     spisor_memory_release(plain);
     spisor_memory_release(layered);
@@ -610,6 +650,7 @@ int main(void) {
     a_refused_write_leaves_the_base_empty();
     a_secret_setting_lands_in_the_secret_store();
     staged_items_are_installed_listed_and_hinted_beside_the_layers();
+    a_staged_host_item_is_the_registered_host_at_its_version();
     a_staged_item_out_of_shape_is_refused();
     staged_items_that_clash_or_carry_a_link_are_refused();
     return summary_with_links("runtime_testing_test");

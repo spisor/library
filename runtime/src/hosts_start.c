@@ -21,6 +21,7 @@
 #include "platform_key.h"
 #include "processes_ready.h"
 #include "registry.h"
+#include "required_plugins.h"
 #include "run_records.h"
 #include "spisor/json_kind.h"
 #include "updates.h"
@@ -269,6 +270,19 @@ static cJSON *planned(const start_context *context, int *reused, cJSON **refusal
 }
 
 /**
+ * Whether every plugin the loader's standard requires is installed and enabled, for a session start, SERVE or
+ * in-process; 1 for any other start, an action's among them; 0 with *refusal set as runtime_check_required_plugins says.
+ *
+ * @implNote launch runs the same check before it starts any layer, to fail fast; this is the one gate every session
+ * start passes, an in-process start having no launch before it.
+ */
+static int has_required_plugins(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
+    return !context->argument.session || context->argument.action_plugin != NULL ||
+           runtime_check_required_plugins(context->cache, context->portable, context->argument.host_id,
+                                          text_of(layers->registration, "home"), layers->standard, refusal);
+}
+
+/**
  * Sets the run's identity from the front door runtime_read_front_door reads; 0 with *refusal set as it or the layers'
  * read refuses, or with it NULL when memory runs out.
  */
@@ -277,7 +291,7 @@ static int identified(start_context *context, cJSON **refusal) {
     if (!runtime_read_loader_layers(context->places, context->argument.host_id, &layers, refusal)) {
         return 0;
     }
-    context->run_id = runtime_read_front_door(&layers, refusal)
+    context->run_id = runtime_read_front_door(&layers, refusal) && has_required_plugins(context, &layers, refusal)
                           ? runtime_run_identity(context->argument.host_id, context->argument.layer_language,
                                                  layers.front_door)
                           : NULL;

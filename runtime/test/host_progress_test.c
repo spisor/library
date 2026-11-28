@@ -202,26 +202,18 @@ static void write_loader_standard(const char *standard) {
  * A SERVE run of a loader with `standard`, `a` installed with `manifest` and its portable settings `settings`, told
  * `a` activated.
  */
-static started_run serving_with_listed(const char *label, const char *manifest, const char *settings,
-                                       const char *standard, const char *listed) {
+static started_run serving_with_standard(const char *label, const char *manifest, const char *settings,
+                                         const char *standard) {
     weivel_standard_host_outcome outcome;
     started_run run;
     start_held_host_world(label);
     install_plugin("a", manifest);
-    if (listed != NULL) {
-        list_plugin_in(listed, LAYER_LANGUAGE);
-    }
     write_loader_standard(standard);
     write_in(portable, "plugins/a/config.json", settings);
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     return run;
-}
-
-static started_run serving_with_standard(const char *label, const char *manifest, const char *settings,
-                                         const char *standard) {
-    return serving_with_listed(label, manifest, settings, standard, NULL);
 }
 
 /** A SERVE run of a loader whose standard requires `a` as its front door, as serving_with_standard runs it. */
@@ -325,18 +317,32 @@ static void a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_
     }
 }
 
-/**
- * A front door the run does not hold, listed in its language but not installed, or a standard requiring no plugin,
- * leaves no address to hand.
- */
+/** A SERVE start of a loader whose required front door is listed but not installed is refused by the start itself. */
+static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(void) {
+    started_run run;
+    start_held_host_world("front-door-not-installed");
+    install_plugin("a", LISTENING_MANIFEST);
+    list_plugin_in("z", LAYER_LANGUAGE);
+    write_loader_standard("{\"plugins\": [\"z\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+                          "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": \"placeholder\"}}}}");
+    write_in(portable, "plugins/a/config.json", PORT_SETTING);
+    run = start_with(serve_arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    expect_detail(&run.refusal, "the plugin z that " LOADER " requires is not installed",
+                  "a front door that is not installed");
+    cJSON *record = ready_record();
+    const char *refused = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused"));
+    CHECK(refused != NULL && strstr(refused, "the plugin z that " LOADER " requires is not installed") != NULL);
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "fix")),
+               "run spisor-host install --catalog <path or url> again", "the published fix");
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    finish_base();
+}
+
+/** A standard requiring no plugin leaves no address to hand. */
 static void a_proxy_with_no_front_door_to_read_publishes_a_refusal(void) {
-    expect_front_door_refused(
-        serving_with_listed("front-door-not-installed", LISTENING_MANIFEST, PORT_SETTING,
-                            "{\"plugins\": [\"z\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                            "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": \"placeholder\"}}}}",
-                            "z"),
-        "z, the front door of " LOADER ", is not installed, so its application cannot be handed the address",
-        "run spisor-host install --catalog <path or url> again", "a front door that is not installed");
     expect_front_door_refused(
         serving_with_standard("standard-requiring-no-plugin", LISTENING_MANIFEST, PORT_SETTING,
                               "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
@@ -397,6 +403,15 @@ static void a_front_door_port_set_in_the_home_wins_over_the_portable_one(void) {
     finish_base();
 }
 
+/** Writes `settings_json`, merged into the updates fixture's settings, as the loader's application settings. */
+static void enable_plugins(const char *settings_json) {
+    cJSON *settings = settings_with(settings_json);
+    char *text = cJSON_PrintUnformatted(settings);
+    write_in(application_home, "config/settings.json", text);
+    cJSON_free(text);
+    cJSON_Delete(settings);
+}
+
 /**
  * The typescript layer of a loader whose front door is a fixture plugin runs as `<loader>.typescript`, and hands the
  * application nothing: only the front door's layer publishes the proxy's variables.
@@ -408,7 +423,9 @@ static void a_layer_not_holding_the_front_door_publishes_an_empty_environment(vo
     start_held_host_world("other-layer-environment");
     install_plugin("a", LISTENING_MANIFEST);
     list_language_host_item("fixture-one", "native");
-    list_plugin_in("n", "fixture-one");
+    install_plugin("n", "{\"id\": \"n\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", "
+                        "\"entry\": \"index.js\"}");
+    enable_plugins("{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}");
     write_loader_standard("{\"plugins\": [\"n\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                           "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": \"placeholder\"}}}}");
     run = start_one(serve_arguments, 2);
@@ -1019,6 +1036,7 @@ int main(void) {
     a_front_door_serve_run_publishes_its_applications_variables();
     a_front_door_with_no_port_to_hand_publishes_a_refusal();
     a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member();
+    a_serve_start_whose_required_front_door_is_not_installed_is_refused();
     a_proxy_with_no_front_door_to_read_publishes_a_refusal();
     a_front_door_port_setting_that_is_not_set_publishes_a_refusal();
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();

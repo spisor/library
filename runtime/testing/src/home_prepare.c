@@ -26,8 +26,8 @@
     "source that exists, and settings that are a record or NULL"
 #define LAYER_FIX "give each layer a language name and the runtime javascript, jvm or native, each language once"
 #define ITEM_FIX                                                                                                      \
-    "pass the absolute folder stage-bundle staged each language-host or interface item into, each item and each "     \
-    "language once"
+    "pass the absolute folder stage-bundle staged each language-host, interface or host item into, each item and "    \
+    "each language once, and a host item only for the registered host"
 #define LIBRARY_FIX "give each library an id, an absolute directory, and a version or a library.json declaring one"
 
 static spisor_status refuse(spisor_refusal *refusal, const char *detail, const char *fix) {
@@ -289,7 +289,8 @@ static spisor_status prepare_layers(const runtime_testing_home_argument *argumen
 }
 
 static int is_staged_kind(const char *kind) {
-    return kind != NULL && (strcmp(kind, "language-host") == 0 || strcmp(kind, "interface") == 0);
+    return kind != NULL &&
+           (strcmp(kind, "language-host") == 0 || strcmp(kind, "interface") == 0 || strcmp(kind, "host") == 0);
 }
 
 /** Whether language is named by one of the home's layers or by one of its first count items. */
@@ -345,6 +346,11 @@ static int is_interface_shaped(const runtime_testing_prepared_home *home, const 
            !is_layer_host_id(home, item->id, out_of_memory);
 }
 
+/** Whether a host item is the home's registered host, names no language and starts natively. */
+static int is_host_shaped(const runtime_testing_prepared_home *home, const runtime_testing_prepared_item *item) {
+    return strcmp(item->id, home->host_id) == 0 && item->language == NULL && strcmp(item->runtime, "native") == 0;
+}
+
 /** Whether the item's members fit its kind, its id and language not taken by the home's earlier layers and items. */
 static int is_item_shaped(const runtime_testing_prepared_home *home, size_t index, int *out_of_memory) {
     const runtime_testing_prepared_item *item = &home->items[index];
@@ -352,6 +358,9 @@ static int is_item_shaped(const runtime_testing_prepared_home *home, size_t inde
     int shaped = is_staged_kind(item->kind) && item->id != NULL && runtime_catalog_is_item_id(item->id) &&
                  item->version != NULL && runtime_catalog_is_version(item->version) &&
                  is_layer_runtime(item->runtime) && !is_id_taken(home, item->id, index);
+    if (shaped && strcmp(item->kind, "host") == 0) {
+        return is_host_shaped(home, item);
+    }
     if (!shaped || !language_host) {
         return shaped && is_interface_shaped(home, item, out_of_memory);
     }
@@ -449,8 +458,9 @@ static spisor_status prepare_items(const runtime_testing_home_argument *argument
     }
     if (status == SPISOR_MALFORMED) {
         return refuse(refusal,
-                      "an item is no absolute folder whose host.json names a language-host or interface kind, an id, a "
-                      "version and a runtime of the three, it holds a link, or it clashes with a layer or another item",
+                      "an item is no absolute folder whose host.json names a language-host, interface or host kind, "
+                      "an id, a version and a runtime of the three, it holds a link, or it clashes with a layer, "
+                      "another item or the registered host",
                       ITEM_FIX);
     }
     return status;
