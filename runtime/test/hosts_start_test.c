@@ -677,6 +677,27 @@ static void an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is
     finish_base();
 }
 
+/** A SERVE session start is gated as the in-process one is, so hosts.start is the one gate whatever launch checked. */
+static void a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused(void) {
+    lay_out_required_world("start-serve-required-disabled", "{\"plugins\":{\"scripted\":{\"enabled\":false}}}");
+    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    CHECK(started.status == SPISOR_REFUSED);
+    check_text(text_at(started.tree, "message"), "the plugin scripted that " TEST_HOST " requires is disabled",
+               "the disabled required plugin at a SERVE start");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+/** An action start runs one plugin's action, which the loader's required plugins do not gate. */
+static void an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated(void) {
+    lay_out_required_world("start-action-required-disabled", "{\"plugins\":{\"scripted\":{\"enabled\":false}}}");
+    catalog_answer started = start_layer_in(environment_json(), 0, TYPESCRIPT, "scripted");
+    const char *message = text_at(started.tree, "message");
+    CHECK(message == NULL || strstr(message, "requires is disabled") == NULL);
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
 static void an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts(void) {
     lay_out_required_world("start-in-process-required-enabled", "{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
     cJSON *refusal = NULL;
@@ -891,6 +912,8 @@ int main(void) {
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
+    a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
+    an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated();
     an_action_start_plans_the_actions_plugin_without_a_serve_only_plugin_beside_it();
     an_action_start_of_a_consumer_plans_its_provider_too();
     an_action_start_plans_the_providers_of_its_providers();
