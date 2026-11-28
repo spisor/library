@@ -270,13 +270,14 @@ static cJSON *planned(const start_context *context, int *reused, cJSON **refusal
 }
 
 /**
- * Whether every plugin the loader's standard requires is installed and enabled, for an in-process start; 1 for any
- * other start; 0 with *refusal set as runtime_check_required_plugins says.
+ * Whether every plugin the loader's standard requires is installed and enabled, for a session start, SERVE or
+ * in-process; 1 for any other start, an action's among them; 0 with *refusal set as runtime_check_required_plugins says.
  *
- * @implNote launch checks before it starts any layer, and an in-process start has no launch before it.
+ * @implNote launch runs the same check before it starts any layer, to fail fast; this is the one gate every session
+ * start passes, an in-process start having no launch before it.
  */
 static int has_required_plugins(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
-    return !context->argument.in_process ||
+    return !context->argument.session || context->argument.action_plugin != NULL ||
            runtime_check_required_plugins(context->cache, context->portable, context->argument.host_id,
                                           text_of(layers->registration, "home"), layers->standard, refusal);
 }
