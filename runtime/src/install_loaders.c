@@ -14,6 +14,7 @@
 #include "install_report.h"
 #include "install_run.h"
 #include "install_settings.h"
+#include "required_plugins.h"
 #include "install_support.h"
 #include "json_service.h"
 #include "loader.h"
@@ -319,7 +320,7 @@ static int is_mentioned_enabled(const cJSON *values, const char *id) {
 
 /** Reports the plugin the user turned off as unavailable, with the fix a launch gives; 0 only when memory runs out. */
 static int report_disabled_plugin(runtime_install_run *run, const catalog_loader *loader, const char *id) {
-    char *key = runtime_install_enabled_key(id);
+    char *key = runtime_plugin_enabled_key(id);
     char *file = key == NULL ? NULL : runtime_ecosystem_settings_file_holding(loader->home, run->portable, key);
     spisor_memory_release(key);
     const char *message_parts[5] = {"the plugin ", id, " that ", loader->id, " requires is disabled"};
@@ -346,7 +347,7 @@ static int enable_required_plugin(runtime_install_run *run, const catalog_loader
         done = refusal != NULL && runtime_install_report_refusal(run->report, id, refusal);
         refusal = NULL;
     } else if (is_mentioned_enabled(values, id)) {
-        done = runtime_install_plugin_enabled(values, id) || report_disabled_plugin(run, loader, id);
+        done = runtime_plugin_enabled(values, id) || report_disabled_plugin(run, loader, id);
     } else if (runtime_install_enable_plugin(&settings, id, "application", &refusal)) {
         done = runtime_install_add_text(cJSON_GetObjectItemCaseSensitive(run->report, "enabled"), id);
     } else {

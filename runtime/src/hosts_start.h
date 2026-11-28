@@ -50,7 +50,8 @@ typedef struct runtime_hosts_start_request {
  * naming it, an action_plugin of another language is refused, naming its language, and a narrowed plugin consuming a
  * capability that no plugin of the layer provides and a plugin of another language does is refused, naming both. runId
  * is the identity the run publishes its ready record and holds its holders under, as runtime_run_identity answers it
- * for the front door runtime_read_loader_layers reads.
+ * for the front door runtime_read_loader_layers reads. An in-process start of a loader whose standard requires a
+ * plugin that is not installed or not enabled is refused as runtime_check_required_plugins refuses it.
  * timers are answered to the session start alone, its update check 0 unless runId is hostId, so one layer of a session
  * runs updates.check. noColor is whether environment asks for no colour, as runtime_environment_asks_no_color answers
  * it. A refused session start publishes its refusal to the ready record of runId, or of hostId before runId is known,
