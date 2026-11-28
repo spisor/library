@@ -191,7 +191,7 @@ static cJSON *front_door_environment(const runtime_host_run *run, const cJSON *s
         *refusal = runtime_cache_refusal(parts, 2, RUNTIME_REINSTALL_FIX);
     } else if (path == NULL) {
         *refusal = front_door_refusal(run, plugin,
-                                      ", is not installed, so its application cannot be handed the address",
+                                      ", could not be located, so its application cannot be handed the address",
                                       RUNTIME_REINSTALL_FIX);
     }
     if (environment != NULL && !add_proxy_variables(environment, proxy, port)) {

@@ -330,6 +330,13 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
     expect_detail(&run.refusal, "the plugin z that " LOADER " requires is not installed",
                   "a front door that is not installed");
+    cJSON *record = ready_record();
+    const char *refused = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused"));
+    CHECK(refused != NULL && strstr(refused, "the plugin z that " LOADER " requires is not installed") != NULL);
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "fix")),
+               "run spisor-host install --catalog <path or url> again", "the published fix");
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
+    cJSON_Delete(record);
     release_run(&run);
     finish_base();
 }
