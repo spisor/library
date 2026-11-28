@@ -295,8 +295,9 @@ static int launch(const host_context *context, const char *loader_id, int count,
     cJSON *refusal = NULL;
     char *binary = host_start_loader(context, loader_id, &loader, &refusal) ? application_binary(context, loader.standard, &refusal)
                                                                              : NULL;
-    int required = binary != NULL && host_check_required_plugins(context, loader_id, host_text(loader.registration, "home"),
-                                                                 loader.standard, &refusal);
+    int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
+                                                                    host_text(loader.registration, "home"),
+                                                                    loader.standard, &refusal);
     cJSON *layers = NULL;
     cJSON *starts = required ? starts_of(context, loader_id, &loader, &layers, &refusal) : NULL;
     cJSON *passed = starts == NULL ? NULL : application_arguments(count, arguments);

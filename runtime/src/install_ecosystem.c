@@ -18,6 +18,7 @@
 #include "install_report.h"
 #include "install_run.h"
 #include "install_settings.h"
+#include "required_plugins.h"
 #include "install_support.h"
 #include "json_service.h"
 #include "platform_key.h"
@@ -232,7 +233,7 @@ static cJSON *plugin_targets(const ecosystem *install) {
 /** @implNote Only an id the settings never mention is enabled unasked, so a plugin the user turned off stays off. */
 static int needs_enabling(const ecosystem *install, const char *id, const cJSON *mentioned) {
     int asked = runtime_install_holds(install->requested, id);
-    return (asked || !runtime_install_holds(mentioned, id)) && !runtime_install_plugin_enabled(install->values, id);
+    return (asked || !runtime_install_holds(mentioned, id)) && !runtime_plugin_enabled(install->values, id);
 }
 
 /** Reports refusal, which it deletes, under each of ids; 0 when memory ran out. */

@@ -637,6 +637,77 @@ static void a_start_whose_first_required_plugin_no_catalog_lists_is_refused(void
     finish_base();
 }
 
+/** An in-process start of TEST_HOST's TypeScript layer, answering its plan or its refusal. */
+static cJSON *started_in_process(cJSON **refusal) {
+    cJSON *environment = environment_json();
+    cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
+    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1, TYPESCRIPT, NULL};
+    *refusal = NULL;
+    cJSON *answer = runtime_hosts_start(&request, refusal);
+    cJSON_Delete(libraries);
+    cJSON_Delete(environment);
+    return answer;
+}
+
+/** A world whose loader requires the TypeScript plugin scripted, installed, with `settings` in its home. */
+static void lay_out_required_world(const char *label, const char *settings) {
+    start_world(label);
+    register_test_host("1.0.0");
+    require_front_door("scripted");
+    install_layered_plugin("scripted", TYPESCRIPT, NO_CAPABILITIES, NULL);
+    write_catalog();
+    write_settings(application_home, settings);
+}
+
+/**
+ * An in-process start has no launch before it to check the loader's required plugins, so the start itself refuses
+ * one that is disabled, naming the setting and the file that turns it back on.
+ */
+static void an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused(void) {
+    lay_out_required_world("start-in-process-required-disabled", "{\"plugins\":{\"scripted\":{\"enabled\":false}}}");
+    cJSON *refusal = NULL;
+    cJSON *answer = started_in_process(&refusal);
+    CHECK(answer == NULL && refusal != NULL);
+    check_text(text_at(refusal, "message"), "the plugin scripted that " TEST_HOST " requires is disabled",
+               "the disabled required plugin");
+    const char *fix = text_at(refusal, "fix");
+    CHECK(fix != NULL && strstr(fix, "set plugins.scripted.enabled to true in ") == fix);
+    cJSON_Delete(answer);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
+/** A SERVE session start is gated as the in-process one is, so hosts.start is the one gate whatever launch checked. */
+static void a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused(void) {
+    lay_out_required_world("start-serve-required-disabled", "{\"plugins\":{\"scripted\":{\"enabled\":false}}}");
+    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    CHECK(started.status == SPISOR_REFUSED);
+    check_text(text_at(started.tree, "message"), "the plugin scripted that " TEST_HOST " requires is disabled",
+               "the disabled required plugin at a SERVE start");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+/** An action start runs one plugin's action, which the loader's required plugins do not gate. */
+static void an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated(void) {
+    lay_out_required_world("start-action-required-disabled", "{\"plugins\":{\"scripted\":{\"enabled\":false}}}");
+    catalog_answer started = start_layer_in(environment_json(), 0, TYPESCRIPT, "scripted");
+    const char *message = text_at(started.tree, "message");
+    CHECK(message == NULL || strstr(message, "requires is disabled") == NULL);
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+static void an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts(void) {
+    lay_out_required_world("start-in-process-required-enabled", "{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    cJSON *refusal = NULL;
+    cJSON *answer = started_in_process(&refusal);
+    CHECK(answer != NULL && refusal == NULL);
+    cJSON_Delete(answer);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
 static void an_unknown_layer_language_is_malformed(void) {
     start_world("start-unknown-layer");
     register_test_host("1.0.0");
@@ -839,6 +910,10 @@ int main(void) {
     an_unknown_layer_language_is_malformed();
     a_start_no_language_can_hold_the_front_door_of_is_refused();
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
+    an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
+    an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
+    a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
+    an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated();
     an_action_start_plans_the_actions_plugin_without_a_serve_only_plugin_beside_it();
     an_action_start_of_a_consumer_plans_its_provider_too();
     an_action_start_plans_the_providers_of_its_providers();
