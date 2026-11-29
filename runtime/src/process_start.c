@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "cache_refusal.h"
+#include "monotonic_clock.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -260,17 +261,11 @@ static void write_all(int descriptor, const void *bytes, size_t length) {
     }
 }
 
-static double now_milliseconds(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
-}
-
 /** Whether descriptor has something to read, or reached its end, before the deadline. */
 static int readable_before(int descriptor, double deadline) {
     struct pollfd waiting = {descriptor, POLLIN, 0};
     for (;;) {
-        double left = deadline - now_milliseconds();
+        double left = deadline - runtime_monotonic_milliseconds();
         if (left <= 0) {
             return 0;
         }
@@ -288,7 +283,7 @@ static int readable_before(int descriptor, double deadline) {
 static size_t read_all(int descriptor, void *bytes, size_t length) {
     char *cursor = bytes;
     size_t got = 0;
-    double deadline = now_milliseconds() + HANDBACK_MILLISECONDS;
+    double deadline = runtime_monotonic_milliseconds() + HANDBACK_MILLISECONDS;
     while (got < length && readable_before(descriptor, deadline)) {
         ssize_t read_now = read(descriptor, cursor + got, length - got);
         if (read_now == 0 || (read_now < 0 && errno != EINTR)) {

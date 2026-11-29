@@ -18,6 +18,7 @@
 #include "allocation.h"
 #include "host_service.h"
 #include "host_output.h"
+#include "monotonic_clock.h"
 
 extern char **environ;
 
@@ -107,12 +108,6 @@ static int exit_code_of(int status) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
 }
 
-static double now_milliseconds(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
-}
-
 static void pause_briefly(void) {
     struct timespec pause = {0, 50 * 1000000L};
     nanosleep(&pause, NULL);
@@ -121,7 +116,7 @@ static void pause_briefly(void) {
 /** Waits for child, ticking watch every interval while it runs; its exit code. */
 static int wait_for(pid_t child, const host_child_watch *watch) {
     int ticking = watch != NULL && watch->tick != NULL;
-    double ticked = now_milliseconds();
+    double ticked = runtime_monotonic_milliseconds();
     int status = 0;
     for (;;) {
         pid_t waited = waitpid(child, &status, ticking ? WNOHANG : 0);
@@ -131,9 +126,9 @@ static int wait_for(pid_t child, const host_child_watch *watch) {
         if (waited < 0 && errno != EINTR) {
             return 1;
         }
-        if (ticking && now_milliseconds() - ticked >= watch->interval_milliseconds) {
+        if (ticking && runtime_monotonic_milliseconds() - ticked >= watch->interval_milliseconds) {
             watch->tick(watch->context);
-            ticked = now_milliseconds();
+            ticked = runtime_monotonic_milliseconds();
         }
         if (ticking) {
             pause_briefly();
