@@ -10,6 +10,7 @@
 #include "platform_key.h"
 #include "registry.h"
 #include "updates.h"
+#include "json_members.h"
 
 #define PATH_METHOD "path"
 
@@ -21,10 +22,6 @@ typedef struct update_run {
     const char *now;
     cJSON *summary;
 } update_run;
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 /** {portable, state, cache}, the places install's application call takes; NULL when memory runs out. */
 static cJSON *places_of(const char *portable, const char *state, const char *cache) {
@@ -56,7 +53,7 @@ static cJSON *registrations_of(const update_run *run, cJSON **refusal) {
         const cJSON *row;
         cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(listed, "hosts")) {
             const cJSON *registration = cJSON_GetObjectItemCaseSensitive(row, "registration");
-            const char *id = text_of(registration, "id");
+            const char *id = runtime_json_text(registration, "id");
             if (registrations != NULL && id != NULL && (strcmp(id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) == (pass == 0) &&
                 !append_copy(registrations, registration)) {
                 cJSON_Delete(registrations);
@@ -82,7 +79,7 @@ static cJSON *settings_of(const update_run *run, const char *home, cJSON **refus
  */
 static cJSON *check_settings(const update_run *run, const cJSON *registration, const cJSON *ecosystem,
                              cJSON **refusal) {
-    cJSON *settings = settings_of(run, text_of(registration, "home"), refusal);
+    cJSON *settings = settings_of(run, runtime_json_text(registration, "home"), refusal);
     if (settings == NULL) {
         return NULL;
     }
@@ -108,7 +105,7 @@ static cJSON *checked(const update_run *run, const char *id, const cJSON *settin
 
 /** Whether the registration is a loader whose application an install method installed, which that method updates. */
 static int has_method_application(const cJSON *registration) {
-    const char *method = text_of(
+    const char *method = runtime_json_text(
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(registration, "application"), "provenance"), "method");
     return method != NULL && strcmp(method, PATH_METHOD) != 0;
 }
@@ -139,7 +136,7 @@ static int record(const update_run *run, const char *member, const char *id, cJS
  * refused is recorded under refused and neither checked nor updated, since what it would check is unknown.
  */
 static int update_one(const update_run *run, const cJSON *registration, const cJSON *ecosystem) {
-    const char *id = text_of(registration, "id");
+    const char *id = runtime_json_text(registration, "id");
     cJSON *refusal = NULL;
     cJSON *settings = check_settings(run, registration, ecosystem, &refusal);
     int settings_read = settings != NULL;
@@ -171,9 +168,9 @@ cJSON *runtime_updates_run(const char *portable, const char *state, const char *
     run.summary = run.places == NULL ? NULL : summary_of();
     cJSON *registrations = run.summary == NULL ? NULL : registrations_of(&run, refusal);
     const cJSON *first = cJSON_GetArrayItem(registrations, 0);
-    int ecosystem_first = first != NULL && strcmp(text_of(first, "id"), RUNTIME_ECOSYSTEM_HOST_ID) == 0;
+    int ecosystem_first = first != NULL && strcmp(runtime_json_text(first, "id"), RUNTIME_ECOSYSTEM_HOST_ID) == 0;
     cJSON *ecosystem = registrations == NULL ? NULL
-                       : ecosystem_first ? settings_of(&run, text_of(first, "home"), refusal)
+                       : ecosystem_first ? settings_of(&run, runtime_json_text(first, "home"), refusal)
                                          : cJSON_CreateObject();
     int complete = ecosystem != NULL;
     for (const cJSON *registration = complete ? registrations->child : NULL; complete && registration != NULL;

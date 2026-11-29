@@ -64,7 +64,7 @@ static void install_plugin_stub(void) {
 static void copy_sized(const char *source, const char *directory, const char *name, cJSON *hashes, cJSON *sizes) {
     size_t length = 0;
     uint8_t *bytes = spisor_read_file_reporting(source, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-    char *path = joined(directory, name);
+    char *path = runtime_joined(directory, name);
     char sha256[NAULA_SHA256_HEX_SIZE];
     uint64_t size = 0;
     CHECK(bytes != NULL && spisor_make_directories(directory) == SPISOR_OK &&
@@ -84,8 +84,8 @@ static void install_language_host(void) {
     cJSON_AddStringToObject(item, "runtime", "native");
     cJSON_AddStringToObject(item, "latest", LAYER_VERSION);
     cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_AddObjectToObject(item, "versions"), LAYER_VERSION), "files");
-    char *directory = joined(cache, "bundles/" LANGUAGE "-host/" LAYER_VERSION);
-    char *host_json = joined(directory, "host.json");
+    char *directory = runtime_joined(cache, "bundles/" LANGUAGE "-host/" LAYER_VERSION);
+    char *host_json = runtime_joined(directory, "host.json");
     cJSON *hashes = cJSON_CreateObject();
     cJSON *sizes = cJSON_CreateObject();
     write_file(host_json, "{\"entry\":\"" FIXTURE_ENTRY "\"}");
@@ -157,7 +157,7 @@ static void start_child_world(const char *label) {
 
 /** How many entries stand in the state's results folder, 0 when it does not exist. */
 static size_t results_left(void) {
-    char *results = joined(state, "results");
+    char *results = runtime_joined(state, "results");
     runtime_directory_listing listing;
     size_t count = 0;
     if (runtime_list_directory(results, &listing) == SPISOR_OK) {

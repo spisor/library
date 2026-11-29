@@ -7,7 +7,7 @@
 static char base_folder[1024];
 
 static char *in_base(const char *rest) {
-    return joined(base_folder, rest);
+    return runtime_joined(base_folder, rest);
 }
 
 static void start_case(const char *label) {
@@ -789,7 +789,7 @@ static void builds_a_catalog_from_plugin_host_and_library_directories(void) {
     CHECK(run_build(arguments, &run) == 0);
     check_text(run.err, "", "nothing refused");
     expect_contains(run.out, "listing 4 builds", "what it wrote");
-    char *index = joined(out, "catalog.json");
+    char *index = runtime_joined(out, "catalog.json");
     cJSON *catalog = read_back(index);
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(catalog, "items");
     CHECK(cJSON_GetArraySize(items) == 4 && item_of(catalog, "greeter") != NULL && item_of(catalog, "spisor-host") != NULL &&

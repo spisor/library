@@ -9,6 +9,7 @@
 #include "spisor/json_value.h"
 #include "paths.h"
 #include "registry.h"
+#include "json_members.h"
 
 #define PROVENANCE_SHAPE SPISOR_SHAPE_THROUGH(runtime_registry_provenance, options)
 #define START_SHAPE SPISOR_SHAPE_THROUGH(runtime_registry_start, entry)
@@ -35,10 +36,6 @@ static spisor_status refuse_id(spisor_refusal *refusal) {
                              "send id as the host id, one portable path segment with no surrounding whitespace");
 }
 
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
-}
-
 /** Adds a value tree under name, leaving a NULL value out; MALFORMED for a value that is not well-formed. */
 static spisor_status add_value(cJSON *object, const char *name, const spisor_value *value) {
     cJSON *json = NULL;
@@ -56,11 +53,13 @@ static spisor_status add_provenance(cJSON *registration, const runtime_registry_
         return SPISOR_MALFORMED;
     }
     json = cJSON_AddObjectToObject(registration, "provenance");
-    if (json == NULL || !add_text(json, "method", provenance->method) ||
-        !add_text(json, "package", provenance->package) || !add_text(json, "version", provenance->version) ||
-        !add_text(json, "location", provenance->location) || !add_text(json, "os", provenance->os) ||
-        !add_text(json, "architecture", provenance->architecture) ||
-        !add_text(json, "installedAt", provenance->installed_at)) {
+    if (json == NULL || !runtime_json_add_text(json, "method", provenance->method) ||
+        !runtime_json_add_text(json, "package", provenance->package) ||
+        !runtime_json_add_text(json, "version", provenance->version) ||
+        !runtime_json_add_text(json, "location", provenance->location) ||
+        !runtime_json_add_text(json, "os", provenance->os) ||
+        !runtime_json_add_text(json, "architecture", provenance->architecture) ||
+        !runtime_json_add_text(json, "installedAt", provenance->installed_at)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     return add_value(json, "options", provenance->options);
@@ -77,8 +76,8 @@ static spisor_status add_start(cJSON *registration, const runtime_registry_start
     }
     known = start->runtime >= RUNTIME_REGISTRY_START_JAVASCRIPT && start->runtime <= RUNTIME_REGISTRY_START_NATIVE;
     json = cJSON_AddObjectToObject(registration, "start");
-    if (json == NULL || !add_text(json, "runtime", known ? START_RUNTIMES[start->runtime] : NULL) ||
-        !add_text(json, "entry", start->entry)) {
+    if (json == NULL || !runtime_json_add_text(json, "runtime", known ? START_RUNTIMES[start->runtime] : NULL) ||
+        !runtime_json_add_text(json, "entry", start->entry)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     return SPISOR_OK;
@@ -88,8 +87,10 @@ static spisor_status add_start(cJSON *registration, const runtime_registry_start
 static spisor_status registration_json(const runtime_registration *registration, cJSON **json) {
     spisor_status status = SPISOR_OUT_OF_MEMORY;
     *json = cJSON_CreateObject();
-    if (*json != NULL && add_text(*json, "id", registration->id) && add_text(*json, "kind", "host") &&
-        add_text(*json, "version", registration->version) && add_text(*json, "home", registration->home) &&
+    if (*json != NULL && runtime_json_add_text(*json, "id", registration->id) &&
+        runtime_json_add_text(*json, "kind", "host") &&
+        runtime_json_add_text(*json, "version", registration->version) &&
+        runtime_json_add_text(*json, "home", registration->home) &&
         cJSON_AddBoolToObject(*json, "requiresCommand", registration->requires_command != 0) != NULL) {
         status = add_value(*json, "application", registration->application);
     }
@@ -104,11 +105,6 @@ static spisor_status registration_json(const runtime_registration *registration,
         *json = NULL;
     }
     return status;
-}
-
-static const char *text_of(const cJSON *object, const char *name) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
 }
 
 static uint32_t start_runtime_of(const char *runtime) {
@@ -128,11 +124,11 @@ static spisor_status fill_start(void **storage, const cJSON *json, const runtime
         return SPISOR_OK;
     }
     start = runtime_storage_take(storage, sizeof *start);
-    if (start == NULL || !runtime_storage_copy(storage, text_of(json, "entry"), &start->entry)) {
+    if (start == NULL || !runtime_storage_copy(storage, runtime_json_text(json, "entry"), &start->entry)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     start->size = (uint32_t)sizeof *start;
-    start->runtime = start_runtime_of(text_of(json, "runtime"));
+    start->runtime = start_runtime_of(runtime_json_text(json, "runtime"));
     *out = start;
     return SPISOR_OK;
 }
@@ -141,9 +137,9 @@ static spisor_status fill_start(void **storage, const cJSON *json, const runtime
 static spisor_status fill_registration(void **storage, const cJSON *json, const runtime_registration **out) {
     runtime_registration *registration = runtime_storage_take(storage, sizeof *registration);
     spisor_status status = SPISOR_OUT_OF_MEMORY;
-    if (registration != NULL && runtime_storage_copy(storage, text_of(json, "id"), &registration->id) &&
-        runtime_storage_copy(storage, text_of(json, "version"), &registration->version) &&
-        runtime_storage_copy(storage, text_of(json, "home"), &registration->home)) {
+    if (registration != NULL && runtime_storage_copy(storage, runtime_json_text(json, "id"), &registration->id) &&
+        runtime_storage_copy(storage, runtime_json_text(json, "version"), &registration->version) &&
+        runtime_storage_copy(storage, runtime_json_text(json, "home"), &registration->home)) {
         registration->size = (uint32_t)sizeof *registration;
         registration->requires_command = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "requiresCommand"));
         status = runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(json, "application"),

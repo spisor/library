@@ -21,6 +21,7 @@
 #include "paths.h"
 #include "platform_key.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define HEADER "install.h"
 #define WARNINGS_SHAPE SPISOR_SHAPE_THROUGH(runtime_install_warnings_argument, manifest)
@@ -50,10 +51,6 @@ static const char *const WARNING_KINDS[] = {NULL, "named-dependency", "unbound-s
 static const char *const SOURCES[] = {NULL, "path", "acquired"};
 static const char *const OPERATIONS[] = {NULL, "update", "remove"};
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 /** The index of `name` in `names`, a NULL-led table of `count`, or 0. */
 static uint32_t index_of(const char *const *names, uint32_t count, const char *name) {
     for (uint32_t index = 1; name != NULL && index < count; index++) {
@@ -62,10 +59,6 @@ static uint32_t index_of(const char *const *names, uint32_t count, const char *n
         }
     }
     return 0;
-}
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
 }
 
 static int add_texts(cJSON *object, const char *name, const char *const *texts, size_t count) {
@@ -85,7 +78,7 @@ static cJSON *places_call(const char *const *names, const char *const *places, s
     cJSON *call = cJSON_CreateObject();
     cJSON *object = call == NULL ? NULL : cJSON_AddObjectToObject(call, "places");
     for (size_t index = 0; object != NULL && index < count; index++) {
-        if (!add_text(object, names[index], places[index])) {
+        if (!runtime_json_add_text(object, names[index], places[index])) {
             object = NULL;
         }
     }
@@ -98,7 +91,8 @@ static cJSON *places_call(const char *const *names, const char *const *places, s
 
 /** Adds the item and its manifest packages, when there are any, to `call`, which it deletes on any failure. */
 static spisor_status add_item(cJSON **call, const char *item, const spisor_value *manifest_packages) {
-    spisor_status status = *call == NULL || !add_text(*call, "item", item) ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    spisor_status status =
+        *call == NULL || !runtime_json_add_text(*call, "item", item) ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
     if (status == SPISOR_OK && manifest_packages != NULL) {
         status = runtime_add_value_json(*call, "manifestPackages", manifest_packages, SPISOR_VALUE_RECORD);
     }
@@ -152,7 +146,7 @@ static spisor_status fill_package(void **storage, const char *method, const cJSO
                                   runtime_install_package *package) {
     spisor_status status = copy_text(storage, method, &package->method);
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(mapping, "name"), &package->name);
+        status = copy_text(storage, runtime_json_text(mapping, "name"), &package->name);
     }
     if (status == SPISOR_OK) {
         status = runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(mapping, "options"),
@@ -174,10 +168,10 @@ static spisor_status fill_warnings(const cJSON *answered, void *filled) {
     answer->warnings = array;
     cJSON_ArrayForEach(entry, warnings) {
         runtime_install_warning *warning = &array[answer->warning_count++];
-        warning->kind = index_of(WARNING_KINDS, 3, text_of(entry, "kind"));
-        status = copy_text(&answer->storage, text_of(entry, "subject"), &warning->subject);
+        warning->kind = index_of(WARNING_KINDS, 3, runtime_json_text(entry, "kind"));
+        status = copy_text(&answer->storage, runtime_json_text(entry, "subject"), &warning->subject);
         if (status == SPISOR_OK) {
-            status = copy_text(&answer->storage, text_of(entry, "detail"), &warning->detail);
+            status = copy_text(&answer->storage, runtime_json_text(entry, "detail"), &warning->detail);
         }
         if (status != SPISOR_OK) {
             return status;
@@ -289,8 +283,8 @@ static spisor_status fill_step(void **storage, const cJSON *json, runtime_instal
         return runtime_storage_value(storage, provider, &step->provider);
     }
     step->kind = RUNTIME_INSTALL_PACKAGE_STEP;
-    return fill_package(storage, text_of(install, "method"), cJSON_GetObjectItemCaseSensitive(install, "package"),
-                        &step->package);
+    return fill_package(storage, runtime_json_text(install, "method"),
+                        cJSON_GetObjectItemCaseSensitive(install, "package"), &step->package);
 }
 
 static spisor_status fill_plan(const cJSON *answered, void *filled) {
@@ -335,7 +329,7 @@ static spisor_status check_plan(const runtime_install_plan_argument *argument, s
 /** Adds the plan's methods, chosen method, installed providers and catalog to `call`, which it deletes on failure. */
 static spisor_status add_plan(cJSON **call, const runtime_install_plan_argument *argument, spisor_refusal *refusal) {
     spisor_status status = add_texts(*call, "methods", argument->methods, argument->method_count) &&
-                                   add_text(*call, "chosen", argument->chosen) &&
+                                   runtime_json_add_text(*call, "chosen", argument->chosen) &&
                                    add_texts(*call, "installedProviders", argument->installed_providers,
                                              argument->installed_provider_count)
                                ? SPISOR_OK
@@ -390,22 +384,22 @@ static spisor_status plan(void *context, const runtime_install_plan_argument *ar
 /** A detection, {method, item, package?, options?, answer?: {installed, version?}, refused?}, in the storage. */
 static spisor_status fill_detection(void **storage, const cJSON *json, runtime_install_detection *detection) {
     const cJSON *found = cJSON_GetObjectItemCaseSensitive(json, "answer");
-    spisor_status status = copy_text(storage, text_of(json, "item"), &detection->item);
+    spisor_status status = copy_text(storage, runtime_json_text(json, "item"), &detection->item);
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "method"), &detection->package.method);
+        status = copy_text(storage, runtime_json_text(json, "method"), &detection->package.method);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "package"), &detection->package.name);
+        status = copy_text(storage, runtime_json_text(json, "package"), &detection->package.name);
     }
     if (status == SPISOR_OK) {
         status = runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(json, "options"),
                                        &detection->package.options);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(found, "version"), &detection->version);
+        status = copy_text(storage, runtime_json_text(found, "version"), &detection->version);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "refused"), &detection->refused);
+        status = copy_text(storage, runtime_json_text(json, "refused"), &detection->refused);
     }
     detection->installed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(found, "installed")) ? 1u : 0u;
     return status;
@@ -518,8 +512,8 @@ static spisor_status fill_entry(const cJSON *answered, void *filled) {
     cJSON_ArrayForEach(sequence, sequences) {
         array[answer->sequence_count++] = (uint64_t)sequence->valuedouble;
     }
-    status = copy_text(&answer->storage, text_of(answered, "message"), &answer->detail);
-    return status == SPISOR_OK ? copy_text(&answer->storage, text_of(answered, "fix"), &answer->fix) : status;
+    status = copy_text(&answer->storage, runtime_json_text(answered, "message"), &answer->detail);
+    return status == SPISOR_OK ? copy_text(&answer->storage, runtime_json_text(answered, "fix"), &answer->fix) : status;
 }
 
 static const char *entry_language_of(const runtime_install_entry_argument *argument) {
@@ -538,8 +532,9 @@ static spisor_status entry_call(const runtime_install_entry_argument *argument, 
     places[1] = argument->cache;
     *call = places_call(names, places, 2);
     loader = *call == NULL ? NULL : cJSON_AddObjectToObject(*call, "loader");
-    status = loader != NULL && add_text(loader, "id", argument->loader) &&
-                     add_text(loader, "home", argument->home) && add_text(loader, "language", entry_language_of(argument))
+    status = loader != NULL && runtime_json_add_text(loader, "id", argument->loader) &&
+                     runtime_json_add_text(loader, "home", argument->home) &&
+                     runtime_json_add_text(loader, "language", entry_language_of(argument))
                  ? runtime_add_value_json(loader, "application", argument->application, SPISOR_VALUE_RECORD)
                  : SPISOR_OUT_OF_MEMORY;
     if (status != SPISOR_OK) {
@@ -587,15 +582,15 @@ static spisor_status entry(void *context, const runtime_install_entry_argument *
 
 /** A JavaScript runtime as install's runtime answers it, {name, version, executable, fetched, source}. */
 static spisor_status fill_javascript(void **storage, const cJSON *json, runtime_install_javascript *javascript) {
-    spisor_status status = copy_text(storage, text_of(json, "name"), &javascript->name);
+    spisor_status status = copy_text(storage, runtime_json_text(json, "name"), &javascript->name);
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "version"), &javascript->version);
+        status = copy_text(storage, runtime_json_text(json, "version"), &javascript->version);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "executable"), &javascript->executable);
+        status = copy_text(storage, runtime_json_text(json, "executable"), &javascript->executable);
     }
     javascript->fetched = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "fetched")) ? 1u : 0u;
-    javascript->source = index_of(SOURCES, 3, text_of(json, "source"));
+    javascript->source = index_of(SOURCES, 3, runtime_json_text(json, "source"));
     return status;
 }
 
@@ -609,8 +604,8 @@ static spisor_status runtime_call(const runtime_install_runtime_argument *argume
                                   spisor_refusal *refusal) {
     spisor_status status;
     *call = cJSON_CreateObject();
-    status = *call == NULL || !add_text(*call, "cache", argument->cache) ||
-                     !add_text(*call, "platform", argument->platform)
+    status = *call == NULL || !runtime_json_add_text(*call, "cache", argument->cache) ||
+                     !runtime_json_add_text(*call, "platform", argument->platform)
                  ? SPISOR_OUT_OF_MEMORY
                  : add_environment(*call, argument->environment, argument->environment_count, refusal);
     if (status != SPISOR_OK) {
@@ -652,15 +647,16 @@ static spisor_status fill_application(const cJSON *answered, void *filled) {
     runtime_install_application_answer *answer = filled;
     const cJSON *unrecorded = cJSON_GetObjectItemCaseSensitive(answered, "unrecorded");
     spisor_status status = runtime_start_storage(&answer->storage);
-    answer->operation = index_of(OPERATIONS, 3, text_of(answered, "operation"));
+    answer->operation = index_of(OPERATIONS, 3, runtime_json_text(answered, "operation"));
     if (status == SPISOR_OK) {
-        status = copy_text(&answer->storage, text_of(answered, "version"), &answer->version);
+        status = copy_text(&answer->storage, runtime_json_text(answered, "version"), &answer->version);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(&answer->storage, text_of(unrecorded, "message"), &answer->unrecorded_detail);
+        status = copy_text(&answer->storage, runtime_json_text(unrecorded, "message"), &answer->unrecorded_detail);
     }
-    return status == SPISOR_OK ? copy_text(&answer->storage, text_of(unrecorded, "fix"), &answer->unrecorded_fix)
-                               : status;
+    return status == SPISOR_OK
+               ? copy_text(&answer->storage, runtime_json_text(unrecorded, "fix"), &answer->unrecorded_fix)
+               : status;
 }
 
 static spisor_status application(void *context, const runtime_install_application_argument *argument,
@@ -690,8 +686,8 @@ static spisor_status application(void *context, const runtime_install_applicatio
         return status;
     }
     call = places_call(names, places, 3);
-    if (call != NULL && (!add_text(call, "loader", argument->loader) ||
-                         !add_text(call, "operation", OPERATIONS[argument->operation]))) {
+    if (call != NULL && (!runtime_json_add_text(call, "loader", argument->loader) ||
+                         !runtime_json_add_text(call, "operation", OPERATIONS[argument->operation]))) {
         cJSON_Delete(call);
         call = NULL;
     }
@@ -715,9 +711,9 @@ static spisor_status fill_refused_commands(void **storage, const cJSON *array,
     *filled = commands;
     cJSON_ArrayForEach(refused, array) {
         runtime_install_refused_command *command = &commands[(*count)++];
-        if (!runtime_storage_copy(storage, text_of(refused, "name"), &command->name) ||
-            !runtime_storage_copy(storage, text_of(refused, "detail"), &command->detail) ||
-            !runtime_storage_copy(storage, text_of(refused, "fix"), &command->fix)) {
+        if (!runtime_storage_copy(storage, runtime_json_text(refused, "name"), &command->name) ||
+            !runtime_storage_copy(storage, runtime_json_text(refused, "detail"), &command->detail) ||
+            !runtime_storage_copy(storage, runtime_json_text(refused, "fix"), &command->fix)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -747,7 +743,8 @@ static spisor_status register_loader_call(const runtime_install_register_loader_
                                           spisor_refusal *refusal) {
     spisor_status status;
     *call = places_call(names, places, 3);
-    status = *call == NULL || !add_text(*call, "id", argument->id) || !add_text(*call, "version", argument->version)
+    status = *call == NULL || !runtime_json_add_text(*call, "id", argument->id) ||
+                     !runtime_json_add_text(*call, "version", argument->version)
                  ? SPISOR_OUT_OF_MEMORY
                  : add_environment(*call, argument->environment, argument->environment_count, refusal);
     if (status != SPISOR_OK) {
@@ -795,7 +792,7 @@ static spisor_status register_loader(void *context, const runtime_install_regist
 }
 
 static spisor_status copy_member(void **storage, const cJSON *answered, const char *name, const char **copy) {
-    return copy_text(storage, text_of(answered, name), copy);
+    return copy_text(storage, runtime_json_text(answered, name), copy);
 }
 
 static uint32_t is_true(const cJSON *answered, const char *name) {
@@ -923,11 +920,11 @@ static spisor_status copy_texts(void **storage, const cJSON *array, const char *
 
 static spisor_status fill_unavailable_under(void **storage, const cJSON *json, runtime_install_unavailable *row,
                                             const char *id_name) {
-    spisor_status status = copy_text(storage, text_of(json, id_name), &row->id);
+    spisor_status status = copy_text(storage, runtime_json_text(json, id_name), &row->id);
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "message"), &row->detail);
+        status = copy_text(storage, runtime_json_text(json, "message"), &row->detail);
     }
-    return status == SPISOR_OK ? copy_text(storage, text_of(json, "fix"), &row->fix) : status;
+    return status == SPISOR_OK ? copy_text(storage, runtime_json_text(json, "fix"), &row->fix) : status;
 }
 
 static spisor_status fill_unavailable(void **storage, const cJSON *json, void *row) {
@@ -940,30 +937,30 @@ static spisor_status fill_method_unavailable(void **storage, const cJSON *json, 
 
 static spisor_status fill_fetched(void **storage, const cJSON *json, void *row) {
     runtime_item_version *fetched = row;
-    spisor_status status = copy_text(storage, text_of(json, "id"), &fetched->id);
-    return status == SPISOR_OK ? copy_text(storage, text_of(json, "version"), &fetched->version) : status;
+    spisor_status status = copy_text(storage, runtime_json_text(json, "id"), &fetched->id);
+    return status == SPISOR_OK ? copy_text(storage, runtime_json_text(json, "version"), &fetched->version) : status;
 }
 
 static spisor_status fill_origin(void **storage, const cJSON *json, runtime_install_origin *origin) {
-    spisor_status status = copy_text(storage, text_of(json, "method"), &origin->package.method);
+    spisor_status status = copy_text(storage, runtime_json_text(json, "method"), &origin->package.method);
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "package"), &origin->package.name);
+        status = copy_text(storage, runtime_json_text(json, "package"), &origin->package.name);
     }
     if (status == SPISOR_OK) {
         status = runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(json, "options"),
                                        &origin->package.options);
     }
-    return status == SPISOR_OK ? copy_text(storage, text_of(json, "version"), &origin->version) : status;
+    return status == SPISOR_OK ? copy_text(storage, runtime_json_text(json, "version"), &origin->version) : status;
 }
 
 static spisor_status fill_settled_application(void **storage, const cJSON *json, void *row) {
     static const char *const states[] = {NULL, "installed", "detected", "missing", "skipped", "failed", "unavailable"};
     runtime_install_application *application = row;
     void *unavailable = NULL;
-    spisor_status status = copy_text(storage, text_of(json, "id"), &application->id);
-    application->state = index_of(states, 7, text_of(json, "state"));
+    spisor_status status = copy_text(storage, runtime_json_text(json, "id"), &application->id);
+    application->state = index_of(states, 7, runtime_json_text(json, "state"));
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "installedThrough"), &application->installed_through);
+        status = copy_text(storage, runtime_json_text(json, "installedThrough"), &application->installed_through);
     }
     if (status == SPISOR_OK) {
         status = fill_origin(storage, cJSON_GetObjectItemCaseSensitive(json, "origin"), &application->origin);
@@ -973,7 +970,7 @@ static spisor_status fill_settled_application(void **storage, const cJSON *json,
                             &application->offered_count);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "flag"), &application->flag);
+        status = copy_text(storage, runtime_json_text(json, "flag"), &application->flag);
     }
     if (status == SPISOR_OK) {
         status = fill_rows(storage, cJSON_GetObjectItemCaseSensitive(json, "unavailable"),
@@ -985,20 +982,20 @@ static spisor_status fill_settled_application(void **storage, const cJSON *json,
 }
 
 static spisor_status fill_loader_entry(void **storage, const cJSON *entry, runtime_install_loader *loader) {
-    spisor_status status = copy_text(storage, text_of(entry, "message"), &loader->entry_detail);
+    spisor_status status = copy_text(storage, runtime_json_text(entry, "message"), &loader->entry_detail);
     loader->entry_written = is_true(entry, "written");
     loader->entry_runs_in_process = is_true(entry, "runsInProcess");
-    return status == SPISOR_OK ? copy_text(storage, text_of(entry, "fix"), &loader->entry_fix) : status;
+    return status == SPISOR_OK ? copy_text(storage, runtime_json_text(entry, "fix"), &loader->entry_fix) : status;
 }
 
 static spisor_status fill_loader(void **storage, const cJSON *json, void *row) {
     runtime_install_loader *loader = row;
-    spisor_status status = copy_text(storage, text_of(json, "id"), &loader->id);
+    spisor_status status = copy_text(storage, runtime_json_text(json, "id"), &loader->id);
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "application"), &loader->application);
+        status = copy_text(storage, runtime_json_text(json, "application"), &loader->application);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(storage, text_of(json, "home"), &loader->home);
+        status = copy_text(storage, runtime_json_text(json, "home"), &loader->home);
     }
     if (status == SPISOR_OK) {
         status = copy_texts(storage, cJSON_GetObjectItemCaseSensitive(json, "commands"), &loader->commands,
@@ -1014,7 +1011,7 @@ static spisor_status fill_loader(void **storage, const cJSON *json, void *row) {
 
 static spisor_status fill_missing(void **storage, const cJSON *json, void *row) {
     runtime_install_missing *missing = row;
-    spisor_status status = copy_text(storage, text_of(json, "application"), &missing->application);
+    spisor_status status = copy_text(storage, runtime_json_text(json, "application"), &missing->application);
     return status == SPISOR_OK ? copy_texts(storage, cJSON_GetObjectItemCaseSensitive(json, "methods"),
                                             &missing->methods, &missing->method_count)
                                : status;
@@ -1128,7 +1125,7 @@ static spisor_status check_ecosystem(const runtime_install_ecosystem_argument *a
 static int add_choices(cJSON *call, const runtime_install_choice *choices, size_t count) {
     cJSON *object = cJSON_AddObjectToObject(call, "choices");
     for (size_t index = 0; object != NULL && index < count; index++) {
-        if (!add_text(object, choices[index].application, choices[index].method)) {
+        if (!runtime_json_add_text(object, choices[index].application, choices[index].method)) {
             return 0;
         }
     }

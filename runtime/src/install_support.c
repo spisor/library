@@ -4,13 +4,10 @@
 
 #include "paths.h"
 #include "spisor/path.h"
-
-const char *runtime_install_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
+#include "json_members.h"
 
 const char *runtime_install_place(const cJSON *places, const char *name) {
-    const char *place = runtime_install_text(places, name);
+    const char *place = runtime_json_text(places, name);
     return place != NULL && spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, place) ? place : NULL;
 }
 

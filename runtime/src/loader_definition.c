@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "spisor/json_value.h"
 #include "loader.h"
+#include "json_members.h"
 
 #define HEADER "the loader header"
 #define CHECK_SHAPE SPISOR_SHAPE_THROUGH(runtime_loader_check_argument, standard)
@@ -18,14 +19,6 @@
 #define INSTALLED_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_loader_installed_answer, storage)
 
 static const char *const HOME_SOURCES[] = {NULL, "override", "native", "xdg", "candidate", "default"};
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
-}
 
 /** Deletes `call` and answers NULL unless `built`. */
 static cJSON *built_call(cJSON *call, int built) {
@@ -49,9 +42,9 @@ static spisor_status fill_check(const cJSON *issues, void *filled) {
     answer->issues = copies;
     cJSON_ArrayForEach(entry, issues) {
         runtime_loader_issue *each = &copies[answer->issue_count++];
-        if (!runtime_storage_copy(&answer->storage, text_of(entry, "path"), &each->path) ||
-            !runtime_storage_copy(&answer->storage, text_of(entry, "detail"), &each->detail) ||
-            !runtime_storage_copy(&answer->storage, text_of(entry, "fix"), &each->fix)) {
+        if (!runtime_storage_copy(&answer->storage, runtime_json_text(entry, "path"), &each->path) ||
+            !runtime_storage_copy(&answer->storage, runtime_json_text(entry, "detail"), &each->detail) ||
+            !runtime_storage_copy(&answer->storage, runtime_json_text(entry, "fix"), &each->fix)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -118,9 +111,9 @@ static cJSON *home_call(const runtime_loader_home_argument *argument) {
     cJSON *call = cJSON_CreateObject();
     cJSON *home = call == NULL ? NULL : cJSON_AddObjectToObject(call, "home");
     cJSON *environment = NULL;
-    int built = home != NULL && add_text(home, "envOverride", argument->env_override) &&
-                add_text(home, "nativeEnv", argument->native_env) &&
-                add_text(home, "xdgSubdir", argument->xdg_subdir) &&
+    int built = home != NULL && runtime_json_add_text(home, "envOverride", argument->env_override) &&
+                runtime_json_add_text(home, "nativeEnv", argument->native_env) &&
+                runtime_json_add_text(home, "xdgSubdir", argument->xdg_subdir) &&
                 add_candidates(home, argument->candidates, argument->candidate_count) &&
                 runtime_environment_json(argument->environment, argument->environment_count, &environment) ==
                     SPISOR_OK;
@@ -146,10 +139,11 @@ static uint32_t source_of(const char *source) {
 static spisor_status fill_home(const cJSON *answered, void *filled) {
     runtime_loader_home_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
-    if (status == SPISOR_OK && !runtime_storage_copy(&answer->storage, text_of(answered, "home"), &answer->home)) {
+    if (status == SPISOR_OK &&
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "home"), &answer->home)) {
         status = SPISOR_OUT_OF_MEMORY;
     }
-    answer->source = source_of(text_of(answered, "source"));
+    answer->source = source_of(runtime_json_text(answered, "source"));
     return status;
 }
 

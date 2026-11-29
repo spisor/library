@@ -30,7 +30,7 @@ static void place_binary(const install_base *base) {
 #if defined(_WIN32)
     write_in(base->path, "claude-binary.cmd", "@echo off\r\n");
 #else
-    char *path = joined(base->path, "claude-binary");
+    char *path = runtime_joined(base->path, "claude-binary");
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -42,8 +42,8 @@ static void copy_tree(const char *from, const char *to) {
     CHECK(spisor_make_directories(to) == SPISOR_OK);
     CHECK(runtime_list_directory(from, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
-        char *source = joined(from, listing.entries[index].name);
-        char *target = joined(to, listing.entries[index].name);
+        char *source = runtime_joined(from, listing.entries[index].name);
+        char *target = runtime_joined(to, listing.entries[index].name);
         if (listing.entries[index].is_directory) {
             copy_tree(source, target);
         } else {
@@ -61,10 +61,10 @@ static void copy_tree(const char *from, const char *to) {
 
 /** Copies each place between base's root and its pristine folder, in the direction `keep` says. */
 static void copy_places(const install_base *base, int keep) {
-    char *pristine = joined(base->root, "pristine");
+    char *pristine = runtime_joined(base->root, "pristine");
     for (size_t index = 0; index < 4; index++) {
-        char *place = joined(base->root, PLACES[index]);
-        char *kept = joined(pristine, PLACES[index]);
+        char *place = runtime_joined(base->root, PLACES[index]);
+        char *kept = runtime_joined(pristine, PLACES[index]);
         if (keep) {
             copy_tree(place, kept);
         } else {
@@ -88,7 +88,7 @@ static void prepare_world(install_base *base) {
     list_loader(base, CLAUDE, "1.0.0", application_json("claude", "claude-binary", "{}"), "[]", 0, "[]");
     write_catalog(base);
     place_binary(base);
-    char *home = joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/claude");
     CHECK(spisor_make_directories(home) == SPISOR_OK);
     spisor_memory_release(home);
     cJSON *report = expect_report(install_with(base, "{\"defaults\": [\"announcer\"]}", NULL), "the ecosystem");
@@ -120,7 +120,7 @@ static spisor_status install_plugins(const install_base *base, const char *const
 }
 
 static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
-    char *directory = relative[0] == 0 ? joined(root, ".") : joined(root, relative);
+    char *directory = relative[0] == 0 ? runtime_joined(root, ".") : runtime_joined(root, relative);
     runtime_directory_listing listing;
     CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
@@ -131,7 +131,7 @@ static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
             add_tree(snapshot, root, child);
             continue;
         }
-        char *path = joined(root, child);
+        char *path = runtime_joined(root, child);
         size_t length = 0;
         uint8_t *content = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
         size_t normalized_length = 0;
@@ -149,7 +149,7 @@ static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
 static cJSON *snapshot_of(const install_base *base) {
     cJSON *snapshot = cJSON_CreateObject();
     for (size_t index = 0; index < 4; index++) {
-        char *place = joined(base->root, PLACES[index]);
+        char *place = runtime_joined(base->root, PLACES[index]);
         cJSON *tree = cJSON_AddObjectToObject(snapshot, PLACES[index]);
         add_tree(tree, place, "");
         spisor_memory_release(place);

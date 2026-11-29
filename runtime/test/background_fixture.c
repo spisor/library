@@ -11,6 +11,7 @@
 #include "processes.h"
 #include "runtime/processes.h"
 #include "spisor/file.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -24,15 +25,6 @@
 
 /** No fixture outlives a broken test by more than this. */
 #define LONGEST_LIFE_MILLISECONDS 60000.0
-
-static void pause_milliseconds(long milliseconds) {
-#if defined(_WIN32)
-    Sleep((DWORD)milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
 
 static const runtime_processes_definition *processes(void) {
     return runtime_processes_definition_of();
@@ -64,7 +56,7 @@ static int run_background(int count, char **values) {
         if (prune_says_exit(values[2], values[3], interval)) {
             return 0;
         }
-        pause_milliseconds((long)interval);
+        runtime_pause_milliseconds((long)interval);
     }
     return 3;
 }
@@ -99,7 +91,7 @@ static int run_hold(int count, char **values) {
     if (!written) {
         return 4;
     }
-    pause_milliseconds((long)LONGEST_LIFE_MILLISECONDS);
+    runtime_pause_milliseconds((long)LONGEST_LIFE_MILLISECONDS);
     return 0;
 }
 
@@ -148,7 +140,7 @@ int main(int count, char **values) {
         return run_hold(count, values);
     }
     if (count >= 2 && strcmp(values[1], "sleep") == 0) {
-        pause_milliseconds((long)LONGEST_LIFE_MILLISECONDS);
+        runtime_pause_milliseconds((long)LONGEST_LIFE_MILLISECONDS);
         return 0;
     }
     fprintf(stderr, "usage: background_fixture background|hold|environment|sleep ...\n");

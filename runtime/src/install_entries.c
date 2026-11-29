@@ -18,6 +18,8 @@
 #include "paths.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "json_members.h"
+#include "host_path.h"
 
 #define ENTRY_ROOT_TEMPLATE "{{entryRoot}}"
 #define ENTRY_FIX                                                                                            \
@@ -48,10 +50,6 @@ typedef struct entry_context {
     runtime_entry_values values;
 } entry_context;
 
-static char *joined(const char *const *segments, size_t count) {
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, count);
-}
-
 static void finish_context(entry_context *context) {
     spisor_memory_release(context->entries);
     spisor_memory_release(context->entry_root);
@@ -73,10 +71,10 @@ static int start_layer_paths(entry_context *context, const entry_loader *loader)
     const char *bundle_segments[3] = {loader->cache, "bundles", layer_id};
     context->hint = loader->language == NULL ? runtime_catalog_copy("")
                     : hint_name == NULL      ? NULL
-                                             : joined(hint_segments, 3);
+                                             : runtime_joined_segments(hint_segments, 3);
     context->bundles = loader->language == NULL ? runtime_catalog_copy("")
                        : layer_id == NULL       ? NULL
-                                                : joined(bundle_segments, 3);
+                                                : runtime_joined_segments(bundle_segments, 3);
     spisor_memory_release(hint_name);
     spisor_memory_release(layer_id);
     return context->hint != NULL && context->bundles != NULL;
@@ -85,8 +83,8 @@ static int start_layer_paths(entry_context *context, const entry_loader *loader)
 static int start_context(entry_context *context, const entry_loader *loader) {
     const char *entries_segments[2] = {loader->state, "entries"};
     const char *root_segments[3] = {loader->state, "entries", loader->id};
-    context->entries = joined(entries_segments, 2);
-    context->entry_root = joined(root_segments, 3);
+    context->entries = runtime_joined_segments(entries_segments, 2);
+    context->entry_root = runtime_joined_segments(root_segments, 3);
     context->boot = runtime_boot_stub_path(loader->cache);
     int laid_out = start_layer_paths(context, loader);
     runtime_entry_values values = {loader->home, context->entry_root, loader->id, context->boot,
@@ -143,7 +141,7 @@ static char *json_content(cJSON *value) {
 static char *expanded_path(const char *template_text, const runtime_entry_values *values) {
     char *expanded = runtime_entry_expand(template_text, values);
     const char *segments[1] = {expanded};
-    char *path = expanded == NULL ? NULL : joined(segments, 1);
+    char *path = expanded == NULL ? NULL : runtime_joined_segments(segments, 1);
     spisor_memory_release(expanded);
     return path;
 }
@@ -205,10 +203,10 @@ static int add_files(const entry_context *context, const cJSON *files, cJSON *ch
     const cJSON *file;
     cJSON_ArrayForEach(file, files) {
         const cJSON *json = cJSON_GetObjectItemCaseSensitive(file, "json");
-        const char *text = runtime_install_text(file, "text");
+        const char *text = runtime_json_text(file, "text");
         char *content = json != NULL ? json_content(expanded_json(json, &context->values))
                                      : (text == NULL ? NULL : runtime_entry_expand(text, &context->values));
-        if (!add_file(changes, expanded_path(runtime_install_text(file, "path"), &context->values), content)) {
+        if (!add_file(changes, expanded_path(runtime_json_text(file, "path"), &context->values), content)) {
             return 0;
         }
     }
@@ -216,7 +214,7 @@ static int add_files(const entry_context *context, const cJSON *files, cJSON *ch
 }
 
 static cJSON *setting_change(const entry_context *context, const cJSON *setting) {
-    char *file = expanded_path(runtime_install_text(setting, "file"), &context->values);
+    char *file = expanded_path(runtime_json_text(setting, "file"), &context->values);
     cJSON *key = expanded_json(cJSON_GetObjectItemCaseSensitive(setting, "key"), &context->values);
     cJSON *value = expanded_json(cJSON_GetObjectItemCaseSensitive(setting, "value"), &context->values);
     cJSON *change = file == NULL || key == NULL || value == NULL ? NULL : cJSON_CreateObject();
@@ -358,14 +356,14 @@ static cJSON *not_written(const entry_loader *loader) {
 static int read_loader(const cJSON *places, const cJSON *loader, entry_loader *read) {
     const cJSON *application = cJSON_GetObjectItemCaseSensitive(loader, "application");
     read->places = places;
-    read->state = runtime_install_text(places, "state");
-    read->cache = runtime_install_text(places, "cache");
-    read->id = runtime_install_text(loader, "id");
-    read->application = runtime_install_text(application, "id");
-    read->label = runtime_install_text(application, "label");
-    read->home = runtime_install_text(loader, "home");
+    read->state = runtime_json_text(places, "state");
+    read->cache = runtime_json_text(places, "cache");
+    read->id = runtime_json_text(loader, "id");
+    read->application = runtime_json_text(application, "id");
+    read->label = runtime_json_text(application, "label");
+    read->home = runtime_json_text(loader, "home");
     read->entry = cJSON_GetObjectItemCaseSensitive(application, "entry");
-    read->language = runtime_install_text(loader, "language");
+    read->language = runtime_json_text(loader, "language");
     if (read->label == NULL) {
         read->label = read->application;
     }
@@ -378,8 +376,8 @@ static int read_loader(const cJSON *places, const cJSON *loader, entry_loader *r
 }
 
 static char *with_issue(char *message, const cJSON *issue) {
-    const char *parts[6] = {message, " (", runtime_install_text(issue, "path"), ": ",
-                            runtime_install_text(issue, "detail"), ")"};
+    const char *parts[6] = {message, " (", runtime_json_text(issue, "path"), ": ",
+                            runtime_json_text(issue, "detail"), ")"};
     char *extended = runtime_cache_text(parts, 6);
     spisor_memory_release(message);
     return extended;
@@ -396,7 +394,7 @@ static char *issues_message(const cJSON *issues) {
 
 static cJSON *application_facts_refusal(const cJSON *issues) {
     char *message = issues_message(issues);
-    cJSON *refusal = message == NULL ? NULL : runtime_refusal(message, runtime_install_text(issues->child, "fix"));
+    cJSON *refusal = message == NULL ? NULL : runtime_refusal(message, runtime_json_text(issues->child, "fix"));
     spisor_memory_release(message);
     return refusal;
 }

@@ -16,6 +16,7 @@
 #include "node_json_file.h"
 #include "process_alive.h"
 #include "spisor/file.h"
+#include "host_path.h"
 
 /** The most characters cJSON prints for one number, its print buffer's size. */
 #define NUMBER_TEXT_WIDTH 26
@@ -34,7 +35,7 @@ void runtime_free_holders(runtime_holders_record *record) {
 
 char *runtime_processes_folder(const char *state) {
     const char *segments[2] = {state, "processes"};
-    return runtime_cache_joined(segments, 2);
+    return runtime_joined_segments(segments, 2);
 }
 
 char *runtime_holders_path(const char *state, const char *host_id, const char *extension, char **problem) {

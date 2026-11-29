@@ -24,6 +24,8 @@
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
 #include "ui.h"
+#include "text_copy.h"
+#include "json_members.h"
 
 #define ACTION_WORD "action"
 #define IN_PROCESS_WORD "in-process"
@@ -53,10 +55,6 @@ typedef struct host_request {
     cJSON *input;
     const char *result;
 } host_request;
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static cJSON *refused(const char *const *parts, size_t count, const char *fix) {
     return runtime_cache_refusal(parts, count, fix);
@@ -98,7 +96,7 @@ static cJSON *library_versions(const cJSON *hint) {
     const cJSON *library;
     cJSON_ArrayForEach(library, cJSON_GetObjectItemCaseSensitive(hint, "libraries")) {
         if (versions != NULL &&
-            cJSON_AddStringToObject(versions, library->string, text_of(library, "version")) == NULL) {
+            cJSON_AddStringToObject(versions, library->string, runtime_json_text(library, "version")) == NULL) {
             cJSON_Delete(versions);
             versions = NULL;
         }
@@ -112,7 +110,7 @@ static cJSON *started_run(const host_request *request, const cJSON *environment,
     runtime_hosts_start_request start = {environment,
                                          request->host_id,
                                          request->layer_id,
-                                         text_of(hint, "host"),
+                                         runtime_json_text(hint, "host"),
                                          versions,
                                          request->mode == WEIVEL_STANDARD_HOST_SERVE,
                                          request->in_process,
@@ -124,10 +122,11 @@ static cJSON *started_run(const host_request *request, const cJSON *environment,
 }
 
 static int add_library(cJSON *libraries, const cJSON *library) {
-    const char *segments[2] = {text_of(library, "directory"), RUNTIME_LIBRARY_DECLARATION};
+    const char *segments[2] = {runtime_json_text(library, "directory"), RUNTIME_LIBRARY_DECLARATION};
     char *declaration = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
     cJSON *planned = declaration == NULL ? NULL : cJSON_CreateObject();
-    int added = planned != NULL && cJSON_AddStringToObject(planned, "binary", text_of(library, "binary")) != NULL &&
+    int added = planned != NULL &&
+                cJSON_AddStringToObject(planned, "binary", runtime_json_text(library, "binary")) != NULL &&
                 cJSON_AddStringToObject(planned, "declaration", declaration) != NULL &&
                 cJSON_AddItemToArray(libraries, planned);
     if (!added) {
@@ -142,7 +141,7 @@ static cJSON *planned_libraries(const cJSON *hint) {
     cJSON *libraries = cJSON_CreateArray();
     const cJSON *library;
     cJSON_ArrayForEach(library, cJSON_GetObjectItemCaseSensitive(hint, "libraries")) {
-        int loads = text_of(library, "binary") != NULL && strcmp(library->string, RUNTIME_LIBRARY_ID) != 0;
+        int loads = runtime_json_text(library, "binary") != NULL && strcmp(library->string, RUNTIME_LIBRARY_ID) != 0;
         if (libraries != NULL && loads && !add_library(libraries, library)) {
             cJSON_Delete(libraries);
             libraries = NULL;
@@ -154,8 +153,8 @@ static cJSON *planned_libraries(const cJSON *hint) {
 static const char *located_manifest(const cJSON *located, const char *plugin) {
     const cJSON *found;
     cJSON_ArrayForEach(found, cJSON_GetObjectItemCaseSensitive(located, "located")) {
-        if (strcmp(text_of(found, "id"), plugin) == 0) {
-            return text_of(found, "manifest");
+        if (strcmp(runtime_json_text(found, "id"), plugin) == 0) {
+            return runtime_json_text(found, "manifest");
         }
     }
     return NULL;
@@ -166,8 +165,8 @@ static cJSON *action_of(const char *manifest, const cJSON *call, const char *nam
     cJSON *action = cJSON_CreateObject();
     int built = action != NULL && cJSON_AddStringToObject(action, "plugin", manifest) != NULL &&
                 cJSON_AddStringToObject(action, "name", name) != NULL &&
-                cJSON_AddStringToObject(action, "service", text_of(binding, "service")) != NULL &&
-                cJSON_AddStringToObject(action, "method", text_of(binding, "method")) != NULL &&
+                cJSON_AddStringToObject(action, "service", runtime_json_text(binding, "service")) != NULL &&
+                cJSON_AddStringToObject(action, "method", runtime_json_text(binding, "method")) != NULL &&
                 runtime_add_owned(action, "arguments",
                                   cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(call, "arguments"), 1));
     if (!built) {
@@ -200,8 +199,11 @@ static cJSON *planned_action(const host_request *request, const cJSON *located, 
 /** Begins the scopes over the loader's home and the places hosts.start answered; 0 with `*refusal` as start says. */
 static int scopes_began(const host_request *request, const cJSON *started, cJSON **refusal) {
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(started, "places");
-    runtime_scope_host host = {text_of(cJSON_GetObjectItemCaseSensitive(started, "identity"), "home"), NULL,
-                               text_of(places, "portable"), text_of(places, "cache"), text_of(places, "secretsFile"),
+    runtime_scope_host host = {runtime_json_text(cJSON_GetObjectItemCaseSensitive(started, "identity"), "home"),
+                               NULL,
+                               runtime_json_text(places, "portable"),
+                               runtime_json_text(places, "cache"),
+                               runtime_json_text(places, "secretsFile"),
                                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(places, "forceFileStore")) ? 1u : 0u,
                                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(started, "noColor")) ? 1u : 0u};
     spisor_status status = runtime_scopes_begin(&host);
@@ -214,7 +216,7 @@ static int scopes_began(const host_request *request, const cJSON *started, cJSON
 
 /** A copy of the identity hosts.start answered for the run; NULL when memory runs out. */
 static char *run_id_of(const cJSON *started) {
-    const char *run_id = text_of(started, "runId");
+    const char *run_id = runtime_json_text(started, "runId");
     char *copy = run_id == NULL ? NULL : spisor_memory_allocate(strlen(run_id) + 1);
     if (copy != NULL) {
         strcpy(copy, run_id);
@@ -222,18 +224,10 @@ static char *run_id_of(const cJSON *started) {
     return copy;
 }
 
-static char *copy_of(const char *text) {
-    char *copy = spisor_memory_allocate(strlen(text) + 1);
-    if (copy != NULL) {
-        strcpy(copy, text);
-    }
-    return copy;
-}
-
 static runtime_host_run *new_run(const host_request *request) {
     runtime_host_run *run = spisor_memory_allocate(sizeof *run);
-    char *host_id = run == NULL ? NULL : copy_of(request->host_id);
-    char *result_path = host_id == NULL || request->result == NULL ? NULL : copy_of(request->result);
+    char *host_id = run == NULL ? NULL : spisor_copy_text(request->host_id);
+    char *result_path = host_id == NULL || request->result == NULL ? NULL : spisor_copy_text(request->result);
     if (host_id == NULL || (request->result != NULL && result_path == NULL)) {
         spisor_memory_release(host_id);
         spisor_memory_release(run);
@@ -266,9 +260,9 @@ static void free_run(runtime_host_run *run) {
 static int has_every_entry(const cJSON *located, cJSON **refusal) {
     const cJSON *found;
     cJSON_ArrayForEach(found, cJSON_GetObjectItemCaseSensitive(located, "located")) {
-        if (text_of(found, "entry") == NULL) {
-            const char *parts[5] = {text_of(found, "id"), "@", text_of(found, "version"), "'s manifest ",
-                                    text_of(found, "manifest")};
+        if (runtime_json_text(found, "entry") == NULL) {
+            const char *parts[5] = {runtime_json_text(found, "id"), "@", runtime_json_text(found, "version"),
+                                    "'s manifest ", runtime_json_text(found, "manifest")};
             char *start = runtime_cache_text(parts, 5);
             const char *message[2] = {start, " names no entry installed beside it, so the host cannot activate it"};
             *refusal = start == NULL ? NULL : refused(message, 2, RUNTIME_REINSTALL_FIX);
@@ -281,7 +275,7 @@ static int has_every_entry(const cJSON *located, cJSON **refusal) {
 
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
-    const char *cache = text_of(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
+    const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
     const cJSON *plan = cJSON_GetObjectItemCaseSensitive(run->started, "plan");
     run->libraries = planned_libraries(hint);
     const cJSON *plugins = cJSON_GetObjectItemCaseSensitive(plan, "plugins");
@@ -305,7 +299,8 @@ static void publish_refusal(const host_request *request, const char *run_id, con
                             const cJSON *refusal) {
     if (request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process && refusal != NULL &&
         runtime_is_plain_host_id(request->host_id)) {
-        runtime_publish_ready_refusal(text_of(places, "state"), run_id == NULL ? request->host_id : run_id, refusal);
+        runtime_publish_ready_refusal(runtime_json_text(places, "state"), run_id == NULL ? request->host_id : run_id,
+                                      refusal);
     }
 }
 
@@ -347,7 +342,7 @@ static runtime_host_run *run_of(const host_request *request, const cJSON *enviro
 static int has_usable_result(const host_request *request, const cJSON *places, cJSON **refusal) {
     int out_of_memory = 0;
     if (request->result == NULL ||
-        runtime_is_result_path(text_of(places, "state"), request->result, &out_of_memory)) {
+        runtime_is_result_path(runtime_json_text(places, "state"), request->result, &out_of_memory)) {
         return 1;
     }
     if (!out_of_memory) {
@@ -372,7 +367,7 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
         cJSON_Delete(places);
         places = NULL;
     }
-    hint = places == NULL ? NULL : runtime_layer_hint(text_of(places, "cache"), request.layer_id, refusal);
+    hint = places == NULL ? NULL : runtime_layer_hint(runtime_json_text(places, "cache"), request.layer_id, refusal);
     if (hint == NULL && places != NULL) {
         publish_unhinted_refusal(&request, places, *refusal);
     }

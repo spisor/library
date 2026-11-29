@@ -8,7 +8,7 @@
 #include "runtime/processes.h"
 
 static char *stub_of(const host_world *world) {
-    return joined(world->base.cache, "boot/spisor-boot" EXECUTABLE_ENDING);
+    return runtime_joined(world->base.cache, "boot/spisor-boot" EXECUTABLE_ENDING);
 }
 
 static int run_boot(host_world *world, program *run, const char *const *arguments) {
@@ -53,7 +53,7 @@ static void runs_the_version_the_hint_names_with_its_arguments_passed_through(vo
 static void refuses_a_swept_version_with_the_reinstall_fix(void) {
     host_world world;
     install_boot_world(&world, "swept");
-    char *version = joined(world.base.cache, "bundles/spisor-host/1.0.0");
+    char *version = runtime_joined(world.base.cache, "bundles/spisor-host/1.0.0");
     CHECK(runtime_remove_tree(version) == SPISOR_OK);
     program run;
     const char *arguments[] = {"spisor-host", "status", NULL};
@@ -101,7 +101,7 @@ static void starts_a_same_size_corruption_which_status_then_refuses(void) {
     install_boot_world(&world, "same-size");
     char rest[256];
     snprintf(rest, sizeof rest, "bundles/spisor-host/1.0.0/%s/spisor-boot" EXECUTABLE_ENDING, runtime_platform_key());
-    char *carried = joined(world.base.cache, rest);
+    char *carried = runtime_joined(world.base.cache, rest);
     size_t length = 0;
     uint8_t *bytes = spisor_read_file_reporting(carried, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     CHECK(bytes != NULL && length > 0);
@@ -156,14 +156,14 @@ static void refuses_a_start_that_names_no_host(void) {
 
 /** What two updates leave while a launch runs: the hint names another version and no references name this one. */
 static void update_twice_under_a_running_launch(host_world *world) {
-    char *first = joined(world->base.cache, "bundles/spisor-host/1.0.0");
-    char *second = joined(world->base.cache, "bundles/spisor-host/2.0.0");
+    char *first = runtime_joined(world->base.cache, "bundles/spisor-host/1.0.0");
+    char *second = runtime_joined(world->base.cache, "bundles/spisor-host/2.0.0");
     copy_tree(first, second);
     cJSON *hint = json_in(world->base.cache, "hosts/spisor-host.json");
     cJSON_ReplaceItemInObjectCaseSensitive(hint, "host", cJSON_CreateString("2.0.0"));
     char *text = cJSON_PrintUnformatted(hint);
     write_in(world->base.cache, "hosts/spisor-host.json", text);
-    char *references = joined(world->base.state, "bundles/spisor-host.json");
+    char *references = runtime_joined(world->base.state, "bundles/spisor-host.json");
     CHECK(runtime_remove_file_entry(references) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(references);
     cJSON_free(text);

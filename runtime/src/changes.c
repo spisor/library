@@ -15,6 +15,7 @@
 #include "registry.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
@@ -71,10 +72,6 @@ typedef struct apply_session {
     runtime_changes_outcome outcome;
 } apply_session;
 
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
-
 static cJSON *changes_of(const cJSON *registration) {
     return cJSON_GetObjectItemCaseSensitive(registration, "changes");
 }
@@ -84,7 +81,7 @@ static int is_unreversed(const cJSON *entry) {
 }
 
 static int is_pending(const cJSON *entry) {
-    const char *state = text_of(entry, "state");
+    const char *state = runtime_json_text(entry, "state");
     return state != NULL && strcmp(state, "pending") == 0;
 }
 
@@ -186,7 +183,7 @@ static void search_other_registrations(const char *state, const char *host, cons
 runtime_changes_holders runtime_changes_find_holder(const char *state, const char *host, const cJSON *registration,
                                                     const cJSON *record) {
     runtime_changes_holders holders = {NULL, 0, 0};
-    if (!runtime_change_is_shared(text_of(record, "kind"))) {
+    if (!runtime_change_is_shared(runtime_json_text(record, "kind"))) {
         return holders;
     }
     const cJSON *own = holder_in(registration, record);
@@ -315,7 +312,7 @@ static void withdraw(apply_session *session, cJSON *entry, runtime_change_step s
 }
 
 static int is_created_json_file(const cJSON *entry) {
-    return strcmp(text_of(entry, "kind"), "json-key") == 0 &&
+    return strcmp(runtime_json_text(entry, "kind"), "json-key") == 0 &&
            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "created"));
 }
 
@@ -354,18 +351,18 @@ static spisor_status prepare_file_undo(const char *path, undo_kind kind, prepare
 }
 
 static spisor_status prepare_kind_undo(const cJSON *entry, prepared_undo *undo) {
-    const char *kind = text_of(entry, "kind");
+    const char *kind = runtime_json_text(entry, "kind");
     if (strcmp(kind, "file") == 0 || strcmp(kind, "directory") == 0) {
         undo->kind = strcmp(kind, "file") == 0 ? UNDO_BY_REMOVING_FILE : UNDO_BY_REMOVING_DIRECTORY;
-        return spisor_prepare_path(text_of(entry, "path"), &undo->removal);
+        return spisor_prepare_path(runtime_json_text(entry, "path"), &undo->removal);
     }
     if (is_created_json_file(entry)) {
         undo->kind = UNDO_BY_REMOVING_FILE;
-        return spisor_prepare_path(text_of(entry, "file"), &undo->removal);
+        return spisor_prepare_path(runtime_json_text(entry, "file"), &undo->removal);
     }
     if (strcmp(kind, "json-key") == 0 || strcmp(kind, "profile-line") == 0) {
         undo_kind edit = strcmp(kind, "json-key") == 0 ? UNDO_BY_RESTORING_FILE : UNDO_BY_TRUNCATING_FILE;
-        return prepare_file_undo(text_of(entry, "file"), edit, undo);
+        return prepare_file_undo(runtime_json_text(entry, "file"), edit, undo);
     }
     if (strcmp(kind, "path-entry") == 0) {
         undo->kind = UNDO_BY_RESTORING_PATH;
@@ -520,7 +517,7 @@ static int set_counter(cJSON *registration, long next) {
 
 static void record_and_perform(apply_session *session, cJSON *record, int held) {
     long sequence = next_sequence(session->registration);
-    cJSON *entry = pending_entry(sequence, text_of(session->change, "kind"), record);
+    cJSON *entry = pending_entry(sequence, runtime_json_text(session->change, "kind"), record);
     if (entry == NULL || !set_counter(session->registration, sequence + 1) ||
         !cJSON_AddItemToArray(changes_of(session->registration), entry)) {
         cJSON_Delete(entry);
@@ -629,7 +626,8 @@ static int add_child_entries(apply_session *session, long parent_sequence, long 
     cJSON *changes = changes_of(session->registration);
     for (size_t index = 0; index < prepared->count; index++) {
         prepared_child *item = &prepared->items[index];
-        item->entry = pending_entry(first_sequence + (long)index, text_of(item->change, "kind"), item->record);
+        item->entry =
+            pending_entry(first_sequence + (long)index, runtime_json_text(item->change, "kind"), item->record);
         item->record = NULL;
         if (item->entry == NULL || cJSON_AddNumberToObject(item->entry, "parent", (double)parent_sequence) == NULL ||
             !cJSON_AddItemToArray(changes, item->entry)) {
@@ -755,7 +753,7 @@ static void record_family(apply_session *session, cJSON *parent_record, long exi
     long first_child = parent_record != NULL ? next + 1 : next;
     cJSON *new_parent = NULL;
     if (parent_record != NULL) {
-        new_parent = pending_entry(next, text_of(session->change, "kind"), parent_record);
+        new_parent = pending_entry(next, runtime_json_text(session->change, "kind"), parent_record);
         if (new_parent == NULL || !cJSON_AddItemToArray(changes_of(session->registration), new_parent)) {
             cJSON_Delete(new_parent);
             conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");

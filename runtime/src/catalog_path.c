@@ -10,6 +10,7 @@
 
 #include "paths.h"
 #include "spisor/path.h"
+#include "path_separator.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -54,20 +55,16 @@ static char *working_directory(void) {
 }
 #endif
 
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
-
 static int is_root(const char *path, size_t length) {
     if (RUNTIME_HOST_IS_WINDOWS) {
-        return length == 3 && path[1] == ':' && is_separator(path[2]);
+        return length == 3 && path[1] == ':' && spisor_is_host_separator(path[2]);
     }
     return length == 1;
 }
 
 static char *without_trailing_separator(char *path) {
     size_t length = strlen(path);
-    while (length > 1 && is_separator(path[length - 1]) && !is_root(path, length)) {
+    while (length > 1 && spisor_is_host_separator(path[length - 1]) && !is_root(path, length)) {
         path[--length] = 0;
     }
     return path;
@@ -80,7 +77,7 @@ static int is_drive_letter_prefix(const char *path) {
 
 /** The path with what it lacks to be absolute: the working directory, or on Windows its drive or a root. */
 static char *anchored(const char *path, const char *working) {
-    if (!RUNTIME_HOST_IS_WINDOWS || !(is_separator(path[0]) || is_drive_letter_prefix(path))) {
+    if (!RUNTIME_HOST_IS_WINDOWS || !(spisor_is_host_separator(path[0]) || is_drive_letter_prefix(path))) {
         const char *segments[] = {working, path};
         return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
     }
@@ -94,8 +91,8 @@ static char *anchored(const char *path, const char *working) {
 }
 
 char *runtime_catalog_resolve_path(const char *path) {
-    if (spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, path) && !(RUNTIME_HOST_IS_WINDOWS && is_separator(path[0]) &&
-                                                                   !is_separator(path[1]))) {
+    if (spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, path) &&
+        !(RUNTIME_HOST_IS_WINDOWS && spisor_is_host_separator(path[0]) && !spisor_is_host_separator(path[1]))) {
         const char *segments[] = {path};
         char *joined = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 1);
         return joined == NULL ? NULL : without_trailing_separator(joined);

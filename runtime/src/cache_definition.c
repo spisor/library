@@ -11,6 +11,7 @@
 #include "json_service.h"
 #include "spisor/json_value.h"
 #include "platform_key.h"
+#include "json_members.h"
 
 #define INSTALL_SHAPE SPISOR_SHAPE_THROUGH(runtime_cache_install_argument, platform)
 #define INSTALL_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_cache_install_answer, storage)
@@ -36,10 +37,6 @@ static spisor_status refuse_missing(spisor_refusal *refusal, const char *member)
 }
 
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static spisor_status copy_texts(void **storage, const cJSON *array, const char *const **texts, size_t *count) {
     return runtime_storage_texts(storage, array, texts, count) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
@@ -47,7 +44,7 @@ static spisor_status copy_texts(void **storage, const cJSON *array, const char *
 static spisor_status copy_members(void **storage, const cJSON *object, const char *const *names, const char **copies,
                                   size_t count) {
     for (size_t index = 0; index < count; index++) {
-        if (!runtime_storage_copy(storage, text_of(object, names[index]), &copies[index])) {
+        if (!runtime_storage_copy(storage, runtime_json_text(object, names[index]), &copies[index])) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -202,7 +199,7 @@ static spisor_status fill_check(const cJSON *answered, void *filled) {
         return SPISOR_OUT_OF_MEMORY;
     }
     status = copy_members(&answer->storage, answered, names, copies, 3);
-    answer->verdict = verdict_of(text_of(answered, "kind"));
+    answer->verdict = verdict_of(runtime_json_text(answered, "kind"));
     answer->detail = copies[0];
     answer->fix = copies[1];
     answer->file = copies[2];

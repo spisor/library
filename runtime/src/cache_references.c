@@ -10,6 +10,7 @@
 #include "host_references.h"
 #include "node_json_file.h"
 #include "run_records.h"
+#include "host_path.h"
 
 
 static int add_reference(cJSON *referenced, const char *id, const char *version) {
@@ -40,7 +41,7 @@ static int add_hinted_libraries(cJSON *referenced, const cJSON *libraries) {
 
 static cJSON *read_entry(const char *folder, const char *name, int *out_of_memory) {
     const char *segments[2] = {folder, name};
-    char *path = runtime_cache_joined(segments, 2);
+    char *path = runtime_joined_segments(segments, 2);
     *out_of_memory = path == NULL;
     cJSON *value = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
     spisor_memory_release(path);
@@ -74,7 +75,7 @@ static int add_hint(cJSON *referenced, const char *hosts, const char *name) {
 
 static int add_hints(cJSON *referenced, const char *cache) {
     const char *segments[2] = {cache, "hosts"};
-    char *hosts = runtime_cache_joined(segments, 2);
+    char *hosts = runtime_joined_segments(segments, 2);
     cJSON *names = hosts == NULL ? NULL : runtime_cache_json_names(segments, 2);
     int added = names != NULL;
     for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {
@@ -102,7 +103,7 @@ static int add_host_references(cJSON *referenced, const char *folder, const char
 
 static int add_references(cJSON *referenced, const char *state) {
     const char *segments[2] = {state, "bundles"};
-    char *folder = runtime_cache_joined(segments, 2);
+    char *folder = runtime_joined_segments(segments, 2);
     cJSON *names = folder == NULL ? NULL : runtime_cache_json_names(segments, 2);
     int added = names != NULL;
     for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {

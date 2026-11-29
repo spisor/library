@@ -8,6 +8,7 @@
 #include "cache_refusal.h"
 #include "install_support.h"
 #include "json_service.h"
+#include "json_members.h"
 
 static const char *const REPORT_MEMBERS[] = {"installed", "cached", "unavailable", "enabled",
                                              "applications", "loaders", "missing"};
@@ -36,22 +37,22 @@ int runtime_install_report_unavailable(cJSON *report, const char *id, const char
 
 int runtime_install_report_refusal(cJSON *report, const char *id, cJSON *refusal) {
     int recorded = runtime_is_refusal(refusal) &&
-                   runtime_install_report_unavailable(report, id, runtime_install_text(refusal, "message"),
-                                                      runtime_install_text(refusal, "fix"));
+                   runtime_install_report_unavailable(report, id, runtime_json_text(refusal, "message"),
+                                                      runtime_json_text(refusal, "fix"));
     cJSON_Delete(refusal);
     return recorded;
 }
 
 static const cJSON *item_of(const cJSON *catalog, const char *id, const char *kind) {
     const cJSON *item = id == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(catalog, "items"), id);
-    const char *item_kind = runtime_install_text(item, "kind");
+    const char *item_kind = runtime_json_text(item, "kind");
     return item_kind != NULL && strcmp(item_kind, kind) == 0 ? item : NULL;
 }
 
 const char *runtime_install_target_version(const cJSON *catalog, const cJSON *target, const char *kind) {
-    const cJSON *item = item_of(catalog, runtime_install_text(target, "id"), kind);
-    const char *pin = runtime_install_text(target, "pin");
-    return item == NULL ? NULL : pin != NULL ? pin : runtime_install_text(item, "latest");
+    const cJSON *item = item_of(catalog, runtime_json_text(target, "id"), kind);
+    const char *pin = runtime_json_text(target, "pin");
+    return item == NULL ? NULL : pin != NULL ? pin : runtime_json_text(item, "latest");
 }
 
 
@@ -84,7 +85,7 @@ static int record_absent(cJSON *report, const char *id, const char *kind) {
 
 const char *runtime_install_item(const cJSON *catalog, const cJSON *target, const char *kind, const char *cache,
                                  cJSON *report, int *out_of_memory) {
-    const char *id = runtime_install_text(target, "id");
+    const char *id = runtime_json_text(target, "id");
     const cJSON *item = item_of(catalog, id, kind);
     const char *version = runtime_install_target_version(catalog, target, kind);
     if (item == NULL || version == NULL) {

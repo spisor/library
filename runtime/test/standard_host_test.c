@@ -62,7 +62,7 @@ static void a_serve_start_plans_the_hinted_libraries_and_the_installed_plugin(vo
     CHECK(run.plan.library_count == 1);
     if (run.plan.library_count == 1) {
         check_ends_with(run.plan.libraries[0].binary, "/forebay/forebay.dll", "the library's binary");
-        char *declaration = joined(forebay_directory, "library.json");
+        char *declaration = runtime_joined(forebay_directory, "library.json");
         check_text(run.plan.libraries[0].declaration, declaration, "the library's declaration");
         spisor_memory_release(declaration);
     }
@@ -262,7 +262,7 @@ static void an_action_takes_a_result_path_only_directly_inside_the_results_folde
     const char *arguments[7] = {LAYER_LANGUAGE, LOADER, "action", "a", "greet", "{}", NULL};
     started_run run;
     start_host_world("result-path");
-    path = joined(state, "results/7-1.json");
+    path = runtime_joined(state, "results/7-1.json");
     arguments[6] = path;
     run = start_with(arguments, 7);
     CHECK(run.status == WEIVEL_STATUS_OK && run.plan.mode == WEIVEL_STANDARD_HOST_ACTION);
@@ -310,7 +310,7 @@ static void an_action_of_a_plugin_the_plan_does_not_run_is_refused(void) {
     expect_refused(&run, WEIVEL_STATUS_REFUSED, "b is not among the plugins " LOADER " runs", "an undeployed plugin");
     release_run(&run);
     CHECK(run_record_count() == 0);
-    manifest = joined(cache, "bundles/a/1.0.0/plugin.json");
+    manifest = runtime_joined(cache, "bundles/a/1.0.0/plugin.json");
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_REFUSED);
     spisor_memory_release(manifest);
     finish_base();

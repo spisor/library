@@ -3,13 +3,10 @@
 #include <string.h>
 
 #include "catalog_text.h"
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
+#include "json_members.h"
 
 static int is_interface(const cJSON *item) {
-    const char *kind = text_of(item, "kind");
+    const char *kind = runtime_json_text(item, "kind");
     return kind != NULL && strcmp(kind, "interface") == 0;
 }
 
@@ -31,7 +28,7 @@ static cJSON *interface_items(const cJSON *catalog) {
 
 runtime_interface_choice runtime_choose_interface(const cJSON *values, const cJSON *catalog) {
     runtime_interface_choice choice = {RUNTIME_INTERFACE_OUT_OF_MEMORY, NULL, interface_items(catalog)};
-    const char *chosen = text_of(values, RUNTIME_INTERFACE_SETTING);
+    const char *chosen = runtime_json_text(values, RUNTIME_INTERFACE_SETTING);
     int count = cJSON_GetArraySize(choice.listed);
     if (choice.listed == NULL) {
         return choice;

@@ -14,6 +14,7 @@
 #include "naula/memory.h"
 #include "naula/transport.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #define BODY_CAPACITY (256 * 1024)
 #define LOOKUP_DEADLINE_MILLISECONDS 30000u
@@ -216,19 +217,14 @@ static int read_number(const cJSON *repository, char *digits) {
     return 1;
 }
 
-static const char *text_member(const cJSON *repository, const char *member) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(repository, member);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
 static cJSON *answer_from(const cJSON *repository, const char *url, cJSON **refusal) {
-    const char *name = text_member(repository, "name");
-    const char *full_name = text_member(repository, "full_name");
+    const char *name = runtime_json_text(repository, "name");
+    const char *full_name = runtime_json_text(repository, "full_name");
     if (name == NULL || full_name == NULL) {
         return refuse(refusal, "check that the host is the repo host the id names",
                       "%s answered a repository with no name or full_name", url);
     }
-    return repository_answer(name, full_name, text_member(repository, "default_branch"));
+    return repository_answer(name, full_name, runtime_json_text(repository, "default_branch"));
 }
 
 static cJSON *refuse_unreadable_number(const char *url, cJSON **refusal) {
@@ -486,7 +482,7 @@ static runtime_repo_file_status fetch_file(const char *url, uint8_t **content, s
 static runtime_repo_file_status read_from_repository(const char *id, const char *api_base, const cJSON *repository,
                                                      const char *path, uint8_t **content, size_t *length) {
     runtime_identity parsed;
-    const char *full_name = text_member(repository, "fullName");
+    const char *full_name = runtime_json_text(repository, "fullName");
     const resolver *kind = runtime_identity_parse_id(id, &parsed) ? resolver_named(parsed.resolver) : NULL;
     char url[URL_SIZE];
     if (kind == NULL || full_name == NULL || !is_owner_and_name(full_name) ||
@@ -516,8 +512,8 @@ static cJSON *resolve_repository(const char *id, const char *api_base, cJSON **r
 static int still_names_the_same_repository(const char *id, const char *api_base, const cJSON *before) {
     cJSON *refusal = NULL;
     cJSON *after = resolve_repository(id, api_base, &refusal);
-    const char *before_name = text_member(before, "fullName");
-    const char *after_name = after == NULL ? NULL : text_member(after, "fullName");
+    const char *before_name = runtime_json_text(before, "fullName");
+    const char *after_name = after == NULL ? NULL : runtime_json_text(after, "fullName");
     int same = before_name != NULL && after_name != NULL && strcmp(before_name, after_name) == 0;
     cJSON_Delete(after);
     cJSON_Delete(refusal);

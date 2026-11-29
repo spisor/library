@@ -11,6 +11,7 @@
 #include "identity_also_at.h"
 #include "identity_resolve.h"
 #include "spisor/json_value.h"
+#include "json_members.h"
 
 #define ID_SHAPE SPISOR_SHAPE_THROUGH(runtime_identity_id_argument, id)
 #define RESOLVE_SHAPE SPISOR_SHAPE_THROUGH(runtime_identity_resolve_argument, api_base)
@@ -113,15 +114,10 @@ static spisor_status folder(void *context, const runtime_identity_id_argument *a
     return SPISOR_OK;
 }
 
-static const char *text_of(const cJSON *object, const char *name) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
 static spisor_status fill_repository(const cJSON *found, runtime_identity_repository *answer) {
-    if (!runtime_storage_copy(&answer->storage, text_of(found, "name"), &answer->name) ||
-        !runtime_storage_copy(&answer->storage, text_of(found, "fullName"), &answer->full_name) ||
-        !runtime_storage_copy(&answer->storage, text_of(found, "defaultBranch"), &answer->default_branch)) {
+    if (!runtime_storage_copy(&answer->storage, runtime_json_text(found, "name"), &answer->name) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(found, "fullName"), &answer->full_name) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(found, "defaultBranch"), &answer->default_branch)) {
         runtime_release_stored_answer(answer, REPOSITORY_SHAPE);
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -214,7 +210,7 @@ static cJSON *agree_files(const runtime_identity_agree_argument *argument, spiso
 static spisor_status fill_agreement(const cJSON *found, runtime_identity_agreement *answer) {
     if (!runtime_storage_texts(&answer->storage, cJSON_GetObjectItemCaseSensitive(found, "ids"), &answer->ids,
                                &answer->id_count) ||
-        !runtime_storage_copy(&answer->storage, text_of(found, "primary"), &answer->primary)) {
+        !runtime_storage_copy(&answer->storage, runtime_json_text(found, "primary"), &answer->primary)) {
         runtime_release_stored_answer(answer, AGREEMENT_SHAPE);
         return SPISOR_OUT_OF_MEMORY;
     }

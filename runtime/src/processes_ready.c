@@ -15,10 +15,12 @@
 #include "file_times.h"
 #include "json_service.h"
 #include "node_json_file.h"
+#include "pause.h"
 #include "processes_holders.h"
 #include "spisor/status.h"
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -34,24 +36,11 @@
 #define POLL_MILLISECONDS 50
 #define NOT_READY_FIX "try the launch again; if the session host keeps failing to start, turn off the plugins the settings enable"
 
-static void pause_milliseconds(unsigned milliseconds) {
-#if defined(_WIN32)
-    Sleep(milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
-
 static char *ready_path(const char *state, const char *host_id) {
     char *problem = NULL;
     char *path = runtime_holders_path(state, host_id, READY_EXTENSION, &problem);
     spisor_memory_release(problem);
     return path;
-}
-
-static int add_text(cJSON *record, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(record, name, text) != NULL;
 }
 
 static int add_environment(cJSON *record, const runtime_processes_publication *publication) {
@@ -66,8 +55,8 @@ static int add_environment(cJSON *record, const runtime_processes_publication *p
 static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && cJSON_AddNumberToObject(record, "pid", publication->pid) != NULL &&
-                add_text(record, "refused", publication->refused) && add_text(record, "fix", publication->fix) &&
-                add_environment(record, publication);
+                runtime_json_add_text(record, "refused", publication->refused) &&
+                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication);
     if (!built) {
         cJSON_Delete(record);
         return NULL;
@@ -168,7 +157,7 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
             *refusal = timeout_refusal(host_id, timeout);
             settled = 1;
         } else if (!settled) {
-            pause_milliseconds(POLL_MILLISECONDS);
+            runtime_pause_milliseconds(POLL_MILLISECONDS);
         }
     }
     spisor_memory_release(path);

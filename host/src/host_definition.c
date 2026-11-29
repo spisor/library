@@ -4,14 +4,11 @@
 
 #include "allocation.h"
 #include "spisor/json_value.h"
+#include "json_members.h"
 
 static const char *const START_RUNTIMES[] = {NULL, "javascript", "jvm", "native"};
 static const char *const SOURCE_OUTCOMES[] = {NULL, "skipped", "unchanged", "changed", "failed"};
 static const char *const APPLICATION_OPERATIONS[] = {NULL, "update", "remove"};
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
-}
 
 static int add_owned(cJSON *object, const char *name, cJSON *item) {
     if (item == NULL || !cJSON_AddItemToObject(object, name, item)) {
@@ -36,8 +33,8 @@ static int add_value(cJSON *object, const char *name, const spisor_value *value)
 
 cJSON *host_refusal_json(const spisor_refusal *refusal) {
     cJSON *json = refusal->detail == NULL ? NULL : cJSON_CreateObject();
-    if (json != NULL && (!add_text(json, "message", refusal->detail) ||
-                         !add_text(json, "fix", refusal->fix == NULL ? "" : refusal->fix))) {
+    if (json != NULL && (!runtime_json_add_text(json, "message", refusal->detail) ||
+                         !runtime_json_add_text(json, "fix", refusal->fix == NULL ? "" : refusal->fix))) {
         cJSON_Delete(json);
         json = NULL;
     }
@@ -46,29 +43,34 @@ cJSON *host_refusal_json(const spisor_refusal *refusal) {
 
 static int add_provenance(cJSON *registration, const runtime_registry_provenance *provenance) {
     cJSON *json = provenance == NULL ? NULL : cJSON_AddObjectToObject(registration, "provenance");
-    return provenance == NULL ||
-           (json != NULL && add_text(json, "method", provenance->method) &&
-            add_text(json, "package", provenance->package) && add_text(json, "version", provenance->version) &&
-            add_text(json, "location", provenance->location) && add_text(json, "os", provenance->os) &&
-            add_text(json, "architecture", provenance->architecture) &&
-            add_text(json, "installedAt", provenance->installed_at) && add_value(json, "options", provenance->options));
+    return provenance == NULL || (json != NULL && runtime_json_add_text(json, "method", provenance->method) &&
+                                  runtime_json_add_text(json, "package", provenance->package) &&
+                                  runtime_json_add_text(json, "version", provenance->version) &&
+                                  runtime_json_add_text(json, "location", provenance->location) &&
+                                  runtime_json_add_text(json, "os", provenance->os) &&
+                                  runtime_json_add_text(json, "architecture", provenance->architecture) &&
+                                  runtime_json_add_text(json, "installedAt", provenance->installed_at) &&
+                                  add_value(json, "options", provenance->options));
 }
 
 static int add_start(cJSON *registration, const runtime_registry_start *start) {
     int known = start != NULL && start->runtime >= RUNTIME_REGISTRY_START_JAVASCRIPT &&
                 start->runtime <= RUNTIME_REGISTRY_START_NATIVE;
     cJSON *json = start == NULL ? NULL : cJSON_AddObjectToObject(registration, "start");
-    return start == NULL || (json != NULL && add_text(json, "runtime", known ? START_RUNTIMES[start->runtime] : NULL) &&
-                             add_text(json, "entry", start->entry));
+    return start == NULL ||
+           (json != NULL && runtime_json_add_text(json, "runtime", known ? START_RUNTIMES[start->runtime] : NULL) &&
+            runtime_json_add_text(json, "entry", start->entry));
 }
 
 cJSON *host_registration_json(const runtime_registration *registration) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "id", registration->id) || !add_text(json, "kind", "host") ||
-        !add_text(json, "version", registration->version) || !add_text(json, "home", registration->home) ||
+    if (json == NULL || !runtime_json_add_text(json, "id", registration->id) ||
+        !runtime_json_add_text(json, "kind", "host") ||
+        !runtime_json_add_text(json, "version", registration->version) ||
+        !runtime_json_add_text(json, "home", registration->home) ||
         cJSON_AddBoolToObject(json, "requiresCommand", registration->requires_command != 0) == NULL ||
-        !add_value(json, "application", registration->application) ||
-        !add_provenance(json, registration->provenance) || !add_start(json, registration->start)) {
+        !add_value(json, "application", registration->application) || !add_provenance(json, registration->provenance) ||
+        !add_start(json, registration->start)) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -139,9 +141,9 @@ static cJSON *host_installed_json(const runtime_cache_installed_answer *installe
 
 static cJSON *damage_json(const runtime_cache_damage *damage) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "detail", damage->detail) || !add_text(json, "fix", damage->fix) ||
-        !add_text(json, "file", damage->file) || !add_text(json, "version", damage->version) ||
-        !add_text(json, "id", damage->id)) {
+    if (json == NULL || !runtime_json_add_text(json, "detail", damage->detail) ||
+        !runtime_json_add_text(json, "fix", damage->fix) || !runtime_json_add_text(json, "file", damage->file) ||
+        !runtime_json_add_text(json, "version", damage->version) || !runtime_json_add_text(json, "id", damage->id)) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -164,7 +166,7 @@ static cJSON *host_damaged_json(const runtime_cache_damaged_answer *damaged) {
 static cJSON *drift_json(const runtime_change_drift *drift) {
     cJSON *json = cJSON_CreateObject();
     if (json == NULL || cJSON_AddNumberToObject(json, "sequence", (double)drift->sequence) == NULL ||
-        !add_text(json, "kind", drift->kind) || !add_text(json, "detail", drift->detail)) {
+        !runtime_json_add_text(json, "kind", drift->kind) || !runtime_json_add_text(json, "detail", drift->detail)) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -274,8 +276,8 @@ static const char *named(const char *const *names, size_t count, uint32_t value)
 
 static cJSON *problem_json(const runtime_updates_problem *problem) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "id", problem->id) || !add_text(json, "message", problem->detail) ||
-        !add_text(json, "fix", problem->fix)) {
+    if (json == NULL || !runtime_json_add_text(json, "id", problem->id) ||
+        !runtime_json_add_text(json, "message", problem->detail) || !runtime_json_add_text(json, "fix", problem->fix)) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -297,8 +299,8 @@ static cJSON *problems_json(const runtime_updates_problem *problems, size_t coun
 
 static cJSON *source_check_json(const runtime_updates_source_check *check) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "kind", named(SOURCE_OUTCOMES, 5, check->outcome)) ||
-        !add_text(json, "detail", check->detail)) {
+    if (json == NULL || !runtime_json_add_text(json, "kind", named(SOURCE_OUTCOMES, 5, check->outcome)) ||
+        !runtime_json_add_text(json, "detail", check->detail)) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -325,12 +327,12 @@ static cJSON *host_check_json(const runtime_updates_host_check *check) {
 static cJSON *application_json(const runtime_updates_application *application) {
     cJSON *json = cJSON_CreateObject();
     const char *operation = named(APPLICATION_OPERATIONS, 3, application->operation);
-    int complete =
-        json != NULL && add_text(json, "operation", operation) && add_text(json, "version", application->version);
+    int complete = json != NULL && runtime_json_add_text(json, "operation", operation) &&
+                   runtime_json_add_text(json, "version", application->version);
     if (complete && application->unrecorded_detail != NULL) {
         cJSON *unrecorded = cJSON_AddObjectToObject(json, "unrecorded");
-        complete = unrecorded != NULL && add_text(unrecorded, "message", application->unrecorded_detail) &&
-                   add_text(unrecorded, "fix", application->unrecorded_fix);
+        complete = unrecorded != NULL && runtime_json_add_text(unrecorded, "message", application->unrecorded_detail) &&
+                   runtime_json_add_text(unrecorded, "fix", application->unrecorded_fix);
     }
     if (!complete) {
         cJSON_Delete(json);
@@ -341,8 +343,8 @@ static cJSON *application_json(const runtime_updates_application *application) {
 
 static cJSON *run_refusal_json(const runtime_updates_problem *problem) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "message", problem->detail) || !add_text(json, "fix", problem->fix) ||
-        !add_text(json, "id", problem->id)) {
+    if (json == NULL || !runtime_json_add_text(json, "message", problem->detail) ||
+        !runtime_json_add_text(json, "fix", problem->fix) || !runtime_json_add_text(json, "id", problem->id)) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -450,8 +452,9 @@ static cJSON *unavailable_json(const runtime_install_unavailable *rows, size_t c
     int complete = json != NULL;
     for (size_t index = 0; complete && index < count; index++) {
         cJSON *row = cJSON_CreateObject();
-        complete = row != NULL && add_text(row, id_name, rows[index].id) &&
-                   add_text(row, "message", rows[index].detail) && add_text(row, "fix", rows[index].fix);
+        complete = row != NULL && runtime_json_add_text(row, id_name, rows[index].id) &&
+                   runtime_json_add_text(row, "message", rows[index].detail) &&
+                   runtime_json_add_text(row, "fix", rows[index].fix);
         if (!complete) {
             cJSON_Delete(row);
             row = NULL;
@@ -470,8 +473,8 @@ static cJSON *item_versions_json(const runtime_item_version *versions, size_t co
     int complete = json != NULL;
     for (size_t index = 0; complete && index < count; index++) {
         cJSON *row = cJSON_CreateObject();
-        complete = row != NULL && add_text(row, "id", versions[index].id) &&
-                   add_text(row, "version", versions[index].version);
+        complete = row != NULL && runtime_json_add_text(row, "id", versions[index].id) &&
+                   runtime_json_add_text(row, "version", versions[index].version);
         if (!complete) {
             cJSON_Delete(row);
             row = NULL;
@@ -491,19 +494,20 @@ static int add_origin(cJSON *row, const runtime_install_origin *origin) {
         return 1;
     }
     cJSON *json = cJSON_AddObjectToObject(row, "origin");
-    return json != NULL && add_text(json, "method", package->method) && add_text(json, "package", package->name) &&
-           add_value(json, "options", package->options) && add_text(json, "version", origin->version);
+    return json != NULL && runtime_json_add_text(json, "method", package->method) &&
+           runtime_json_add_text(json, "package", package->name) && add_value(json, "options", package->options) &&
+           runtime_json_add_text(json, "version", origin->version);
 }
 
 static cJSON *application_row_json(const runtime_install_application *application) {
     cJSON *json = cJSON_CreateObject();
-    int complete = json != NULL && add_text(json, "id", application->id) &&
-                   add_text(json, "state", named(APPLICATION_STATES, 7, application->state)) &&
-                   add_text(json, "installedThrough", application->installed_through) &&
+    int complete = json != NULL && runtime_json_add_text(json, "id", application->id) &&
+                   runtime_json_add_text(json, "state", named(APPLICATION_STATES, 7, application->state)) &&
+                   runtime_json_add_text(json, "installedThrough", application->installed_through) &&
                    add_origin(json, &application->origin) &&
                    (application->offered_count == 0 ||
                     add_owned(json, "offered", texts_json(application->offered, application->offered_count))) &&
-                   add_text(json, "flag", application->flag) &&
+                   runtime_json_add_text(json, "flag", application->flag) &&
                    (application->unavailable_count == 0 ||
                     add_owned(json, "unavailable",
                               unavailable_json(application->unavailable, application->unavailable_count, "method")));
@@ -519,8 +523,9 @@ static cJSON *refused_commands_json(const runtime_install_refused_command *refus
     int complete = json != NULL;
     for (size_t index = 0; complete && index < count; index++) {
         cJSON *row = cJSON_CreateObject();
-        complete = row != NULL && add_text(row, "name", refused[index].name) &&
-                   add_text(row, "message", refused[index].detail) && add_text(row, "fix", refused[index].fix);
+        complete = row != NULL && runtime_json_add_text(row, "name", refused[index].name) &&
+                   runtime_json_add_text(row, "message", refused[index].detail) &&
+                   runtime_json_add_text(row, "fix", refused[index].fix);
         if (!complete) {
             cJSON_Delete(row);
             row = NULL;
@@ -538,13 +543,15 @@ static int add_entry(cJSON *row, const runtime_install_loader *loader) {
     cJSON *entry = cJSON_AddObjectToObject(row, "entry");
     return entry != NULL && cJSON_AddBoolToObject(entry, "written", loader->entry_written != 0) != NULL &&
            (!loader->entry_runs_in_process || cJSON_AddTrueToObject(entry, "runsInProcess") != NULL) &&
-           add_text(entry, "message", loader->entry_detail) && add_text(entry, "fix", loader->entry_fix);
+           runtime_json_add_text(entry, "message", loader->entry_detail) &&
+           runtime_json_add_text(entry, "fix", loader->entry_fix);
 }
 
 static cJSON *loader_row_json(const runtime_install_loader *loader) {
     cJSON *json = cJSON_CreateObject();
-    int complete = json != NULL && add_text(json, "id", loader->id) &&
-                   add_text(json, "application", loader->application) && add_text(json, "home", loader->home) &&
+    int complete = json != NULL && runtime_json_add_text(json, "id", loader->id) &&
+                   runtime_json_add_text(json, "application", loader->application) &&
+                   runtime_json_add_text(json, "home", loader->home) &&
                    add_owned(json, "commands", texts_json(loader->commands, loader->command_count)) &&
                    add_owned(json, "refusedCommands",
                              refused_commands_json(loader->refused_commands, loader->refused_command_count)) &&
@@ -558,7 +565,7 @@ static cJSON *loader_row_json(const runtime_install_loader *loader) {
 
 static cJSON *missing_row_json(const runtime_install_missing *missing) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "application", missing->application) ||
+    if (json == NULL || !runtime_json_add_text(json, "application", missing->application) ||
         !add_owned(json, "methods", texts_json(missing->methods, missing->method_count))) {
         cJSON_Delete(json);
         return NULL;
@@ -568,10 +575,11 @@ static cJSON *missing_row_json(const runtime_install_missing *missing) {
 
 static cJSON *javascript_json(const runtime_install_javascript *javascript) {
     cJSON *json = cJSON_CreateObject();
-    if (json == NULL || !add_text(json, "name", javascript->name) || !add_text(json, "version", javascript->version) ||
-        !add_text(json, "executable", javascript->executable) ||
+    if (json == NULL || !runtime_json_add_text(json, "name", javascript->name) ||
+        !runtime_json_add_text(json, "version", javascript->version) ||
+        !runtime_json_add_text(json, "executable", javascript->executable) ||
         cJSON_AddBoolToObject(json, "fetched", javascript->fetched != 0) == NULL ||
-        !add_text(json, "source", named(JAVASCRIPT_SOURCES, 3, javascript->source))) {
+        !runtime_json_add_text(json, "source", named(JAVASCRIPT_SOURCES, 3, javascript->source))) {
         cJSON_Delete(json);
         return NULL;
     }

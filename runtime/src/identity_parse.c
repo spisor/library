@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "segment.h"
+#include "ascii.h"
+#include "text_copy.h"
 
 #define LOCAL_PREFIX "local:"
 
@@ -12,24 +14,21 @@ static int is_lowercase(char character) {
     return character >= 'a' && character <= 'z';
 }
 
-static int is_digit(char character) {
-    return character >= '0' && character <= '9';
-}
-
 static int is_ascii_whitespace(char character) {
     return character == ' ' || (character >= '\t' && character <= '\r');
 }
 
 static int is_forge_character(char character) {
-    return is_lowercase(character) || is_digit(character) || character == '-';
+    return is_lowercase(character) || spisor_is_ascii_digit(character) || character == '-';
 }
 
 static int is_host_character(char character) {
-    return is_lowercase(character) || is_digit(character) || character == '.' || character == '-';
+    return is_lowercase(character) || spisor_is_ascii_digit(character) || character == '.' || character == '-';
 }
 
 static int is_segment_character(char character) {
-    return is_lowercase(character) || is_digit(character) || character == '.' || character == '_' || character == '-';
+    return is_lowercase(character) || spisor_is_ascii_digit(character) || character == '.' || character == '_' ||
+           character == '-';
 }
 
 static const char *run_of(const char *cursor, int (*accepts)(char)) {
@@ -100,7 +99,7 @@ static int parse_forge(const char *id, runtime_identity *parsed) {
     if (after_host == NULL || *after_host != ':') {
         return 0;
     }
-    const char *number_end = run_of(after_host + 1, is_digit);
+    const char *number_end = run_of(after_host + 1, spisor_is_ascii_digit);
     if (number_end == after_host + 1 || !is_valid_path(number_end)) {
         return 0;
     }
@@ -171,19 +170,11 @@ runtime_identity_folder_status runtime_identity_folder_name(const char *id, char
 }
 
 
-static char *copy_text(const char *text) {
-    char *copy = spisor_memory_allocate(strlen(text) + 1);
-    if (copy != NULL) {
-        strcpy(copy, text);
-    }
-    return copy;
-}
-
 char *runtime_item_folder(const char *key, int *unfit) {
     runtime_identity parsed;
     *unfit = 0;
     if (!runtime_identity_parse_id(key, &parsed)) {
-        return copy_text(key);
+        return spisor_copy_text(key);
     }
     char *folder = NULL;
     runtime_identity_folder_status status = runtime_identity_folder_name(key, &folder);
@@ -192,7 +183,7 @@ char *runtime_item_folder(const char *key, int *unfit) {
 }
 
 char *runtime_item_key_of_folder(const char *folder) {
-    char *key = copy_text(folder);
+    char *key = spisor_copy_text(folder);
     for (char *at = key; at != NULL && *at != '\0'; at++) {
         *at = *at == '+' ? ':' : *at == '=' ? '/' : *at;
     }

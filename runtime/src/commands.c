@@ -25,6 +25,8 @@
 #include "shim_format.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "json_members.h"
+#include "host_path.h"
 
 #define COMMAND_NAME_LIMIT 64
 #define FALLBACK_LIMIT 999
@@ -57,10 +59,6 @@ typedef struct command_call {
 } command_call;
 
 typedef int (*command_step)(command_call *call);
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static int refuse(command_call *call, const char *fix, const char *format, const char *subject) {
     snprintf(call->reason, sizeof call->reason, format, subject);
@@ -148,11 +146,6 @@ static const char *arguments_defect(const cJSON *arguments) {
     return NULL;
 }
 
-static char *joined(const char *directory, const char *name) {
-    const char *segments[2] = {directory, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static cJSON *change_of(const char *kind, const char *member, const char *value) {
     cJSON *change = cJSON_CreateObject();
     if (change == NULL || cJSON_AddStringToObject(change, "kind", kind) == NULL ||
@@ -174,7 +167,7 @@ static char *shim_file(const char *shims, const char *name, size_t index) {
     } else {
         snprintf(file_name, sizeof file_name, "%s", name);
     }
-    return joined(shims, file_name);
+    return runtime_joined(shims, file_name);
 }
 
 #if defined(_WIN32)
@@ -395,7 +388,7 @@ static int has_extension_file(const char *directory, const char *name, const cha
         return 0;
     }
     snprintf(file_name, sizeof file_name, "%s%.*s", name, (int)length, extension);
-    char *path = joined(directory, file_name);
+    char *path = runtime_joined(directory, file_name);
     int found = is_file_entry(path, out_of_memory);
     spisor_memory_release(path);
     return found;
@@ -417,7 +410,7 @@ static int is_held_in(const char *directory, const char *name, const char *exten
     if (!named_with_extension) {
         return 0;
     }
-    char *bare = joined(directory, name);
+    char *bare = runtime_joined(directory, name);
     int found = is_file_entry(bare, out_of_memory);
     spisor_memory_release(bare);
     return found;
@@ -425,7 +418,7 @@ static int is_held_in(const char *directory, const char *name, const char *exten
 #else
 static int is_held_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
     (void)extensions;
-    char *path = joined(directory, name);
+    char *path = runtime_joined(directory, name);
     *out_of_memory = path == NULL;
     struct stat status;
     int found = path != NULL && stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
@@ -482,14 +475,14 @@ static cJSON *commands_of(const cJSON *registration) {
 }
 
 static int is_active(const cJSON *entry) {
-    const char *state = text_of(entry, "state");
+    const char *state = runtime_json_text(entry, "state");
     return state != NULL && strcmp(state, "active") == 0;
 }
 
 static cJSON *active_named(const cJSON *registration, const char *name) {
     cJSON *entry;
     cJSON_ArrayForEach(entry, commands_of(registration)) {
-        if (is_active(entry) && names_equal(text_of(entry, "name"), name)) {
+        if (is_active(entry) && names_equal(runtime_json_text(entry, "name"), name)) {
             return entry;
         }
     }
@@ -510,7 +503,7 @@ static cJSON *entry_for_requested(const cJSON *registration, const char *request
     cJSON *deleted = NULL;
     cJSON *entry;
     cJSON_ArrayForEach(entry, commands_of(registration)) {
-        if (!names_equal(text_of(entry, "requested"), requested)) {
+        if (!names_equal(runtime_json_text(entry, "requested"), requested)) {
             continue;
         }
         if (is_active(entry)) {
@@ -551,7 +544,7 @@ static name_hold registration_holds(const char *state, const char *file_name, co
  * state/bin, which is_name_held checks on the disk, so its names stay held.
  */
 static name_hold is_held_by_a_command(const char *state, const char *name) {
-    char *directory = joined(state, "hosts");
+    char *directory = runtime_joined(state, "hosts");
     runtime_directory_listing listing;
     if (directory == NULL) {
         return NAME_HOLD_OUT_OF_MEMORY;
@@ -748,10 +741,10 @@ static cJSON *shim_record(const command_call *call, const char *name, size_t ind
     cJSON *found = NULL;
     cJSON *entry;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(call->registration, "changes")) {
-        const char *kind = text_of(entry, "kind");
+        const char *kind = runtime_json_text(entry, "kind");
         if (found == NULL && kind != NULL && strcmp(kind, "file") == 0 &&
             !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "reversed")) &&
-            runtime_change_paths_equal(text_of(entry, "path"), path)) {
+            runtime_change_paths_equal(runtime_json_text(entry, "path"), path)) {
             found = entry;
         }
     }
@@ -834,7 +827,7 @@ static int answer_existing(command_call *call, cJSON *entry) {
         call->answers_name = 0;
         return 1;
     }
-    snprintf(call->name, sizeof call->name, "%s", text_of(entry, "name"));
+    snprintf(call->name, sizeof call->name, "%s", runtime_json_text(entry, "name"));
     call->answers_name = 1;
     return make_shim(call, call->name);
 }
@@ -1044,7 +1037,7 @@ spisor_status runtime_commands_serve(runtime_command_operation operation, const 
         return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the call carries no host",
                                  "pass host as the id the host registered with");
     }
-    call.shims = joined(call.state, "bin");
+    call.shims = runtime_joined(call.state, "bin");
     status = call.shims == NULL ? SPISOR_OUT_OF_MEMORY : run_locked(&call, STEPS[operation], refusal);
     if (status == SPISOR_OK && call.answers_name) {
         snprintf(name, RUNTIME_COMMAND_NAME_SIZE, "%s", call.name);

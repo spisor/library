@@ -12,6 +12,7 @@
 #include "run_records.h"
 #include "spisor/path.h"
 #include "updates.h"
+#include "json_members.h"
 
 #define HEADER "the updates header"
 #define APPLY_SHAPE SPISOR_SHAPE_THROUGH(runtime_updates_apply_argument, platform)
@@ -27,10 +28,6 @@
 
 static const char *const OUTCOMES[] = {NULL, "skipped", "unchanged", "changed", "failed"};
 static const char *const OPERATIONS[] = {NULL, "update", "remove"};
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 static uint32_t index_of(const char *const *names, uint32_t count, const char *name) {
     for (uint32_t index = 1; name != NULL && index < count; index++) {
@@ -76,10 +73,6 @@ static spisor_status check_settings(const spisor_value *settings, spisor_refusal
     return status == SPISOR_MALFORMED ? runtime_refuse_member(refusal, "settings", HEADER) : status;
 }
 
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
-}
-
 static int add_texts(cJSON *object, const char *name, const char *const *texts, size_t count) {
     cJSON *array = cJSON_AddArrayToObject(object, name);
     for (size_t index = 0; array != NULL && index < count; index++) {
@@ -95,7 +88,7 @@ static int add_texts(cJSON *object, const char *name, const char *const *texts, 
 static int add_versions(cJSON *object, const char *name, const runtime_item_version *versions, size_t count) {
     cJSON *map = cJSON_AddObjectToObject(object, name);
     for (size_t index = 0; map != NULL && index < count; index++) {
-        if (!add_text(map, versions[index].id, versions[index].version)) {
+        if (!runtime_json_add_text(map, versions[index].id, versions[index].version)) {
             return 0;
         }
     }
@@ -105,7 +98,7 @@ static int add_versions(cJSON *object, const char *name, const runtime_item_vers
 static int add_defaults(cJSON *object, const runtime_updates_default *defaults, size_t count) {
     cJSON *map = cJSON_AddObjectToObject(object, "defaults");
     for (size_t index = 0; map != NULL && index < count; index++) {
-        if (!add_text(map, defaults[index].binding, defaults[index].plugin)) {
+        if (!runtime_json_add_text(map, defaults[index].binding, defaults[index].plugin)) {
             return 0;
         }
     }
@@ -116,8 +109,8 @@ static int add_damaged(cJSON *object, const runtime_item_version *damaged, size_
     cJSON *array = cJSON_AddArrayToObject(object, "problems");
     for (size_t index = 0; array != NULL && index < count; index++) {
         cJSON *entry = cJSON_CreateObject();
-        if (entry == NULL || !add_text(entry, "id", damaged[index].id) ||
-            !add_text(entry, "version", damaged[index].version) || !cJSON_AddItemToArray(array, entry)) {
+        if (entry == NULL || !runtime_json_add_text(entry, "id", damaged[index].id) ||
+            !runtime_json_add_text(entry, "version", damaged[index].version) || !cJSON_AddItemToArray(array, entry)) {
             cJSON_Delete(entry);
             return 0;
         }
@@ -185,9 +178,9 @@ static spisor_status fill_problems(void **storage, const cJSON *array, const run
     *filled = problems;
     cJSON_ArrayForEach(entry, array) {
         runtime_updates_problem *each = &problems[(*count)++];
-        if (!runtime_storage_copy(storage, text_of(entry, "id"), &each->id) ||
-            !runtime_storage_copy(storage, text_of(entry, "message"), &each->detail) ||
-            !runtime_storage_copy(storage, text_of(entry, "fix"), &each->fix)) {
+        if (!runtime_storage_copy(storage, runtime_json_text(entry, "id"), &each->id) ||
+            !runtime_storage_copy(storage, runtime_json_text(entry, "message"), &each->detail) ||
+            !runtime_storage_copy(storage, runtime_json_text(entry, "fix"), &each->fix)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -205,8 +198,8 @@ static spisor_status fill_sources(void **storage, const cJSON *array, const runt
     *filled = sources;
     cJSON_ArrayForEach(entry, array) {
         runtime_updates_source_check *each = &sources[(*count)++];
-        each->outcome = index_of(OUTCOMES, 5, text_of(entry, "kind"));
-        if (!runtime_storage_copy(storage, text_of(entry, "detail"), &each->detail)) {
+        each->outcome = index_of(OUTCOMES, 5, runtime_json_text(entry, "kind"));
+        if (!runtime_storage_copy(storage, runtime_json_text(entry, "detail"), &each->detail)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -244,7 +237,8 @@ spisor_status runtime_fill_apply_plan(void **storage, const cJSON *answered, run
         status = fill_problems(storage, member_of(answered, "unrecorded"), &answer->unrecorded,
                                &answer->unrecorded_count);
     }
-    if (status == SPISOR_OK && !runtime_storage_copy(storage, text_of(answered, "runRecord"), &answer->run_record)) {
+    if (status == SPISOR_OK &&
+        !runtime_storage_copy(storage, runtime_json_text(answered, "runRecord"), &answer->run_record)) {
         status = SPISOR_OUT_OF_MEMORY;
     }
     return status;
@@ -298,7 +292,7 @@ static spisor_status serve_apply(const runtime_updates_apply_argument *argument,
                                             : fill_apply(answered, answer);
     if (answered != NULL && status != SPISOR_OK) {
         runtime_release_stored_answer(answer, APPLY_ANSWER_SHAPE);
-        spisor_remove_file_in_place(text_of(answered, "runRecord"));
+        spisor_remove_file_in_place(runtime_json_text(answered, "runRecord"));
     }
     cJSON_Delete(answered);
     cJSON_Delete(call);
@@ -505,11 +499,11 @@ static spisor_status fill_host_checks(void **storage, const cJSON *object, const
 
 static spisor_status fill_application(void **storage, const cJSON *member, runtime_updates_application *each) {
     const cJSON *unrecorded = member_of(member, "unrecorded");
-    each->operation = index_of(OPERATIONS, 3, text_of(member, "operation"));
+    each->operation = index_of(OPERATIONS, 3, runtime_json_text(member, "operation"));
     return runtime_storage_copy(storage, member->string, &each->loader) &&
-                   runtime_storage_copy(storage, text_of(member, "version"), &each->version) &&
-                   runtime_storage_copy(storage, text_of(unrecorded, "message"), &each->unrecorded_detail) &&
-                   runtime_storage_copy(storage, text_of(unrecorded, "fix"), &each->unrecorded_fix)
+                   runtime_storage_copy(storage, runtime_json_text(member, "version"), &each->version) &&
+                   runtime_storage_copy(storage, runtime_json_text(unrecorded, "message"), &each->unrecorded_detail) &&
+                   runtime_storage_copy(storage, runtime_json_text(unrecorded, "fix"), &each->unrecorded_fix)
                ? SPISOR_OK
                : SPISOR_OUT_OF_MEMORY;
 }

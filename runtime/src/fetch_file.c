@@ -4,6 +4,8 @@
 
 #include "fetch_file.h"
 #include "allocation.h"
+#include "ascii.h"
+#include "path_separator.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -15,26 +17,11 @@
 #endif
 
 #include "file_stream.h"
+#include "pause.h"
 #include "paths.h"
 
 #define FILE_CHUNK 65536
 #define FILE_URL_READ_FIX "check that the local catalog's files are where its index says"
-
-static int is_hex_digit(char character) {
-    return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') ||
-           (character >= 'A' && character <= 'F');
-}
-
-static int hex_value(char character) {
-    if (character >= '0' && character <= '9') {
-        return character - '0';
-    }
-    return (character | 0x20) - 'a' + 10;
-}
-
-static int is_separator_byte(int byte) {
-    return byte == '/' || (RUNTIME_HOST_IS_WINDOWS && byte == '\\');
-}
 
 typedef enum decoding {
     DECODED,
@@ -49,11 +36,12 @@ static decoding percent_decode(const char *encoded, size_t length, char *decoded
             decoded[written++] = encoded[index];
             continue;
         }
-        if (index + 2 >= length || !is_hex_digit(encoded[index + 1]) || !is_hex_digit(encoded[index + 2])) {
+        if (index + 2 >= length || spisor_hex_value(encoded[index + 1]) < 0 ||
+            spisor_hex_value(encoded[index + 2]) < 0) {
             return UNDECODABLE;
         }
-        int byte = hex_value(encoded[index + 1]) * 16 + hex_value(encoded[index + 2]);
-        if (is_separator_byte(byte)) {
+        int byte = spisor_hex_value(encoded[index + 1]) * 16 + spisor_hex_value(encoded[index + 2]);
+        if (spisor_is_host_separator((char)byte)) {
             return ENCODED_SEPARATOR;
         }
         if (byte == 0) {
@@ -184,12 +172,7 @@ static void stall_if_asked(const char *url) {
     if (stalled_url_part == NULL || strstr(url, stalled_url_part) == NULL) {
         return;
     }
-#if defined(_WIN32)
-    Sleep(stall_milliseconds);
-#else
-    struct timespec pause = {(time_t)(stall_milliseconds / 1000), (long)(stall_milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
+    runtime_pause_milliseconds(stall_milliseconds);
 }
 #else
 static void stall_if_asked(const char *url) {

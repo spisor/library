@@ -25,6 +25,8 @@
 #include "spisor/json_kind.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "host_path.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -50,13 +52,8 @@ static char scratch[1024];
 static char cache[1400];
 static char state[1400];
 
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static char *in_cache(const char *rest) {
-    return joined(cache, rest);
+    return runtime_joined(cache, rest);
 }
 
 static int exists_in_cache(const char *rest) {
@@ -67,14 +64,14 @@ static int exists_in_cache(const char *rest) {
 }
 
 static void write_file(const char *path, const char *content) {
-    char *parent = joined(path, "..");
+    char *parent = runtime_joined(path, "..");
     CHECK(spisor_make_directories(parent) == SPISOR_OK);
     spisor_memory_release(parent);
     CHECK(spisor_replace_file(path, (const uint8_t *)content, strlen(content)) == SPISOR_OK);
 }
 
 static void write_in(const char *base, const char *rest, const char *content) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     write_file(path, content);
     spisor_memory_release(path);
 }
@@ -85,7 +82,7 @@ static char *read_text(const char *path) {
 }
 
 static void expect_file_text(const char *base, const char *rest, const char *expected, const char *label) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     char *text = read_text(path);
     check_text(text, expected, label);
     spisor_memory_release(text);
@@ -103,7 +100,7 @@ static void sha256_of_text(const char *text, char out[NAULA_SHA256_HEX_SIZE]) {
 static char *source_url(const char *name, const char *content) {
     char rest[256];
     snprintf(rest, sizeof rest, "sources/%s", name);
-    char *path = joined(scratch, rest);
+    char *path = runtime_joined(scratch, rest);
     write_file(path, content);
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
@@ -114,7 +111,7 @@ static char *source_url(const char *name, const char *content) {
 static void remove_source(const char *name) {
     char rest[256];
     snprintf(rest, sizeof rest, "sources/%s", name);
-    char *path = joined(scratch, rest);
+    char *path = runtime_joined(scratch, rest);
     CHECK(runtime_remove_file_entry(path) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(path);
 }
@@ -799,7 +796,7 @@ static void it_answers_damaged_for_a_corrupted_file_naming_it(void) {
 static void it_answers_damaged_for_a_missing_file(void) {
     start_cache("missing");
     char *directory = marked_bundle("a", "1.0.0", 1);
-    char *file = joined(directory, "index.js");
+    char *file = runtime_joined(directory, "index.js");
     CHECK(runtime_remove_file_entry(file) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(file);
     expect_damaged(check_directory(directory), "index.js", "is missing", "missing");
@@ -928,7 +925,7 @@ static void age_tree(const char *path, double milliseconds) {
     runtime_directory_listing listing;
     CHECK(runtime_list_directory(path, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
-        char *child = joined(path, listing.entries[index].name);
+        char *child = runtime_joined(path, listing.entries[index].name);
         if (listing.entries[index].is_directory) {
             age_tree(child, milliseconds);
         } else {
@@ -1020,7 +1017,7 @@ static void it_does_not_follow_a_reference_file_s_names_out_of_the_bundles_folde
     start_cache("sweep-escape");
     installed_bundle("a", "1.0.0", 1);
     installed_bundle("a", "2.0.0", 1);
-    char *outside = joined(scratch, "outside");
+    char *outside = runtime_joined(scratch, "outside");
     CHECK(spisor_make_directories(outside) == SPISOR_OK);
     record_references("claude-code", "{\"run\":{\"..\":\"..\",\"a\":\"../../../outside\"},\"next\":{\"a\":\"../..\"}}");
     expect_removed("[\"a@1.0.0\"]", "escape");
@@ -1070,14 +1067,14 @@ static void it_removes_an_unmarked_bundle_version_whose_newest_file_is_more_than
 }
 
 static int exists_in_state(const char *rest) {
-    char *path = joined(state, rest);
+    char *path = runtime_joined(state, rest);
     int exists = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
     spisor_memory_release(path);
     return exists;
 }
 
 static void age_in_state(const char *rest, double hours) {
-    char *path = joined(state, rest);
+    char *path = runtime_joined(state, rest);
     set_modified(path, now_milliseconds() - hours * HOUR_MILLISECONDS);
     spisor_memory_release(path);
 }
@@ -1102,10 +1099,10 @@ static void it_removes_a_result_file_untouched_for_a_day_and_keeps_a_fresh_one(v
 /** A results folder that is a link leads outside the state place, so a sweep never deletes through it. */
 static void it_leaves_a_results_folder_that_is_a_link_alone(void) {
     start_cache("sweep-results-link");
-    char *elsewhere = joined(scratch, "elsewhere");
-    char *results = joined(state, "results");
+    char *elsewhere = runtime_joined(scratch, "elsewhere");
+    char *results = runtime_joined(state, "results");
     write_in(elsewhere, "1-1.json", "\"outside\"");
-    char *outside = joined(elsewhere, "1-1.json");
+    char *outside = runtime_joined(elsewhere, "1-1.json");
     set_modified(outside, now_milliseconds() - 25 * HOUR_MILLISECONDS);
     CHECK(spisor_make_directories(state) == SPISOR_OK);
     if (create_folder_link_or_skip(results, elsewhere)) {
@@ -1174,7 +1171,7 @@ static void it_skips_a_reference_file_that_is_not_two_maps_of_versions(void) {
     record_references("broken", "{");
     record_references("flat", "{\"a\":\"3.0.0\"}");
     record_references("wrong", "{\"run\":{\"a\":1,\"b\":\"3.0.0\"},\"next\":{\"a\":\"4.0.0\"}}");
-    char *folder = joined(state, "bundles/folder.json");
+    char *folder = runtime_joined(state, "bundles/folder.json");
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
     spisor_memory_release(folder);
     expect_removed("[\"a@3.0.0\",\"a@4.0.0\"]", "broken references");
@@ -1218,7 +1215,7 @@ static void write_run_record(const char *host, const char *name, long pid, doubl
 static int run_record_present(const char *host, const char *name) {
     char rest[512];
     snprintf(rest, sizeof rest, "bundles/runs/%s/%s", host, name);
-    char *path = joined(state, rest);
+    char *path = runtime_joined(state, rest);
     int present = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
     spisor_memory_release(path);
     return present;
@@ -1323,19 +1320,12 @@ static DWORD WINAPI sweeping_entry(LPVOID argument) {
     return 0;
 }
 
-static void pause_milliseconds(unsigned milliseconds) {
-    Sleep(milliseconds);
-}
 #else
 static void *sweeping_entry(void *argument) {
     sweep_in_background(argument);
     return NULL;
 }
 
-static void pause_milliseconds(unsigned milliseconds) {
-    struct timespec delay = {(time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000L};
-    nanosleep(&delay, NULL);
-}
 #endif
 
 static void it_sweeps_only_while_it_holds_the_registry_lock(void) {
@@ -1353,7 +1343,7 @@ static void it_sweeps_only_while_it_holds_the_registry_lock(void) {
     pthread_t thread;
     CHECK(pthread_create(&thread, NULL, sweeping_entry, &job) == 0);
 #endif
-    pause_milliseconds(300);
+    runtime_pause_milliseconds(300);
     CHECK(!job.finished);
     CHECK(bundle_present("a", "1.0.0"));
     spisor_unlock(guard);

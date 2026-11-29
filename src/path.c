@@ -1,5 +1,6 @@
 #include "spisor/path.h"
 #include "allocation.h"
+#include "path_separator.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -93,12 +94,8 @@ static int is_posix_separator(char character) {
     return character == '/';
 }
 
-static int is_win32_separator(char character) {
-    return character == '/' || character == '\\';
-}
-
 static int is_separator(int windows, char character) {
-    return windows ? is_win32_separator(character) : is_posix_separator(character);
+    return windows ? spisor_is_any_separator(character) : is_posix_separator(character);
 }
 
 static int is_drive_letter(char character) {
@@ -281,7 +278,7 @@ static int is_reserved_name(path_view path, size_t colon_index) {
 }
 
 static size_t skip_while(path_view path, size_t index, int separators) {
-    while (index < path.length && is_win32_separator(path.data[index]) == separators) {
+    while (index < path.length && spisor_is_any_separator(path.data[index]) == separators) {
         index++;
     }
     return index;
@@ -348,7 +345,7 @@ static void match_drive_or_reserved_root(path_view path, win32_root *root) {
     if (is_drive_letter(path.data[0]) && colon_index == 1) {
         set_device(root, "", path.data, 2);
         root->root_end = 2;
-        if (path.length > 2 && is_win32_separator(path.data[2])) {
+        if (path.length > 2 && spisor_is_any_separator(path.data[2])) {
             root->is_absolute = 1;
             root->root_end = 3;
         }
@@ -363,7 +360,7 @@ static int tail_could_read_as_absolute(path_view path, const text *tail) {
         return 1;
     }
     for (size_t index = index_of(path, ':', 0); index != NOT_FOUND; index = index_of(path, ':', index + 1)) {
-        if (index == path.length - 1 || is_win32_separator(path.data[index + 1])) {
+        if (index == path.length - 1 || spisor_is_any_separator(path.data[index + 1])) {
             return 1;
         }
     }
@@ -398,9 +395,9 @@ static char *win32_normalize(path_view path) {
     if (path.length == 1) {
         return is_posix_separator(path.data[0]) ? copy_of("\\", 1) : copy_of(path.data, 1);
     }
-    if (is_win32_separator(path.data[0])) {
+    if (spisor_is_any_separator(path.data[0])) {
         root.is_absolute = 1;
-        if (is_win32_separator(path.data[1])) {
+        if (spisor_is_any_separator(path.data[1])) {
             char *finished = match_double_separator_root(path, &root);
             if (finished != NULL) {
                 spisor_memory_release(root.device.data);
@@ -420,7 +417,7 @@ static char *win32_normalize(path_view path) {
     if (tail.length == 0 && !root.is_absolute) {
         text_append_string(&tail, ".");
     }
-    if (tail.length > 0 && is_win32_separator(path.data[path.length - 1])) {
+    if (tail.length > 0 && spisor_is_any_separator(path.data[path.length - 1])) {
         text_append_string(&tail, "\\");
     }
     return win32_assemble(path, &root, &tail);
@@ -448,19 +445,19 @@ static int has_reserved_part(const text *joined) {
 static size_t leading_separators_to_collapse(const char *first_part, const text *joined) {
     size_t first_length = strlen(first_part);
     size_t count = 0;
-    if (is_win32_separator(first_part[0])) {
+    if (spisor_is_any_separator(first_part[0])) {
         count++;
-        if (first_length > 1 && is_win32_separator(first_part[1])) {
+        if (first_length > 1 && spisor_is_any_separator(first_part[1])) {
             count++;
             if (first_length > 2) {
-                if (!is_win32_separator(first_part[2])) {
+                if (!spisor_is_any_separator(first_part[2])) {
                     return 0;
                 }
                 count++;
             }
         }
     }
-    while (count < joined->length && is_win32_separator(joined->data[count])) {
+    while (count < joined->length && spisor_is_any_separator(joined->data[count])) {
         count++;
     }
     return count >= 2 ? count : 0;
@@ -525,8 +522,8 @@ int spisor_path_is_absolute(int windows, const char *path) {
     if (length == 0) {
         return 0;
     }
-    return is_win32_separator(path[0]) ||
-           (length > 2 && is_drive_letter(path[0]) && path[1] == ':' && is_win32_separator(path[2]));
+    return spisor_is_any_separator(path[0]) ||
+           (length > 2 && is_drive_letter(path[0]) && path[1] == ':' && spisor_is_any_separator(path[2]));
 }
 
 static int starts_with_home_marker(const char *path) {

@@ -9,7 +9,7 @@
 static char scratch[1024];
 
 static char *scratch_file(const char *name, const char *content) {
-    char *path = joined(scratch, name);
+    char *path = runtime_joined(scratch, name);
     if (content != NULL) {
         write_file(path, content);
     }

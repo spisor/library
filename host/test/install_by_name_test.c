@@ -53,7 +53,7 @@ static void set_variable(const char *name, const char *value) {
 }
 
 static void register_application(void) {
-    char *home = joined(world.base.root, "app-home");
+    char *home = runtime_joined(world.base.root, "app-home");
     cJSON *registration = cJSON_CreateObject();
     cJSON_AddStringToObject(registration, "id", APPLICATION_HOST);
     cJSON_AddStringToObject(registration, "kind", "host");
@@ -84,7 +84,7 @@ static void list_marketplaces(const char *const *ids, const char *const *copies,
         char file[64];
         snprintf(file, sizeof file, "marketplaces/%s.json", ids[index]);
         write_in(world.base.root, file, copies[index]);
-        char *path = joined(world.base.root, file);
+        char *path = runtime_joined(world.base.root, file);
         char *url = NULL;
         runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
         cJSON *entry = cJSON_CreateObject();
@@ -111,8 +111,8 @@ static void list_one_marketplace(const char *copy) {
 static void start_capture(void) {
     fflush(stdout);
     fflush(stderr);
-    saved_out_path = joined(world.base.root, "captured-out.txt");
-    saved_err_path = joined(world.base.root, "captured-err.txt");
+    saved_out_path = runtime_joined(world.base.root, "captured-out.txt");
+    saved_err_path = runtime_joined(world.base.root, "captured-err.txt");
     saved_out_descriptor = duplicate_descriptor(1);
     saved_err_descriptor = duplicate_descriptor(2);
     int out = open_for_writing(saved_out_path);
@@ -410,7 +410,7 @@ static void write_release(void) {
              "\"dist/index.js\":{\"url\":\"index.js\",\"sha256\":\"%s\",\"size\":%d}}}}}",
              manifest_digest, (int)strlen(MANIFEST), entry_digest, (int)strlen(ENTRY));
     write_in(fixture_root, "release/weivel-index.json", index);
-    char *index_path = joined(fixture_root, "release/weivel-index.json");
+    char *index_path = runtime_joined(fixture_root, "release/weivel-index.json");
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, index_path, &url);
     snprintf(release_json, sizeof release_json, "{\"assets\":[{\"name\":\"weivel-index.json\",\"browser_download_url\":\"%s\"}]}", url);

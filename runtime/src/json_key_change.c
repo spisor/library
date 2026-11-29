@@ -14,6 +14,7 @@
 #include "spisor/javascript.h"
 #include "spisor/json_file.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 static const char *const unreadable_object = "the file is not a readable JSON object; it was left unchanged";
 
@@ -32,15 +33,6 @@ static runtime_change_step refuse(runtime_change_note *note, const char *reason,
 static runtime_change_step fail(runtime_change_note *note, const char *reason, const char *path) {
     write_note(note, "%s: %s", reason, path);
     return RUNTIME_CHANGE_FAILED;
-}
-
-static runtime_change_step out_of_memory(runtime_change_note *note) {
-    write_note(note, "memory ran out");
-    return RUNTIME_CHANGE_OUT_OF_MEMORY;
-}
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
 }
 
 static const cJSON *key_of(const cJSON *change) {
@@ -65,7 +57,7 @@ static int is_string_list(const cJSON *key) {
 }
 
 const char *runtime_json_key_defect(const cJSON *change) {
-    const char *file = text_of(change, "file");
+    const char *file = runtime_json_text(change, "file");
     const cJSON *create = cJSON_GetObjectItemCaseSensitive(change, "create");
     if (file == NULL || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, file)) {
         return "a json-key change needs an absolute file";
@@ -164,7 +156,7 @@ static int set_digest(cJSON *record, const char *member, const char *bytes, size
 static int digest_is(const cJSON *record, const char *member, const char *bytes, size_t length) {
     char digest[RUNTIME_CHANGE_DIGEST_SIZE];
     runtime_change_digest((const uint8_t *)bytes, length, digest);
-    const char *recorded = text_of(record, member);
+    const char *recorded = runtime_json_text(record, member);
     return recorded != NULL && strcmp(recorded, digest) == 0;
 }
 
@@ -231,21 +223,21 @@ static int set_what_was_there(cJSON *record, cJSON *root, const cJSON *change, i
  */
 static runtime_change_step describe_edit(const cJSON *change, cJSON *root, const file_bytes *before, cJSON *record,
                                          json_edit_text *edited, runtime_change_note *note) {
-    const char *path = text_of(change, "file");
+    const char *path = runtime_json_text(change, "file");
     int missing_from = first_missing_depth(root, key_of(change));
     if (missing_from == -2) {
         return refuse(note, "a key on the path is not an object, so the key cannot be set", path);
     }
     json_edit_outcome outcome = json_edit_set(before->bytes, before->length, key_of(change), value_of(change), edited);
     if (outcome == JSON_EDIT_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (outcome != JSON_EDIT_DONE) {
         return refuse(note, unreadable_object, path);
     }
     return set_what_was_there(record, root, change, missing_from) && set_inverse(record, before, edited)
                ? RUNTIME_CHANGE_DONE
-               : out_of_memory(note);
+               : runtime_change_out_of_memory(note);
 }
 
 static const char *const recorded_members[] = {"file", "key", "value"};
@@ -257,7 +249,7 @@ static int asks_to_create(const cJSON *change) {
 static runtime_change_step record_created(const cJSON *change, cJSON **record, runtime_change_note *note) {
     json_edit_text created = {NULL, 0, {0, 0, 0}};
     if (!json_edit_new_document(key_of(change), value_of(change), &created)) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     *record = runtime_change_record_with(change, recorded_members, 3);
     int complete = *record != NULL && set_number(*record, "createdFrom", 0) &&
@@ -267,7 +259,7 @@ static runtime_change_step record_created(const cJSON *change, cJSON **record, r
     if (!complete) {
         cJSON_Delete(*record);
         *record = NULL;
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     return RUNTIME_CHANGE_DONE;
 }
@@ -276,7 +268,7 @@ static runtime_change_step record_edit(const cJSON *change, cJSON *root, const f
                                        runtime_change_note *note) {
     *record = runtime_change_record_with(change, recorded_members, 3);
     if (*record == NULL) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     json_edit_text edited = {NULL, 0, {0, 0, 0}};
     runtime_change_step step = describe_edit(change, root, before, *record, &edited, note);
@@ -293,10 +285,10 @@ static runtime_change_step prepare_existing(const cJSON *change, const file_byte
     int out_of_memory_reading = 0;
     cJSON *root = object_in(before, &out_of_memory_reading);
     if (out_of_memory_reading) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (root == NULL) {
-        return refuse(note, unreadable_object, text_of(change, "file"));
+        return refuse(note, unreadable_object, runtime_json_text(change, "file"));
     }
     const cJSON *current = value_at(root, key_of(change));
     runtime_change_step step = current != NULL && cJSON_Compare(current, value_of(change), 1)
@@ -307,15 +299,15 @@ static runtime_change_step prepare_existing(const cJSON *change, const file_byte
 }
 
 runtime_change_step runtime_json_key_prepare(const cJSON *change, cJSON **record, runtime_change_note *note) {
-    const char *path = text_of(change, "file");
+    const char *path = runtime_json_text(change, "file");
     file_bytes before = read_bytes(path);
     if (before.out_of_memory) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (before.bytes == NULL) {
         runtime_entry_kind found = runtime_probe_entry(path);
         if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
-            return out_of_memory(note);
+            return runtime_change_out_of_memory(note);
         }
         if (found == RUNTIME_ENTRY_MISSING && asks_to_create(change)) {
             return record_created(change, record, note);
@@ -330,10 +322,10 @@ runtime_change_step runtime_json_key_prepare(const cJSON *change, cJSON **record
 
 /** Records the created file's digest before it creates the file, so memory running out never leaves it created. */
 static runtime_change_step perform_created(const cJSON *change, cJSON *record, runtime_change_note *note) {
-    const char *path = text_of(change, "file");
+    const char *path = runtime_json_text(change, "file");
     json_edit_text created = {NULL, 0, {0, 0, 0}};
     if (!json_edit_new_document(key_of(change), value_of(change), &created)) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     int recorded = set_digest(record, "after", created.bytes, created.length);
     runtime_entry_outcome made = recorded
@@ -341,7 +333,7 @@ static runtime_change_step perform_created(const cJSON *change, cJSON *record, r
                                      : RUNTIME_ENTRY_FAILED;
     spisor_memory_release(created.bytes);
     if (!recorded || made == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (made == RUNTIME_ENTRY_EXISTS) {
         return refuse(note, "something already exists where the JSON file would be created; it was left unchanged",
@@ -356,11 +348,11 @@ static runtime_change_step perform_created(const cJSON *change, cJSON *record, r
 /** Validates, edits and writes the one buffer read, and records the edit made to it. */
 static runtime_change_step perform_edit(const cJSON *change, cJSON *record, const file_bytes *current,
                                         runtime_change_note *note) {
-    const char *path = text_of(change, "file");
+    const char *path = runtime_json_text(change, "file");
     int out_of_memory_reading = 0;
     cJSON *root = object_in(current, &out_of_memory_reading);
     if (out_of_memory_reading) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (root == NULL) {
         return refuse(note, unreadable_object, path);
@@ -373,7 +365,7 @@ static runtime_change_step perform_edit(const cJSON *change, cJSON *record, cons
         written = spisor_replace_file(path, (const uint8_t *)edited.bytes, edited.length);
     }
     if (written == SPISOR_OUT_OF_MEMORY) {
-        step = out_of_memory(note);
+        step = runtime_change_out_of_memory(note);
     } else if (written != SPISOR_OK) {
         step = fail(note, "the key could not be written", path);
     }
@@ -385,10 +377,10 @@ runtime_change_step runtime_json_key_perform(const cJSON *change, cJSON *record,
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "created"))) {
         return perform_created(change, record, note);
     }
-    file_bytes current = read_bytes(text_of(change, "file"));
+    file_bytes current = read_bytes(runtime_json_text(change, "file"));
     if (current.bytes == NULL) {
-        return current.out_of_memory ? out_of_memory(note)
-                                     : fail(note, "the JSON file could not be read", text_of(change, "file"));
+        return current.out_of_memory ? runtime_change_out_of_memory(note)
+                                     : fail(note, "the JSON file could not be read", runtime_json_text(change, "file"));
     }
     runtime_change_step step = perform_edit(change, record, &current, note);
     spisor_memory_release(current.bytes);
@@ -397,7 +389,7 @@ runtime_change_step runtime_json_key_perform(const cJSON *change, cJSON *record,
 
 runtime_change_presence runtime_json_key_is_on_disk(const cJSON *record) {
     spisor_json_file_state state;
-    cJSON *root = spisor_read_json_file(text_of(record, "file"), &state);
+    cJSON *root = spisor_read_json_file(runtime_json_text(record, "file"), &state);
     const cJSON *current = root == NULL ? NULL : value_at(root, key_of(record));
     int on_disk = current != NULL && cJSON_Compare(current, value_of(record), 1);
     cJSON_Delete(root);
@@ -423,12 +415,12 @@ static void key_text(const cJSON *key, char *text, size_t size) {
 static runtime_change_reversal drifted_key(const cJSON *record, const char *why, runtime_change_note *note) {
     char key[512];
     key_text(key_of(record), key, sizeof key);
-    write_note(note, "the key %s in %s %s; it was left", key, text_of(record, "file"), why);
+    write_note(note, "the key %s in %s %s; it was left", key, runtime_json_text(record, "file"), why);
     return RUNTIME_CHANGE_DRIFTED;
 }
 
 static runtime_change_reversal not_reversed(const cJSON *record, runtime_change_note *note) {
-    write_note(note, "the key's previous state could not be written back to %s", text_of(record, "file"));
+    write_note(note, "the key's previous state could not be written back to %s", runtime_json_text(record, "file"));
     return RUNTIME_CHANGE_NOT_REVERSED;
 }
 
@@ -442,7 +434,7 @@ static runtime_change_reversal reversal_out_of_memory(runtime_change_note *note)
 }
 
 static runtime_change_reversal remove_created_file(const cJSON *record, runtime_change_note *note) {
-    runtime_entry_outcome removed = runtime_remove_file_entry(text_of(record, "file"));
+    runtime_entry_outcome removed = runtime_remove_file_entry(runtime_json_text(record, "file"));
     if (removed == RUNTIME_ENTRY_OUT_OF_MEMORY) {
         return reversal_out_of_memory(note);
     }
@@ -452,7 +444,7 @@ static runtime_change_reversal remove_created_file(const cJSON *record, runtime_
 static runtime_change_reversal write_back(const cJSON *record, const json_edit_text *restored,
                                           runtime_change_note *note) {
     spisor_status written =
-        spisor_replace_file(text_of(record, "file"), (const uint8_t *)restored->bytes, restored->length);
+        spisor_replace_file(runtime_json_text(record, "file"), (const uint8_t *)restored->bytes, restored->length);
     if (written == SPISOR_OUT_OF_MEMORY) {
         return reversal_out_of_memory(note);
     }
@@ -470,7 +462,7 @@ static int number_of(const cJSON *record, const char *member, size_t *number) {
 
 /** The file before the change, by undoing the recorded splice; 0 unless that lands exactly on the pre-image. */
 static int undo_splice(const cJSON *record, const file_bytes *current, json_edit_text *restored) {
-    const char *replaced = text_of(record, "replaced");
+    const char *replaced = runtime_json_text(record, "replaced");
     size_t at = 0;
     size_t written = 0;
     if (replaced == NULL || !number_of(record, "spliceAt", &at) || !number_of(record, "writtenLength", &written) ||
@@ -487,7 +479,7 @@ static int undo_splice(const cJSON *record, const file_bytes *current, json_edit
 
 /** The previous value's own bytes as the file held them, or failing that the value written in place. */
 static json_edit_outcome restore_previous(const cJSON *record, const file_bytes *current, json_edit_text *edited) {
-    const char *replaced = text_of(record, "replaced");
+    const char *replaced = runtime_json_text(record, "replaced");
     if (replaced != NULL) {
         return json_edit_replace_value(current->bytes, current->length, key_of(record), replaced, strlen(replaced),
                                        edited);
@@ -558,7 +550,7 @@ static runtime_change_reversal reverse_drifted_file(const cJSON *record, const f
 }
 
 static runtime_change_reversal reverse_missing_file(const cJSON *record, runtime_change_note *note) {
-    runtime_entry_kind found = runtime_probe_entry(text_of(record, "file"));
+    runtime_entry_kind found = runtime_probe_entry(runtime_json_text(record, "file"));
     if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
         return reversal_out_of_memory(note);
     }
@@ -589,7 +581,7 @@ static runtime_change_reversal reverse_present_file(const cJSON *record, const f
 }
 
 runtime_change_reversal runtime_json_key_reverse(const cJSON *record, runtime_change_note *note) {
-    file_bytes current = read_bytes(text_of(record, "file"));
+    file_bytes current = read_bytes(runtime_json_text(record, "file"));
     if (current.out_of_memory) {
         return reversal_out_of_memory(note);
     }

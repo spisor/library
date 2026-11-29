@@ -13,6 +13,7 @@
 #include "runtime/install.h"
 #include "spisor/status.h"
 #include "spisor/value.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -35,7 +36,7 @@ typedef enum install_operation {
 } install_operation;
 
 static inline const char *install_place_of(const cJSON *request, const char *name) {
-    return cache_member_text(cJSON_GetObjectItemCaseSensitive(request, "places"), name);
+    return runtime_json_text(cJSON_GetObjectItemCaseSensitive(request, "places"), name);
 }
 
 /** The texts of a JSON array of strings, a non-string item read as NULL; NULL for an absent array. */
@@ -98,7 +99,7 @@ static inline spisor_status install_packages_call(const runtime_install_definiti
     runtime_install_packages_answer answer = SPISOR_INIT(runtime_install_packages_answer);
     spisor_status status;
     argument.portable = install_place_of(request, "portable");
-    argument.item = cache_member_text(request, "item");
+    argument.item = runtime_json_text(request, "item");
     argument.manifest_packages = catalog_request_value(held, request, "manifestPackages");
     status = install->packages(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
@@ -135,11 +136,11 @@ static inline spisor_status install_plan_call(const runtime_install_definition *
     runtime_install_plan_answer answer = SPISOR_INIT(runtime_install_plan_answer);
     spisor_status status;
     argument.portable = install_place_of(request, "portable");
-    argument.item = cache_member_text(request, "item");
+    argument.item = runtime_json_text(request, "item");
     argument.manifest_packages = catalog_request_value(held, request, "manifestPackages");
     argument.methods = install_texts_of(held, cJSON_GetObjectItemCaseSensitive(request, "methods"),
                                         &argument.method_count);
-    argument.chosen = cache_member_text(request, "chosen");
+    argument.chosen = runtime_json_text(request, "chosen");
     argument.installed_providers = install_texts_of(
         held, cJSON_GetObjectItemCaseSensitive(request, "installedProviders"), &argument.installed_provider_count);
     argument.catalog = catalog_request_value(held, request, "catalog");
@@ -180,7 +181,7 @@ static inline spisor_status install_detect_call(const runtime_install_definition
     spisor_status status;
     argument.portable = install_place_of(request, "portable");
     argument.cache = install_place_of(request, "cache");
-    argument.item = cache_member_text(request, "item");
+    argument.item = runtime_json_text(request, "item");
     argument.manifest_packages = catalog_request_value(held, request, "manifestPackages");
     status = install->detect(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
@@ -213,10 +214,10 @@ static inline spisor_status install_entry_call(const runtime_install_definition 
     spisor_status status;
     argument.state = install_place_of(request, "state");
     argument.cache = install_place_of(request, "cache");
-    argument.loader = cache_member_text(loader, "id");
-    argument.home = cache_member_text(loader, "home");
+    argument.loader = runtime_json_text(loader, "id");
+    argument.home = runtime_json_text(loader, "home");
     argument.application = catalog_request_value(held, loader, "application");
-    argument.language = cache_member_text(loader, "language");
+    argument.language = runtime_json_text(loader, "language");
     status = install->entry(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -252,8 +253,8 @@ static inline spisor_status install_runtime_call(const runtime_install_definitio
     runtime_install_runtime_argument argument = SPISOR_INIT(runtime_install_runtime_argument);
     runtime_install_runtime_answer answer = SPISOR_INIT(runtime_install_runtime_answer);
     spisor_status status;
-    argument.cache = cache_member_text(request, "cache");
-    argument.platform = cache_member_text(request, "platform");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.platform = runtime_json_text(request, "platform");
     argument.environment = install_environment_of(held, request, &argument.environment_count);
     status = install->runtime(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
@@ -266,7 +267,7 @@ static inline spisor_status install_runtime_call(const runtime_install_definitio
 static inline spisor_status install_application_call(const runtime_install_definition *install,
                                                      const cJSON *request, catalog_request *held, cJSON **tree,
                                                      spisor_refusal *refusal) {
-    const char *operation = cache_member_text(request, "operation");
+    const char *operation = runtime_json_text(request, "operation");
     runtime_install_application_argument argument = SPISOR_INIT(runtime_install_application_argument);
     runtime_install_application_answer answer = SPISOR_INIT(runtime_install_application_answer);
     spisor_status status;
@@ -274,7 +275,7 @@ static inline spisor_status install_application_call(const runtime_install_defin
     argument.portable = install_place_of(request, "portable");
     argument.state = install_place_of(request, "state");
     argument.cache = install_place_of(request, "cache");
-    argument.loader = cache_member_text(request, "loader");
+    argument.loader = runtime_json_text(request, "loader");
     argument.operation = operation != NULL && strcmp(operation, "update") == 0   ? RUNTIME_INSTALL_UPDATE
                          : operation != NULL && strcmp(operation, "remove") == 0 ? RUNTIME_INSTALL_REMOVE
                                                                                  : 0u;
@@ -328,8 +329,8 @@ static inline spisor_status install_register_loader_call(const runtime_install_d
     argument.state = install_place_of(request, "state");
     argument.cache = install_place_of(request, "cache");
     argument.environment = install_environment_of(held, request, &argument.environment_count);
-    argument.id = cache_member_text(request, "id");
-    argument.version = cache_member_text(request, "version");
+    argument.id = runtime_json_text(request, "id");
+    argument.version = runtime_json_text(request, "version");
     status = install->register_loader(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -350,13 +351,13 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
     runtime_install_by_id_answer answer = SPISOR_INIT(runtime_install_by_id_answer);
     spisor_status status;
     (void)held;
-    argument.id = cache_member_text(request, "id");
-    argument.cache = cache_member_text(request, "cache");
-    argument.plugin_directory = cache_member_text(request, "pluginDir");
-    argument.version = cache_member_text(request, "version");
-    argument.last_known = cache_member_text(request, "lastKnown");
-    argument.accept_primary = cache_member_text(request, "acceptPrimary");
-    argument.api_base = cache_member_text(request, "apiBase");
+    argument.id = runtime_json_text(request, "id");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.plugin_directory = runtime_json_text(request, "pluginDir");
+    argument.version = runtime_json_text(request, "version");
+    argument.last_known = runtime_json_text(request, "lastKnown");
+    argument.accept_primary = runtime_json_text(request, "acceptPrimary");
+    argument.api_base = runtime_json_text(request, "apiBase");
     status = install->by_id(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -504,7 +505,7 @@ static inline spisor_status install_ecosystem_call(const runtime_install_definit
                                          &argument.default_count);
     argument.requested = install_texts_of(held, cJSON_GetObjectItemCaseSensitive(request, "requested"),
                                           &argument.requested_count);
-    argument.platform = cache_member_text(request, "platform");
+    argument.platform = runtime_json_text(request, "platform");
     status = install->ecosystem(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = install_report_rows_json(&answer);

@@ -12,6 +12,7 @@
 #include "spisor/status.h"
 #include "spisor/value.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -52,10 +53,6 @@ typedef struct typed_request {
     runtime_settings_change change;
 } typed_request;
 
-static inline const char *config_fixture_text(const cJSON *request, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, member));
-}
-
 static inline uint32_t config_fixture_layer(const cJSON *layer) {
     if (layer == NULL) {
         return RUNTIME_SETTINGS_LAYER_DEFAULT;
@@ -87,7 +84,7 @@ static inline void config_fixture_declarations(const cJSON *request, typed_reque
     cJSON_ArrayForEach(declaration, settings) {
         runtime_setting_declaration *entry = &typed->declarations[typed->declaration_count++];
         entry->key = declaration->string;
-        entry->type = config_fixture_text(declaration, "type");
+        entry->type = runtime_json_text(declaration, "type");
         entry->layer = config_fixture_layer(cJSON_GetObjectItemCaseSensitive(declaration, "layer"));
     }
 }
@@ -104,19 +101,19 @@ static inline void config_fixture_read(const cJSON *request, typed_request *type
     typed->get = get;
     typed->names = typed->config = typed->value = empty;
     config_fixture_declarations(request, typed);
-    plugin.home = scope.home = config_fixture_text(request, "home");
-    plugin.portable = scope.portable = config_fixture_text(request, "portable");
+    plugin.home = scope.home = runtime_json_text(request, "home");
+    plugin.portable = scope.portable = runtime_json_text(request, "portable");
     plugin.names = scope.names = config_fixture_value(request, "names", &typed->names);
-    plugin.plugin = config_fixture_text(request, "plugin");
+    plugin.plugin = runtime_json_text(request, "plugin");
     plugin.config = config_fixture_value(request, "config", &typed->config);
     plugin.settings = typed->declarations;
     plugin.setting_count = typed->declaration_count;
     if (places != NULL) {
-        typed->places.secrets_file = config_fixture_text(places, "secretsFile");
+        typed->places.secrets_file = runtime_json_text(places, "secretsFile");
         typed->places.force_file_store = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(places, "forceFileStore"));
         plugin.places = &typed->places;
     }
-    change.key = config_fixture_text(request, "key");
+    change.key = runtime_json_text(request, "key");
     typed->get.key = change.key;
     change.value = config_fixture_value(request, "value", &typed->value);
     change.layer = config_fixture_layer(cJSON_GetObjectItemCaseSensitive(request, "layer"));

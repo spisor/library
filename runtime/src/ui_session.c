@@ -13,6 +13,7 @@
 #include "scope_manifest.h"
 #include "allocation.h"
 #include "spisor/definition.h"
+#include "json_members.h"
 
 #define MANIFEST_FIX "repair the manifest, or install the plugin again"
 #define NOT_INSTALLED_FIX "install it"
@@ -20,10 +21,6 @@
 #define UNDESCRIBED_FIX "install it again"
 #define CATALOG_PROBLEM_ID "catalog"
 #define CATALOG_FIX "check the catalog sources spisor-host's settings name, then open the home again"
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static int add_row(cJSON *group, const char *id, const char *version) {
     cJSON *row = cJSON_CreateObject();
@@ -39,7 +36,7 @@ static int add_row(cJSON *group, const char *id, const char *version) {
 static int is_listed(const cJSON *rows, const char *id) {
     const cJSON *row;
     cJSON_ArrayForEach(row, rows) {
-        if (strcmp(text_of(row, "id"), id) == 0) {
+        if (strcmp(runtime_json_text(row, "id"), id) == 0) {
             return 1;
         }
     }
@@ -59,7 +56,7 @@ static int add_problem(cJSON *problems, const char *id, const char *version, con
                 cJSON_AddStringToObject(problem, "detail", detail == NULL ? UNDESCRIBED_DETAIL : detail) != NULL &&
                 cJSON_AddStringToObject(problem, "fix", fix == NULL ? UNDESCRIBED_FIX : fix) != NULL;
     int index = 0;
-    while (after != NULL && strcmp(text_of(after, "id"), id) <= 0) {
+    while (after != NULL && strcmp(runtime_json_text(after, "id"), id) <= 0) {
         after = after->next;
         index++;
     }
@@ -101,8 +98,8 @@ static spisor_status checked_description(const char *manifest, const char *home,
 /** Adds the plugin found and its description, which it owns from then on; 0 when memory runs out. */
 static int add_plugin(cJSON *plugins, cJSON *descriptions, const cJSON *found, cJSON *description) {
     cJSON *plugin = cJSON_CreateObject();
-    int added = plugin != NULL && cJSON_AddStringToObject(plugin, "id", text_of(found, "id")) != NULL &&
-                cJSON_AddStringToObject(plugin, "version", text_of(found, "version")) != NULL &&
+    int added = plugin != NULL && cJSON_AddStringToObject(plugin, "id", runtime_json_text(found, "id")) != NULL &&
+                cJSON_AddStringToObject(plugin, "version", runtime_json_text(found, "version")) != NULL &&
                 cJSON_AddItemToArray(plugins, plugin);
     if (!added) {
         cJSON_Delete(plugin);
@@ -118,8 +115,8 @@ static int add_plugin(cJSON *plugins, cJSON *descriptions, const cJSON *found, c
 static int add_located_problems(cJSON *problems, const cJSON *located) {
     const cJSON *problem;
     cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(located, "problems")) {
-        if (!add_problem(problems, text_of(problem, "id"), text_of(problem, "version"), text_of(problem, "detail"),
-                         text_of(problem, "fix"))) {
+        if (!add_problem(problems, runtime_json_text(problem, "id"), runtime_json_text(problem, "version"),
+                         runtime_json_text(problem, "detail"), runtime_json_text(problem, "fix"))) {
             return 0;
         }
     }
@@ -131,11 +128,12 @@ static int add_found(cJSON *plugins, cJSON *descriptions, cJSON *problems, const
                      const char *portable) {
     cJSON *description = NULL;
     spisor_refusal refused = SPISOR_INIT(spisor_refusal);
-    spisor_status status = checked_description(text_of(found, "manifest"), home, portable, &description, &refused);
+    spisor_status status =
+        checked_description(runtime_json_text(found, "manifest"), home, portable, &description, &refused);
     int added = status == SPISOR_OK && add_plugin(plugins, descriptions, found, description);
     if (status == SPISOR_REFUSED) {
-        added = add_problem(problems, text_of(found, "id"), text_of(found, "version"), refused.detail,
-                            refused.fix == NULL ? MANIFEST_FIX : refused.fix);
+        added = add_problem(problems, runtime_json_text(found, "id"), runtime_json_text(found, "version"),
+                            refused.detail, refused.fix == NULL ? MANIFEST_FIX : refused.fix);
     }
     spisor_refusal_release(&refused);
     return added;
@@ -151,7 +149,7 @@ static int add_found(cJSON *plugins, cJSON *descriptions, cJSON *problems, const
  */
 static int add_plugins(cJSON *session, cJSON *problems, const runtime_loader_layers *layers, const char *cache,
                        const char *portable) {
-    const char *home = text_of(layers->registration, "home");
+    const char *home = runtime_json_text(layers->registration, "home");
     cJSON *plugins = cJSON_AddArrayToObject(session, "plugins");
     cJSON *descriptions = cJSON_AddArrayToObject(session, "descriptions");
     cJSON *located = plugins == NULL || descriptions == NULL ? NULL
@@ -172,13 +170,13 @@ static int add_plugins(cJSON *session, cJSON *problems, const runtime_loader_lay
 /** The version a plugin enabled with none installed would be fetched at, else its pin, else NULL. */
 static const char *wanted_version(const cJSON *resolved, const cJSON *candidate) {
     const cJSON *fetch;
-    const char *id = text_of(candidate, "id");
+    const char *id = runtime_json_text(candidate, "id");
     cJSON_ArrayForEach(fetch, cJSON_GetObjectItemCaseSensitive(resolved, "fetch")) {
-        if (strcmp(text_of(fetch, "id"), id) == 0) {
-            return text_of(fetch, "version");
+        if (strcmp(runtime_json_text(fetch, "id"), id) == 0) {
+            return runtime_json_text(fetch, "version");
         }
     }
-    return text_of(candidate, "pin");
+    return runtime_json_text(candidate, "pin");
 }
 
 /** Adds to problems each plugin the host's settings enable that has no version installed to run; 0 on OOM. */
@@ -187,7 +185,7 @@ static int add_uninstalled(cJSON *problems, const runtime_loader_layers *layers)
     const cJSON *candidate;
     int added = candidates != NULL;
     cJSON_ArrayForEach(candidate, candidates) {
-        const char *id = text_of(candidate, "id");
+        const char *id = runtime_json_text(candidate, "id");
         const char *parts[2] = {id, " is enabled but not installed"};
         char *detail = cJSON_HasObjectItem(layers->plugins, id) ? NULL : runtime_cache_text(parts, 2);
         added = cJSON_HasObjectItem(layers->plugins, id) ||
@@ -234,15 +232,15 @@ static int add_groups(cJSON *session, const cJSON *plugins, const cJSON *problem
     const cJSON *item;
     int added = cached != NULL;
     for (plugin = added ? plugins->child : NULL; added && plugin != NULL; plugin = plugin->next) {
-        added = add_row(installed, text_of(plugin, "id"), text_of(plugin, "version"));
+        added = add_row(installed, runtime_json_text(plugin, "id"), runtime_json_text(plugin, "version"));
     }
     for (item = added ? items_of(catalog) : NULL; added && item != NULL; item = item->next) {
-        const char *kind = runtime_catalog_text_member(item, "kind");
+        const char *kind = runtime_json_text(item, "kind");
         const cJSON *versions = cJSON_GetObjectItemCaseSensitive(cached, item->string);
         if (kind != NULL && strcmp(kind, "plugin") == 0 && !is_listed(plugins, item->string) &&
             !is_listed(problems, item->string)) {
             added = versions != NULL ? add_row(detected, item->string, newest_of(versions))
-                                     : add_row(available, item->string, runtime_catalog_text_member(item, "latest"));
+                                     : add_row(available, item->string, runtime_json_text(item, "latest"));
         }
     }
     cJSON_Delete(cached);
@@ -264,14 +262,14 @@ static int add_unyielding(cJSON *problems, const runtime_loader_layers *layers) 
 
 /** The session over layers; NULL when memory runs out. */
 static cJSON *session_of(const runtime_loader_layers *layers, const char *host_id, const cJSON *places) {
-    const char *cache = text_of(places, "cache");
+    const char *cache = runtime_json_text(places, "cache");
     cJSON *session = cJSON_CreateObject();
     cJSON *problems = cJSON_CreateArray();
     int built = session != NULL && problems != NULL &&
-                add_plugins(session, problems, layers, cache, text_of(places, "portable")) &&
+                add_plugins(session, problems, layers, cache, runtime_json_text(places, "portable")) &&
                 add_uninstalled(problems, layers) &&
                 cJSON_AddStringToObject(session, "host", host_id) != NULL &&
-                cJSON_AddStringToObject(session, "home", text_of(layers->registration, "home")) != NULL &&
+                cJSON_AddStringToObject(session, "home", runtime_json_text(layers->registration, "home")) != NULL &&
                 runtime_add_owned(session, "places", cJSON_Duplicate(places, 1)) &&
                 runtime_add_owned(session, "ui", ui_settings(layers->settings)) &&
                 add_groups(session, cJSON_GetObjectItemCaseSensitive(session, "plugins"), problems, layers->catalog,

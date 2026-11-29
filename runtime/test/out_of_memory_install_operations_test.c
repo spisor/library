@@ -29,6 +29,7 @@
 #include "sha256_file.h"
 #include "timestamp_text.h"
 #include "tree_snapshot.h"
+#include "pause.h"
 
 #define ENTRY_LOADER "entry-loader"
 #define CLAUDE_LOADER "claude-loader"
@@ -92,7 +93,7 @@ static char *place_binary(const char *directory) {
 #if defined(_WIN32)
     write_in(directory, BINARY ".cmd", "@echo off\r\n");
 #else
-    char *path = joined(directory, BINARY);
+    char *path = runtime_joined(directory, BINARY);
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -124,7 +125,7 @@ static cJSON *catalog_provenance(void) {
 
 /** The entry loader registered with its home, as install registers it before writing its entry. */
 static void register_entry_loader(void) {
-    char *home = joined(base.user, "homes/sample");
+    char *home = runtime_joined(base.user, "homes/sample");
     cJSON *argument = cJSON_CreateObject();
     cJSON_AddItemToObject(argument, "places", places_of(&base));
     cJSON_AddItemToObject(argument, "identity", loader_identity(home));
@@ -148,7 +149,7 @@ static char run_path[1200];
 
 /** Joins the path a run passes before any allocation is failed, since the run itself must allocate only in the call. */
 static void keep_run_path(const char *directory, const char *rest) {
-    char *path = joined(directory, rest);
+    char *path = runtime_joined(directory, rest);
     snprintf(run_path, sizeof run_path, "%s", path);
     spisor_memory_release(path);
 }
@@ -157,7 +158,7 @@ static void keep_run_path(const char *directory, const char *rest) {
 static void prepare_entry(void) {
     start_install_base(&base, "operations", "entry");
     keep_run_path(base.user, "homes/sample");
-    char *homes = joined(base.user, "homes");
+    char *homes = runtime_joined(base.user, "homes");
     CHECK(spisor_make_directories(homes) == SPISOR_OK);
     spisor_memory_release(homes);
     register_entry_loader();
@@ -220,7 +221,7 @@ static void install_claude(const char *packages_json, const char *choices_json) 
     list_foundation(&base);
     list_loader(&base, CLAUDE_LOADER, "1.0.0", application_json("claude", BINARY, packages_json), "[]", 0, "[]");
     write_catalog(&base);
-    char *homes = joined(base.user, "homes/claude");
+    char *homes = runtime_joined(base.user, "homes/claude");
     CHECK(spisor_make_directories(homes) == SPISOR_OK);
     spisor_memory_release(homes);
     char extra[256];
@@ -230,7 +231,7 @@ static void install_claude(const char *packages_json, const char *choices_json) 
 
 static void prepare_path_application(void) {
     start_install_base(&base, "operations", "path-application");
-    char *directory = joined(base.root, "bin");
+    char *directory = runtime_joined(base.root, "bin");
     path_directory = place_binary(directory);
     spisor_memory_release(directory);
     install_claude("{}", "{}");
@@ -301,15 +302,15 @@ static void install_node_pin(const char *version, const char *url, const char *s
 /** A node of the pinned minimum on a PATH of its own, the pinned build pointed at an archive that is not there. */
 static void prepare_runtime(void) {
     start_install_base(&base, "operations", "runtime");
-    path_directory = joined(base.root, "path-node");
+    path_directory = runtime_joined(base.root, "path-node");
     write_in(path_directory, "version.txt", "22.18.0");
     size_t length = 0;
     uint8_t *probe = spisor_read_file_reporting(RUNTIME_NODE_PROBE_PATH, &length,
                                                 &(spisor_read_outcome){SPISOR_READ_FAILED});
 #if defined(_WIN32)
-    char *node = joined(path_directory, "node.exe");
+    char *node = runtime_joined(path_directory, "node.exe");
 #else
-    char *node = joined(path_directory, "node");
+    char *node = runtime_joined(path_directory, "node");
 #endif
     CHECK(probe != NULL && spisor_replace_file(node, probe, length) == SPISOR_OK);
 #if !defined(_WIN32)
@@ -317,7 +318,7 @@ static void prepare_runtime(void) {
 #endif
     spisor_memory_release(node);
     spisor_memory_release(probe);
-    char *missing = joined(base.root, "unreachable/node.zip");
+    char *missing = runtime_joined(base.root, "unreachable/node.zip");
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, missing, &url);
     install_node_pin(UNREACHABLE_VERSION, url, UNREACHABLE_SHA256);
@@ -375,7 +376,7 @@ static char *system_tar(void) {
     char narrow[4 * MAX_PATH];
     int written = WideCharToMultiByte(CP_UTF8, 0, folder, (int)length, narrow, (int)sizeof narrow - 1, NULL, NULL);
     narrow[written > 0 ? written : 0] = 0;
-    return joined(narrow, "tar.exe");
+    return runtime_joined(narrow, "tar.exe");
 #else
     return runtime_catalog_copy(spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT ? "/usr/bin/tar" : "/bin/tar");
 #endif
@@ -403,9 +404,9 @@ static void pack_staged_archive(void) {
     snprintf(STAGED_ARCHIVE, sizeof STAGED_ARCHIVE, "%s" STAGED_ENDING, STAGED_STEM);
     char member[128];
     snprintf(member, sizeof member, "%s/" STAGED_EXECUTABLE, STAGED_STEM);
-    char *packing = joined(archive_base.root, "packing");
+    char *packing = runtime_joined(archive_base.root, "packing");
     write_in(packing, member, "the node executable");
-    char *archive = joined(archive_base.root, STAGED_ARCHIVE);
+    char *archive = runtime_joined(archive_base.root, STAGED_ARCHIVE);
     cJSON *arguments = packing_arguments(archive, packing);
     char *tar = system_tar();
     int exit_code = -1;
@@ -429,14 +430,14 @@ static void release_staged_archive(void) {
 /** No node on the PATH, so the runtime is fetched, unpacked and moved into place through a staging folder. */
 static void prepare_staged_runtime(void) {
     start_install_base(&base, "operations", "runtime-staged");
-    path_directory = joined(base.root, "path-without-node");
+    path_directory = runtime_joined(base.root, "path-without-node");
     CHECK(spisor_make_directories(path_directory) == SPISOR_OK);
     install_node_pin(STAGED_VERSION, staged_archive_url, staged_archive_sha256);
 }
 
 static int holds_archive(const char *versions, const char *staging) {
-    char *folder = joined(versions, staging);
-    char *archive = joined(folder, STAGED_ARCHIVE);
+    char *folder = runtime_joined(versions, staging);
+    char *archive = runtime_joined(folder, STAGED_ARCHIVE);
     int held = spisor_probe_file(archive) == SPISOR_FILE_PRESENT;
     spisor_memory_release(archive);
     spisor_memory_release(folder);
@@ -445,7 +446,7 @@ static int holds_archive(const char *versions, const char *staging) {
 
 /** Whether no staging folder still holds the archive, which is removed once it is unpacked. */
 static int staged_no_archive(void) {
-    char *versions = joined(base.cache, "runtimes/node/" STAGED_VERSION);
+    char *versions = runtime_joined(base.cache, "runtimes/node/" STAGED_VERSION);
     runtime_directory_listing listing = {NULL, 0};
     int none = 1;
     if (runtime_list_directory(versions, &listing) == SPISOR_OK) {
@@ -527,7 +528,7 @@ static spisor_status run_apply(void) {
 /** Whether an apply that did not answer OK left no run record, as its header promises. */
 static int recorded_no_run_unless_applied(void) {
     runtime_directory_listing listing = {NULL, 0};
-    char *runs = joined(base.state, "bundles/runs/spisor-host");
+    char *runs = runtime_joined(base.state, "bundles/runs/spisor-host");
     CHECK(runtime_list_directory(runs, &listing) == SPISOR_OK);
     spisor_memory_release(runs);
     int kept = last_status == SPISOR_OK || listing.count == 0;
@@ -625,7 +626,7 @@ static void prepare_check(void) {
 /** The check base with spisor-host registered at a home of its own, as a run reads every registration's settings. */
 static void prepare_run(void) {
     prepare_check();
-    char *home = joined(base.user, "homes/spisor-host");
+    char *home = runtime_joined(base.user, "homes/spisor-host");
     CHECK(spisor_make_directories(home) == SPISOR_OK);
     cJSON *registration = cJSON_CreateObject();
     cJSON_AddStringToObject(registration, "id", "spisor-host");
@@ -793,7 +794,7 @@ static spisor_status run_boot_place(void) {
 static int placed_nothing_unless_placed(void) {
     if (last_status != SPISOR_OK && exists_in(base.cache, "boot")) {
         runtime_directory_listing listing = {NULL, 0};
-        char *folder = joined(base.cache, "boot");
+        char *folder = runtime_joined(base.cache, "boot");
         CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
         spisor_memory_release(folder);
         int empty = listing.count == 0;
@@ -991,7 +992,7 @@ static spisor_status run_record_run(void) {
 /** Whether a record_run that did not answer OK left only the two prepared run records. */
 static int recorded_no_new_run_unless_ok(void) {
     runtime_directory_listing listing = {NULL, 0};
-    char *runs = joined(base.state, "bundles/runs/" BACKGROUND_HOST);
+    char *runs = runtime_joined(base.state, "bundles/runs/" BACKGROUND_HOST);
     CHECK(runtime_list_directory(runs, &listing) == SPISOR_OK);
     spisor_memory_release(runs);
     int kept = last_status == SPISOR_OK || listing.count == 2;
@@ -1073,7 +1074,7 @@ static int marker_exists(void) {
 
 static int marker_written(void) {
     for (int waited = 0; waited < 10000 && !marker_exists(); waited += 50) {
-        pause_milliseconds(50);
+        runtime_pause_milliseconds(50);
     }
     return marker_exists();
 }
@@ -1120,7 +1121,7 @@ static int started_and_recorded_or_nothing(void) {
     if (last_status == SPISOR_OK) {
         kept = holders_name_started_host() && started_host_ran;
     } else {
-        pause_milliseconds(UNSTARTED_WAIT_MILLISECONDS);
+        runtime_pause_milliseconds(UNSTARTED_WAIT_MILLISECONDS);
         kept = spisor_probe_file(start_marker) != SPISOR_FILE_PRESENT &&
             !exists_in(base.state, "processes/" STARTED_HOST ".json");
     }
@@ -1286,7 +1287,7 @@ static void prepare_start(void) {
     char *home;
     char *text;
     prepare_apply();
-    home = joined(base.user, "application");
+    home = runtime_joined(base.user, "application");
     cJSON_AddStringToObject(registration, "id", "spisor-host");
     cJSON_AddStringToObject(registration, "kind", "host");
     cJSON_AddStringToObject(registration, "version", "1.0.0");
@@ -1367,7 +1368,7 @@ static spisor_status run_start_beside_session(void) {
 /** Whether a start beside the session that did not answer OK left the session's run record alone and added none. */
 static int kept_the_session_run_unless_applied(void) {
     runtime_directory_listing listing = {NULL, 0};
-    char *runs = joined(base.state, "bundles/runs/spisor-host");
+    char *runs = runtime_joined(base.state, "bundles/runs/spisor-host");
     CHECK(runtime_list_directory(runs, &listing) == SPISOR_OK);
     spisor_memory_release(runs);
     int kept = last_status == SPISOR_OK || listing.count == 1;
@@ -1383,8 +1384,8 @@ static void install_layer_item(const char *id, const char *entry) {
     char rest[256];
     char host_json[256];
     snprintf(rest, sizeof rest, "bundles/%s/1.0.0", id);
-    char *bundle = joined(base.cache, rest);
-    char *node = joined(base.user, "node");
+    char *bundle = runtime_joined(base.cache, rest);
+    char *node = runtime_joined(base.user, "node");
     cJSON *hashes = cJSON_CreateObject();
     cJSON *sizes = cJSON_CreateObject();
     snprintf(host_json, sizeof host_json, "{\"entry\":\"%s\"}", entry);
@@ -1392,7 +1393,7 @@ static void install_layer_item(const char *id, const char *entry) {
     write_in(bundle, entry, "layer");
     const char *names[2] = {"host.json", entry};
     for (size_t index = 0; index < 2; index++) {
-        char *path = joined(bundle, names[index]);
+        char *path = runtime_joined(bundle, names[index]);
         char sha256[NAULA_SHA256_HEX_SIZE];
         uint64_t size = 0;
         CHECK(runtime_sha256_file_sized(path, sha256, &size) == SPISOR_OK);
@@ -1433,7 +1434,7 @@ static size_t layer_start_arguments = 8;
 static void prepare_layer_start(void) {
     char *node;
     prepare_start();
-    node = joined(base.user, "node");
+    node = runtime_joined(base.user, "node");
     write_in(base.user, "node", "node");
     install_layer_item("typescript-host", "weivel-host.mjs");
     cJSON *record = cJSON_CreateObject();
@@ -1466,12 +1467,12 @@ static void prepare_loader_layer_start(void) {
     write_catalog(&base);
     cJSON_AddItemToObject(cJSON_AddObjectToObject(settings, "catalog"), "sources", local_sources(&base));
     text = cJSON_PrintUnformatted(settings);
-    home = joined(base.user, "application");
+    home = runtime_joined(base.user, "application");
     write_in(home, "config/settings.json", text);
     cJSON_free(text);
     cJSON_Delete(settings);
     spisor_memory_release(home);
-    home = joined(base.user, "loader-home");
+    home = runtime_joined(base.user, "loader-home");
     cJSON_AddStringToObject(registration, "id", "fixture-loader");
     cJSON_AddStringToObject(registration, "kind", "host");
     cJSON_AddStringToObject(registration, "version", "1.0.0");
@@ -1553,7 +1554,7 @@ static spisor_status run_loader_check(void) {
 /** A user home holding the second candidate, so the search passes over the first. */
 static void prepare_loader_home(void) {
     start_install_base(&base, "operations", "loader-home");
-    char *home = joined(base.user, "homes/sample");
+    char *home = runtime_joined(base.user, "homes/sample");
     CHECK(spisor_make_directories(home) == SPISOR_OK);
     spisor_memory_release(home);
 }

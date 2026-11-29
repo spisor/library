@@ -12,6 +12,7 @@
 #include "ui_definition.h"
 #include "ui_session.h"
 #include "user_home.h"
+#include "json_members.h"
 
 #define SESSION_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_session_argument, loader)
 #define SESSION_ENVIRONMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_session_argument, environment_count)
@@ -25,10 +26,6 @@ typedef struct session_host {
     const char *portable;
     const runtime_secret_places *places;
 } session_host;
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static const char *value_text(const spisor_value *record, const char *key) {
     const spisor_value *member = spisor_value_member(record, key, strlen(key));
@@ -58,8 +55,8 @@ static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor
                                  const session_host *host, runtime_ui_session_plugin *plugin) {
     runtime_config_plugin *config = runtime_storage_take(storage, sizeof *config);
     if (config == NULL || !fill_declarations(storage, description, config) ||
-        !runtime_storage_copy(storage, text_of(json, "id"), &plugin->id) ||
-        !runtime_storage_copy(storage, text_of(json, "version"), &plugin->version)) {
+        !runtime_storage_copy(storage, runtime_json_text(json, "id"), &plugin->id) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "version"), &plugin->version)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     config->size = (uint32_t)sizeof *config;
@@ -77,9 +74,9 @@ static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor
 static spisor_status fill_host(void **storage, const cJSON *answered, session_host *host) {
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(answered, "places");
     runtime_secret_places *secrets = runtime_storage_take(storage, sizeof *secrets);
-    if (secrets == NULL || !runtime_storage_copy(storage, text_of(answered, "home"), &host->home) ||
-        !runtime_storage_copy(storage, text_of(places, "portable"), &host->portable) ||
-        !runtime_storage_copy(storage, text_of(places, "secretsFile"), &secrets->secrets_file)) {
+    if (secrets == NULL || !runtime_storage_copy(storage, runtime_json_text(answered, "home"), &host->home) ||
+        !runtime_storage_copy(storage, runtime_json_text(places, "portable"), &host->portable) ||
+        !runtime_storage_copy(storage, runtime_json_text(places, "secretsFile"), &secrets->secrets_file)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     secrets->size = (uint32_t)sizeof *secrets;
@@ -136,7 +133,8 @@ static spisor_status fill_sources(runtime_ui_session_answer *answer, const cJSON
 static spisor_status fill_session(const cJSON *answered, void *filled) {
     runtime_ui_session_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
-    if (status != SPISOR_OK || !runtime_storage_copy(&answer->storage, text_of(answered, "host"), &answer->host)) {
+    if (status != SPISOR_OK ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "host"), &answer->host)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     status = fill_plugins(answer, answered);

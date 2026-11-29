@@ -28,6 +28,8 @@
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "host_path.h"
+#include "pause.h"
 
 /** One settings write a thread makes: key set to true in the portable layer of home. */
 typedef struct settings_write {
@@ -36,20 +38,6 @@ typedef struct settings_write {
     const char *key;
     spisor_status status;
 } settings_write;
-
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
-static void pause_milliseconds(long milliseconds) {
-#if defined(_WIN32)
-    Sleep((DWORD)milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
 
 static void write_setting(settings_write *write) {
     cJSON *argument = cJSON_CreateObject();
@@ -103,7 +91,7 @@ static int wait_for(const char *path) {
         if (spisor_probe_file(path) == SPISOR_FILE_PRESENT) {
             return 1;
         }
-        pause_milliseconds(20);
+        runtime_pause_milliseconds(20);
     }
     return 0;
 }
@@ -117,11 +105,11 @@ static void keeps_both_keys_of_two_writers_one_paused_between_its_read_and_its_w
     char root[1024];
     snprintf(root, sizeof root, "%s/settings-lock-%d", RUNTIME_SCRATCH_PATH, (int)current_process_id());
     start_empty_directory(root);
-    char *home = joined(root, "home");
-    char *portable = joined(root, "portable");
-    char *signals = joined(root, "signals");
-    char *paused = joined(signals, "paused");
-    char *release = joined(signals, "release");
+    char *home = runtime_joined(root, "home");
+    char *portable = runtime_joined(root, "portable");
+    char *signals = runtime_joined(root, "signals");
+    char *paused = runtime_joined(signals, "paused");
+    char *release = runtime_joined(signals, "release");
     CHECK(spisor_make_directories(home) == SPISOR_OK && spisor_make_directories(signals) == SPISOR_OK);
     runtime_config_pause_after_read(signals);
     settings_write first = {home, portable, "plugins.first.enabled", SPISOR_REFUSED};
@@ -129,7 +117,7 @@ static void keeps_both_keys_of_two_writers_one_paused_between_its_read_and_its_w
     writer_thread first_thread = start_writer(&first);
     CHECK(wait_for(paused));
     writer_thread second_thread = start_writer(&second);
-    pause_milliseconds(500);
+    runtime_pause_milliseconds(500);
     CHECK(spisor_replace_file(release, (const uint8_t *)"", 0) == SPISOR_OK);
     join_writer(first_thread);
     join_writer(second_thread);

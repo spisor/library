@@ -13,6 +13,7 @@
 #include "segment.h"
 #include "spisor/file.h"
 #include "spisor/json_write.h"
+#include "host_path.h"
 
 #define REFERENCE_EXTENSION ".json"
 
@@ -48,14 +49,14 @@ char *runtime_host_file_path(const char *folder, const char *host_id, const char
     const char *name_parts[2] = {host_id, REFERENCE_EXTENSION};
     char *name = runtime_cache_text(name_parts, 2);
     const char *segments[2] = {folder, name};
-    char *path = name == NULL ? NULL : runtime_cache_joined(segments, 2);
+    char *path = name == NULL ? NULL : runtime_joined_segments(segments, 2);
     spisor_memory_release(name);
     return path;
 }
 
 static char *bundles_folder(const char *state) {
     const char *segments[2] = {state, "bundles"};
-    return runtime_cache_joined(segments, 2);
+    return runtime_joined_segments(segments, 2);
 }
 
 char *runtime_host_references_path(const char *state, const char *host_id, char **problem) {

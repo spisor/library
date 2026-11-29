@@ -23,6 +23,7 @@
 #include "json_service.h"
 #include "platform_key.h"
 #include "plugin_choices.h"
+#include "json_members.h"
 
 #define CATALOG_FIX "check the catalog path or url, then install again"
 #define ECOSYSTEM_FIX                                                                                           \
@@ -86,11 +87,11 @@ static int check_source(ecosystem *install, const cJSON *source, const char *now
     cJSON *refusal = NULL;
     runtime_catalog_check_request request = {source, install->run.cache, now, 0};
     cJSON *checked = runtime_catalog_check(&request, &refusal);
-    const char *kind = runtime_install_text(checked, "kind");
+    const char *kind = runtime_json_text(checked, "kind");
     int recorded = checked == NULL ? runtime_install_report_refusal(install->run.report, "catalog", refusal)
                    : kind != NULL && strcmp(kind, "failed") == 0
                        ? runtime_install_report_unavailable(install->run.report, "catalog",
-                                                            runtime_install_text(checked, "detail"), CATALOG_FIX)
+                                                            runtime_json_text(checked, "detail"), CATALOG_FIX)
                        : 1;
     cJSON_Delete(checked);
     return recorded;
@@ -111,8 +112,8 @@ static cJSON *unyielding_refusal(const cJSON *report) {
     }
     parts[0] = "no catalog source yields a catalog, so nothing can be installed";
     cJSON_ArrayForEach(row, unavailable) {
-        const char *id = runtime_install_text(row, "id");
-        const char *message = runtime_install_text(row, "message");
+        const char *id = runtime_json_text(row, "id");
+        const char *message = runtime_json_text(row, "message");
         if (id != NULL && strcmp(id, "catalog") == 0 && message != NULL) {
             parts[count] = count == 1 ? ": " : "; ";
             parts[count + 1] = message;
@@ -165,7 +166,7 @@ static int install_pinned(ecosystem *install, const char *const *ids, size_t cou
 
 /** Whether the catalog lists id as an item of a kind other than plugin, as a pin on a host or a library does. */
 static int is_listed_as_no_plugin(const cJSON *catalog, const char *id) {
-    const char *kind = runtime_install_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(catalog,
+    const char *kind = runtime_json_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(catalog,
                                                                                                              "items"),
                                                                              id),
                                             "kind");
@@ -195,7 +196,7 @@ static int append_unnamed(cJSON *targets, const cJSON *asked, const cJSON *value
     for (const cJSON *id = unnamed == NULL || asked == NULL ? NULL : asked->child; id != NULL; id = id->next) {
         int named = runtime_install_holds(unnamed, id->valuestring);
         for (const cJSON *target = targets->child; !named && target != NULL; target = target->next) {
-            named = strcmp(runtime_install_text(target, "id"), id->valuestring) == 0;
+            named = strcmp(runtime_json_text(target, "id"), id->valuestring) == 0;
         }
         if (!named && !runtime_install_add_text(unnamed, id->valuestring)) {
             cJSON_Delete(unnamed);
@@ -241,8 +242,8 @@ static int report_each_refused(ecosystem *install, const cJSON *ids, cJSON *refu
     int reported = runtime_is_refusal(refusal);
     for (const cJSON *id = ids->child; reported && id != NULL; id = id->next) {
         reported = runtime_install_report_unavailable(install->run.report, id->valuestring,
-                                                      runtime_install_text(refusal, "message"),
-                                                      runtime_install_text(refusal, "fix"));
+                                                      runtime_json_text(refusal, "message"),
+                                                      runtime_json_text(refusal, "fix"));
     }
     cJSON_Delete(refusal);
     return reported;
@@ -290,7 +291,7 @@ static int install_plugins(ecosystem *install) {
     cJSON *enabling = mentioned == NULL ? NULL : cJSON_CreateArray();
     int installed = enabling != NULL;
     for (const cJSON *target = installed ? targets->child : NULL; installed && target != NULL; target = target->next) {
-        const char *id = runtime_install_text(target, "id");
+        const char *id = runtime_json_text(target, "id");
         int out_of_memory = 0;
         if (!is_hosted(install, id, &out_of_memory)) {
             installed = !out_of_memory;
@@ -319,7 +320,7 @@ static int write_hint(ecosystem *install, const char *host_id, const char *const
 }
 
 static int register_ecosystem_host(ecosystem *install) {
-    const char *version = runtime_install_text(install->running, RUNTIME_ECOSYSTEM_HOST_ID);
+    const char *version = runtime_json_text(install->running, RUNTIME_ECOSYSTEM_HOST_ID);
     cJSON *refusal = NULL;
     const char *libraries[1] = {RUNTIME_LIBRARY_ID};
     if (version != NULL && !runtime_install_register_own_host(install->run.places, RUNTIME_ECOSYSTEM_HOST_ID, version, NULL, &refusal) &&
@@ -330,8 +331,8 @@ static int register_ecosystem_host(ecosystem *install) {
 }
 
 static const char *item_member(const ecosystem *install, const char *id, const char *member) {
-    return runtime_install_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(install->run.catalog, "items"), id),
-                                member);
+    return runtime_json_text(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(install->run.catalog, "items"), id), member);
 }
 
 static int is_text(const char *text, const char *expected) {

@@ -6,6 +6,7 @@
 #include "install.h"
 #include "install_support.h"
 #include "json_service.h"
+#include "json_members.h"
 
 #ifdef SPISOR_INSTALL_TEST_HOOKS
 #include "install_hooks.h"
@@ -42,7 +43,7 @@ static cJSON *detection_head(const char *method, const char *item) {
 }
 
 static cJSON *refused_detection(cJSON *detection, cJSON *refusal) {
-    const char *message = runtime_install_text(refusal, "message");
+    const char *message = runtime_json_text(refusal, "message");
     if (message == NULL || cJSON_AddStringToObject(detection, "refused", message) == NULL) {
         cJSON_Delete(detection);
         detection = NULL;
@@ -107,7 +108,7 @@ static int add_detections(cJSON *detections, const cJSON *places, const char *it
 
 cJSON *runtime_install_detections(const cJSON *places, const char *item, const cJSON *manifest_packages,
                                   cJSON **refusal) {
-    runtime_install_packages_request request = {runtime_install_text(places, "portable"), item, manifest_packages};
+    runtime_install_packages_request request = {runtime_json_text(places, "portable"), item, manifest_packages};
     cJSON *merged = runtime_install_packages(&request, refusal);
     cJSON *detections = merged == NULL ? NULL : cJSON_CreateArray();
     if (detections != NULL &&

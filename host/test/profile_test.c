@@ -13,17 +13,17 @@
  * the application's bytes hold a NUL that would end the comparison early.
  */
 static char *move_into_profile(host_world *world) {
-    char *profile = joined(world->base.root, PROFILE_NAME);
+    char *profile = runtime_joined(world->base.root, PROFILE_NAME);
     spisor_memory_release(world->base.user);
     spisor_memory_release(world->base.portable);
     spisor_memory_release(world->base.state);
     spisor_memory_release(world->base.cache);
     spisor_memory_release(world->bin);
     world->base.user = copy_text(profile);
-    world->base.portable = joined(profile, "spisor/portable");
-    world->base.state = joined(profile, "spisor/state");
-    world->base.cache = joined(profile, "spisor/cache");
-    world->bin = joined(profile, "spisor/bin");
+    world->base.portable = runtime_joined(profile, "spisor/portable");
+    world->base.state = runtime_joined(profile, "spisor/state");
+    world->base.cache = runtime_joined(profile, "spisor/cache");
+    world->bin = runtime_joined(profile, "spisor/bin");
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK);
     write_in(profile, ".profile", "# J\xc3\xb6rg's profile\n");
     write_in(profile, "notes/caf\xc3\xa9.txt", "kept as it is\n");
@@ -33,7 +33,7 @@ static char *move_into_profile(host_world *world) {
 }
 
 static char *shim_of(const host_world *world) {
-    return joined(world->base.state, "bin/" COMMAND_NAME EXECUTABLE_ENDING);
+    return runtime_joined(world->base.state, "bin/" COMMAND_NAME EXECUTABLE_ENDING);
 }
 
 static void launch_through_the_command(host_world *world) {

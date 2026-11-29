@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "catalog_text.h"
+#include "json_members.h"
 
 #define NOT_AN_OBJECT "a catalog source must be an object with a kind"
 
@@ -25,20 +26,15 @@ static char *kind_problem(const cJSON *kind) {
     return runtime_catalog_text_finish(&text);
 }
 
-static const char *string_member(const cJSON *object, const char *name) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
 int runtime_catalog_source_of(const cJSON *entry, runtime_catalog_location *source, char **problem) {
     *problem = NULL;
     if (!cJSON_IsObject(entry)) {
         *problem = runtime_catalog_copy(NOT_AN_OBJECT);
         return 0;
     }
-    const char *kind = string_member(entry, "kind");
-    const char *path = string_member(entry, "path");
-    const char *url = string_member(entry, "url");
+    const char *kind = runtime_json_text(entry, "kind");
+    const char *path = runtime_json_text(entry, "path");
+    const char *url = runtime_json_text(entry, "url");
     if (kind != NULL && strcmp(kind, "local") == 0 && path != NULL) {
         source->local = 1;
         source->location = path;

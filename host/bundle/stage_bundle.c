@@ -20,6 +20,8 @@
 #include "spisor/file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "path_separator.h"
+#include "host_path.h"
 
 #if defined(_WIN32)
 #include "host_arguments.h"
@@ -75,11 +77,6 @@ typedef struct staged_item {
     int owns_staging;
 } staged_item;
 
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static const char *base_name_of(const char *path) {
     const char *slash = strrchr(path, '/');
     const char *backslash = strrchr(path, '\\');
@@ -110,8 +107,8 @@ static int equals_ignoring_case(const char *left, const char *right) {
 
 /** Copies source to name inside directory, name a relative path whose folders are made first. */
 static int copy_into(const char *source, const char *directory, const char *name) {
-    char *destination = joined(directory, name);
-    char *parent = destination == NULL ? NULL : joined(destination, "..");
+    char *destination = runtime_joined(directory, name);
+    char *parent = destination == NULL ? NULL : runtime_joined(destination, "..");
     size_t length = 0;
     spisor_read_outcome outcome = SPISOR_READ_FAILED;
     uint8_t *bytes = spisor_read_file_reporting(source, &length, &outcome);
@@ -144,8 +141,8 @@ static int copy_tree_into(const char *source, const char *directory, const char 
     }
     for (size_t index = 0; copied && index < listing.count; index++) {
         const runtime_directory_entry *entry = &listing.entries[index];
-        char *from = joined(source, entry->name);
-        char *to = joined(name, entry->name);
+        char *from = runtime_joined(source, entry->name);
+        char *to = runtime_joined(name, entry->name);
         if (!entry->is_directory && !entry->is_file) {
             fprintf(stderr, "stage-bundle: %s is a link, which a bundle cannot carry\n", from == NULL ? source : from);
             copied = 0;
@@ -169,7 +166,7 @@ static int start_empty(const char *directory) {
 
 static int write_manifest(const char *directory, const cJSON *manifest) {
     char *text = manifest == NULL ? NULL : spisor_json_stringify_pretty(manifest);
-    char *path = joined(directory, "host.json");
+    char *path = runtime_joined(directory, "host.json");
     int written = text != NULL && path != NULL &&
                   spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK;
     if (!written) {
@@ -201,7 +198,7 @@ static int stage_host(int count, char **arguments) {
         return 2;
     }
     const char *directory = arguments[2];
-    char *platform = joined(directory, runtime_platform_key());
+    char *platform = runtime_joined(directory, runtime_platform_key());
     int staged = platform != NULL && start_empty(directory) && spisor_make_directories(platform) == SPISOR_OK &&
                  write_host_manifest(directory, arguments[3]) &&
                  copy_into(arguments[4], platform, "spisor-host" EXECUTABLE_ENDING) &&
@@ -397,10 +394,6 @@ static char *entry_named(const char *name, int per_platform) {
     return per_platform ? runtime_cache_text(parts, 3) : runtime_catalog_copy(name);
 }
 
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
-
 /**
  * The bundle's folder with its trailing separators taken off, so its staging and previous folders are siblings of it;
  * NULL, printing why, when what is left names no folder of its own: a root, a drive, `.` or `..`.
@@ -412,16 +405,16 @@ static char *bundle_folder(const char *directory) {
         return NULL;
     }
     size_t length = strlen(folder);
-    while (length > 0 && is_separator(folder[length - 1])) {
+    while (length > 0 && spisor_is_host_separator(folder[length - 1])) {
         folder[--length] = 0;
     }
     size_t start = length;
-    while (start > 0 && !is_separator(folder[start - 1])) {
+    while (start > 0 && !spisor_is_host_separator(folder[start - 1])) {
         start--;
     }
     const char *segment = folder + start;
-    int share_root = RUNTIME_HOST_IS_WINDOWS && start > 2 && is_separator(folder[0]) && is_separator(folder[1]) &&
-                     strpbrk(folder + 2, "/\\") == folder + start - 1;
+    int share_root = RUNTIME_HOST_IS_WINDOWS && start > 2 && spisor_is_host_separator(folder[0]) &&
+                     spisor_is_host_separator(folder[1]) && strpbrk(folder + 2, "/\\") == folder + start - 1;
     int own = *segment != 0 && strcmp(segment, ".") != 0 && strcmp(segment, "..") != 0 && !share_root &&
               !(RUNTIME_HOST_IS_WINDOWS && strchr(segment, ':') != NULL);
     if (!own) {
@@ -438,7 +431,7 @@ static int holds_a_manifest_or_nothing(const char *path) {
     runtime_directory_listing listing = {NULL, 0};
     int empty = runtime_list_directory(path, &listing) == SPISOR_OK && listing.count == 0;
     runtime_free_directory_listing(&listing);
-    char *manifest = empty ? NULL : joined(path, "host.json");
+    char *manifest = empty ? NULL : runtime_joined(path, "host.json");
     int manifested = manifest != NULL && runtime_is_real_file(manifest);
     spisor_memory_release(manifest);
     return empty || manifested;
@@ -499,7 +492,7 @@ static int begin_item(staged_item *item, const char *directory, const char *kind
     item->staging = runtime_cache_text(parts, 2);
     item->previous = runtime_cache_text(previous_parts, 2);
     item->files = item->staging == NULL ? NULL
-                  : per_platform        ? joined(item->staging, runtime_platform_key())
+                  : per_platform        ? runtime_joined(item->staging, runtime_platform_key())
                                         : runtime_catalog_copy(item->staging);
     item->manifest = cJSON_CreateObject();
     int built = item->files != NULL && item->previous != NULL && item->manifest != NULL &&

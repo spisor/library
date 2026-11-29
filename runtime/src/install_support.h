@@ -6,9 +6,6 @@
 /** places.<name> when it is an absolute path, else NULL. */
 const char *runtime_install_place(const cJSON *places, const char *name);
 
-/** The string member name of object, or NULL when absent or no string. */
-const char *runtime_install_text(const cJSON *object, const char *name);
-
 /** Adds a copy of value to object under name; 1 when value is NULL or the copy was added. */
 int runtime_install_copy_into(cJSON *object, const char *name, const cJSON *value);
 

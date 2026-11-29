@@ -22,14 +22,11 @@
 #include "spisor/json_file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "text_copy.h"
 
 #ifdef SPISOR_CONFIG_TEST_HOOKS
 #include "config_hooks.h"
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <time.h>
-#endif
+#include "pause.h"
 #endif
 
 #define PORTABLE_CONFIG_FILE "config.json"
@@ -54,15 +51,6 @@ typedef enum place_status { PLACED, CROSSES_NON_OBJECT, PLACE_OUT_OF_MEMORY } pl
 static const cJSON *optional_object(const cJSON *parent, const char *member) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(parent, member);
     return cJSON_IsObject(item) ? item : NULL;
-}
-
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
 }
 
 static const char *declared_or_plugin_name(const char *plugin, const cJSON *config) {
@@ -99,7 +87,7 @@ static char *file_name_of(const char *name) {
 static locate_status join_target(const char *directory, const char *file_name, config_target *target) {
     const char *segments[2] = {directory, file_name};
     target->file = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-    target->directory = copy_text(directory);
+    target->directory = spisor_copy_text(directory);
     if (target->file != NULL && target->directory != NULL) {
         return LOCATED;
     }
@@ -420,7 +408,7 @@ static int remove_at(cJSON *tree, const char *key) {
         }
         return 1;
     }
-    char *parent_key = copy_text(key);
+    char *parent_key = spisor_copy_text(key);
     if (parent_key == NULL) {
         return 0;
     }
@@ -655,7 +643,7 @@ static int attach_value(cJSON *node, const char *segment, const cJSON *value) {
 }
 
 static place_status place_value(cJSON *root, const char *key, const cJSON *value) {
-    char *path = copy_text(key);
+    char *path = spisor_copy_text(key);
     if (path == NULL) {
         return PLACE_OUT_OF_MEMORY;
     }
@@ -779,15 +767,6 @@ static layer_write chosen_layer(settings_layer layer, const config_targets *targ
 }
 
 #ifdef SPISOR_CONFIG_TEST_HOOKS
-#if defined(_WIN32)
-#define pause_briefly() Sleep(20)
-#else
-static void pause_briefly(void) {
-    struct timespec pause = {0, 20 * 1000000L};
-    nanosleep(&pause, NULL);
-}
-#endif
-
 static char *pause_signals = NULL;
 
 void runtime_config_pause_after_read(const char *signals) {
@@ -808,7 +787,7 @@ static void pause_after_read(void) {
     char *release = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, release_segments, 2);
     (void)spisor_replace_file(paused, (const uint8_t *)"", 0);
     for (int waited = 0; waited < 500 && spisor_probe_file(release) != SPISOR_FILE_PRESENT; waited++) {
-        pause_briefly();
+        runtime_pause_milliseconds(20);
     }
     spisor_memory_release(release);
     spisor_memory_release(paused);

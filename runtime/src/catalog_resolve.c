@@ -4,12 +4,13 @@
 #include "catalog_answer.h"
 #include "catalog_semver.h"
 #include "json_service.h"
+#include "json_members.h"
 
 static const char *const KINDS[] = {"plugin", "host", "library"};
 
 static const cJSON *item_of_kind(const cJSON *catalog, const char *id, const char *kind) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(catalog, "items"), id);
-    const char *item_kind = runtime_catalog_text_member(item, "kind");
+    const char *item_kind = runtime_json_text(item, "kind");
     return item_kind != NULL && strcmp(item_kind, kind) == 0 ? item : NULL;
 }
 
@@ -34,7 +35,7 @@ static const char *newest_of(const cJSON *versions) {
 }
 
 static const char *unpinned_run(const cJSON *item, const cJSON *versions) {
-    const char *latest = runtime_catalog_text_member(item, "latest");
+    const char *latest = runtime_json_text(item, "latest");
     if (item != NULL && latest != NULL && lists(versions, latest)) {
         return latest;
     }
@@ -45,7 +46,7 @@ static const char *wanted(const cJSON *item, const char *pin) {
     if (item == NULL) {
         return NULL;
     }
-    const char *version = pin != NULL ? pin : runtime_catalog_text_member(item, "latest");
+    const char *version = pin != NULL ? pin : runtime_json_text(item, "latest");
     const cJSON *listed = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"),
                                                            version == NULL ? "" : version);
     return version != NULL && listed != NULL ? version : NULL;
@@ -88,7 +89,7 @@ static int resolve_one(const cJSON *catalog, const cJSON *installed, const char 
 static int usable_enabled(const cJSON *enabled) {
     for (const cJSON *entry = enabled->child; entry != NULL; entry = entry->next) {
         const cJSON *pin = cJSON_GetObjectItemCaseSensitive(entry, "pin");
-        if (runtime_catalog_text_member(entry, "id") == NULL || (pin != NULL && !cJSON_IsString(pin))) {
+        if (runtime_json_text(entry, "id") == NULL || (pin != NULL && !cJSON_IsString(pin))) {
             return 0;
         }
     }
@@ -113,8 +114,8 @@ static cJSON *resolved(const cJSON *catalog, const cJSON *enabled, const cJSON *
     cJSON *fetch = cJSON_AddArrayToObject(result, "fetch");
     int built = run != NULL && fetch != NULL;
     for (const cJSON *entry = enabled->child; built && entry != NULL; entry = entry->next) {
-        built = resolve_one(catalog, installed, kind, runtime_catalog_text_member(entry, "id"),
-                            runtime_catalog_text_member(entry, "pin"), run, fetch);
+        built = resolve_one(catalog, installed, kind, runtime_json_text(entry, "id"),
+                            runtime_json_text(entry, "pin"), run, fetch);
     }
     if (!built) {
         cJSON_Delete(result);

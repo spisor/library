@@ -7,6 +7,7 @@
 #include "ui_items.h"
 #include "ui_refusal.h"
 #include "ui_screen.h"
+#include "json_members.h"
 
 static const char *const PROP_MEMBERS[] = {"size", "emphasis", "tone", "label", "text", "icon", "action", "field", "chart", "span"};
 static const char *const MEASURE_MEMBERS[] = {"value", "maximum"};
@@ -15,13 +16,9 @@ static const char *const ITEMS_FAMILY[] = {"list", "table", "tree"};
 
 #define COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))
 
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
-
 /** Whether the node names a runtime_ui_component; one that names none renders unavailable and binds nothing. */
 static int is_known_component(const cJSON *node) {
-    return runtime_ui_component_of(text_of(node, "component")) != 0;
+    return runtime_ui_component_of(runtime_json_text(node, "component")) != 0;
 }
 
 static const cJSON *nodes_of(const ui_screen *screen) {
@@ -156,9 +153,9 @@ static cJSON *presented_answer(const cJSON *answer) {
 
 /** The data a ready node carries: its chart's own branch, the items family presented, anything else as answered. */
 static cJSON *data_of(const cJSON *node, const cJSON *answer) {
-    const char *component = text_of(node, "component");
+    const char *component = runtime_json_text(node, "component");
     if (component != NULL && strcmp(component, "chart") == 0) {
-        const char *chart = text_of(node, "chart");
+        const char *chart = runtime_json_text(node, "chart");
         int meter = chart != NULL && strcmp(chart, "meter") == 0;
         return meter ? picked(answer, MEASURE_MEMBERS, COUNT_OF(MEASURE_MEMBERS))
                      : picked(answer, SERIES_MEMBERS, COUNT_OF(SERIES_MEMBERS));
@@ -168,11 +165,12 @@ static cJSON *data_of(const cJSON *node, const cJSON *answer) {
 
 static int add_error(cJSON *rendered, const cJSON *source, const char *detail_member) {
     cJSON *error = cJSON_CreateObject();
-    const char *path = text_of(source, "path");
-    int complete = error != NULL && cJSON_AddStringToObject(error, "detail", text_of(source, detail_member)) != NULL &&
-                   cJSON_AddStringToObject(error, "fix", text_of(source, "fix")) != NULL &&
-                   (path == NULL || cJSON_AddStringToObject(error, "path", path) != NULL) &&
-                   cJSON_AddStringToObject(rendered, "state", "error") != NULL && cJSON_AddItemToObject(rendered, "error", error);
+    const char *path = runtime_json_text(source, "path");
+    int complete =
+        error != NULL && cJSON_AddStringToObject(error, "detail", runtime_json_text(source, detail_member)) != NULL &&
+        cJSON_AddStringToObject(error, "fix", runtime_json_text(source, "fix")) != NULL &&
+        (path == NULL || cJSON_AddStringToObject(error, "path", path) != NULL) &&
+        cJSON_AddStringToObject(rendered, "state", "error") != NULL && cJSON_AddItemToObject(rendered, "error", error);
     if (!complete) {
         cJSON_Delete(error);
     }
@@ -194,8 +192,9 @@ static cJSON *unchecked(const cJSON *node, const cJSON *call, const cJSON *check
     const cJSON *members = cJSON_GetObjectItemCaseSensitive(check, "members");
     return runtime_ui_refusal("check every answer against each check plan named for its call and pass each in the "
                               "reply's checked, with the check as plan named it and the issues found",
-                              "the answer to ", text_of(binding, "service"), ".", text_of(binding, "method"), " that node ",
-                              text_of(node, "id"), " binds carries no check against ", text_of(check, "against"),
+                              "the answer to ", runtime_json_text(binding, "service"), ".",
+                              runtime_json_text(binding, "method"), " that node ", runtime_json_text(node, "id"),
+                              " binds carries no check against ", runtime_json_text(check, "against"),
                               members == NULL ? "" : " over the members its node reads", NULL);
 }
 
@@ -221,9 +220,9 @@ static int add_checked_answer(cJSON *rendered, const cJSON *node, const cJSON *c
 static cJSON *unanswered(const cJSON *node, const cJSON *call) {
     const cJSON *binding = cJSON_GetObjectItemCaseSensitive(call, "binding");
     return runtime_ui_refusal("call plan until its answer holds no call, and pass a reply to every call it asked for",
-                              "the replies carry none to ",
-                              text_of(call, "plugin"), "'s ", text_of(binding, "service"), ".", text_of(binding, "method"),
-                              " that node ", text_of(node, "id"), " binds", NULL);
+                              "the replies carry none to ", runtime_json_text(call, "plugin"), "'s ",
+                              runtime_json_text(binding, "service"), ".", runtime_json_text(binding, "method"),
+                              " that node ", runtime_json_text(node, "id"), " binds", NULL);
 }
 
 static int add_outcome(cJSON *rendered, const char *plugin, const cJSON *node, const cJSON *answers, cJSON **refusal) {
@@ -268,7 +267,7 @@ static int add_copy(cJSON *rendered, const cJSON *node, const char *member) {
 }
 
 static cJSON *rendered_node(const char *plugin, const cJSON *node, const cJSON *answers, cJSON **refusal) {
-    const char *parent = text_of(node, "parent");
+    const char *parent = runtime_json_text(node, "parent");
     cJSON *rendered = cJSON_CreateObject();
     int complete = rendered != NULL && add_copy(rendered, node, "id") && add_copy(rendered, node, "component") &&
                    (parent == NULL || cJSON_AddStringToObject(rendered, "parent", parent) != NULL) &&
@@ -283,7 +282,7 @@ static cJSON *rendered_node(const char *plugin, const cJSON *node, const cJSON *
 
 static cJSON *screen_head(const ui_screen *screen) {
     cJSON *head = cJSON_CreateObject();
-    const char *title = text_of(screen->view, "title");
+    const char *title = runtime_json_text(screen->view, "title");
     int complete = head != NULL && cJSON_AddStringToObject(head, "plugin", screen->plugin) != NULL &&
                    cJSON_AddStringToObject(head, "kind", screen->kind) != NULL &&
                    (screen->view_id == NULL || cJSON_AddStringToObject(head, "view", screen->view_id) != NULL) &&

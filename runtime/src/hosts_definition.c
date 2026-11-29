@@ -16,6 +16,7 @@
 #include "spisor/json_value.h"
 #include "registry_definition.h"
 #include "updates_definition.h"
+#include "json_members.h"
 
 #define HEADER "the hosts header"
 #define REGISTER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_register_argument, environment_count)
@@ -30,16 +31,8 @@
 #define LAYER_START_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_layer_start_answer, storage)
 #define LAYER_START_RESULT_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_layer_start_argument, result)
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static uint32_t flag_of(const cJSON *object, const char *name) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(object, name)) ? 1 : 0;
-}
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
 }
 
 /** Deletes `call` and answers NULL unless `built`. */
@@ -78,7 +71,8 @@ static int add_texts(cJSON *object, const char *name, const char *const *texts, 
 static cJSON *places_call(const char *state, const char *cache) {
     cJSON *call = cJSON_CreateObject();
     cJSON *places = call == NULL ? NULL : cJSON_AddObjectToObject(call, "places");
-    return built_call(call, places != NULL && add_text(places, "state", state) && add_text(places, "cache", cache));
+    return built_call(call, places != NULL && runtime_json_add_text(places, "state", state) &&
+                                runtime_json_add_text(places, "cache", cache));
 }
 
 static int is_command(const runtime_hosts_command *command) {
@@ -123,8 +117,8 @@ static spisor_status check_register(const runtime_hosts_register_argument *argum
 
 static cJSON *command_json(const runtime_hosts_command *command) {
     cJSON *json = cJSON_CreateObject();
-    return built_call(json, json != NULL && add_text(json, "name", command->name) &&
-                                add_text(json, "target", command->target) &&
+    return built_call(json, json != NULL && runtime_json_add_text(json, "name", command->name) &&
+                                runtime_json_add_text(json, "target", command->target) &&
                                 add_texts(json, "arguments", command->arguments, command->argument_count));
 }
 
@@ -279,8 +273,9 @@ static cJSON *origin_json(const runtime_install_origin *origin, spisor_status *s
     cJSON *options = NULL;
     int built;
     *status = origin->package.options == NULL ? SPISOR_OK : spisor_json_of_value(origin->package.options, &options);
-    built = *status == SPISOR_OK && json != NULL && add_text(json, "method", origin->package.method) &&
-            add_text(json, "package", origin->package.name) && add_text(json, "version", origin->version);
+    built = *status == SPISOR_OK && json != NULL && runtime_json_add_text(json, "method", origin->package.method) &&
+            runtime_json_add_text(json, "package", origin->package.name) &&
+            runtime_json_add_text(json, "version", origin->version);
     if (options != NULL) {
         built = runtime_add_owned(built ? json : NULL, "options", options) && built;
     }
@@ -302,7 +297,8 @@ static spisor_status provenance_call(const runtime_hosts_provenance_argument *ar
     *call = cJSON_CreateObject();
     application = *call == NULL ? NULL : cJSON_AddObjectToObject(*call, "application");
     built = runtime_add_owned(application != NULL ? *call : NULL, "origin", origin) &&
-            add_text(application, "binary", argument->binary) && add_text(*call, "home", argument->home) &&
+            runtime_json_add_text(application, "binary", argument->binary) &&
+            runtime_json_add_text(*call, "home", argument->home) &&
             add_environment(*call, argument->environment, argument->environment_count) &&
             (argument->now == 0 || cJSON_AddNumberToObject(*call, "now", argument->now) != NULL);
     *call = built_call(*call, built);
@@ -382,18 +378,18 @@ static cJSON *start_call(const runtime_hosts_start_argument *argument) {
     cJSON *libraries = call == NULL ? NULL : cJSON_AddObjectToObject(call, "libraries");
     int built = libraries != NULL && add_environment(call, argument->environment, argument->environment_count);
     for (size_t index = 0; built && index < argument->library_count; index++) {
-        built = add_text(libraries, argument->libraries[index].id, argument->libraries[index].version);
+        built = runtime_json_add_text(libraries, argument->libraries[index].id, argument->libraries[index].version);
     }
     return built_call(call, built);
 }
 
 static spisor_status fill_places(void **storage, const cJSON *json, const runtime_places_answer **out) {
     runtime_places_answer *places = runtime_storage_take(storage, sizeof *places);
-    if (places == NULL || !runtime_storage_copy(storage, text_of(json, "home"), &places->home) ||
-        !runtime_storage_copy(storage, text_of(json, "portable"), &places->portable) ||
-        !runtime_storage_copy(storage, text_of(json, "state"), &places->state) ||
-        !runtime_storage_copy(storage, text_of(json, "cache"), &places->cache) ||
-        !runtime_storage_copy(storage, text_of(json, "secretsFile"), &places->secrets_file)) {
+    if (places == NULL || !runtime_storage_copy(storage, runtime_json_text(json, "home"), &places->home) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "portable"), &places->portable) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "state"), &places->state) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "cache"), &places->cache) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "secretsFile"), &places->secrets_file)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     places->size = sizeof *places;
@@ -432,8 +428,8 @@ static spisor_status fill_timers(void **storage, const cJSON *json, const runtim
 }
 
 static spisor_status fill_identity(void **storage, const cJSON *identity, runtime_hosts_start_answer *answer) {
-    if (!runtime_storage_copy(storage, text_of(identity, "version"), &answer->version) ||
-        !runtime_storage_copy(storage, text_of(identity, "home"), &answer->home)) {
+    if (!runtime_storage_copy(storage, runtime_json_text(identity, "version"), &answer->version) ||
+        !runtime_storage_copy(storage, runtime_json_text(identity, "home"), &answer->home)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     answer->requires_command = flag_of(identity, "requiresCommand");
@@ -557,9 +553,9 @@ static spisor_status fill_variables(void **storage, const cJSON *environment, ru
 }
 
 static spisor_status fill_layer(void **storage, const cJSON *json, runtime_hosts_layer *layer) {
-    if (!runtime_storage_copy(storage, text_of(json, "language"), &layer->language) ||
-        !runtime_storage_copy(storage, text_of(json, "hostId"), &layer->host_id) ||
-        !runtime_storage_copy(storage, text_of(json, "executable"), &layer->executable) ||
+    if (!runtime_storage_copy(storage, runtime_json_text(json, "language"), &layer->language) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "hostId"), &layer->host_id) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "executable"), &layer->executable) ||
         !runtime_storage_texts(storage, cJSON_GetObjectItemCaseSensitive(json, "arguments"), &layer->arguments,
                                &layer->argument_count)) {
         return SPISOR_OUT_OF_MEMORY;

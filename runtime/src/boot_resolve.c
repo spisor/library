@@ -13,6 +13,7 @@
 #include "node_json_file.h"
 #include "registry.h"
 #include "spisor/file.h"
+#include "host_path.h"
 
 #define WINDOWS_PLATFORM_PREFIX "win32-"
 #define WINDOWS_EXECUTABLE_EXTENSION ".exe"
@@ -43,7 +44,7 @@ char *runtime_bundle_version_directory(const char *cache, const char *host_id, c
     int unfit = 0;
     char *folder = runtime_item_folder(host_id, &unfit);
     const char *versions_segments[3] = {cache, "bundles", folder};
-    char *versions = folder == NULL ? NULL : runtime_cache_joined(versions_segments, 3);
+    char *versions = folder == NULL ? NULL : runtime_joined_segments(versions_segments, 3);
     spisor_memory_release(folder);
     char *directory = versions == NULL ? NULL : runtime_cache_resolve(versions, &version, 1);
     if (directory != NULL && (version[0] == 0 || !runtime_cache_is_strictly_inside(versions, directory))) {
@@ -86,7 +87,7 @@ static char *executable_key(const char *host_id, const char *platform) {
 
 static int marker_lists(const char *directory, const char *key, int *out_of_memory) {
     const char *segments[2] = {directory, RUNTIME_INSTALL_MARKER};
-    char *path = runtime_cache_joined(segments, 2);
+    char *path = runtime_joined_segments(segments, 2);
     *out_of_memory = path == NULL;
     cJSON *marker = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
     int listed = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(marker, "files"), key) != NULL;
