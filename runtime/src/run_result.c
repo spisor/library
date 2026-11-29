@@ -27,13 +27,10 @@
 #include "spisor/file.h"
 #include "spisor/json_value.h"
 #include "spisor/path.h"
+#include "path_separator.h"
 
 #define NONE_JSON "null"
 #define NAME_ATTEMPTS 8
-
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
 
 static int is_dot_segment(const char *start, size_t length) {
     return (length == 1 && start[0] == '.') || (length == 2 && start[0] == '.' && start[1] == '.');
@@ -44,7 +41,7 @@ static long last_separator_of_plain(const char *path) {
     long last = -1;
     size_t start = 0;
     for (size_t index = 0;; index++) {
-        if (path[index] == '\0' || is_separator(path[index])) {
+        if (path[index] == '\0' || spisor_is_host_separator(path[index])) {
             if (is_dot_segment(path + start, index - start)) {
                 return -1;
             }

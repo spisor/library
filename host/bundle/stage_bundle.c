@@ -20,6 +20,7 @@
 #include "spisor/file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "path_separator.h"
 
 #if defined(_WIN32)
 #include "host_arguments.h"
@@ -397,10 +398,6 @@ static char *entry_named(const char *name, int per_platform) {
     return per_platform ? runtime_cache_text(parts, 3) : runtime_catalog_copy(name);
 }
 
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
-
 /**
  * The bundle's folder with its trailing separators taken off, so its staging and previous folders are siblings of it;
  * NULL, printing why, when what is left names no folder of its own: a root, a drive, `.` or `..`.
@@ -412,16 +409,16 @@ static char *bundle_folder(const char *directory) {
         return NULL;
     }
     size_t length = strlen(folder);
-    while (length > 0 && is_separator(folder[length - 1])) {
+    while (length > 0 && spisor_is_host_separator(folder[length - 1])) {
         folder[--length] = 0;
     }
     size_t start = length;
-    while (start > 0 && !is_separator(folder[start - 1])) {
+    while (start > 0 && !spisor_is_host_separator(folder[start - 1])) {
         start--;
     }
     const char *segment = folder + start;
-    int share_root = RUNTIME_HOST_IS_WINDOWS && start > 2 && is_separator(folder[0]) && is_separator(folder[1]) &&
-                     strpbrk(folder + 2, "/\\") == folder + start - 1;
+    int share_root = RUNTIME_HOST_IS_WINDOWS && start > 2 && spisor_is_host_separator(folder[0]) &&
+                     spisor_is_host_separator(folder[1]) && strpbrk(folder + 2, "/\\") == folder + start - 1;
     int own = *segment != 0 && strcmp(segment, ".") != 0 && strcmp(segment, "..") != 0 && !share_root &&
               !(RUNTIME_HOST_IS_WINDOWS && strchr(segment, ':') != NULL);
     if (!own) {
