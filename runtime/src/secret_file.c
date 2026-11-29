@@ -7,6 +7,7 @@
 #include "spisor/file.h"
 #include "spisor/json_file.h"
 #include "spisor/json_write.h"
+#include "path_separator.h"
 
 typedef int (*entry_matcher)(const char *entry, const char *pattern);
 
@@ -27,14 +28,10 @@ cJSON *runtime_read_secret_file(const char *path, runtime_secret_file_answer *an
     return NULL;
 }
 
-static int is_separator(char character) {
-    return character == '/' || character == '\\';
-}
-
 /** The directory part of path, freed; an empty string when path names a file at a root. */
 static char *directory_of(const char *path) {
     size_t length = strlen(path);
-    while (length > 0 && !is_separator(path[length - 1])) {
+    while (length > 0 && !spisor_is_any_separator(path[length - 1])) {
         length--;
     }
     size_t directory_length = length > 0 ? length - 1 : 0;

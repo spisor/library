@@ -13,6 +13,7 @@
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "path_separator.h"
 
 typedef struct text_buffer {
     char *bytes;
@@ -142,10 +143,6 @@ static int same_member(const cJSON *left, const cJSON *right, const char *member
     return left_text != NULL && right_text != NULL && strcmp(left_text, right_text) == 0;
 }
 
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
-
 static int is_root(const char *path, size_t length) {
     if (RUNTIME_HOST_IS_WINDOWS && length == 3 && path[1] == ':') {
         return 1;
@@ -160,7 +157,7 @@ static char *normal_path(const char *path) {
         return NULL;
     }
     size_t length = strlen(joined);
-    while (length > 1 && is_separator(joined[length - 1]) && !is_root(joined, length)) {
+    while (length > 1 && spisor_is_host_separator(joined[length - 1]) && !is_root(joined, length)) {
         joined[--length] = '\0';
     }
     return joined;

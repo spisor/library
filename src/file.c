@@ -9,6 +9,7 @@
 #include "file_replacement.h"
 #include "memory_error.h"
 #include "prepared_undo.h"
+#include "path_separator.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -273,15 +274,11 @@ static FILE *create_temporary(const char *temporary, const char *target, int own
     return file;
 }
 
-static int is_separator(char character) {
-    return character == '/' || character == '\\';
-}
-
 /** Makes the folder copy names and every missing parent, copy changed only while it does. */
 static void make_directories_of(char *copy) {
     size_t length = strlen(copy);
     for (size_t index = 1; index < length; index++) {
-        if (is_separator(copy[index])) {
+        if (spisor_is_any_separator(copy[index])) {
             char separator = copy[index];
             copy[index] = '\0';
             mkdir(copy, 0777);
@@ -313,7 +310,7 @@ static FILE *open_for_appending(const char *path, int *out_of_memory) {
     }
     size_t last = 0;
     for (size_t index = 1; parent[index] != '\0'; index++) {
-        last = is_separator(parent[index]) ? index : last;
+        last = spisor_is_any_separator(parent[index]) ? index : last;
     }
     if (last > 0) {
         parent[last] = '\0';

@@ -5,6 +5,7 @@
 #include "fetch_file.h"
 #include "allocation.h"
 #include "ascii.h"
+#include "path_separator.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +21,6 @@
 
 #define FILE_CHUNK 65536
 #define FILE_URL_READ_FIX "check that the local catalog's files are where its index says"
-
-static int is_separator_byte(int byte) {
-    return byte == '/' || (RUNTIME_HOST_IS_WINDOWS && byte == '\\');
-}
 
 typedef enum decoding {
     DECODED,
@@ -43,7 +40,7 @@ static decoding percent_decode(const char *encoded, size_t length, char *decoded
             return UNDECODABLE;
         }
         int byte = spisor_hex_value(encoded[index + 1]) * 16 + spisor_hex_value(encoded[index + 2]);
-        if (is_separator_byte(byte)) {
+        if (spisor_is_host_separator((char)byte)) {
             return ENCODED_SEPARATOR;
         }
         if (byte == 0) {

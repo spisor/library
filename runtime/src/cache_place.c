@@ -10,6 +10,7 @@
 #include "identity.h"
 #include "paths.h"
 #include "spisor/path.h"
+#include "path_separator.h"
 
 static char *copy_of(const char *text) {
     size_t size = strlen(text) + 1;
@@ -41,10 +42,6 @@ char *runtime_cache_resolve(const char *base, const char *const *segments, size_
     return resolved;
 }
 
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
-
 static int same_characters(const char *left, const char *right, size_t length) {
     if (!RUNTIME_HOST_IS_WINDOWS) {
         return memcmp(left, right, length) == 0;
@@ -62,8 +59,8 @@ int runtime_cache_is_strictly_inside(const char *parent, const char *child) {
     if (strlen(child) <= parent_length || !same_characters(parent, child, parent_length)) {
         return 0;
     }
-    int parent_is_root = parent_length > 0 && is_separator(parent[parent_length - 1]);
-    return parent_is_root || is_separator(child[parent_length]);
+    int parent_is_root = parent_length > 0 && spisor_is_host_separator(parent[parent_length - 1]);
+    return parent_is_root || spisor_is_host_separator(child[parent_length]);
 }
 
 char *runtime_cache_bundle_directory(const char *cache, const char *id, const char *version, int *out_of_memory) {
