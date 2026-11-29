@@ -49,7 +49,7 @@ static char *system_tar(void) {
     char narrow[4 * MAX_PATH];
     int written = WideCharToMultiByte(CP_UTF8, 0, folder, (int)length, narrow, (int)sizeof narrow - 1, NULL, NULL);
     narrow[written] = 0;
-    return joined(narrow, "tar.exe");
+    return runtime_joined(narrow, "tar.exe");
 #else
     const char *tar = spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT ? "/usr/bin/tar" : "/bin/tar";
     char *copy = spisor_memory_allocate(strlen(tar) + 1);
@@ -64,15 +64,15 @@ static char *system_tar(void) {
  */
 static void pack_archive_as(runtime_fixture *fixture, const char *executable_content, const char *packed_stem,
                             const char *served_name) {
-    char *packing = joined(fixture->base.root, "packing");
-    char *stem = joined(packing, packed_stem);
+    char *packing = runtime_joined(fixture->base.root, "packing");
+    char *stem = runtime_joined(packing, packed_stem);
     write_in(stem, EXECUTABLE_MEMBER, executable_content);
     write_in(stem, "README.md", "readme");
     write_in(stem, "lib/node_modules/npm/package.json", "{}");
-    char *served_folder = joined(fixture->base.root, "served");
-    fixture->archive = joined(served_folder, served_name);
+    char *served_folder = runtime_joined(fixture->base.root, "served");
+    fixture->archive = runtime_joined(served_folder, served_name);
     spisor_memory_release(served_folder);
-    char *served = joined(fixture->base.root, "served");
+    char *served = runtime_joined(fixture->base.root, "served");
     CHECK(spisor_make_directories(served) == SPISOR_OK);
     cJSON *arguments = cJSON_CreateArray();
 #if defined(_WIN32)
@@ -155,12 +155,12 @@ static catalog_answer acquire(const runtime_fixture *fixture) {
 static char *runtime_directory(const runtime_fixture *fixture) {
     char rest[256];
     snprintf(rest, sizeof rest, "runtimes/node/" TEST_VERSION "/%s", runtime_platform_key());
-    return joined(fixture->base.cache, rest);
+    return runtime_joined(fixture->base.cache, rest);
 }
 
 static char *executable_path(const runtime_fixture *fixture) {
     char *directory = runtime_directory(fixture);
-    char *path = joined(directory, in_stem(EXECUTABLE_MEMBER));
+    char *path = runtime_joined(directory, in_stem(EXECUTABLE_MEMBER));
     spisor_memory_release(directory);
     return path;
 }
@@ -311,8 +311,8 @@ static void names_the_archive_and_its_folder_from_the_pin_never_from_its_url(voi
     CHECK(answer.status == SPISOR_OK);
     char *executable = executable_path(&fixture);
     check_text(text_at(answer.tree, "executable"), executable, "the executable in the pin's own folder");
-    char *versions = joined(fixture.base.cache, "runtimes/node");
-    char *version = joined(versions, TEST_VERSION);
+    char *versions = runtime_joined(fixture.base.cache, "runtimes/node");
+    char *version = runtime_joined(versions, TEST_VERSION);
     CHECK(holds_only(versions, TEST_VERSION) && holds_only(version, runtime_platform_key()));
     spisor_memory_release(version);
     spisor_memory_release(versions);
@@ -343,8 +343,8 @@ static void refuses_a_pinned_version_that_is_not_plain(const char *label, const 
     catalog_answer answer = acquire(&fixture);
     expect_cache_refusal_refused(answer, "is not {pinned, minimum, builds}", label);
     cJSON_Delete(answer.tree);
-    char *runtimes = joined(fixture.base.cache, "runtimes");
-    char *versions = joined(runtimes, "node");
+    char *runtimes = runtime_joined(fixture.base.cache, "runtimes");
+    char *versions = runtime_joined(runtimes, "node");
     CHECK(holds_only(runtimes, "node") && holds_only(versions, "0.9.0") && exists_in(fixture.base.cache, rest));
     spisor_memory_release(versions);
     spisor_memory_release(runtimes);
@@ -430,15 +430,15 @@ static void reads_no_pin_from_an_item_not_started_on_javascript(void) {
 
 /** A node on a PATH folder of its own answering version, as node -p process.versions.node does. */
 static char *path_node(const install_base *base, const char *version) {
-    char *folder = joined(base->root, "path-node");
+    char *folder = runtime_joined(base->root, "path-node");
     write_in(folder, "version.txt", version);
     size_t length = 0;
     uint8_t *probe = spisor_read_file_reporting(RUNTIME_NODE_PROBE_PATH, &length,
                                                 &(spisor_read_outcome){SPISOR_READ_FAILED});
 #if defined(_WIN32)
-    char *node = joined(folder, "node.exe");
+    char *node = runtime_joined(folder, "node.exe");
 #else
-    char *node = joined(folder, "node");
+    char *node = runtime_joined(folder, "node");
 #endif
     CHECK(probe != NULL && spisor_replace_file(node, probe, length) == SPISOR_OK);
 #if !defined(_WIN32)
@@ -508,12 +508,13 @@ static void stops_a_run_that_does_not_exit_in_time_and_refuses_it(void) {
     char narrow[4 * MAX_PATH];
     int written = WideCharToMultiByte(CP_UTF8, 0, folder, (int)length, narrow, (int)sizeof narrow - 1, NULL, NULL);
     narrow[written] = 0;
-    char *program = joined(narrow, "ping.exe");
+    char *program = runtime_joined(narrow, "ping.exe");
     cJSON_AddItemToArray(arguments, cJSON_CreateString("-n"));
     cJSON_AddItemToArray(arguments, cJSON_CreateString("30"));
     cJSON_AddItemToArray(arguments, cJSON_CreateString("127.0.0.1"));
 #else
-    char *program = joined(spisor_probe_file("/bin/sleep") == SPISOR_FILE_PRESENT ? "/bin" : "/usr/bin", "sleep");
+    char *program =
+        runtime_joined(spisor_probe_file("/bin/sleep") == SPISOR_FILE_PRESENT ? "/bin" : "/usr/bin", "sleep");
     cJSON_AddItemToArray(arguments, cJSON_CreateString("30"));
 #endif
     double started = runtime_now_milliseconds();
@@ -542,7 +543,7 @@ static DWORD WINAPI release_later(LPVOID unused) {
 
 /** Opens the staged executable sharing no delete, as a virus scanner reading it does, and closes it shortly after. */
 static void hold_staged_executable(const char *staging) {
-    char *executable = joined(staging, in_stem(EXECUTABLE_MEMBER));
+    char *executable = runtime_joined(staging, in_stem(EXECUTABLE_MEMBER));
     wchar_t wide[2048];
     CHECK(MultiByteToWideChar(CP_UTF8, 0, executable, -1, wide, 2048) > 0);
     held_executable = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -575,7 +576,7 @@ static void moves_the_runtime_into_place_once_a_scanner_lets_go_of_it(void) {
 static void returns_when_the_child_exits_though_a_grandchild_holds_its_output(void) {
     cJSON *arguments = cJSON_CreateArray();
     cJSON_AddItemToArray(arguments, cJSON_CreateString("--leave-grandchild"));
-    char *program = joined(RUNTIME_NODE_PROBE_PATH, "");
+    char *program = runtime_joined(RUNTIME_NODE_PROBE_PATH, "");
     double started = runtime_now_milliseconds();
     int exit_code = -1;
     char *output = NULL;
@@ -619,11 +620,11 @@ static void sweeps_staging_folders_left_over_a_day_and_keeps_a_fresh_one(void) {
     char fresh_rest[256];
     snprintf(old_rest, sizeof old_rest, "runtimes/node/" TEST_VERSION "/.%s-staging-1-1", runtime_platform_key());
     snprintf(fresh_rest, sizeof fresh_rest, "runtimes/node/" TEST_VERSION "/.%s-staging-2-1", runtime_platform_key());
-    char *old = joined(fixture.base.cache, old_rest);
-    char *fresh = joined(fixture.base.cache, fresh_rest);
+    char *old = runtime_joined(fixture.base.cache, old_rest);
+    char *fresh = runtime_joined(fixture.base.cache, fresh_rest);
     write_in(old, "partial", "left by a crash");
     write_in(fresh, "partial", "another install's");
-    char *old_file = joined(old, "partial");
+    char *old_file = runtime_joined(old, "partial");
     double two_days_ago = runtime_now_milliseconds() - 2 * 24 * 3600000.0;
     set_modified(old_file, two_days_ago);
     set_modified(old, two_days_ago);
@@ -648,7 +649,7 @@ static void acquires_into_a_cache_at(const char *label, const char *cache_folder
     runtime_fixture fixture;
     start_runtime(&fixture, label, NULL);
     install_base elsewhere = fixture.base;
-    elsewhere.cache = joined(fixture.base.root, cache_folder);
+    elsewhere.cache = runtime_joined(fixture.base.root, cache_folder);
     install_node_pin(elsewhere.cache, fixture.pinned_url, fixture.pinned_sha256);
     catalog_answer answer = acquire_on(&elsewhere, elsewhere.path);
     CHECK(answer.status == SPISOR_OK);

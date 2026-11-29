@@ -134,7 +134,7 @@ static void puts_spisor_boot_into_the_cache_from_the_spisor_host_build_it_instal
     install_fake_application(&world);
     program run;
     CHECK(run_install(&world, &run, NULL) == 0);
-    char *stub = joined(world.base.cache, "boot/spisor-boot" EXECUTABLE_ENDING);
+    char *stub = runtime_joined(world.base.cache, "boot/spisor-boot" EXECUTABLE_ENDING);
     char stub_hash[NAULA_SHA256_HEX_SIZE];
     char built_hash[NAULA_SHA256_HEX_SIZE];
     CHECK(spisor_sha256_file(stub, stub_hash) == SPISOR_OK &&
@@ -148,9 +148,9 @@ static void puts_spisor_boot_into_the_cache_from_the_spisor_host_build_it_instal
 static void installs_from_a_relative_catalog_under_a_folder_named_outside_the_ansi_codepage(void) {
     host_world world;
     start_world_at(&world, "install-command", "relative");
-    char *folder = joined(world.base.root, "\xce\xa9\xce\xbc\xce\xad\xce\xb3\xce\xb1");
+    char *folder = runtime_joined(world.base.root, "\xce\xa9\xce\xbc\xce\xad\xce\xb3\xce\xb1");
     spisor_memory_release(world.base.catalog);
-    world.base.catalog = joined(folder, "catalog");
+    world.base.catalog = runtime_joined(folder, "catalog");
     list_launch_catalog(&world, "[]", 0);
     program run;
     const char *arguments[] = {"install", "--catalog", "catalog/catalog.json", NULL};

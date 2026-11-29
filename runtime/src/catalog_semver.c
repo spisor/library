@@ -1,4 +1,5 @@
 #include "catalog_semver.h"
+#include "ascii.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -9,21 +10,17 @@ typedef struct parsed_version {
     size_t prerelease_length;
 } parsed_version;
 
-static int is_digit(char character) {
-    return character >= '0' && character <= '9';
-}
-
 static int is_identifier_character(char character) {
-    return is_digit(character) || (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-           character == '.' || character == '-';
+    return spisor_is_ascii_digit(character) || spisor_is_ascii_letter(character) || character == '.' ||
+           character == '-';
 }
 
 static const char *after_number(const char *at, double *value) {
-    if (!is_digit(*at)) {
+    if (!spisor_is_ascii_digit(*at)) {
         return NULL;
     }
     *value = 0;
-    while (is_digit(*at)) {
+    while (spisor_is_ascii_digit(*at)) {
         *value = *value * 10 + (*at++ - '0');
     }
     return at;
@@ -70,7 +67,7 @@ static int is_numeric(const char *start, size_t length) {
         return 0;
     }
     for (size_t index = 0; index < length; index++) {
-        if (!is_digit(start[index])) {
+        if (!spisor_is_ascii_digit(start[index])) {
             return 0;
         }
     }

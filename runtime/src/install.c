@@ -9,6 +9,8 @@
 #include "paths.h"
 #include "spisor/json_file.h"
 #include "spisor/path.h"
+#include "json_members.h"
+#include "definition_support.h"
 
 #define MARKETPLACE_METHOD "marketplace"
 #define PACKAGES_FILE_NAME "packages.json"
@@ -32,16 +34,13 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-static int is_text(const cJSON *value) {
-    return cJSON_IsString(value) && value->valuestring[0] != '\0';
-}
-
 static int is_mapping(const cJSON *value) {
-    if (is_text(value)) {
+    if (runtime_json_is_nonempty_text(value)) {
         return 1;
     }
     const cJSON *options = member(value, "options");
-    return cJSON_IsObject(value) && is_text(member(value, "name")) && (options == NULL || cJSON_IsObject(options));
+    return cJSON_IsObject(value) && runtime_json_is_nonempty_text(member(value, "name")) &&
+           (options == NULL || cJSON_IsObject(options));
 }
 
 static cJSON *normalized_mapping(const cJSON *value) {
@@ -166,13 +165,9 @@ typedef struct identity {
     const char *item;
 } identity;
 
-static int is_nonempty(const char *text) {
-    return text != NULL && text[0] != '\0';
-}
-
 static install_status read_identity(const runtime_install_packages_request *request, identity *who,
                                     refusal *reason) {
-    if (request->portable == NULL || !runtime_is_usable_home(request->portable) || !is_nonempty(request->item)) {
+    if (request->portable == NULL || !runtime_is_usable_home(request->portable) || !runtime_is_text(request->item)) {
         return refuse(reason, "the call carries no absolute portable place and no item id",
                       "pass the portable place as places.resolve answers it, and the marketplace item's id");
     }
@@ -252,7 +247,7 @@ static int is_text_array(const cJSON *list) {
         return 0;
     }
     cJSON_ArrayForEach(entry, list) {
-        if (!is_text(entry)) {
+        if (!runtime_json_is_nonempty_text(entry)) {
             return 0;
         }
     }
@@ -269,7 +264,7 @@ typedef struct plan_request {
 
 static int is_usable_plan(const runtime_install_plan_request *plan) {
     const cJSON *installed = plan->installed_providers;
-    return is_nonempty(plan->chosen) && is_text_array(plan->methods) &&
+    return runtime_is_text(plan->chosen) && is_text_array(plan->methods) &&
            (installed == NULL || is_text_array(installed)) && (plan->catalog == NULL || cJSON_IsArray(plan->catalog));
 }
 
@@ -282,7 +277,7 @@ static install_status read_plan_request(const runtime_install_plan_request *plan
                       "catalog as an array of catalog entries");
     }
     request->chosen = plan->chosen;
-    request->item = is_nonempty(plan->packages.item) ? plan->packages.item : "";
+    request->item = runtime_is_text(plan->packages.item) ? plan->packages.item : "";
     request->methods = plan->methods;
     request->installed_providers = plan->installed_providers;
     request->catalog = plan->catalog;

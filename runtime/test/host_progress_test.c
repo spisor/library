@@ -138,14 +138,14 @@ static double holders_alive_at(void) {
 /** When the loader's one run record says its run was last alive, which a tick's turn stamps with its now. */
 static double run_record_alive_at(void) {
     runtime_directory_listing listing = {NULL, 0};
-    char *directory = joined(state, "bundles/runs/" LOADER);
+    char *directory = runtime_joined(state, "bundles/runs/" LOADER);
     char *path = NULL;
     char *text = NULL;
     cJSON *record = NULL;
     double alive_at = -1;
     size_t length = 0;
     CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
-    path = listing.count == 1 ? joined(directory, listing.entries[0].name) : NULL;
+    path = listing.count == 1 ? runtime_joined(directory, listing.entries[0].name) : NULL;
     text = path == NULL ? NULL
                         : (char *)spisor_read_file_reporting(path, &length,
                                                              &(spisor_read_outcome){SPISOR_READ_FAILED});
@@ -618,7 +618,7 @@ static started_run acting_with_result(const char *label) {
     char *path;
     started_run run;
     start_host_world(label);
-    path = joined(state, RESULT_REST);
+    path = runtime_joined(state, RESULT_REST);
     arguments[6] = path;
     run = start_one(arguments, 7);
     spisor_memory_release(path);
@@ -672,8 +672,8 @@ static void an_action_writes_no_result_over_anything_already_at_its_path(void) {
 
 static void an_action_writes_no_result_through_a_results_folder_that_is_a_link(void) {
     started_run run = acting_with_result("action-result-link");
-    char *elsewhere = joined(state, "elsewhere");
-    char *results = joined(state, "results");
+    char *elsewhere = runtime_joined(state, "elsewhere");
+    char *results = runtime_joined(state, "results");
     CHECK(spisor_make_directories(elsewhere) == SPISOR_OK);
     if (create_folder_link_or_skip(results, elsewhere)) {
         expect_result_refused(&run, "is not a folder of its own", "a results folder that is a link");
@@ -689,9 +689,9 @@ static void an_action_writes_no_result_through_a_results_folder_that_is_a_link(v
 
 static void an_action_writes_no_result_through_a_dangling_link_at_its_path(void) {
     started_run run = acting_with_result("action-result-dangling");
-    char *results = joined(state, "results");
-    char *path = joined(state, RESULT_REST);
-    char *target = joined(state, "nowhere.json");
+    char *results = runtime_joined(state, "results");
+    char *path = runtime_joined(state, RESULT_REST);
+    char *target = runtime_joined(state, "nowhere.json");
     CHECK(spisor_make_directories(results) == SPISOR_OK);
     if (create_link_or_skip(path, target)) {
         expect_result_refused(&run, "already stands", "a dangling link at the result path");
@@ -834,7 +834,7 @@ static void a_serve_run_no_holder_keeps_ends_with_exit_code_zero(void) {
 
 /** Puts a file where the processes folder is, so every prune is refused, or puts the folder and the holder back. */
 static void break_the_prune(int broken) {
-    char *folder = joined(state, "processes");
+    char *folder = runtime_joined(state, "processes");
     CHECK(runtime_remove_tree(folder) == SPISOR_OK);
     if (broken) {
         write_file(folder, "not a folder");
@@ -847,12 +847,12 @@ static void break_the_prune(int broken) {
 /** The loader's one log file of the day NOW falls on, or NULL when there is none. */
 static char *loader_log_of_now(void) {
     runtime_directory_listing listing = {NULL, 0};
-    char *directory = joined(application_home, "logs/2023-11-14");
+    char *directory = runtime_joined(application_home, "logs/2023-11-14");
     char *path = NULL;
     char *text = NULL;
     size_t length = 0;
     CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
-    path = listing.count == 1 ? joined(directory, listing.entries[0].name) : NULL;
+    path = listing.count == 1 ? runtime_joined(directory, listing.entries[0].name) : NULL;
     if (path != NULL) {
         text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     }

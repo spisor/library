@@ -217,7 +217,7 @@ static laid_out lay_out_two_plugins(spisor_value_tree manifests[2], runtime_test
 }
 
 static void break_manifest(const laid_out *home) {
-    char *manifest = joined(home->answer.installs[1].bundle, "plugin.json");
+    char *manifest = runtime_joined(home->answer.installs[1].bundle, "plugin.json");
     size_t length = 0;
     uint8_t *content = spisor_read_file_reporting(manifest, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     CHECK(content != NULL && length > 0);
@@ -231,7 +231,7 @@ static void break_manifest(const laid_out *home) {
 
 /** Rewrites alpha's installed manifest with `from` replaced by `to`, of the same length. */
 static void rewrite_alpha(const laid_out *home, const char *from, const char *to) {
-    char *manifest = joined(home->answer.installs[0].bundle, "plugin.json");
+    char *manifest = runtime_joined(home->answer.installs[0].bundle, "plugin.json");
     size_t length = 0;
     uint8_t *content = spisor_read_file_reporting(manifest, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     char *text = content == NULL ? NULL : spisor_memory_allocate_zeroed(length + 1, 1);
@@ -257,7 +257,7 @@ static void rewrite_alpha(const laid_out *home, const char *from, const char *to
 static void break_every_path(const laid_out *home) {
     cJSON *refusal = NULL;
     cJSON *enabled = cJSON_CreateTrue();
-    char *catalog = joined(base, "catalog/index.json");
+    char *catalog = runtime_joined(base, "catalog/index.json");
     rewrite_alpha(home, "\"application\"", "\"applicatio_\"");
     CHECK(runtime_set_ecosystem_setting(home->answer.home, places.portable, "plugins.omega.enabled", enabled,
                                         RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal));

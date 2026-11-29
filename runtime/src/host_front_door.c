@@ -12,6 +12,7 @@
 #include "node_json_file.h"
 #include "plugin_scope.h"
 #include "registry.h"
+#include "json_members.h"
 
 #define SETTING_TARGET "setting:"
 #define LOOPBACK_URL "http://127.0.0.1:"
@@ -22,12 +23,8 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(member(object, name));
-}
-
 static int is_text(const cJSON *object, const char *name, const char *expected) {
-    const char *text = text_of(object, name);
+    const char *text = runtime_json_text(object, name);
     return text != NULL && strcmp(text, expected) == 0;
 }
 
@@ -49,7 +46,7 @@ static const char *located_manifest(const runtime_host_run *run, const char *plu
     const cJSON *found;
     cJSON_ArrayForEach(found, member(run->located, "located")) {
         if (is_text(found, "id", plugin)) {
-            return text_of(found, "manifest");
+            return runtime_json_text(found, "manifest");
         }
     }
     return NULL;
@@ -174,9 +171,9 @@ static int add_proxy_variables(cJSON *environment, const cJSON *proxy, int port)
     const cJSON *placeholder = member(proxy, "placeholder");
     char base_url[sizeof LOOPBACK_URL + 8];
     snprintf(base_url, sizeof base_url, LOOPBACK_URL "%d", port);
-    return cJSON_AddStringToObject(environment, text_of(proxy, "baseUrlVariable"), base_url) != NULL &&
-           cJSON_AddStringToObject(environment, text_of(placeholder, "variable"), text_of(placeholder, "value")) !=
-               NULL;
+    return cJSON_AddStringToObject(environment, runtime_json_text(proxy, "baseUrlVariable"), base_url) != NULL &&
+           cJSON_AddStringToObject(environment, runtime_json_text(placeholder, "variable"),
+                                   runtime_json_text(placeholder, "value")) != NULL;
 }
 
 /** The variables of proxy, which holds every member they need, for the front door the standard requires first. */
@@ -209,13 +206,13 @@ static cJSON *front_door_environment(const runtime_host_run *run, const cJSON *s
  */
 static const char *missing_member(const cJSON *proxy) {
     const cJSON *placeholder = member(proxy, "placeholder");
-    if (text_of(proxy, "baseUrlVariable") == NULL) {
+    if (runtime_json_text(proxy, "baseUrlVariable") == NULL) {
         return "application.proxy.baseUrlVariable";
     }
-    if (text_of(placeholder, "variable") == NULL) {
+    if (runtime_json_text(placeholder, "variable") == NULL) {
         return "application.proxy.placeholder.variable";
     }
-    return text_of(placeholder, "value") == NULL ? "application.proxy.placeholder.value" : NULL;
+    return runtime_json_text(placeholder, "value") == NULL ? "application.proxy.placeholder.value" : NULL;
 }
 
 /** The proxy's variables for the front door the standard requires first, or NULL as the public function answers. */
@@ -235,11 +232,12 @@ static cJSON *proxy_environment(const runtime_host_run *run, const cJSON *standa
 
 cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal) {
     const cJSON *identity = member(run->started, "identity");
-    const char *cache = text_of(member(run->started, "places"), "cache");
+    const char *cache = runtime_json_text(member(run->started, "places"), "cache");
     int out_of_memory = 0;
-    cJSON *standard = holds_front_door(run) ? runtime_loader_standard(cache, run->host_id, text_of(identity, "version"),
-                                                                      &out_of_memory)
-                                            : NULL;
+    cJSON *standard =
+        holds_front_door(run)
+            ? runtime_loader_standard(cache, run->host_id, runtime_json_text(identity, "version"), &out_of_memory)
+            : NULL;
     cJSON *environment;
     *refusal = NULL;
     if (out_of_memory) {

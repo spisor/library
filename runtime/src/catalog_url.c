@@ -6,6 +6,7 @@
 
 #include "catalog_text.h"
 #include "catalog_url_host.h"
+#include "ascii.h"
 
 #define HTTPS_DEFAULT_PORT 443
 #define LARGEST_PORT 65535
@@ -74,16 +75,12 @@ static int is_slash(char character) {
     return character == '/' || character == '\\';
 }
 
-static int is_letter(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
-}
-
 static int is_windows_drive(const char *text, size_t length) {
-    return length == 2 && is_letter(text[0]) && (text[1] == ':' || text[1] == '|');
+    return length == 2 && spisor_is_ascii_letter(text[0]) && (text[1] == ':' || text[1] == '|');
 }
 
 static int is_normalized_windows_drive(const char *segment) {
-    return strlen(segment) == 2 && is_letter(segment[0]) && segment[1] == ':';
+    return strlen(segment) == 2 && spisor_is_ascii_letter(segment[0]) && segment[1] == ':';
 }
 
 static int starts_with_windows_drive(const char *text) {
@@ -480,8 +477,8 @@ static char *cleaned_input(const char *input) {
 }
 
 static int is_scheme_character(char character) {
-    return is_letter(character) || (character >= '0' && character <= '9') || character == '+' || character == '-' ||
-           character == '.';
+    return spisor_is_ascii_letter(character) || spisor_is_ascii_digit(character) || character == '+' ||
+           character == '-' || character == '.';
 }
 
 static int scheme_named(const char *start, size_t length, const char *name) {
@@ -498,7 +495,7 @@ static int scheme_named(const char *start, size_t length, const char *name) {
 
 static url_scheme scheme_of(const char *input, const char **rest) {
     *rest = input;
-    if (!is_letter(input[0])) {
+    if (!spisor_is_ascii_letter(input[0])) {
         return SCHEME_NONE;
     }
     size_t length = 1;

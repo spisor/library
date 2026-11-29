@@ -1,5 +1,6 @@
 #include "wide_path.h"
 #include "allocation.h"
+#include "path_separator.h"
 
 #if defined(_WIN32)
 #include <stdlib.h>
@@ -85,15 +86,11 @@ static wchar_t *after_extended_prefix(wchar_t *buffer, const wchar_t **text) {
     return buffer + length;
 }
 
-static int is_separator(char character) {
-    return character == '/' || character == '\\';
-}
-
 /** Whether a segment of path is . or .., which the extended-length prefix would pass to the file system as names. */
 static int has_dot_segment(const char *path) {
     const char *segment = path;
     for (const char *cursor = path;; cursor++) {
-        if (*cursor != '\0' && !is_separator(*cursor)) {
+        if (*cursor != '\0' && !spisor_is_any_separator(*cursor)) {
             continue;
         }
         size_t length = (size_t)(cursor - segment);

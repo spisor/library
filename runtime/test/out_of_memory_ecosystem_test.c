@@ -28,7 +28,7 @@ static void place_binary(const install_base *base) {
 #if defined(_WIN32)
     write_in(base->path, BINARY ".cmd", "@echo off\r\n");
 #else
-    char *path = joined(base->path, BINARY);
+    char *path = runtime_joined(base->path, BINARY);
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -52,7 +52,7 @@ static void fresh_places(const install_base *base) {
     CHECK(runtime_remove_tree(base->portable) == SPISOR_OK && runtime_remove_tree(base->state) == SPISOR_OK &&
           runtime_remove_tree(base->cache) == SPISOR_OK && runtime_remove_tree(base->user) == SPISOR_OK);
     write_in(base->user, ".profile", "# profile\n");
-    char *homes = joined(base->user, "homes/claude");
+    char *homes = runtime_joined(base->user, "homes/claude");
     CHECK(spisor_make_directories(homes) == SPISOR_OK);
     spisor_memory_release(homes);
 }
@@ -189,7 +189,7 @@ static void add_file(cJSON *snapshot, const char *path, const char *relative) {
 }
 
 static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
-    char *directory = relative[0] == 0 ? joined(root, ".") : joined(root, relative);
+    char *directory = relative[0] == 0 ? runtime_joined(root, ".") : runtime_joined(root, relative);
     runtime_directory_listing listing;
     CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
@@ -199,7 +199,7 @@ static void add_tree(cJSON *snapshot, const char *root, const char *relative) {
             cJSON_AddStringToObject(snapshot, child, "(directory)");
             add_tree(snapshot, root, child);
         } else {
-            char *path = joined(root, child);
+            char *path = runtime_joined(root, child);
             add_file(snapshot, path, child);
             spisor_memory_release(path);
         }

@@ -1,5 +1,6 @@
 #include "fake_secret_backend.h"
 #include "spisor/allocation.h"
+#include "text_copy.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -18,15 +19,6 @@ static int successes_left = -1;
 static int calls = 0;
 static int set_calls = 0;
 
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
-
 static int index_of(const char *name) {
     for (int index = 0; index < entry_count; index++) {
         if (strcmp(entries[index].name, name) == 0) {
@@ -43,7 +35,7 @@ static void remove_at(int index) {
 }
 
 static int put(const char *name, const char *value) {
-    char *copy = copy_text(value);
+    char *copy = spisor_copy_text(value);
     int index = index_of(name);
     if (copy == NULL || (index < 0 && entry_count == FAKE_STORE_CAPACITY)) {
         spisor_memory_release(copy);
@@ -51,7 +43,7 @@ static int put(const char *name, const char *value) {
     }
     if (index < 0) {
         index = entry_count++;
-        entries[index].name = copy_text(name);
+        entries[index].name = spisor_copy_text(name);
         entries[index].value = NULL;
     }
     spisor_memory_release(entries[index].value);
@@ -126,7 +118,7 @@ runtime_secret_answer runtime_secret_store_get(const char *entry, char **value) 
     if (stored == NULL) {
         return RUNTIME_SECRET_ABSENT;
     }
-    *value = copy_text(stored);
+    *value = spisor_copy_text(stored);
     return *value != NULL ? RUNTIME_SECRET_DONE : RUNTIME_SECRET_FAILED;
 }
 
@@ -172,7 +164,7 @@ runtime_secret_answer runtime_secret_store_list(const char *prefix, runtime_secr
     size_t prefix_length = strlen(prefix);
     for (int index = 0; index < entry_count; index++) {
         if (strncmp(entries[index].name, prefix, prefix_length) == 0) {
-            names->names[names->count++] = copy_text(entries[index].name);
+            names->names[names->count++] = spisor_copy_text(entries[index].name);
         }
     }
     return RUNTIME_SECRET_DONE;

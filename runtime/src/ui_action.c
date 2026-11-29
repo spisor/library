@@ -2,10 +2,7 @@
 
 #include "json_service.h"
 #include "ui_refusal.h"
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
+#include "json_members.h"
 
 /** The declared action's call, NULL when the manifest declares no action of that id as an object. */
 static const cJSON *declared_action(const cJSON *description, const char *action) {
@@ -46,8 +43,9 @@ static cJSON *call_json(const char *plugin, const cJSON *call, cJSON *arguments)
     cJSON *binding = json == NULL || cJSON_AddStringToObject(json, "plugin", plugin) == NULL
                          ? NULL
                          : cJSON_AddObjectToObject(json, "binding");
-    int built = binding != NULL && cJSON_AddStringToObject(binding, "service", text_of(call, "service")) != NULL &&
-                cJSON_AddStringToObject(binding, "method", text_of(call, "method")) != NULL;
+    int built = binding != NULL &&
+                cJSON_AddStringToObject(binding, "service", runtime_json_text(call, "service")) != NULL &&
+                cJSON_AddStringToObject(binding, "method", runtime_json_text(call, "method")) != NULL;
     if (!built || !runtime_add_owned(json, "arguments", arguments)) {
         if (!built) {
             cJSON_Delete(arguments);
@@ -60,7 +58,7 @@ static cJSON *call_json(const char *plugin, const cJSON *call, cJSON *arguments)
 
 cJSON *runtime_ui_action(const cJSON *description, const char *action, const cJSON *input, const cJSON *row,
                          cJSON **refusal) {
-    const char *plugin = text_of(description, "id");
+    const char *plugin = runtime_json_text(description, "id");
     const cJSON *declared = declared_action(description, action);
     const cJSON *call = cJSON_GetObjectItemCaseSensitive(declared, "call");
     cJSON *arguments;
@@ -70,7 +68,7 @@ cJSON *runtime_ui_action(const cJSON *description, const char *action, const cJS
                                       action, NULL);
         return NULL;
     }
-    if (text_of(call, "service") == NULL || text_of(call, "method") == NULL) {
+    if (runtime_json_text(call, "service") == NULL || runtime_json_text(call, "method") == NULL) {
         *refusal = runtime_ui_refusal("declare the action's call with a service and a method, each text", plugin,
                                       " declares action ", action, " with no call naming a service and a method", NULL);
         return NULL;

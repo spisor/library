@@ -5,6 +5,7 @@
 
 #include "identity.h"
 #include "import_name.h"
+#include "ascii.h"
 
 #define LIST_SCHEMA "marketplace.schema.json"
 #define COPY_SCHEMA "marketplace-copy.schema.json"
@@ -48,13 +49,9 @@ const runtime_marketplace_held_value runtime_marketplace_held_values[] = {
 
 const size_t runtime_marketplace_held_value_count = sizeof runtime_marketplace_held_values / sizeof runtime_marketplace_held_values[0];
 
-static int is_digit(char character) {
-    return character >= '0' && character <= '9';
-}
-
 static int are_digits(const char *text, size_t count) {
     for (size_t index = 0; index < count; index++) {
-        if (!is_digit(text[index])) {
+        if (!spisor_is_ascii_digit(text[index])) {
             return 0;
         }
     }
@@ -85,7 +82,7 @@ static const char *after_fraction(const char *text) {
         return text;
     }
     size_t digits = 0;
-    while (is_digit(text[1 + digits])) {
+    while (spisor_is_ascii_digit(text[1 + digits])) {
         digits++;
     }
     return digits == 0 ? NULL : text + 1 + digits;
@@ -108,8 +105,8 @@ int runtime_marketplace_is_built_time(const char *text) {
 }
 
 static int is_name_character(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || is_digit(character) ||
-           character == '.' || character == '_' || character == '-';
+    return spisor_is_ascii_letter(character) || spisor_is_ascii_digit(character) || character == '.' ||
+           character == '_' || character == '-';
 }
 
 static int is_run_of_name_characters(const char *text, size_t length) {

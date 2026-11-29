@@ -37,7 +37,7 @@ static printed_run run_once(const char *action) {
 static int leaves_a_result(allocation_failure_mode mode, spisor_status status) {
     int left = results_left() != 0;
     if (left && mode == FAIL_EVERY_LATER_ALLOCATION && status == SPISOR_OUT_OF_MEMORY) {
-        char *results = joined(state, "results");
+        char *results = runtime_joined(state, "results");
         CHECK(runtime_remove_tree(results) == SPISOR_OK);
         spisor_memory_release(results);
         left = 0;

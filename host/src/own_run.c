@@ -11,16 +11,13 @@
 #include "own_executable.h"
 #include "paths.h"
 #include "runtime/processes.h"
+#include "path_separator.h"
 
 #if defined(_WIN32)
 #include <windows.h>
 
 #include "wide_path.h"
 #endif
-
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
 
 #if defined(_WIN32)
 
@@ -84,7 +81,7 @@ static char *own_version(const host_context *context) {
     if (folder != NULL && resolved != NULL && runtime_cache_is_strictly_inside(folder, resolved)) {
         const char *start = resolved + strlen(folder) + 1;
         size_t length = 0;
-        while (start[length] != 0 && !is_separator(start[length])) {
+        while (start[length] != 0 && !spisor_is_host_separator(start[length])) {
             length++;
         }
         version = start[length] == 0 ? NULL : spisor_memory_allocate(length + 1);

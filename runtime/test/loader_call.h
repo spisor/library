@@ -13,6 +13,7 @@
 #include "spisor/json_value.h"
 #include "runtime/loader.h"
 #include "spisor/status.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -64,9 +65,9 @@ static inline spisor_status loader_home_call(const runtime_loader_definition *lo
     cJSON_ArrayForEach(candidate, candidates) {
         texts[argument.candidate_count++] = cJSON_GetStringValue(candidate);
     }
-    argument.env_override = cache_member_text(home, "envOverride");
-    argument.native_env = cache_member_text(home, "nativeEnv");
-    argument.xdg_subdir = cache_member_text(home, "xdgSubdir");
+    argument.env_override = runtime_json_text(home, "envOverride");
+    argument.native_env = runtime_json_text(home, "nativeEnv");
+    argument.xdg_subdir = runtime_json_text(home, "xdgSubdir");
     argument.candidates = texts;
     argument.environment = runtime_variables_of_json(cJSON_GetObjectItemCaseSensitive(request, "environment"),
                                                      &argument.environment_count);
@@ -86,10 +87,10 @@ static inline spisor_status loader_installed_call(const runtime_loader_definitio
                                                   catalog_request *held, cJSON **tree, spisor_refusal *refusal) {
     runtime_loader_installed_argument argument = SPISOR_INIT(runtime_loader_installed_argument);
     runtime_loader_installed_answer answer = SPISOR_INIT(runtime_loader_installed_answer);
-    runtime_item_version installed = {cache_member_text(request, "id"), cache_member_text(request, "version")};
+    runtime_item_version installed = {runtime_json_text(request, "id"), runtime_json_text(request, "version")};
     spisor_status status;
     (void)held;
-    argument.cache = cache_member_text(cJSON_GetObjectItemCaseSensitive(request, "places"), "cache");
+    argument.cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(request, "places"), "cache");
     argument.loader = &installed;
     status = loader->installed(loader->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {

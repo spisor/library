@@ -230,7 +230,7 @@ static void tell_progress(const progress_case *each, const weivel_standard_host_
 
 /** Removes the newer plugin version a tick's update check installs, so each run's check installs it again. */
 static void remove_the_newer_plugin(void) {
-    char *folder = joined(cache, "bundles/a/1.1.0");
+    char *folder = runtime_joined(cache, "bundles/a/1.1.0");
     CHECK(runtime_remove_tree(folder) == SPISOR_OK);
     spisor_memory_release(folder);
 }
@@ -246,7 +246,7 @@ static void write_the_standard(const char *standard) {
     if (standard != NULL) {
         write_in(cache, "bundles/" LOADER "/1.0.0/host.json", standard);
     } else {
-        char *path = joined(cache, "bundles/" LOADER "/1.0.0/host.json");
+        char *path = runtime_joined(cache, "bundles/" LOADER "/1.0.0/host.json");
         CHECK(runtime_remove_tree(path) == SPISOR_OK);
         spisor_memory_release(path);
     }
@@ -254,7 +254,7 @@ static void write_the_standard(const char *standard) {
 
 /** Removes the results folder, so each run writes its result where none stands. */
 static void remove_the_results(void) {
-    char *path = joined(state, "results");
+    char *path = runtime_joined(state, "results");
     CHECK(runtime_remove_tree(path) == SPISOR_OK);
     spisor_memory_release(path);
 }

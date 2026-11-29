@@ -6,6 +6,7 @@
 
 #include "host_output.h"
 #include "spisor/allocation.h"
+#include "pause.h"
 
 #if !defined(_WIN32)
 #include <poll.h>
@@ -223,7 +224,7 @@ static int run_ui_in_a_terminal(host_world *world, program *run, long *pid) {
         if (listening) {
             listening = drain_terminal(controller);
         } else {
-            pause_milliseconds(10);
+            runtime_pause_milliseconds(10);
         }
         int status = 0;
         if (waitpid(child, &status, WNOHANG) == child) {

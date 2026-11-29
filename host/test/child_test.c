@@ -18,7 +18,7 @@ static void on_started(double pid, void *context) {
         return;
     }
 #endif
-    char *signals = joined(run->world->signals, "");
+    char *signals = runtime_joined(run->world->signals, "");
     char name[256];
     snprintf(name, sizeof name, "%s.release", run->tag);
     write_in(signals, name, "");
@@ -40,7 +40,7 @@ static int run_application(const host_world *world, const char *binary, const ch
 }
 
 static char *fake_binary(const host_world *world) {
-    return joined(world->bin, APPLICATION_ID EXECUTABLE_ENDING);
+    return runtime_joined(world->bin, APPLICATION_ID EXECUTABLE_ENDING);
 }
 
 static void answers_the_application_s_exit_code(void) {
@@ -83,8 +83,8 @@ static void hands_a_batch_shim_each_argument_byte_identical_and_runs_nothing_an_
     char wrapper[2048];
     snprintf(wrapper, sizeof wrapper, "@\"%s\" %%*\r\n", application);
     write_in(world.bin, "shim-app.cmd", wrapper);
-    char *shim = joined(world.bin, "shim-app.cmd");
-    char *marker = joined(world.signals, "injected");
+    char *shim = runtime_joined(world.bin, "shim-app.cmd");
+    char *marker = runtime_joined(world.signals, "injected");
     char first[2048];
     char third[2048];
     snprintf(first, sizeof first, "x\" & echo INJECTED> %s & \"y", marker);
@@ -120,7 +120,7 @@ static void passes_a_sigterm_on_to_the_application_and_answers_128_plus_its_numb
 static void refuses_an_application_that_cannot_be_started_with_what_to_do(void) {
     host_world world;
     start_world_at(&world, "child", "missing");
-    char *missing = joined(world.base.root, "absent/missing-app" EXECUTABLE_ENDING);
+    char *missing = runtime_joined(world.base.root, "absent/missing-app" EXECUTABLE_ENDING);
     cJSON *refusal = NULL;
     const char *none[] = {NULL};
     CHECK(run_application(&world, missing, none, 0, &refusal) == -1);

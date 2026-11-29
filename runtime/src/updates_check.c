@@ -21,6 +21,7 @@
 #include "updates.h"
 #include "updates_target.h"
 #include "version_map.h"
+#include "host_path.h"
 
 #define DEFAULT_INTERVAL_HOURS 24.0
 #define NOW_FIX "pass now, the time of the check as toISOString writes it"
@@ -148,7 +149,7 @@ static disk_state disk_state_of(cJSON *check) {
 /** Whether the installed version has a file whose size or hash differs from the marker; an absent one has not. */
 static disk_state damage_on_disk(const char *cache, const char *id, const char *version) {
     const char *segments[4] = {cache, "bundles", id, version};
-    char *directory = runtime_cache_joined(segments, 4);
+    char *directory = runtime_joined_segments(segments, 4);
     disk_state state = directory == NULL ? DISK_OUT_OF_MEMORY
                                          : disk_state_of(runtime_cache_check_version_sizes(directory));
     if (state == DISK_SOUND) {

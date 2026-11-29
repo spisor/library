@@ -18,6 +18,7 @@
 #include "json_service.h"
 #include "platform_key.h"
 #include "plugin_choices.h"
+#include "json_members.h"
 
 #define UNLISTED_FIX                                                                                           \
     "check the catalog sources with spisor-host install, or add a source listing the plugin to spisor-host's " \
@@ -55,7 +56,7 @@ static int are_installable(const cJSON *catalog, const cJSON *plugins, cJSON **r
     for (const cJSON *id = plugins->child; id != NULL; id = id->next) {
         const char *language = runtime_plugin_language(catalog, id->valuestring);
         int out_of_memory = 0;
-        if (!is_text(runtime_install_text(catalog_item(catalog, id->valuestring), "kind"), "plugin")) {
+        if (!is_text(runtime_json_text(catalog_item(catalog, id->valuestring), "kind"), "plugin")) {
             *refusal = unlisted_refusal(id->valuestring);
             return 0;
         }
@@ -84,8 +85,8 @@ static int report_each_refused(plugins_install *install, const cJSON *ids, cJSON
     int reported = runtime_is_refusal(refusal);
     for (const cJSON *id = ids->child; reported && id != NULL; id = id->next) {
         reported = runtime_install_report_unavailable(install->run.report, id->valuestring,
-                                                      runtime_install_text(refusal, "message"),
-                                                      runtime_install_text(refusal, "fix"));
+                                                      runtime_json_text(refusal, "message"),
+                                                      runtime_json_text(refusal, "fix"));
     }
     cJSON_Delete(refusal);
     return reported;
@@ -112,7 +113,7 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
  * plugin there would enable it for every loader.
  */
 static int enable_installed(plugins_install *install) {
-    runtime_install_settings settings = {runtime_install_text(install->layers.registration, "home"),
+    runtime_install_settings settings = {runtime_json_text(install->layers.registration, "home"),
                                          install->run.portable, install->run.state};
     cJSON *enabling = not_yet_enabled(install);
     cJSON *refusal = NULL;
@@ -136,7 +137,7 @@ static int is_hinted(const char *cache, const char *language) {
     char *host_id = runtime_language_host_id(language);
     int out_of_memory = host_id == NULL;
     cJSON *hint = host_id == NULL ? NULL : runtime_read_boot_hint(cache, host_id, &out_of_memory);
-    int hinted = runtime_install_text(hint, "host") != NULL;
+    int hinted = runtime_json_text(hint, "host") != NULL;
     cJSON_Delete(hint);
     spisor_memory_release(host_id);
     return out_of_memory ? -1 : hinted;
@@ -166,7 +167,7 @@ static cJSON *unhinted_languages(const plugins_install *install) {
  * holds no such version, -1 when memory runs out.
  */
 static int holds_running_library(const plugins_install *install, const cJSON *running, const char *library) {
-    const char *version = runtime_install_text(running, library);
+    const char *version = runtime_json_text(running, library);
     cJSON *installed = version == NULL ? NULL
                                        : runtime_cache_installed_libraries(install->run.cache, install->run.platform);
     int held = installed != NULL &&
@@ -181,7 +182,7 @@ static int holds_running_library(const plugins_install *install, const cJSON *ru
  */
 static int report_missing_library(plugins_install *install, const char *language, const cJSON *running,
                                   const char *library) {
-    const char *version = runtime_install_text(running, library);
+    const char *version = runtime_json_text(running, library);
     char *host_id = runtime_language_host_id(language);
     const char *parts[6] = {host_id, " cannot be hinted: spisor-host runs ", library, " ",
                             version == NULL ? "at no version" : version,
@@ -221,7 +222,7 @@ static int install_language_host_on(plugins_install *install, runtime_install_it
 static int runs_on_javascript(const plugins_install *install, const cJSON *running, const char *language) {
     char *host_id = runtime_language_host_id(language);
     int javascript = host_id != NULL && cJSON_HasObjectItem(running, host_id) &&
-                     is_text(runtime_install_text(catalog_item(install->run.catalog, host_id), "runtime"),
+                     is_text(runtime_json_text(catalog_item(install->run.catalog, host_id), "runtime"),
                              RUNTIME_LAYER_JAVASCRIPT);
     spisor_memory_release(host_id);
     return javascript;

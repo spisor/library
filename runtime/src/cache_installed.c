@@ -7,13 +7,14 @@
 #include "cache_folders.h"
 #include "cache_marker.h"
 #include "identity.h"
+#include "host_path.h"
 
 typedef runtime_cache_presence (*version_test)(const char *directory);
 
 static runtime_cache_presence is_marked(const char *cache, const char *root, const char *id, const char *version, const char *platform,
                      version_test test) {
     const char *segments[5] = {cache, root, id, version, platform};
-    char *directory = runtime_cache_joined(segments, platform == NULL ? 4 : 5);
+    char *directory = runtime_joined_segments(segments, platform == NULL ? 4 : 5);
     runtime_cache_presence marked = directory == NULL ? RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY : test(directory);
     spisor_memory_release(directory);
     return marked;

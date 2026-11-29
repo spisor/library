@@ -7,27 +7,11 @@
 #include <string.h>
 
 #include "catalog_text.h"
+#include "ascii.h"
 
 #define IPV6_PIECES 8
 #define IPV4_PARTS 4
 #define TOO_LARGE 0x100000000ull
-
-static int hex_value(char character) {
-    if (character >= '0' && character <= '9') {
-        return character - '0';
-    }
-    if (character >= 'a' && character <= 'f') {
-        return character - 'a' + 10;
-    }
-    if (character >= 'A' && character <= 'F') {
-        return character - 'A' + 10;
-    }
-    return -1;
-}
-
-static int is_digit(char character) {
-    return character >= '0' && character <= '9';
-}
 
 static char *percent_decoded(const char *bytes, size_t length, size_t *decoded_length) {
     char *decoded = spisor_memory_allocate(length + 1);
@@ -36,9 +20,9 @@ static char *percent_decoded(const char *bytes, size_t length, size_t *decoded_l
     }
     size_t filled = 0;
     for (size_t index = 0; index < length; index++) {
-        if (bytes[index] == '%' && index + 2 < length && hex_value(bytes[index + 1]) >= 0 &&
-            hex_value(bytes[index + 2]) >= 0) {
-            decoded[filled++] = (char)(hex_value(bytes[index + 1]) * 16 + hex_value(bytes[index + 2]));
+        if (bytes[index] == '%' && index + 2 < length && spisor_hex_value(bytes[index + 1]) >= 0 &&
+            spisor_hex_value(bytes[index + 2]) >= 0) {
+            decoded[filled++] = (char)(spisor_hex_value(bytes[index + 1]) * 16 + spisor_hex_value(bytes[index + 2]));
             index += 2;
         } else {
             decoded[filled++] = bytes[index];
@@ -70,7 +54,7 @@ static long long ipv4_number(const char *part, size_t length) {
     }
     unsigned long long value = 0;
     for (size_t index = 0; index < length; index++) {
-        int digit = hex_value(part[index]);
+        int digit = spisor_hex_value(part[index]);
         if (digit < 0 || digit >= radix) {
             return -1;
         }
@@ -120,7 +104,7 @@ static int ends_in_a_number(const char *host, size_t length) {
     }
     int digits = 1;
     for (size_t index = last_start; index < last_end; index++) {
-        digits = digits && is_digit(host[index]);
+        digits = digits && spisor_is_ascii_digit(host[index]);
     }
     return digits || ipv4_number(host + last_start, last_end - last_start) >= 0;
 }
@@ -170,10 +154,10 @@ static int ipv6_embedded_ipv4(const char *input, size_t length, size_t *pointer,
             }
             (*pointer)++;
         }
-        if (*pointer >= length || !is_digit(input[*pointer])) {
+        if (*pointer >= length || !spisor_is_ascii_digit(input[*pointer])) {
             return 0;
         }
-        while (*pointer < length && is_digit(input[*pointer])) {
+        while (*pointer < length && spisor_is_ascii_digit(input[*pointer])) {
             int number = input[*pointer] - '0';
             if (piece == 0) {
                 return 0;
@@ -216,8 +200,8 @@ static int ipv6_pieces(const char *input, size_t length, uint16_t *address, int 
         }
         unsigned value = 0;
         size_t digits = 0;
-        while (digits < 4 && pointer < length && hex_value(input[pointer]) >= 0) {
-            value = value * 16 + (unsigned)hex_value(input[pointer++]);
+        while (digits < 4 && pointer < length && spisor_hex_value(input[pointer]) >= 0) {
+            value = value * 16 + (unsigned)spisor_hex_value(input[pointer++]);
             digits++;
         }
         if (pointer < length && input[pointer] == '.') {

@@ -12,6 +12,7 @@
 #include "runtime/detect.h"
 #include "spisor/path.h"
 #include "user_home.h"
+#include "host_path.h"
 
 #define DEFAULT_PATH_EXTENSIONS ".COM;.EXE;.BAT;.CMD"
 
@@ -60,18 +61,13 @@ static int names_match(int windows, const char *entry, const char *wanted) {
     return windows ? runtime_equal_ignoring_ascii_case(entry, wanted) : strcmp(entry, wanted) == 0;
 }
 
-static char *joined(const char *directory, const char *name) {
-    const char *segments[2] = {directory, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static char *matching_file(int windows, const char *directory, const runtime_directory_listing *listing,
                            const char *wanted, int *out_of_memory) {
     for (size_t index = 0; index < listing->count; index++) {
         if (listing->entries[index].is_directory || !names_match(windows, listing->entries[index].name, wanted)) {
             continue;
         }
-        char *path = joined(directory, listing->entries[index].name);
+        char *path = runtime_joined(directory, listing->entries[index].name);
         if (path == NULL) {
             *out_of_memory = 1;
             return NULL;

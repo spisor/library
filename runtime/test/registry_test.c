@@ -27,6 +27,7 @@
 #include "registry_call.h"
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #ifdef _WIN32
 #define FIXTURE_HOME "C:/home/claude"
@@ -156,12 +157,8 @@ static cJSON *loaded_directly(const scratch *place, const char *id) {
     return registration;
 }
 
-static const char *text_at(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
-
 static const char *provenance_text(const cJSON *registration, const char *member) {
-    return text_at(cJSON_GetObjectItemCaseSensitive(registration, "provenance"), member);
+    return runtime_json_text(cJSON_GetObjectItemCaseSensitive(registration, "provenance"), member);
 }
 
 static int list_count(const scratch *place) {
@@ -179,7 +176,7 @@ static void register_then_get(void) {
                              register_request(&place, registration_for("claude", "1.0.0", "npm", place.directory)));
     CHECK(registered.status == SPISOR_OK);
     const cJSON *answered = cJSON_GetObjectItemCaseSensitive(registered.tree, "registration");
-    check_text(text_at(answered, "id"), "claude", "registered id");
+    check_text(runtime_json_text(answered, "id"), "claude", "registered id");
     check_text(provenance_text(answered, "installedAt"), "2026-11-02T10:00:00Z", "registered installed_at");
     cJSON_Delete(registered.tree);
     cJSON *stored = loaded_directly(&place, "claude");
@@ -188,9 +185,9 @@ static void register_then_get(void) {
     cJSON_Delete(stored);
 
     cJSON *fetched = get_registration(&place, "claude");
-    check_text(text_at(fetched, "kind"), "host", "kind");
-    check_text(text_at(fetched, "version"), "1.0.0", "version");
-    check_text(text_at(fetched, "home"), FIXTURE_HOME, "home");
+    check_text(runtime_json_text(fetched, "kind"), "host", "kind");
+    check_text(runtime_json_text(fetched, "version"), "1.0.0", "version");
+    check_text(runtime_json_text(fetched, "home"), FIXTURE_HOME, "home");
     check_text(provenance_text(fetched, "method"), "npm", "method");
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fetched, "requiresCommand")));
     CHECK(host_file_exists(&place, "claude"));
@@ -226,14 +223,14 @@ static void re_registration_keeps_commands_and_changes_and_replaces_the_rest(voi
     CHECK(register_host(&place, newer));
 
     cJSON *fetched = get_registration(&place, "claude");
-    check_text(text_at(fetched, "version"), "2.0.0", "version replaced");
+    check_text(runtime_json_text(fetched, "version"), "2.0.0", "version replaced");
     check_text(provenance_text(fetched, "method"), "winget", "provenance replaced");
     check_text(provenance_text(fetched, "location"), place.cache, "location replaced");
-    check_text(text_at(fetched, "home"), NEWER_HOME, "home replaced");
+    check_text(runtime_json_text(fetched, "home"), NEWER_HOME, "home replaced");
     cJSON_Delete(fetched);
     cJSON *stored = loaded_directly(&place, "claude");
     const cJSON *commands = cJSON_GetObjectItemCaseSensitive(stored, "commands");
-    check_text(text_at(cJSON_GetArrayItem(commands, 0), "name"), "claude-weivel", "command kept");
+    check_text(runtime_json_text(cJSON_GetArrayItem(commands, 0), "name"), "claude-weivel", "command kept");
     CHECK(cJSON_GetArraySize(commands) == 1);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stored, "changes")) == 1);
     cJSON_Delete(stored);
@@ -306,8 +303,8 @@ static void list_sorts_hosts_and_marks_a_missing_location_as_orphan(void) {
     answer present = call(REGISTRY_LIST, request_for(&place));
     const cJSON *hosts = cJSON_GetObjectItemCaseSensitive(present.tree, "hosts");
     CHECK(cJSON_GetArraySize(hosts) == 2);
-    check_text(text_at(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hosts, 0), "registration"), "id"), "alpha",
-               "first id");
+    check_text(runtime_json_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hosts, 0), "registration"), "id"),
+               "alpha", "first id");
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hosts, 0), "orphan")));
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hosts, 1), "orphan")));
     cJSON_Delete(present.tree);
@@ -334,8 +331,8 @@ static void a_host_named_like_a_registration_file_lists_once(void) {
     answer result = call(REGISTRY_LIST, request_for(&place));
     const cJSON *hosts = cJSON_GetObjectItemCaseSensitive(result.tree, "hosts");
     CHECK(cJSON_GetArraySize(hosts) == 1);
-    check_text(text_at(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hosts, 0), "registration"), "id"), "a.json",
-               "dotted id");
+    check_text(runtime_json_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(hosts, 0), "registration"), "id"),
+               "a.json", "dotted id");
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result.tree, "unreadable")) == 0);
     cJSON_Delete(result.tree);
 }

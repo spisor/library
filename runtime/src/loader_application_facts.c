@@ -3,6 +3,7 @@
 
 #include "entry_template.h"
 #include "loader_issues.h"
+#include "json_members.h"
 
 #define PATH_LIMIT 128
 #define ROOTS_FIX "start it at {{home}} or {{entryRoot}}, with / between segments and no .. segment, so removal can reverse it"
@@ -14,12 +15,8 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-static int is_text(const cJSON *value) {
-    return cJSON_IsString(value) && value->valuestring[0] != '\0';
-}
-
 static void require_text(issue_list *list, const cJSON *owner, const char *name, const char *owner_path) {
-    if (is_text(member(owner, name))) {
+    if (runtime_json_is_nonempty_text(member(owner, name))) {
         return;
     }
     char path[PATH_LIMIT];
@@ -51,7 +48,7 @@ static int is_text_list(const cJSON *value) {
     }
     const cJSON *item;
     cJSON_ArrayForEach(item, value) {
-        if (!is_text(item)) {
+        if (!runtime_json_is_nonempty_text(item)) {
             return 0;
         }
     }
@@ -78,7 +75,7 @@ static void check_model_variable(issue_list *list, const cJSON *variables, const
     }
     char path[PATH_LIMIT];
     snprintf(path, sizeof path, "/application/proxy/modelVariables/%s", name);
-    if (!is_text(declared)) {
+    if (!runtime_json_is_nonempty_text(declared)) {
         runtime_loader_add_issue(list, path, "the variable name is not a non-empty string", "declare the variable name, or leave the member out");
     } else if (names_a_tier && strstr(declared->valuestring, TIER_PLACEHOLDER) == NULL) {
         runtime_loader_add_issue(list, path, "the variable name does not stand for a tier", "include " TIER_PLACEHOLDER " where the tier key in upper case goes");
@@ -140,8 +137,9 @@ static int has_a_climbing_segment(const char *text) {
 }
 
 static int is_reversible_path(const cJSON *value) {
-    return is_text(value) && strchr(value->valuestring, '\\') == NULL && starts_at_a_root(value->valuestring) &&
-           !has_a_climbing_segment(value->valuestring) && runtime_entry_template_is_known(value->valuestring);
+    return runtime_json_is_nonempty_text(value) && strchr(value->valuestring, '\\') == NULL &&
+           starts_at_a_root(value->valuestring) && !has_a_climbing_segment(value->valuestring) &&
+           runtime_entry_template_is_known(value->valuestring);
 }
 
 static void require_path(issue_list *list, const cJSON *value, const char *path) {

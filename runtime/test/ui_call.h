@@ -15,6 +15,7 @@
 #include "spisor/value.h"
 #include "ui_components.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -45,10 +46,6 @@ typedef struct ui_request {
 
 static const char *const UI_KIND_NAMES[] = {NULL, "view", "settings", "action", "host"};
 static const char *const UI_STATE_NAMES[] = {NULL, "ready", "error", "unavailable"};
-
-static inline const char *ui_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 static inline const spisor_value *ui_request_value(ui_request *held, const cJSON *object, const char *name) {
     spisor_value_tree *tree;
@@ -99,7 +96,7 @@ static inline const char *const *ui_request_texts(ui_request *held, const cJSON 
 
 static inline void ui_read_check(ui_request *held, const cJSON *json, runtime_ui_check *check) {
     const cJSON *members = cJSON_GetObjectItemCaseSensitive(json, "members");
-    check->against = ui_text(json, "against");
+    check->against = runtime_json_text(json, "against");
     check->has_members = members != NULL;
     check->members = members == NULL ? NULL : ui_request_texts(held, members, &check->member_count);
 }
@@ -115,9 +112,9 @@ static inline void ui_read_checked(ui_request *held, const cJSON *array, runtime
         ui_read_check(held, each, &read->check);
         cJSON_ArrayForEach(issue, issues) {
             runtime_ui_issue *copy = &copies[read->issue_count++];
-            copy->message = ui_text(issue, "message");
-            copy->fix = ui_text(issue, "fix");
-            copy->path = ui_text(issue, "path");
+            copy->message = runtime_json_text(issue, "message");
+            copy->fix = runtime_json_text(issue, "fix");
+            copy->path = runtime_json_text(issue, "path");
         }
         read->issues = copies;
     }
@@ -140,16 +137,16 @@ static inline uint32_t ui_outcome_of(const cJSON *json) {
 static inline void ui_read_reply(ui_request *held, const cJSON *json, runtime_ui_reply *reply) {
     const cJSON *binding = cJSON_GetObjectItemCaseSensitive(json, "binding");
     const cJSON *error = cJSON_GetObjectItemCaseSensitive(json, "error");
-    reply->target.plugin = ui_text(json, "plugin");
-    reply->target.service = ui_text(binding, "service");
-    reply->target.method = ui_text(binding, "method");
+    reply->target.plugin = runtime_json_text(json, "plugin");
+    reply->target.service = runtime_json_text(binding, "service");
+    reply->target.method = runtime_json_text(binding, "method");
     reply->target.arguments = ui_request_value(held, json, "arguments");
     reply->outcome = ui_outcome_of(json);
     reply->answer = ui_request_value(held, json, "answer");
     ui_read_checked(held, cJSON_GetObjectItemCaseSensitive(json, "checked"), reply);
-    reply->error.detail = ui_text(error, "detail");
-    reply->error.fix = ui_text(error, "fix");
-    reply->error.path = ui_text(error, "path");
+    reply->error.detail = runtime_json_text(error, "detail");
+    reply->error.fix = runtime_json_text(error, "fix");
+    reply->error.path = runtime_json_text(error, "path");
 }
 
 static inline void ui_read_screen_argument(ui_request *held, const cJSON *request,
@@ -163,9 +160,9 @@ static inline void ui_read_screen_argument(ui_request *held, const cJSON *reques
     argument->round = cJSON_IsNumber(round) ? (uint32_t)round->valuedouble : 0;
     if (screen != NULL) {
         runtime_ui_entry *entry = ui_request_block(held, 1, sizeof *entry);
-        entry->plugin = ui_text(screen, "plugin");
-        entry->kind = ui_index_of(ui_text(screen, "kind"), UI_KIND_NAMES, RUNTIME_UI_KIND_HOST);
-        entry->id = ui_text(screen, "id");
+        entry->plugin = runtime_json_text(screen, "plugin");
+        entry->kind = ui_index_of(runtime_json_text(screen, "kind"), UI_KIND_NAMES, RUNTIME_UI_KIND_HOST);
+        entry->id = runtime_json_text(screen, "id");
         argument->screen = entry;
     }
     cJSON_ArrayForEach(answer, answers) {
@@ -405,9 +402,9 @@ static inline spisor_status ui_action_call(const runtime_ui_definition *ui, cons
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(request, "items");
     spisor_status status;
     argument.description = ui_request_value(held, request, "description");
-    argument.action = ui_text(request, "action");
+    argument.action = runtime_json_text(request, "action");
     argument.input = ui_request_value(held, request, "input");
-    argument.item = ui_text(request, "item");
+    argument.item = runtime_json_text(request, "item");
     argument.has_items = items != NULL;
     argument.items = items == NULL ? NULL : ui_request_texts(held, items, &argument.item_count);
     status = ui->action(ui->context, &argument, &answer, refusal);

@@ -15,6 +15,9 @@
 #include "spisor/json_file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "text_copy.h"
+#include "json_members.h"
+#include "host_path.h"
 
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
@@ -39,23 +42,9 @@ static cJSON *fail(const char *message, const char *fix, cJSON **refusal) {
     return NULL;
 }
 
-static char *join_two(const char *base, const char *name) {
-    const char *segments[2] = {base, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static char *join_three(const char *base, const char *middle, const char *name) {
     const char *segments[3] = {base, middle, name};
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 3);
-}
-
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
 }
 
 static int is_host_id(const char *id) {
@@ -63,12 +52,12 @@ static int is_host_id(const char *id) {
 }
 
 static char *registration_path(const char *state, const char *id) {
-    char *hosts = join_two(state, "hosts");
+    char *hosts = runtime_joined(state, "hosts");
     char *file_name = spisor_memory_allocate(strlen(id) + REGISTRATION_SUFFIX_LENGTH + 1);
     char *path = NULL;
     if (hosts != NULL && file_name != NULL) {
         snprintf(file_name, strlen(id) + REGISTRATION_SUFFIX_LENGTH + 1, "%s%s", id, REGISTRATION_SUFFIX);
-        path = join_two(hosts, file_name);
+        path = runtime_joined(hosts, file_name);
     }
     spisor_memory_release(hosts);
     spisor_memory_release(file_name);
@@ -113,18 +102,13 @@ void runtime_registry_release_snapshot(runtime_registry_snapshot *snapshot) {
     spisor_release_prepared_replacement(&snapshot->file);
 }
 
-static const char *string_member(const cJSON *object, const char *member) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
 static int is_list_or_absent(const cJSON *registration, const char *member) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(registration, member);
     return item == NULL || cJSON_IsArray(item);
 }
 
 static int is_usable_stored_record(const cJSON *record, const char *id) {
-    const char *stored_id = string_member(record, "id");
+    const char *stored_id = runtime_json_text(record, "id");
     return cJSON_IsObject(record) && stored_id != NULL && strcmp(stored_id, id) == 0 &&
            is_list_or_absent(record, "commands") && is_list_or_absent(record, "changes");
 }
@@ -173,14 +157,14 @@ static uint8_t *registration_bytes(const cJSON *registration, size_t *length) {
 }
 
 static spisor_status make_hosts_directory(const char *state) {
-    char *hosts = join_two(state, "hosts");
+    char *hosts = runtime_joined(state, "hosts");
     spisor_status made = hosts == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(hosts);
     spisor_memory_release(hosts);
     return made;
 }
 
 runtime_registry_answer runtime_registry_store(const char *state, const cJSON *registration) {
-    const char *id = string_member(registration, "id");
+    const char *id = runtime_json_text(registration, "id");
     if (id == NULL || !is_host_id(id)) {
         return RUNTIME_REGISTRY_INVALID;
     }
@@ -278,7 +262,7 @@ static cJSON *refuse_answer(runtime_registry_answer answer, const registry_reque
 }
 
 static int has_text(const cJSON *object, const char *member) {
-    const char *text = string_member(object, member);
+    const char *text = runtime_json_text(object, member);
     return text != NULL && text[0] != 0;
 }
 
@@ -329,13 +313,13 @@ static const char *provenance_defect_of(const cJSON *provenance) {
         return "the registration provenance needs a method and a version, both strings";
     }
     if (!has_text(provenance, "location") ||
-        !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, string_member(provenance, "location"))) {
+        !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, runtime_json_text(provenance, "location"))) {
         return "the registration provenance location is not an absolute path";
     }
     if (!has_text(provenance, "os") || !has_text(provenance, "architecture")) {
         return "the registration provenance needs an os and an architecture, both non-empty strings";
     }
-    if (!is_utc_timestamp(string_member(provenance, "installedAt"))) {
+    if (!is_utc_timestamp(runtime_json_text(provenance, "installedAt"))) {
         return "the registration provenance installedAt is not an ISO 8601 UTC timestamp like 2026-11-02T10:00:00Z";
     }
     return NULL;
@@ -363,10 +347,10 @@ static const char *start_defect_of(const cJSON *start) {
     if (start == NULL) {
         return NULL;
     }
-    if (!cJSON_IsObject(start) || !is_start_runtime(string_member(start, "runtime"))) {
+    if (!cJSON_IsObject(start) || !is_start_runtime(runtime_json_text(start, "runtime"))) {
         return "the registration's start needs a runtime of \"javascript\", \"jvm\" or \"native\"";
     }
-    const char *entry = string_member(start, "entry");
+    const char *entry = runtime_json_text(start, "entry");
     if (entry == NULL || entry[0] == '\0' || spisor_path_is_absolute(1, entry) || spisor_path_is_absolute(0, entry) ||
         climbs_out(entry)) {
         return "the registration's start entry is not a relative path inside the host's bundle";
@@ -375,7 +359,7 @@ static const char *start_defect_of(const cJSON *start) {
 }
 
 static const char *registration_defect(const cJSON *registration) {
-    const char *id = string_member(registration, "id");
+    const char *id = runtime_json_text(registration, "id");
     const cJSON *application = cJSON_GetObjectItemCaseSensitive(registration, "application");
     if (!cJSON_IsObject(registration)) {
         return "the registration is not an object";
@@ -383,13 +367,14 @@ static const char *registration_defect(const cJSON *registration) {
     if (id == NULL || !is_host_id(id)) {
         return "the registration carries no usable id";
     }
-    if (string_member(registration, "kind") == NULL || strcmp(string_member(registration, "kind"), "host") != 0) {
+    if (runtime_json_text(registration, "kind") == NULL ||
+        strcmp(runtime_json_text(registration, "kind"), "host") != 0) {
         return "the registration's kind is not \"host\"";
     }
-    if (string_member(registration, "version") == NULL || string_member(registration, "version")[0] == '\0') {
+    if (runtime_json_text(registration, "version") == NULL || runtime_json_text(registration, "version")[0] == '\0') {
         return "the registration carries no version";
     }
-    if (!runtime_is_usable_home(string_member(registration, "home"))) {
+    if (!runtime_is_usable_home(runtime_json_text(registration, "home"))) {
         return "the registration's home is missing, empty or not an absolute path";
     }
     if (application != NULL && !cJSON_IsObject(application)) {
@@ -474,7 +459,7 @@ static cJSON *merged_registration(const cJSON *given, const cJSON *stored, int k
 static cJSON *store_and_answer(const registry_request *request, cJSON *merged, cJSON **refusal) {
     runtime_registry_answer stored = runtime_registry_store(request->state, merged);
     if (stored != RUNTIME_REGISTRY_OK) {
-        cJSON *answer = refuse_answer(stored, request, string_member(merged, "id"), refusal);
+        cJSON *answer = refuse_answer(stored, request, runtime_json_text(merged, "id"), refusal);
         cJSON_Delete(merged);
         return answer;
     }
@@ -489,7 +474,7 @@ static cJSON *refuse_unlocked(const char *state, cJSON **refusal) {
 
 static cJSON *register_locked(const registry_request *request, const cJSON *given, int keep_stored_provenance,
                               cJSON **refusal) {
-    const char *id = string_member(given, "id");
+    const char *id = runtime_json_text(given, "id");
     cJSON *stored = NULL;
     runtime_registry_answer loaded = runtime_registry_load(request->state, id, &stored);
     if (loaded != RUNTIME_REGISTRY_OK && loaded != RUNTIME_REGISTRY_ABSENT) {
@@ -537,7 +522,7 @@ static int get_host(const registry_request *request, const char *id, cJSON **reg
 
 static int is_orphan(const cJSON *registration, int *out_of_memory) {
     const cJSON *provenance = cJSON_GetObjectItemCaseSensitive(registration, "provenance");
-    const char *location = string_member(provenance, "location");
+    const char *location = runtime_json_text(provenance, "location");
     *out_of_memory = 0;
     if (location == NULL || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, location)) {
         return 1;
@@ -570,7 +555,7 @@ static int is_registration_file(const runtime_directory_entry *entry) {
 }
 
 static char *id_of_file(const char *file_name) {
-    char *id = copy_text(file_name);
+    char *id = spisor_copy_text(file_name);
     if (id != NULL) {
         id[strlen(id) - REGISTRATION_SUFFIX_LENGTH] = '\0';
     }
@@ -627,7 +612,7 @@ static cJSON *refuse_unlistable(const char *state, cJSON **refusal) {
 }
 
 static cJSON *list_hosts(const registry_request *request, cJSON **refusal) {
-    char *directory = join_two(request->state, "hosts");
+    char *directory = runtime_joined(request->state, "hosts");
     runtime_directory_listing listing;
     if (directory == NULL) {
         return out_of_memory(refusal);

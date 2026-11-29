@@ -12,6 +12,9 @@
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "text_copy.h"
+#include "host_path.h"
+#include "write_all.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -30,15 +33,6 @@ typedef struct entry_buffer {
     size_t count;
     size_t capacity;
 } entry_buffer;
-
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
 
 static int is_dot_entry(const char *name) {
     return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
@@ -62,7 +56,7 @@ static int append(entry_buffer *buffer, const char *name, int is_directory, int 
     if (!grow(buffer)) {
         return 0;
     }
-    char *owned = copy_text(name);
+    char *owned = spisor_copy_text(name);
     if (owned == NULL) {
         return 0;
     }
@@ -75,11 +69,6 @@ static int append(entry_buffer *buffer, const char *name, int is_directory, int 
 
 static int compare_entries(const void *left, const void *right) {
     return strcmp(((const runtime_directory_entry *)left)->name, ((const runtime_directory_entry *)right)->name);
-}
-
-static char *child_path(const char *parent, const char *name) {
-    const char *segments[2] = {parent, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
 }
 
 void runtime_free_directory_listing(runtime_directory_listing *listing) {
@@ -153,7 +142,7 @@ static spisor_status wide_pattern_of(const char *path, wchar_t **wide_pattern) {
     if (!spisor_is_convertible_path(path)) {
         return SPISOR_REFUSED;
     }
-    char *pattern = child_path(path, "*");
+    char *pattern = runtime_joined(path, "*");
     *wide_pattern = pattern == NULL ? NULL : spisor_wide_path(pattern);
     spisor_memory_release(pattern);
     return *wide_pattern == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
@@ -276,19 +265,6 @@ static runtime_entry_outcome unconverted(int out_of_memory) {
     return out_of_memory ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_FAILED;
 }
 
-static int write_all(HANDLE handle, const uint8_t *bytes, size_t length) {
-    size_t written = 0;
-    while (written < length) {
-        DWORD chunk = length - written > 0x40000000 ? 0x40000000 : (DWORD)(length - written);
-        DWORD wrote = 0;
-        if (!WriteFile(handle, bytes + written, chunk, &wrote, NULL) || wrote == 0) {
-            return 0;
-        }
-        written += wrote;
-    }
-    return 1;
-}
-
 #define DELETE_PENDING_STATUS ((LONG)0xC0000056L)
 
 typedef LONG(WINAPI *nt_status_reader)(void);
@@ -339,7 +315,7 @@ runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *b
                      met_a_file_being_deleted(error, status);
         return exists ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = write_all(handle, bytes, length);
+    int written = runtime_write_all(handle, bytes, length);
     int closed = CloseHandle(handle) != 0;
     if (!written || !closed) {
         DeleteFileW(wide);
@@ -415,7 +391,7 @@ runtime_entry_outcome runtime_remove_empty_directory(const char *path) {
 #else
 
 static int append_directory_entry(entry_buffer *buffer, const char *parent, const char *name) {
-    char *full = child_path(parent, name);
+    char *full = runtime_joined(parent, name);
     struct stat status;
     int stood = full != NULL && lstat(full, &status) == 0;
     spisor_memory_release(full);
@@ -472,27 +448,12 @@ int runtime_is_real_file(const char *path) {
     return lstat(path, &status) == 0 && S_ISREG(status.st_mode);
 }
 
-static int write_all(int descriptor, const uint8_t *bytes, size_t length) {
-    size_t written = 0;
-    while (written < length) {
-        ssize_t wrote = write(descriptor, bytes + written, length - written);
-        if (wrote < 0 && errno == EINTR) {
-            continue;
-        }
-        if (wrote <= 0) {
-            return 0;
-        }
-        written += (size_t)wrote;
-    }
-    return 1;
-}
-
 runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *bytes, size_t length, int executable) {
     int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, executable ? 0777 : 0666);
     if (descriptor < 0) {
         return errno == EEXIST ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = write_all(descriptor, bytes, length);
+    int written = runtime_write_all(descriptor, bytes, length);
     int closed = close(descriptor) == 0;
     if (!written || !closed) {
         unlink(path);
@@ -536,7 +497,7 @@ static spisor_status remove_children(const char *path) {
     runtime_directory_listing listing;
     spisor_status removed = runtime_list_directory(path, &listing);
     for (size_t index = 0; removed == SPISOR_OK && index < listing.count; index++) {
-        char *child = child_path(path, listing.entries[index].name);
+        char *child = runtime_joined(path, listing.entries[index].name);
         removed = child == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(child);
         spisor_memory_release(child);
     }

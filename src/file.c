@@ -9,6 +9,8 @@
 #include "file_replacement.h"
 #include "memory_error.h"
 #include "prepared_undo.h"
+#include "path_separator.h"
+#include "text_copy.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,15 +28,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
-
-static char *duplicate_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
 
 #if defined(_WIN32)
 /** GetFileAttributesW rather than _wstat, because _wstat refuses a directory named with a trailing separator. */
@@ -219,7 +212,7 @@ static char *write_target_of(const char *path, int *out_of_memory) {
     }
     DWORD attributes = GetFileAttributesW(wide);
     int is_link = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-    char *target = is_link ? final_path_of_link(wide, out_of_memory) : duplicate_text(path);
+    char *target = is_link ? final_path_of_link(wide, out_of_memory) : spisor_copy_text(path);
     *out_of_memory = *out_of_memory || (!is_link && target == NULL);
     spisor_memory_release(wide);
     return target;
@@ -273,15 +266,11 @@ static FILE *create_temporary(const char *temporary, const char *target, int own
     return file;
 }
 
-static int is_separator(char character) {
-    return character == '/' || character == '\\';
-}
-
 /** Makes the folder copy names and every missing parent, copy changed only while it does. */
 static void make_directories_of(char *copy) {
     size_t length = strlen(copy);
     for (size_t index = 1; index < length; index++) {
-        if (is_separator(copy[index])) {
+        if (spisor_is_any_separator(copy[index])) {
             char separator = copy[index];
             copy[index] = '\0';
             mkdir(copy, 0777);
@@ -296,7 +285,7 @@ spisor_status spisor_make_directories(const char *path) {
     if (is_directory(path, &out_of_memory)) {
         return SPISOR_OK;
     }
-    char *copy = duplicate_text(path);
+    char *copy = spisor_copy_text(path);
     if (copy == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -306,14 +295,14 @@ spisor_status spisor_make_directories(const char *path) {
 }
 
 static FILE *open_for_appending(const char *path, int *out_of_memory) {
-    char *parent = duplicate_text(path);
+    char *parent = spisor_copy_text(path);
     *out_of_memory = parent == NULL;
     if (parent == NULL) {
         return NULL;
     }
     size_t last = 0;
     for (size_t index = 1; parent[index] != '\0'; index++) {
-        last = is_separator(parent[index]) ? index : last;
+        last = spisor_is_any_separator(parent[index]) ? index : last;
     }
     if (last > 0) {
         parent[last] = '\0';
@@ -347,7 +336,7 @@ static char *resolved_link(const char *path, int *out_of_memory) {
         *out_of_memory = spisor_is_memory_errno(errno);
         return NULL;
     }
-    char *copy = duplicate_text(resolved);
+    char *copy = spisor_copy_text(resolved);
     *out_of_memory = copy == NULL;
     return copy;
 }
@@ -357,7 +346,7 @@ static char *write_target_of(const char *path, int *out_of_memory) {
     if (spisor_is_link(path, out_of_memory)) {
         return resolved_link(path, out_of_memory);
     }
-    char *copy = duplicate_text(path);
+    char *copy = spisor_copy_text(path);
     *out_of_memory = copy == NULL;
     return copy;
 }

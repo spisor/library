@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "paths.h"
+#include "ascii.h"
+#include "path_separator.h"
 
 typedef struct text_span {
     const char *start;
@@ -28,20 +30,12 @@ typedef struct segment_cursor {
     int rooted;
 } segment_cursor;
 
-static int is_separator(char character) {
-    return character == '/' || (RUNTIME_HOST_IS_WINDOWS && character == '\\');
-}
-
 static char folded(char character) {
     return RUNTIME_HOST_IS_WINDOWS && character >= 'A' && character <= 'Z' ? (char)(character - 'A' + 'a') : character;
 }
 
-static int is_letter(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
-}
-
 static size_t skip_separators(const char *path, size_t index) {
-    while (path[index] != '\0' && is_separator(path[index])) {
+    while (path[index] != '\0' && spisor_is_host_separator(path[index])) {
         index++;
     }
     return index;
@@ -50,7 +44,7 @@ static size_t skip_separators(const char *path, size_t index) {
 static text_span span_at(const char *path, size_t *index) {
     size_t start = skip_separators(path, *index);
     size_t end = start;
-    while (path[end] != '\0' && !is_separator(path[end])) {
+    while (path[end] != '\0' && !spisor_is_host_separator(path[end])) {
         end++;
     }
     *index = end;
@@ -60,18 +54,18 @@ static text_span span_at(const char *path, size_t *index) {
 
 static path_root windows_root_of(const char *path) {
     path_root root = {ROOT_NONE, 0, '\0', {NULL, 0}, {NULL, 0}, 0};
-    if (is_letter(path[0]) && path[1] == ':') {
+    if (spisor_is_ascii_letter(path[0]) && path[1] == ':') {
         root.kind = ROOT_DRIVE;
         root.drive = folded(path[0]);
-        root.rooted = is_separator(path[2]);
+        root.rooted = spisor_is_host_separator(path[2]);
         root.end = 2;
-    } else if (is_separator(path[0]) && is_separator(path[1])) {
+    } else if (spisor_is_host_separator(path[0]) && spisor_is_host_separator(path[1])) {
         root.kind = ROOT_SHARE;
         root.rooted = 1;
         root.end = 2;
         root.server = span_at(path, &root.end);
         root.share = span_at(path, &root.end);
-    } else if (is_separator(path[0])) {
+    } else if (spisor_is_host_separator(path[0])) {
         root.kind = ROOT_SEPARATOR;
         root.rooted = 1;
     }
@@ -83,7 +77,7 @@ static path_root root_of(const char *path) {
         return windows_root_of(path);
     }
     path_root root = {ROOT_NONE, 0, '\0', {NULL, 0}, {NULL, 0}, 0};
-    if (is_separator(path[0])) {
+    if (spisor_is_host_separator(path[0])) {
         root.kind = ROOT_SEPARATOR;
         root.rooted = 1;
     }
@@ -112,11 +106,11 @@ static int is_dot_segment(text_span segment, size_t dots) {
 }
 
 static text_span segment_before(segment_cursor *cursor) {
-    while (cursor->end > cursor->start && is_separator(cursor->path[cursor->end - 1])) {
+    while (cursor->end > cursor->start && spisor_is_host_separator(cursor->path[cursor->end - 1])) {
         cursor->end--;
     }
     size_t begin = cursor->end;
-    while (begin > cursor->start && !is_separator(cursor->path[begin - 1])) {
+    while (begin > cursor->start && !spisor_is_host_separator(cursor->path[begin - 1])) {
         begin--;
     }
     text_span segment = {cursor->path + begin, cursor->end - begin};

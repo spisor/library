@@ -12,6 +12,7 @@
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "host_path.h"
 
 #define INSTALLED_FIX "install the host bundle again, so its host.json carries a loader standard"
 
@@ -74,7 +75,7 @@ cJSON *runtime_loader_installed(const char *cache, const char *id, const char *v
         return NULL;
     }
     const char *segments[5] = {cache, "bundles", id, version, "host.json"};
-    char *file = runtime_cache_joined(segments, 5);
+    char *file = runtime_joined_segments(segments, 5);
     cJSON *standard = file == NULL ? NULL : read_standard(file, refusal);
     spisor_memory_release(file);
     return standard;

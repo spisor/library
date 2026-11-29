@@ -20,6 +20,7 @@
 #include "process_alive.h"
 #include "spisor/file.h"
 #include "atomic.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -51,15 +52,6 @@ struct runtime_holders_guard {
 static unsigned long next_token_number(void) {
     static volatile long token_number = 0;
     return (unsigned long)runtime_atomic_increment(&token_number);
-}
-
-static void pause_milliseconds(long milliseconds) {
-#if defined(_WIN32)
-    Sleep((DWORD)milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
 }
 
 /** A text no other taker of any lock writes: the pid, a space, then a number and the time. */
@@ -217,7 +209,7 @@ spisor_status runtime_lock_holders(const char *path, double now, runtime_holders
         }
         spisor_memory_release(held);
         if (!stale) {
-            pause_milliseconds(LOCK_RETRY_MILLISECONDS);
+            runtime_pause_milliseconds(LOCK_RETRY_MILLISECONDS);
         }
     }
 }

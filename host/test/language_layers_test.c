@@ -36,7 +36,7 @@ static void list_tree(install_base *base, cJSON *item, const char *id, const cha
         if (written <= 0 || (size_t)written >= sizeof key) {
             continue;
         }
-        char *path = joined(folder, name);
+        char *path = runtime_joined(folder, name);
         if (listing.entries[index].is_directory) {
             list_tree(base, item, id, version, path, key);
         } else {
@@ -53,19 +53,19 @@ static void list_staged_language_host(install_base *base, const char *language, 
     snprintf(id, sizeof id, "%s-host", language);
     cJSON *item = catalog_item(base, id, "language-host", runtime, "1.0.0");
     cJSON_AddStringToObject(item, "language", language);
-    char *folder = joined(STAGED_LANGUAGE_HOSTS_PATH, id);
+    char *folder = runtime_joined(STAGED_LANGUAGE_HOSTS_PATH, id);
     list_tree(base, item, id, "1.0.0", folder, "");
     spisor_memory_release(folder);
 }
 
 /** runtime as the build staged it, its binary the one a C layer binds weivel.host from. */
 static void list_staged_runtime(install_base *base) {
-    char *folder = joined(STAGED_BUNDLES_PATH, "runtime");
+    char *folder = runtime_joined(STAGED_BUNDLES_PATH, "runtime");
     cJSON *declaration = json_in(folder, "library.json");
     const char *version = text_at(declaration, "version");
     cJSON *item = catalog_item(base, "runtime", "library", NULL, version);
-    char *declaration_path = joined(folder, "library.json");
-    char *binary = joined(folder, RUNTIME_BINARY_NAME);
+    char *declaration_path = runtime_joined(folder, "library.json");
+    char *binary = runtime_joined(folder, RUNTIME_BINARY_NAME);
     list_platform_copy(base, item, "runtime", version, "library.json", declaration_path);
     list_platform_copy(base, item, "runtime", version, RUNTIME_BINARY_NAME, binary);
     spisor_memory_release(binary);
@@ -94,9 +94,9 @@ static void list_c_plugin(host_world *world, const char *id, const char *languag
              id, id, language, library, id, actions);
     char rest[256];
     snprintf(rest, sizeof rest, "inputs/%s", id);
-    char *folder = joined(base->root, rest);
+    char *folder = runtime_joined(base->root, rest);
     write_in(folder, "plugin.json", manifest);
-    char *manifest_path = joined(folder, "plugin.json");
+    char *manifest_path = runtime_joined(folder, "plugin.json");
     cJSON *item = catalog_item(base, id, "plugin", language, "1.0.0");
     list_platform_copy(base, item, id, "1.0.0", "plugin.json", manifest_path);
     list_platform_copy(base, item, id, "1.0.0", library, C_FIXTURE_PLUGIN_PATH);
@@ -167,7 +167,7 @@ static void expect_activated_in(const host_world *world, const char *plugin, lon
 
 /** Whether the loader's runs folder holds a run record written by pid, as `<pid>.<time>-<number>.json`. */
 static int has_run_record_of(const host_world *world, long pid) {
-    char *folder = joined(world->base.state, "bundles/runs/" LOADER_ID);
+    char *folder = runtime_joined(world->base.state, "bundles/runs/" LOADER_ID);
     char start[32];
     snprintf(start, sizeof start, "%ld.", pid);
     runtime_directory_listing listing;

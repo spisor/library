@@ -114,7 +114,7 @@ static void records_the_binary_of_a_declared_c_library_in_the_boot_hint(void) {
     cJSON *hint = json_in(base.cache, "hosts/spisor-host.json");
     const char *directory = text_at(value_at(hint, "libraries/runtime"), "directory");
     const char *binary = text_at(value_at(hint, "libraries/runtime"), "binary");
-    char *expected = directory == NULL ? NULL : joined(directory, runtime_binary_name());
+    char *expected = directory == NULL ? NULL : runtime_joined(directory, runtime_binary_name());
     check_text(binary, expected, "the hint names the declared library's binary");
     CHECK(binary != NULL && spisor_probe_file(binary) == SPISOR_FILE_PRESENT);
     spisor_memory_release(expected);
@@ -266,7 +266,7 @@ static void appends_a_source_not_yet_listed_and_never_replaces_the_ones_that_are
     list_ecosystem(&base);
     cJSON_Delete(install_defaults(&base, ""));
     write_catalog_of(&base, "second.json");
-    char *second = joined(base.catalog, "second.json");
+    char *second = runtime_joined(base.catalog, "second.json");
     char argument[2048];
     cJSON *quoted = cJSON_CreateString(second);
     char *second_json = cJSON_PrintUnformatted(quoted);
@@ -297,7 +297,7 @@ static void registers_the_host_at_install_keeping_its_provenance_on_a_later_inst
     const cJSON *provenance = cJSON_GetObjectItemCaseSensitive(registration, "provenance");
     check_text(text_at(provenance, "method"), "catalog", "provenance method");
     check_text(text_at(provenance, "version"), "1.0.0", "provenance version");
-    char *location = joined(base.cache, "bundles/spisor-host/1.0.0");
+    char *location = runtime_joined(base.cache, "bundles/spisor-host/1.0.0");
     check_text(text_at(provenance, "location"), location, "provenance location");
     double installed_at = 0;
     CHECK(runtime_catalog_parse_time(text_at(provenance, "installedAt"), &installed_at));
@@ -466,7 +466,7 @@ static void write_incompressible(const char *path, size_t size) {
         state ^= state << 5;
         bytes[index] = (char)(state & 0xff);
     }
-    char *parent = joined(path, "..");
+    char *parent = runtime_joined(path, "..");
     CHECK(spisor_make_directories(parent) == SPISOR_OK);
     CHECK(spisor_replace_file(path, (const uint8_t *)bytes, size) == SPISOR_OK);
     spisor_memory_release(parent);
@@ -486,10 +486,10 @@ static void serve_runtime_build(install_base *base, size_t size, served_build *s
     snprintf(member, sizeof member, "%s/bin/node", stem);
     snprintf(archive_name, sizeof archive_name, "%s.tar.gz", stem);
 #endif
-    char *packing = joined(base->root, "packing");
-    char *executable = joined(packing, member);
+    char *packing = runtime_joined(base->root, "packing");
+    char *executable = runtime_joined(packing, member);
     write_incompressible(executable, size);
-    char *archive = joined(base->root, archive_name);
+    char *archive = runtime_joined(base->root, archive_name);
     cJSON *arguments = cJSON_CreateArray();
 #if defined(_WIN32)
     wchar_t folder[MAX_PATH];
@@ -497,11 +497,11 @@ static void serve_runtime_build(install_base *base, size_t size, served_build *s
     char narrow[4 * MAX_PATH];
     int written = WideCharToMultiByte(CP_UTF8, 0, folder, (int)length, narrow, (int)sizeof narrow - 1, NULL, NULL);
     narrow[written] = 0;
-    char *tar = joined(narrow, "tar.exe");
+    char *tar = runtime_joined(narrow, "tar.exe");
     cJSON_AddItemToArray(arguments, cJSON_CreateString("-a"));
     cJSON_AddItemToArray(arguments, cJSON_CreateString("-cf"));
 #else
-    char *tar = joined(spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT ? "/usr/bin" : "/bin", "tar");
+    char *tar = runtime_joined(spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT ? "/usr/bin" : "/bin", "tar");
     cJSON_AddItemToArray(arguments, cJSON_CreateString("-czf"));
 #endif
     cJSON_AddItemToArray(arguments, cJSON_CreateString(archive));
@@ -695,12 +695,12 @@ static void answers_malformed_for_an_argument_with_no_usable_places(void) {
 /** The base another process of this suite created, its catalog already written, entered by its root folder. */
 static void enter_install_base(install_base *base, const char *root) {
     snprintf(base->root, sizeof base->root, "%s", root);
-    base->portable = joined(base->root, "portable");
-    base->state = joined(base->root, "state");
-    base->cache = joined(base->root, "cache");
-    base->user = joined(base->root, "user");
-    base->path = joined(base->root, "path");
-    base->catalog = joined(base->root, "catalog");
+    base->portable = runtime_joined(base->root, "portable");
+    base->state = runtime_joined(base->root, "state");
+    base->cache = runtime_joined(base->root, "cache");
+    base->user = runtime_joined(base->root, "user");
+    base->path = runtime_joined(base->root, "path");
+    base->catalog = runtime_joined(base->root, "catalog");
     base->items = NULL;
 }
 
@@ -757,7 +757,7 @@ static int child_exit_code(child_process *child) {
 
 static void expect_intact(const install_base *base, const char *rest) {
     cJSON *argument = cJSON_CreateObject();
-    char *directory = joined(base->cache, rest);
+    char *directory = runtime_joined(base->cache, rest);
     cJSON_AddStringToObject(argument, "directory", directory);
     spisor_memory_release(directory);
     catalog_answer answer = cache_call(CACHE_CHECK, argument);
@@ -781,7 +781,7 @@ static void list_many_plugins(install_base *base) {
 static int runtime_is_intact(const install_base *base) {
     char rest[256];
     snprintf(rest, sizeof rest, "runtimes/node/1.2.3/%s", runtime_platform_key());
-    char *directory = joined(base->cache, rest);
+    char *directory = runtime_joined(base->cache, rest);
     char stem[64];
     char member[96];
     node_archive_stem("1.2.3", stem, sizeof stem);
@@ -790,7 +790,7 @@ static int runtime_is_intact(const install_base *base) {
 #else
     snprintf(member, sizeof member, "%s/bin/node", stem);
 #endif
-    char *executable = joined(directory, member);
+    char *executable = runtime_joined(directory, member);
     char *marker = text_in(directory, ".unpacked");
     char hash[NAULA_SHA256_HEX_SIZE];
     int intact = marker != NULL && strlen(marker) == 130 && spisor_sha256_file(executable, hash) == SPISOR_OK &&
@@ -803,7 +803,7 @@ static int runtime_is_intact(const install_base *base) {
 
 /** No acquisition left a staging folder behind in the runtime's version folder. */
 static void expect_no_staging_left(const install_base *base) {
-    char *versions = joined(base->cache, "runtimes/node/1.2.3");
+    char *versions = runtime_joined(base->cache, "runtimes/node/1.2.3");
     char prefix[64];
     snprintf(prefix, sizeof prefix, ".%s-staging-", runtime_platform_key());
     runtime_directory_listing listing;
@@ -829,7 +829,7 @@ static void expect_recorded_runtime(const install_base *base) {
 #else
     snprintf(rest, sizeof rest, "runtimes/node/1.2.3/%s/%s/bin/node", runtime_platform_key(), stem);
 #endif
-    char *executable = joined(base->cache, rest);
+    char *executable = runtime_joined(base->cache, rest);
     check_text(text_at(record, "name"), "node", "recorded name");
     check_text(text_at(record, "version"), "1.2.3", "recorded version");
     check_text(text_at(record, "source"), "acquired", "recorded source");
@@ -862,7 +862,7 @@ static void two_concurrent_installs_end_with_one_consistent_registry_and_cache(c
     write_catalog(&base);
     write_in(base.path, "claude.cmd", "@echo off\r\n");
 #if !defined(_WIN32)
-    char *binary = joined(base.path, "claude");
+    char *binary = runtime_joined(base.path, "claude");
     write_file(binary, "#!/bin/sh\n");
     CHECK(chmod(binary, 0755) == 0);
     spisor_memory_release(binary);

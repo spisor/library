@@ -9,6 +9,7 @@
 #include "registry_call.h"
 #include "runtime/hosts.h"
 #include "spisor/status.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -45,8 +46,8 @@ static inline const runtime_hosts_command *hosts_commands_of(hosts_request *read
         const cJSON *arguments = cJSON_GetObjectItemCaseSensitive(command, "arguments");
         const char **texts = catalog_request_block(&read->held, (size_t)cJSON_GetArraySize(arguments), sizeof *texts);
         const cJSON *argument;
-        each->name = cache_member_text(command, "name");
-        each->target = cache_member_text(command, "target");
+        each->name = runtime_json_text(command, "name");
+        each->target = runtime_json_text(command, "target");
         each->arguments = texts;
         cJSON_ArrayForEach(argument, arguments) {
             texts[each->argument_count++] = cJSON_GetStringValue(argument);
@@ -124,7 +125,7 @@ static inline spisor_status hosts_remove_call(const runtime_hosts_definition *ho
     (void)read;
     argument.state = install_place_of(request, "state");
     argument.cache = install_place_of(request, "cache");
-    argument.id = cache_member_text(request, "id");
+    argument.id = runtime_json_text(request, "id");
     status = hosts->remove(hosts->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -143,13 +144,13 @@ static inline spisor_status hosts_provenance_call(const runtime_hosts_definition
     runtime_hosts_provenance_argument argument = SPISOR_INIT(runtime_hosts_provenance_argument);
     runtime_hosts_provenance_answer answer = SPISOR_INIT(runtime_hosts_provenance_answer);
     spisor_status status;
-    read->origin.package.method = cache_member_text(origin, "method");
-    read->origin.package.name = cache_member_text(origin, "package");
+    read->origin.package.method = runtime_json_text(origin, "method");
+    read->origin.package.name = runtime_json_text(origin, "package");
     read->origin.package.options = catalog_request_value(&read->held, origin, "options");
-    read->origin.version = cache_member_text(origin, "version");
+    read->origin.version = runtime_json_text(origin, "version");
     argument.origin = cJSON_IsObject(origin) ? &read->origin : NULL;
-    argument.binary = cache_member_text(cJSON_GetObjectItemCaseSensitive(request, "application"), "binary");
-    argument.home = cache_member_text(request, "home");
+    argument.binary = runtime_json_text(cJSON_GetObjectItemCaseSensitive(request, "application"), "binary");
+    argument.home = runtime_json_text(request, "home");
     argument.environment = install_environment_of(&read->held, request, &argument.environment_count);
     argument.now = now == NULL ? 0 : cJSON_IsNumber(now) ? now->valuedouble : -1;
     status = hosts->provenance(hosts->context, &argument, &answer, refusal);
@@ -241,16 +242,16 @@ static inline spisor_status hosts_start_call(const runtime_hosts_definition *hos
     runtime_hosts_start_argument argument = SPISOR_INIT(runtime_hosts_start_argument);
     runtime_hosts_start_answer answer = SPISOR_INIT(runtime_hosts_start_answer);
     spisor_status status;
-    read->layer.id = cache_member_text(layer, "id");
-    read->layer.version = cache_member_text(layer, "version");
+    read->layer.id = runtime_json_text(layer, "id");
+    read->layer.version = runtime_json_text(layer, "version");
     argument.environment = install_environment_of(&read->held, request, &argument.environment_count);
-    argument.host_id = cache_member_text(request, "hostId");
+    argument.host_id = runtime_json_text(request, "hostId");
     argument.layer = cJSON_IsObject(layer) ? &read->layer : NULL;
     argument.libraries = hosts_versions_of(read, cJSON_GetObjectItemCaseSensitive(request, "libraries"),
                                            &argument.library_count);
     argument.session = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "session")) ? 1 : 0;
-    argument.layer_language = cache_member_text(request, "layerLanguage");
-    argument.action_plugin = cache_member_text(request, "actionPlugin");
+    argument.layer_language = runtime_json_text(request, "layerLanguage");
+    argument.action_plugin = runtime_json_text(request, "actionPlugin");
     status = hosts->start(hosts->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = hosts_start_json(&answer);

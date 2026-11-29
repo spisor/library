@@ -252,7 +252,7 @@ static void list_plugin_item(cJSON *items, const char *id, const char *version) 
 /** Writes index as the catalog the home's one local source names. */
 static void write_catalog_index(const cJSON *index) {
     char *printed = cJSON_PrintUnformatted(index);
-    char *catalog = joined(base, "catalog/index.json");
+    char *catalog = runtime_joined(base, "catalog/index.json");
     write_text(catalog, printed);
     spisor_memory_release(catalog);
     cJSON_free(printed);
@@ -260,7 +260,7 @@ static void write_catalog_index(const cJSON *index) {
 
 /** Rewrites the installed manifest of the plugin at `install` with `from` replaced by `to`, of the same length. */
 static char *rewrite_manifest(const session_home *home, size_t install, const char *from, const char *to) {
-    char *manifest = joined(home->home.answer.installs[install].bundle, "plugin.json");
+    char *manifest = runtime_joined(home->home.answer.installs[install].bundle, "plugin.json");
     size_t length = 0;
     uint8_t *content = spisor_read_file_reporting(manifest, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     char *text = content == NULL ? NULL : spisor_memory_allocate_zeroed(length + 1, 1);
@@ -371,7 +371,7 @@ static void sources_that_yield_no_catalog_are_one_problem_and_the_plugins_still_
     static const char *const manifests[1] = {ALPHA};
     session_home home;
     lay_out_session_home(&home, "no-catalog", LOADER, manifests, 1, NULL);
-    char *catalog = joined(base, "catalog/index.json");
+    char *catalog = runtime_joined(base, "catalog/index.json");
     CHECK(remove(catalog) == 0);
     open_session(&home, LOADER);
     CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1);
@@ -442,8 +442,8 @@ static void a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_pl
     static const char *const manifests[2] = {ALPHA, BETA};
     session_home home;
     lay_out_session_home(&home, "unlisted-door", LOADER, manifests, 2, NULL);
-    char *standard = joined(home.places.cache, "bundles/" LOADER "/1.0.0/host.json");
-    char *directory = joined(home.places.cache, "bundles/" LOADER "/1.0.0");
+    char *standard = runtime_joined(home.places.cache, "bundles/" LOADER "/1.0.0/host.json");
+    char *directory = runtime_joined(home.places.cache, "bundles/" LOADER "/1.0.0");
     CHECK(spisor_make_directories(directory) == SPISOR_OK);
     write_text(standard, "{\"plugins\": [\"brewed\"]}");
     open_session(&home, LOADER);
