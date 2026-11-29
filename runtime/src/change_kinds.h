@@ -33,6 +33,9 @@ typedef struct runtime_change_note {
     char detail[1024];
 } runtime_change_note;
 
+/** RUNTIME_CHANGE_OUT_OF_MEMORY, its note saying memory ran out. */
+runtime_change_step runtime_change_out_of_memory(runtime_change_note *note);
+
 /**
  * Why change cannot be recorded, or NULL when it can. Every path a change names must be absolute,
  * so nothing depends on the current directory.

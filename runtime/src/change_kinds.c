@@ -236,7 +236,7 @@ cJSON *runtime_change_record_with(const cJSON *change, const char *const *member
     return record;
 }
 
-static runtime_change_step out_of_memory(runtime_change_note *note) {
+runtime_change_step runtime_change_out_of_memory(runtime_change_note *note) {
     write_note(note, "memory ran out");
     return RUNTIME_CHANGE_OUT_OF_MEMORY;
 }
@@ -281,7 +281,8 @@ static file_bytes bytes_asked_for(const cJSON *change) {
 
 static runtime_change_step unread_source(const file_bytes *asked, const cJSON *change, runtime_change_note *note,
                                          const char *detail) {
-    return asked->out_of_memory ? out_of_memory(note) : refuse(note, detail, runtime_json_text(change, "source"));
+    return asked->out_of_memory ? runtime_change_out_of_memory(note)
+                                : refuse(note, detail, runtime_json_text(change, "source"));
 }
 
 static int set_digest(cJSON *record, const file_bytes *asked) {
@@ -301,7 +302,7 @@ static runtime_change_step prepare_file(const cJSON *change, cJSON **record, run
     const char *path = runtime_json_text(change, "path");
     runtime_entry_kind found = runtime_probe_entry(path);
     if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (found != RUNTIME_ENTRY_MISSING) {
         return refuse(note, "something already exists where the file would be created; it was left unchanged", path);
@@ -317,7 +318,7 @@ static runtime_change_step prepare_file(const cJSON *change, cJSON **record, run
         *record = NULL;
     }
     spisor_memory_release(asked.bytes);
-    return *record != NULL ? RUNTIME_CHANGE_DONE : out_of_memory(note);
+    return *record != NULL ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
 }
 
 /** Whether the file change copies from is there, held by another process when it still cannot be read. */
@@ -370,13 +371,13 @@ runtime_change_step runtime_change_rewrite(const cJSON *change, cJSON *record, r
         write_content(path, &asked, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "executable")));
     runtime_change_step step = RUNTIME_CHANGE_DONE;
     if (written == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        step = out_of_memory(note);
+        step = runtime_change_out_of_memory(note);
     } else if (written == RUNTIME_ENTRY_KEPT || written == RUNTIME_ENTRY_EXISTS) {
         step = refuse(note, "a directory or link now stands where the host's file was; it was left unchanged", path);
     } else if (written != RUNTIME_ENTRY_DONE) {
         step = fail(note, "the host's file could not be rewritten", path);
     } else if (!set_digest(record, &asked)) {
-        step = out_of_memory(note);
+        step = runtime_change_out_of_memory(note);
     }
     spisor_memory_release(asked.bytes);
     return step;
@@ -388,13 +389,13 @@ static runtime_change_step perform_file(const cJSON *change, runtime_change_note
     file_bytes asked = bytes_asked_for(change);
     if (asked.bytes == NULL) {
         return asked.out_of_memory
-                   ? out_of_memory(note)
+                   ? runtime_change_out_of_memory(note)
                    : fail(note, "the file to copy could not be read", runtime_json_text(change, "source"));
     }
     runtime_entry_outcome created = runtime_create_new_file(path, asked.bytes, asked.length, executable);
     spisor_memory_release(asked.bytes);
     if (created == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (created == RUNTIME_ENTRY_EXISTS) {
         return refuse(note, "something already exists where the file would be created; it was left unchanged", path);
@@ -430,7 +431,7 @@ static runtime_change_step prepare_directory(const cJSON *change, const cJSON *h
     const char *path = runtime_json_text(change, "path");
     runtime_entry_kind found = runtime_probe_entry(path);
     if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (found == RUNTIME_ENTRY_OTHER || found == RUNTIME_ENTRY_UNKNOWN) {
         return refuse(note, "something that is not a directory already exists there; it was left unchanged", path);
@@ -440,14 +441,14 @@ static runtime_change_step prepare_directory(const cJSON *change, const cJSON *h
     }
     static const char *const members[] = {"path"};
     *record = runtime_change_record_with(change, members, 1);
-    return *record != NULL ? RUNTIME_CHANGE_DONE : out_of_memory(note);
+    return *record != NULL ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
 }
 
 static runtime_change_step perform_directory(const cJSON *change, runtime_change_note *note) {
     const char *path = runtime_json_text(change, "path");
     runtime_entry_outcome created = runtime_create_directory(path);
     if (created == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (created != RUNTIME_ENTRY_DONE) {
         return fail(note, "the directory could not be created (does its parent exist?)", path);
@@ -539,7 +540,7 @@ static runtime_change_step record_profile_line(const cJSON *change, int separate
         cJSON_Delete(*record);
         *record = NULL;
     }
-    return *record != NULL ? RUNTIME_CHANGE_DONE : out_of_memory(note);
+    return *record != NULL ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
 }
 
 /**
@@ -552,7 +553,7 @@ static runtime_change_step prepare_profile_line(const cJSON *change, const cJSON
     const char *path = runtime_json_text(change, "file");
     text_buffer text;
     if (!read_text(path, &text) && text.out_of_memory) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (text.bytes == NULL) {
         return may_create(change, path) ? record_profile_line(change, 0, 1, record, note)
@@ -609,13 +610,13 @@ static runtime_change_step create_profile(const char *path, const char *line, ru
     size_t size = strlen(line) + 2;
     char *bytes = spisor_memory_allocate(size);
     if (bytes == NULL) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     snprintf(bytes, size, "%s\n", line);
     runtime_entry_outcome created = runtime_create_new_file(path, (const uint8_t *)bytes, size - 1, 0);
     spisor_memory_release(bytes);
     if (created == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     return created == RUNTIME_ENTRY_DONE ? RUNTIME_CHANGE_DONE : fail(note, "the profile could not be created", path);
 }
@@ -625,7 +626,7 @@ static runtime_change_step perform_profile_line(const cJSON *change, cJSON *reco
     const char *line = runtime_json_text(change, "line");
     text_buffer text;
     if (!read_text(path, &text) && text.out_of_memory) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (text.bytes == NULL && is_holder_flag(record, "created")) {
         return create_profile(path, line, note);
@@ -640,7 +641,7 @@ static runtime_change_step perform_profile_line(const cJSON *change, cJSON *reco
     }
     spisor_memory_release(text.bytes);
     if (written == SPISOR_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     return written == SPISOR_OK ? RUNTIME_CHANGE_DONE : fail(note, "the line could not be added", path);
 }

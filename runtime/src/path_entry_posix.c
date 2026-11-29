@@ -9,13 +9,9 @@
 #include "paths.h"
 #include "spisor/path.h"
 #include "json_members.h"
+#include "change_kinds.h"
 
 static const char *const profile_names[] = {".profile", ".bashrc", ".zshrc", ".zprofile"};
-
-static runtime_change_step out_of_memory(runtime_change_note *note) {
-    snprintf(note->detail, sizeof note->detail, "memory ran out");
-    return RUNTIME_CHANGE_OUT_OF_MEMORY;
-}
 
 /**
  * @implNote The line quotes the directory in double quotes, inside which the shell still expands $,
@@ -98,7 +94,7 @@ static cJSON *profile_lines(const cJSON *change, const char *login) {
 runtime_change_step runtime_path_entry_children(const cJSON *change, cJSON **children, runtime_change_note *note) {
     const char *login = runtime_path_entry_login_profile(runtime_json_text(change, "shell"), RUNTIME_HOST_IS_MACOS);
     *children = profile_lines(change, login);
-    return *children == NULL ? out_of_memory(note) : RUNTIME_CHANGE_DONE;
+    return *children == NULL ? runtime_change_out_of_memory(note) : RUNTIME_CHANGE_DONE;
 }
 
 runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON *holder, cJSON **record,
@@ -111,7 +107,7 @@ runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON 
     if (!complete) {
         cJSON_Delete(*record);
         *record = NULL;
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     return RUNTIME_CHANGE_DONE;
 }
