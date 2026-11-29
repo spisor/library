@@ -26,6 +26,7 @@
 #include "spisor/file.h"
 #include "spisor/path.h"
 #include "json_members.h"
+#include "host_path.h"
 
 #define COMMAND_NAME_LIMIT 64
 #define FALLBACK_LIMIT 999
@@ -145,11 +146,6 @@ static const char *arguments_defect(const cJSON *arguments) {
     return NULL;
 }
 
-static char *joined(const char *directory, const char *name) {
-    const char *segments[2] = {directory, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static cJSON *change_of(const char *kind, const char *member, const char *value) {
     cJSON *change = cJSON_CreateObject();
     if (change == NULL || cJSON_AddStringToObject(change, "kind", kind) == NULL ||
@@ -171,7 +167,7 @@ static char *shim_file(const char *shims, const char *name, size_t index) {
     } else {
         snprintf(file_name, sizeof file_name, "%s", name);
     }
-    return joined(shims, file_name);
+    return runtime_joined(shims, file_name);
 }
 
 #if defined(_WIN32)
@@ -392,7 +388,7 @@ static int has_extension_file(const char *directory, const char *name, const cha
         return 0;
     }
     snprintf(file_name, sizeof file_name, "%s%.*s", name, (int)length, extension);
-    char *path = joined(directory, file_name);
+    char *path = runtime_joined(directory, file_name);
     int found = is_file_entry(path, out_of_memory);
     spisor_memory_release(path);
     return found;
@@ -414,7 +410,7 @@ static int is_held_in(const char *directory, const char *name, const char *exten
     if (!named_with_extension) {
         return 0;
     }
-    char *bare = joined(directory, name);
+    char *bare = runtime_joined(directory, name);
     int found = is_file_entry(bare, out_of_memory);
     spisor_memory_release(bare);
     return found;
@@ -422,7 +418,7 @@ static int is_held_in(const char *directory, const char *name, const char *exten
 #else
 static int is_held_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
     (void)extensions;
-    char *path = joined(directory, name);
+    char *path = runtime_joined(directory, name);
     *out_of_memory = path == NULL;
     struct stat status;
     int found = path != NULL && stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
@@ -548,7 +544,7 @@ static name_hold registration_holds(const char *state, const char *file_name, co
  * state/bin, which is_name_held checks on the disk, so its names stay held.
  */
 static name_hold is_held_by_a_command(const char *state, const char *name) {
-    char *directory = joined(state, "hosts");
+    char *directory = runtime_joined(state, "hosts");
     runtime_directory_listing listing;
     if (directory == NULL) {
         return NAME_HOLD_OUT_OF_MEMORY;
@@ -1041,7 +1037,7 @@ spisor_status runtime_commands_serve(runtime_command_operation operation, const 
         return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the call carries no host",
                                  "pass host as the id the host registered with");
     }
-    call.shims = joined(call.state, "bin");
+    call.shims = runtime_joined(call.state, "bin");
     status = call.shims == NULL ? SPISOR_OUT_OF_MEMORY : run_locked(&call, STEPS[operation], refusal);
     if (status == SPISOR_OK && call.answers_name) {
         snprintf(name, RUNTIME_COMMAND_NAME_SIZE, "%s", call.name);

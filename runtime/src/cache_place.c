@@ -12,6 +12,7 @@
 #include "spisor/path.h"
 #include "path_separator.h"
 #include "text_copy.h"
+#include "host_path.h"
 
 static char *followed_by(char *path, const char *segment) {
     if (spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, segment)) {
@@ -57,7 +58,7 @@ int runtime_cache_is_strictly_inside(const char *parent, const char *child) {
 
 char *runtime_cache_bundle_directory(const char *cache, const char *id, const char *version, int *out_of_memory) {
     const char *segments[2] = {cache, "bundles"};
-    char *bundles = runtime_cache_joined(segments, 2);
+    char *bundles = runtime_joined_segments(segments, 2);
     int unfit = 0;
     char *folder = bundles == NULL ? NULL : runtime_item_folder(id, &unfit);
     char *versions = folder == NULL ? NULL : runtime_cache_resolve(bundles, (const char *const *)&folder, 1);

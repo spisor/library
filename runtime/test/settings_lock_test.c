@@ -28,6 +28,7 @@
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "host_path.h"
 
 /** One settings write a thread makes: key set to true in the portable layer of home. */
 typedef struct settings_write {
@@ -36,11 +37,6 @@ typedef struct settings_write {
     const char *key;
     spisor_status status;
 } settings_write;
-
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
 
 static void pause_milliseconds(long milliseconds) {
 #if defined(_WIN32)
@@ -117,11 +113,11 @@ static void keeps_both_keys_of_two_writers_one_paused_between_its_read_and_its_w
     char root[1024];
     snprintf(root, sizeof root, "%s/settings-lock-%d", RUNTIME_SCRATCH_PATH, (int)current_process_id());
     start_empty_directory(root);
-    char *home = joined(root, "home");
-    char *portable = joined(root, "portable");
-    char *signals = joined(root, "signals");
-    char *paused = joined(signals, "paused");
-    char *release = joined(signals, "release");
+    char *home = runtime_joined(root, "home");
+    char *portable = runtime_joined(root, "portable");
+    char *signals = runtime_joined(root, "signals");
+    char *paused = runtime_joined(signals, "paused");
+    char *release = runtime_joined(signals, "release");
     CHECK(spisor_make_directories(home) == SPISOR_OK && spisor_make_directories(signals) == SPISOR_OK);
     runtime_config_pause_after_read(signals);
     settings_write first = {home, portable, "plugins.first.enabled", SPISOR_REFUSED};

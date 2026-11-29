@@ -15,6 +15,7 @@
 #include "registry.h"
 #include "updates_catalog.h"
 #include "json_members.h"
+#include "host_path.h"
 
 char *runtime_language_host_id(const char *language) {
     const char *parts[2] = {language, "-host"};
@@ -64,7 +65,7 @@ const char *runtime_plugin_language(const cJSON *catalog, const char *id) {
 
 cJSON *runtime_loader_standard(const char *cache, const char *host_id, const char *version, int *out_of_memory) {
     const char *segments[5] = {cache, "bundles", host_id, version, "host.json"};
-    char *file = version == NULL ? NULL : runtime_cache_joined(segments, 5);
+    char *file = version == NULL ? NULL : runtime_joined_segments(segments, 5);
     cJSON *standard = file == NULL ? NULL : runtime_read_node_json(file, out_of_memory);
     *out_of_memory = *out_of_memory || (version != NULL && file == NULL);
     spisor_memory_release(file);

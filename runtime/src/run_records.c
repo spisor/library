@@ -19,6 +19,7 @@
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
 #include "atomic.h"
+#include "host_path.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -39,7 +40,7 @@ static char *runs_folder(const char *state, const char *host_id) {
         return NULL;
     }
     const char *segments[4] = {state, "bundles", "runs", host_id};
-    return runtime_cache_joined(segments, 4);
+    return runtime_joined_segments(segments, 4);
 }
 
 /** The record's text, stamped alive at `*now`, or at the current time when `now` is NULL. */
@@ -65,7 +66,7 @@ static char *record_path(const char *folder) {
     snprintf(name, sizeof name, "%d.%.0f-%lu.json", (int)current_process_id(), floor(runtime_now_milliseconds()),
              next_record_number());
     const char *segments[2] = {folder, name};
-    return runtime_cache_joined(segments, 2);
+    return runtime_joined_segments(segments, 2);
 }
 
 /** Writes the record; 0 with *out_of_memory set to 1 when memory ran out building its text. */
@@ -109,7 +110,7 @@ static int is_record_name(const char *name) {
 int runtime_is_run_record_of(const char *state, const char *host_id, const char *record, int *out_of_memory) {
     int absolute = record != NULL && spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, record);
     char *folder = runs_folder(state, host_id);
-    char *normal = absolute ? runtime_cache_joined(&record, 1) : NULL;
+    char *normal = absolute ? runtime_joined_segments(&record, 1) : NULL;
     size_t length = folder == NULL ? 0 : strlen(folder);
     int inside = folder != NULL && normal != NULL && strncmp(normal, folder, length) == 0 &&
                  (normal[length] == '/' || normal[length] == '\\') && is_record_name(normal + length + 1);
@@ -173,7 +174,7 @@ static int add_host_runs(cJSON *runs, const char *state, const char *host, doubl
     int added = names != NULL;
     for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {
         const char *file_segments[5] = {state, "bundles", "runs", host, name->valuestring};
-        char *path = runtime_cache_joined(file_segments, 5);
+        char *path = runtime_joined_segments(file_segments, 5);
         added = path != NULL && add_live_run(runs, path, now);
         spisor_memory_release(path);
     }

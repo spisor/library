@@ -15,6 +15,7 @@
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
+#include "host_path.h"
 
 #define PLUGIN_MANIFEST "plugin.json"
 #define HOST_MANIFEST "host.json"
@@ -22,11 +23,6 @@
 
 static char *copy_of(const char *text) {
     return text == NULL ? NULL : runtime_catalog_copy(text);
-}
-
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
 }
 
 /** value as JSON.stringify writes it, undefined for none; freed. */
@@ -104,7 +100,7 @@ static spisor_file_presence presence_of(const char *path) {
 /** The manifest file_name in directory, refused unless its identity_member and its version are ones a catalog accepts. */
 static cJSON *identified_manifest(const char *directory, const char *file_name, const char *identity_member,
                                   int (*is_acceptable)(const char *), char **path, cJSON **refusal) {
-    *path = joined(directory, file_name);
+    *path = runtime_joined(directory, file_name);
     spisor_file_presence presence = presence_of(*path);
     if (presence == SPISOR_FILE_OUT_OF_MEMORY) {
         return NULL;
@@ -231,7 +227,7 @@ static int add_every_file(cJSON *keys, const char *directory, const char *prefix
     int complete = 1;
     for (size_t index = 0; complete && index < listing.count; index++) {
         const runtime_directory_entry *entry = &listing.entries[index];
-        char *path = joined(directory, entry->name);
+        char *path = runtime_joined(directory, entry->name);
         char *key = spisor_memory_allocate(strlen(prefix) + strlen(entry->name) + 2);
         complete = path != NULL && key != NULL;
         if (complete) {
@@ -326,7 +322,7 @@ static char *absolute(const char *directory) {
 }
 
 static int add_bundled_file(cJSON *files, const char *root, const char *key, cJSON **refusal) {
-    char *path = joined(root, key);
+    char *path = runtime_joined(root, key);
     spisor_file_presence presence = presence_of(path);
     int exists = presence == SPISOR_FILE_PRESENT;
     if (presence != SPISOR_FILE_PRESENT && presence != SPISOR_FILE_OUT_OF_MEMORY) {
@@ -494,8 +490,8 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
 int host_read_library_directory(catalog_inputs *inputs, const char *id, const char *directory, const char *platform,
                                 cJSON **refusal) {
     char *root = absolute(directory);
-    char *library = root == NULL ? NULL : joined(root, "library.json");
-    char *package = root == NULL ? NULL : joined(root, "package.json");
+    char *library = root == NULL ? NULL : runtime_joined(root, "library.json");
+    char *package = root == NULL ? NULL : runtime_joined(root, "package.json");
     spisor_file_presence library_presence = presence_of(library);
     int library_settles = library_presence == SPISOR_FILE_PRESENT || library_presence == SPISOR_FILE_OUT_OF_MEMORY;
     spisor_file_presence package_presence = library_settles ? SPISOR_FILE_MISSING : presence_of(package);

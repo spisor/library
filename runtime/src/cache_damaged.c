@@ -8,6 +8,7 @@
 #include "cache_installed.h"
 #include "cache_marker.h"
 #include "identity.h"
+#include "host_path.h"
 
 static int is_kind(const cJSON *check, const char *expected) {
     const cJSON *kind = cJSON_GetObjectItemCaseSensitive(check, "kind");
@@ -62,7 +63,7 @@ static int add_damaged_under(cJSON *damaged, const char *cache, const char *root
             int unfit = 0;
             char *folder = runtime_item_folder(versions->string, &unfit);
             const char *segments[5] = {cache, root, folder, version->valuestring, platform};
-            char *directory = folder == NULL ? NULL : runtime_cache_joined(segments, platform == NULL ? 4 : 5);
+            char *directory = folder == NULL ? NULL : runtime_joined_segments(segments, platform == NULL ? 4 : 5);
             int added = add_verdict(damaged, versions->string, version->valuestring, directory);
             spisor_memory_release(directory);
             spisor_memory_release(folder);

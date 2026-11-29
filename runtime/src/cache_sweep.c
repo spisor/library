@@ -15,6 +15,7 @@
 #include "file_times.h"
 #include "identity.h"
 #include "run_result.h"
+#include "host_path.h"
 
 #define ABANDONED_AFTER_MILLISECONDS (24.0 * 3600000.0)
 
@@ -74,7 +75,7 @@ static int doom_unkept(sweep_scope *scope, const cJSON *installed, const char *p
 }
 
 static int is_abandoned(sweep_scope *scope, const char *const *segments, size_t count) {
-    char *directory = runtime_cache_joined(segments, count);
+    char *directory = runtime_joined_segments(segments, count);
     runtime_cache_presence presence = directory == NULL ? RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY
                                                         : runtime_cache_has_marker(directory);
     scope->out_of_memory |= presence == RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY;
@@ -150,7 +151,7 @@ static spisor_status remove_doomed(const char *cache, const cJSON *entry) {
                             cJSON_GetArraySize(entry) == 3 ? cJSON_GetArrayItem(entry, 2)->valuestring : NULL};
     size_t count = steps[2] == NULL ? 2 : 3;
     const char *root_segments[2] = {cache, count == 3 ? "libraries" : "bundles"};
-    char *root = runtime_cache_joined(root_segments, 2);
+    char *root = runtime_joined_segments(root_segments, 2);
     char *parent = NULL;
     char *directory = root == NULL || folder == NULL ? NULL : contained(root, steps, count, &parent);
     spisor_status removed = directory == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(directory);
@@ -199,14 +200,14 @@ static int is_abandoned_result(const char *path, double now, int *out_of_memory)
  */
 static int remove_abandoned_results(const char *state, double now) {
     const char *segments[2] = {state, RUNTIME_RESULTS_FOLDER};
-    char *results = runtime_cache_joined(segments, 2);
+    char *results = runtime_joined_segments(segments, 2);
     runtime_entry_kind kind = results == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(results);
     runtime_directory_listing listing = {NULL, 0};
     int listed = kind != RUNTIME_ENTRY_DIRECTORY || runtime_list_directory(results, &listing) != SPISOR_OUT_OF_MEMORY;
     int swept = kind != RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY && listed;
     for (size_t index = 0; swept && index < listing.count; index++) {
         const char *file[2] = {results, listing.entries[index].name};
-        char *path = listing.entries[index].is_file ? runtime_cache_joined(file, 2) : NULL;
+        char *path = listing.entries[index].is_file ? runtime_joined_segments(file, 2) : NULL;
         int out_of_memory = listing.entries[index].is_file && path == NULL;
         if (path != NULL && is_abandoned_result(path, now, &out_of_memory)) {
             out_of_memory = runtime_remove_file_entry(path) == RUNTIME_ENTRY_OUT_OF_MEMORY;

@@ -44,6 +44,7 @@
 #endif
 
 #include "atomic.h"
+#include "host_path.h"
 
 #ifdef SPISOR_INSTALL_TEST_HOOKS
 #include "install_hooks.h"
@@ -136,10 +137,6 @@ static int ends_with(const char *text, const char *ending) {
     return length >= ending_length && strcmp(text + length - ending_length, ending) == 0;
 }
 
-static char *joined(const char *const *segments, size_t count) {
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, count);
-}
-
 static cJSON *refused(const char *message, const char *subject, const char *fix) {
     const char *parts[2] = {message, subject};
     return runtime_cache_refusal(parts, 2, fix);
@@ -178,9 +175,9 @@ static int lay_out_in(const acquisition *runtime, char *directory, runtime_layou
     const char *archive_segments[2] = {directory, runtime->archive_name};
     const char *marker_segments[2] = {directory, UNPACKED_MARKER};
     const char *executable_segments[3] = {directory, runtime->stem, runtime->zip ? "node.exe" : "bin/node"};
-    layout->archive = directory == NULL ? NULL : joined(archive_segments, 2);
-    layout->marker = directory == NULL ? NULL : joined(marker_segments, 2);
-    layout->executable = directory == NULL ? NULL : joined(executable_segments, 3);
+    layout->archive = directory == NULL ? NULL : runtime_joined_segments(archive_segments, 2);
+    layout->marker = directory == NULL ? NULL : runtime_joined_segments(marker_segments, 2);
+    layout->executable = directory == NULL ? NULL : runtime_joined_segments(executable_segments, 3);
     return layout->archive != NULL && layout->marker != NULL && layout->executable != NULL;
 }
 
@@ -197,7 +194,7 @@ static char *staging_folder(const char *cache, const char *version, const char *
     char name[128];
     snprintf(name, sizeof name, ".%s-staging-%d-%lu", platform, (int)current_process_id(), next_acquisition_number());
     const char *segments[5] = {cache, "runtimes", RUNTIME_NAME, version, name};
-    return joined(segments, 5);
+    return runtime_joined_segments(segments, 5);
 }
 
 /**
@@ -221,9 +218,9 @@ static int lay_out(acquisition *runtime, const char *cache, const char *platform
     runtime->member = runtime->stem == NULL ? NULL : runtime_cache_text(member_parts, 2);
     const char *versions_segments[3] = {cache, "runtimes", RUNTIME_NAME};
     const char *directory_segments[5] = {cache, "runtimes", RUNTIME_NAME, runtime->version, platform};
-    runtime->versions = joined(versions_segments, 3);
+    runtime->versions = runtime_joined_segments(versions_segments, 3);
     return runtime->member != NULL && runtime->archive_name != NULL && runtime->versions != NULL &&
-           lay_out_in(runtime, joined(directory_segments, 5), &runtime->final) &&
+           lay_out_in(runtime, runtime_joined_segments(directory_segments, 5), &runtime->final) &&
            lay_out_in(runtime, staging_folder(cache, runtime->version, platform), &runtime->staged);
 }
 
@@ -303,7 +300,7 @@ static char *system_tar(int *out_of_memory) {
     }
     narrow[written] = 0;
     const char *segments[2] = {narrow, "tar.exe"};
-    char *tar = joined(segments, 2);
+    char *tar = runtime_joined_segments(segments, 2);
 #else
     int has_usr_tar = spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT;
     char *tar = runtime_catalog_copy(has_usr_tar ? "/usr/bin/tar" : "/bin/tar");
@@ -477,7 +474,7 @@ static cJSON *publish(acquisition *runtime) {
  */
 static void sweep_stale_staging(const acquisition *runtime, const char *platform) {
     const char *segments[2] = {runtime->versions, runtime->version};
-    char *version_folder = joined(segments, 2);
+    char *version_folder = runtime_joined_segments(segments, 2);
     char prefix[96];
     snprintf(prefix, sizeof prefix, ".%s-staging-", platform);
     runtime_directory_listing listing;
@@ -489,7 +486,7 @@ static void sweep_stale_staging(const acquisition *runtime, const char *platform
     for (size_t index = 0; index < listing.count; index++) {
         const char *name = listing.entries[index].name;
         const char *entry_segments[2] = {version_folder, name};
-        char *path = strncmp(name, prefix, strlen(prefix)) == 0 ? joined(entry_segments, 2) : NULL;
+        char *path = strncmp(name, prefix, strlen(prefix)) == 0 ? runtime_joined_segments(entry_segments, 2) : NULL;
         double newest = 0;
         if (path != NULL && runtime_newest_change(path, &newest) && now - newest > STALE_STAGING_MILLISECONDS) {
             runtime_remove_tree(path);
@@ -508,7 +505,8 @@ static void remove_other_versions(const acquisition *runtime) {
     }
     for (size_t index = 0; index < listing.count; index++) {
         const char *segments[2] = {runtime->versions, listing.entries[index].name};
-        char *path = strcmp(listing.entries[index].name, runtime->version) == 0 ? NULL : joined(segments, 2);
+        char *path =
+            strcmp(listing.entries[index].name, runtime->version) == 0 ? NULL : runtime_joined_segments(segments, 2);
         if (path != NULL) {
             runtime_remove_tree(path);
         }
@@ -641,8 +639,8 @@ static cJSON *runtime_on_path(const cJSON *environment, const char *minimum, int
 static int record_runtime(const char *cache, const cJSON *answer, int *out_of_memory) {
     const char *folder_segments[2] = {cache, "runtimes"};
     const char *file_segments[3] = {cache, "runtimes", RECORD_FILE};
-    char *folder = joined(folder_segments, 2);
-    char *file = joined(file_segments, 3);
+    char *folder = runtime_joined_segments(folder_segments, 2);
+    char *file = runtime_joined_segments(file_segments, 3);
     char *pretty = spisor_json_stringify_pretty(answer);
     const char *parts[2] = {pretty, "\n"};
     char *text = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
@@ -668,7 +666,7 @@ static cJSON *hinted_manifest(const char *cache, const char *host_id, int *out_o
     const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hint, "host"));
     char *directory = version == NULL ? NULL : runtime_bundle_version_directory(cache, host_id, version, refusal);
     const char *segments[2] = {directory, "host.json"};
-    char *path = directory == NULL ? NULL : joined(segments, 2);
+    char *path = directory == NULL ? NULL : runtime_joined_segments(segments, 2);
     cJSON *manifest = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
     *out_of_memory = *out_of_memory || (version != NULL && directory == NULL && *refusal == NULL) ||
                      (directory != NULL && path == NULL);
@@ -730,7 +728,7 @@ static char *hinted_id(const runtime_directory_entry *entry, int *out_of_memory)
  */
 static cJSON *pinning_manifest(const char *cache, char **id, cJSON **refusal) {
     const char *segments[2] = {cache, "hosts"};
-    char *folder = joined(segments, 2);
+    char *folder = runtime_joined_segments(segments, 2);
     runtime_directory_listing listing = {NULL, 0};
     spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
     int out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
@@ -821,7 +819,7 @@ cJSON *runtime_acquire_javascript(const char *cache, const char *platform, const
 /** The executable recorded under cache, NULL when none is, and NULL with *out_of_memory set when memory runs out. */
 static char *recorded_executable(const char *cache, int *out_of_memory) {
     const char *segments[3] = {cache, "runtimes", RECORD_FILE};
-    char *record = joined(segments, 3);
+    char *record = runtime_joined_segments(segments, 3);
     *out_of_memory = record == NULL;
     cJSON *recorded = record == NULL ? NULL : runtime_read_node_json(record, out_of_memory);
     const char *executable = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(recorded, "executable"));

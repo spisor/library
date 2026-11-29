@@ -15,6 +15,7 @@
 #include "user_home.h"
 #include "spisor/file.h"
 #include "spisor/json_write.h"
+#include "host_path.h"
 
 #define WINDOWS_PLATFORM_PREFIX "win32-"
 #define DARWIN_PLATFORM_PREFIX "darwin-"
@@ -24,7 +25,7 @@
 
 static char *hosts_folder(const char *cache) {
     const char *segments[2] = {cache, "hosts"};
-    return runtime_cache_joined(segments, 2);
+    return runtime_joined_segments(segments, 2);
 }
 
 char *runtime_boot_hint_path(const char *cache, const char *host_id, char **problem) {
@@ -197,7 +198,7 @@ static int search_binaries(const char *directory, binary_suffix suffix, binary_s
 /** 1 when directory holds a library declaration, 0 when it holds none, and -1 when memory runs out. */
 static int is_declared_library(const char *directory) {
     const char *segments[2] = {directory, RUNTIME_LIBRARY_DECLARATION};
-    char *declaration = runtime_cache_joined(segments, 2);
+    char *declaration = runtime_joined_segments(segments, 2);
     spisor_file_presence presence = declaration == NULL ? SPISOR_FILE_OUT_OF_MEMORY : spisor_probe_file(declaration);
     spisor_memory_release(declaration);
     return presence == SPISOR_FILE_OUT_OF_MEMORY ? -1 : presence == SPISOR_FILE_PRESENT;
@@ -218,7 +219,7 @@ static int add_binary(cJSON *entry, const char *directory, const char *platform,
         *problem = runtime_cache_text(parts, 5);
     }
     const char *segments[2] = {directory, search.first_name};
-    char *binary = searched && search.count == 1 ? runtime_cache_joined(segments, 2) : NULL;
+    char *binary = searched && search.count == 1 ? runtime_joined_segments(segments, 2) : NULL;
     int added = binary != NULL && cJSON_AddStringToObject(entry, "binary", binary) != NULL;
     spisor_memory_release(binary);
     spisor_memory_release(search.first_name);

@@ -7,10 +7,7 @@
 #include "directory_tree.h"
 #include "paths.h"
 #include "spisor/path.h"
-
-char *runtime_cache_joined(const char *const *segments, size_t count) {
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, count);
-}
+#include "host_path.h"
 
 /** The names, unless the folder could not be listed for want of memory, which drops them. */
 static cJSON *listed_or_dropped(cJSON *names, spisor_status listed) {
@@ -22,7 +19,7 @@ static cJSON *listed_or_dropped(cJSON *names, spisor_status listed) {
 }
 
 cJSON *runtime_cache_folder_names(const char *const *segments, size_t count) {
-    char *path = runtime_cache_joined(segments, count);
+    char *path = runtime_joined_segments(segments, count);
     cJSON *names = path == NULL ? NULL : cJSON_CreateArray();
     runtime_directory_listing listing = {NULL, 0};
     spisor_status listed = names == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(path, &listing);
@@ -49,7 +46,7 @@ static int is_json_name(const char *name) {
 }
 
 cJSON *runtime_cache_json_names(const char *const *segments, size_t count) {
-    char *folder = runtime_cache_joined(segments, count);
+    char *folder = runtime_joined_segments(segments, count);
     cJSON *names = folder == NULL ? NULL : cJSON_CreateArray();
     runtime_directory_listing listing = {NULL, 0};
     spisor_status listed = names == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);

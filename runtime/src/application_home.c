@@ -12,6 +12,7 @@
 #include "spisor/path.h"
 #include "user_home.h"
 #include "json_members.h"
+#include "host_path.h"
 
 #define HOME_PREFIX "~/"
 #define HOME_PREFIX_LENGTH 2
@@ -63,18 +64,13 @@ static cJSON *variable_home(const cJSON *home, const char *member, const char *s
     return answer_of(value, source);
 }
 
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static char *xdg_home(const cJSON *home, const cJSON *environment) {
     const char *subdirectory = runtime_json_text(home, "xdgSubdir");
     const char *config_home = runtime_environment_text(environment, "XDG_CONFIG_HOME");
     if (subdirectory == NULL || config_home == NULL || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, config_home)) {
         return NULL;
     }
-    return joined(config_home, subdirectory);
+    return runtime_joined(config_home, subdirectory);
 }
 
 static char *expanded_candidate(const char *candidate, const char *user_home) {
@@ -86,7 +82,7 @@ static char *expanded_candidate(const char *candidate, const char *user_home) {
         }
         return copy;
     }
-    return joined(user_home, candidate + HOME_PREFIX_LENGTH);
+    return runtime_joined(user_home, candidate + HOME_PREFIX_LENGTH);
 }
 
 static int needs_user_home(const cJSON *candidates) {

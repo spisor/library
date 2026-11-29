@@ -17,6 +17,7 @@
 #include "spisor/path.h"
 #include "text_copy.h"
 #include "json_members.h"
+#include "host_path.h"
 
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
@@ -41,11 +42,6 @@ static cJSON *fail(const char *message, const char *fix, cJSON **refusal) {
     return NULL;
 }
 
-static char *join_two(const char *base, const char *name) {
-    const char *segments[2] = {base, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static char *join_three(const char *base, const char *middle, const char *name) {
     const char *segments[3] = {base, middle, name};
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 3);
@@ -56,12 +52,12 @@ static int is_host_id(const char *id) {
 }
 
 static char *registration_path(const char *state, const char *id) {
-    char *hosts = join_two(state, "hosts");
+    char *hosts = runtime_joined(state, "hosts");
     char *file_name = spisor_memory_allocate(strlen(id) + REGISTRATION_SUFFIX_LENGTH + 1);
     char *path = NULL;
     if (hosts != NULL && file_name != NULL) {
         snprintf(file_name, strlen(id) + REGISTRATION_SUFFIX_LENGTH + 1, "%s%s", id, REGISTRATION_SUFFIX);
-        path = join_two(hosts, file_name);
+        path = runtime_joined(hosts, file_name);
     }
     spisor_memory_release(hosts);
     spisor_memory_release(file_name);
@@ -161,7 +157,7 @@ static uint8_t *registration_bytes(const cJSON *registration, size_t *length) {
 }
 
 static spisor_status make_hosts_directory(const char *state) {
-    char *hosts = join_two(state, "hosts");
+    char *hosts = runtime_joined(state, "hosts");
     spisor_status made = hosts == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(hosts);
     spisor_memory_release(hosts);
     return made;
@@ -616,7 +612,7 @@ static cJSON *refuse_unlistable(const char *state, cJSON **refusal) {
 }
 
 static cJSON *list_hosts(const registry_request *request, cJSON **refusal) {
-    char *directory = join_two(request->state, "hosts");
+    char *directory = runtime_joined(request->state, "hosts");
     runtime_directory_listing listing;
     if (directory == NULL) {
         return out_of_memory(refusal);
