@@ -16,6 +16,7 @@
 #include "cache_refusal.h"
 #include "pause.h"
 #include "utf8_text.h"
+#include "monotonic_clock.h"
 
 #define POLL_MILLISECONDS 10
 #define RUN_OUTPUT_GRACE_MILLISECONDS 250
@@ -344,12 +345,6 @@ int runtime_run_reporting_errors(const char *executable, const cJSON *arguments,
 
 #else
 
-static double now_milliseconds(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
-}
-
 static size_t argument_count(const cJSON *arguments) {
     size_t count = 0;
     for (const cJSON *argument = arguments == NULL ? NULL : arguments->child; argument != NULL; argument = argument->next) {
@@ -446,7 +441,7 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
         }
         int status = 0;
         pid_t waited = exited_at == 0 ? waitpid(child, &status, WNOHANG) : child;
-        double now = now_milliseconds();
+        double now = runtime_monotonic_milliseconds();
         if (waited == child && exited_at == 0) {
             *exit_code = exit_code_of(status);
             exited_at = now;
@@ -497,8 +492,9 @@ static int open_output_pipe(int ends[2]) {
 static int run_with(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int64_t *exit_code,
                     char **output, char **problem, const run_files *files) {
     *problem = NULL;
-    double deadline = timeout_milliseconds == UNBOUNDED_MILLISECONDS ? HUGE_VAL
-                                                                     : now_milliseconds() + timeout_milliseconds;
+    double deadline = timeout_milliseconds == UNBOUNDED_MILLISECONDS
+                          ? HUGE_VAL
+                          : runtime_monotonic_milliseconds() + timeout_milliseconds;
     int ends[2] = {-1, -1};
     char **list = argument_list(executable, arguments);
     if (list == NULL) {
