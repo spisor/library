@@ -11,7 +11,6 @@ static inline char *runtime_joined_segments(const char *const *segments, size_t 
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, count);
 }
 
-/** runtime_joined_segments of two segments. */
 static inline char *runtime_joined(const char *left, const char *right) {
     const char *segments[2] = {left, right};
     return runtime_joined_segments(segments, 2);
