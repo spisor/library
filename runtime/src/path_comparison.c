@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "paths.h"
+#include "ascii.h"
 
 typedef struct text_span {
     const char *start;
@@ -36,10 +37,6 @@ static char folded(char character) {
     return RUNTIME_HOST_IS_WINDOWS && character >= 'A' && character <= 'Z' ? (char)(character - 'A' + 'a') : character;
 }
 
-static int is_letter(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
-}
-
 static size_t skip_separators(const char *path, size_t index) {
     while (path[index] != '\0' && is_separator(path[index])) {
         index++;
@@ -60,7 +57,7 @@ static text_span span_at(const char *path, size_t *index) {
 
 static path_root windows_root_of(const char *path) {
     path_root root = {ROOT_NONE, 0, '\0', {NULL, 0}, {NULL, 0}, 0};
-    if (is_letter(path[0]) && path[1] == ':') {
+    if (spisor_is_ascii_letter(path[0]) && path[1] == ':') {
         root.kind = ROOT_DRIVE;
         root.drive = folded(path[0]);
         root.rooted = is_separator(path[2]);

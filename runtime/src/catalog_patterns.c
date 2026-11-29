@@ -5,14 +5,7 @@
 
 #include "identity.h"
 #include "import_name.h"
-
-static int is_ascii_digit(char character) {
-    return character >= '0' && character <= '9';
-}
-
-static int is_ascii_letter(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
-}
+#include "ascii.h"
 
 int runtime_catalog_is_item_name(const char *key) {
     return runtime_is_import_name_grammar(key);
@@ -24,17 +17,18 @@ int runtime_catalog_is_item_id(const char *key) {
 }
 
 static const char *after_digits(const char *at) {
-    if (!is_ascii_digit(*at)) {
+    if (!spisor_is_ascii_digit(*at)) {
         return NULL;
     }
-    while (is_ascii_digit(*at)) {
+    while (spisor_is_ascii_digit(*at)) {
         at++;
     }
     return at;
 }
 
 static int is_identifier_character(char character) {
-    return is_ascii_letter(character) || is_ascii_digit(character) || character == '.' || character == '-';
+    return spisor_is_ascii_letter(character) || spisor_is_ascii_digit(character) || character == '.' ||
+           character == '-';
 }
 
 /** A run of [0-9A-Za-z.-] that does not end in a dot, stopping before stop or the end. */
@@ -104,7 +98,7 @@ int runtime_catalog_is_file_key(const char *key) {
 int runtime_catalog_is_sha256(const char *text) {
     size_t length = 0;
     for (const char *at = text; *at != 0; at++, length++) {
-        if (!(is_ascii_digit(*at) || (*at >= 'a' && *at <= 'f'))) {
+        if (!(spisor_is_ascii_digit(*at) || (*at >= 'a' && *at <= 'f'))) {
             return 0;
         }
     }
@@ -112,12 +106,12 @@ int runtime_catalog_is_sha256(const char *text) {
 }
 
 int runtime_catalog_is_name(const char *text) {
-    if (!(is_ascii_letter(text[0]) || is_ascii_digit(text[0]))) {
+    if (!(spisor_is_ascii_letter(text[0]) || spisor_is_ascii_digit(text[0]))) {
         return 0;
     }
     size_t length = 1;
     for (const char *at = text + 1; *at != 0; at++, length++) {
-        if (!(is_ascii_letter(*at) || is_ascii_digit(*at) || *at == '.' || *at == '_' || *at == '-')) {
+        if (!(spisor_is_ascii_letter(*at) || spisor_is_ascii_digit(*at) || *at == '.' || *at == '_' || *at == '-')) {
             return 0;
         }
     }
@@ -128,7 +122,7 @@ int runtime_catalog_is_candidate(const char *text) {
     if ((text[0] == '~' && text[1] == '/') || text[0] == '/') {
         return 1;
     }
-    return is_ascii_letter(text[0]) && text[1] == ':' && text[2] == '/';
+    return spisor_is_ascii_letter(text[0]) && text[1] == ':' && text[2] == '/';
 }
 
 static int is_lowercase_letter(char character) {
@@ -140,8 +134,8 @@ int runtime_catalog_is_language(const char *text) {
         return 0;
     }
     for (const char *at = text + 1; *at != 0; at++) {
-        int word = is_lowercase_letter(*at) || is_ascii_digit(*at);
-        int joins = *at == '-' && (is_lowercase_letter(at[1]) || is_ascii_digit(at[1]));
+        int word = is_lowercase_letter(*at) || spisor_is_ascii_digit(*at);
+        int joins = *at == '-' && (is_lowercase_letter(at[1]) || spisor_is_ascii_digit(at[1]));
         if (!word && !joins) {
             return 0;
         }

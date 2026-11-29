@@ -4,6 +4,7 @@
 
 #include "json_grammar.h"
 #include "utf8.h"
+#include "ascii.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -19,26 +20,13 @@ typedef enum document_refusal {
 #define NOT_AN_ESCAPED_UNIT (-1L)
 #define ESCAPE_WIDTH 6
 
-static int hex_value(char character) {
-    if (character >= '0' && character <= '9') {
-        return character - '0';
-    }
-    if (character >= 'a' && character <= 'f') {
-        return character - 'a' + 10;
-    }
-    if (character >= 'A' && character <= 'F') {
-        return character - 'A' + 10;
-    }
-    return -1;
-}
-
 static long escaped_unit_at(const char *text, size_t length, size_t at) {
     if (at + ESCAPE_WIDTH > length || text[at] != '\\' || text[at + 1] != 'u') {
         return NOT_AN_ESCAPED_UNIT;
     }
     long unit = 0;
     for (size_t offset = 2; offset < ESCAPE_WIDTH; offset++) {
-        int digit = hex_value(text[at + offset]);
+        int digit = spisor_hex_value(text[at + offset]);
         if (digit < 0) {
             return NOT_AN_ESCAPED_UNIT;
         }
