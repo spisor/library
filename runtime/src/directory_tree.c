@@ -14,6 +14,7 @@
 #include "spisor/path.h"
 #include "text_copy.h"
 #include "host_path.h"
+#include "write_all.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -264,19 +265,6 @@ static runtime_entry_outcome unconverted(int out_of_memory) {
     return out_of_memory ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_FAILED;
 }
 
-static int write_all(HANDLE handle, const uint8_t *bytes, size_t length) {
-    size_t written = 0;
-    while (written < length) {
-        DWORD chunk = length - written > 0x40000000 ? 0x40000000 : (DWORD)(length - written);
-        DWORD wrote = 0;
-        if (!WriteFile(handle, bytes + written, chunk, &wrote, NULL) || wrote == 0) {
-            return 0;
-        }
-        written += wrote;
-    }
-    return 1;
-}
-
 #define DELETE_PENDING_STATUS ((LONG)0xC0000056L)
 
 typedef LONG(WINAPI *nt_status_reader)(void);
@@ -327,7 +315,7 @@ runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *b
                      met_a_file_being_deleted(error, status);
         return exists ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = write_all(handle, bytes, length);
+    int written = runtime_write_all(handle, bytes, length);
     int closed = CloseHandle(handle) != 0;
     if (!written || !closed) {
         DeleteFileW(wide);
@@ -460,27 +448,12 @@ int runtime_is_real_file(const char *path) {
     return lstat(path, &status) == 0 && S_ISREG(status.st_mode);
 }
 
-static int write_all(int descriptor, const uint8_t *bytes, size_t length) {
-    size_t written = 0;
-    while (written < length) {
-        ssize_t wrote = write(descriptor, bytes + written, length - written);
-        if (wrote < 0 && errno == EINTR) {
-            continue;
-        }
-        if (wrote <= 0) {
-            return 0;
-        }
-        written += (size_t)wrote;
-    }
-    return 1;
-}
-
 runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *bytes, size_t length, int executable) {
     int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, executable ? 0777 : 0666);
     if (descriptor < 0) {
         return errno == EEXIST ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = write_all(descriptor, bytes, length);
+    int written = runtime_write_all(descriptor, bytes, length);
     int closed = close(descriptor) == 0;
     if (!written || !closed) {
         unlink(path);

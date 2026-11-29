@@ -4,6 +4,7 @@
 
 #include "terminal_question.h"
 #include "allocation.h"
+#include "write_all.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -25,11 +26,6 @@ static terminal_file open_terminal_file(const char *path, int for_writing) {
                                                     FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     spisor_memory_release(wide);
     return file;
-}
-
-static int write_all(terminal_file file, const char *text) {
-    DWORD written = 0;
-    return WriteFile(file, text, (DWORD)strlen(text), &written, NULL) && written == strlen(text);
 }
 
 static int read_byte(terminal_file file, char *byte) {
@@ -55,11 +51,6 @@ typedef int terminal_file;
 
 static terminal_file open_terminal_file(const char *path, int for_writing) {
     return open(path, (for_writing ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NOCTTY);
-}
-
-static int write_all(terminal_file file, const char *text) {
-    size_t length = strlen(text);
-    return write(file, text, length) == (ssize_t)length;
 }
 
 static int read_byte(terminal_file file, char *byte) {
@@ -119,7 +110,8 @@ char *host_ask_on_terminal(const char *question, const host_terminal *terminal) 
         return NULL;
     }
     terminal_file output = open_terminal_file(terminal->output, 1);
-    char *answer = output != NO_TERMINAL_FILE && write_all(output, question) ? read_line(input) : NULL;
+    char *answer =
+        output != NO_TERMINAL_FILE && runtime_write_all(output, question, strlen(question)) ? read_line(input) : NULL;
     if (output != NO_TERMINAL_FILE) {
         close_terminal_file(output);
     }
