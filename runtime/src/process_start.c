@@ -13,6 +13,7 @@
 
 #include "cache_refusal.h"
 #include "monotonic_clock.h"
+#include "write_all.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -247,20 +248,6 @@ static int close_on_exec_pipe(int ends[2]) {
 #endif
 }
 
-static void write_all(int descriptor, const void *bytes, size_t length) {
-    const char *cursor = bytes;
-    while (length > 0) {
-        ssize_t written = write(descriptor, cursor, length);
-        if (written <= 0 && errno != EINTR) {
-            return;
-        }
-        if (written > 0) {
-            cursor += written;
-            length -= (size_t)written;
-        }
-    }
-}
-
 /** Whether descriptor has something to read, or reached its end, before the deadline. */
 static int readable_before(int descriptor, double deadline) {
     struct pollfd waiting = {descriptor, POLLIN, 0};
@@ -336,7 +323,7 @@ static void become_host(const char *directory, char **arguments, char **environm
         execve(arguments[0], arguments, environment);
     }
     int error = errno;
-    write_all(failure, &error, sizeof error);
+    runtime_write_all(failure, &error, sizeof error);
     _exit(127);
 }
 
@@ -349,7 +336,7 @@ static void start_in_new_session(const char *directory, char **arguments, char *
         become_host(directory, arguments, environment, go, failure);
     }
     if (host > 0) {
-        write_all(pid_end, &host, sizeof host);
+        runtime_write_all(pid_end, &host, sizeof host);
     }
     _exit(host > 0 ? 0 : 1);
 }
@@ -461,7 +448,7 @@ int runtime_release_detached(runtime_detached_host *host, char **problem) {
     const char go = GO;
     int error = 0;
     *problem = NULL;
-    write_all(host->go, &go, 1);
+    runtime_write_all(host->go, &go, 1);
     close_end(&host->go);
     int failed = read_all(host->failure, &error, sizeof error) == sizeof error;
     close_end(&host->failure);
