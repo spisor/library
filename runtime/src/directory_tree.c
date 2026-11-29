@@ -13,6 +13,7 @@
 #include "spisor/file.h"
 #include "spisor/path.h"
 #include "text_copy.h"
+#include "host_path.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -67,11 +68,6 @@ static int append(entry_buffer *buffer, const char *name, int is_directory, int 
 
 static int compare_entries(const void *left, const void *right) {
     return strcmp(((const runtime_directory_entry *)left)->name, ((const runtime_directory_entry *)right)->name);
-}
-
-static char *child_path(const char *parent, const char *name) {
-    const char *segments[2] = {parent, name};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
 }
 
 void runtime_free_directory_listing(runtime_directory_listing *listing) {
@@ -145,7 +141,7 @@ static spisor_status wide_pattern_of(const char *path, wchar_t **wide_pattern) {
     if (!spisor_is_convertible_path(path)) {
         return SPISOR_REFUSED;
     }
-    char *pattern = child_path(path, "*");
+    char *pattern = runtime_joined(path, "*");
     *wide_pattern = pattern == NULL ? NULL : spisor_wide_path(pattern);
     spisor_memory_release(pattern);
     return *wide_pattern == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
@@ -407,7 +403,7 @@ runtime_entry_outcome runtime_remove_empty_directory(const char *path) {
 #else
 
 static int append_directory_entry(entry_buffer *buffer, const char *parent, const char *name) {
-    char *full = child_path(parent, name);
+    char *full = runtime_joined(parent, name);
     struct stat status;
     int stood = full != NULL && lstat(full, &status) == 0;
     spisor_memory_release(full);
@@ -528,7 +524,7 @@ static spisor_status remove_children(const char *path) {
     runtime_directory_listing listing;
     spisor_status removed = runtime_list_directory(path, &listing);
     for (size_t index = 0; removed == SPISOR_OK && index < listing.count; index++) {
-        char *child = child_path(path, listing.entries[index].name);
+        char *child = runtime_joined(path, listing.entries[index].name);
         removed = child == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(child);
         spisor_memory_release(child);
     }

@@ -19,6 +19,7 @@
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 #include "json_members.h"
+#include "host_path.h"
 
 #define ENTRY_ROOT_TEMPLATE "{{entryRoot}}"
 #define ENTRY_FIX                                                                                            \
@@ -49,10 +50,6 @@ typedef struct entry_context {
     runtime_entry_values values;
 } entry_context;
 
-static char *joined(const char *const *segments, size_t count) {
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, count);
-}
-
 static void finish_context(entry_context *context) {
     spisor_memory_release(context->entries);
     spisor_memory_release(context->entry_root);
@@ -74,10 +71,10 @@ static int start_layer_paths(entry_context *context, const entry_loader *loader)
     const char *bundle_segments[3] = {loader->cache, "bundles", layer_id};
     context->hint = loader->language == NULL ? runtime_catalog_copy("")
                     : hint_name == NULL      ? NULL
-                                             : joined(hint_segments, 3);
+                                             : runtime_joined_segments(hint_segments, 3);
     context->bundles = loader->language == NULL ? runtime_catalog_copy("")
                        : layer_id == NULL       ? NULL
-                                                : joined(bundle_segments, 3);
+                                                : runtime_joined_segments(bundle_segments, 3);
     spisor_memory_release(hint_name);
     spisor_memory_release(layer_id);
     return context->hint != NULL && context->bundles != NULL;
@@ -86,8 +83,8 @@ static int start_layer_paths(entry_context *context, const entry_loader *loader)
 static int start_context(entry_context *context, const entry_loader *loader) {
     const char *entries_segments[2] = {loader->state, "entries"};
     const char *root_segments[3] = {loader->state, "entries", loader->id};
-    context->entries = joined(entries_segments, 2);
-    context->entry_root = joined(root_segments, 3);
+    context->entries = runtime_joined_segments(entries_segments, 2);
+    context->entry_root = runtime_joined_segments(root_segments, 3);
     context->boot = runtime_boot_stub_path(loader->cache);
     int laid_out = start_layer_paths(context, loader);
     runtime_entry_values values = {loader->home, context->entry_root, loader->id, context->boot,
@@ -144,7 +141,7 @@ static char *json_content(cJSON *value) {
 static char *expanded_path(const char *template_text, const runtime_entry_values *values) {
     char *expanded = runtime_entry_expand(template_text, values);
     const char *segments[1] = {expanded};
-    char *path = expanded == NULL ? NULL : joined(segments, 1);
+    char *path = expanded == NULL ? NULL : runtime_joined_segments(segments, 1);
     spisor_memory_release(expanded);
     return path;
 }

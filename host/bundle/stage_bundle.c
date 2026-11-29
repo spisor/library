@@ -21,6 +21,7 @@
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 #include "path_separator.h"
+#include "host_path.h"
 
 #if defined(_WIN32)
 #include "host_arguments.h"
@@ -76,11 +77,6 @@ typedef struct staged_item {
     int owns_staging;
 } staged_item;
 
-static char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static const char *base_name_of(const char *path) {
     const char *slash = strrchr(path, '/');
     const char *backslash = strrchr(path, '\\');
@@ -111,8 +107,8 @@ static int equals_ignoring_case(const char *left, const char *right) {
 
 /** Copies source to name inside directory, name a relative path whose folders are made first. */
 static int copy_into(const char *source, const char *directory, const char *name) {
-    char *destination = joined(directory, name);
-    char *parent = destination == NULL ? NULL : joined(destination, "..");
+    char *destination = runtime_joined(directory, name);
+    char *parent = destination == NULL ? NULL : runtime_joined(destination, "..");
     size_t length = 0;
     spisor_read_outcome outcome = SPISOR_READ_FAILED;
     uint8_t *bytes = spisor_read_file_reporting(source, &length, &outcome);
@@ -145,8 +141,8 @@ static int copy_tree_into(const char *source, const char *directory, const char 
     }
     for (size_t index = 0; copied && index < listing.count; index++) {
         const runtime_directory_entry *entry = &listing.entries[index];
-        char *from = joined(source, entry->name);
-        char *to = joined(name, entry->name);
+        char *from = runtime_joined(source, entry->name);
+        char *to = runtime_joined(name, entry->name);
         if (!entry->is_directory && !entry->is_file) {
             fprintf(stderr, "stage-bundle: %s is a link, which a bundle cannot carry\n", from == NULL ? source : from);
             copied = 0;
@@ -170,7 +166,7 @@ static int start_empty(const char *directory) {
 
 static int write_manifest(const char *directory, const cJSON *manifest) {
     char *text = manifest == NULL ? NULL : spisor_json_stringify_pretty(manifest);
-    char *path = joined(directory, "host.json");
+    char *path = runtime_joined(directory, "host.json");
     int written = text != NULL && path != NULL &&
                   spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK;
     if (!written) {
@@ -202,7 +198,7 @@ static int stage_host(int count, char **arguments) {
         return 2;
     }
     const char *directory = arguments[2];
-    char *platform = joined(directory, runtime_platform_key());
+    char *platform = runtime_joined(directory, runtime_platform_key());
     int staged = platform != NULL && start_empty(directory) && spisor_make_directories(platform) == SPISOR_OK &&
                  write_host_manifest(directory, arguments[3]) &&
                  copy_into(arguments[4], platform, "spisor-host" EXECUTABLE_ENDING) &&
@@ -435,7 +431,7 @@ static int holds_a_manifest_or_nothing(const char *path) {
     runtime_directory_listing listing = {NULL, 0};
     int empty = runtime_list_directory(path, &listing) == SPISOR_OK && listing.count == 0;
     runtime_free_directory_listing(&listing);
-    char *manifest = empty ? NULL : joined(path, "host.json");
+    char *manifest = empty ? NULL : runtime_joined(path, "host.json");
     int manifested = manifest != NULL && runtime_is_real_file(manifest);
     spisor_memory_release(manifest);
     return empty || manifested;
@@ -496,7 +492,7 @@ static int begin_item(staged_item *item, const char *directory, const char *kind
     item->staging = runtime_cache_text(parts, 2);
     item->previous = runtime_cache_text(previous_parts, 2);
     item->files = item->staging == NULL ? NULL
-                  : per_platform        ? joined(item->staging, runtime_platform_key())
+                  : per_platform        ? runtime_joined(item->staging, runtime_platform_key())
                                         : runtime_catalog_copy(item->staging);
     item->manifest = cJSON_CreateObject();
     int built = item->files != NULL && item->previous != NULL && item->manifest != NULL &&

@@ -15,16 +15,13 @@
 #include "platform_key.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "host_path.h"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
 #endif
 
 #define PLACEMENT_FIX "check that SPISOR_CACHE names a writable folder, then run install again"
-
-static char *joined(const char *const *segments, size_t count) {
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, count);
-}
 
 /**
  * The spisor-boot the hinted spisor-host build carries, or NULL when there is none, and NULL with *out_of_memory set
@@ -35,7 +32,7 @@ static char *carried_stub(const char *cache, int *out_of_memory) {
     cJSON *resolved = runtime_resolve_booted_host(cache, RUNTIME_ECOSYSTEM_HOST_ID, runtime_platform_key(), &refusal);
     const char *segments[3] = {cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resolved, "directory")),
                                runtime_platform_key(), RUNTIME_BOOT_STUB_NAME};
-    char *carried = segments[0] == NULL ? NULL : joined(segments, 3);
+    char *carried = segments[0] == NULL ? NULL : runtime_joined_segments(segments, 3);
     *out_of_memory = (resolved == NULL && refusal == NULL) || (segments[0] != NULL && carried == NULL);
     cJSON_Delete(refusal);
     cJSON_Delete(resolved);
@@ -51,7 +48,7 @@ static char *carried_stub(const char *cache, int *out_of_memory) {
 /** Copies source to destination, runnable: SPISOR_REFUSED when it cannot, SPISOR_OUT_OF_MEMORY when memory ran out. */
 static spisor_status copy_runnable(const char *source, const char *destination) {
     const char *parent_segments[2] = {destination, ".."};
-    char *parent = joined(parent_segments, 2);
+    char *parent = runtime_joined_segments(parent_segments, 2);
     size_t length = 0;
     spisor_read_outcome outcome = SPISOR_READ_OUT_OF_MEMORY;
     uint8_t *bytes = parent == NULL ? NULL : spisor_read_file_reporting(source, &length, &outcome);
