@@ -9,6 +9,7 @@
 
 #include "allocation.h"
 #include "file_replacement.h"
+#include "text_copy.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -24,15 +25,6 @@
 #include <unistd.h>
 #endif
 
-static char *copy_of(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
-
 #if defined(_WIN32)
 spisor_status spisor_prepare_path(const char *path, spisor_prepared_path *prepared) {
     prepared->path = NULL;
@@ -40,7 +32,7 @@ spisor_status spisor_prepare_path(const char *path, spisor_prepared_path *prepar
     if (!spisor_is_convertible_path(path)) {
         return SPISOR_REFUSED;
     }
-    prepared->path = copy_of(path);
+    prepared->path = spisor_copy_text(path);
     prepared->wide = prepared->path == NULL ? NULL : spisor_wide_path(path);
     if (prepared->wide == NULL) {
         spisor_release_prepared_path(prepared);
@@ -157,7 +149,7 @@ void spisor_release_prepared_path(spisor_prepared_path *prepared) {
 }
 #else
 spisor_status spisor_prepare_path(const char *path, spisor_prepared_path *prepared) {
-    prepared->path = copy_of(path);
+    prepared->path = spisor_copy_text(path);
     return prepared->path == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 

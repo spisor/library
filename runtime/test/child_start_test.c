@@ -5,6 +5,7 @@
 #include "child_start_fixture.h"
 
 #include "process_run.h"
+#include "text_copy.h"
 
 /**
  * @file
@@ -124,14 +125,6 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     finish_base();
 }
 
-static char *copy_of(const char *text) {
-    char *copy = spisor_memory_allocate(strlen(text) + 1);
-    if (copy != NULL) {
-        strcpy(copy, text);
-    }
-    return copy;
-}
-
 static void set_variable(const char *name, const char *value) {
 #if defined(_WIN32)
     CHECK(_putenv_s(name, value == NULL ? "" : value) == 0);
@@ -148,7 +141,7 @@ static void no_environment_runs_the_action_in_this_processs_own(void) {
     char *saved[8] = {NULL};
     for (size_t index = 0; index < count && index < 8; index++) {
         const char *before = getenv(variables[index].name);
-        saved[index] = before == NULL ? NULL : copy_of(before);
+        saved[index] = before == NULL ? NULL : spisor_copy_text(before);
         set_variable(variables[index].name, variables[index].value);
     }
     set_variable("SPISOR_FIXTURE_MARK", "this process's own environment");

@@ -7,6 +7,7 @@
 #include "definition_support.h"
 #include "segment.h"
 #include "spisor/path.h"
+#include "text_copy.h"
 
 /** The declared name for kind when it is a portable segment, else NULL; SPISOR_OUT_OF_MEMORY only out of memory. */
 static spisor_status declared_segment(const cJSON *names, const char *kind, char **segment) {
@@ -30,15 +31,6 @@ static char *join_kind(const char *home, const cJSON *names, const char *kind) {
     return joined;
 }
 
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
-
 void runtime_free_paths(runtime_paths *paths) {
     spisor_memory_release(paths->home);
     spisor_memory_release(paths->repos);
@@ -49,7 +41,7 @@ void runtime_free_paths(runtime_paths *paths) {
 }
 
 int runtime_resolve_paths(const char *home, const cJSON *names, runtime_paths *paths) {
-    paths->home = copy_text(home);
+    paths->home = spisor_copy_text(home);
     paths->repos = join_kind(home, names, "repos");
     paths->plugin = join_kind(home, names, "plugin");
     paths->cache = join_kind(home, names, "cache");
