@@ -10,6 +10,7 @@
 #include "spisor/json_file.h"
 #include "spisor/path.h"
 #include "json_members.h"
+#include "definition_support.h"
 
 #define MARKETPLACE_METHOD "marketplace"
 #define PACKAGES_FILE_NAME "packages.json"
@@ -164,13 +165,9 @@ typedef struct identity {
     const char *item;
 } identity;
 
-static int is_nonempty(const char *text) {
-    return text != NULL && text[0] != '\0';
-}
-
 static install_status read_identity(const runtime_install_packages_request *request, identity *who,
                                     refusal *reason) {
-    if (request->portable == NULL || !runtime_is_usable_home(request->portable) || !is_nonempty(request->item)) {
+    if (request->portable == NULL || !runtime_is_usable_home(request->portable) || !runtime_is_text(request->item)) {
         return refuse(reason, "the call carries no absolute portable place and no item id",
                       "pass the portable place as places.resolve answers it, and the marketplace item's id");
     }
@@ -267,7 +264,7 @@ typedef struct plan_request {
 
 static int is_usable_plan(const runtime_install_plan_request *plan) {
     const cJSON *installed = plan->installed_providers;
-    return is_nonempty(plan->chosen) && is_text_array(plan->methods) &&
+    return runtime_is_text(plan->chosen) && is_text_array(plan->methods) &&
            (installed == NULL || is_text_array(installed)) && (plan->catalog == NULL || cJSON_IsArray(plan->catalog));
 }
 
@@ -280,7 +277,7 @@ static install_status read_plan_request(const runtime_install_plan_request *plan
                       "catalog as an array of catalog entries");
     }
     request->chosen = plan->chosen;
-    request->item = is_nonempty(plan->packages.item) ? plan->packages.item : "";
+    request->item = runtime_is_text(plan->packages.item) ? plan->packages.item : "";
     request->methods = plan->methods;
     request->installed_providers = plan->installed_providers;
     request->catalog = plan->catalog;

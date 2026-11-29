@@ -29,6 +29,7 @@
 #include "user_home.h"
 #include "version_map.h"
 #include "json_members.h"
+#include "definition_support.h"
 
 #define WRITABLE_STATE_FIX "check that SPISOR_STATE names a writable folder, then try again"
 
@@ -56,16 +57,12 @@ static cJSON *request_refusal(const char *member, const char *shape) {
     return runtime_refusal(message, fix);
 }
 
-static int is_nonempty(const char *text) {
-    return text != NULL && text[0] != '\0';
-}
-
 static int is_usable_request(const runtime_hosts_start_request *start, cJSON **refusal) {
     if (!runtime_is_version_map(start->environment)) {
         *refusal = request_refusal("environment", "an object of variable names to string values");
-    } else if (!is_nonempty(start->host_id) || !runtime_is_plain_host_id(start->host_id)) {
+    } else if (!runtime_is_text(start->host_id) || !runtime_is_plain_host_id(start->host_id)) {
         *refusal = request_refusal("hostId", "the id of the host to start, a plain file name");
-    } else if (!is_nonempty(start->layer_id) || !is_nonempty(start->layer_version)) {
+    } else if (!runtime_is_text(start->layer_id) || !runtime_is_text(start->layer_version)) {
         *refusal = request_refusal("layer", "the layer bundle's id and its version");
     } else if (!runtime_is_version_map(start->libraries)) {
         *refusal = request_refusal("libraries", "an object of the loaded library ids to their versions");
