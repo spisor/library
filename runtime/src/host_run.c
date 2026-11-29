@@ -24,6 +24,7 @@
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
 #include "ui.h"
+#include "text_copy.h"
 
 #define ACTION_WORD "action"
 #define IN_PROCESS_WORD "in-process"
@@ -222,18 +223,10 @@ static char *run_id_of(const cJSON *started) {
     return copy;
 }
 
-static char *copy_of(const char *text) {
-    char *copy = spisor_memory_allocate(strlen(text) + 1);
-    if (copy != NULL) {
-        strcpy(copy, text);
-    }
-    return copy;
-}
-
 static runtime_host_run *new_run(const host_request *request) {
     runtime_host_run *run = spisor_memory_allocate(sizeof *run);
-    char *host_id = run == NULL ? NULL : copy_of(request->host_id);
-    char *result_path = host_id == NULL || request->result == NULL ? NULL : copy_of(request->result);
+    char *host_id = run == NULL ? NULL : spisor_copy_text(request->host_id);
+    char *result_path = host_id == NULL || request->result == NULL ? NULL : spisor_copy_text(request->result);
     if (host_id == NULL || (request->result != NULL && result_path == NULL)) {
         spisor_memory_release(host_id);
         spisor_memory_release(run);

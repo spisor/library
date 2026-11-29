@@ -12,6 +12,7 @@
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "text_copy.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -30,15 +31,6 @@ typedef struct entry_buffer {
     size_t count;
     size_t capacity;
 } entry_buffer;
-
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
 
 static int is_dot_entry(const char *name) {
     return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
@@ -62,7 +54,7 @@ static int append(entry_buffer *buffer, const char *name, int is_directory, int 
     if (!grow(buffer)) {
         return 0;
     }
-    char *owned = copy_text(name);
+    char *owned = spisor_copy_text(name);
     if (owned == NULL) {
         return 0;
     }

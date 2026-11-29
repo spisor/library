@@ -9,6 +9,7 @@
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
 #include "user_home.h"
+#include "text_copy.h"
 
 static const char *usable_override(const cJSON *environment, const char *name, int windows) {
     const cJSON *entry = cJSON_GetObjectItemCaseSensitive(environment, name);
@@ -28,21 +29,12 @@ static char *join_three(int windows, const char *base, const char *middle, const
     return spisor_path_join(windows, segments, 3);
 }
 
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
-
 static char *override_or(const char *override, char *fallback) {
     if (override == NULL) {
         return fallback;
     }
     spisor_memory_release(fallback);
-    return copy_text(override);
+    return spisor_copy_text(override);
 }
 
 static char *linux_state(const char *user_home, const cJSON *environment) {

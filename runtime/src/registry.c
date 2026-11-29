@@ -15,6 +15,7 @@
 #include "spisor/json_file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "text_copy.h"
 
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
@@ -47,15 +48,6 @@ static char *join_two(const char *base, const char *name) {
 static char *join_three(const char *base, const char *middle, const char *name) {
     const char *segments[3] = {base, middle, name};
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 3);
-}
-
-static char *copy_text(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
 }
 
 static int is_host_id(const char *id) {
@@ -570,7 +562,7 @@ static int is_registration_file(const runtime_directory_entry *entry) {
 }
 
 static char *id_of_file(const char *file_name) {
-    char *id = copy_text(file_name);
+    char *id = spisor_copy_text(file_name);
     if (id != NULL) {
         id[strlen(id) - REGISTRATION_SUFFIX_LENGTH] = '\0';
     }

@@ -6,6 +6,7 @@
 
 #include "segment.h"
 #include "ascii.h"
+#include "text_copy.h"
 
 #define LOCAL_PREFIX "local:"
 
@@ -169,19 +170,11 @@ runtime_identity_folder_status runtime_identity_folder_name(const char *id, char
 }
 
 
-static char *copy_text(const char *text) {
-    char *copy = spisor_memory_allocate(strlen(text) + 1);
-    if (copy != NULL) {
-        strcpy(copy, text);
-    }
-    return copy;
-}
-
 char *runtime_item_folder(const char *key, int *unfit) {
     runtime_identity parsed;
     *unfit = 0;
     if (!runtime_identity_parse_id(key, &parsed)) {
-        return copy_text(key);
+        return spisor_copy_text(key);
     }
     char *folder = NULL;
     runtime_identity_folder_status status = runtime_identity_folder_name(key, &folder);
@@ -190,7 +183,7 @@ char *runtime_item_folder(const char *key, int *unfit) {
 }
 
 char *runtime_item_key_of_folder(const char *folder) {
-    char *key = copy_text(folder);
+    char *key = spisor_copy_text(folder);
     for (char *at = key; at != NULL && *at != '\0'; at++) {
         *at = *at == '+' ? ':' : *at == '=' ? '/' : *at;
     }

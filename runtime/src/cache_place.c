@@ -11,20 +11,12 @@
 #include "paths.h"
 #include "spisor/path.h"
 #include "path_separator.h"
-
-static char *copy_of(const char *text) {
-    size_t size = strlen(text) + 1;
-    char *copy = spisor_memory_allocate(size);
-    if (copy != NULL) {
-        memcpy(copy, text, size);
-    }
-    return copy;
-}
+#include "text_copy.h"
 
 static char *followed_by(char *path, const char *segment) {
     if (spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, segment)) {
         spisor_memory_release(path);
-        return copy_of(segment);
+        return spisor_copy_text(segment);
     }
     const char *parts[2] = {path, segment};
     char *joined = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, parts, 2);
@@ -33,7 +25,7 @@ static char *followed_by(char *path, const char *segment) {
 }
 
 char *runtime_cache_resolve(const char *base, const char *const *segments, size_t count) {
-    char *path = copy_of(base);
+    char *path = spisor_copy_text(base);
     for (size_t index = 0; path != NULL && index < count; index++) {
         path = followed_by(path, segments[index]);
     }
