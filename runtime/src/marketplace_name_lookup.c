@@ -8,6 +8,7 @@
 
 #include "json_service.h"
 #include "marketplace_check.h"
+#include "json_members.h"
 
 #define MESSAGE_SIZE 2048
 #define PROBLEM_SIZE 1024
@@ -34,11 +35,6 @@ static cJSON *refuse(cJSON **refusal, const char *fix, const char *format, ...) 
     return NULL;
 }
 
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) ? value->valuestring : NULL;
-}
-
 static wanted_name wanted_from(const char *text) {
     const char *slash = strchr(text, '/');
     wanted_name wanted = {NULL, 0, text};
@@ -57,7 +53,7 @@ static int is_in_marketplace(const wanted_name *wanted, const char *marketplace)
 
 static int is_one_source_twice(const cJSON *copies, const cJSON *pair, const char *marketplace) {
     for (const cJSON *earlier = copies->child; earlier != pair; earlier = earlier->next) {
-        if (strcmp(text_of(cJSON_GetObjectItemCaseSensitive(earlier, "source"), "id"), marketplace) == 0) {
+        if (strcmp(runtime_json_text(cJSON_GetObjectItemCaseSensitive(earlier, "source"), "id"), marketplace) == 0) {
             return 1;
         }
     }
@@ -66,7 +62,7 @@ static int is_one_source_twice(const cJSON *copies, const cJSON *pair, const cha
 
 /** The id of the source pair names when pair holds a usable source and a copy that satisfies its schema; otherwise NULL and *refusal. */
 static const char *checked_source(const cJSON *copies, const cJSON *pair, cJSON **refusal) {
-    const char *marketplace = text_of(cJSON_GetObjectItemCaseSensitive(pair, "source"), "id");
+    const char *marketplace = runtime_json_text(cJSON_GetObjectItemCaseSensitive(pair, "source"), "id");
     const cJSON *copy = cJSON_GetObjectItemCaseSensitive(pair, "copy");
     char problem[PROBLEM_SIZE];
     if (marketplace == NULL) {
@@ -90,7 +86,7 @@ static match *grown(match *matches, size_t count) {
 static int collects_matches(const wanted_name *wanted, const char *marketplace, const cJSON *copy, match **matches, size_t *count) {
     const cJSON *entries = cJSON_GetObjectItemCaseSensitive(copy, "entries");
     for (const cJSON *entry = entries->child; entry != NULL; entry = entry->next) {
-        if (strcmp(text_of(entry, "name"), wanted->name) != 0) {
+        if (strcmp(runtime_json_text(entry, "name"), wanted->name) != 0) {
             continue;
         }
         match *more = grown(*matches, *count);
@@ -121,7 +117,7 @@ static int finds_matches(const cJSON *copies, const wanted_name *wanted, match *
 
 static cJSON *found_answer(const match *found) {
     cJSON *answer = cJSON_CreateObject();
-    if (answer == NULL || cJSON_AddStringToObject(answer, "id", text_of(found->entry, "id")) == NULL ||
+    if (answer == NULL || cJSON_AddStringToObject(answer, "id", runtime_json_text(found->entry, "id")) == NULL ||
         cJSON_AddStringToObject(answer, "marketplace", found->marketplace) == NULL) {
         cJSON_Delete(answer);
         return NULL;
@@ -131,7 +127,7 @@ static cJSON *found_answer(const match *found) {
 
 static int adds_qualified_form(cJSON *forms, const match *found) {
     char form[MESSAGE_SIZE];
-    snprintf(form, sizeof form, "%s/%s", found->marketplace, text_of(found->entry, "name"));
+    snprintf(form, sizeof form, "%s/%s", found->marketplace, runtime_json_text(found->entry, "name"));
     cJSON *item = cJSON_CreateString(form);
     if (item == NULL || !cJSON_AddItemToArray(forms, item)) {
         cJSON_Delete(item);
@@ -157,7 +153,8 @@ static cJSON *ambiguous_answer(const match *matches, size_t count) {
 
 static int is_repeated_id(const match *matches, size_t index) {
     for (size_t earlier = 0; earlier < index; earlier++) {
-        if (strcmp(text_of(matches[earlier].entry, "id"), text_of(matches[index].entry, "id")) == 0) {
+        if (strcmp(runtime_json_text(matches[earlier].entry, "id"), runtime_json_text(matches[index].entry, "id")) ==
+            0) {
             return 1;
         }
     }

@@ -12,6 +12,7 @@
 #include "spisor/json_kind.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define STORE_FILE "marketplace-names.json"
 #define STORE_FORMAT 1
@@ -26,11 +27,6 @@ static cJSON *refuse(cJSON **refusal, const char *fix, const char *format, ...) 
     va_end(arguments);
     *refusal = runtime_refusal(message, fix);
     return NULL;
-}
-
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) && value->valuestring[0] != '\0' ? value->valuestring : NULL;
 }
 
 static int is_text(const char *text) {
@@ -173,7 +169,7 @@ static int records_id(cJSON *store, const char *key, const char *id) {
 
 static cJSON *settled_answer(cJSON *store, const runtime_marketplace_remember_request *request, const char *key,
                              const char *path, cJSON **refusal) {
-    const char *was = text_of(cJSON_GetObjectItemCaseSensitive(store, "names"), key);
+    const char *was = runtime_json_nonempty_text(cJSON_GetObjectItemCaseSensitive(store, "names"), key);
     int is_remembered = was != NULL && strcmp(was, request->id) == 0;
     int is_accepted = was != NULL && request->accept != NULL && strcmp(request->accept, request->id) == 0;
     if (was != NULL && !is_remembered && !is_accepted) {

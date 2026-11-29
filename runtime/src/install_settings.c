@@ -12,6 +12,7 @@
 #include "json_service.h"
 #include "paths.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define SOURCES_KEY "catalog.sources"
 
@@ -84,12 +85,12 @@ static const cJSON *listed_in(const cJSON *values) {
 }
 
 static int same_source(const cJSON *left, const cJSON *right) {
-    const char *kind = runtime_install_text(left, "kind");
+    const char *kind = runtime_json_text(left, "kind");
     const char *member = kind != NULL && strcmp(kind, "local") == 0 ? "path" : "url";
-    const char *left_value = runtime_install_text(left, member);
-    const char *right_value = runtime_install_text(right, member);
-    return kind != NULL && runtime_install_text(right, "kind") != NULL &&
-           strcmp(kind, runtime_install_text(right, "kind")) == 0 && left_value != NULL && right_value != NULL &&
+    const char *left_value = runtime_json_text(left, member);
+    const char *right_value = runtime_json_text(right, member);
+    return kind != NULL && runtime_json_text(right, "kind") != NULL &&
+           strcmp(kind, runtime_json_text(right, "kind")) == 0 && left_value != NULL && right_value != NULL &&
            strcmp(left_value, right_value) == 0;
 }
 
@@ -130,7 +131,7 @@ static int append_to(const runtime_install_settings *settings, const char *layer
 }
 
 static int is_local(const cJSON *source) {
-    const char *kind = runtime_install_text(source, "kind");
+    const char *kind = runtime_json_text(source, "kind");
     return kind != NULL && strcmp(kind, "local") == 0;
 }
 

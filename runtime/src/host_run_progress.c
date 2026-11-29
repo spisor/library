@@ -21,6 +21,7 @@
 #include "scope_host.h"
 #include "spisor/definition.h"
 #include "updates.h"
+#include "json_members.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -37,16 +38,12 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(member(object, name));
-}
-
 static const cJSON *plan_of(const runtime_host_run *run) {
     return member(run->started, "plan");
 }
 
 static const char *state_of(const runtime_host_run *run) {
-    return text_of(member(run->started, "places"), "state");
+    return runtime_json_text(member(run->started, "places"), "state");
 }
 
 /** Refuses with the message `parts` join, so a plugin's detail is never cut short. */
@@ -77,7 +74,7 @@ static int are_plan_outcomes(const runtime_host_run *run, const weivel_standard_
     }
     cJSON_ArrayForEach(plugin, located) {
         const weivel_standard_host_outcome *outcome = &outcomes[index++];
-        if (outcome->manifest == NULL || strcmp(outcome->manifest, text_of(plugin, "manifest")) != 0 ||
+        if (outcome->manifest == NULL || strcmp(outcome->manifest, runtime_json_text(plugin, "manifest")) != 0 ||
             !is_plugin_state(outcome->state)) {
             return 0;
         }
@@ -94,7 +91,7 @@ static const weivel_standard_host_outcome *first_not_activated(const runtime_hos
     cJSON_ArrayForEach(plugin, member(run->located, "located")) {
         const weivel_standard_host_outcome *outcome = &outcomes[index++];
         if (outcome->state != WEIVEL_STANDARD_HOST_ACTIVATED) {
-            *plugin_id = text_of(plugin, "id");
+            *plugin_id = runtime_json_text(plugin, "id");
             return outcome;
         }
     }
@@ -148,7 +145,8 @@ static spisor_status publish_serving(const runtime_host_run *run, const weivel_s
         status = publish(run, environment, NULL, NULL, refusal);
     } else {
         status = unhanded == NULL ? SPISOR_OUT_OF_MEMORY
-                                  : publish(run, NULL, text_of(unhanded, "message"), text_of(unhanded, "fix"), refusal);
+                                  : publish(run, NULL, runtime_json_text(unhanded, "message"),
+                                            runtime_json_text(unhanded, "fix"), refusal);
     }
     cJSON_Delete(unhanded);
     cJSON_Delete(environment);
@@ -223,7 +221,7 @@ static spisor_status stamp_and_prune(const runtime_host_run *run, int64_t now, i
     const cJSON *plan = plan_of(run);
     double at = (double)now;
     runtime_processes_record_request record = {state_of(run), run->host_id, member(plan, "run"), (double)interval,
-                                               text_of(plan, "runRecord"), &at};
+                                               runtime_json_text(plan, "runRecord"), &at};
     runtime_processes_prune_request prune = {state_of(run), run->run_id, (double)current_process_id(), &at,
                                              (double)interval};
     cJSON *stamped = runtime_processes_record_run(&record, failure);
@@ -256,8 +254,8 @@ static void log_warning(const runtime_host_run *run, int64_t now, const char *co
     }
     message = runtime_cache_text(parts, count);
     memset(&entry, 0, sizeof entry);
-    entry.home = text_of(member(run->started, "identity"), "home");
-    entry.portable = text_of(member(run->started, "places"), "portable");
+    entry.home = runtime_json_text(member(run->started, "identity"), "home");
+    entry.portable = runtime_json_text(member(run->started, "places"), "portable");
     entry.plugin = run->host_id;
     entry.start = host.start;
     entry.time = at;
@@ -279,7 +277,7 @@ static spisor_status take_turn(runtime_host_run *run, int64_t now, int64_t inter
     int unheld = 0;
     spisor_status status = stamp_and_prune(run, now, interval, &unheld, &failure);
     int64_t allowed = timer_number(run, "pruneFailuresBeforeExit");
-    const char *message = text_of(failure, "message");
+    const char *message = runtime_json_text(failure, "message");
     const char *warning[4] = {"spisor could not check the holders of ", run->host_id, ": ",
                               message == NULL ? "its holders file could not be used" : message};
     if (failure != NULL) {
@@ -299,7 +297,7 @@ static spisor_status take_turn(runtime_host_run *run, int64_t now, int64_t inter
 }
 
 static const char *text_or_empty(const cJSON *object, const char *name) {
-    const char *text = text_of(object, name);
+    const char *text = runtime_json_text(object, name);
     return text == NULL ? "" : text;
 }
 
@@ -325,7 +323,7 @@ static void log_check(const runtime_host_run *run, int64_t now, const cJSON *che
 static spisor_status check_updates(const runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
     char at[RUNTIME_CATALOG_TIME_SIZE];
     const cJSON *places = member(run->started, "places");
-    runtime_updates_check_request request = {{state_of(run), text_of(places, "cache"), run->host_id,
+    runtime_updates_check_request request = {{state_of(run), runtime_json_text(places, "cache"), run->host_id,
                                               runtime_platform_key()},
                                              at, member(run->started, "settings"), NULL,
                                              member(run->located, "problems")};

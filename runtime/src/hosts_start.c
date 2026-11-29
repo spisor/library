@@ -28,6 +28,7 @@
 #include "updates_catalog.h"
 #include "user_home.h"
 #include "version_map.h"
+#include "json_members.h"
 
 #define WRITABLE_STATE_FIX "check that SPISOR_STATE names a writable folder, then try again"
 
@@ -59,15 +60,6 @@ static int is_nonempty(const char *text) {
     return text != NULL && text[0] != '\0';
 }
 
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(item) && item->valuestring[0] != '\0' ? item->valuestring : NULL;
-}
-
-static const char *string_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
-
 static int is_usable_request(const runtime_hosts_start_request *start, cJSON **refusal) {
     if (!runtime_is_version_map(start->environment)) {
         *refusal = request_refusal("environment", "an object of variable names to string values");
@@ -87,8 +79,8 @@ static cJSON *identity_of(const cJSON *registration) {
     const cJSON *application = cJSON_GetObjectItemCaseSensitive(registration, "application");
     cJSON *identity = cJSON_CreateObject();
     int built = identity != NULL &&
-                cJSON_AddStringToObject(identity, "version", string_of(registration, "version")) != NULL &&
-                cJSON_AddStringToObject(identity, "home", string_of(registration, "home")) != NULL &&
+                cJSON_AddStringToObject(identity, "version", runtime_json_text(registration, "version")) != NULL &&
+                cJSON_AddStringToObject(identity, "home", runtime_json_text(registration, "home")) != NULL &&
                 cJSON_AddBoolToObject(identity, "requiresCommand",
                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration, "requiresCommand"))) != NULL &&
                 (!cJSON_IsObject(application) ||
@@ -124,17 +116,19 @@ static cJSON *running_of(const runtime_hosts_start_request *start, const char *h
 
 static int prepare(start_context *context, cJSON **refusal) {
     context->places = runtime_places_of_environment(context->argument.environment, refusal);
-    context->state = text_of(context->places, "state");
-    context->cache = text_of(context->places, "cache");
-    context->portable = text_of(context->places, "portable");
+    context->state = runtime_json_nonempty_text(context->places, "state");
+    context->cache = runtime_json_nonempty_text(context->places, "cache");
+    context->portable = runtime_json_nonempty_text(context->places, "portable");
     cJSON *registration =
         context->places == NULL ? NULL : runtime_usable_registration(context->state, context->argument.host_id, refusal);
     context->identity = registration == NULL ? NULL : identity_of(registration);
     cJSON_Delete(registration);
-    context->settings =
-        context->identity == NULL ? NULL : settings_of(string_of(context->identity, "home"), context->portable, refusal);
-    context->running =
-        context->settings == NULL ? NULL : running_of(&context->argument, string_of(context->identity, "version"));
+    context->settings = context->identity == NULL
+                            ? NULL
+                            : settings_of(runtime_json_text(context->identity, "home"), context->portable, refusal);
+    context->running = context->settings == NULL
+                           ? NULL
+                           : running_of(&context->argument, runtime_json_text(context->identity, "version"));
     return context->running != NULL;
 }
 
@@ -279,7 +273,8 @@ static cJSON *planned(const start_context *context, int *reused, cJSON **refusal
 static int has_required_plugins(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
     return !context->argument.session || context->argument.action_plugin != NULL ||
            runtime_check_required_plugins(context->cache, context->portable, context->argument.host_id,
-                                          text_of(layers->registration, "home"), layers->standard, refusal);
+                                          runtime_json_nonempty_text(layers->registration, "home"), layers->standard,
+                                          refusal);
 }
 
 /**
@@ -307,8 +302,8 @@ static cJSON *strings_of(const cJSON *capabilities, const char *member) {
 static const char *located_manifest(const cJSON *located, const char *id) {
     const cJSON *found;
     cJSON_ArrayForEach(found, cJSON_GetObjectItemCaseSensitive(located, "located")) {
-        if (strcmp(string_of(found, "id"), id) == 0) {
-            return string_of(found, "manifest");
+        if (strcmp(runtime_json_text(found, "id"), id) == 0) {
+            return runtime_json_text(found, "manifest");
         }
     }
     return NULL;
@@ -339,7 +334,7 @@ static cJSON *described_plugin(const cJSON *catalog, const char *id, const char 
 
 /** Whether the catalog lists id as a plugin, or does not list it, a reused run naming another layer's items. */
 static int is_plugin_item(const cJSON *catalog, const char *id) {
-    const char *kind = text_of(runtime_updates_item(catalog, id), "kind");
+    const char *kind = runtime_json_nonempty_text(runtime_updates_item(catalog, id), "kind");
     return kind == NULL || strcmp(kind, "plugin") == 0;
 }
 
@@ -365,7 +360,7 @@ static cJSON *described_plugins(const char *cache, const cJSON *catalog, const c
 }
 
 static int is_written_in(const cJSON *plugin, const char *language) {
-    const char *written = string_of(plugin, "language");
+    const char *written = runtime_json_text(plugin, "language");
     return written != NULL && strcmp(written, language) == 0;
 }
 
@@ -386,7 +381,7 @@ static int lists(const cJSON *strings, const char *text) {
 static const cJSON *provider_of(const cJSON *described, const char *capability, const char *language, int in_language) {
     const cJSON *plugin;
     cJSON_ArrayForEach(plugin, described) {
-        if (string_of(plugin, "language") != NULL && is_written_in(plugin, language) == in_language &&
+        if (runtime_json_text(plugin, "language") != NULL && is_written_in(plugin, language) == in_language &&
             lists(cJSON_GetObjectItemCaseSensitive(plugin, "provides"), capability)) {
             return plugin;
         }
@@ -449,8 +444,16 @@ static cJSON *action_needs(const cJSON *described, const char *action_plugin, co
 }
 
 static cJSON *split_refusal(const char *consumer, const char *language, const char *capability, const cJSON *provider) {
-    const char *parts[10] = {consumer, " (", language, ") consumes ", capability, ", which only ", provider->string,
-                             " (", string_of(provider, "language"), ") provides, and a layer runs plugins of one language"};
+    const char *parts[10] = {consumer,
+                             " (",
+                             language,
+                             ") consumes ",
+                             capability,
+                             ", which only ",
+                             provider->string,
+                             " (",
+                             runtime_json_text(provider, "language"),
+                             ") provides, and a layer runs plugins of one language"};
     const char *fix_parts[4] = {"enable a provider of ", capability, " written in the consumer's language, or disable ",
                                 consumer};
     char *fix = runtime_cache_text(fix_parts, 4);
@@ -499,7 +502,7 @@ static cJSON *narrowed(const cJSON *plugins, const cJSON *needed) {
  * memory runs out.
  */
 static cJSON *misplaced_action_refusal(const char *plugin, const cJSON *described, const char *language) {
-    const char *own = string_of(described, "language");
+    const char *own = runtime_json_text(described, "language");
     const char *parts[6] = {plugin, " runs in the ", own, " layer, so its action cannot run in the ", language,
                             " layer this run was started for"};
     const char *unlisted[2] = {plugin, " is listed in no catalog source as a plugin, so no layer runs its action"};
@@ -580,7 +583,8 @@ static cJSON *timers(const start_context *context) {
 
 /** The registration's identity at the version plan runs the host at, else the one it is registered at. */
 static cJSON *running_identity(const start_context *context, const cJSON *plan) {
-    const char *planned_version = string_of(cJSON_GetObjectItemCaseSensitive(plan, "run"), context->argument.host_id);
+    const char *planned_version =
+        runtime_json_text(cJSON_GetObjectItemCaseSensitive(plan, "run"), context->argument.host_id);
     cJSON *identity = cJSON_Duplicate(context->identity, 1);
     cJSON *version = identity == NULL || planned_version == NULL ? NULL : cJSON_CreateString(planned_version);
     if (planned_version != NULL &&
@@ -673,5 +677,5 @@ cJSON *runtime_hosts_start(const runtime_hosts_start_request *request, cJSON **r
 
 
 void runtime_hosts_start_undo(const cJSON *plan) {
-    spisor_remove_file_in_place(string_of(plan, "runRecord"));
+    spisor_remove_file_in_place(runtime_json_text(plan, "runRecord"));
 }

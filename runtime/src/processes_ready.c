@@ -19,6 +19,7 @@
 #include "spisor/status.h"
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -50,10 +51,6 @@ static char *ready_path(const char *state, const char *host_id) {
     return path;
 }
 
-static int add_text(cJSON *record, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(record, name, text) != NULL;
-}
-
 static int add_environment(cJSON *record, const runtime_processes_publication *publication) {
     if (publication->refused != NULL) {
         return 1;
@@ -66,8 +63,8 @@ static int add_environment(cJSON *record, const runtime_processes_publication *p
 static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && cJSON_AddNumberToObject(record, "pid", publication->pid) != NULL &&
-                add_text(record, "refused", publication->refused) && add_text(record, "fix", publication->fix) &&
-                add_environment(record, publication);
+                runtime_json_add_text(record, "refused", publication->refused) &&
+                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication);
     if (!built) {
         cJSON_Delete(record);
         return NULL;

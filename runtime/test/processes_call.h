@@ -10,6 +10,7 @@
 #include "check.h"
 #include "runtime/processes.h"
 #include "spisor/status.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -42,10 +43,6 @@ typedef struct processes_request {
     size_t run_count;
 } processes_request;
 
-static inline const char *processes_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static inline double processes_number(const cJSON *object, const char *name) {
     const cJSON *member = cJSON_GetObjectItemCaseSensitive(object, name);
     return cJSON_IsNumber(member) ? member->valuedouble : 0;
@@ -58,8 +55,8 @@ static inline void processes_request_read(const cJSON *request, processes_reques
     const cJSON *run = cJSON_GetObjectItemCaseSensitive(request, "run");
     const cJSON *entry;
     memset(read, 0, sizeof *read);
-    read->state = processes_text(request, "state");
-    read->host_id = processes_text(request, "hostId");
+    read->state = runtime_json_text(request, "state");
+    read->host_id = runtime_json_text(request, "hostId");
     read->arguments = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(arguments) + 1, sizeof *read->arguments);
     read->environment = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(environment) + 1,
             sizeof *read->environment);
@@ -100,12 +97,12 @@ static inline spisor_status processes_hold_call(const runtime_processes_definiti
     argument.state = read->state;
     argument.host_id = read->host_id;
     argument.holder = (int64_t)processes_number(request, "holder");
-    argument.executable = processes_text(start, "executable");
+    argument.executable = runtime_json_text(start, "executable");
     argument.arguments = read->arguments;
     argument.argument_count = read->argument_count;
     argument.environment = cJSON_HasObjectItem(start, "environment") ? read->environment : NULL;
     argument.environment_count = read->environment_count;
-    argument.directory = processes_text(start, "directory");
+    argument.directory = runtime_json_text(start, "directory");
     status = processes->hold(processes->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -171,8 +168,8 @@ static inline spisor_status processes_ready_call(const runtime_processes_definit
     argument.pid = (int64_t)processes_number(request, "pid");
     argument.environment = cJSON_HasObjectItem(request, "environment") ? read->environment : NULL;
     argument.environment_count = read->environment_count;
-    argument.refused = processes_text(request, "refused");
-    argument.fix = processes_text(request, "fix");
+    argument.refused = runtime_json_text(request, "refused");
+    argument.fix = runtime_json_text(request, "fix");
     status = processes->ready(processes->context, &argument, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -214,7 +211,7 @@ static inline spisor_status processes_record_call(const runtime_processes_defini
     argument.run = read->run;
     argument.run_count = read->run_count;
     argument.check_milliseconds = processes_number(request, "checkMilliseconds");
-    argument.record = processes_text(request, "record");
+    argument.record = runtime_json_text(request, "record");
     status = processes->record_run(processes->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -257,7 +254,7 @@ static inline spisor_status processes_remove_call(const runtime_processes_defini
     spisor_status status;
     argument.state = read->state;
     argument.host_id = read->host_id;
-    argument.record = processes_text(request, "record");
+    argument.record = runtime_json_text(request, "record");
     status = processes->remove_runs(processes->context, &argument, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();

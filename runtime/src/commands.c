@@ -25,6 +25,7 @@
 #include "shim_format.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define COMMAND_NAME_LIMIT 64
 #define FALLBACK_LIMIT 999
@@ -57,10 +58,6 @@ typedef struct command_call {
 } command_call;
 
 typedef int (*command_step)(command_call *call);
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static int refuse(command_call *call, const char *fix, const char *format, const char *subject) {
     snprintf(call->reason, sizeof call->reason, format, subject);
@@ -482,14 +479,14 @@ static cJSON *commands_of(const cJSON *registration) {
 }
 
 static int is_active(const cJSON *entry) {
-    const char *state = text_of(entry, "state");
+    const char *state = runtime_json_text(entry, "state");
     return state != NULL && strcmp(state, "active") == 0;
 }
 
 static cJSON *active_named(const cJSON *registration, const char *name) {
     cJSON *entry;
     cJSON_ArrayForEach(entry, commands_of(registration)) {
-        if (is_active(entry) && names_equal(text_of(entry, "name"), name)) {
+        if (is_active(entry) && names_equal(runtime_json_text(entry, "name"), name)) {
             return entry;
         }
     }
@@ -510,7 +507,7 @@ static cJSON *entry_for_requested(const cJSON *registration, const char *request
     cJSON *deleted = NULL;
     cJSON *entry;
     cJSON_ArrayForEach(entry, commands_of(registration)) {
-        if (!names_equal(text_of(entry, "requested"), requested)) {
+        if (!names_equal(runtime_json_text(entry, "requested"), requested)) {
             continue;
         }
         if (is_active(entry)) {
@@ -748,10 +745,10 @@ static cJSON *shim_record(const command_call *call, const char *name, size_t ind
     cJSON *found = NULL;
     cJSON *entry;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(call->registration, "changes")) {
-        const char *kind = text_of(entry, "kind");
+        const char *kind = runtime_json_text(entry, "kind");
         if (found == NULL && kind != NULL && strcmp(kind, "file") == 0 &&
             !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "reversed")) &&
-            runtime_change_paths_equal(text_of(entry, "path"), path)) {
+            runtime_change_paths_equal(runtime_json_text(entry, "path"), path)) {
             found = entry;
         }
     }
@@ -834,7 +831,7 @@ static int answer_existing(command_call *call, cJSON *entry) {
         call->answers_name = 0;
         return 1;
     }
-    snprintf(call->name, sizeof call->name, "%s", text_of(entry, "name"));
+    snprintf(call->name, sizeof call->name, "%s", runtime_json_text(entry, "name"));
     call->answers_name = 1;
     return make_shim(call, call->name);
 }

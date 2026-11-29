@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "json_service.h"
+#include "json_members.h"
 
 #define KIND_NAMED_DEPENDENCY "named-dependency"
 #define KIND_UNBOUND_SERVICE "unbound-service"
@@ -22,16 +23,11 @@ static int adds_warning(cJSON *warnings, const char *kind, const char *subject, 
     return 1;
 }
 
-static const char *text_member(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) ? value->valuestring : NULL;
-}
-
 static int adds_named_dependencies(cJSON *warnings, const cJSON *manifest) {
     const cJSON *entry;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(manifest, "dependencies")) {
-        const char *name = text_member(entry, "name");
-        if (name != NULL && text_member(entry, "id") == NULL &&
+        const char *name = runtime_json_text(entry, "name");
+        if (name != NULL && runtime_json_text(entry, "id") == NULL &&
             !adds_warning(warnings, KIND_NAMED_DEPENDENCY, name, DETAIL_NAMED_DEPENDENCY)) {
             return 0;
         }
@@ -41,7 +37,7 @@ static int adds_named_dependencies(cJSON *warnings, const cJSON *manifest) {
 
 /** The id a consumes entry names, whether it is written as the id alone or as {id, provider?}. */
 static const char *consumed_id(const cJSON *entry) {
-    return cJSON_IsString(entry) ? entry->valuestring : text_member(entry, "id");
+    return cJSON_IsString(entry) ? entry->valuestring : runtime_json_text(entry, "id");
 }
 
 static int names_provider(const cJSON *entry) {

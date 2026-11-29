@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "paths.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 /** A binary name no PATH holds, since the empty environment hosts.provenance is given here carries no PATH. */
 #define NO_BINARY "catalog"
@@ -60,10 +61,10 @@ static cJSON *own_identity(const char *state, const char *id, const char *versio
 
 int runtime_install_register_own_host(const cJSON *places, const char *id, const char *version, const cJSON *start,
                                       cJSON **refusal) {
-    cJSON *provenance = runtime_install_catalog_provenance(runtime_install_text(places, "cache"), id, version, refusal);
-    cJSON *identity = provenance == NULL ? NULL : own_identity(runtime_install_text(places, "state"), id, version, start);
+    cJSON *provenance = runtime_install_catalog_provenance(runtime_json_text(places, "cache"), id, version, refusal);
+    cJSON *identity = provenance == NULL ? NULL : own_identity(runtime_json_text(places, "state"), id, version, start);
     cJSON *environment = identity == NULL ? NULL : cJSON_CreateObject();
-    runtime_hosts_registration_request request = {runtime_install_text(places, "state"), identity, provenance,
+    runtime_hosts_registration_request request = {runtime_json_text(places, "state"), identity, provenance,
                                                   environment};
     cJSON *registered = environment == NULL ? NULL : runtime_hosts_register(&request, refusal);
     cJSON_Delete(environment);

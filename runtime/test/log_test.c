@@ -18,6 +18,7 @@
 #include "runtime/log.h"
 #include "spisor/file.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 #define START "2026-10-27T19:00:00.000Z"
 #define TIME "2026-10-27T19:34:53.123Z"
@@ -90,10 +91,6 @@ static cJSON *request_for(const scratch_home *home, const char *level, const cha
     return request;
 }
 
-static const char *text_of(const cJSON *request, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, member));
-}
-
 /** A level's runtime_log_level, or one no level has for a name the service does not know. */
 static uint32_t level_of(const char *name) {
     const char *const names[] = {"debug", "info", "warn", "error"};
@@ -135,13 +132,13 @@ static answer write_log(cJSON *request) {
     spisor_value_tree names = SPISOR_INIT(spisor_value_tree);
     spisor_value_tree config = SPISOR_INIT(spisor_value_tree);
     answer result;
-    entry.home = text_of(request, "home");
-    entry.portable = text_of(request, "portable");
-    entry.plugin = text_of(request, "plugin");
-    entry.start = text_of(request, "start");
-    entry.time = text_of(request, "time");
-    entry.message = text_of(request, "message");
-    entry.level = level_of(text_of(request, "level"));
+    entry.home = runtime_json_text(request, "home");
+    entry.portable = runtime_json_text(request, "portable");
+    entry.plugin = runtime_json_text(request, "plugin");
+    entry.start = runtime_json_text(request, "start");
+    entry.time = runtime_json_text(request, "time");
+    entry.message = runtime_json_text(request, "message");
+    entry.level = level_of(runtime_json_text(request, "level"));
     entry.no_color = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "noColor"));
     entry.names = value_of(request, "names", &names);
     entry.config = value_of(request, "config", &config);

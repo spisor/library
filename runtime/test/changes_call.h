@@ -12,6 +12,7 @@
 #include "spisor/status.h"
 #include "spisor/value.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -27,10 +28,6 @@ typedef struct changes_result {
     char detail[1024];
     char fix[1024];
 } changes_result;
-
-static inline const char *changes_member_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 static inline uint32_t changes_kind_of(const char *kind) {
     static const char *const names[] = {"file", "directory", "json-key", "profile-line", "path-entry"};
@@ -59,11 +56,11 @@ static inline changes_result changes_apply_call(const char *state, const char *h
     const char **segments = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(key) + 1, sizeof *segments);
     changes_result result;
     memset(&result, 0, sizeof result);
-    change.kind = changes_kind_of(changes_member_text(json, "kind"));
-    change.path = changes_member_text(json, "path");
-    change.content = changes_member_text(json, "content");
+    change.kind = changes_kind_of(runtime_json_text(json, "kind"));
+    change.path = runtime_json_text(json, "path");
+    change.content = runtime_json_text(json, "content");
     change.executable = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "executable"));
-    change.file = changes_member_text(json, "file");
+    change.file = runtime_json_text(json, "file");
     for (const cJSON *segment = key == NULL ? NULL : key->child; segment != NULL; segment = segment->next) {
         segments[change.key_count++] = cJSON_GetStringValue(segment);
     }
@@ -73,11 +70,11 @@ static inline changes_result changes_apply_call(const char *state, const char *h
         change.value = &value.root;
     }
     change.create = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "create"));
-    change.line = changes_member_text(json, "line");
-    change.directory = changes_member_text(json, "directory");
-    change.home = changes_member_text(json, "home");
-    change.source = changes_member_text(json, "source");
-    change.shell = changes_member_text(json, "shell");
+    change.line = runtime_json_text(json, "line");
+    change.directory = runtime_json_text(json, "directory");
+    change.home = runtime_json_text(json, "home");
+    change.source = runtime_json_text(json, "source");
+    change.shell = runtime_json_text(json, "shell");
     argument.state = state;
     argument.host = host;
     argument.change = &change;

@@ -18,6 +18,7 @@
 #include "paths.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define ENTRY_ROOT_TEMPLATE "{{entryRoot}}"
 #define ENTRY_FIX                                                                                            \
@@ -205,10 +206,10 @@ static int add_files(const entry_context *context, const cJSON *files, cJSON *ch
     const cJSON *file;
     cJSON_ArrayForEach(file, files) {
         const cJSON *json = cJSON_GetObjectItemCaseSensitive(file, "json");
-        const char *text = runtime_install_text(file, "text");
+        const char *text = runtime_json_text(file, "text");
         char *content = json != NULL ? json_content(expanded_json(json, &context->values))
                                      : (text == NULL ? NULL : runtime_entry_expand(text, &context->values));
-        if (!add_file(changes, expanded_path(runtime_install_text(file, "path"), &context->values), content)) {
+        if (!add_file(changes, expanded_path(runtime_json_text(file, "path"), &context->values), content)) {
             return 0;
         }
     }
@@ -216,7 +217,7 @@ static int add_files(const entry_context *context, const cJSON *files, cJSON *ch
 }
 
 static cJSON *setting_change(const entry_context *context, const cJSON *setting) {
-    char *file = expanded_path(runtime_install_text(setting, "file"), &context->values);
+    char *file = expanded_path(runtime_json_text(setting, "file"), &context->values);
     cJSON *key = expanded_json(cJSON_GetObjectItemCaseSensitive(setting, "key"), &context->values);
     cJSON *value = expanded_json(cJSON_GetObjectItemCaseSensitive(setting, "value"), &context->values);
     cJSON *change = file == NULL || key == NULL || value == NULL ? NULL : cJSON_CreateObject();
@@ -358,14 +359,14 @@ static cJSON *not_written(const entry_loader *loader) {
 static int read_loader(const cJSON *places, const cJSON *loader, entry_loader *read) {
     const cJSON *application = cJSON_GetObjectItemCaseSensitive(loader, "application");
     read->places = places;
-    read->state = runtime_install_text(places, "state");
-    read->cache = runtime_install_text(places, "cache");
-    read->id = runtime_install_text(loader, "id");
-    read->application = runtime_install_text(application, "id");
-    read->label = runtime_install_text(application, "label");
-    read->home = runtime_install_text(loader, "home");
+    read->state = runtime_json_text(places, "state");
+    read->cache = runtime_json_text(places, "cache");
+    read->id = runtime_json_text(loader, "id");
+    read->application = runtime_json_text(application, "id");
+    read->label = runtime_json_text(application, "label");
+    read->home = runtime_json_text(loader, "home");
     read->entry = cJSON_GetObjectItemCaseSensitive(application, "entry");
-    read->language = runtime_install_text(loader, "language");
+    read->language = runtime_json_text(loader, "language");
     if (read->label == NULL) {
         read->label = read->application;
     }
@@ -378,8 +379,8 @@ static int read_loader(const cJSON *places, const cJSON *loader, entry_loader *r
 }
 
 static char *with_issue(char *message, const cJSON *issue) {
-    const char *parts[6] = {message, " (", runtime_install_text(issue, "path"), ": ",
-                            runtime_install_text(issue, "detail"), ")"};
+    const char *parts[6] = {message, " (", runtime_json_text(issue, "path"), ": ",
+                            runtime_json_text(issue, "detail"), ")"};
     char *extended = runtime_cache_text(parts, 6);
     spisor_memory_release(message);
     return extended;
@@ -396,7 +397,7 @@ static char *issues_message(const cJSON *issues) {
 
 static cJSON *application_facts_refusal(const cJSON *issues) {
     char *message = issues_message(issues);
-    cJSON *refusal = message == NULL ? NULL : runtime_refusal(message, runtime_install_text(issues->child, "fix"));
+    cJSON *refusal = message == NULL ? NULL : runtime_refusal(message, runtime_json_text(issues->child, "fix"));
     spisor_memory_release(message);
     return refusal;
 }

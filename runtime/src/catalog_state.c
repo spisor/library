@@ -13,6 +13,7 @@
 #include "spisor/json_kind.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 char *runtime_catalog_state_path(const char *cache, const char *location) {
     naula_sha256 hash;
@@ -69,10 +70,6 @@ int runtime_catalog_read_state(const char *path, runtime_catalog_state *state) {
     return !out_of_memory;
 }
 
-static int add_optional(cJSON *object, const char *name, const char *value) {
-    return value == NULL || cJSON_AddStringToObject(object, name, value) != NULL;
-}
-
 static char *parent_of(const char *path) {
     const char *slash = strrchr(path, '/');
     const char *backslash = RUNTIME_HOST_IS_WINDOWS ? strrchr(path, '\\') : NULL;
@@ -97,8 +94,9 @@ static spisor_status replace_with_text(const char *path, const char *text) {
 
 spisor_status runtime_catalog_write_state(const char *path, const runtime_catalog_state *state) {
     cJSON *object = cJSON_CreateObject();
-    int built = object != NULL && add_optional(object, "etag", state->etag) &&
-                add_optional(object, "checkedAt", state->checked_at) && add_optional(object, "index", state->index);
+    int built = object != NULL && runtime_json_add_text(object, "etag", state->etag) &&
+                runtime_json_add_text(object, "checkedAt", state->checked_at) &&
+                runtime_json_add_text(object, "index", state->index);
     char *text = built ? spisor_json_stringify_pretty(object) : NULL;
     cJSON_Delete(object);
     spisor_status status = text == NULL ? SPISOR_OUT_OF_MEMORY : replace_with_text(path, text);

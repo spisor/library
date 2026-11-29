@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "spisor/json_value.h"
 #include "paths.h"
+#include "json_members.h"
 
 #define CHANGE_SHAPE SPISOR_SHAPE_THROUGH(runtime_change, shell)
 #define APPLY_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_apply_argument, change)
@@ -28,10 +29,6 @@ static spisor_status refuse_host(spisor_refusal *refusal) {
 
 static spisor_status refuse_change(spisor_refusal *refusal, const char *detail) {
     return spisor_refuse_as(refusal, SPISOR_MALFORMED, detail, CHANGE_FIX);
-}
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
 }
 
 static int add_flag(cJSON *object, const char *name, uint32_t flag) {
@@ -73,12 +70,14 @@ static spisor_status add_value(cJSON *object, const spisor_value *value) {
 }
 
 static int add_texts(cJSON *json, const runtime_change *change) {
-    return add_text(json, "kind", KIND_NAMES[change->kind]) && add_text(json, "path", change->path) &&
-           add_text(json, "content", change->content) && add_flag(json, "executable", change->executable) &&
-           add_text(json, "file", change->file) && add_flag(json, "create", change->create) &&
-           add_text(json, "line", change->line) && add_text(json, "directory", change->directory) &&
-           add_text(json, "home", change->home) && add_text(json, "source", change->source) &&
-           add_text(json, "shell", change->shell);
+    return runtime_json_add_text(json, "kind", KIND_NAMES[change->kind]) &&
+           runtime_json_add_text(json, "path", change->path) &&
+           runtime_json_add_text(json, "content", change->content) &&
+           add_flag(json, "executable", change->executable) && runtime_json_add_text(json, "file", change->file) &&
+           add_flag(json, "create", change->create) && runtime_json_add_text(json, "line", change->line) &&
+           runtime_json_add_text(json, "directory", change->directory) &&
+           runtime_json_add_text(json, "home", change->home) && runtime_json_add_text(json, "source", change->source) &&
+           runtime_json_add_text(json, "shell", change->shell);
 }
 
 /** The change as the JSON record the change kinds read; NULL unless the answer is OK. */

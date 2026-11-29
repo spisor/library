@@ -12,6 +12,7 @@
 #include "spisor/json_value.h"
 #include "paths.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define HEADER "catalog.h"
 #define READ_SHAPE SPISOR_SHAPE_THROUGH(runtime_catalog_read_argument, origin)
@@ -35,10 +36,6 @@ static int is_time(const char *text) {
     double milliseconds;
     return text != NULL && runtime_catalog_parse_time(text, &milliseconds) &&
            runtime_catalog_format_time(milliseconds, formatted);
-}
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
 }
 
 /** The index of `name` in `names`, a NULL-led table of `count`, or 0. */
@@ -73,10 +70,10 @@ static spisor_status add_to_array(cJSON *array, cJSON *item) {
 }
 
 static int fill_source(void **storage, const cJSON *json, runtime_catalog_source *source) {
-    const char *kind = text_of(json, "kind");
+    const char *kind = runtime_json_text(json, "kind");
     source->kind = index_of(SOURCE_KINDS, 3, kind);
-    return runtime_storage_copy(storage, text_of(json, source->kind == RUNTIME_CATALOG_LOCAL ? "path" : "url"),
-                                &source->location);
+    return runtime_storage_copy(
+        storage, runtime_json_text(json, source->kind == RUNTIME_CATALOG_LOCAL ? "path" : "url"), &source->location);
 }
 
 /** The answered catalog as a value tree in the storage. */
@@ -130,7 +127,7 @@ static spisor_status fill_sources(const cJSON *answered, void *filled) {
     cJSON_ArrayForEach(entry, skipped) {
         runtime_catalog_skipped *each = &skipped_array[answer->skipped_count++];
         each->index = (size_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(entry, "index"));
-        if (!runtime_storage_copy(&answer->storage, text_of(entry, "detail"), &each->detail)) {
+        if (!runtime_storage_copy(&answer->storage, runtime_json_text(entry, "detail"), &each->detail)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -205,7 +202,7 @@ static spisor_status fill_merge(const cJSON *answered, void *filled) {
     }
     cJSON_ArrayForEach(entry, shadowed) {
         runtime_catalog_shadowed *each = &array[answer->shadowed_count++];
-        if (!runtime_storage_copy(&answer->storage, text_of(entry, "id"), &each->id) ||
+        if (!runtime_storage_copy(&answer->storage, runtime_json_text(entry, "id"), &each->id) ||
             !fill_source(&answer->storage, cJSON_GetObjectItemCaseSensitive(entry, "source"), &each->source)) {
             return SPISOR_OUT_OF_MEMORY;
         }
@@ -245,9 +242,9 @@ static spisor_status merge(void *context, const runtime_catalog_merge_argument *
 static spisor_status fill_check(const cJSON *answered, void *filled) {
     runtime_catalog_check_answer *answer = filled;
     const cJSON *catalog = cJSON_GetObjectItemCaseSensitive(answered, "catalog");
-    answer->kind = index_of(CHECK_KINDS, 5, text_of(answered, "kind"));
+    answer->kind = index_of(CHECK_KINDS, 5, runtime_json_text(answered, "kind"));
     if (runtime_storage_take(&answer->storage, 1) == NULL ||
-        !runtime_storage_copy(&answer->storage, text_of(answered, "detail"), &answer->detail)) {
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "detail"), &answer->detail)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     return catalog == NULL ? SPISOR_OK : fill_catalog(&answer->storage, catalog, &answer->catalog);
@@ -438,8 +435,8 @@ static spisor_status fill_versions(void **storage, const cJSON *json, const runt
     }
     cJSON_ArrayForEach(entry, json) {
         runtime_item_version *each = &array[(*count)++];
-        const char *id = cJSON_IsString(entry) ? entry->string : text_of(entry, "id");
-        const char *version = cJSON_IsString(entry) ? entry->valuestring : text_of(entry, "version");
+        const char *id = cJSON_IsString(entry) ? entry->string : runtime_json_text(entry, "id");
+        const char *version = cJSON_IsString(entry) ? entry->valuestring : runtime_json_text(entry, "version");
         if (!runtime_storage_copy(storage, id, &each->id) || !runtime_storage_copy(storage, version, &each->version)) {
             return SPISOR_OUT_OF_MEMORY;
         }

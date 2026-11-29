@@ -10,6 +10,7 @@
 #include "host_references.h"
 #include "json_service.h"
 #include "platform_key.h"
+#include "json_members.h"
 
 #define HEADER "the boot header"
 #define HOST_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_host_argument, host_id)
@@ -20,10 +21,6 @@
 #define PLACE_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_place_argument, cache)
 #define PLACE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_place_answer, storage)
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static spisor_status check_host(const char *cache, const char *host_id, const char *platform,
                                 spisor_refusal *refusal) {
     spisor_status status = runtime_is_text(cache) ? SPISOR_OK : runtime_refuse_member(refusal, "cache", HEADER);
@@ -32,11 +29,6 @@ static spisor_status check_host(const char *cache, const char *host_id, const ch
     }
     return status == SPISOR_OK ? runtime_check_platform(refusal, platform, HEADER) : status;
 }
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
-}
-
 
 static spisor_status copy_text(void **storage, const char *text, const char **copy) {
     return runtime_storage_copy(storage, text, copy) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
@@ -53,9 +45,9 @@ static spisor_status fill_libraries(void **storage, const cJSON *object, runtime
     cJSON_ArrayForEach(member, object) {
         runtime_boot_library *each = &libraries[answer->library_count++];
         if (copy_text(storage, member->string, &each->id) != SPISOR_OK ||
-            copy_text(storage, text_of(member, "version"), &each->version) != SPISOR_OK ||
-            copy_text(storage, text_of(member, "directory"), &each->directory) != SPISOR_OK ||
-            copy_text(storage, text_of(member, "binary"), &each->binary) != SPISOR_OK) {
+            copy_text(storage, runtime_json_text(member, "version"), &each->version) != SPISOR_OK ||
+            copy_text(storage, runtime_json_text(member, "directory"), &each->directory) != SPISOR_OK ||
+            copy_text(storage, runtime_json_text(member, "binary"), &each->binary) != SPISOR_OK) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -70,7 +62,7 @@ static spisor_status fill_hint(const cJSON *answered, void *filled) {
     if (status == SPISOR_OK) {
         status = fill_libraries(&answer->storage, cJSON_GetObjectItemCaseSensitive(hint, "libraries"), answer);
     }
-    return status == SPISOR_OK ? copy_text(&answer->storage, text_of(hint, "host"), &answer->host) : status;
+    return status == SPISOR_OK ? copy_text(&answer->storage, runtime_json_text(hint, "host"), &answer->host) : status;
 }
 
 static spisor_status read_hint(void *context, const runtime_boot_host_argument *argument,
@@ -96,7 +88,7 @@ static cJSON *libraries_of(const runtime_boot_write_argument *argument) {
     cJSON *libraries = cJSON_CreateObject();
     int built = libraries != NULL;
     for (size_t index = 0; built && index < argument->library_count; index++) {
-        built = add_text(libraries, argument->libraries[index].id, argument->libraries[index].version);
+        built = runtime_json_add_text(libraries, argument->libraries[index].id, argument->libraries[index].version);
     }
     if (!built) {
         cJSON_Delete(libraries);
@@ -152,13 +144,13 @@ static spisor_status fill_resolve(const cJSON *answered, void *filled) {
     runtime_boot_resolve_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
     if (status == SPISOR_OK) {
-        status = copy_text(&answer->storage, text_of(answered, "executable"), &answer->executable);
+        status = copy_text(&answer->storage, runtime_json_text(answered, "executable"), &answer->executable);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(&answer->storage, text_of(answered, "version"), &answer->version);
+        status = copy_text(&answer->storage, runtime_json_text(answered, "version"), &answer->version);
     }
     if (status == SPISOR_OK) {
-        status = copy_text(&answer->storage, text_of(answered, "directory"), &answer->directory);
+        status = copy_text(&answer->storage, runtime_json_text(answered, "directory"), &answer->directory);
     }
     if (status == SPISOR_OK &&
         !runtime_storage_texts(&answer->storage, cJSON_GetObjectItemCaseSensitive(answered, "arguments"),
@@ -194,7 +186,8 @@ static spisor_status resolve_host(void *context, const runtime_boot_resolve_argu
 static spisor_status fill_place(const cJSON *answered, runtime_boot_place_answer *answer) {
     spisor_status status = runtime_start_storage(&answer->storage);
     answer->placed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, "placed"));
-    return status == SPISOR_OK ? copy_text(&answer->storage, text_of(answered, "path"), &answer->path) : status;
+    return status == SPISOR_OK ? copy_text(&answer->storage, runtime_json_text(answered, "path"), &answer->path)
+                               : status;
 }
 
 /** Places spisor-boot, and when the answer cannot be filled removes the copy this call put there. */
@@ -206,7 +199,7 @@ static spisor_status serve_place(const char *cache, runtime_boot_place_answer *a
     if (answered != NULL && status != SPISOR_OK) {
         runtime_release_stored_answer(answer, PLACE_ANSWER_SHAPE);
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, "placed"))) {
-            spisor_remove_file_in_place(text_of(answered, "path"));
+            spisor_remove_file_in_place(runtime_json_text(answered, "path"));
         }
     }
     cJSON_Delete(answered);

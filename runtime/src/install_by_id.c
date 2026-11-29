@@ -25,6 +25,7 @@
 #include "runtime/identity.h"
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #define INDEX_ASSET "weivel-index.json"
 #define RELEASE_CAPACITY (256 * 1024)
@@ -62,11 +63,6 @@ static cJSON *refuse(cJSON **refusal, const char *fix, const char *format, ...) 
     va_end(arguments);
     *refusal = runtime_refusal(message, fix);
     return NULL;
-}
-
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
 }
 
 /** 1 for a text that is NULL or not empty; 0 with a refusal naming member for an empty one. */
@@ -248,7 +244,7 @@ static int read_recorded_primary(install_request *request, cJSON **refusal) {
     int out_of_memory = presence == SPISOR_FILE_OUT_OF_MEMORY;
     int present = presence == SPISOR_FILE_PRESENT;
     cJSON *record = present ? runtime_read_node_json(path, &out_of_memory) : NULL;
-    const char *primary = text_of(record, "primary");
+    const char *primary = runtime_json_text(record, "primary");
     if (primary != NULL) {
         request->recorded_primary = runtime_cache_text(&primary, 1);
         out_of_memory = request->recorded_primary == NULL;
@@ -273,7 +269,7 @@ static int add_copy(cJSON *answer, const char *member, const cJSON *value) {
 static spisor_status write_record(const install_request *request, const cJSON *set) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && add_copy(record, "ids", cJSON_GetObjectItemCaseSensitive(set, "ids")) &&
-                cJSON_AddStringToObject(record, "primary", text_of(set, "primary")) != NULL;
+                cJSON_AddStringToObject(record, "primary", runtime_json_text(set, "primary")) != NULL;
     char *text = built ? cJSON_Print(record) : NULL;
     char *path = text == NULL ? NULL : record_path(request);
     const char *parent_segment[1] = {".."};
@@ -299,9 +295,10 @@ static int needs_user_acceptance(const install_request *request, const cJSON *se
     runtime_identity_version_answer decision = SPISOR_INIT(runtime_identity_version_answer);
     spisor_refusal refused = SPISOR_INIT(spisor_refusal);
     argument.recorded = request->recorded_primary;
-    argument.primary = text_of(set, "primary");
+    argument.primary = runtime_json_text(set, "primary");
     spisor_status status = identity->accepts_version(identity->context, &argument, &decision, &refused);
-    int accepted = request->accept_primary != NULL && strcmp(request->accept_primary, text_of(set, "primary")) == 0;
+    int accepted =
+        request->accept_primary != NULL && strcmp(request->accept_primary, runtime_json_text(set, "primary")) == 0;
     *needed = status == SPISOR_OK && !decision.accepted && !accepted;
     *refusal = status == SPISOR_OK ? NULL : runtime_refusal_of(&refused);
     identity->release_refusal(identity->context, &refused);
@@ -311,8 +308,8 @@ static int needs_user_acceptance(const install_request *request, const cJSON *se
 static const char *index_asset_url(const cJSON *release) {
     const cJSON *asset;
     cJSON_ArrayForEach(asset, cJSON_GetObjectItemCaseSensitive(release, "assets")) {
-        const char *name = text_of(asset, "name");
-        const char *url = text_of(asset, "browser_download_url");
+        const char *name = runtime_json_text(asset, "name");
+        const char *url = runtime_json_text(asset, "browser_download_url");
         if (name != NULL && url != NULL && strcmp(name, INDEX_ASSET) == 0) {
             return url;
         }
@@ -321,15 +318,15 @@ static const char *index_asset_url(const cJSON *release) {
 }
 
 static int same_repository_as(const cJSON *before, const cJSON *after) {
-    const char *before_name = text_of(before, "fullName");
-    const char *after_name = text_of(after, "fullName");
+    const char *before_name = runtime_json_text(before, "fullName");
+    const char *after_name = runtime_json_text(after, "fullName");
     return before_name != NULL && after_name != NULL && strcmp(before_name, after_name) == 0;
 }
 
 /** The index url of the latest release, freed; NULL with a refusal or, out of memory, without one. */
 static char *find_index_url(const install_request *request, const cJSON *repository, cJSON **refusal) {
     char url[URL_SIZE];
-    const char *full_name = text_of(repository, "fullName");
+    const char *full_name = runtime_json_text(repository, "fullName");
     if (full_name == NULL ||
         !runtime_identity_repo_url(request->repo_id, request->api_base, full_name, "releases/latest", url, sizeof url)) {
         refuse(refusal, "use a shorter apiBase", "the address of the latest release of %s is not usable", request->id);
@@ -412,15 +409,15 @@ static int is_still_the_repository(const install_request *request, const cJSON *
     int same = again != NULL && same_repository_as(repository, again);
     if (again != NULL && !same) {
         refuse(refusal, "try the install again; if it keeps happening, check who owns the repo now",
-               "%s was %s when the install began and is %s now", request->repo_id, text_of(repository, "fullName"),
-               text_of(again, "fullName"));
+               "%s was %s when the install began and is %s now", request->repo_id,
+               runtime_json_text(repository, "fullName"), runtime_json_text(again, "fullName"));
     }
     cJSON_Delete(again);
     return same;
 }
 
 static int is_plugin_item(const cJSON *item, cJSON **refusal) {
-    const char *kind = text_of(item, "kind");
+    const char *kind = runtime_json_text(item, "kind");
     if (kind != NULL && strcmp(kind, "plugin") == 0) {
         return 1;
     }
@@ -449,7 +446,7 @@ static int read_release_index(const install_request *request, const cJSON *repos
 
 
 static const char *chosen_version(const install_request *request, const release_index *index, cJSON **refusal) {
-    const char *version = request->version != NULL ? request->version : text_of(index->item, "latest");
+    const char *version = request->version != NULL ? request->version : runtime_json_text(index->item, "latest");
     if (version == NULL) {
         refuse(refusal, "ask the owner to name a latest version in the release index", "the release index names no latest version");
     }
@@ -463,8 +460,8 @@ static const char *install_and_deploy(const install_request *request, const cJSO
     cJSON *installed = version == NULL ? NULL
                                        : runtime_cache_install_version(request->cache, request->id, index->item, version,
                                                                        runtime_platform_key(), refusal);
-    runtime_cache_deploy_request deploy = {text_of(installed, "directory"), request->plugin_directory, request->id,
-                                           text_of(repository, "name"), request->replaces};
+    runtime_cache_deploy_request deploy = {runtime_json_text(installed, "directory"), request->plugin_directory,
+                                           request->id, runtime_json_text(repository, "name"), request->replaces};
     int succeeded = deploy.directory != NULL && runtime_cache_deploy(&deploy, refusal);
     cJSON_Delete(installed);
     return succeeded ? version : NULL;
@@ -476,11 +473,13 @@ static int add_text(cJSON *answer, const char *member, const char *value) {
 
 static cJSON *set_answer(const install_request *request, const cJSON *repository, const cJSON *set) {
     cJSON *answer = cJSON_CreateObject();
-    int built = answer != NULL && add_text(answer, "id", request->id) && add_text(answer, "name", text_of(repository, "name")) &&
-                add_text(answer, "fullName", text_of(repository, "fullName")) &&
+    int built = answer != NULL && add_text(answer, "id", request->id) &&
+                add_text(answer, "name", runtime_json_text(repository, "name")) &&
+                add_text(answer, "fullName", runtime_json_text(repository, "fullName")) &&
                 add_copy(answer, "ids", cJSON_GetObjectItemCaseSensitive(set, "ids")) &&
-                add_text(answer, "primary", text_of(set, "primary")) &&
-                cJSON_AddBoolToObject(answer, "primaryConfirmed", cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(set, "primaryConfirmed"))) != NULL;
+                add_text(answer, "primary", runtime_json_text(set, "primary")) &&
+                cJSON_AddBoolToObject(answer, "primaryConfirmed",
+                                      cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(set, "primaryConfirmed"))) != NULL;
     if (!built) {
         cJSON_Delete(answer);
         answer = NULL;
@@ -499,7 +498,8 @@ static cJSON *acceptance_answer(const install_request *request, const cJSON *rep
 }
 
 static const char *commit_of(const cJSON *item, const char *version) {
-    return text_of(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version), "commit");
+    return runtime_json_text(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version), "commit");
 }
 
 static cJSON *installed_answer(const install_request *request, const cJSON *repository, const cJSON *set,
@@ -567,7 +567,7 @@ static const char *folder_of(const install_request *request) {
  */
 static install_request source_of(const install_request *request, const cJSON *set, char *source_id, char *replaced_id) {
     install_request source = *request;
-    const char *primary = text_of(set, "primary");
+    const char *primary = runtime_json_text(set, "primary");
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(set, "primaryConfirmed")) && primary != NULL &&
         strcmp(primary, request->repo_id) != 0) {
         source.repo_id = primary;
@@ -582,8 +582,9 @@ static install_request source_of(const install_request *request, const cJSON *se
 
 static cJSON *install_from_set(const install_request *request, const cJSON *repository, const cJSON *set,
                                cJSON **refusal) {
-    char *source_id = joined_id(text_of(set, "primary") != NULL && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(set, "primaryConfirmed"))
-                                    ? text_of(set, "primary")
+    char *source_id = joined_id(runtime_json_text(set, "primary") != NULL &&
+                                        cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(set, "primaryConfirmed"))
+                                    ? runtime_json_text(set, "primary")
                                     : request->repo_id,
                                 folder_of(request));
     char *replaced_id = request->recorded_primary == NULL ? NULL : joined_id(request->recorded_primary, folder_of(request));

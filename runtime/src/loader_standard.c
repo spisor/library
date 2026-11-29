@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "loader_issues.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #define PORTABLE_NAME_LIMIT 64
 #define PORTABLE_NAME_FIX                                                                                     \
@@ -58,10 +59,6 @@ static int is_record(const cJSON *value) {
     return cJSON_IsObject(value);
 }
 
-static int is_non_empty_string(const cJSON *value) {
-    return cJSON_IsString(value) && value->valuestring[0] != '\0';
-}
-
 static int is_letter_or_digit(char letter) {
     return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9');
 }
@@ -95,7 +92,7 @@ static const cJSON *member(const cJSON *object, const char *name) {
 }
 
 static void check_text(issue_list *list, const cJSON *application, const char *name) {
-    if (is_non_empty_string(member(application, name))) {
+    if (runtime_json_is_nonempty_text(member(application, name))) {
         return;
     }
     char path[64];
@@ -116,7 +113,7 @@ static void check_binary(issue_list *list, const cJSON *binary) {
 
 static void check_optional_name(issue_list *list, const cJSON *home, const char *name) {
     const cJSON *value = member(home, name);
-    if (value == NULL || is_non_empty_string(value)) {
+    if (value == NULL || runtime_json_is_nonempty_text(value)) {
         return;
     }
     char path[64];
@@ -270,7 +267,7 @@ static void check_background(issue_list *list, const cJSON *background) {
     const cJSON *ids = valid ? background : NULL;
     const cJSON *id;
     cJSON_ArrayForEach(id, ids) {
-        valid = valid && is_non_empty_string(id);
+        valid = valid && runtime_json_is_nonempty_text(id);
     }
     if (!valid) {
         runtime_loader_add_issue(list, "/background", "background is not a list of host ids",

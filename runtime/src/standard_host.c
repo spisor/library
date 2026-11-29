@@ -13,6 +13,7 @@
 #include "spisor/definition.h"
 #include "standard_refusal.h"
 #include "thread.h"
+#include "json_members.h"
 
 #define PLAN_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, storage)
 #define NEXT_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_next, storage)
@@ -72,10 +73,6 @@ static spisor_status fill_libraries(void **storage, const cJSON *libraries, weiv
     return SPISOR_OK;
 }
 
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
-
 static spisor_status fill_plugins(void **storage, const cJSON *located, weivel_standard_host_plan *plan) {
     weivel_standard_host_plugin *filled;
     const cJSON *plugin;
@@ -85,9 +82,9 @@ static spisor_status fill_plugins(void **storage, const cJSON *located, weivel_s
     plan->plugins = filled;
     cJSON_ArrayForEach(plugin, located) {
         weivel_standard_host_plugin *each = &filled[plan->plugin_count++];
-        if (!runtime_storage_copy(storage, text_of(plugin, "directory"), &each->directory) ||
-            !runtime_storage_copy(storage, text_of(plugin, "manifest"), &each->manifest) ||
-            !runtime_storage_copy(storage, text_of(plugin, "entry"), &each->entry)) {
+        if (!runtime_storage_copy(storage, runtime_json_text(plugin, "directory"), &each->directory) ||
+            !runtime_storage_copy(storage, runtime_json_text(plugin, "manifest"), &each->manifest) ||
+            !runtime_storage_copy(storage, runtime_json_text(plugin, "entry"), &each->entry)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -110,10 +107,10 @@ static spisor_status fill_action(void **storage, const cJSON *action, weivel_sta
     if (action == NULL) {
         return SPISOR_OK;
     }
-    if (!runtime_storage_copy(storage, text_of(action, "plugin"), &plan->action_plugin) ||
-        !runtime_storage_copy(storage, text_of(action, "name"), &plan->action_name) ||
-        !runtime_storage_copy(storage, text_of(action, "service"), &plan->action_service) ||
-        !runtime_storage_copy(storage, text_of(action, "method"), &plan->action_method)) {
+    if (!runtime_storage_copy(storage, runtime_json_text(action, "plugin"), &plan->action_plugin) ||
+        !runtime_storage_copy(storage, runtime_json_text(action, "name"), &plan->action_name) ||
+        !runtime_storage_copy(storage, runtime_json_text(action, "service"), &plan->action_service) ||
+        !runtime_storage_copy(storage, runtime_json_text(action, "method"), &plan->action_method)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     status = runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(action, "arguments"), &arguments);

@@ -9,6 +9,7 @@
 #include "paths.h"
 #include "spisor/json_file.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define MARKETPLACE_METHOD "marketplace"
 #define PACKAGES_FILE_NAME "packages.json"
@@ -32,16 +33,13 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-static int is_text(const cJSON *value) {
-    return cJSON_IsString(value) && value->valuestring[0] != '\0';
-}
-
 static int is_mapping(const cJSON *value) {
-    if (is_text(value)) {
+    if (runtime_json_is_nonempty_text(value)) {
         return 1;
     }
     const cJSON *options = member(value, "options");
-    return cJSON_IsObject(value) && is_text(member(value, "name")) && (options == NULL || cJSON_IsObject(options));
+    return cJSON_IsObject(value) && runtime_json_is_nonempty_text(member(value, "name")) &&
+           (options == NULL || cJSON_IsObject(options));
 }
 
 static cJSON *normalized_mapping(const cJSON *value) {
@@ -252,7 +250,7 @@ static int is_text_array(const cJSON *list) {
         return 0;
     }
     cJSON_ArrayForEach(entry, list) {
-        if (!is_text(entry)) {
+        if (!runtime_json_is_nonempty_text(entry)) {
             return 0;
         }
     }

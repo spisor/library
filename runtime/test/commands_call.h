@@ -9,6 +9,7 @@
 #include "cJSON.h"
 #include "runtime/commands.h"
 #include "spisor/status.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -40,10 +41,6 @@ typedef struct commands_parts {
     const char **arguments;
     size_t argument_count;
 } commands_parts;
-
-static inline const char *commands_member_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 static inline void commands_parts_of(const cJSON *request, commands_parts *parts) {
     const cJSON *environment = cJSON_GetObjectItemCaseSensitive(request, "environment");
@@ -89,8 +86,8 @@ static inline void commands_keep(commands_result *result, const runtime_command_
 /** Calls one commands operation with the request a test wrote, deleting the request. */
 static inline commands_result commands_call(commands_operation operation, cJSON *request) {
     const runtime_commands_definition *commands = runtime_commands_definition_of();
-    const char *state = commands_member_text(cJSON_GetObjectItemCaseSensitive(request, "places"), "state");
-    const char *host = commands_member_text(request, "host");
+    const char *state = runtime_json_text(cJSON_GetObjectItemCaseSensitive(request, "places"), "state");
+    const char *host = runtime_json_text(request, "host");
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     runtime_command_answer answer = SPISOR_INIT(runtime_command_answer);
     commands_parts parts;
@@ -101,15 +98,15 @@ static inline commands_result commands_call(commands_operation operation, cJSON 
         runtime_commands_delete_argument argument = SPISOR_INIT(runtime_commands_delete_argument);
         argument.state = state;
         argument.host = host;
-        argument.name = commands_member_text(request, "name");
+        argument.name = runtime_json_text(request, "name");
         result.status = commands->remove(commands->context, &argument, &refusal);
         commands_keep(&result, NULL, &refusal);
     } else if (operation == COMMANDS_RENAME) {
         runtime_commands_rename_argument argument = SPISOR_INIT(runtime_commands_rename_argument);
         argument.state = state;
         argument.host = host;
-        argument.from = commands_member_text(request, "from");
-        argument.to = commands_member_text(request, "to");
+        argument.from = runtime_json_text(request, "from");
+        argument.to = runtime_json_text(request, "to");
         argument.environment = parts.environment;
         argument.environment_count = parts.environment_count;
         result.status = commands->rename(commands->context, &argument, &answer, &refusal);
@@ -118,9 +115,9 @@ static inline commands_result commands_call(commands_operation operation, cJSON 
         runtime_command_argument argument = SPISOR_INIT(runtime_command_argument);
         argument.state = state;
         argument.host = host;
-        argument.home = commands_member_text(request, "home");
-        argument.name = commands_member_text(request, "name");
-        argument.target = commands_member_text(request, "target");
+        argument.home = runtime_json_text(request, "home");
+        argument.name = runtime_json_text(request, "name");
+        argument.target = runtime_json_text(request, "target");
         argument.arguments = parts.arguments;
         argument.argument_count = parts.argument_count;
         argument.environment = parts.environment;

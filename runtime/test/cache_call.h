@@ -13,6 +13,7 @@
 #include "spisor/status.h"
 #include "spisor/value.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -32,10 +33,6 @@ typedef enum cache_operation {
     CACHE_SWEEP,
     CACHE_DEPLOY
 } cache_operation;
-
-static inline const char *cache_member_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 static inline void cache_add_text(cJSON *object, const char *name, const char *text) {
     if (text != NULL) {
@@ -87,10 +84,10 @@ static inline spisor_status cache_install_call(const runtime_cache_definition *c
     runtime_cache_install_answer answer = SPISOR_INIT(runtime_cache_install_answer);
     spisor_value_tree item = SPISOR_INIT(spisor_value_tree);
     spisor_status status;
-    argument.cache = cache_member_text(request, "cache");
-    argument.id = cache_member_text(request, "id");
-    argument.version = cache_member_text(request, "version");
-    argument.platform = cache_member_text(request, "platform");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.id = runtime_json_text(request, "id");
+    argument.version = runtime_json_text(request, "version");
+    argument.platform = runtime_json_text(request, "platform");
     if (cJSON_GetObjectItemCaseSensitive(request, "item") != NULL) {
         CHECK(spisor_vector_value(request, "item", &item));
         argument.item = &item.root;
@@ -113,8 +110,8 @@ static inline spisor_status cache_place_call(const runtime_cache_definition *cac
                                              const cJSON *request, cJSON **tree, spisor_refusal *refusal) {
     runtime_cache_place_argument argument = SPISOR_INIT(runtime_cache_place_argument);
     spisor_status status;
-    argument.cache = cache_member_text(request, "cache");
-    argument.platform = cache_member_text(request, "platform");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.platform = runtime_json_text(request, "platform");
     if (operation == CACHE_INSTALLED) {
         runtime_cache_installed_answer answer = SPISOR_INIT(runtime_cache_installed_answer);
         status = cache->installed(cache->context, &argument, &answer, refusal);
@@ -142,7 +139,7 @@ static inline spisor_status cache_check_call(const runtime_cache_definition *cac
     runtime_cache_check_argument argument = SPISOR_INIT(runtime_cache_check_argument);
     runtime_cache_check_answer answer = SPISOR_INIT(runtime_cache_check_answer);
     spisor_status status;
-    argument.directory = cache_member_text(request, "directory");
+    argument.directory = runtime_json_text(request, "directory");
     status = cache->check(cache->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         CHECK(answer.verdict >= RUNTIME_CACHE_ABSENT && answer.verdict <= RUNTIME_CACHE_DAMAGED);
@@ -184,7 +181,7 @@ static inline spisor_status cache_locate_call(const runtime_cache_definition *ca
         listed[argument.plugin_count].id = plugin->string;
         listed[argument.plugin_count++].version = cJSON_GetStringValue(plugin);
     }
-    argument.cache = cache_member_text(request, "cache");
+    argument.cache = runtime_json_text(request, "cache");
     argument.plugins = listed;
     status = cache->locate(cache->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
@@ -214,8 +211,8 @@ static inline spisor_status cache_sweep_call(const runtime_cache_definition *cac
     runtime_cache_sweep_argument argument = SPISOR_INIT(runtime_cache_sweep_argument);
     runtime_cache_sweep_answer answer = SPISOR_INIT(runtime_cache_sweep_answer);
     spisor_status status;
-    argument.cache = cache_member_text(request, "cache");
-    argument.state = cache_member_text(request, "state");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.state = runtime_json_text(request, "state");
     status = cache->sweep(cache->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -231,11 +228,11 @@ static inline spisor_status cache_deploy_call(const runtime_cache_definition *ca
     runtime_cache_deploy_argument argument = SPISOR_INIT(runtime_cache_deploy_argument);
     runtime_cache_deploy_answer answer = SPISOR_INIT(runtime_cache_deploy_answer);
     spisor_status status;
-    argument.directory = cache_member_text(request, "directory");
-    argument.plugin_directory = cache_member_text(request, "pluginDir");
-    argument.id = cache_member_text(identity, "id");
-    argument.name = cache_member_text(identity, "name");
-    argument.replaces = cache_member_text(request, "replaces");
+    argument.directory = runtime_json_text(request, "directory");
+    argument.plugin_directory = runtime_json_text(request, "pluginDir");
+    argument.id = runtime_json_text(identity, "id");
+    argument.name = runtime_json_text(identity, "name");
+    argument.replaces = runtime_json_text(request, "replaces");
     status = cache->deploy(cache->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();

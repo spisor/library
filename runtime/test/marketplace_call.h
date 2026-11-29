@@ -10,6 +10,7 @@
 #include "spisor/json_value.h"
 #include "runtime/marketplace.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -32,10 +33,6 @@ static spisor_status marketplace_last_status = SPISOR_OK;
 
 static inline const runtime_marketplace_definition *marketplace(void) {
     return runtime_marketplace_definition_of();
-}
-
-static inline const char *marketplace_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
 }
 
 /** A member as a value tree into `tree`, NULL when the argument has no such member. */
@@ -67,11 +64,11 @@ static inline cJSON *marketplace_build_tree(const cJSON *argument, spisor_refusa
     runtime_marketplace_build_answer answer = SPISOR_INIT(runtime_marketplace_build_answer);
     cJSON *tree = NULL;
     call.list = marketplace_value(argument, "list", &list);
-    call.built = marketplace_text(argument, "built");
+    call.built = runtime_json_text(argument, "built");
     call.previous = marketplace_value(argument, "previous", &previous);
-    call.token = marketplace_text(argument, "token");
-    call.token_host = marketplace_text(argument, "tokenHost");
-    call.api_base = marketplace_text(argument, "apiBase");
+    call.token = runtime_json_text(argument, "token");
+    call.token_host = runtime_json_text(argument, "tokenHost");
+    call.api_base = runtime_json_text(argument, "apiBase");
     marketplace_last_status = marketplace()->build(marketplace()->context, &call, &answer, refusal);
     if (marketplace_last_status == SPISOR_OK) {
         cJSON *skipped;
@@ -131,10 +128,10 @@ static inline cJSON *marketplace_read_tree(const cJSON *argument, spisor_refusal
     runtime_marketplace_read_argument call = SPISOR_INIT(runtime_marketplace_read_argument);
     runtime_marketplace_copy_answer answer = SPISOR_INIT(runtime_marketplace_copy_answer);
     cJSON *tree = NULL;
-    call.id = marketplace_text(source, "id");
-    call.url = marketplace_text(source, "url");
-    call.text = marketplace_text(argument, "text");
-    call.destination = marketplace_text(argument, "destination");
+    call.id = runtime_json_text(source, "id");
+    call.url = runtime_json_text(source, "url");
+    call.text = runtime_json_text(argument, "text");
+    call.destination = runtime_json_text(argument, "destination");
     marketplace_last_status = marketplace()->read(marketplace()->context, &call, &answer, refusal);
     if (marketplace_last_status == SPISOR_OK) {
         tree = cJSON_CreateObject();
@@ -154,12 +151,12 @@ static inline cJSON *marketplace_lookup_tree(const cJSON *argument, spisor_refus
     const cJSON *pair;
     cJSON *tree = NULL;
     cJSON_ArrayForEach(pair, copies) {
-        pairs[call.copy_count].source = marketplace_text(cJSON_GetObjectItemCaseSensitive(pair, "source"), "id");
+        pairs[call.copy_count].source = runtime_json_text(cJSON_GetObjectItemCaseSensitive(pair, "source"), "id");
         pairs[call.copy_count].copy = marketplace_value(pair, "copy", &trees[call.copy_count]);
         call.copy_count++;
     }
     call.copies = pairs;
-    call.name = marketplace_text(argument, "name");
+    call.name = runtime_json_text(argument, "name");
     marketplace_last_status = marketplace()->lookup(marketplace()->context, &call, &answer, refusal);
     if (marketplace_last_status == SPISOR_NONE) {
         tree = cJSON_CreateObject();
@@ -190,11 +187,11 @@ static inline cJSON *marketplace_remember_tree(const cJSON *argument, spisor_ref
     runtime_marketplace_remember_argument call = SPISOR_INIT(runtime_marketplace_remember_argument);
     runtime_marketplace_remember_answer answer = SPISOR_INIT(runtime_marketplace_remember_answer);
     cJSON *tree = NULL;
-    call.state = marketplace_text(argument, "state");
-    call.marketplace = marketplace_text(argument, "marketplace");
-    call.name = marketplace_text(argument, "name");
-    call.id = marketplace_text(argument, "id");
-    call.accept = marketplace_text(argument, "accept");
+    call.state = runtime_json_text(argument, "state");
+    call.marketplace = runtime_json_text(argument, "marketplace");
+    call.name = runtime_json_text(argument, "name");
+    call.id = runtime_json_text(argument, "id");
+    call.accept = runtime_json_text(argument, "accept");
     call.check_only = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(argument, "record")) ? 1 : 0;
     marketplace_last_status = marketplace()->remember(marketplace()->context, &call, &answer, refusal);
     if (marketplace_last_status == SPISOR_OK) {
