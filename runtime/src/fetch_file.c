@@ -4,6 +4,7 @@
 
 #include "fetch_file.h"
 #include "allocation.h"
+#include "ascii.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -19,18 +20,6 @@
 
 #define FILE_CHUNK 65536
 #define FILE_URL_READ_FIX "check that the local catalog's files are where its index says"
-
-static int is_hex_digit(char character) {
-    return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') ||
-           (character >= 'A' && character <= 'F');
-}
-
-static int hex_value(char character) {
-    if (character >= '0' && character <= '9') {
-        return character - '0';
-    }
-    return (character | 0x20) - 'a' + 10;
-}
 
 static int is_separator_byte(int byte) {
     return byte == '/' || (RUNTIME_HOST_IS_WINDOWS && byte == '\\');
@@ -49,10 +38,11 @@ static decoding percent_decode(const char *encoded, size_t length, char *decoded
             decoded[written++] = encoded[index];
             continue;
         }
-        if (index + 2 >= length || !is_hex_digit(encoded[index + 1]) || !is_hex_digit(encoded[index + 2])) {
+        if (index + 2 >= length || spisor_hex_value(encoded[index + 1]) < 0 ||
+            spisor_hex_value(encoded[index + 2]) < 0) {
             return UNDECODABLE;
         }
-        int byte = hex_value(encoded[index + 1]) * 16 + hex_value(encoded[index + 2]);
+        int byte = spisor_hex_value(encoded[index + 1]) * 16 + spisor_hex_value(encoded[index + 2]);
         if (is_separator_byte(byte)) {
             return ENCODED_SEPARATOR;
         }
