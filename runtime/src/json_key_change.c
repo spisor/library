@@ -35,11 +35,6 @@ static runtime_change_step fail(runtime_change_note *note, const char *reason, c
     return RUNTIME_CHANGE_FAILED;
 }
 
-static runtime_change_step out_of_memory(runtime_change_note *note) {
-    write_note(note, "memory ran out");
-    return RUNTIME_CHANGE_OUT_OF_MEMORY;
-}
-
 static const cJSON *key_of(const cJSON *change) {
     return cJSON_GetObjectItemCaseSensitive(change, "key");
 }
@@ -235,14 +230,14 @@ static runtime_change_step describe_edit(const cJSON *change, cJSON *root, const
     }
     json_edit_outcome outcome = json_edit_set(before->bytes, before->length, key_of(change), value_of(change), edited);
     if (outcome == JSON_EDIT_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (outcome != JSON_EDIT_DONE) {
         return refuse(note, unreadable_object, path);
     }
     return set_what_was_there(record, root, change, missing_from) && set_inverse(record, before, edited)
                ? RUNTIME_CHANGE_DONE
-               : out_of_memory(note);
+               : runtime_change_out_of_memory(note);
 }
 
 static const char *const recorded_members[] = {"file", "key", "value"};
@@ -254,7 +249,7 @@ static int asks_to_create(const cJSON *change) {
 static runtime_change_step record_created(const cJSON *change, cJSON **record, runtime_change_note *note) {
     json_edit_text created = {NULL, 0, {0, 0, 0}};
     if (!json_edit_new_document(key_of(change), value_of(change), &created)) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     *record = runtime_change_record_with(change, recorded_members, 3);
     int complete = *record != NULL && set_number(*record, "createdFrom", 0) &&
@@ -264,7 +259,7 @@ static runtime_change_step record_created(const cJSON *change, cJSON **record, r
     if (!complete) {
         cJSON_Delete(*record);
         *record = NULL;
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     return RUNTIME_CHANGE_DONE;
 }
@@ -273,7 +268,7 @@ static runtime_change_step record_edit(const cJSON *change, cJSON *root, const f
                                        runtime_change_note *note) {
     *record = runtime_change_record_with(change, recorded_members, 3);
     if (*record == NULL) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     json_edit_text edited = {NULL, 0, {0, 0, 0}};
     runtime_change_step step = describe_edit(change, root, before, *record, &edited, note);
@@ -290,7 +285,7 @@ static runtime_change_step prepare_existing(const cJSON *change, const file_byte
     int out_of_memory_reading = 0;
     cJSON *root = object_in(before, &out_of_memory_reading);
     if (out_of_memory_reading) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (root == NULL) {
         return refuse(note, unreadable_object, runtime_json_text(change, "file"));
@@ -307,12 +302,12 @@ runtime_change_step runtime_json_key_prepare(const cJSON *change, cJSON **record
     const char *path = runtime_json_text(change, "file");
     file_bytes before = read_bytes(path);
     if (before.out_of_memory) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (before.bytes == NULL) {
         runtime_entry_kind found = runtime_probe_entry(path);
         if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
-            return out_of_memory(note);
+            return runtime_change_out_of_memory(note);
         }
         if (found == RUNTIME_ENTRY_MISSING && asks_to_create(change)) {
             return record_created(change, record, note);
@@ -330,7 +325,7 @@ static runtime_change_step perform_created(const cJSON *change, cJSON *record, r
     const char *path = runtime_json_text(change, "file");
     json_edit_text created = {NULL, 0, {0, 0, 0}};
     if (!json_edit_new_document(key_of(change), value_of(change), &created)) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     int recorded = set_digest(record, "after", created.bytes, created.length);
     runtime_entry_outcome made = recorded
@@ -338,7 +333,7 @@ static runtime_change_step perform_created(const cJSON *change, cJSON *record, r
                                      : RUNTIME_ENTRY_FAILED;
     spisor_memory_release(created.bytes);
     if (!recorded || made == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (made == RUNTIME_ENTRY_EXISTS) {
         return refuse(note, "something already exists where the JSON file would be created; it was left unchanged",
@@ -357,7 +352,7 @@ static runtime_change_step perform_edit(const cJSON *change, cJSON *record, cons
     int out_of_memory_reading = 0;
     cJSON *root = object_in(current, &out_of_memory_reading);
     if (out_of_memory_reading) {
-        return out_of_memory(note);
+        return runtime_change_out_of_memory(note);
     }
     if (root == NULL) {
         return refuse(note, unreadable_object, path);
@@ -370,7 +365,7 @@ static runtime_change_step perform_edit(const cJSON *change, cJSON *record, cons
         written = spisor_replace_file(path, (const uint8_t *)edited.bytes, edited.length);
     }
     if (written == SPISOR_OUT_OF_MEMORY) {
-        step = out_of_memory(note);
+        step = runtime_change_out_of_memory(note);
     } else if (written != SPISOR_OK) {
         step = fail(note, "the key could not be written", path);
     }
@@ -384,7 +379,7 @@ runtime_change_step runtime_json_key_perform(const cJSON *change, cJSON *record,
     }
     file_bytes current = read_bytes(runtime_json_text(change, "file"));
     if (current.bytes == NULL) {
-        return current.out_of_memory ? out_of_memory(note)
+        return current.out_of_memory ? runtime_change_out_of_memory(note)
                                      : fail(note, "the JSON file could not be read", runtime_json_text(change, "file"));
     }
     runtime_change_step step = perform_edit(change, record, &current, note);
