@@ -15,6 +15,7 @@
 #include "runtime/processes.h"
 #include "spisor/allocation.h"
 #include "spisor/file.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -28,15 +29,6 @@
 #define LONGEST_LIFE_MILLISECONDS 60000.0
 #define DEFAULT_INTERVAL 300.0
 #define NODE_VERSION "22.18.0"
-
-static void pause_milliseconds(long milliseconds) {
-#if defined(_WIN32)
-    Sleep((DWORD)milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
 
 /** Appends "<pid> <arguments...>" to the file SPISOR_FIXTURE_STARTS names, so a test sees every layer started. */
 static void record_start(const host_context *context, int count, char **arguments) {
@@ -199,7 +191,7 @@ static int run(int count, char **arguments) {
     }
     const char *delay = host_text(context.environment, "SPISOR_FIXTURE_START_DELAY");
     if (delay != NULL) {
-        pause_milliseconds(atol(delay));
+        runtime_pause_milliseconds(atol(delay));
     }
     record_start(&context, count, arguments);
     char *identity = identity_of(&context, count, arguments);
@@ -217,7 +209,7 @@ static int run(int count, char **arguments) {
             code = 0;
             break;
         }
-        pause_milliseconds((long)interval);
+        runtime_pause_milliseconds((long)interval);
     }
     spisor_memory_release(identity);
     host_close_context(&context);

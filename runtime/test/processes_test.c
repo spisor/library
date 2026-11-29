@@ -20,6 +20,7 @@
 #include "processes_call.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -354,7 +355,7 @@ static long next_event(void) {
 static void hold_lock_for_a_while(void) {
     runtime_holders_guard *guard = take_lock();
     events.first_in = next_event();
-    pause_milliseconds(200);
+    runtime_pause_milliseconds(200);
     events.first_out = next_event();
     runtime_unlock_holders(guard);
 }
@@ -476,7 +477,7 @@ static void it_waits_for_a_fresh_lock_a_live_process_holds(void) {
     memset((void *)&events, 0, sizeof events);
     write_lock(number_text(self_pid()), 0);
     test_thread waiting = start_thread(0);
-    pause_milliseconds(300);
+    runtime_pause_milliseconds(300);
     CHECK(events.entered == 0);
     char *path = lock_path();
     CHECK(runtime_remove_file_entry(path) == RUNTIME_ENTRY_DONE);
@@ -491,7 +492,7 @@ static void it_waits_for_an_empty_lock_until_it_is_ten_seconds_old(void) {
     memset((void *)&events, 0, sizeof events);
     write_lock("", 0);
     test_thread waiting = start_thread(0);
-    pause_milliseconds(300);
+    runtime_pause_milliseconds(300);
     CHECK(events.entered == 0);
     write_lock("", 20000);
     CHECK(wait_until(has_entered, NULL, 5000));
@@ -515,7 +516,7 @@ static HANDLE open_lock_deleted(void) {
 }
 
 static DWORD WINAPI close_after_a_while(LPVOID handle) {
-    pause_milliseconds(300);
+    runtime_pause_milliseconds(300);
     CloseHandle(handle);
     return 0;
 }
@@ -642,7 +643,7 @@ static void it_only_drops_the_holder_on_release_and_never_signals_the_host(void)
     const cJSON *holders = cJSON_GetObjectItemCaseSensitive(last_release.tree, "holders");
     CHECK(last_release.status == 0 && cJSON_IsArray(holders) && cJSON_GetArraySize(holders) == 0);
     cJSON_Delete(last_release.tree);
-    pause_milliseconds(300);
+    runtime_pause_milliseconds(300);
     CHECK(runtime_process_is_alive(pid));
     record = read_record();
     CHECK(record.pid == pid && record.count == 0);
@@ -735,7 +736,7 @@ static void it_starts_the_host_in_the_environment_and_directory_given(void) {
     cJSON_AddStringToObject(start, "directory", directory);
     hold_starting(start);
     CHECK(wait_until(answer_written, answer_path, 10000));
-    pause_milliseconds(100);
+    runtime_pause_milliseconds(100);
     cJSON *seen = read_json_file(answer_path);
     check_text(text_at(seen, "value"), "kept", "environment value");
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(seen, "path")));
@@ -758,7 +759,7 @@ static cJSON *environment_seen(const char *case_name, cJSON *environment) {
     }
     hold_starting(start);
     CHECK(wait_until(answer_written, answer_path, 10000));
-    pause_milliseconds(100);
+    runtime_pause_milliseconds(100);
     cJSON *seen = read_json_file(answer_path);
     spisor_memory_release(answer_path);
     return seen;
@@ -792,7 +793,7 @@ static void it_never_runs_a_host_whose_record_cannot_be_written(void) {
     CHECK(answer.status == SPISOR_REFUSED);
     const char *message = text_at(answer.tree, "message");
     CHECK(message != NULL && strstr(message, "holders file") != NULL);
-    pause_milliseconds(UNRECORDED_WAIT_MILLISECONDS);
+    runtime_pause_milliseconds(UNRECORDED_WAIT_MILLISECONDS);
     CHECK(spisor_probe_file(ran) != SPISOR_FILE_PRESENT);
     cJSON_Delete(answer.tree);
     spisor_memory_release(holders);
@@ -972,7 +973,7 @@ static void two_holders_share_one_process(void) {
     CHECK(launched_host(&second, 0) == host);
     expect_stamped(host, 2);
     kill_child(&first.process);
-    pause_milliseconds((long)(INTERVAL * 3));
+    runtime_pause_milliseconds((long)(INTERVAL * 3));
     CHECK(runtime_process_is_alive(host));
     runtime_holders_record record = read_record();
     double left[1] = {(double)second.process.pid};
@@ -1006,7 +1007,7 @@ static void it_keeps_the_host_for_an_application_whose_launcher_is_killed_hard(v
     hold_for((double)application.pid);
     expect_stamped(host, 2);
     kill_child(&started.process);
-    pause_milliseconds((long)(INTERVAL * 3));
+    runtime_pause_milliseconds((long)(INTERVAL * 3));
     CHECK(runtime_process_is_alive(host));
     runtime_holders_record record = read_record();
     double left[1] = {(double)application.pid};
@@ -1079,7 +1080,7 @@ static void it_breaks_away_from_a_launcher_s_job_that_allows_it(void) {
         CloseHandle(job);
         job = NULL;
         CHECK(WaitForSingleObject(started.process.handle, 10000) == WAIT_OBJECT_0);
-        pause_milliseconds((long)(INTERVAL * 3));
+        runtime_pause_milliseconds((long)(INTERVAL * 3));
         CHECK(runtime_process_is_alive(host));
         kill_child(&application);
         expect_gone_within_two_intervals(host);
@@ -1160,7 +1161,7 @@ static void it_records_a_run_and_stamps_the_same_record_again(void) {
     char *record = recorded_path("fixture-loader", "{\"a\":\"1.0.0\"}");
     CHECK(record != NULL && spisor_probe_file(record) == SPISOR_FILE_PRESENT);
     double first = recorded_alive_at(record);
-    pause_milliseconds(30);
+    runtime_pause_milliseconds(30);
     catalog_answer again = record_run("fixture-loader", "{\"a\":\"1.0.0\"}", record);
     CHECK(again.status == 0);
     check_text(text_at(again.tree, "record"), record, "stamped record");

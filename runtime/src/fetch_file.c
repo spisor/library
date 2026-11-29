@@ -17,6 +17,7 @@
 #endif
 
 #include "file_stream.h"
+#include "pause.h"
 #include "paths.h"
 
 #define FILE_CHUNK 65536
@@ -171,12 +172,7 @@ static void stall_if_asked(const char *url) {
     if (stalled_url_part == NULL || strstr(url, stalled_url_part) == NULL) {
         return;
     }
-#if defined(_WIN32)
-    Sleep(stall_milliseconds);
-#else
-    struct timespec pause = {(time_t)(stall_milliseconds / 1000), (long)(stall_milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
+    runtime_pause_milliseconds(stall_milliseconds);
 }
 #else
 static void stall_if_asked(const char *url) {

@@ -26,11 +26,7 @@
 
 #ifdef SPISOR_CONFIG_TEST_HOOKS
 #include "config_hooks.h"
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <time.h>
-#endif
+#include "pause.h"
 #endif
 
 #define PORTABLE_CONFIG_FILE "config.json"
@@ -771,15 +767,6 @@ static layer_write chosen_layer(settings_layer layer, const config_targets *targ
 }
 
 #ifdef SPISOR_CONFIG_TEST_HOOKS
-#if defined(_WIN32)
-#define pause_briefly() Sleep(20)
-#else
-static void pause_briefly(void) {
-    struct timespec pause = {0, 20 * 1000000L};
-    nanosleep(&pause, NULL);
-}
-#endif
-
 static char *pause_signals = NULL;
 
 void runtime_config_pause_after_read(const char *signals) {
@@ -800,7 +787,7 @@ static void pause_after_read(void) {
     char *release = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, release_segments, 2);
     (void)spisor_replace_file(paused, (const uint8_t *)"", 0);
     for (int waited = 0; waited < 500 && spisor_probe_file(release) != SPISOR_FILE_PRESENT; waited++) {
-        pause_briefly();
+        runtime_pause_milliseconds(20);
     }
     spisor_memory_release(release);
     spisor_memory_release(paused);

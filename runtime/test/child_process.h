@@ -7,6 +7,7 @@
 
 #include "file_times.h"
 #include "process_alive.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -25,15 +26,6 @@ typedef struct child_process {
     HANDLE handle;
 #endif
 } child_process;
-
-static inline void pause_milliseconds(long milliseconds) {
-#if defined(_WIN32)
-    Sleep((DWORD)milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
 
 #if defined(_WIN32)
 
@@ -142,7 +134,7 @@ static inline int wait_until(int (*condition)(const void *), const void *context
         if (runtime_now_milliseconds() - started > milliseconds) {
             return 0;
         }
-        pause_milliseconds(20);
+        runtime_pause_milliseconds(20);
     }
     return 1;
 }
