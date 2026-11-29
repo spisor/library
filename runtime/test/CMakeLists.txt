@@ -94,6 +94,8 @@ if(WIN32)
 endif()
 
 runtime_test(sha256_file_test $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(pause_test $<TARGET_OBJECTS:runtime_secret_store>)
+set_tests_properties(pause_test PROPERTIES TIMEOUT 30)
 runtime_test(identity_test $<TARGET_OBJECTS:runtime_identity_resolve> $<TARGET_OBJECTS:runtime_identity_also_at>
     $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_secret_store>)
 
