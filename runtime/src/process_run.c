@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "cache_refusal.h"
+#include "pause.h"
 #include "utf8_text.h"
 
 #define POLL_MILLISECONDS 10
@@ -349,11 +350,6 @@ static double now_milliseconds(void) {
     return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
 }
 
-static void pause_briefly(void) {
-    struct timespec pause = {0, 10 * 1000000L};
-    nanosleep(&pause, NULL);
-}
-
 static size_t argument_count(const cJSON *arguments) {
     size_t count = 0;
     for (const cJSON *argument = arguments == NULL ? NULL : arguments->child; argument != NULL; argument = argument->next) {
@@ -446,7 +442,7 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
         if (open) {
             open = drain(descriptor, collected);
         } else if (exited_at == 0) {
-            pause_briefly();
+            runtime_pause_milliseconds(POLL_MILLISECONDS);
         }
         int status = 0;
         pid_t waited = exited_at == 0 ? waitpid(child, &status, WNOHANG) : child;

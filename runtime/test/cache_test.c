@@ -26,6 +26,7 @@
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 #include "host_path.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -1319,19 +1320,12 @@ static DWORD WINAPI sweeping_entry(LPVOID argument) {
     return 0;
 }
 
-static void pause_milliseconds(unsigned milliseconds) {
-    Sleep(milliseconds);
-}
 #else
 static void *sweeping_entry(void *argument) {
     sweep_in_background(argument);
     return NULL;
 }
 
-static void pause_milliseconds(unsigned milliseconds) {
-    struct timespec delay = {(time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000L};
-    nanosleep(&delay, NULL);
-}
 #endif
 
 static void it_sweeps_only_while_it_holds_the_registry_lock(void) {
@@ -1349,7 +1343,7 @@ static void it_sweeps_only_while_it_holds_the_registry_lock(void) {
     pthread_t thread;
     CHECK(pthread_create(&thread, NULL, sweeping_entry, &job) == 0);
 #endif
-    pause_milliseconds(300);
+    runtime_pause_milliseconds(300);
     CHECK(!job.finished);
     CHECK(bundle_present("a", "1.0.0"));
     spisor_unlock(guard);

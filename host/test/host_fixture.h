@@ -10,6 +10,7 @@
 #include "process_alive.h"
 #include "registry.h"
 #include "registry_call.h"
+#include "pause.h"
 
 #if defined(_WIN32)
 #include "command_line_windows.h"
@@ -215,7 +216,7 @@ static inline int program_wait(program *run, unsigned milliseconds) {
         if (waited < 0 || runtime_now_milliseconds() - started > milliseconds) {
             return 0;
         }
-        pause_milliseconds(10);
+        runtime_pause_milliseconds(10);
     }
 }
 
@@ -354,7 +355,7 @@ static inline void finish_world(host_world *world) {
     spisor_memory_release(world->portable_secrets);
     spisor_memory_release(world->activations);
     for (int attempt = 0; attempt < 50 && runtime_remove_tree(world->base.root) != SPISOR_OK; attempt++) {
-        pause_milliseconds(200);
+        runtime_pause_milliseconds(200);
     }
     finish_install_base(&world->base);
 }
@@ -605,7 +606,7 @@ static inline cJSON *await_application(const host_world *world, const char *tag)
     double started = runtime_now_milliseconds();
     cJSON *start = NULL;
     while ((start = application_start(world, tag)) == NULL && runtime_now_milliseconds() - started < START_TIMEOUT) {
-        pause_milliseconds(25);
+        runtime_pause_milliseconds(25);
     }
     if (start == NULL) {
         fprintf(stderr, "the application %s did not start\n", tag);
@@ -642,7 +643,7 @@ static inline long await_holders(const host_world *world, const char *id, int co
         if (found != 0) {
             return found;
         }
-        pause_milliseconds(25);
+        runtime_pause_milliseconds(25);
     }
     fprintf(stderr, "%s was never held by %d\n", id, count);
     check_failures++;
@@ -655,7 +656,7 @@ static inline int gone_within(long pid, double milliseconds) {
         if (runtime_now_milliseconds() - started > milliseconds) {
             return 0;
         }
-        pause_milliseconds(25);
+        runtime_pause_milliseconds(25);
     }
     return 1;
 }
@@ -779,7 +780,7 @@ static inline char *await_starts_holding(const host_world *world, const char *pa
     char *starts = text_in(world->starts, "");
     while ((starts == NULL || strstr(starts, part) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
         spisor_memory_release(starts);
-        pause_milliseconds(25);
+        runtime_pause_milliseconds(25);
         starts = text_in(world->starts, "");
     }
     return starts;

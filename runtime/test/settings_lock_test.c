@@ -29,6 +29,7 @@
 #include "spisor/file.h"
 #include "spisor/path.h"
 #include "host_path.h"
+#include "pause.h"
 
 /** One settings write a thread makes: key set to true in the portable layer of home. */
 typedef struct settings_write {
@@ -37,15 +38,6 @@ typedef struct settings_write {
     const char *key;
     spisor_status status;
 } settings_write;
-
-static void pause_milliseconds(long milliseconds) {
-#if defined(_WIN32)
-    Sleep((DWORD)milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
 
 static void write_setting(settings_write *write) {
     cJSON *argument = cJSON_CreateObject();
@@ -99,7 +91,7 @@ static int wait_for(const char *path) {
         if (spisor_probe_file(path) == SPISOR_FILE_PRESENT) {
             return 1;
         }
-        pause_milliseconds(20);
+        runtime_pause_milliseconds(20);
     }
     return 0;
 }
@@ -125,7 +117,7 @@ static void keeps_both_keys_of_two_writers_one_paused_between_its_read_and_its_w
     writer_thread first_thread = start_writer(&first);
     CHECK(wait_for(paused));
     writer_thread second_thread = start_writer(&second);
-    pause_milliseconds(500);
+    runtime_pause_milliseconds(500);
     CHECK(spisor_replace_file(release, (const uint8_t *)"", 0) == SPISOR_OK);
     join_writer(first_thread);
     join_writer(second_thread);

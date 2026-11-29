@@ -2,6 +2,7 @@
 #include "spisor/allocation.h"
 
 #include "cache_marker.h"
+#include "pause.h"
 
 static void runs_the_application_with_its_arguments_answers_its_exit_code_and_the_background_host_stops(void) {
     host_world world;
@@ -64,7 +65,7 @@ static void shares_one_background_process_between_two_launchers(void) {
     CHECK(await_holders(&world, BACKGROUND_ID, 4) == background);
     release_application(&world, "first");
     CHECK(program_finish(&first, 30000) == 0);
-    pause_milliseconds(INTERVAL_MILLISECONDS * 3);
+    runtime_pause_milliseconds(INTERVAL_MILLISECONDS * 3);
     CHECK(runtime_process_is_alive((double)background));
     expect_holders(&world, BACKGROUND_ID, second.child.pid, started_pid(second_started), "kept for the second");
     release_application(&world, "second");
@@ -89,7 +90,7 @@ static void keeps_the_application_and_its_background_host_after_a_hard_killed_la
     long background = await_holders(&world, BACKGROUND_ID, 2);
     kill_child(&launcher.child);
     release_child(&launcher.child);
-    pause_milliseconds(INTERVAL_MILLISECONDS * 3);
+    runtime_pause_milliseconds(INTERVAL_MILLISECONDS * 3);
     CHECK(runtime_process_is_alive((double)application));
     CHECK(runtime_process_is_alive((double)background));
     expect_holders(&world, BACKGROUND_ID, application, 0, "held by the application alone");

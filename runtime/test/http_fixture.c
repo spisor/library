@@ -32,6 +32,8 @@ typedef int fixture_socket;
 #define SEND_FLAGS 0
 #endif
 
+#include "pause.h"
+
 #define REQUEST_LIMIT 8192
 #define LOG_LIMIT 65536
 
@@ -51,15 +53,6 @@ struct http_fixture {
     pthread_t thread;
 #endif
 };
-
-static void pause_milliseconds(unsigned milliseconds) {
-#if defined(_WIN32)
-    Sleep(milliseconds);
-#else
-    struct timespec duration = {(time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000L};
-    nanosleep(&duration, NULL);
-#endif
-}
 
 static void send_all(fixture_socket connection, const char *bytes, size_t length) {
     size_t sent = 0;
@@ -166,7 +159,7 @@ static void answer_route(fixture_socket connection, const http_route *route, con
         return;
     }
     if (route->stall_milliseconds > 0) {
-        pause_milliseconds(route->stall_milliseconds);
+        runtime_pause_milliseconds(route->stall_milliseconds);
     }
     int length = snprintf(status_line, sizeof status_line, "HTTP/1.1 %d Fixture\r\nConnection: close\r\n%s",
                           route->status, route->extra_headers == NULL ? "" : route->extra_headers);

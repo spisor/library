@@ -5,6 +5,7 @@
 #include "file_times.h"
 #include "host_references.h"
 #include "run_records.h"
+#include "pause.h"
 
 #if !defined(_WIN32)
 #include <time.h>
@@ -791,15 +792,6 @@ static void it_refuses_a_host_id_that_is_no_plain_file_name(void) {
     finish_base();
 }
 
-static void pause_milliseconds(unsigned milliseconds) {
-#if defined(_WIN32)
-    Sleep(milliseconds);
-#else
-    struct timespec pause = {(time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
-
 static int references_name(const char *host, const char *fragment) {
     char rest[512];
     snprintf(rest, sizeof rest, "bundles/%s.json", host);
@@ -828,7 +820,7 @@ static void it_lets_a_start_finish_while_a_check_s_download_is_stalled(void) {
     CHECK(pthread_create(&thread, NULL, checking_entry, &job) == 0);
 #endif
     for (int waited = 0; waited < 100 && !references_name(TEST_HOST, "slow"); waited++) {
-        pause_milliseconds(50);
+        runtime_pause_milliseconds(50);
     }
     CHECK(references_name(TEST_HOST, "slow"));
     double started_at = runtime_now_milliseconds();

@@ -15,6 +15,7 @@
 #include "file_times.h"
 #include "json_service.h"
 #include "node_json_file.h"
+#include "pause.h"
 #include "processes_holders.h"
 #include "spisor/status.h"
 #include "spisor/file.h"
@@ -34,15 +35,6 @@
 #define READY_EXTENSION ".ready.json"
 #define POLL_MILLISECONDS 50
 #define NOT_READY_FIX "try the launch again; if the session host keeps failing to start, turn off the plugins the settings enable"
-
-static void pause_milliseconds(unsigned milliseconds) {
-#if defined(_WIN32)
-    Sleep(milliseconds);
-#else
-    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
-    nanosleep(&pause, NULL);
-#endif
-}
 
 static char *ready_path(const char *state, const char *host_id) {
     char *problem = NULL;
@@ -165,7 +157,7 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
             *refusal = timeout_refusal(host_id, timeout);
             settled = 1;
         } else if (!settled) {
-            pause_milliseconds(POLL_MILLISECONDS);
+            runtime_pause_milliseconds(POLL_MILLISECONDS);
         }
     }
     spisor_memory_release(path);

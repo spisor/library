@@ -29,6 +29,7 @@
 #include "sha256_file.h"
 #include "timestamp_text.h"
 #include "tree_snapshot.h"
+#include "pause.h"
 
 #define ENTRY_LOADER "entry-loader"
 #define CLAUDE_LOADER "claude-loader"
@@ -1073,7 +1074,7 @@ static int marker_exists(void) {
 
 static int marker_written(void) {
     for (int waited = 0; waited < 10000 && !marker_exists(); waited += 50) {
-        pause_milliseconds(50);
+        runtime_pause_milliseconds(50);
     }
     return marker_exists();
 }
@@ -1120,7 +1121,7 @@ static int started_and_recorded_or_nothing(void) {
     if (last_status == SPISOR_OK) {
         kept = holders_name_started_host() && started_host_ran;
     } else {
-        pause_milliseconds(UNSTARTED_WAIT_MILLISECONDS);
+        runtime_pause_milliseconds(UNSTARTED_WAIT_MILLISECONDS);
         kept = spisor_probe_file(start_marker) != SPISOR_FILE_PRESENT &&
             !exists_in(base.state, "processes/" STARTED_HOST ".json");
     }
