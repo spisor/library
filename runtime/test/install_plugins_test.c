@@ -26,7 +26,7 @@ static void place_binary(const install_base *base, const char *name) {
     snprintf(file, sizeof file, "%s.cmd", name);
     write_in(base->path, file, "@echo off\r\n");
 #else
-    char *path = joined(base->path, name);
+    char *path = runtime_joined(base->path, name);
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -36,7 +36,7 @@ static void place_binary(const install_base *base, const char *name) {
 static void make_application_home(const install_base *base, const char *application) {
     char rest[128];
     snprintf(rest, sizeof rest, "homes/%s", application);
-    char *home = joined(base->user, rest);
+    char *home = runtime_joined(base->user, rest);
     CHECK(spisor_make_directories(home) == SPISOR_OK);
     spisor_memory_release(home);
 }
@@ -130,7 +130,7 @@ static void expect_answered(const plugins_result *result, const char *label) {
 /** The plugin ids ui's session answers for host (NULL for spisor-host), as one JSON array. */
 static cJSON *session_plugins(const install_base *base, const char *host) {
     const runtime_ui_definition *ui = (const runtime_ui_definition *)runtime_ui_definition_of();
-    char *secrets = joined(base->state, "secrets");
+    char *secrets = runtime_joined(base->state, "secrets");
     runtime_places_answer places;
     memset(&places, 0, sizeof places);
     places.size = (uint32_t)sizeof places;
@@ -185,7 +185,7 @@ static void expect_enabled_in(const char *home, const char *plugin, int enabled,
 static char *loader_home(const install_base *base, const char *application) {
     char rest[128];
     snprintf(rest, sizeof rest, "homes/%s", application);
-    return joined(base->user, rest);
+    return runtime_joined(base->user, rest);
 }
 
 /** Every file and folder a host's settings and records hold, outside the cache: what install.plugins may not touch. */
@@ -222,7 +222,7 @@ static void a_rows_plugin_becomes_enabled_for_the_loader_and_its_next_session_li
     prepare_world(&base, "row");
     char *claude_home = loader_home(&base, "claude");
     char *codex_home = loader_home(&base, "codex");
-    char *own_home = joined(base.state, "home/spisor-host");
+    char *own_home = runtime_joined(base.state, "home/spisor-host");
     char *codex_before = host_snapshot(&base, CODEX, codex_home);
     char *own_before = host_snapshot(&base, "spisor-host", own_home);
     char *portable_before = tree_snapshot(base.portable, NULL);
@@ -254,7 +254,7 @@ static void no_host_installs_for_spisor_host_alone(void) {
     install_base base;
     prepare_world(&base, "own");
     char *claude_home = loader_home(&base, "claude");
-    char *own_home = joined(base.state, "home/spisor-host");
+    char *own_home = runtime_joined(base.state, "home/spisor-host");
     char *claude_before = host_snapshot(&base, CLAUDE, claude_home);
     plugins_result result = install_one(&base, NULL, "wanted");
     expect_answered(&result, "spisor-host's install");

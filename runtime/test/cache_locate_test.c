@@ -12,7 +12,7 @@ typedef struct bundle {
 static void installed(const char *id, const char *version, bundle shape) {
     char rest[512];
     snprintf(rest, sizeof rest, "bundles/%s/%s", id, version);
-    char *directory = joined(cache, rest);
+    char *directory = runtime_joined(cache, rest);
     char manifest[512];
     snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"api\":1,\"version\":\"%s\",\"entry\":\"index.js\"}", id,
              shape.manifest_version == NULL ? version : shape.manifest_version);

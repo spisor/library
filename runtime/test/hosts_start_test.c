@@ -491,7 +491,7 @@ static void a_refused_session_start_publishes_its_refusal(void) {
     start_world("start-refusal-published");
     catalog_answer started = start_host(1);
     CHECK(started.status == SPISOR_REFUSED);
-    char *path = joined(state, "processes/" TEST_HOST ".ready.json");
+    char *path = runtime_joined(state, "processes/" TEST_HOST ".ready.json");
     cJSON *record = read_json_file(path);
     CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "pid")) == (double)current_process_id());
     check_text(text_at(record, "refused"), text_at(started.tree, "message"), "published refusal");
@@ -588,7 +588,7 @@ static void a_consumer_whose_only_provider_runs_in_the_other_layer_is_refused(vo
     CHECK(message != NULL && strstr(message, "compiled-provider (fixture-one)") != NULL);
     expect_fix(started, "enable a provider of forebay.provider written in the consumer's language, or disable consumer",
                "the split fix");
-    char *path = joined(state, "processes/" TEST_HOST ".ready.json");
+    char *path = runtime_joined(state, "processes/" TEST_HOST ".ready.json");
     cJSON *record = read_json_file(path);
     check_text(text_at(record, "refused"), message, "the split refusal published");
     cJSON_Delete(record);
@@ -871,7 +871,7 @@ static void lay_out_two_split_layers(const char *label) {
 static void expect_published_refusal(const char *identity, const char *part, const char *label) {
     char rest[256];
     snprintf(rest, sizeof rest, "processes/%s.ready.json", identity);
-    char *path = joined(state, rest);
+    char *path = runtime_joined(state, rest);
     cJSON *record = read_json_file(path);
     const char *refused = text_at(record, "refused");
     if (refused == NULL || strstr(refused, part) == NULL) {

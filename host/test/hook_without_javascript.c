@@ -67,7 +67,7 @@ static void install_claude_code_loader(host_world *world) {
 
 /** Takes away what a SessionStart puts back: the run reference it records and the application its registration names. */
 static void forget_what_a_start_records(const host_world *world) {
-    char *references = joined(world->base.state, "bundles/" LOADER_ID ".json");
+    char *references = runtime_joined(world->base.state, "bundles/" LOADER_ID ".json");
     CHECK(runtime_remove_file_entry(references) == RUNTIME_ENTRY_DONE);
     cJSON *registration = json_in(world->base.state, "hosts/" LOADER_ID ".json");
     CHECK(registration != NULL);
@@ -159,11 +159,11 @@ static void a_session_start_with_no_javascript_on_path_registers_records_and_fin
 
 /** A folder holding node and bun that only record being started. */
 static char *javascript_trap_folder(const host_world *world) {
-    char *folder = joined(world->base.root, "trap");
+    char *folder = runtime_joined(world->base.root, "trap");
     for (size_t index = 0; index < sizeof JAVASCRIPT_RUNTIMES / sizeof JAVASCRIPT_RUNTIMES[0]; index++) {
         char name[64];
         snprintf(name, sizeof name, "%s" EXECUTABLE_ENDING, JAVASCRIPT_RUNTIMES[index]);
-        char *path = joined(folder, name);
+        char *path = runtime_joined(folder, name);
         copy_file(JAVASCRIPT_TRAP_PATH, path);
         spisor_memory_release(path);
     }
@@ -200,7 +200,7 @@ static void a_session_start_starts_no_node_or_bun_even_when_one_is_on_path(void)
     spisor_memory_release(machine_path);
     char *path = spisor_memory_allocate(strlen(trap) + strlen(stripped) + 2);
     sprintf(path, "%s" PATH_SEPARATOR "%s", trap, stripped);
-    char *started = joined(world.base.root, "javascript-started.txt");
+    char *started = runtime_joined(world.base.root, "javascript-started.txt");
     run_with_trap(&world, &hook, path, started);
     if (spisor_probe_file(started) == SPISOR_FILE_PRESENT) {
         char *what = read_text_file(started);
@@ -230,7 +230,7 @@ static void a_shim_of_node_or_bun_counts_as_a_javascript_runtime(void) {
         snprintf(rest, sizeof rest, "shim-%zu/%s", index, SHIMS[index]);
         write_in(world.base.root, rest, "shim");
         snprintf(rest, sizeof rest, "shim-%zu", index);
-        char *folder = joined(world.base.root, rest);
+        char *folder = runtime_joined(world.base.root, rest);
         if (!holds_javascript_runtime(folder)) {
             fprintf(stderr, "%s was not taken for a JavaScript runtime\n", SHIMS[index]);
             check_failures++;

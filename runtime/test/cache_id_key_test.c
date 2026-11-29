@@ -7,7 +7,7 @@
 static void installed_in_folder(const char *folder, const char *version) {
     char rest[512];
     snprintf(rest, sizeof rest, "bundles/%s/%s", folder, version);
-    char *directory = joined(cache, rest);
+    char *directory = runtime_joined(cache, rest);
     char manifest[256];
     snprintf(manifest, sizeof manifest, "{\"importName\":\"a\",\"api\":1,\"version\":\"%s\",\"entry\":\"index.js\"}", version);
     const char *contents[2] = {manifest, "export default {};"};

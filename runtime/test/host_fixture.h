@@ -262,7 +262,7 @@ static inline void hold_the_loader(void) {
 /** How many run records the loader has, which a start writes and its stop removes. */
 static inline size_t run_record_count(void) {
     runtime_directory_listing listing = {NULL, 0};
-    char *directory = joined(state, "bundles/runs/" LOADER);
+    char *directory = runtime_joined(state, "bundles/runs/" LOADER);
     size_t count;
     CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
     count = listing.count;

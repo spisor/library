@@ -63,7 +63,7 @@ static void install_plugin_in(const char *id, const char *language, const char *
 
 /** Writes `name` holding `content` into `directory` and records its size in `sizes`. */
 static void write_sized(const char *directory, const char *name, const char *content, cJSON *hashes, cJSON *sizes) {
-    char *path = joined(directory, name);
+    char *path = runtime_joined(directory, name);
     char sha256[NAULA_SHA256_HEX_SIZE];
     write_file(path, content);
     sha256_of_text(content, sha256);
@@ -95,7 +95,7 @@ static void install_language_host(const char *language, const char *runtime, int
     cJSON_AddStringToObject(item, "latest", LAYER_VERSION);
     cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_AddObjectToObject(item, "versions"), LAYER_VERSION), "files");
     snprintf(rest, sizeof rest, "bundles/%s/" LAYER_VERSION, layer_id);
-    char *directory = joined(cache, rest);
+    char *directory = runtime_joined(cache, rest);
     cJSON *hashes = cJSON_CreateObject();
     cJSON *sizes = cJSON_CreateObject();
     snprintf(host_json, sizeof host_json, "{\"entry\":\"%s\"%s}", entry,
@@ -230,7 +230,7 @@ static char *entry_path(const char *language) {
     char entry[128];
     entry_of(language, entry, sizeof entry);
     snprintf(rest, sizeof rest, "bundles/%s-host/" LAYER_VERSION "/%s", language, entry);
-    return joined(cache, rest);
+    return runtime_joined(cache, rest);
 }
 
 /**
