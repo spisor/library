@@ -39,3 +39,17 @@ jobs:
       cmake_test: >-
         ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
         && ctest --test-dir build -C Release -V -R "_cost$"
+  parity:
+    uses: intisy/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build build --config Release --target parity_test'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
+
+  promote:
+    needs: [test, sanitized, release, parity]
+    uses: intisy/workflows/.github/workflows/promote.yml@main
+    permissions:
+      contents: write
