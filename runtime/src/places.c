@@ -12,11 +12,11 @@
 #include "text_copy.h"
 
 static const char *usable_override(const cJSON *environment, const char *name, int windows) {
-    const cJSON *entry = cJSON_GetObjectItemCaseSensitive(environment, name);
-    if (!cJSON_IsString(entry) || entry->valuestring[0] == '\0') {
+    const char *value = runtime_environment_variable(environment, name, windows);
+    if (value == NULL || value[0] == '\0') {
         return NULL;
     }
-    return spisor_path_is_absolute(windows, entry->valuestring) ? entry->valuestring : NULL;
+    return spisor_path_is_absolute(windows, value) ? value : NULL;
 }
 
 static char *join_two(int windows, const char *base, const char *name) {

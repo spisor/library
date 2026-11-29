@@ -16,6 +16,7 @@
 #include "processes_holders.h"
 #include "run_records.h"
 #include "spisor/file.h"
+#include "user_home.h"
 
 #define WRITABLE_STATE_FIX "check that SPISOR_STATE names a writable folder, then try again"
 
@@ -26,7 +27,7 @@ cJSON *runtime_processes_state_refusal(const char *what, const char *path) {
 
 static int is_named_earlier(const cJSON *environment, const cJSON *variable) {
     for (const cJSON *earlier = environment->child; earlier != variable; earlier = earlier->next) {
-        if (strcmp(earlier->string, variable->string) == 0) {
+        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, earlier->string, variable->string)) {
             return 1;
         }
     }

@@ -8,6 +8,7 @@
 #include "allocation.h"
 #include "host_service.h"
 #include "host_output.h"
+#include "user_home.h"
 #include "wide_path.h"
 #include "windows_command.h"
 #include "windows_process.h"
@@ -18,7 +19,7 @@
 /** The command shell environment names under ComSpec, matched ignoring case, else this process's own, else cmd.exe. */
 static wchar_t *command_shell_of(const cJSON *environment) {
     for (const cJSON *entry = environment == NULL ? NULL : environment->child; entry != NULL; entry = entry->next) {
-        if (_stricmp(entry->string, "ComSpec") == 0 && cJSON_IsString(entry)) {
+        if (runtime_environment_names_match(1, entry->string, "ComSpec") && cJSON_IsString(entry)) {
             return runtime_windows_text(entry->valuestring);
         }
     }

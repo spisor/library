@@ -560,8 +560,10 @@ instead of calling cJSON directly, and is told whether memory or the text failed
   before cJSON reads the text.
 - **A duplicated key keeps its first position and its last value**, so every cJSON lookup and
   iteration over the tree sees what JavaScript sees.
-- **Environment lookups are case-sensitive, except on Windows**, where names match ignoring ASCII
-  case, as the host's `process.env` matches them.
+- **Environment names are case-sensitive, except on Windows**, where they match ordinally ignoring
+  case, as Windows compares them: every check, read and block C makes of an environment matches names
+  through `runtime_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
+  and refused, and two variables elsewhere.
 
 ## The one command
 
