@@ -1,5 +1,7 @@
 #if defined(__linux__)
 #define _GNU_SOURCE
+#elif defined(__APPLE__)
+#define _DARWIN_C_SOURCE
 #elif !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -13,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "action_cancel.h"
 #include "cache_refusal.h"
 #include "pause.h"
 #include "utf8_text.h"
@@ -133,6 +136,9 @@ typedef struct windows_run {
     int errors_captured;
     wchar_t *environment;
     int out_of_memory;
+    runtime_processes_cancel *cancel;
+    HANDLE job;
+    int cancelled;
 } windows_run;
 
 static int open_output_pipe(windows_run *run) {
@@ -193,13 +199,18 @@ static void close_handle(HANDLE *handle) {
     *handle = NULL;
 }
 
-/** prepare for a run whose standard error is taken and whose environment is environment. */
-static int prepare_reporting_errors(windows_run *run, const cJSON *environment) {
+/**
+ * prepare for a run whose standard error is taken and whose environment is environment, and with a cancel, in a job of
+ * its own that the cancel stops whole.
+ */
+static int prepare_reporting_errors(windows_run *run, const cJSON *environment, runtime_processes_cancel *cancel) {
     int prepared = prepare(run, 1);
     run->errors_captured = 1;
     run->environment = runtime_windows_environment_block(environment);
     run->out_of_memory = run->out_of_memory || run->environment == NULL;
-    return prepared && run->environment != NULL;
+    run->cancel = cancel;
+    run->job = cancel == NULL ? NULL : CreateJobObjectW(NULL, NULL);
+    return prepared && run->environment != NULL && (cancel == NULL || run->job != NULL);
 }
 
 static void release(windows_run *run) {
@@ -210,6 +221,7 @@ static void release(windows_run *run) {
     close_handle(&run->input);
     close_handle(&run->output_read);
     close_handle(&run->output_write);
+    close_handle(&run->job);
 }
 
 static int create(const wchar_t *application, wchar_t *line, windows_run *run, PROCESS_INFORMATION *information) {
@@ -219,7 +231,7 @@ static int create(const wchar_t *application, wchar_t *line, windows_run *run, P
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     HANDLE taken = run->output_write != NULL ? run->output_write : run->null;
     DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
-                  (run->environment != NULL ? CREATE_UNICODE_ENVIRONMENT : 0);
+                  (run->environment != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) | (run->job != NULL ? CREATE_SUSPENDED : 0);
     startup.StartupInfo.hStdInput = run->input != NULL ? run->input : run->null;
     startup.StartupInfo.hStdOutput = run->errors_captured ? run->null : taken;
     startup.StartupInfo.hStdError = run->errors_captured ? taken : run->null;
@@ -280,6 +292,31 @@ static int await_exit(windows_run *run, HANDLE process, unsigned timeout_millise
     return read;
 }
 
+/**
+ * Puts the suspended child in the run's job, given to its cancel, then lets it run; 0 after stopping a child the job
+ * would not take.
+ *
+ * @implNote The child starts suspended so it is in the job before it can start a process of its own, which the job
+ * then holds too.
+ */
+static int join_job(windows_run *run, PROCESS_INFORMATION *information) {
+    if (!AssignProcessToJobObject(run->job, information->hProcess)) {
+        DWORD error = GetLastError();
+        TerminateProcess(information->hProcess, 1);
+        WaitForSingleObject(information->hProcess, 5000);
+        SetLastError(error);
+        return 0;
+    }
+    runtime_cancel_attach(run->cancel, run->job);
+    ResumeThread(information->hThread);
+    return 1;
+}
+
+static void close_process(PROCESS_INFORMATION *information) {
+    CloseHandle(information->hThread);
+    CloseHandle(information->hProcess);
+}
+
 /** Runs executable with the handles of run, which prepared says were made, answering as runtime_run_to_exit does. */
 static int run_prepared(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
                         int64_t *exit_code, char **output, char **problem, windows_run *run, int prepared) {
@@ -288,15 +325,19 @@ static int run_prepared(const char *executable, const cJSON *arguments, unsigned
     wchar_t *line = runtime_windows_command_line(executable, arguments);
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
     run_output collected = {{0}, 0, run->errors_captured, 0};
-    int started = application != NULL && line != NULL && prepared && create(application, line, run, &information);
+    int created = application != NULL && line != NULL && prepared && create(application, line, run, &information);
+    int started = created && (run->job == NULL || join_job(run, &information));
     DWORD error = started ? ERROR_SUCCESS : GetLastError();
     int out_of_memory = application == NULL || line == NULL || run->out_of_memory;
     int exited = 0;
+    if (created && !started) {
+        close_process(&information);
+    }
     if (started) {
         close_handle(&run->output_write);
         exited = await_exit(run, information.hProcess, timeout_milliseconds, exit_code, &collected);
-        CloseHandle(information.hThread);
-        CloseHandle(information.hProcess);
+        run->cancelled = run->job != NULL && runtime_cancel_detach(run->cancel);
+        close_process(&information);
     }
     release(run);
     spisor_memory_release(line);
@@ -331,16 +372,20 @@ int runtime_run_between_files(const char *executable, const cJSON *arguments, un
     return ran;
 }
 
-int runtime_run_reporting_errors(const char *executable, const cJSON *arguments, const cJSON *environment,
-                                 int64_t *exit_code, char **errors, char **problem) {
+int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *exit_code, char **errors, int *cancelled,
+                                 char **problem) {
     windows_run run;
     *problem = NULL;
-    if (!is_text_environment(environment)) {
-        *problem = problem_of(executable, NOT_TEXT_ENVIRONMENT);
+    *cancelled = 0;
+    if (!is_text_environment(reported->environment)) {
+        *problem = problem_of(reported->executable, NOT_TEXT_ENVIRONMENT);
         return 0;
     }
-    int prepared = prepare_reporting_errors(&run, environment);
-    return run_prepared(executable, arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem, &run, prepared);
+    int prepared = prepare_reporting_errors(&run, reported->environment, reported->cancel);
+    int ran = run_prepared(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,
+                           &run, prepared);
+    *cancelled = run.cancelled;
+    return ran;
 }
 
 #else
@@ -362,6 +407,8 @@ typedef struct run_files {
     const char *output;
     int taken_descriptor;
     char **environment;
+    runtime_processes_cancel *cancel;
+    int cancelled;
 } run_files;
 
 /** Adds descriptor's action: the pipe's write end when it is the taken one, else file, else the null device. */
@@ -374,6 +421,31 @@ static int add_descriptor(posix_spawn_file_actions_t *actions, int descriptor, c
         return posix_spawn_file_actions_addopen(actions, descriptor, file, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     }
     return posix_spawn_file_actions_addopen(actions, descriptor, "/dev/null", O_WRONLY, 0);
+}
+
+/**
+ * posix_spawn, with `own_group` the child leading a process group of its own, whose id is its pid.
+ *
+ * @implNote The parent sets the group too, as the classic race fix does, so a stop sent right after the spawn
+ * returns reaches the group whether or not the child has set it yet; its refusal once the child has run is expected.
+ */
+static int spawn_grouped(pid_t *child, const char *executable, const posix_spawn_file_actions_t *actions, char **list,
+                         char **environment, int own_group) {
+    posix_spawnattr_t attributes;
+    if (!own_group) {
+        return posix_spawn(child, executable, actions, NULL, list, environment);
+    }
+    if (posix_spawnattr_init(&attributes) != 0) {
+        return ENOMEM;
+    }
+    int error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    error = error != 0 ? error : posix_spawnattr_setpgroup(&attributes, 0);
+    error = error != 0 ? error : posix_spawn(child, executable, actions, &attributes, list, environment);
+    posix_spawnattr_destroy(&attributes);
+    if (error == 0) {
+        setpgid(*child, *child);
+    }
+    return error;
 }
 
 static int spawn_silenced(const char *executable, char **list, const int *output_pipe, const run_files *files,
@@ -392,7 +464,7 @@ static int spawn_silenced(const char *executable, char **list, const int *output
         }
     }
     char **environment = files->environment != NULL ? files->environment : environ;
-    error = error != 0 ? error : posix_spawn(child, executable, &actions, NULL, list, environment);
+    error = error != 0 ? error : spawn_grouped(child, executable, &actions, list, environment, files->cancel != NULL);
     posix_spawn_file_actions_destroy(&actions);
     return error;
 }
@@ -412,11 +484,42 @@ static int drain(int descriptor, run_output *collected) {
     return read_now > 0 || (read_now < 0 && errno == EINTR);
 }
 
-static void stop(pid_t child) {
+/** Takes the run's group back from its cancel, once, before its child is reaped. */
+static void take_group_back(run_files *files) {
+    if (files->cancel != NULL) {
+        files->cancelled = runtime_cancel_detach(files->cancel);
+        files->cancel = NULL;
+    }
+}
+
+static void stop(pid_t child, run_files *files) {
     int status = 0;
     kill(child, SIGKILL);
+    take_group_back(files);
     while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
     }
+}
+
+/**
+ * child's pid once it has exited, reaped and its status in *status; 0 while it runs; -1 when it cannot be waited for.
+ *
+ * @implNote The exit is seen without reaping (WNOWAIT), so the group goes back from the cancel while the child's pid,
+ * which names the group, cannot yet be given to another process.
+ */
+static pid_t reap_if_exited(pid_t child, int *status, run_files *files) {
+    siginfo_t exited;
+    memset(&exited, 0, sizeof exited);
+    if (waitid(P_PID, (id_t)child, &exited, WEXITED | WNOHANG | WNOWAIT) != 0) {
+        return -1;
+    }
+    if (exited.si_pid != child) {
+        return 0;
+    }
+    take_group_back(files);
+    pid_t reaped;
+    while ((reaped = waitpid(child, status, 0)) < 0 && errno == EINTR) {
+    }
+    return reaped;
 }
 
 static int exit_code_of(int status) {
@@ -430,7 +533,8 @@ static int exit_code_of(int status) {
  * @implNote The output is drained for at most RUN_OUTPUT_GRACE_MILLISECONDS after the child exits, so a
  * grandchild that inherited the write end, as a node shim's node does, never holds the run open.
  */
-static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exit_code, run_output *collected) {
+static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exit_code, run_output *collected,
+                      run_files *files) {
     int open = descriptor >= 0;
     double exited_at = 0;
     for (;;) {
@@ -440,7 +544,7 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
             runtime_pause_milliseconds(POLL_MILLISECONDS);
         }
         int status = 0;
-        pid_t waited = exited_at == 0 ? waitpid(child, &status, WNOHANG) : child;
+        pid_t waited = exited_at == 0 ? reap_if_exited(child, &status, files) : child;
         double now = runtime_monotonic_milliseconds();
         if (waited == child && exited_at == 0) {
             *exit_code = exit_code_of(status);
@@ -450,7 +554,7 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
             return 1;
         }
         if (exited_at == 0 && ((waited < 0 && errno != EINTR) || now > deadline)) {
-            stop(child);
+            stop(child, files);
             return 0;
         }
     }
@@ -490,7 +594,7 @@ static int open_output_pipe(int ends[2]) {
 }
 
 static int run_with(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int64_t *exit_code,
-                    char **output, char **problem, const run_files *files) {
+                    char **output, char **problem, run_files *files) {
     *problem = NULL;
     double deadline = timeout_milliseconds == UNBOUNDED_MILLISECONDS
                           ? HUGE_VAL
@@ -512,7 +616,10 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
     if (ends[1] >= 0) {
         close(ends[1]);
     }
-    int exited = error == 0 && await_exit(child, ends[0], deadline, exit_code, &collected);
+    if (error == 0 && files->cancel != NULL) {
+        runtime_cancel_attach(files->cancel, child);
+    }
+    int exited = error == 0 && await_exit(child, ends[0], deadline, exit_code, &collected, files);
     if (ends[0] >= 0) {
         close(ends[0]);
     }
@@ -526,7 +633,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
 
 int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
                         char **output, char **problem) {
-    run_files silenced = {NULL, NULL, 1, NULL};
+    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, output, problem, &silenced);
     *exit_code = (int)code;
@@ -535,7 +642,7 @@ int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned
 
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
                               const char *input, const char *output, int *exit_code, char **problem) {
-    run_files files = {input, output, 1, NULL};
+    run_files files = {input, output, 1, NULL, NULL, 0};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, NULL, problem, &files);
     *exit_code = (int)code;
@@ -570,19 +677,22 @@ static char **variables_of(const cJSON *environment) {
     return variables;
 }
 
-int runtime_run_reporting_errors(const char *executable, const cJSON *arguments, const cJSON *environment,
-                                 int64_t *exit_code, char **errors, char **problem) {
+int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *exit_code, char **errors, int *cancelled,
+                                 char **problem) {
     *problem = NULL;
-    if (!is_text_environment(environment)) {
-        *problem = problem_of(executable, NOT_TEXT_ENVIRONMENT);
+    *cancelled = 0;
+    if (!is_text_environment(reported->environment)) {
+        *problem = problem_of(reported->executable, NOT_TEXT_ENVIRONMENT);
         return 0;
     }
-    char **variables = variables_of(environment);
-    run_files files = {NULL, NULL, 2, variables};
+    char **variables = variables_of(reported->environment);
+    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0};
     int ran = 0;
     if (variables != NULL) {
-        ran = run_with(executable, arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem, &files);
+        ran = run_with(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,
+                       &files);
     }
+    *cancelled = files.cancelled;
     free_variables(variables);
     return ran;
 }
