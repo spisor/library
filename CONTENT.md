@@ -210,7 +210,12 @@ environment given and, on Windows, `CREATE_NO_WINDOW`, waits for it, then reads 
 whatever happened once the child ran. A failed run's `failure` is the last 4096 bytes of its standard error, where its
 error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exitCode` is never negative, a Windows code
 being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
-`run_action` as in `ui.session`. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
+`run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
+it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
+stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
+`cancelled` 1 with a failure saying so. A cancel stays requested, so one requested before its run starts stops it at
+once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
+on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
 spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's
 entry, run with `ui <runtime binary> [<loader>] [--window]`. It runs in the terminal, in spisor-host's place, unless
 `--window` is given or no terminal is attached; a window is started detached, so the command that opened it returns at

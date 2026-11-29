@@ -1606,12 +1606,14 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_run_action_argument, plugin);
     FIELD(runtime_processes_run_action_argument, action);
     FIELD(runtime_processes_run_action_argument, input);
+    FIELD(runtime_processes_run_action_argument, cancel);
     SIZE(runtime_processes_run_action_argument);
     FIELD(runtime_processes_run_action_answer, size);
     FIELD(runtime_processes_run_action_answer, exit_code);
     FIELD(runtime_processes_run_action_answer, result);
     FIELD(runtime_processes_run_action_answer, failure);
     FIELD(runtime_processes_run_action_answer, storage);
+    FIELD(runtime_processes_run_action_answer, cancelled);
     SIZE(runtime_processes_run_action_answer);
     FIELD(runtime_processes_definition, size);
     FIELD(runtime_processes_definition, context);
@@ -1632,6 +1634,9 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_definition, release_refusal);
     FIELD(runtime_processes_definition, run_action);
     FIELD(runtime_processes_definition, release_run_action_answer);
+    FIELD(runtime_processes_definition, open_cancel);
+    FIELD(runtime_processes_definition, request_cancel);
+    FIELD(runtime_processes_definition, release_cancel);
     SIZE(runtime_processes_definition);
 }
 

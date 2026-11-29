@@ -4,8 +4,20 @@
 
 #include "child_start_fixture.h"
 
+#include "atomic.h"
+#include "child_process.h"
 #include "process_run.h"
 #include "text_copy.h"
+#include "thread.h"
+
+#if defined(_WIN32)
+#define CANCELLED_EXIT_CODE 1223
+#else
+#define CANCELLED_EXIT_CODE 137
+#endif
+
+#define STARTED_MILLISECONDS 20000.0
+#define STOPPED_MILLISECONDS 20000.0
 
 /**
  * @file
@@ -117,8 +129,10 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     int64_t exit_code = 0;
     char *errors = NULL;
     char *problem = NULL;
-    CHECK(!runtime_run_reporting_errors(RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, &exit_code, &errors, &problem));
-    CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL);
+    int cancelled = 0;
+    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL};
+    CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem));
+    CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL && !cancelled);
     CHECK(!exists_in(scratch, "report.json"));
     spisor_memory_release(problem);
     cJSON_Delete(environment);
@@ -228,6 +242,160 @@ static void an_argument_out_of_shape_is_malformed(void) {
     finish_base();
 }
 
+/** A run_action on a thread of its own, so the test can cancel it from this one. */
+typedef struct background_run {
+    runtime_processes_run_action_argument argument;
+    run_answer ran;
+    volatile long finished;
+    runtime_thread thread;
+} background_run;
+
+static void run_in_background(void *started) {
+    background_run *background = started;
+    background->ran = run(&background->argument);
+    runtime_atomic_increment(&background->finished);
+}
+
+static int has_finished(const void *background) {
+    return ((const background_run *)background)->finished != 0;
+}
+
+static char pids[1400];
+
+/** The pid written to `name` in the pids folder, 0 until a whole one stands there. */
+static double pid_written(const char *name) {
+    char *text = exists_in(pids, name) ? text_in(pids, name) : NULL;
+    double pid = text == NULL ? 0 : strtod(text, NULL);
+    spisor_memory_release(text);
+    return pid;
+}
+
+static int both_pids_written(const void *unused) {
+    (void)unused;
+    return pid_written("child") > 0 && pid_written("grandchild") > 0;
+}
+
+/** The world's environment and SPISOR_FIXTURE_PIDS, naming the folder `hang` writes its pids to. */
+static const runtime_variable *hang_environment(size_t *count) {
+    static runtime_variable environment[8];
+    size_t world_count = 0;
+    const runtime_variable *world = environment_of(&world_count);
+    for (size_t index = 0; index < world_count && index < 7; index++) {
+        environment[index] = world[index];
+    }
+    snprintf(pids, sizeof pids, "%s/pids", scratch);
+    CHECK(spisor_make_directories(pids) == SPISOR_OK);
+    environment[7] = (runtime_variable){"SPISOR_FIXTURE_PIDS", pids};
+    *count = 8;
+    return environment;
+}
+
+static runtime_processes_cancel *open_cancel(void) {
+    runtime_processes_cancel *cancel = NULL;
+    spisor_status status = processes()->open_cancel(NULL, &cancel, NULL);
+    CHECK(status == SPISOR_OK);
+    CHECK(cancel != NULL);
+    return cancel;
+}
+
+/** Stops whatever of `hang` still runs when the cancel did not, so a red run fails rather than hangs. */
+static void stop_left_over(background_run *background) {
+    double child = pid_written("child");
+    double grandchild = pid_written("grandchild");
+    if (!wait_until(has_finished, background, STOPPED_MILLISECONDS)) {
+        fprintf(stderr, "the cancelled run did not answer; stopping its processes by hand\n");
+        check_failures++;
+        kill_pid((long)child);
+        kill_pid((long)grandchild);
+    }
+    runtime_thread_join(&background->thread);
+    if (!wait_until(is_gone, &child, STOPPED_MILLISECONDS)) {
+        fprintf(stderr, "the hung child is still running\n");
+        check_failures++;
+        kill_pid((long)child);
+    }
+    if (!wait_until(is_gone, &grandchild, STOPPED_MILLISECONDS)) {
+        fprintf(stderr, "the hung child's own child is still running\n");
+        check_failures++;
+        kill_pid((long)grandchild);
+    }
+}
+
+static void check_cancelled(const run_answer *ran) {
+    CHECK(ran->status == SPISOR_OK && ran->answer.cancelled == 1 && ran->answer.result == NULL);
+    CHECK(ran->answer.exit_code == CANCELLED_EXIT_CODE);
+    check_text(ran->answer.failure, "the action was cancelled before it finished", "a cancelled run's failure");
+}
+
+/**
+ * An action that never exits holds the interface's worker until it is stopped: a cancel requested from another thread
+ * stops it and the process it started, and run_action answers that it was cancelled, leaving no result file. While it
+ * runs its cancel is its own, so a second run given it is refused.
+ */
+static void a_cancel_stops_a_hung_action_and_its_child(void) {
+    start_child_world("hang");
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("hang");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    runtime_processes_run_action_argument second = action_argument("greet");
+    second.cancel = background.argument.cancel;
+    run_answer refused = run(&second);
+    CHECK(refused.status == SPISOR_REFUSED && refused.refusal.detail != NULL &&
+          strstr(refused.refusal.detail, "another action") != NULL);
+    release_run(&refused);
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    stop_left_over(&background);
+    check_cancelled(&background.ran);
+    CHECK(results_left() == 0);
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_base();
+}
+
+/** A cancel requested before its run starts stays requested, so the run is stopped as soon as its child starts. */
+static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
+    start_child_world("cancelled-first");
+    runtime_processes_cancel *cancel = open_cancel();
+    CHECK(processes()->request_cancel(NULL, cancel, NULL) == SPISOR_OK);
+    CHECK(processes()->request_cancel(NULL, cancel, NULL) == SPISOR_OK);
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("hang");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = cancel;
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(has_finished, &background, STOPPED_MILLISECONDS));
+    stop_left_over(&background);
+    check_cancelled(&background.ran);
+    CHECK(results_left() == 0);
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, cancel);
+    finish_base();
+}
+
+/** A run its cancel never stopped answers as it would without one, cancelled 0; a NULL cancel is MALFORMED. */
+static void a_cancel_never_requested_changes_nothing(void) {
+    start_child_world("not-cancelled");
+    runtime_processes_cancel *cancel = open_cancel();
+    runtime_processes_run_action_argument argument = action_argument("greet");
+    argument.cancel = cancel;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0 && ran.answer.cancelled == 0);
+    check_text(ran.answer.result == NULL ? NULL : ran.answer.result->text, "hello", "greet's result");
+    release_run(&ran);
+    ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.cancelled == 0);
+    release_run(&ran);
+    processes()->release_cancel(NULL, cancel);
+    CHECK(processes()->open_cancel(NULL, NULL, NULL) == SPISOR_MALFORMED);
+    CHECK(processes()->request_cancel(NULL, NULL, NULL) == SPISOR_MALFORMED);
+    finish_base();
+}
+
 #if defined(_WIN32)
 /**
  * A window start leaves the interface with no console, and a console program it starts would get a console window of
@@ -264,6 +432,9 @@ int main(void) {
     a_start_layer_start_refuses_is_refused_with_its_reason_and_nothing_written();
     places_the_environment_does_not_resolve_to_are_refused();
     an_argument_out_of_shape_is_malformed();
+    a_cancel_stops_a_hung_action_and_its_child();
+    a_cancel_requested_first_stops_the_run_at_its_start();
+    a_cancel_never_requested_changes_nothing();
 #if defined(_WIN32)
     a_child_of_a_caller_with_no_console_opens_no_console_window();
 #endif

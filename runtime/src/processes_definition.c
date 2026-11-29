@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "action_cancel.h"
 #include "answer_storage.h"
 #include "definition_support.h"
 #include "host_references.h"
@@ -33,6 +34,8 @@
 #define REMOVE_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_remove_argument, record)
 #define RUN_ACTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, input)
 #define RUN_ACTION_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, storage)
+#define RUN_ACTION_CANCEL_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, cancel)
+#define RUN_ACTION_CANCELLED_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, cancelled)
 
 /** The state and host a call is for, the host NULL for a call that takes none. */
 typedef struct process_target {
@@ -512,6 +515,9 @@ static spisor_status fill_run_action(const cJSON *answered, void *filled) {
     runtime_processes_run_action_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
     answer->exit_code = number_of(answered, "exitCode");
+    if (spisor_has_shape(answer->size, RUN_ACTION_CANCELLED_SHAPE)) {
+        answer->cancelled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, "cancelled")) ? 1 : 0;
+    }
     if (status == SPISOR_OK &&
         !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "failure"), &answer->failure)) {
         status = SPISOR_OUT_OF_MEMORY;
@@ -520,6 +526,11 @@ static spisor_status fill_run_action(const cJSON *answered, void *filled) {
                                : runtime_storage_value(&answer->storage,
                                                        cJSON_GetObjectItemCaseSensitive(answered, "result"),
                                                        &answer->result);
+}
+
+/** The argument's cancel, NULL for none or for an argument whose shape stops before it. */
+static runtime_processes_cancel *cancel_of(const runtime_processes_run_action_argument *argument) {
+    return spisor_has_shape(argument->size, RUN_ACTION_CANCEL_SHAPE) ? argument->cancel : NULL;
 }
 
 static spisor_status run_action(void *context, const runtime_processes_run_action_argument *argument,
@@ -544,8 +555,8 @@ static spisor_status run_action(void *context, const runtime_processes_run_actio
     if (status != SPISOR_OK) {
         return status;
     }
-    runtime_child_action_request request = {argument->cache,     argument->state,  environment,    argument->loader_id,
-                                            argument->plugin,    argument->action, argument->input};
+    runtime_child_action_request request = {argument->cache,  argument->state,  environment,     argument->loader_id,
+                                            argument->plugin, argument->action, argument->input, cancel_of(argument)};
     answered = runtime_processes_run_action(&request, &operation_refusal);
     cJSON_Delete(environment);
     return runtime_serve_answered(answered, operation_refusal, fill_run_action, answer, RUN_ACTION_ANSWER_SHAPE,
@@ -555,6 +566,31 @@ static spisor_status run_action(void *context, const runtime_processes_run_actio
 static void release_run_action_answer(void *context, runtime_processes_run_action_answer *answer) {
     (void)context;
     runtime_release_stored_answer(answer, RUN_ACTION_ANSWER_SHAPE);
+}
+
+static spisor_status open_cancel(void *context, runtime_processes_cancel **cancel, spisor_refusal *refusal) {
+    (void)context;
+    if (cancel == NULL) {
+        return runtime_refuse_member(refusal, "cancel", HEADER);
+    }
+    *cancel = runtime_cancel_open();
+    return *cancel == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+static spisor_status request_cancel(void *context, runtime_processes_cancel *cancel, spisor_refusal *refusal) {
+    (void)context;
+    if (cancel == NULL) {
+        return runtime_refuse_member(refusal, "cancel", HEADER);
+    }
+    runtime_cancel_request(cancel);
+    return SPISOR_OK;
+}
+
+static void release_cancel(void *context, runtime_processes_cancel *cancel) {
+    (void)context;
+    if (cancel != NULL) {
+        runtime_cancel_free(cancel);
+    }
 }
 
 static void release_hold_answer(void *context, runtime_processes_hold_answer *answer) {
@@ -607,6 +643,9 @@ static const runtime_processes_definition definition = {
     spisor_release_refusal,
     run_action,
     release_run_action_answer,
+    open_cancel,
+    request_cancel,
+    release_cancel,
 };
 
 RUNTIME_DEFINITION_API const void *runtime_processes_definition_of(void) {

@@ -8,11 +8,15 @@
 
 #if defined(_WIN32)
 #include <direct.h>
+#include <process.h>
 #include <windows.h>
 #define make_folder(path) _mkdir(path)
+#define process_id() ((long)GetCurrentProcessId())
 #else
 #include <sys/stat.h>
+#include <unistd.h>
 #define make_folder(path) mkdir(path, 0700)
+#define process_id() ((long)getpid())
 #endif
 
 /**
@@ -24,7 +28,9 @@
  * to standard error and exits 3; `fail-silently` exits 4; `garbage` writes a result that is no JSON; `noisy` writes
  * NOISY_LENGTH bytes of standard error, a warning first, then a euro sign whose last two bytes start the final
  * RUNTIME_RUN_OUTPUT_LIMIT, then filler, an invalid byte, a NUL and its error last, and exits 5; `crash` exits as an
- * access violation does on Windows, 0xC0000005; any other writes nothing and exits 0.
+ * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
+ * own pid to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its pid to
+ * `grandchild` there and never exiting either; any other writes nothing and exits 0.
  */
 
 #define ACTION_ARGUMENTS 9
@@ -103,7 +109,50 @@ static int write_result(const char *path, const char *text) {
     return fclose(file) == 0 ? 0 : 2;
 }
 
+/** Writes this process's id to `name` in the folder SPISOR_FIXTURE_PIDS names. */
+static void write_pid(const char *name) {
+    char path[4096];
+    const char *folder = getenv("SPISOR_FIXTURE_PIDS");
+    snprintf(path, sizeof path, "%s/%s", folder == NULL ? "." : folder, name);
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fprintf(file, "%ld", process_id());
+        fclose(file);
+    }
+}
+
+static void wait_for_ever(void) {
+    for (;;) {
+#if defined(_WIN32)
+        Sleep(1000);
+#else
+        sleep(1);
+#endif
+    }
+}
+
+static void start_grandchild(const char *program) {
+#if defined(_WIN32)
+    _spawnl(_P_NOWAIT, program, "action-fixture", "grandchild", NULL);
+#else
+    if (fork() == 0) {
+        execl(program, program, "grandchild", (char *)NULL);
+        _exit(127);
+    }
+#endif
+}
+
+static void hang(const char *program) {
+    start_grandchild(program);
+    write_pid("child");
+    wait_for_ever();
+}
+
 int main(int count, char **arguments) {
+    if (count == 2 && strcmp(arguments[1], "grandchild") == 0) {
+        write_pid("grandchild");
+        wait_for_ever();
+    }
     report(count, arguments);
     if (count != ACTION_ARGUMENTS || strcmp(arguments[4], "action") != 0) {
         fputs("action-fixture: expected <runtime binary> <language> <loader> action <plugin> <action> <input> <result>\n",
@@ -126,6 +175,9 @@ int main(int count, char **arguments) {
     if (strcmp(action, "noisy") == 0) {
         write_noise();
         return 5;
+    }
+    if (strcmp(action, "hang") == 0) {
+        hang(arguments[0]);
     }
 #if defined(_WIN32)
     if (strcmp(action, "crash") == 0) {
