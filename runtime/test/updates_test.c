@@ -914,7 +914,7 @@ static void it_reports_a_hint_it_could_not_write_and_still_starts(void) {
     start_base("hint-unwritable");
     install_libraries();
     write_catalog();
-    char *blocker = joined(cache, "hosts/" SPISOR_HOST ".json");
+    char *blocker = runtime_joined(cache, "hosts/" SPISOR_HOST ".json");
     CHECK(spisor_make_directories(blocker) == SPISOR_OK);
     spisor_memory_release(blocker);
     double started_at = runtime_now_milliseconds();

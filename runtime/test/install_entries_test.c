@@ -58,7 +58,7 @@ static void add_names(cJSON *names, const char *directory, const char *relative)
         snprintf(name, sizeof name, "%s%s%s", relative, relative[0] == 0 ? "" : "/", listing.entries[index].name);
         cJSON_AddItemToArray(names, cJSON_CreateString(name));
         if (listing.entries[index].is_directory) {
-            char *child = joined(directory, listing.entries[index].name);
+            char *child = runtime_joined(directory, listing.entries[index].name);
             add_names(names, child, name);
             spisor_memory_release(child);
         }
@@ -76,7 +76,7 @@ static void expect_tree(const char *directory, const char *expected_json, const 
 static char *home_of(const install_base *base, const char *application) {
     char rest[256];
     snprintf(rest, sizeof rest, "homes/%s", application);
-    return joined(base->user, rest);
+    return runtime_joined(base->user, rest);
 }
 
 /** Registers the loader of application with home, as install does before writing its entry. */
@@ -146,7 +146,7 @@ static void expect_clean_remove(const install_base *base, const char *label) {
 static char *entry_root(const install_base *base) {
     char rest[256];
     snprintf(rest, sizeof rest, "entries/%s", LOADER_ID);
-    return joined(base->state, rest);
+    return runtime_joined(base->state, rest);
 }
 
 /** "spisor": the marketplace source, as the json-key change writes it into a file indented by four. */
@@ -287,7 +287,7 @@ static void creates_an_application_home_that_does_not_exist_and_removes_it_again
     start_install_base(&base, "entries", "creates-home");
     char *home = home_of(&base, "sample");
     register_loader(&base, "sample", home);
-    char *homes = joined(base.user, "homes");
+    char *homes = runtime_joined(base.user, "homes");
     CHECK(spisor_make_directories(homes) == SPISOR_OK);
     catalog_answer answer = write_entry(&base, "sample", home);
     cJSON_Delete(answer.tree);
@@ -331,7 +331,7 @@ static void writes_one_declared_text_file_gone_with_the_directory_it_created(voi
     cJSON_Delete(answer.tree);
     expect_tree(home, "[\"plugins\",\"plugins/spisor-" LOADER_ID ".js\",\"sample.json\"]", "inprocess tree");
     char *source = text_in(home, "plugins/spisor-" LOADER_ID ".js");
-    char *hint = joined(base.cache, "hosts/typescript-host.json");
+    char *hint = runtime_joined(base.cache, "hosts/typescript-host.json");
     cJSON *quoted = cJSON_CreateString(hint);
     char *hint_json = cJSON_PrintUnformatted(quoted);
     char line[2048];
@@ -363,7 +363,7 @@ static void names_the_hint_of_the_front_doors_language_host(void) {
     }
     cJSON_Delete(answer.tree);
     char *source = text_in(home, "plugins/spisor-" LOADER_ID ".js");
-    char *hint = joined(base.cache, "hosts/fixture-one-host.json");
+    char *hint = runtime_joined(base.cache, "hosts/fixture-one-host.json");
     cJSON *quoted = cJSON_CreateString(hint);
     char *hint_json = cJSON_PrintUnformatted(quoted);
     char line[2048];

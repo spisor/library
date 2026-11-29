@@ -16,7 +16,7 @@ static int nothing_was_started(const host_world *world) {
 static void registers_the_loader_and_records_its_reference_starting_nothing_and_printing_nothing(void) {
     host_world world;
     install_launch_world(&world, "hook", "records", 1);
-    char *references_file = joined(world.base.state, "bundles/" LOADER_ID ".json");
+    char *references_file = runtime_joined(world.base.state, "bundles/" LOADER_ID ".json");
     CHECK(runtime_remove_file_entry(references_file) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(references_file);
     program run;

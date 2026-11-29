@@ -84,7 +84,7 @@ static void expect_settings(const runtime_testing_home_answer *answer) {
     cJSON *refusal = NULL;
     cJSON *values = runtime_ecosystem_settings_values(answer->home, variable(answer, "SPISOR_HOME"), &refusal);
     cJSON *sources = runtime_catalog_sources(values);
-    char *catalog = joined(base, "catalog/index.json");
+    char *catalog = runtime_joined(base, "catalog/index.json");
     CHECK(cJSON_IsTrue(value_at(values, "plugins/a/enabled")));
     check_text(text_at(first_of(sources, "sources"), "kind"), "local", "the source's kind");
     char *listed = runtime_cache_resolve(text_at(first_of(sources, "sources"), "path"), NULL, 0);
@@ -100,7 +100,7 @@ static void expect_settings(const runtime_testing_home_answer *answer) {
 
 /** The catalog reads, listing the layer's language-host item and the install in the language its manifest names. */
 static void expect_catalog_readable(void) {
-    char *path = joined(base, "catalog/index.json");
+    char *path = runtime_joined(base, "catalog/index.json");
     size_t length = 0;
     char *text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     cJSON *refusal = NULL;
@@ -214,8 +214,8 @@ static void a_base_that_cannot_hold_a_home_is_refused(void) {
     char *missing;
     char *occupied;
     start_parent("refused-base");
-    missing = joined(parent, "missing");
-    occupied = joined(parent, "forebay");
+    missing = runtime_joined(parent, "missing");
+    occupied = runtime_joined(parent, "forebay");
     expect_malformed("relative/home", NULL, "absolute", "a relative base");
     expect_malformed(missing, NULL, "no folder", "a missing base");
     expect_malformed(occupied, NULL, "not empty", "a base that is not empty");
@@ -345,7 +345,7 @@ static void expect_install_refused(const char *manifest, const char *source, con
 static void a_malformed_install_is_refused(void) {
     char *missing;
     start_parent("malformed-install");
-    missing = joined(parent, "missing.js");
+    missing = runtime_joined(parent, "missing.js");
     expect_install_refused(MANIFEST, missing, "a missing entry source");
     expect_install_refused("{\"id\": \"../../escaped\", \"version\": \"1.0.0\", \"entry\": \"index.js\"}", entry_source,
                            "an id climbing out");
@@ -400,7 +400,7 @@ static void a_secret_setting_lands_in_the_secret_store(void) {
     laid_out result = lay_out(base, &install, 0);
     CHECK(result.status == SPISOR_OK);
     if (result.status == SPISOR_OK) {
-        char *portable = joined(base, "portable");
+        char *portable = runtime_joined(base, "portable");
         CHECK(!holds_text(result.answer.home, SECRET_VALUE));
         CHECK(!holds_text(portable, SECRET_VALUE));
         CHECK(holds_text(result.answer.home, "\"greeting\""));
@@ -415,11 +415,11 @@ static void a_secret_setting_lands_in_the_secret_store(void) {
 
 /** A folder below the parent staged as stage-bundle stages an item: host_json and the one entry file it names. */
 static char *staged_item(const char *name, const char *host_json, const char *entry) {
-    char *staged = joined(parent, "staged");
-    char *folder = joined(staged, name);
-    char *bin = joined(folder, "bin");
-    char *manifest = joined(folder, "host.json");
-    char *program = joined(bin, entry);
+    char *staged = runtime_joined(parent, "staged");
+    char *folder = runtime_joined(staged, name);
+    char *bin = runtime_joined(folder, "bin");
+    char *manifest = runtime_joined(folder, "host.json");
+    char *program = runtime_joined(bin, entry);
     CHECK(spisor_make_directories(bin) == SPISOR_OK);
     write_text(manifest, host_json);
     write_text(program, "the staged program");
@@ -444,7 +444,7 @@ static void expect_staged(const char *cache, const cJSON *catalog, const char *i
     char *bundle = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 4);
     cJSON *check = runtime_cache_check_version_sizes(bundle);
     check_text(text_at(check, "kind"), "intact", id);
-    char *manifest = joined(bundle, "host.json");
+    char *manifest = runtime_joined(bundle, "host.json");
     CHECK(spisor_probe_file(manifest) == SPISOR_FILE_PRESENT);
     int out_of_memory = 0;
     cJSON *hint = runtime_read_boot_hint(cache, id, &out_of_memory);
@@ -465,7 +465,7 @@ static void expect_staged(const char *cache, const cJSON *catalog, const char *i
     "\"plugins\": [\"a\"]}"
 
 static cJSON *read_home_catalog(void) {
-    char *path = joined(base, "catalog/index.json");
+    char *path = runtime_joined(base, "catalog/index.json");
     size_t length = 0;
     char *text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     cJSON *refusal = NULL;
@@ -615,13 +615,13 @@ static void staged_items_that_clash_or_carry_a_link_are_refused(void) {
                                "drawer");
     expect_items_refused((const char *const *)&posing, 1, "an interface named as a layer's host");
     char *linked = staged_item("linked", DRAWER_HOST_JSON, "drawer");
-    char *outside = joined(parent, "outside");
-    char *link = joined(linked, "bin/escape");
+    char *outside = runtime_joined(parent, "outside");
+    char *link = runtime_joined(linked, "bin/escape");
     CHECK(spisor_make_directories(outside) == SPISOR_OK);
     if (create_folder_link_or_skip(link, outside)) {
         expect_items_refused((const char *const *)&linked, 1, "a link inside a staged folder");
     }
-    char *linked_folder = joined(parent, "staged/linked-folder");
+    char *linked_folder = runtime_joined(parent, "staged/linked-folder");
     if (create_folder_link_or_skip(linked_folder, drawer)) {
         expect_items_refused((const char *const *)&linked_folder, 1, "a staged folder that is a link");
     }

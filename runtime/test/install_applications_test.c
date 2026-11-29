@@ -29,14 +29,14 @@ static void list_claude(install_base *base, const char *packages_json, const cha
 
 /** The application binary on a directory of base's own, which a test puts on the PATH to have it detected. */
 static char *install_binary(const install_base *base, const char *binary) {
-    char *directory = joined(base->root, "bin");
+    char *directory = runtime_joined(base->root, "bin");
     char name[256];
 #if defined(_WIN32)
     snprintf(name, sizeof name, "%s.cmd", binary);
     write_in(directory, name, "@echo off\r\n");
 #else
     snprintf(name, sizeof name, "%s", binary);
-    char *path = joined(directory, name);
+    char *path = runtime_joined(directory, name);
     write_file(path, "#!/bin/sh\n");
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
@@ -45,7 +45,7 @@ static char *install_binary(const install_base *base, const char *binary) {
 }
 
 static void make_directory_in_user(const install_base *base, const char *name) {
-    char *directory = joined(base->user, name);
+    char *directory = runtime_joined(base->user, name);
     CHECK(spisor_make_directories(directory) == SPISOR_OK);
     spisor_memory_release(directory);
 }
@@ -213,7 +213,7 @@ static void registers_one_loader_per_installed_or_detected_application_with_its_
         cJSON *registration = registration_of(&base, ids[index]);
         char home_rest[128];
         snprintf(home_rest, sizeof home_rest, "homes/%s", applications[index]);
-        char *home = joined(base.user, home_rest);
+        char *home = runtime_joined(base.user, home_rest);
         check_text(text_at(registration, "home"), home, "loader home");
         check_text(text_at(cJSON_GetObjectItemCaseSensitive(registration, "provenance"), "method"), "catalog", "catalog provenance");
         spisor_memory_release(home);
@@ -241,7 +241,7 @@ static void records_the_registered_version_of_each_loader_keeping_what_it_schedu
 
 /** The settings the loader's own home and the portable place merge to, as a launch of the loader reads them. */
 static cJSON *loader_settings(const install_base *base) {
-    char *home = joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/claude");
     cJSON *refusal = NULL;
     cJSON *values = runtime_ecosystem_settings_values(home, base->portable, &refusal);
     CHECK(values != NULL && refusal == NULL);
@@ -285,7 +285,7 @@ static void installs_and_enables_each_plugin_a_loader_requires_in_the_loader_s_h
 }
 
 static void set_loader_setting(const install_base *base, const char *content) {
-    char *home = joined(base->user, "homes/claude");
+    char *home = runtime_joined(base->user, "homes/claude");
     write_in(home, "config/settings.json", content);
     spisor_memory_release(home);
 }
@@ -327,7 +327,7 @@ static void names_the_portable_settings_file_when_the_portable_layer_disables_a_
     cJSON *report = install_choosing(&base, "{}", bin);
     const cJSON *row = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(report, "unavailable"), 0);
     check_text(text_at(row, "id"), "plugin-stub", "the disabled plugin reported");
-    char *file = joined(base.portable, "settings.json");
+    char *file = runtime_joined(base.portable, "settings.json");
     char fix[2048];
     snprintf(fix, sizeof fix, "set plugins.plugin-stub.enabled to true in %s", file);
     check_text(text_at(row, "fix"), fix, "the fix names the portable settings file that holds the false");
@@ -398,7 +398,7 @@ static void installs_and_registers_each_background_host_in_a_home_of_its_own(voi
     char *bin = install_binary(&base, BINARY);
     cJSON_Delete(install_choosing(&base, "{}", bin));
     cJSON *registration = registration_of(&base, "keeper");
-    char *home = joined(base.state, "home/keeper");
+    char *home = runtime_joined(base.state, "home/keeper");
     check_text(text_at(registration, "home"), home, "background home");
     expect_json(cJSON_GetObjectItemCaseSensitive(registration, "start"), "{\"runtime\":\"native\",\"entry\":\"keeper\"}",
                 "recorded start");
@@ -705,7 +705,7 @@ static void refuses_an_update_and_a_remove_of_a_path_application_naming_where_it
 
 /** Makes the stored registration one registry.register refuses while registry.get still answers it. */
 static void make_registration_unrewritable(const install_base *base) {
-    char *path = joined(base->state, "hosts/" LOADER_ID ".json");
+    char *path = runtime_joined(base->state, "hosts/" LOADER_ID ".json");
     cJSON *registration = json_in(base->state, "hosts/" LOADER_ID ".json");
     cJSON_ReplaceItemInObjectCaseSensitive(registration, "requiresCommand", cJSON_CreateString("yes"));
     char *text = cJSON_PrintUnformatted(registration);

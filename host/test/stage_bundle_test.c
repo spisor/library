@@ -12,7 +12,7 @@
 static char base_folder[1024];
 
 static char *in_base(const char *rest) {
-    return joined(base_folder, rest);
+    return runtime_joined(base_folder, rest);
 }
 
 static void start_case(const char *label) {
@@ -273,7 +273,7 @@ static void lists_each_staged_kind_per_platform_and_spisor_host_as_a_host(void) 
     program_free(&run);
     char *language_host = in_base("bundle");
     char *interface_item = in_base("interface");
-    char *host = joined(STAGED_BUNDLES_PATH, "spisor-host");
+    char *host = runtime_joined(STAGED_BUNDLES_PATH, "spisor-host");
     const char *directories[4] = {language_host, interface_item, host, NULL};
     cJSON *catalog = built_catalog(directories);
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(catalog, "items");

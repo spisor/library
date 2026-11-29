@@ -48,21 +48,21 @@ static char *platform_key_of(const char *name) {
 }
 
 static char *version_directory(const host_world *world) {
-    return joined(world->base.cache, "bundles/spisor-host/" HOST_VERSION);
+    return runtime_joined(world->base.cache, "bundles/spisor-host/" HOST_VERSION);
 }
 
 static char *cached_file(const host_world *world, const char *name) {
     char rest[512];
     snprintf(rest, sizeof rest, "bundles/spisor-host/" HOST_VERSION "/%s/%s", runtime_platform_key(), name);
-    return joined(world->base.cache, rest);
+    return runtime_joined(world->base.cache, rest);
 }
 
 /** The bundle directory the build staged under name, copied into the world so a test may add to it. */
 static char *staged_copy(const host_world *world, const char *name) {
     char rest[256];
     snprintf(rest, sizeof rest, "stage/%s", name);
-    char *stage = joined(world->base.root, rest);
-    char *staged = joined(STAGED_BUNDLES_PATH, name);
+    char *stage = runtime_joined(world->base.root, rest);
+    char *staged = runtime_joined(STAGED_BUNDLES_PATH, name);
     copy_tree(staged, stage);
     spisor_memory_release(staged);
     return stage;
@@ -146,11 +146,11 @@ static char *tool_on_path(const char *tool) {
 
 /** A folder of links to the tools install.sh calls, curl among them only when with_curl is set. */
 static char *script_path_variable(const host_world *world, int with_curl) {
-    char *folder = joined(world->base.root, with_curl ? "tools" : "tools-without-curl");
+    char *folder = runtime_joined(world->base.root, with_curl ? "tools" : "tools-without-curl");
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
     for (size_t index = 0; index < sizeof POSIX_TOOLS / sizeof POSIX_TOOLS[0]; index++) {
         char *found = strcmp(POSIX_TOOLS[index], "curl") == 0 && !with_curl ? NULL : tool_on_path(POSIX_TOOLS[index]);
-        char *link = joined(folder, POSIX_TOOLS[index]);
+        char *link = runtime_joined(folder, POSIX_TOOLS[index]);
         if (found != NULL && spisor_probe_file(link) != SPISOR_FILE_PRESENT) {
             CHECK(symlink(found, link) == 0);
         }
@@ -296,8 +296,8 @@ static void fetches_nothing_on_a_second_run(void) {
     start_script_world(&world, "second");
     program first;
     CHECK(install(&world, &first, NULL) == 0);
-    char *files = joined(world.base.catalog, "files");
-    char *away = joined(world.base.catalog, "files.away");
+    char *files = runtime_joined(world.base.catalog, "files");
+    char *away = runtime_joined(world.base.catalog, "files.away");
     CHECK(rename(files, away) == 0);
     program second;
     CHECK(install(&world, &second, NULL) == 0);
@@ -343,7 +343,7 @@ static void installs_from_a_catalog_index_that_starts_with_a_byte_order_mark(voi
     char *marked = spisor_memory_allocate(strlen(text) + 4);
     sprintf(marked, "\xef\xbb\xbf%s", text);
     write_in(world.base.catalog, "with-byte-order-mark.json", marked);
-    char *index = joined(world.base.catalog, "with-byte-order-mark.json");
+    char *index = runtime_joined(world.base.catalog, "with-byte-order-mark.json");
     program run;
     const char *arguments[] = {index, NULL};
     CHECK(run_script(&world, &run, arguments, 1) == 0);
@@ -489,8 +489,8 @@ static void with_a_file_that_cannot_be_fetched(host_world *world, cJSON *files) 
 static void with_a_file_served_cut_short(host_world *world, cJSON *files) {
     size_t length = 0;
     uint8_t *bytes = spisor_read_file_reporting(SPISOR_HOST_PATH, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-    char *path = joined(world->base.catalog, "cut-short/" HOST_EXECUTABLE);
-    char *parent = joined(path, "..");
+    char *path = runtime_joined(world->base.catalog, "cut-short/" HOST_EXECUTABLE);
+    char *parent = runtime_joined(path, "..");
     CHECK(bytes != NULL && spisor_make_directories(parent) == SPISOR_OK &&
         spisor_replace_file(path, bytes, length / 2) == SPISOR_OK);
     set_member(file_named(files, HOST_EXECUTABLE), "url", cJSON_CreateString("cut-short/" HOST_EXECUTABLE));
@@ -556,7 +556,7 @@ static char *hostile_index(host_world *world, const hostile_catalog *hostile, si
     write_in(world->base.catalog, name, text);
     cJSON_free(text);
     cJSON_Delete(catalog);
-    return joined(world->base.catalog, name);
+    return runtime_joined(world->base.catalog, name);
 }
 
 /** The fake application where an earlier spisor-host would be, so running it leaves install.started behind. */
@@ -593,7 +593,7 @@ static void expect_only(const char *directory, const char *const *allowed, size_
 
 static void expect_no_strays(const host_world *world, const char *label) {
     char *version = version_directory(world);
-    char *platform = joined(version, runtime_platform_key());
+    char *platform = runtime_joined(version, runtime_platform_key());
     const char *version_names[] = {"host.json", "docs", runtime_platform_key()};
     const char *platform_names[] = {HOST_EXECUTABLE, BOOT_EXECUTABLE, LAUNCHER_EXECUTABLE};
     expect_only(version, version_names, 3, label);
@@ -623,7 +623,7 @@ static void installs_from_a_local_catalog_whose_urls_are_file_urls_inside_its_di
     write_in(world.base.catalog, "absolute.json", text);
     cJSON_free(text);
     cJSON_Delete(catalog);
-    char *index = joined(world.base.catalog, "absolute.json");
+    char *index = runtime_joined(world.base.catalog, "absolute.json");
     program run;
     const char *arguments[] = {index, NULL};
     int code = run_script(&world, &run, arguments, 1);
@@ -708,8 +708,8 @@ static void answers_1_when_spisor_host_cannot_be_started(void) {
     write_in(world.base.catalog, "not-a-program.json", text);
     cJSON_free(text);
     cJSON_Delete(catalog);
-    char *index = joined(world.base.catalog, "not-a-program.json");
-    char *trace = joined(world.base.root, "install-trace.txt");
+    char *index = runtime_joined(world.base.catalog, "not-a-program.json");
+    char *trace = runtime_joined(world.base.root, "install-trace.txt");
     program run;
     const char *arguments[] = {index, NULL};
     start_script(&world, &run, arguments, 1, trace);
@@ -801,7 +801,7 @@ static void a_script_cut_short_at_any_line_fetches_and_runs_nothing(void) {
     start_script_world(&world, "cut-short");
     char *script = read_text_file(SCRIPT_PATH);
     char *index = index_path_of(&world.base);
-    char *prefix = joined(world.base.root, "prefix.sh");
+    char *prefix = runtime_joined(world.base.root, "prefix.sh");
     char *path = script_path_variable(&world, 1);
     size_t lines = line_count(script);
     const char *end = script;

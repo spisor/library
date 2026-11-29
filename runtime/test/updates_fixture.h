@@ -28,6 +28,7 @@
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
 #include "updates_call.h"
+#include "host_path.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -48,33 +49,28 @@ static char state[1400];
 static char catalog_folder[1400];
 static cJSON *catalog_items;
 
-static inline char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static inline void write_file(const char *path, const char *content) {
-    char *parent = joined(path, "..");
+    char *parent = runtime_joined(path, "..");
     CHECK(spisor_make_directories(parent) == SPISOR_OK);
     spisor_memory_release(parent);
     CHECK(spisor_replace_file(path, (const uint8_t *)content, strlen(content)) == SPISOR_OK);
 }
 
 static inline void write_in(const char *base, const char *rest, const char *content) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     write_file(path, content);
     spisor_memory_release(path);
 }
 
 static inline int exists_in(const char *base, const char *rest) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     int exists = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
     spisor_memory_release(path);
     return exists;
 }
 
 static inline char *text_in(const char *base, const char *rest) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     size_t length = 0;
     char *text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     spisor_memory_release(path);
@@ -137,7 +133,7 @@ static inline cJSON *served_reference(const char *id, const char *version, const
                                const char *served) {
     char rest[512];
     snprintf(rest, sizeof rest, "%s/%s/%s", id, version, name);
-    char *path = joined(catalog_folder, rest);
+    char *path = runtime_joined(catalog_folder, rest);
     write_file(path, served);
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
@@ -207,7 +203,7 @@ static inline void list_library(const char *id, const char *version, const char 
 }
 
 static inline char *index_path(void) {
-    return joined(catalog_folder, "index.json");
+    return runtime_joined(catalog_folder, "index.json");
 }
 
 static inline void write_catalog(void) {

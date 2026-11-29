@@ -40,6 +40,7 @@
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
+#include "host_path.h"
 
 /** One test's places, all under its own scratch folder. */
 typedef struct install_base {
@@ -53,33 +54,28 @@ typedef struct install_base {
     cJSON *items;
 } install_base;
 
-static inline char *joined(const char *base, const char *rest) {
-    const char *segments[2] = {base, rest};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-}
-
 static inline void write_file(const char *path, const char *content) {
-    char *parent = joined(path, "..");
+    char *parent = runtime_joined(path, "..");
     CHECK(spisor_make_directories(parent) == SPISOR_OK);
     spisor_memory_release(parent);
     CHECK(spisor_replace_file(path, (const uint8_t *)content, strlen(content)) == SPISOR_OK);
 }
 
 static inline void write_in(const char *base, const char *rest, const char *content) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     write_file(path, content);
     spisor_memory_release(path);
 }
 
 static inline int exists_in(const char *base, const char *rest) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     int exists = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
     spisor_memory_release(path);
     return exists;
 }
 
 static inline char *text_in(const char *base, const char *rest) {
-    char *path = joined(base, rest);
+    char *path = runtime_joined(base, rest);
     size_t length = 0;
     uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     spisor_memory_release(path);
@@ -113,12 +109,12 @@ static inline void expect_json(const cJSON *actual, const char *expected_json, c
 static inline void start_install_base(install_base *base, const char *suite, const char *label) {
     snprintf(base->root, sizeof base->root, "%s/%s-%d-%s", RUNTIME_SCRATCH_PATH, suite, (int)fixture_process_id(), label);
     start_empty_directory(base->root);
-    base->portable = joined(base->root, "portable");
-    base->state = joined(base->root, "state");
-    base->cache = joined(base->root, "cache");
-    base->user = joined(base->root, "user");
-    base->path = joined(base->root, "path");
-    base->catalog = joined(base->root, "catalog");
+    base->portable = runtime_joined(base->root, "portable");
+    base->state = runtime_joined(base->root, "state");
+    base->cache = runtime_joined(base->root, "cache");
+    base->user = runtime_joined(base->root, "user");
+    base->path = runtime_joined(base->root, "path");
+    base->catalog = runtime_joined(base->root, "catalog");
     CHECK(spisor_make_directories(base->user) == SPISOR_OK && spisor_make_directories(base->path) == SPISOR_OK);
     write_in(base->user, ".profile", "# profile\n");
     base->items = cJSON_CreateObject();
@@ -168,7 +164,7 @@ static inline cJSON *served_reference(install_base *base, const char *id, const 
                                       const char *content) {
     char rest[512];
     snprintf(rest, sizeof rest, "files/%s/%s/%s", id, version, name);
-    char *path = joined(base->catalog, rest);
+    char *path = runtime_joined(base->catalog, rest);
     write_file(path, content);
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
@@ -351,7 +347,7 @@ static inline void list_foundation(install_base *base) {
 }
 
 static inline char *index_path_of(const install_base *base) {
-    return joined(base->catalog, "catalog.json");
+    return runtime_joined(base->catalog, "catalog.json");
 }
 
 static inline void write_catalog_of(const install_base *base, const char *name) {
@@ -432,8 +428,8 @@ static inline void expect_installed_ids(const cJSON *report, const char *expecte
 
 /** The merged ecosystem settings of spisor-host's home and the portable place. */
 static inline cJSON *ecosystem_settings(const install_base *base, int application, int portable) {
-    char *home = joined(base->state, "home/spisor-host");
-    char *no_home = joined(base->root, "no-home");
+    char *home = runtime_joined(base->state, "home/spisor-host");
+    char *no_home = runtime_joined(base->root, "no-home");
     cJSON *argument = cJSON_CreateObject();
     cJSON_AddStringToObject(argument, "home", application ? home : no_home);
     if (portable) {
@@ -452,7 +448,7 @@ static inline cJSON *ecosystem_settings(const install_base *base, int applicatio
 }
 
 static inline void set_portable(const install_base *base, const char *key, cJSON *value) {
-    char *home = joined(base->state, "home/spisor-host");
+    char *home = runtime_joined(base->state, "home/spisor-host");
     cJSON *refusal = NULL;
     CHECK(runtime_set_ecosystem_setting(home, base->portable, key, value, RUNTIME_SETTINGS_LAYER_PORTABLE, &refusal) == 1);
     cJSON_Delete(refusal);

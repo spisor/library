@@ -274,7 +274,7 @@ static inline void copy_file(const char *source, const char *path) {
     size_t length = 0;
     uint8_t *bytes = spisor_read_file_reporting(source, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     CHECK(bytes != NULL);
-    char *parent = joined(path, "..");
+    char *parent = runtime_joined(path, "..");
     CHECK(spisor_make_directories(parent) == SPISOR_OK);
     CHECK(spisor_replace_file(path, bytes, length) == SPISOR_OK);
 #if !defined(_WIN32)
@@ -288,7 +288,7 @@ static inline void copy_file(const char *source, const char *path) {
 static inline cJSON *served_copy(install_base *base, const char *id, const char *version, const char *name, const char *source) {
     char rest[512];
     snprintf(rest, sizeof rest, "files/%s/%s/%s", id, version, name);
-    char *path = joined(base->catalog, rest);
+    char *path = runtime_joined(base->catalog, rest);
     copy_file(source, path);
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
@@ -327,12 +327,12 @@ typedef struct host_world {
 
 static inline void start_world_at(host_world *world, const char *suite, const char *label) {
     start_install_base(&world->base, suite, label);
-    world->bin = joined(world->base.root, "bin");
-    world->signals = joined(world->base.root, "signals");
-    world->streams = joined(world->base.root, "streams");
-    world->starts = joined(world->base.root, "starts.txt");
-    world->portable_secrets = joined(world->base.root, "secrets.json");
-    world->activations = joined(world->base.root, "activations.txt");
+    world->bin = runtime_joined(world->base.root, "bin");
+    world->signals = runtime_joined(world->base.root, "signals");
+    world->streams = runtime_joined(world->base.root, "streams");
+    world->starts = runtime_joined(world->base.root, "starts.txt");
+    world->portable_secrets = runtime_joined(world->base.root, "secrets.json");
+    world->activations = runtime_joined(world->base.root, "activations.txt");
     world->runs = 0;
     world->layer_delay = NULL;
     world->fixture_ready = NULL;
@@ -362,7 +362,7 @@ static inline void finish_world(host_world *world) {
 
 /** The fake application as fixture-app on the world's bin folder. */
 static inline void install_fake_application(const host_world *world) {
-    char *path = joined(world->bin, APPLICATION_ID EXECUTABLE_ENDING);
+    char *path = runtime_joined(world->bin, APPLICATION_ID EXECUTABLE_ENDING);
     copy_file(FAKE_APPLICATION_PATH, path);
     spisor_memory_release(path);
 }
@@ -559,8 +559,8 @@ static inline void list_launch_catalog(host_world *world, const char *commands_j
 
 /** A node on its own folder, the layer fixture, which answers a version install reuses and runs a layer when asked. */
 static inline char *install_fake_node(const host_world *world) {
-    char *folder = joined(world->base.root, "node-bin");
-    char *path = joined(folder, "node" EXECUTABLE_ENDING);
+    char *folder = runtime_joined(world->base.root, "node-bin");
+    char *path = runtime_joined(folder, "node" EXECUTABLE_ENDING);
     copy_file(LAYER_FIXTURE_PATH, path);
     spisor_memory_release(path);
     return folder;
@@ -679,8 +679,8 @@ static inline void copy_tree(const char *source, const char *destination) {
     CHECK(runtime_list_directory(source, &listing) == SPISOR_OK);
     CHECK(spisor_make_directories(destination) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
-        char *from = joined(source, listing.entries[index].name);
-        char *to = joined(destination, listing.entries[index].name);
+        char *from = runtime_joined(source, listing.entries[index].name);
+        char *to = runtime_joined(destination, listing.entries[index].name);
         if (listing.entries[index].is_directory) {
             copy_tree(from, to);
         } else {
@@ -703,9 +703,9 @@ static inline void sweep(const host_world *world) {
 
 /** Puts version 2.0.0 of the loader in the cache and schedules it, as an update check would. */
 static inline void schedule_second_loader(host_world *world) {
-    char *bundles = joined(world->base.cache, "bundles/" LOADER_ID);
-    char *first = joined(bundles, "1.0.0");
-    char *second = joined(bundles, "2.0.0");
+    char *bundles = runtime_joined(world->base.cache, "bundles/" LOADER_ID);
+    char *first = runtime_joined(bundles, "1.0.0");
+    char *second = runtime_joined(bundles, "2.0.0");
     copy_tree(first, second);
     set_portable(&world->base, "plugins." LOADER_ID ".pin", cJSON_CreateString("2.0.0"));
     write_in(world->base.state, "bundles/" LOADER_ID ".json",

@@ -106,7 +106,7 @@ static void expect_absent(const char *text, const char *part, const char *label)
 }
 
 static size_t results_left(const host_world *world) {
-    char *results = joined(world->base.state, "results");
+    char *results = runtime_joined(world->base.state, "results");
     runtime_directory_listing listing;
     CHECK(runtime_list_directory(results, &listing) == SPISOR_OK);
     size_t count = listing.count;

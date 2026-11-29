@@ -212,9 +212,9 @@ static void it_refuses_a_library_folder_whose_binary_is_a_symlink(void) {
     const char *files[1] = {DECLARATION};
     place_library("runtime", "0.1.0", "linux-x64", files, 1);
     write_in(cache, "elsewhere/libruntime.so", "elsewhere");
-    char *target = joined(cache, "elsewhere/libruntime.so");
+    char *target = runtime_joined(cache, "elsewhere/libruntime.so");
     char *folder = library_folder("runtime", "0.1.0", "linux-x64");
-    char *link = joined(folder, "libruntime.so");
+    char *link = runtime_joined(folder, "libruntime.so");
     if (create_link_or_skip(link, target)) {
         catalog_answer written = write_hint_on(HOST, "{\"runtime\":\"0.1.0\"}", "1.0.0", "linux-x64");
         expect_cache_refusal(written, SPISOR_REFUSED, folder, "a symlink is no binary");

@@ -13,7 +13,7 @@ static const char *const JAVASCRIPT_RUNTIMES[] = {"node", "bun"};
 static inline char *staged_spisor_host(void) {
     char rest[256];
     snprintf(rest, sizeof rest, "spisor-host/%s/spisor-host" EXECUTABLE_ENDING, runtime_platform_key());
-    return joined(STAGED_BUNDLES_PATH, rest);
+    return runtime_joined(STAGED_BUNDLES_PATH, rest);
 }
 
 /** The environment variable name of this process, read through the wide API on Windows; freed, NULL when unset. */
@@ -38,7 +38,7 @@ static inline char *environment_value(const char *name) {
 static inline int holds_file(const char *directory, const char *name, const char *extension, size_t extension_length) {
     char file[128];
     snprintf(file, sizeof file, "%s%.*s", name, (int)extension_length, extension);
-    char *path = joined(directory, file);
+    char *path = runtime_joined(directory, file);
     int held = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
     spisor_memory_release(path);
     return held;
@@ -120,7 +120,7 @@ static inline int proof_run(host_world *world, program *run, const char *executa
 static inline char *write_proof_loader(const host_world *world, const char *version) {
     char rest[256];
     snprintf(rest, sizeof rest, "inputs/loader-%s", version);
-    char *directory = joined(world->base.root, rest);
+    char *directory = runtime_joined(world->base.root, rest);
     char manifest[4096];
     snprintf(manifest, sizeof manifest,
              "{\"id\": \"" LOADER_ID "\", \"version\": \"%s\", \"runtime\": \"native\", \"application\": {\"id\": \"claude\", "
@@ -134,7 +134,7 @@ static inline char *write_proof_loader(const host_world *world, const char *vers
 
 /** A plugin of the fixture language, whose host runs on no JavaScript runtime. */
 static inline char *write_proof_plugin(const host_world *world) {
-    char *directory = joined(world->base.root, "inputs/plugin");
+    char *directory = runtime_joined(world->base.root, "inputs/plugin");
     write_in(directory, "plugin.json",
              "{\"importName\": \"" PROOF_PLUGIN_ID "\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", "
              "\"entry\": \"plugin.bin\"}");
@@ -144,7 +144,7 @@ static inline char *write_proof_plugin(const host_world *world) {
 
 /** The fixture language's host bundle, a language-host started under native, which installs beside the plugin. */
 static inline char *write_proof_language_host(const host_world *world) {
-    char *directory = joined(world->base.root, "inputs/fixture-one-host");
+    char *directory = runtime_joined(world->base.root, "inputs/fixture-one-host");
     write_in(directory, "host.json",
              "{\"kind\": \"language-host\", \"id\": \"fixture-one-host\", \"version\": \"1.0.0\", "
              "\"language\": \"fixture-one\", \"runtime\": \"native\", \"entry\": \"program\"}");
@@ -154,7 +154,7 @@ static inline char *write_proof_language_host(const host_world *world) {
 
 /** forebay-library's directory, which every language host is hinted with, a version and no binary. */
 static inline char *write_proof_forebay_library(const host_world *world) {
-    char *directory = joined(world->base.root, "inputs/forebay-library");
+    char *directory = runtime_joined(world->base.root, "inputs/forebay-library");
     write_in(directory, "package.json", "{\"version\": \"0.1.0\"}");
     return directory;
 }
@@ -187,7 +187,7 @@ static inline void build_proof_catalog(host_world *world, const char *const *loa
     arguments[count++] = "--out";
     arguments[count++] = world->base.catalog;
     arguments[count] = NULL;
-    char *empty = joined(world->base.root, "empty-path");
+    char *empty = runtime_joined(world->base.root, "empty-path");
     CHECK(spisor_make_directories(empty) == SPISOR_OK);
     char *spisor_host = staged_spisor_host();
     program run;

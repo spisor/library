@@ -13,6 +13,7 @@
 #include "spisor/file.h"
 #include "spisor/json_value.h"
 #include "spisor/path.h"
+#include "host_path.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -34,11 +35,6 @@ static char runtime_binary[1200];
 
 static inline const runtime_testing_definition *testing(void) {
     return (const runtime_testing_definition *)runtime_testing_definition_of();
-}
-
-static inline char *joined(const char *left, const char *right) {
-    const char *segments[2] = {left, right};
-    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
 }
 
 static inline void write_text(const char *path, const char *text) {

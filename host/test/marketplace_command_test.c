@@ -21,7 +21,7 @@
 static char base_folder[1024];
 
 static char *in_base(const char *rest) {
-    return joined(base_folder, rest);
+    return runtime_joined(base_folder, rest);
 }
 
 static void start_case(const char *label) {
