@@ -13,6 +13,7 @@
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 #include "json_members.h"
+#include "definition_support.h"
 
 #define STORE_FILE "marketplace-names.json"
 #define STORE_FORMAT 1
@@ -29,14 +30,11 @@ static cJSON *refuse(cJSON **refusal, const char *fix, const char *format, ...) 
     return NULL;
 }
 
-static int is_text(const char *text) {
-    return text != NULL && text[0] != '\0';
-}
-
 static int is_usable_request(const runtime_marketplace_remember_request *request, cJSON **refusal) {
-    if (!is_text(request->state) || !runtime_is_usable_home(request->state) || !is_text(request->name) ||
-        !is_text(request->id) || (request->marketplace != NULL && !is_text(request->marketplace)) ||
-        (request->accept != NULL && !is_text(request->accept))) {
+    if (!runtime_is_text(request->state) || !runtime_is_usable_home(request->state) ||
+        !runtime_is_text(request->name) || !runtime_is_text(request->id) ||
+        (request->marketplace != NULL && !runtime_is_text(request->marketplace)) ||
+        (request->accept != NULL && !runtime_is_text(request->accept))) {
         refuse(refusal, "pass state, name and id and, when they are known, marketplace and accept",
                "the call carries no usable state, name or id, or a marketplace or accept that is not usable");
         return 0;
