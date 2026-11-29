@@ -9,10 +9,7 @@
 #include "install_run.h"
 #include "interface_choice.h"
 #include "places.h"
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
+#include "json_members.h"
 
 /** "set spisor-host's interface setting to one of <ids>, then run spisor-host install again", or how to list one. */
 static char *choosing_fix(const cJSON *listed) {
@@ -63,7 +60,7 @@ static const cJSON *chosen_item(const runtime_interface_choice *choice, const cJ
                             ? NULL
                             : cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(catalog, "items"),
                                                                choice->id);
-    const char *kind = text_of(item, "kind");
+    const char *kind = runtime_json_text(item, "kind");
     if (kind == NULL || strcmp(kind, "interface") != 0) {
         item = NULL;
         *refusal = choice->kind == RUNTIME_INTERFACE_HEADLESS   ? headless_refusal(choice)
@@ -102,8 +99,8 @@ static cJSON *start_of(const cJSON *environment, const char *cache, const char *
     cJSON *hint = runtime_layer_hint(cache, id, refusal);
     const char *binary = hint == NULL ? NULL : runtime_hinted_binary(hint, id, refusal);
     cJSON *arguments = binary == NULL ? NULL : interface_arguments(binary, loader_id, window);
-    runtime_entry_start_request request = {cache, environment, id, text_of(hint, "host"), text_of(item, "runtime"),
-                                           NULL, arguments};
+    runtime_entry_start_request request = {
+        cache, environment, id, runtime_json_text(hint, "host"), runtime_json_text(item, "runtime"), NULL, arguments};
     cJSON *start = arguments == NULL ? NULL : runtime_entry_start(&request, refusal);
     cJSON_Delete(arguments);
     cJSON_Delete(hint);
@@ -119,8 +116,8 @@ cJSON *runtime_interface_start(const cJSON *environment, const char *loader_id, 
         runtime_interface_choice choice = runtime_choose_interface(layers.settings, layers.catalog);
         const cJSON *item = chosen_item(&choice, layers.catalog, refusal);
         start = item == NULL ? NULL
-                             : start_of(environment, text_of(places, "cache"), choice.id, item, loader_id, window,
-                                        refusal);
+                             : start_of(environment, runtime_json_text(places, "cache"), choice.id, item, loader_id,
+                                        window, refusal);
         runtime_free_interface_choice(&choice);
         runtime_free_loader_layers(&layers);
     }

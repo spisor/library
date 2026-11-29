@@ -9,6 +9,7 @@
 #include "install_runtime.h"
 #include "install_support.h"
 #include "plugin_choices.h"
+#include "json_members.h"
 
 static int note_running(runtime_install_items *items, const char *id, const char *version) {
     cJSON_DeleteItemFromObjectCaseSensitive(items->running, id);
@@ -18,7 +19,7 @@ static int note_running(runtime_install_items *items, const char *id, const char
 int runtime_install_referenced(runtime_install_items *items, const char *host_id, const cJSON *target,
                                const char *kind) {
     runtime_install_run *run = items->run;
-    const char *id = runtime_install_text(target, "id");
+    const char *id = runtime_json_text(target, "id");
     const char *version = runtime_install_target_version(run->catalog, target, kind);
     cJSON *versions = version == NULL ? NULL : cJSON_CreateObject();
     cJSON *refusal = NULL;
@@ -74,7 +75,7 @@ int runtime_install_write_hint(runtime_install_items *items, const char *host_id
     }
     cJSON *refusal = NULL;
     cJSON *versions = hint_libraries(items, libraries, count);
-    runtime_boot_hint_request request = {run->cache, host_id, versions, runtime_install_text(items->running, host_id),
+    runtime_boot_hint_request request = {run->cache, host_id, versions, runtime_json_text(items->running, host_id),
                                          run->state, run->platform};
     int written = versions != NULL && runtime_boot_write(&request, &refusal);
     cJSON_Delete(versions);

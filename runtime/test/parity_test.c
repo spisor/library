@@ -22,6 +22,7 @@
 #include "spisor/value.h"
 #include "user_home.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -186,21 +187,18 @@ static cJSON *failure_answer(spisor_status status, const spisor_refusal *refusal
     return answer;
 }
 
-static int add_text_if_set(cJSON *object, const char *key, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, key, text) != NULL;
-}
-
 static int add_value_if_set(cJSON *object, const char *key, const spisor_value *value) {
     return value->kind == SPISOR_VALUE_NONE || cJSON_AddItemToObject(object, key, parity_json_of_value(value));
 }
 
 static cJSON *paths_answer_json(const runtime_paths_answer *answer) {
     cJSON *json = cJSON_CreateObject();
-    int filled = json != NULL && add_text_if_set(json, "home", answer->home) &&
-                 add_text_if_set(json, "repos", answer->repos) && add_text_if_set(json, "plugin", answer->plugin) &&
-                 add_text_if_set(json, "cache", answer->cache) && add_text_if_set(json, "config", answer->config) &&
-                 add_text_if_set(json, "portable", answer->portable) &&
-                 add_text_if_set(json, "pluginCache", answer->plugin_cache);
+    int filled =
+        json != NULL && runtime_json_add_text(json, "home", answer->home) &&
+        runtime_json_add_text(json, "repos", answer->repos) && runtime_json_add_text(json, "plugin", answer->plugin) &&
+        runtime_json_add_text(json, "cache", answer->cache) && runtime_json_add_text(json, "config", answer->config) &&
+        runtime_json_add_text(json, "portable", answer->portable) &&
+        runtime_json_add_text(json, "pluginCache", answer->plugin_cache);
     if (!filled) {
         cJSON_Delete(json);
         return NULL;
@@ -321,7 +319,7 @@ static cJSON *log_write(const runtime_services *services, staged_case *staged, c
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = log->write(log->context, &entry, &answer, &refusal);
     cJSON *json = status == SPISOR_OK ? cJSON_CreateObject() : failure_answer(status, &refusal);
-    if (json != NULL && status == SPISOR_OK && !add_text_if_set(json, "console", answer.console)) {
+    if (json != NULL && status == SPISOR_OK && !runtime_json_add_text(json, "console", answer.console)) {
         cJSON_Delete(json);
         json = NULL;
     }

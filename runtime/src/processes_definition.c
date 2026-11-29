@@ -14,6 +14,7 @@
 #include "processes_ready.h"
 #include "run_records.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define HEADER "the processes header"
 #define HOLD_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_hold_argument, directory)
@@ -39,10 +40,6 @@ typedef struct process_target {
     const char *host_id;
 } process_target;
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static int is_time(double value) {
     return isfinite(value) && value >= 0;
 }
@@ -52,10 +49,6 @@ static spisor_status check_target(const process_target *target, int takes_host, 
         return runtime_refuse_place(refusal, "state");
     }
     return takes_host ? runtime_check_host_id(refusal, target->host_id, HEADER) : SPISOR_OK;
-}
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
 }
 
 /** Deletes `call` and answers NULL unless `built`. */
@@ -353,7 +346,8 @@ static spisor_status await_ready(void *context, const runtime_processes_await_ar
 static spisor_status fill_record(const cJSON *answered, void *filled) {
     runtime_processes_record_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
-    if (status == SPISOR_OK && !runtime_storage_copy(&answer->storage, text_of(answered, "record"), &answer->record)) {
+    if (status == SPISOR_OK &&
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "record"), &answer->record)) {
         status = SPISOR_OUT_OF_MEMORY;
     }
     return status;
@@ -364,7 +358,7 @@ static cJSON *run_of(const runtime_processes_record_argument *argument) {
     cJSON *run = cJSON_CreateObject();
     int built = run != NULL;
     for (size_t index = 0; built && index < argument->run_count; index++) {
-        built = add_text(run, argument->run[index].id, argument->run[index].version);
+        built = runtime_json_add_text(run, argument->run[index].id, argument->run[index].version);
     }
     return built_call(run, built);
 }
@@ -382,7 +376,7 @@ static spisor_status serve_record(const runtime_processes_record_argument *argum
     if (answered != NULL && status != SPISOR_OK) {
         runtime_release_stored_answer(answer, RECORD_ANSWER_SHAPE);
         if (argument->record == NULL) {
-            spisor_remove_file_in_place(text_of(answered, "record"));
+            spisor_remove_file_in_place(runtime_json_text(answered, "record"));
         }
     }
     cJSON_Delete(answered);
@@ -518,7 +512,8 @@ static spisor_status fill_run_action(const cJSON *answered, void *filled) {
     runtime_processes_run_action_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
     answer->exit_code = number_of(answered, "exitCode");
-    if (status == SPISOR_OK && !runtime_storage_copy(&answer->storage, text_of(answered, "failure"), &answer->failure)) {
+    if (status == SPISOR_OK &&
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "failure"), &answer->failure)) {
         status = SPISOR_OUT_OF_MEMORY;
     }
     return status != SPISOR_OK ? status

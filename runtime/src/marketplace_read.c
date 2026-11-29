@@ -17,6 +17,7 @@
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define MESSAGE_SIZE 2048
 #define PROBLEM_SIZE 1024
@@ -46,11 +47,6 @@ static cJSON *refuse(cJSON **refusal, const char *fix, const char *format, ...) 
     va_end(arguments);
     *refusal = runtime_refusal(message, fix);
     return NULL;
-}
-
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) ? value->valuestring : NULL;
 }
 
 static int is_source_usable(const runtime_marketplace_read_request *order, cJSON **refusal) {
@@ -184,10 +180,11 @@ static int check_names_are_unique(const runtime_marketplace_read_request *order,
     const cJSON *entries = cJSON_GetObjectItemCaseSensitive(document, "entries");
     for (const cJSON *entry = entries->child; entry != NULL; entry = entry->next) {
         for (const cJSON *earlier = entries->child; earlier != entry; earlier = earlier->next) {
-            if (strcmp(text_of(earlier, "name"), text_of(entry, "name")) == 0) {
+            if (strcmp(runtime_json_text(earlier, "name"), runtime_json_text(entry, "name")) == 0) {
                 refuse(refusal, "build the copy again; two entries may not share a name once aliases apply",
                        "%s is not a usable marketplace copy: %s and %s are both named %s", order->source_id,
-                       text_of(earlier, "id"), text_of(entry, "id"), text_of(entry, "name"));
+                       runtime_json_text(earlier, "id"), runtime_json_text(entry, "id"),
+                       runtime_json_text(entry, "name"));
                 return 0;
             }
         }

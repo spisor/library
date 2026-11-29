@@ -9,6 +9,7 @@
 #include "install_support.h"
 #include "json_service.h"
 #include "registry.h"
+#include "json_members.h"
 
 #define APPLICATION_FIX                                                                                       \
     "send {\"places\": {\"portable\", \"state\", \"cache\"}, \"loader\": \"<loader id>\", \"operation\": " \
@@ -25,7 +26,7 @@ typedef enum version_record { VERSION_RECORDED, VERSION_UNRECORDED, VERSION_OUT_
 /** The loader's registration, or NULL: *absent set when none is registered, else *refusal set, or NULL for memory. */
 static cJSON *registration_of(const application_operation *request, int *absent, cJSON **refusal) {
     cJSON *registration = NULL;
-    int read = runtime_registry_get(runtime_install_text(request->places, "state"), request->loader, &registration,
+    int read = runtime_registry_get(runtime_json_text(request->places, "state"), request->loader, &registration,
                                     refusal);
     *absent = read && registration == NULL;
     return registration;
@@ -46,9 +47,9 @@ static cJSON *refused(const char *const *parts, size_t count, const char *fix_ve
  * came from rather than guessing.
  */
 static int route_refused(const cJSON *application, const char *operation, cJSON **refusal) {
-    const char *id = runtime_install_text(application, "id");
+    const char *id = runtime_json_text(application, "id");
     const cJSON *provenance = cJSON_GetObjectItemCaseSensitive(application, "provenance");
-    const char *method = runtime_install_text(provenance, "method");
+    const char *method = runtime_json_text(provenance, "method");
     const char *verb = strcmp(operation, "update") == 0 ? "update " : "remove ";
     if (method == NULL) {
         const char *parts[3] = {"how ", id, " was installed is not recorded"};
@@ -56,14 +57,14 @@ static int route_refused(const cJSON *application, const char *operation, cJSON 
         return 1;
     }
     if (strcmp(method, "path") == 0) {
-        const char *location = runtime_install_text(provenance, "location");
+        const char *location = runtime_json_text(provenance, "location");
         const char *parts[4] = {id, " was found on this machine at ",
                                 location == NULL ? "an unrecorded place" : location,
                                 ", not installed through an install method"};
         *refusal = refused(parts, 4, verb, id);
         return 1;
     }
-    if (runtime_install_text(provenance, "package") == NULL) {
+    if (runtime_json_text(provenance, "package") == NULL) {
         const char *parts[5] = {"the record of ", id, " names method ", method, " and no package"};
         *refusal = refused(parts, 5, verb, id);
         return 1;
@@ -82,7 +83,7 @@ static cJSON *recorded_application(const application_operation *request, cJSON *
         return NULL;
     }
     cJSON *application = cJSON_GetObjectItemCaseSensitive(*registration, "application");
-    if (!cJSON_IsObject(application) || runtime_install_text(application, "id") == NULL) {
+    if (!cJSON_IsObject(application) || runtime_json_text(application, "id") == NULL) {
         const char *parts[2] = {request->loader, " is not a loader of an application"};
         *refusal = runtime_cache_refusal(parts, 2, "name the loader of the application");
         return NULL;
@@ -105,11 +106,11 @@ static cJSON *mapped_of(const cJSON *provenance) {
 static char *reported_version(const application_operation *request, const cJSON *application, const char *method,
                               const cJSON *mapped, int *failed) {
     const runtime_install_method *found = runtime_install_method_named(method);
-    const char *id = runtime_install_text(application, "id");
+    const char *id = runtime_json_text(application, "id");
     cJSON *detection = found == NULL ? NULL : runtime_install_detection_of(request->places, id, found, mapped);
     const cJSON *answer = cJSON_GetObjectItemCaseSensitive(detection, "answer");
     const char *version = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answer, "installed"))
-                              ? runtime_install_text(answer, "version")
+                              ? runtime_json_text(answer, "version")
                               : NULL;
     char *copy = version == NULL ? NULL : spisor_memory_allocate(strlen(version) + 1);
     if (copy != NULL) {
@@ -142,7 +143,7 @@ static version_record record_version(const application_operation *request, const
         cJSON_Delete(registration);
         return VERSION_OUT_OF_MEMORY;
     }
-    cJSON *registered = runtime_registry_register(runtime_install_text(request->places, "state"), registration,
+    cJSON *registered = runtime_registry_register(runtime_json_text(request->places, "state"), registration,
                                                   &refusal);
     cJSON_Delete(registration);
     int memory_ran_out = registered == NULL && refusal == NULL;
@@ -180,7 +181,7 @@ static cJSON *operate_through_record(const application_operation *request, cJSON
     cJSON *registration = NULL;
     const cJSON *application = recorded_application(request, &registration, refusal);
     const cJSON *provenance = cJSON_GetObjectItemCaseSensitive(application, "provenance");
-    const char *method = runtime_install_text(provenance, "method");
+    const char *method = runtime_json_text(provenance, "method");
     cJSON *mapped = application == NULL ? NULL : mapped_of(provenance);
     int done = mapped != NULL && runtime_install_operate(request->places, method, request->operation, mapped, refusal);
     int failed = 0;

@@ -17,13 +17,10 @@
 #include "runnable.h"
 #include "runtime/hosts.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define IN_PROCESS_WORD "in-process"
 #define ACTION_WORD "action"
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static cJSON *reinstall_refusal(const char *first, const char *second, const char *third) {
     const char *parts[3] = {first, second, third};
@@ -35,7 +32,7 @@ static char *installed_bundle(const runtime_entry_start_request *request, cJSON 
     const char *segments[4] = {request->cache, "bundles", request->id, request->version};
     char *directory = request->version == NULL ? NULL : spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 4);
     cJSON *check = directory == NULL ? NULL : runtime_cache_check_version_sizes(directory);
-    const char *kind = text_of(check, "kind");
+    const char *kind = runtime_json_text(check, "kind");
     int intact = kind != NULL && strcmp(kind, "intact") == 0;
     if (request->version == NULL) {
         *refusal = reinstall_refusal("no installed version of ", request->id, " is recorded");
@@ -55,7 +52,7 @@ static char *entry_of_bundle(const char *directory, int *out_of_memory) {
     const char *segments[2] = {directory, "host.json"};
     char *path = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
     cJSON *standard = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
-    const char *entry = text_of(standard, "entry");
+    const char *entry = runtime_json_text(standard, "entry");
     char *copy = entry == NULL ? NULL : runtime_cache_text(&entry, 1);
     *out_of_memory = *out_of_memory || path == NULL || (entry != NULL && copy == NULL);
     cJSON_Delete(standard);
@@ -182,7 +179,7 @@ static cJSON *layer_arguments(const layer_context *context, const char *language
 const char *runtime_hinted_binary(const cJSON *hint, const char *layer_id, cJSON **refusal) {
     const cJSON *runtime = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(hint, "libraries"),
                                                             RUNTIME_LIBRARY_ID);
-    const char *binary = text_of(runtime, "binary");
+    const char *binary = runtime_json_text(runtime, "binary");
     if (binary == NULL) {
         *refusal = reinstall_refusal("the hint of ", layer_id, " names no runtime binary to load");
     }
@@ -196,7 +193,7 @@ static const char *host_runtime(const layer_context *context, const char *langua
     if (item == NULL && !out_of_memory) {
         *refusal = runtime_unhosted_language_refusal(language);
     }
-    return text_of(item, "runtime");
+    return runtime_json_text(item, "runtime");
 }
 
 /** {language, hostId}, the start of the layer of language added to it; NULL with *refusal as hosts.layer_start says. */
@@ -207,7 +204,7 @@ static cJSON *layer_of(const layer_context *context, const char *language, cJSON
     const char *binary = hint == NULL ? NULL : runtime_hinted_binary(hint, layer_id, refusal);
     cJSON *arguments = binary == NULL ? NULL : layer_arguments(context, language, binary);
     runtime_entry_start_request entry = {context->cache, context->request->environment, layer_id,
-                                         text_of(hint, "host"), runtime, NULL, arguments};
+                                         runtime_json_text(hint, "host"), runtime, NULL, arguments};
     cJSON *layer = arguments == NULL ? NULL : runtime_entry_start(&entry, refusal);
     char *identity = layer == NULL ? NULL
                                    : runtime_run_identity(context->request->loader_id, language,
@@ -292,13 +289,14 @@ static cJSON *not_in_process_refusal(const char *layer_id, const char *language)
 static int runs_in_process(const layer_context *context, const char *language, cJSON **refusal) {
     char *layer_id = runtime_language_host_id(language);
     cJSON *hint = layer_id == NULL ? NULL : runtime_layer_hint(context->cache, layer_id, refusal);
-    runtime_entry_start_request bundle = {context->cache, NULL, layer_id, text_of(hint, "host"), NULL, NULL, NULL};
+    runtime_entry_start_request bundle = {context->cache, NULL, layer_id, runtime_json_text(hint, "host"),
+                                          NULL,           NULL, NULL};
     char *directory = hint == NULL ? NULL : installed_bundle(&bundle, refusal);
     const char *segments[2] = {directory, "host.json"};
     char *path = directory == NULL ? NULL : spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
     int out_of_memory = directory != NULL && path == NULL;
     cJSON *manifest = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
-    int carries = text_of(manifest, "inProcessEntry") != NULL;
+    int carries = runtime_json_text(manifest, "inProcessEntry") != NULL;
     if (path != NULL && !carries && !out_of_memory) {
         *refusal = not_in_process_refusal(layer_id, language);
     }
@@ -354,7 +352,7 @@ cJSON *runtime_hosts_layer_start(const runtime_hosts_layer_start_request *reques
     cJSON *answer = NULL;
     memset(&context, 0, sizeof context);
     context.request = request;
-    context.cache = text_of(places, "cache");
+    context.cache = runtime_json_text(places, "cache");
     if (places != NULL && runtime_read_loader_layers(places, request->loader_id, &context.layers, refusal)) {
         cJSON *layers = runtime_read_front_door(&context.layers, refusal) ? cJSON_CreateArray() : NULL;
         int added = layers != NULL && add_mode_layers(&context, layers, refusal);

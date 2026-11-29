@@ -18,6 +18,7 @@
 #include "sha256_file.h"
 #include "spisor/file.h"
 #include "transport_hooks.h"
+#include "json_members.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -84,11 +85,6 @@ static cJSON *request_for_path(const char *path) {
     return request;
 }
 
-static const char *text_of(const cJSON *tree, const char *member) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(tree, member);
-    return cJSON_IsString(item) ? item->valuestring : NULL;
-}
-
 /** Gets what a request, written as a test's JSON, describes, deleting the request. */
 static answer get(cJSON *request) {
     const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
@@ -96,11 +92,11 @@ static answer get(cJSON *request) {
     const cJSON *max_bytes = cJSON_GetObjectItemCaseSensitive(request, "maxBytes");
     const cJSON *timeout = cJSON_GetObjectItemCaseSensitive(request, "timeoutSeconds");
     answer result = {SPISOR_OK, SPISOR_INIT(runtime_fetch_get_answer), SPISOR_INIT(spisor_refusal)};
-    argument.url = text_of(request, "url");
-    argument.destination = text_of(request, "destination");
-    argument.sha256 = text_of(request, "sha256");
-    argument.etag = text_of(request, "etag");
-    argument.last_modified = text_of(request, "lastModified");
+    argument.url = runtime_json_text(request, "url");
+    argument.destination = runtime_json_text(request, "destination");
+    argument.sha256 = runtime_json_text(request, "sha256");
+    argument.etag = runtime_json_text(request, "etag");
+    argument.last_modified = runtime_json_text(request, "lastModified");
     argument.limited = max_bytes != NULL ? 1 : 0;
     argument.max_bytes = max_bytes != NULL ? (uint64_t)max_bytes->valuedouble : 0;
     argument.timeout_seconds = timeout != NULL ? timeout->valuedouble : 0;

@@ -13,15 +13,12 @@
 #include "run_result.h"
 #include "runtime/hosts.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #define PLACES_MESSAGE "the cache and state the call names are not the places its environment resolves to"
 #define PLACES_FIX "pass the cache and state that places' resolve answers for the same environment"
 #define UNREADABLE_RESULT_MESSAGE "the result the action's run wrote could not be read as JSON"
 #define EXIT_SENTENCE_SIZE 96
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static int is_same_text(const char *left, const char *right) {
     return left != NULL && right != NULL && strcmp(left, right) == 0;
@@ -30,8 +27,8 @@ static int is_same_text(const char *left, const char *right) {
 /** Whether the environment's places are the request's cache and state; 0 with *refusal set, NULL out of memory. */
 static int places_agree(const runtime_child_action_request *request, cJSON **refusal) {
     cJSON *places = runtime_places_of_environment(request->environment, refusal);
-    int agree = places != NULL && is_same_text(text_of(places, "cache"), request->cache) &&
-                is_same_text(text_of(places, "state"), request->state);
+    int agree = places != NULL && is_same_text(runtime_json_text(places, "cache"), request->cache) &&
+                is_same_text(runtime_json_text(places, "state"), request->state);
     if (places != NULL && !agree) {
         *refusal = runtime_refusal(PLACES_MESSAGE, PLACES_FIX);
     }
@@ -129,7 +126,7 @@ static cJSON *run_layer(const cJSON *layer, const char *result, cJSON **refusal)
     int out_of_memory = 0;
     char *errors = NULL;
     char *problem = NULL;
-    int ran = runtime_run_reporting_errors(text_of(layer, "executable"),
+    int ran = runtime_run_reporting_errors(runtime_json_text(layer, "executable"),
                                            cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
                                            cJSON_GetObjectItemCaseSensitive(layer, "environment"), &exit_code,
                                            &errors, &problem);

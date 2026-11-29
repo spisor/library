@@ -4,6 +4,7 @@
 #include "answer_storage.h"
 #include "definition_support.h"
 #include "ui_definition.h"
+#include "json_members.h"
 
 static const char *const KIND_NAMES[] = {NULL, "view", "settings", "action", "host"};
 static const char *const STATE_NAMES[] = {NULL, "ready", "error", "unavailable"};
@@ -23,14 +24,6 @@ static uint32_t index_of(const char *name, const char *const *names, uint32_t la
 
 uint32_t runtime_ui_kind_of(const char *name) {
     return index_of(name, KIND_NAMES, RUNTIME_UI_KIND_HOST);
-}
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
 }
 
 static int is_array_of(const void *array, size_t count) {
@@ -189,14 +182,15 @@ static int add_texts(cJSON *object, const char *name, const char *const *texts, 
 }
 
 static int add_check(cJSON *object, const runtime_ui_check *check) {
-    return add_text(object, "against", check->against) &&
+    return runtime_json_add_text(object, "against", check->against) &&
            (!check->has_members || add_texts(object, "members", check->members, check->member_count));
 }
 
 static cJSON *issue_json(const runtime_ui_issue *issue) {
     cJSON *json = cJSON_CreateObject();
-    if (json != NULL && !(add_text(json, "message", issue->message) && add_text(json, "fix", issue->fix) &&
-                          add_text(json, "path", issue->path))) {
+    if (json != NULL &&
+        !(runtime_json_add_text(json, "message", issue->message) && runtime_json_add_text(json, "fix", issue->fix) &&
+          runtime_json_add_text(json, "path", issue->path))) {
         cJSON_Delete(json);
         return NULL;
     }
@@ -236,8 +230,8 @@ static int add_checked(cJSON *object, const runtime_ui_checked *checked, size_t 
 
 static int add_error(cJSON *object, const runtime_ui_error *error) {
     cJSON *json = cJSON_AddObjectToObject(object, "error");
-    return json != NULL && add_text(json, "detail", error->detail) && add_text(json, "fix", error->fix) &&
-           add_text(json, "path", error->path);
+    return json != NULL && runtime_json_add_text(json, "detail", error->detail) &&
+           runtime_json_add_text(json, "fix", error->fix) && runtime_json_add_text(json, "path", error->path);
 }
 
 static int add_outcome(cJSON *object, const runtime_ui_reply *reply) {
@@ -252,9 +246,11 @@ static int add_outcome(cJSON *object, const runtime_ui_reply *reply) {
 }
 
 static int add_target(cJSON *object, const runtime_ui_target *target) {
-    cJSON *binding = add_text(object, "plugin", target->plugin) ? cJSON_AddObjectToObject(object, "binding") : NULL;
-    return binding != NULL && add_text(binding, "service", target->service) &&
-           add_text(binding, "method", target->method) && runtime_ui_add_value(object, "arguments", target->arguments);
+    cJSON *binding =
+        runtime_json_add_text(object, "plugin", target->plugin) ? cJSON_AddObjectToObject(object, "binding") : NULL;
+    return binding != NULL && runtime_json_add_text(binding, "service", target->service) &&
+           runtime_json_add_text(binding, "method", target->method) &&
+           runtime_ui_add_value(object, "arguments", target->arguments);
 }
 
 static int add_replies(cJSON *call, const runtime_ui_reply *replies, size_t count) {
@@ -273,8 +269,9 @@ static int add_replies(cJSON *call, const runtime_ui_reply *replies, size_t coun
 
 static int add_screen(cJSON *call, const runtime_ui_entry *screen) {
     cJSON *json = cJSON_AddObjectToObject(call, "screen");
-    return json != NULL && add_text(json, "plugin", screen->plugin) &&
-           add_text(json, "kind", runtime_ui_kind_name(screen->kind)) && add_text(json, "id", screen->id);
+    return json != NULL && runtime_json_add_text(json, "plugin", screen->plugin) &&
+           runtime_json_add_text(json, "kind", runtime_ui_kind_name(screen->kind)) &&
+           runtime_json_add_text(json, "id", screen->id);
 }
 
 cJSON *runtime_ui_screen_call(const runtime_ui_screen_argument *argument) {
@@ -291,15 +288,15 @@ cJSON *runtime_ui_screen_call(const runtime_ui_screen_argument *argument) {
 static int fill_check(void **storage, const cJSON *json, runtime_ui_check *check) {
     const cJSON *members = cJSON_GetObjectItemCaseSensitive(json, "members");
     check->has_members = members != NULL;
-    return runtime_storage_copy(storage, text_of(json, "against"), &check->against) &&
+    return runtime_storage_copy(storage, runtime_json_text(json, "against"), &check->against) &&
            runtime_storage_texts(storage, members, &check->members, &check->member_count);
 }
 
 spisor_status runtime_ui_fill_target(void **storage, const cJSON *json, runtime_ui_target *target) {
     const cJSON *binding = cJSON_GetObjectItemCaseSensitive(json, "binding");
-    if (!runtime_storage_copy(storage, text_of(json, "plugin"), &target->plugin) ||
-        !runtime_storage_copy(storage, text_of(binding, "service"), &target->service) ||
-        !runtime_storage_copy(storage, text_of(binding, "method"), &target->method)) {
+    if (!runtime_storage_copy(storage, runtime_json_text(json, "plugin"), &target->plugin) ||
+        !runtime_storage_copy(storage, runtime_json_text(binding, "service"), &target->service) ||
+        !runtime_storage_copy(storage, runtime_json_text(binding, "method"), &target->method)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     return runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(json, "arguments"), &target->arguments);
@@ -349,17 +346,17 @@ static int fill_error(void **storage, const cJSON *json, const runtime_ui_error 
     }
     copy = runtime_storage_take(storage, sizeof *copy);
     *error = copy;
-    return copy != NULL && runtime_storage_copy(storage, text_of(json, "detail"), &copy->detail) &&
-           runtime_storage_copy(storage, text_of(json, "fix"), &copy->fix) &&
-           runtime_storage_copy(storage, text_of(json, "path"), &copy->path);
+    return copy != NULL && runtime_storage_copy(storage, runtime_json_text(json, "detail"), &copy->detail) &&
+           runtime_storage_copy(storage, runtime_json_text(json, "fix"), &copy->fix) &&
+           runtime_storage_copy(storage, runtime_json_text(json, "path"), &copy->path);
 }
 
 static spisor_status fill_node(void **storage, const cJSON *json, runtime_ui_node *node) {
     spisor_status status = SPISOR_OUT_OF_MEMORY;
-    node->state = index_of(text_of(json, "state"), STATE_NAMES, RUNTIME_UI_STATE_UNAVAILABLE);
-    if (runtime_storage_copy(storage, text_of(json, "id"), &node->id) &&
-        runtime_storage_copy(storage, text_of(json, "component"), &node->component) &&
-        runtime_storage_copy(storage, text_of(json, "parent"), &node->parent) &&
+    node->state = index_of(runtime_json_text(json, "state"), STATE_NAMES, RUNTIME_UI_STATE_UNAVAILABLE);
+    if (runtime_storage_copy(storage, runtime_json_text(json, "id"), &node->id) &&
+        runtime_storage_copy(storage, runtime_json_text(json, "component"), &node->component) &&
+        runtime_storage_copy(storage, runtime_json_text(json, "parent"), &node->parent) &&
         fill_error(storage, cJSON_GetObjectItemCaseSensitive(json, "error"), &node->error)) {
         status = runtime_storage_value(storage, cJSON_GetObjectItemCaseSensitive(json, "data"), &node->data);
     }
@@ -374,10 +371,11 @@ spisor_status runtime_ui_fill_screen(const cJSON *answered, void *filled) {
     const cJSON *node;
     runtime_ui_node *copies;
     spisor_status status = runtime_start_storage(&answer->storage);
-    answer->kind = runtime_ui_kind_of(text_of(answered, "kind"));
-    if (status != SPISOR_OK || !runtime_storage_copy(&answer->storage, text_of(answered, "plugin"), &answer->plugin) ||
-        !runtime_storage_copy(&answer->storage, text_of(answered, "view"), &answer->view) ||
-        !runtime_storage_copy(&answer->storage, text_of(answered, "title"), &answer->title) ||
+    answer->kind = runtime_ui_kind_of(runtime_json_text(answered, "kind"));
+    if (status != SPISOR_OK ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "plugin"), &answer->plugin) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "view"), &answer->view) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "title"), &answer->title) ||
         !runtime_storage_take_array(&answer->storage, (size_t)cJSON_GetArraySize(nodes), sizeof *copies,
                                     (void **)&copies)) {
         return SPISOR_OUT_OF_MEMORY;

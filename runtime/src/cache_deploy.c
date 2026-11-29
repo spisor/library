@@ -26,6 +26,7 @@
 #include "process_alive.h"
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
+#include "json_members.h"
 
 #define IDENTITY_SUFFIX "_identity.json"
 #define MANIFEST_SUFFIX ".json"
@@ -102,11 +103,6 @@ static int ends_with_ignoring_case(const char *text, const char *suffix) {
         }
     }
     return 1;
-}
-
-static const char *text_member(const cJSON *object, const char *member) {
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(item) && item->valuestring[0] != '\0' ? item->valuestring : NULL;
 }
 
 static const char *nonempty(const char *text) {
@@ -188,7 +184,7 @@ static int read_manifest(deployment *plan, cJSON **refusal) {
         return refuse_unless_out_of_memory(plan, refusal, "the bundle has no plugin.json that holds a JSON object",
                                            "install the plugin again, or point directory at an installed bundle");
     }
-    plan->import_name = text_member(plan->manifest, "importName");
+    plan->import_name = runtime_json_nonempty_text(plan->manifest, "importName");
     if (plan->import_name == NULL || !runtime_is_import_name(plan->import_name)) {
         refuse(refusal, "the plugin.json importName is missing or is not a valid import name",
                "use lowercase words joined by single hyphens or dots, for example \"config-ledger\" or \"api.http\", and not a Windows reserved name");
@@ -202,7 +198,7 @@ static int read_entry(deployment *plan, cJSON **refusal) {
     if (stated == NULL) {
         return 1;
     }
-    const char *entry = text_member(plan->manifest, "entry");
+    const char *entry = runtime_json_nonempty_text(plan->manifest, "entry");
     if (entry == NULL) {
         refuse(refusal, "the plugin.json entry is not a non-empty path", "name the entry as a path below the bundle, or leave it out");
         return 0;
@@ -274,7 +270,7 @@ static char *recorded_id(deployment *plan) {
     uint8_t *bytes = read_noting(plan, plan->destinations[IDENTITY_DESTINATION], &length);
     int out_of_memory = 0;
     cJSON *identity = bytes == NULL ? NULL : spisor_parse_json_reporting(bytes, length, &out_of_memory);
-    const char *id = text_member(identity, "id");
+    const char *id = runtime_json_nonempty_text(identity, "id");
     char *copy = id == NULL ? NULL : runtime_cache_text(&id, 1);
     plan->out_of_memory = plan->out_of_memory || out_of_memory || (id != NULL && copy == NULL);
     cJSON_Delete(identity);
@@ -579,7 +575,7 @@ static int interrupted_names_entry(deployment *plan, const char *folder) {
     }
     int out_of_memory = 0;
     cJSON *manifest = bytes == NULL ? NULL : spisor_parse_json_reporting(bytes, length, &out_of_memory);
-    int names_entry = text_member(manifest, "entry") != NULL;
+    int names_entry = runtime_json_nonempty_text(manifest, "entry") != NULL;
     plan->out_of_memory = plan->out_of_memory || staged == NULL || out_of_memory;
     cJSON_Delete(manifest);
     spisor_memory_release(bytes);

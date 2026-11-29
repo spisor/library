@@ -12,6 +12,7 @@
 #include "marketplace_sources.h"
 #include "paths.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define BUILD_SHAPE SPISOR_SHAPE_THROUGH(runtime_marketplace_build_argument, api_base)
 #define SOURCES_SHAPE SPISOR_SHAPE_THROUGH(runtime_marketplace_sources_argument, settings)
@@ -32,10 +33,6 @@ static spisor_status refuse_missing(spisor_refusal *refusal, const char *what) {
                              "send every required text, and each document as the record its schema describes");
 }
 
-static int add_text(cJSON *object, const char *name, const char *text) {
-    return text == NULL || cJSON_AddStringToObject(object, name, text) != NULL;
-}
-
 /** Adds a record under name, leaving a NULL one out; MALFORMED for a value that is no well-formed record. */
 static spisor_status add_record(cJSON *object, const char *name, const spisor_value *record) {
     cJSON *json = NULL;
@@ -49,10 +46,6 @@ static spisor_status add_record(cJSON *object, const char *name, const spisor_va
         status = SPISOR_OUT_OF_MEMORY;
     }
     return status;
-}
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
 }
 
 /** The call's own status once built: MALFORMED refused naming what, OUT_OF_MEMORY with the call deleted. */
@@ -78,8 +71,8 @@ static spisor_status fill_build(const cJSON *answered, void *answer_space) {
         return status == SPISOR_OK ? SPISOR_OUT_OF_MEMORY : status;
     }
     cJSON_ArrayForEach(entry, skipped) {
-        if (!runtime_storage_copy(&answer->storage, text_of(entry, "id"), &entries[index].id) ||
-            !runtime_storage_copy(&answer->storage, text_of(entry, "reason"), &entries[index].reason)) {
+        if (!runtime_storage_copy(&answer->storage, runtime_json_text(entry, "id"), &entries[index].id) ||
+            !runtime_storage_copy(&answer->storage, runtime_json_text(entry, "reason"), &entries[index].reason)) {
             return SPISOR_OUT_OF_MEMORY;
         }
         index++;
@@ -146,11 +139,11 @@ static spisor_status fill_sources(const cJSON *answered, void *answer_space) {
     }
     cJSON_ArrayForEach(entry, sources) {
         runtime_marketplace_source *source = &filled[answer->source_count++];
-        source->kind = text_of(entry, "url") != NULL ? RUNTIME_MARKETPLACE_SOURCE_URL
+        source->kind = runtime_json_text(entry, "url") != NULL ? RUNTIME_MARKETPLACE_SOURCE_URL
                                                       : RUNTIME_MARKETPLACE_SOURCE_PROVIDER;
-        if (!runtime_storage_copy(&answer->storage, text_of(entry, "id"), &source->id) ||
-            !runtime_storage_copy(&answer->storage, text_of(entry, "url"), &source->url) ||
-            !runtime_storage_copy(&answer->storage, text_of(entry, "provider"), &source->provider)) {
+        if (!runtime_storage_copy(&answer->storage, runtime_json_text(entry, "id"), &source->id) ||
+            !runtime_storage_copy(&answer->storage, runtime_json_text(entry, "url"), &source->url) ||
+            !runtime_storage_copy(&answer->storage, runtime_json_text(entry, "provider"), &source->provider)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -158,7 +151,7 @@ static spisor_status fill_sources(const cJSON *answered, void *answer_space) {
         runtime_marketplace_skipped_source *source = &left_out[answer->skipped_count++];
         const cJSON *index = cJSON_GetObjectItemCaseSensitive(entry, "index");
         source->index = cJSON_IsNumber(index) ? (size_t)index->valuedouble : 0;
-        if (!runtime_storage_copy(&answer->storage, text_of(entry, "detail"), &source->detail)) {
+        if (!runtime_storage_copy(&answer->storage, runtime_json_text(entry, "detail"), &source->detail)) {
             return SPISOR_OUT_OF_MEMORY;
         }
     }
@@ -237,8 +230,8 @@ static spisor_status fill_lookup(const cJSON *answered, void *answer_space) {
         return SPISOR_NONE;
     }
     answer->match = ambiguous != NULL ? RUNTIME_MARKETPLACE_AMBIGUOUS : RUNTIME_MARKETPLACE_FOUND;
-    if (!runtime_storage_copy(&answer->storage, text_of(answered, "id"), &answer->id) ||
-        !runtime_storage_copy(&answer->storage, text_of(answered, "marketplace"), &answer->marketplace) ||
+    if (!runtime_storage_copy(&answer->storage, runtime_json_text(answered, "id"), &answer->id) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "marketplace"), &answer->marketplace) ||
         !runtime_storage_texts(&answer->storage, ambiguous, &answer->ambiguous, &answer->ambiguous_count)) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -256,7 +249,7 @@ static spisor_status add_copies(cJSON *call, const runtime_marketplace_lookup_ar
         cJSON *source = pair == NULL ? NULL : cJSON_AddObjectToObject(pair, "source");
         if (argument->copies[index].source == NULL || argument->copies[index].copy == NULL) {
             status = SPISOR_MALFORMED;
-        } else if (source == NULL || !add_text(source, "id", argument->copies[index].source)) {
+        } else if (source == NULL || !runtime_json_add_text(source, "id", argument->copies[index].source)) {
             status = SPISOR_OUT_OF_MEMORY;
         } else {
             status = add_record(pair, "copy", argument->copies[index].copy);
@@ -308,8 +301,8 @@ static spisor_status fill_remember(const cJSON *answered, void *answer_space) {
                              ? RUNTIME_MARKETPLACE_SETTLED
                              : RUNTIME_MARKETPLACE_REMEMBERED;
     }
-    if (!runtime_storage_copy(&answer->storage, text_of(answered, "was"), &answer->was) ||
-        !runtime_storage_copy(&answer->storage, text_of(answered, "now"), &answer->now)) {
+    if (!runtime_storage_copy(&answer->storage, runtime_json_text(answered, "was"), &answer->was) ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "now"), &answer->now)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     return SPISOR_OK;

@@ -10,6 +10,7 @@
 #include "check.h"
 #include "runtime/boot.h"
 #include "spisor/status.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -25,10 +26,6 @@ typedef enum boot_operation {
     BOOT_RESOLVE,
     BOOT_PLACE
 } boot_operation;
-
-static inline const char *boot_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 static inline void boot_add_text(cJSON *object, const char *name, const char *text) {
     if (text != NULL) {
@@ -57,8 +54,8 @@ static inline spisor_status boot_read_call(const runtime_boot_definition *boot, 
     runtime_boot_host_argument argument = SPISOR_INIT(runtime_boot_host_argument);
     runtime_boot_hint_answer answer = SPISOR_INIT(runtime_boot_hint_answer);
     spisor_status status;
-    argument.cache = boot_text(request, "cache");
-    argument.host_id = boot_text(request, "hostId");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.host_id = runtime_json_text(request, "hostId");
     status = boot->read(boot->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = boot_hint_json(&answer);
@@ -81,12 +78,12 @@ static inline spisor_status boot_write_call(const runtime_boot_definition *boot,
         libraries[argument.library_count].id = member->string;
         libraries[argument.library_count++].version = cJSON_GetStringValue(member);
     }
-    argument.cache = boot_text(request, "cache");
-    argument.host_id = boot_text(request, "hostId");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.host_id = runtime_json_text(request, "hostId");
     argument.libraries = libraries;
-    argument.host = boot_text(request, "host");
-    argument.state = boot_text(request, "state");
-    argument.platform = boot_text(request, "platform");
+    argument.host = runtime_json_text(request, "host");
+    argument.state = runtime_json_text(request, "state");
+    argument.platform = runtime_json_text(request, "platform");
     status = boot->write(boot->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = boot_hint_json(&answer);
@@ -108,10 +105,10 @@ static inline spisor_status boot_resolve_call(const runtime_boot_definition *boo
     cJSON_ArrayForEach(entry, given) {
         arguments[argument.argument_count++] = cJSON_GetStringValue(entry);
     }
-    argument.cache = boot_text(request, "cache");
-    argument.host_id = boot_text(request, "hostId");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.host_id = runtime_json_text(request, "hostId");
     argument.arguments = arguments;
-    argument.platform = boot_text(request, "platform");
+    argument.platform = runtime_json_text(request, "platform");
     status = boot->resolve(boot->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         cJSON *passed = cJSON_CreateArray();
@@ -134,7 +131,7 @@ static inline spisor_status boot_place_call(const runtime_boot_definition *boot,
     runtime_boot_place_argument argument = SPISOR_INIT(runtime_boot_place_argument);
     runtime_boot_place_answer answer = SPISOR_INIT(runtime_boot_place_answer);
     spisor_status status;
-    argument.cache = boot_text(request, "cache");
+    argument.cache = runtime_json_text(request, "cache");
     status = boot->place(boot->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();

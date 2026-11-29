@@ -7,6 +7,7 @@
 
 #include "import_name.h"
 #include "json_service.h"
+#include "json_members.h"
 
 #define MESSAGE_SIZE 1024
 #define ID_FIX "give the source an id that is an import name: lowercase letters and digits joined by single hyphens or dots"
@@ -15,11 +16,6 @@ typedef struct accepted_source {
     const cJSON *entry;
     int index;
 } accepted_source;
-
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) ? value->valuestring : NULL;
-}
 
 static int has_scheme(const char *url, const char *scheme) {
     size_t length = strlen(scheme);
@@ -36,15 +32,15 @@ int runtime_marketplace_is_usable_url(const char *url) {
 }
 
 static const char *location_of(const cJSON *entry) {
-    const char *url = text_of(entry, "url");
-    return url != NULL ? url : text_of(entry, "provider");
+    const char *url = runtime_json_text(entry, "url");
+    return url != NULL ? url : runtime_json_text(entry, "provider");
 }
 
 /** Whether entry is no source, writing why into problem. */
 static int finds_problem(const cJSON *entry, char *problem, size_t size) {
-    const char *id = text_of(entry, "id");
-    const char *url = text_of(entry, "url");
-    const char *provider = text_of(entry, "provider");
+    const char *id = runtime_json_text(entry, "id");
+    const char *url = runtime_json_text(entry, "url");
+    const char *provider = runtime_json_text(entry, "provider");
     int has_url = cJSON_GetObjectItemCaseSensitive(entry, "url") != NULL;
     int has_provider = cJSON_GetObjectItemCaseSensitive(entry, "provider") != NULL;
     if (!cJSON_IsObject(entry)) {
@@ -92,14 +88,16 @@ static int sorts_entries(const cJSON *configured, accepted_source *accepted, siz
 
 static cJSON *refused_duplicate(const accepted_source *first, const accepted_source *second) {
     char message[MESSAGE_SIZE];
-    snprintf(message, sizeof message, "marketplaces[%d] (%s) and marketplaces[%d] (%s) are both called %s", first->index,
-             location_of(first->entry), second->index, location_of(second->entry), text_of(first->entry, "id"));
+    snprintf(message, sizeof message, "marketplaces[%d] (%s) and marketplaces[%d] (%s) are both called %s",
+             first->index, location_of(first->entry), second->index, location_of(second->entry),
+             runtime_json_text(first->entry, "id"));
     return runtime_refusal(message, "give each marketplace its own id: the id is the marketplace in marketplace/name");
 }
 
 static const accepted_source *duplicate_of(const accepted_source *accepted, size_t index) {
     for (size_t earlier = 0; earlier < index; earlier++) {
-        if (strcmp(text_of(accepted[earlier].entry, "id"), text_of(accepted[index].entry, "id")) == 0) {
+        if (strcmp(runtime_json_text(accepted[earlier].entry, "id"), runtime_json_text(accepted[index].entry, "id")) ==
+            0) {
             return &accepted[earlier];
         }
     }
@@ -107,10 +105,10 @@ static const accepted_source *duplicate_of(const accepted_source *accepted, size
 }
 
 static cJSON *source_row(const cJSON *entry) {
-    const char *member = text_of(entry, "url") != NULL ? "url" : "provider";
+    const char *member = runtime_json_text(entry, "url") != NULL ? "url" : "provider";
     cJSON *row = cJSON_CreateObject();
-    if (row == NULL || cJSON_AddStringToObject(row, "id", text_of(entry, "id")) == NULL ||
-        cJSON_AddStringToObject(row, member, text_of(entry, member)) == NULL) {
+    if (row == NULL || cJSON_AddStringToObject(row, "id", runtime_json_text(entry, "id")) == NULL ||
+        cJSON_AddStringToObject(row, member, runtime_json_text(entry, member)) == NULL) {
         cJSON_Delete(row);
         return NULL;
     }

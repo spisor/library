@@ -3,14 +3,11 @@
 #include <string.h>
 
 #include "json_service.h"
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
+#include "json_members.h"
 
 int runtime_ui_is_bound(const cJSON *node) {
     const cJSON *bind = cJSON_GetObjectItemCaseSensitive(node, "bind");
-    return text_of(bind, "service") != NULL && text_of(bind, "method") != NULL;
+    return runtime_json_text(bind, "service") != NULL && runtime_json_text(bind, "method") != NULL;
 }
 
 static cJSON *arguments_of(const cJSON *bind) {
@@ -24,8 +21,9 @@ cJSON *runtime_ui_call_of(const char *plugin, const cJSON *node) {
     cJSON *binding = call == NULL || cJSON_AddStringToObject(call, "plugin", plugin) == NULL
                          ? NULL
                          : cJSON_AddObjectToObject(call, "binding");
-    int complete = binding != NULL && cJSON_AddStringToObject(binding, "service", text_of(bind, "service")) != NULL &&
-                   cJSON_AddStringToObject(binding, "method", text_of(bind, "method")) != NULL &&
+    int complete = binding != NULL &&
+                   cJSON_AddStringToObject(binding, "service", runtime_json_text(bind, "service")) != NULL &&
+                   cJSON_AddStringToObject(binding, "method", runtime_json_text(bind, "method")) != NULL &&
                    runtime_add_owned(call, "arguments", arguments_of(bind));
     if (!complete) {
         cJSON_Delete(call);
@@ -35,18 +33,18 @@ cJSON *runtime_ui_call_of(const char *plugin, const cJSON *node) {
 }
 
 static int is_meter(const cJSON *node) {
-    const char *chart = text_of(node, "chart");
+    const char *chart = runtime_json_text(node, "chart");
     return chart != NULL && strcmp(chart, "meter") == 0;
 }
 
 static int is_chart(const cJSON *node) {
-    const char *component = text_of(node, "component");
+    const char *component = runtime_json_text(node, "component");
     return component != NULL && strcmp(component, "chart") == 0;
 }
 
 static const char *against_of(const cJSON *node) {
     if (!is_chart(node)) {
-        return text_of(node, "component");
+        return runtime_json_text(node, "component");
     }
     return is_meter(node) ? "progress" : "chart";
 }
@@ -67,8 +65,8 @@ cJSON *runtime_ui_check_of(const cJSON *node) {
 }
 
 static int is_same_text(const cJSON *left, const cJSON *right, const char *member) {
-    const char *left_text = text_of(left, member);
-    const char *right_text = text_of(right, member);
+    const char *left_text = runtime_json_text(left, member);
+    const char *right_text = runtime_json_text(right, member);
     return left_text != NULL && right_text != NULL && strcmp(left_text, right_text) == 0;
 }
 

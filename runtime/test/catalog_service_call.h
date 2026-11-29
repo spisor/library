@@ -14,6 +14,7 @@
 #include "spisor/status.h"
 #include "spisor/value.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -69,14 +70,14 @@ static inline void catalog_request_release(catalog_request *request) {
 }
 
 static inline runtime_catalog_source catalog_source_of(const cJSON *json) {
-    const char *kind = cache_member_text(json, "kind");
+    const char *kind = runtime_json_text(json, "kind");
     runtime_catalog_source source = {0, NULL};
     if (kind != NULL && strcmp(kind, "local") == 0) {
         source.kind = RUNTIME_CATALOG_LOCAL;
-        source.location = cache_member_text(json, "path");
+        source.location = runtime_json_text(json, "path");
     } else if (kind != NULL && strcmp(kind, "https") == 0) {
         source.kind = RUNTIME_CATALOG_HTTPS;
-        source.location = cache_member_text(json, "url");
+        source.location = runtime_json_text(json, "url");
     }
     return source;
 }
@@ -111,8 +112,8 @@ static inline spisor_status catalog_read_call(const runtime_catalog_definition *
     runtime_catalog_answer answer = SPISOR_INIT(runtime_catalog_answer);
     spisor_status status;
     (void)held;
-    argument.text = cache_member_text(request, "text");
-    argument.origin = cache_member_text(request, "origin");
+    argument.text = runtime_json_text(request, "text");
+    argument.origin = runtime_json_text(request, "origin");
     status = catalog->read(catalog->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -191,8 +192,8 @@ static inline spisor_status catalog_check_call(const runtime_catalog_definition 
     spisor_status status;
     (void)held;
     argument.source = source_json == NULL ? NULL : &source;
-    argument.cache = cache_member_text(request, "cache");
-    argument.now = cache_member_text(request, "now");
+    argument.cache = runtime_json_text(request, "cache");
+    argument.now = runtime_json_text(request, "now");
     argument.interval_hours = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(request, "intervalHours"));
     status = catalog->check(catalog->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
@@ -215,7 +216,7 @@ static inline spisor_status catalog_current_call(const runtime_catalog_definitio
     spisor_status status;
     argument.sources =
         catalog_sources_of(held, cJSON_GetObjectItemCaseSensitive(request, "sources"), &argument.source_count);
-    argument.cache = cache_member_text(request, "cache");
+    argument.cache = runtime_json_text(request, "cache");
     status = catalog->current(catalog->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -226,7 +227,7 @@ static inline spisor_status catalog_current_call(const runtime_catalog_definitio
 }
 
 static inline uint32_t catalog_kind_of(const cJSON *request) {
-    const char *kind = cache_member_text(request, "kind");
+    const char *kind = runtime_json_text(request, "kind");
     if (kind == NULL || strcmp(kind, "plugin") == 0) {
         return RUNTIME_CATALOG_PLUGIN;
     }
@@ -243,8 +244,8 @@ static inline void catalog_resolve_argument_of(const cJSON *request, catalog_req
         catalog_request_block(held, (size_t)cJSON_GetArraySize(installed), sizeof(runtime_catalog_installed));
     const cJSON *entry;
     cJSON_ArrayForEach(entry, enabled) {
-        enabled_items[argument->enabled_count].id = cache_member_text(entry, "id");
-        enabled_items[argument->enabled_count++].pin = cache_member_text(entry, "pin");
+        enabled_items[argument->enabled_count].id = runtime_json_text(entry, "id");
+        enabled_items[argument->enabled_count++].pin = runtime_json_text(entry, "pin");
     }
     cJSON_ArrayForEach(entry, installed) {
         runtime_catalog_installed *each = &installed_items[argument->installed_count++];

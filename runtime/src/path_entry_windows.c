@@ -18,6 +18,7 @@
 
 #include "spisor/status.h"
 #include "wide_path.h"
+#include "json_members.h"
 
 #ifdef SPISOR_PATH_ENTRY_TEST_HOOKS
 #include "path_entry_windows_hooks.h"
@@ -46,10 +47,6 @@ typedef struct entry_span {
 } entry_span;
 
 typedef int (*entry_matcher)(const wchar_t *entry, size_t length, void *wanted);
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static void write_note(runtime_change_note *note, const char *reason, const char *directory) {
     snprintf(note->detail, sizeof note->detail, "%s: %s", reason, directory);
@@ -296,20 +293,22 @@ static int note_placement(cJSON *record, const path_value *value) {
  * creation, so whichever record is reversed last takes away exactly what the first one added.
  */
 static int inherit_placement(cJSON *record, const cJSON *holder) {
-    const char *entry = text_of(holder, "entry");
-    return cJSON_AddStringToObject(record, "entry", entry != NULL ? entry : text_of(record, "directory")) != NULL &&
+    const char *entry = runtime_json_text(holder, "entry");
+    return cJSON_AddStringToObject(record, "entry", entry != NULL ? entry : runtime_json_text(record, "directory")) !=
+               NULL &&
            set_flag(record, "separated", is_flag_set(holder, "separated")) &&
            set_flag(record, "created", is_flag_set(holder, "created"));
 }
 
 static cJSON *new_record(const cJSON *change, const cJSON *holder, const path_value *value, int present) {
     cJSON *record = cJSON_CreateObject();
-    int complete = record != NULL && cJSON_AddStringToObject(record, "directory", text_of(change, "directory")) &&
-                   cJSON_AddStringToObject(record, "home", text_of(change, "home"));
+    int complete = record != NULL &&
+                   cJSON_AddStringToObject(record, "directory", runtime_json_text(change, "directory")) &&
+                   cJSON_AddStringToObject(record, "home", runtime_json_text(change, "home"));
     if (complete && present) {
         complete = inherit_placement(record, holder);
     } else if (complete) {
-        complete = cJSON_AddStringToObject(record, "entry", text_of(change, "directory")) != NULL &&
+        complete = cJSON_AddStringToObject(record, "entry", runtime_json_text(change, "directory")) != NULL &&
                    note_placement(record, value);
     }
     if (!complete) {
@@ -340,7 +339,7 @@ static void close_environment(HKEY key, path_value *value) {
 
 runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON *holder, cJSON **record,
                                                runtime_change_note *note) {
-    const char *directory = text_of(change, "directory");
+    const char *directory = runtime_json_text(change, "directory");
     HKEY key;
     path_value value;
     spisor_status read = read_environment(&key, &value);
@@ -364,7 +363,7 @@ runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON 
 
 /** Appends the record's entry to the value: SPISOR_REFUSED when it cannot be stored, or SPISOR_OUT_OF_MEMORY. */
 static spisor_status append_entry(HKEY key, const path_value *value, cJSON *record) {
-    const char *text = text_of(record, "entry");
+    const char *text = runtime_json_text(record, "entry");
     wchar_t *entry = to_wide(text);
     int separated = needs_separator(value->text);
     wchar_t *joined = entry == NULL ? NULL : with_entry(value->text, entry, separated);
@@ -381,7 +380,7 @@ static spisor_status append_entry(HKEY key, const path_value *value, cJSON *reco
 }
 
 runtime_change_step runtime_path_entry_perform(const cJSON *change, cJSON *record, runtime_change_note *note) {
-    const char *directory = text_of(change, "directory");
+    const char *directory = runtime_json_text(change, "directory");
     HKEY key;
     path_value value;
     spisor_status read = read_environment(&key, &value);
@@ -408,13 +407,13 @@ runtime_change_presence runtime_path_entry_is_on_disk(const cJSON *record) {
     if (read != SPISOR_OK) {
         return read == SPISOR_OUT_OF_MEMORY ? RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY : RUNTIME_CHANGE_ABSENT;
     }
-    runtime_change_presence on_disk = holds_directory(&value, text_of(record, "directory"));
+    runtime_change_presence on_disk = holds_directory(&value, runtime_json_text(record, "directory"));
     close_environment(key, &value);
     return on_disk;
 }
 
 static int remove_entry(HKEY key, const path_value *value, const cJSON *record) {
-    wchar_t *entry = to_wide(text_of(record, "entry"));
+    wchar_t *entry = to_wide(runtime_json_text(record, "entry"));
     if (entry == NULL) {
         return 0;
     }
@@ -467,7 +466,7 @@ runtime_change_reversal runtime_path_entry_reverse(const cJSON *record, int held
     if (held) {
         return RUNTIME_CHANGE_REVERSED;
     }
-    const char *directory = text_of(record, "directory");
+    const char *directory = runtime_json_text(record, "directory");
     HKEY key;
     path_value value;
     spisor_status read = read_environment(&key, &value);

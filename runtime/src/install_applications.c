@@ -10,6 +10,7 @@
 #include "install_support.h"
 #include "json_service.h"
 #include "lists.h"
+#include "json_members.h"
 
 #define SKIP "skip"
 #define PATH_METHOD "path"
@@ -22,7 +23,7 @@ typedef struct pending_application {
 } pending_application;
 
 static const char *application_id(const cJSON *application) {
-    return runtime_install_text(application, "id");
+    return runtime_json_text(application, "id");
 }
 
 /** Every catalog application, borrowed, in catalog order; NULL when memory runs out. */
@@ -31,7 +32,7 @@ static cJSON *applications_of(const cJSON *catalog) {
     for (const cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog, "items")->child; applications != NULL && item != NULL;
          item = item->next) {
         const cJSON *application = cJSON_GetObjectItemCaseSensitive(item, "application");
-        const char *kind = runtime_install_text(item, "kind");
+        const char *kind = runtime_json_text(item, "kind");
         if (kind != NULL && strcmp(kind, "host") == 0 && cJSON_IsObject(application) && application_id(application) != NULL &&
             !cJSON_AddItemReferenceToArray(applications, (cJSON *)application)) {
             cJSON_Delete(applications);
@@ -61,15 +62,15 @@ static cJSON *all_detections(const runtime_install_run *run, const cJSON *applic
 
 static cJSON *states_of(const runtime_install_run *run, const cJSON *detections, cJSON **refusal) {
     return runtime_lists_applications(cJSON_GetObjectItemCaseSensitive(run->catalog, "items"),
-                                      runtime_install_text(run->places, "state"), run->environment, detections,
+                                      runtime_json_text(run->places, "state"), run->environment, detections,
                                       refusal);
 }
 
 static const char *state_of(const cJSON *states, const char *id) {
     for (const cJSON *entry = states->child; entry != NULL; entry = entry->next) {
-        const char *row_id = runtime_install_text(cJSON_GetObjectItemCaseSensitive(entry, "row"), "id");
+        const char *row_id = runtime_json_text(cJSON_GetObjectItemCaseSensitive(entry, "row"), "id");
         if (row_id != NULL && strcmp(row_id, id) == 0) {
-            return runtime_install_text(entry, "state");
+            return runtime_json_text(entry, "state");
         }
     }
     return NULL;
@@ -81,7 +82,7 @@ static int is_settled(const char *state) {
 
 static runtime_install_packages_request packages_request(const runtime_install_run *run,
                                                          const cJSON *application) {
-    runtime_install_packages_request request = {runtime_install_text(run->places, "portable"),
+    runtime_install_packages_request request = {runtime_json_text(run->places, "portable"),
                                                 application_id(application),
                                                 cJSON_GetObjectItemCaseSensitive(application, "packages")};
     return request;
@@ -171,7 +172,7 @@ static int knows_every_choice(const runtime_install_run *run, const cJSON *appli
 }
 
 static const char *choice_of(const runtime_install_run *run, const char *id) {
-    return runtime_install_text(run->choices, id);
+    return runtime_json_text(run->choices, id);
 }
 
 static int is_offered_choice(const runtime_install_run *run, const pending_application *pending, cJSON **refusal) {
@@ -215,7 +216,7 @@ static cJSON *origin_of_detection(const cJSON *detection) {
 /** @implNote A method's answer wins over PATH, so an application a method reports is recorded under that method. */
 static cJSON *detected_origin(const char *id, const cJSON *detections) {
     for (const cJSON *detection = detections->child; detection != NULL; detection = detection->next) {
-        const char *item = runtime_install_text(detection, "item");
+        const char *item = runtime_json_text(detection, "item");
         if (item != NULL && strcmp(item, id) == 0 &&
             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(detection, "answer"), "installed"))) {
             return origin_of_detection(detection);

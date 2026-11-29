@@ -11,6 +11,7 @@
 #include "spisor/status.h"
 #include "spisor/value.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -43,10 +44,6 @@ typedef struct registry_parts {
     spisor_value_tree options;
 } registry_parts;
 
-static inline const char *registry_member_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static inline const spisor_value *registry_member_value(const cJSON *object, const char *name,
                                                         spisor_value_tree *tree) {
     tree->size = (uint32_t)sizeof *tree;
@@ -76,28 +73,28 @@ static inline const runtime_registration *registry_parts_of(const cJSON *json, r
         return NULL;
     }
     parts->registration.size = (uint32_t)sizeof parts->registration;
-    parts->registration.id = registry_member_text(json, "id");
-    parts->registration.version = registry_member_text(json, "version");
-    parts->registration.home = registry_member_text(json, "home");
+    parts->registration.id = runtime_json_text(json, "id");
+    parts->registration.version = runtime_json_text(json, "version");
+    parts->registration.home = runtime_json_text(json, "home");
     parts->registration.application = registry_member_value(json, "application", &parts->application);
     parts->registration.requires_command = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "requiresCommand"));
     parts->options.size = (uint32_t)sizeof parts->options;
     if (cJSON_IsObject(provenance)) {
         parts->provenance.size = (uint32_t)sizeof parts->provenance;
-        parts->provenance.method = registry_member_text(provenance, "method");
-        parts->provenance.version = registry_member_text(provenance, "version");
-        parts->provenance.location = registry_member_text(provenance, "location");
-        parts->provenance.os = registry_member_text(provenance, "os");
-        parts->provenance.architecture = registry_member_text(provenance, "architecture");
-        parts->provenance.installed_at = registry_member_text(provenance, "installedAt");
-        parts->provenance.package = registry_member_text(provenance, "package");
+        parts->provenance.method = runtime_json_text(provenance, "method");
+        parts->provenance.version = runtime_json_text(provenance, "version");
+        parts->provenance.location = runtime_json_text(provenance, "location");
+        parts->provenance.os = runtime_json_text(provenance, "os");
+        parts->provenance.architecture = runtime_json_text(provenance, "architecture");
+        parts->provenance.installed_at = runtime_json_text(provenance, "installedAt");
+        parts->provenance.package = runtime_json_text(provenance, "package");
         parts->provenance.options = registry_member_value(provenance, "options", &parts->options);
         parts->registration.provenance = &parts->provenance;
     }
     if (cJSON_IsObject(start)) {
         parts->start.size = (uint32_t)sizeof parts->start;
-        parts->start.runtime = registry_runtime_of(registry_member_text(start, "runtime"));
-        parts->start.entry = registry_member_text(start, "entry");
+        parts->start.runtime = registry_runtime_of(runtime_json_text(start, "runtime"));
+        parts->start.entry = runtime_json_text(start, "entry");
         parts->registration.start = &parts->start;
     }
     return &parts->registration;
@@ -188,8 +185,8 @@ static inline void registry_answer_listing(registry_result *result, const runtim
 static inline registry_result registry_call(registry_operation operation, cJSON *request) {
     const runtime_registry_definition *registry = runtime_registry_definition_of();
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(request, "places");
-    const char *state = registry_member_text(places, "state");
-    const char *id = registry_member_text(request, "id");
+    const char *state = runtime_json_text(places, "state");
+    const char *id = runtime_json_text(request, "id");
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     registry_result result;
     memset(&result, 0, sizeof result);
@@ -223,7 +220,7 @@ static inline registry_result registry_call(registry_operation operation, cJSON 
         runtime_registry_forget_argument argument = SPISOR_INIT(runtime_registry_forget_argument);
         runtime_registry_forget_answer answer = SPISOR_INIT(runtime_registry_forget_answer);
         argument.state = state;
-        argument.cache = registry_member_text(places, "cache");
+        argument.cache = runtime_json_text(places, "cache");
         argument.id = id;
         result.status = registry->forget(registry->context, &argument, &answer, &refusal);
         cJSON_AddBoolToObject(result.tree, "forgotten", answer.forgotten != 0);

@@ -12,6 +12,7 @@
 #include "file_times.h"
 #include "host_definition.h"
 #include "spisor/json_write.h"
+#include "json_members.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -86,10 +87,6 @@ static cJSON *process_environment(void) {
 
 #endif
 
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
-
 static void print_json(const cJSON *value) {
     char *text = spisor_json_stringify_pretty(value);
     if (text != NULL) {
@@ -101,8 +98,8 @@ static void print_json(const cJSON *value) {
 
 /** Writes the refusal as spisor-host does and answers 1. */
 static int refuse(cJSON *refusal) {
-    const char *message = text_of(refusal, "message");
-    const char *fix = text_of(refusal, "fix");
+    const char *message = runtime_json_text(refusal, "message");
+    const char *fix = runtime_json_text(refusal, "fix");
     fprintf(stderr, "%s\nfix: %s\n", message == NULL ? "c-host ran out of memory" : message, fix == NULL ? "close other programs" : fix);
     cJSON_Delete(refusal);
     return 1;
@@ -177,7 +174,8 @@ static int status(const c_host *host) {
     cJSON_AddItemToObject(listed, "damaged", damaged);
     print_json(listed);
     const cJSON *first = cJSON_GetArrayItem(damaged, 0);
-    int code = first == NULL ? 0 : refuse(refusal_of(text_of(first, "detail"), text_of(first, "fix")));
+    int code =
+        first == NULL ? 0 : refuse(refusal_of(runtime_json_text(first, "detail"), runtime_json_text(first, "fix")));
     cJSON_Delete(listed);
     return code;
 }

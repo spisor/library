@@ -10,12 +10,13 @@
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 #define INSTALLED_VERSION "1.0.0"
 #define UPDATED_VERSION "2.0.0"
 
 static char *record_path(const cJSON *places, int folder_only) {
-    const char *segments[4] = {runtime_install_text(places, "cache"), "methods", "fake", "installed.json"};
+    const char *segments[4] = {runtime_json_text(places, "cache"), "methods", "fake", "installed.json"};
     return segments[0] == NULL ? NULL : spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, folder_only ? 3 : 4);
 }
 
@@ -49,7 +50,7 @@ static int write_installed(const cJSON *places, const cJSON *installed) {
 static cJSON *detect(const cJSON *places, const cJSON *mapped, cJSON **refusal) {
     (void)refusal;
     cJSON *installed = read_installed(places);
-    const char *version = runtime_install_text(installed, runtime_install_text(mapped, "name"));
+    const char *version = runtime_json_text(installed, runtime_json_text(mapped, "name"));
     cJSON *answer = installed == NULL ? NULL : cJSON_CreateObject();
     if (answer != NULL && (cJSON_AddBoolToObject(answer, "installed", version != NULL) == NULL ||
                            (version != NULL && cJSON_AddStringToObject(answer, "version", version) == NULL))) {
@@ -82,7 +83,7 @@ static int change(cJSON *installed, const char *operation, const char *package, 
 }
 
 static int operate(const cJSON *places, const char *operation, const cJSON *mapped, cJSON **refusal) {
-    const char *package = runtime_install_text(mapped, "name");
+    const char *package = runtime_json_text(mapped, "name");
     cJSON *installed = read_installed(places);
     int done = installed != NULL && package != NULL && change(installed, operation, package, refusal) &&
                write_installed(places, installed);

@@ -14,10 +14,7 @@
 #include "paths.h"
 #include "registry.h"
 #include "updates_catalog.h"
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
+#include "json_members.h"
 
 char *runtime_language_host_id(const char *language) {
     const char *parts[2] = {language, "-host"};
@@ -27,7 +24,7 @@ char *runtime_language_host_id(const char *language) {
 const cJSON *runtime_language_host_item(const cJSON *catalog, const char *language, int *out_of_memory) {
     char *id = runtime_language_host_id(language);
     const cJSON *item = id == NULL ? NULL : runtime_updates_item(catalog, id);
-    const char *kind = text_of(item, "kind");
+    const char *kind = runtime_json_text(item, "kind");
     *out_of_memory = id == NULL;
     spisor_memory_release(id);
     return kind != NULL && strcmp(kind, "language-host") == 0 ? item : NULL;
@@ -49,7 +46,7 @@ cJSON *runtime_layer_hint(const char *cache, const char *layer_id, cJSON **refus
     cJSON *read = runtime_boot_read(cache, layer_id, refusal);
     cJSON *hint = cJSON_DetachItemFromObjectCaseSensitive(read, "hint");
     cJSON_Delete(read);
-    if (read != NULL && text_of(hint, "host") == NULL) {
+    if (read != NULL && runtime_json_text(hint, "host") == NULL) {
         const char *parts[5] = {"no ", layer_id, " version is recorded in ", cache,
                                 ", which runs the plugins the loader's settings enable"};
         *refusal = runtime_cache_refusal(parts, 5, RUNTIME_REINSTALL_FIX);
@@ -61,8 +58,8 @@ cJSON *runtime_layer_hint(const char *cache, const char *layer_id, cJSON **refus
 
 const char *runtime_plugin_language(const cJSON *catalog, const char *id) {
     const cJSON *item = runtime_updates_item(catalog, id);
-    const char *kind = text_of(item, "kind");
-    return kind != NULL && strcmp(kind, "plugin") == 0 ? text_of(item, "language") : NULL;
+    const char *kind = runtime_json_text(item, "kind");
+    return kind != NULL && strcmp(kind, "plugin") == 0 ? runtime_json_text(item, "language") : NULL;
 }
 
 cJSON *runtime_loader_standard(const char *cache, const char *host_id, const char *version, int *out_of_memory) {
@@ -95,8 +92,8 @@ static cJSON *ecosystem_settings(const char *state, const char *portable, int *o
     cJSON *unregistered = NULL;
     cJSON *registration = runtime_usable_registration(state, RUNTIME_ECOSYSTEM_HOST_ID, &unregistered);
     cJSON *settings = registration == NULL ? NULL
-                                           : runtime_ecosystem_settings_values(text_of(registration, "home"), portable,
-                                                                               refusal);
+                                           : runtime_ecosystem_settings_values(runtime_json_text(registration, "home"),
+                                                                               portable, refusal);
     *out_of_memory = registration == NULL ? unregistered == NULL : (settings == NULL && *refusal == NULL);
     cJSON_Delete(unregistered);
     cJSON_Delete(registration);
@@ -124,7 +121,7 @@ cJSON *runtime_layer_catalog(const char *state, const char *cache, const char *p
 }
 
 static cJSON *settings_of(const cJSON *registration, const char *portable, cJSON **refusal) {
-    const char *home = text_of(registration, "home");
+    const char *home = runtime_json_text(registration, "home");
     int failed = 0;
     if (!runtime_is_usable_home(home)) {
         *refusal = runtime_refusal(RUNTIME_UNUSABLE_HOME_MESSAGE, RUNTIME_UNUSABLE_HOME_FIX);
@@ -173,31 +170,31 @@ int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal) {
 
 int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime_loader_layers *layers,
                                cJSON **refusal) {
-    const char *cache = text_of(places, "cache");
+    const char *cache = runtime_json_text(places, "cache");
     cJSON *resolving = NULL;
     int out_of_memory = 0;
     memset(layers, 0, sizeof *layers);
     *refusal = NULL;
-    layers->registration = runtime_usable_registration(text_of(places, "state"), host_id, refusal);
-    layers->settings = layers->registration == NULL ? NULL
-                                                    : settings_of(layers->registration, text_of(places, "portable"),
-                                                                  refusal);
+    layers->registration = runtime_usable_registration(runtime_json_text(places, "state"), host_id, refusal);
+    layers->settings = layers->registration == NULL
+                           ? NULL
+                           : settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
     layers->resolved = layers->settings == NULL
                            ? NULL
                            : runtime_updates_resolve_plugins(layers->settings, NULL, cache, &resolving, refusal);
     cJSON_Delete(resolving);
     layers->plugins = cJSON_GetObjectItemCaseSensitive(layers->resolved, "run");
-    layers->sources = layers->resolved == NULL ? NULL
-                                               : runtime_layer_sources(text_of(places, "state"),
-                                                                       text_of(places, "portable"), layers->settings,
-                                                                       refusal);
+    layers->sources = layers->resolved == NULL
+                          ? NULL
+                          : runtime_layer_sources(runtime_json_text(places, "state"),
+                                                  runtime_json_text(places, "portable"), layers->settings, refusal);
     layers->catalog = layers->sources == NULL ? NULL
                                               : runtime_catalog_current_counted(layers->sources, cache,
                                                                                 &layers->yielding, refusal);
-    layers->standard = layers->catalog == NULL ? NULL
-                                                : runtime_loader_standard(cache, host_id,
-                                                                          text_of(layers->registration, "version"),
-                                                                          &out_of_memory);
+    layers->standard = layers->catalog == NULL
+                           ? NULL
+                           : runtime_loader_standard(cache, host_id, runtime_json_text(layers->registration, "version"),
+                                                     &out_of_memory);
     if (layers->catalog == NULL || out_of_memory) {
         runtime_free_loader_layers(layers);
         return 0;

@@ -8,12 +8,9 @@
 #include "directory_tree.h"
 #include "paths.h"
 #include "spisor/path.h"
+#include "json_members.h"
 
 static const char *const profile_names[] = {".profile", ".bashrc", ".zshrc", ".zprofile"};
-
-static const char *text_of(const cJSON *object, const char *member) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, member));
-}
 
 static runtime_change_step out_of_memory(runtime_change_note *note) {
     snprintf(note->detail, sizeof note->detail, "memory ran out");
@@ -80,10 +77,10 @@ static int add_child(cJSON *children, const char *home, const char *name, const 
 /** The profile-line children of change; login names the profile to create when missing, or NULL for none. */
 static cJSON *profile_lines(const cJSON *change, const char *login) {
     cJSON *children = cJSON_CreateArray();
-    char *line = export_line(text_of(change, "directory"));
+    char *line = export_line(runtime_json_text(change, "directory"));
     int complete = children != NULL && line != NULL;
     for (size_t index = 0; complete && index < sizeof profile_names / sizeof profile_names[0]; index++) {
-        complete = add_child(children, text_of(change, "home"), profile_names[index], line, login);
+        complete = add_child(children, runtime_json_text(change, "home"), profile_names[index], line, login);
     }
     spisor_memory_release(line);
     if (!complete) {
@@ -99,7 +96,7 @@ static cJSON *profile_lines(const cJSON *change, const char *login) {
  * neither .profile nor .bashrc.
  */
 runtime_change_step runtime_path_entry_children(const cJSON *change, cJSON **children, runtime_change_note *note) {
-    const char *login = runtime_path_entry_login_profile(text_of(change, "shell"), RUNTIME_HOST_IS_MACOS);
+    const char *login = runtime_path_entry_login_profile(runtime_json_text(change, "shell"), RUNTIME_HOST_IS_MACOS);
     *children = profile_lines(change, login);
     return *children == NULL ? out_of_memory(note) : RUNTIME_CHANGE_DONE;
 }
@@ -108,8 +105,9 @@ runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON 
                                                runtime_change_note *note) {
     (void)holder;
     *record = cJSON_CreateObject();
-    int complete = *record != NULL && cJSON_AddStringToObject(*record, "directory", text_of(change, "directory")) &&
-                   cJSON_AddStringToObject(*record, "home", text_of(change, "home"));
+    int complete = *record != NULL &&
+                   cJSON_AddStringToObject(*record, "directory", runtime_json_text(change, "directory")) &&
+                   cJSON_AddStringToObject(*record, "home", runtime_json_text(change, "home"));
     if (!complete) {
         cJSON_Delete(*record);
         *record = NULL;

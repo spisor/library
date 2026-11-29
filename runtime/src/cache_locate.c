@@ -11,6 +11,7 @@
 #include "json_service.h"
 #include "node_json_file.h"
 #include "spisor/file.h"
+#include "json_members.h"
 
 #define VERSION_FIX "ask the catalog's publisher to give plugin.json the version the catalog lists it under"
 #define OUTSIDE_FIX "give the plugin an id and version that are plain folder names"
@@ -21,11 +22,6 @@ typedef struct location {
     const char *version;
     char *directory;
 } location;
-
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) && value->valuestring[0] != 0 ? value->valuestring : NULL;
-}
 
 static int add_problem(cJSON *problems, const location *place, const char *detail, const char *fix, const char *file) {
     cJSON *problem = cJSON_CreateObject();
@@ -51,10 +47,11 @@ static int add_outside(cJSON *problems, const location *place) {
 
 static int add_damaged(cJSON *problems, const location *place, const cJSON *check) {
     const char *parts[2] = {place->directory, " is damaged"};
-    char *fallback = text_of(check, "detail") == NULL ? runtime_cache_text(parts, 2) : NULL;
-    const char *detail = fallback != NULL ? fallback : text_of(check, "detail");
-    const char *fix = text_of(check, "fix") != NULL ? text_of(check, "fix") : REINSTALL_FIX;
-    int added = detail != NULL && add_problem(problems, place, detail, fix, text_of(check, "file"));
+    char *fallback = runtime_json_nonempty_text(check, "detail") == NULL ? runtime_cache_text(parts, 2) : NULL;
+    const char *detail = fallback != NULL ? fallback : runtime_json_nonempty_text(check, "detail");
+    const char *fix =
+        runtime_json_nonempty_text(check, "fix") != NULL ? runtime_json_nonempty_text(check, "fix") : REINSTALL_FIX;
+    int added = detail != NULL && add_problem(problems, place, detail, fix, runtime_json_nonempty_text(check, "file"));
     spisor_memory_release(fallback);
     return added;
 }
@@ -78,7 +75,7 @@ static int add_unreadable(cJSON *problems, const location *place) {
 
 /** The entry manifest names inside directory when it is there, else NULL; *failed is set when memory runs out. */
 static char *entry_of(const char *directory, const cJSON *manifest, int *failed) {
-    const char *entry = text_of(manifest, "entry");
+    const char *entry = runtime_json_nonempty_text(manifest, "entry");
     char *path = entry == NULL ? NULL : runtime_cache_resolve(directory, &entry, 1);
     int inside = path != NULL && runtime_cache_is_strictly_inside(directory, path);
     spisor_file_presence presence = inside ? spisor_probe_file(path) : SPISOR_FILE_MISSING;
@@ -119,7 +116,7 @@ static int add_intact(cJSON *located, cJSON *problems, const location *place) {
     if (presence == SPISOR_FILE_PRESENT) {
         int out_of_memory = 0;
         cJSON *manifest = runtime_read_node_json(manifest_path, &out_of_memory);
-        const char *named = cJSON_IsObject(manifest) ? text_of(manifest, "version") : NULL;
+        const char *named = cJSON_IsObject(manifest) ? runtime_json_nonempty_text(manifest, "version") : NULL;
         int failed = 0;
         char *entry = named != NULL && strcmp(named, place->version) == 0 ? entry_of(place->directory, manifest, &failed) : NULL;
         if (out_of_memory) {
@@ -145,7 +142,7 @@ static int locate_one(const char *cache, const char *id, const char *version, cJ
         return !out_of_memory && add_outside(problems, &place);
     }
     cJSON *check = runtime_cache_check_version_sizes(place.directory);
-    const char *kind = text_of(check, "kind");
+    const char *kind = runtime_json_nonempty_text(check, "kind");
     int added = kind != NULL;
     if (kind != NULL && strcmp(kind, "damaged") == 0) {
         added = add_damaged(problems, &place, check);

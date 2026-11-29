@@ -23,6 +23,7 @@
 #include "registry.h"
 #include "spisor/path.h"
 #include "version_map.h"
+#include "json_members.h"
 
 #define LOADER_FIX "reinstall the loader from a catalog that lists a valid host.json"
 
@@ -37,8 +38,8 @@ typedef struct catalog_loader {
 
 static const char *settled_state(const cJSON *report, const char *application) {
     for (const cJSON *row = cJSON_GetObjectItemCaseSensitive(report, "applications")->child; row != NULL; row = row->next) {
-        const char *id = runtime_install_text(row, "id");
-        const char *state = runtime_install_text(row, "state");
+        const char *id = runtime_json_text(row, "id");
+        const char *state = runtime_json_text(row, "state");
         if (id != NULL && strcmp(id, application) == 0 && state != NULL &&
             (strcmp(state, "installed") == 0 || strcmp(state, "detected") == 0)) {
             return state;
@@ -49,7 +50,7 @@ static const char *settled_state(const cJSON *report, const char *application) {
 
 static const cJSON *origin_of(const cJSON *report, const char *application) {
     for (const cJSON *row = cJSON_GetObjectItemCaseSensitive(report, "applications")->child; row != NULL; row = row->next) {
-        const char *id = runtime_install_text(row, "id");
+        const char *id = runtime_json_text(row, "id");
         if (id != NULL && strcmp(id, application) == 0) {
             return cJSON_GetObjectItemCaseSensitive(row, "origin");
         }
@@ -89,7 +90,7 @@ static const char *install_host(runtime_install_run *run, const char *id, int *o
 static cJSON *stored_provenance(const runtime_install_run *run, const char *id, int *out_of_memory) {
     cJSON *refusal = NULL;
     cJSON *registration = NULL;
-    int read = runtime_registry_get(runtime_install_text(run->places, "state"), id, &registration, &refusal);
+    int read = runtime_registry_get(runtime_json_text(run->places, "state"), id, &registration, &refusal);
     *out_of_memory = !read && refusal == NULL;
     cJSON_Delete(refusal);
     cJSON *application = cJSON_GetObjectItemCaseSensitive(registration, "application");
@@ -100,7 +101,7 @@ static cJSON *stored_provenance(const runtime_install_run *run, const char *id, 
 
 static cJSON *origin_provenance(const runtime_install_run *run, const catalog_loader *loader, const cJSON *origin,
                                 cJSON **refusal) {
-    runtime_hosts_provenance_request request = {origin, runtime_install_text(loader->application, "binary"),
+    runtime_hosts_provenance_request request = {origin, runtime_json_text(loader->application, "binary"),
                                                 loader->home, run->environment, 0, 0};
     return runtime_hosts_provenance(&request, refusal);
 }
@@ -114,7 +115,7 @@ static cJSON *application_of(const runtime_install_run *run, const catalog_loade
     cJSON *application = cJSON_Duplicate(loader->application, 1);
     int failed = 0;
     cJSON *provenance = stored_provenance(run, loader->id, &failed);
-    const cJSON *origin = origin_of(run->report, runtime_install_text(loader->application, "id"));
+    const cJSON *origin = origin_of(run->report, runtime_json_text(loader->application, "id"));
     if (!failed && provenance == NULL && origin != NULL) {
         provenance = origin_provenance(run, loader, origin, refusal);
         failed = provenance == NULL;
@@ -186,7 +187,7 @@ static cJSON *identity_of(const runtime_install_run *run, const catalog_loader *
 static cJSON *register_loader_host(const runtime_install_run *run, const catalog_loader *loader, cJSON **refusal) {
     cJSON *provenance = runtime_install_catalog_provenance(run->cache, loader->id, loader->version, refusal);
     cJSON *identity = provenance == NULL ? NULL : identity_of(run, loader, refusal);
-    runtime_hosts_registration_request request = {runtime_install_text(run->places, "state"), identity, provenance,
+    runtime_hosts_registration_request request = {runtime_json_text(run->places, "state"), identity, provenance,
                                                   run->environment};
     cJSON *registered = identity == NULL ? NULL : runtime_hosts_register(&request, refusal);
     cJSON_Delete(identity);
@@ -268,7 +269,7 @@ static cJSON *loader_row(const runtime_install_run *run, const catalog_loader *l
 
 /** Reads the loader's standard and its home; 0 with *refusal set when either cannot be read. */
 static int learn(const runtime_install_run *run, catalog_loader *loader, cJSON **refusal) {
-    loader->standard = runtime_loader_installed(runtime_install_text(run->places, "cache"), loader->id,
+    loader->standard = runtime_loader_installed(runtime_json_text(run->places, "cache"), loader->id,
                                                 loader->version, refusal);
     if (loader->standard == NULL) {
         return 0;
@@ -278,7 +279,7 @@ static int learn(const runtime_install_run *run, catalog_loader *loader, cJSON *
     }
     cJSON *home = runtime_application_home(cJSON_GetObjectItemCaseSensitive(loader->application, "home"),
                                            run->environment, refusal);
-    const char *path = runtime_install_text(home, "home");
+    const char *path = runtime_json_text(home, "home");
     loader->home = path == NULL ? NULL : runtime_catalog_copy(path);
     cJSON_Delete(home);
     return loader->home != NULL;
@@ -295,7 +296,7 @@ static int report_loader_refusal(runtime_install_run *run, const char *id, cJSON
 static const cJSON *first_unlisted_plugin(const runtime_install_run *run, const cJSON *plugins) {
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(run->catalog, "items");
     for (const cJSON *id = plugins == NULL ? NULL : plugins->child; id != NULL; id = id->next) {
-        const char *kind = runtime_install_text(cJSON_GetObjectItemCaseSensitive(items, id->valuestring), "kind");
+        const char *kind = runtime_json_text(cJSON_GetObjectItemCaseSensitive(items, id->valuestring), "kind");
         if (kind == NULL || strcmp(kind, "plugin") != 0) {
             return id;
         }
@@ -461,8 +462,8 @@ static cJSON *start_of(const runtime_install_run *run, const char *id, const cha
     cJSON *standard = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
     spisor_memory_release(path);
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run->catalog, "items"), id);
-    const char *entry = runtime_install_text(standard, "entry");
-    const char *runtime = runtime_install_text(item, "runtime");
+    const char *entry = runtime_json_text(standard, "entry");
+    const char *runtime = runtime_json_text(item, "runtime");
     cJSON *start = entry == NULL || runtime == NULL ? NULL : cJSON_CreateObject();
     *out_of_memory = *out_of_memory || (entry != NULL && runtime != NULL && start == NULL);
     if (start != NULL && (cJSON_AddStringToObject(start, "runtime", runtime) == NULL ||
@@ -511,8 +512,8 @@ cJSON *runtime_install_loaders(runtime_install_run *run) {
     for (const cJSON *item = background == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(run->catalog, "items")->child;
          item != NULL; item = item->next) {
         const cJSON *application = cJSON_GetObjectItemCaseSensitive(item, "application");
-        const char *kind = runtime_install_text(item, "kind");
-        const char *application_id = runtime_install_text(application, "id");
+        const char *kind = runtime_json_text(item, "kind");
+        const char *application_id = runtime_json_text(application, "id");
         if (kind == NULL || strcmp(kind, "host") != 0 || application_id == NULL || settled_state(run->report, application_id) == NULL) {
             continue;
         }

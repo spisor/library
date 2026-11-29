@@ -14,6 +14,7 @@
 #include "ui_definition.h"
 #include "ui_refusal.h"
 #include "ui_settings_view.h"
+#include "json_members.h"
 
 #define NAVIGATION_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_navigation_argument, ui)
 #define NAVIGATION_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_navigation_answer, storage)
@@ -31,10 +32,6 @@
 #define MOST_PLAN_ROUNDS 16
 #define UI_ROUNDS_SPELLED(number) #number
 #define UI_ROUNDS_TEXT(number) UI_ROUNDS_SPELLED(number)
-
-static const char *text_of(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 int runtime_ui_is_manifest(const spisor_value *value) {
     const spisor_value *id = spisor_value_member(value, "id", 2);
@@ -92,11 +89,11 @@ static spisor_status check_member(spisor_refusal *refusal, const spisor_value *v
 }
 
 static spisor_status fill_entry(void **storage, const cJSON *json, runtime_ui_entry *entry) {
-    entry->kind = runtime_ui_kind_of(text_of(json, "kind"));
+    entry->kind = runtime_ui_kind_of(runtime_json_text(json, "kind"));
     entry->pinned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "pinned")) ? 1 : 0;
-    return runtime_storage_copy(storage, text_of(json, "plugin"), &entry->plugin) &&
-                   runtime_storage_copy(storage, text_of(json, "id"), &entry->id) &&
-                   runtime_storage_copy(storage, text_of(json, "title"), &entry->title)
+    return runtime_storage_copy(storage, runtime_json_text(json, "plugin"), &entry->plugin) &&
+                   runtime_storage_copy(storage, runtime_json_text(json, "id"), &entry->id) &&
+                   runtime_storage_copy(storage, runtime_json_text(json, "title"), &entry->title)
                ? SPISOR_OK
                : SPISOR_OUT_OF_MEMORY;
 }
@@ -157,18 +154,18 @@ static spisor_status navigation(void *context, const runtime_ui_navigation_argum
 }
 
 static spisor_status fill_settings_node(void **storage, const cJSON *json, runtime_ui_settings_node *node) {
-    node->component = runtime_ui_component_of(text_of(json, "component"));
-    return runtime_storage_copy(storage, text_of(json, "id"), &node->id) &&
-                   runtime_storage_copy(storage, text_of(json, "parent"), &node->parent) &&
-                   runtime_storage_copy(storage, text_of(json, "field"), &node->field) &&
-                   runtime_storage_copy(storage, text_of(json, "label"), &node->label)
+    node->component = runtime_ui_component_of(runtime_json_text(json, "component"));
+    return runtime_storage_copy(storage, runtime_json_text(json, "id"), &node->id) &&
+                   runtime_storage_copy(storage, runtime_json_text(json, "parent"), &node->parent) &&
+                   runtime_storage_copy(storage, runtime_json_text(json, "field"), &node->field) &&
+                   runtime_storage_copy(storage, runtime_json_text(json, "label"), &node->label)
                ? SPISOR_OK
                : SPISOR_OUT_OF_MEMORY;
 }
 
 /** Fills a field node's type, its choices and its default; the form's stays all zero. */
 static spisor_status fill_field_type(void **storage, const cJSON *json, runtime_ui_field_type *field) {
-    const char *type = text_of(json, "type");
+    const char *type = runtime_json_text(json, "type");
     if (type == NULL) {
         return SPISOR_OK;
     }
@@ -211,7 +208,8 @@ static spisor_status fill_settings_view(const cJSON *answered, void *filled) {
     const cJSON *node;
     runtime_ui_settings_node *copies;
     spisor_status status = runtime_start_storage(&answer->storage);
-    if (status != SPISOR_OK || !runtime_storage_copy(&answer->storage, text_of(answered, "title"), &answer->title) ||
+    if (status != SPISOR_OK ||
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "title"), &answer->title) ||
         !runtime_storage_take_array(&answer->storage, (size_t)cJSON_GetArraySize(nodes), sizeof *copies,
                                     (void **)&copies)) {
         return SPISOR_OUT_OF_MEMORY;
@@ -347,10 +345,10 @@ static cJSON *groups_call(const runtime_ui_plugin_list_argument *argument) {
 
 static spisor_status fill_plugin_row(void **storage, const cJSON *entry, runtime_ui_plugin_row *row) {
     const cJSON *given = cJSON_GetObjectItemCaseSensitive(entry, "row");
-    row->state = runtime_list_state_of(text_of(entry, "state"));
+    row->state = runtime_list_state_of(runtime_json_text(entry, "state"));
     row->unavailable = row->state == RUNTIME_LIST_INSTALLED ? 0 : 1;
     row->install = row->unavailable;
-    if (!runtime_storage_copy(storage, text_of(given, "id"), &row->id)) {
+    if (!runtime_storage_copy(storage, runtime_json_text(given, "id"), &row->id)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     return runtime_storage_value(storage, given, &row->row);

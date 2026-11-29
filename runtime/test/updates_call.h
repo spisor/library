@@ -12,6 +12,7 @@
 #include "spisor/status.h"
 #include "spisor/value.h"
 #include "vector_reader.h"
+#include "json_members.h"
 
 /**
  * @file
@@ -45,10 +46,6 @@ typedef struct updates_request {
     const char **libraries;
     size_t library_count;
 } updates_request;
-
-static inline const char *updates_text(const cJSON *object, const char *name) {
-    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name));
-}
 
 /** The members of a JSON object of texts as id and version pairs, which the caller frees. */
 static inline runtime_item_version *updates_versions_of(const cJSON *object, size_t *count) {
@@ -85,9 +82,9 @@ static inline void updates_request_read(const cJSON *request, updates_request *r
     const cJSON *entry;
     memset(read, 0, sizeof *read);
     read->settings = (spisor_value_tree)SPISOR_INIT(spisor_value_tree);
-    read->state = updates_text(places, "state");
-    read->cache = updates_text(places, "cache");
-    read->portable = updates_text(places, "portable");
+    read->state = runtime_json_text(places, "state");
+    read->cache = runtime_json_text(places, "cache");
+    read->portable = runtime_json_text(places, "portable");
     if (cJSON_GetObjectItemCaseSensitive(request, "settings") != NULL) {
         CHECK(spisor_vector_value(request, "settings", &read->settings));
         read->has_settings = 1;
@@ -97,8 +94,8 @@ static inline void updates_request_read(const cJSON *request, updates_request *r
     read->damaged = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(problems) + 1, sizeof *read->damaged);
     CHECK(read->damaged != NULL);
     cJSON_ArrayForEach(entry, problems) {
-        read->damaged[read->damaged_count].id = updates_text(entry, "id");
-        read->damaged[read->damaged_count++].version = updates_text(entry, "version");
+        read->damaged[read->damaged_count].id = runtime_json_text(entry, "id");
+        read->damaged[read->damaged_count++].version = runtime_json_text(entry, "version");
     }
     if (cJSON_IsArray(libraries)) {
         read->libraries = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(libraries) + 1,
@@ -186,7 +183,7 @@ static inline spisor_status updates_apply_call(const runtime_updates_definition 
     spisor_status status;
     argument.state = read->state;
     argument.cache = read->cache;
-    argument.host_id = updates_text(request, "hostId");
+    argument.host_id = runtime_json_text(request, "hostId");
     argument.settings = read->has_settings ? &read->settings.root : NULL;
     argument.defaults = read->defaults;
     argument.default_count = read->default_count;
@@ -195,7 +192,7 @@ static inline spisor_status updates_apply_call(const runtime_updates_definition 
     argument.writes_boot_hint = cJSON_HasObjectItem(request, "libraries") ? 1 : 0;
     argument.libraries = read->libraries;
     argument.library_count = read->library_count;
-    argument.platform = updates_text(request, "platform");
+    argument.platform = runtime_json_text(request, "platform");
     status = updates->apply(updates->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -216,14 +213,14 @@ static inline spisor_status updates_check_call(const runtime_updates_definition 
     spisor_status status;
     argument.state = read->state;
     argument.cache = read->cache;
-    argument.host_id = updates_text(request, "hostId");
-    argument.now = updates_text(request, "now");
+    argument.host_id = runtime_json_text(request, "hostId");
+    argument.now = runtime_json_text(request, "now");
     argument.settings = read->has_settings ? &read->settings.root : NULL;
     argument.defaults = read->defaults;
     argument.default_count = read->default_count;
     argument.damaged = read->damaged;
     argument.damaged_count = read->damaged_count;
-    argument.platform = updates_text(request, "platform");
+    argument.platform = runtime_json_text(request, "platform");
     status = updates->check(updates->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = updates_check_json(answer.sources, answer.source_count, answer.fetched, answer.fetched_count,
@@ -241,8 +238,8 @@ static inline spisor_status updates_rollback_call(const runtime_updates_definiti
     spisor_status status;
     argument.state = read->state;
     argument.cache = read->cache;
-    argument.host_id = updates_text(request, "hostId");
-    argument.item = updates_text(request, "item");
+    argument.host_id = runtime_json_text(request, "hostId");
+    argument.item = runtime_json_text(request, "item");
     status = updates->rollback(updates->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -261,7 +258,7 @@ static inline spisor_status updates_recorded_call(const runtime_updates_definiti
     spisor_status status;
     argument.state = read->state;
     argument.cache = read->cache;
-    argument.host_id = updates_text(request, "hostId");
+    argument.host_id = runtime_json_text(request, "hostId");
     status = updates->recorded(updates->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
@@ -306,7 +303,7 @@ static inline spisor_status updates_run_call(const runtime_updates_definition *u
     argument.portable = read->portable;
     argument.state = read->state;
     argument.cache = read->cache;
-    argument.now = updates_text(request, "now");
+    argument.now = runtime_json_text(request, "now");
     status = updates->run(updates->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = updates_run_json(&answer);

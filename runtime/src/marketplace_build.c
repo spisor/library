@@ -12,6 +12,7 @@
 #include "import_name.h"
 #include "json_service.h"
 #include "marketplace_check.h"
+#include "json_members.h"
 
 #define MESSAGE_SIZE 1024
 #define GITHUB_HOST "github.com"
@@ -21,11 +22,6 @@ static void refuse_with(cJSON **refusal, const char *fix, const char *format, co
     char message[MESSAGE_SIZE];
     snprintf(message, sizeof message, format, first, second, third);
     *refusal = runtime_refusal(message, fix);
-}
-
-static const char *text_of(const cJSON *object, const char *member) {
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, member);
-    return cJSON_IsString(value) ? value->valuestring : NULL;
 }
 
 static int check_token_host(const char *token_host, cJSON **refusal) {
@@ -89,7 +85,7 @@ static int is_local_id(const runtime_identity *parsed) {
 
 static int is_listed_before(const cJSON *entries, const cJSON *entry, const char *id) {
     for (const cJSON *earlier = entries->child; earlier != NULL && earlier != entry; earlier = earlier->next) {
-        if (strcmp(text_of(earlier, "id"), id) == 0) {
+        if (strcmp(runtime_json_text(earlier, "id"), id) == 0) {
             return 1;
         }
     }
@@ -97,7 +93,7 @@ static int is_listed_before(const cJSON *entries, const cJSON *entry, const char
 }
 
 static int check_listed_id(const cJSON *entries, const cJSON *entry, cJSON **refusal) {
-    const char *id = text_of(entry, "id");
+    const char *id = runtime_json_text(entry, "id");
     runtime_identity parsed;
     if (!runtime_identity_parse_id(id, &parsed)) {
         refuse_with(refusal, "list each repository by its host id, such as github:123", "%s is not a repository id", id, "", "");
@@ -149,9 +145,10 @@ static int is_on_host(const runtime_identity *parsed, const char *host) {
 static int check_ids_are_on_token_host(const cJSON *entries, const char *token_host, cJSON **refusal) {
     for (const cJSON *entry = entries->child; entry != NULL; entry = entry->next) {
         runtime_identity parsed;
-        if (runtime_identity_parse_id(text_of(entry, "id"), &parsed) && !is_on_host(&parsed, token_host)) {
+        if (runtime_identity_parse_id(runtime_json_text(entry, "id"), &parsed) && !is_on_host(&parsed, token_host)) {
             refuse_with(refusal, "list only ids on the token's host, or build this list without a token",
-                        "%s is not on %s, the one host the token is sent to", text_of(entry, "id"), token_host, "");
+                        "%s is not on %s, the one host the token is sent to", runtime_json_text(entry, "id"),
+                        token_host, "");
             return 0;
         }
     }
@@ -174,7 +171,8 @@ static lookup_result resolved(const char *repository_id, const runtime_marketpla
     runtime_identity_lookup_request lookup = {repository_id, NULL, request->token, request->api_base};
     result.answer = runtime_identity_lookup(&lookup, &lookup_refusal);
     if (result.answer == NULL && runtime_is_refusal(lookup_refusal)) {
-        snprintf(result.reason, sizeof result.reason, "it cannot be looked up: %s", text_of(lookup_refusal, "message"));
+        snprintf(result.reason, sizeof result.reason, "it cannot be looked up: %s",
+                 runtime_json_text(lookup_refusal, "message"));
         result.status = runtime_identity_refusal_status(lookup_refusal);
     }
     cJSON_Delete(lookup_refusal);
@@ -235,7 +233,7 @@ static char *derived_name(const char *text) {
 
 /** The name entry is shown under before it is checked: its alias when it has one, otherwise one derived from the source. */
 static char *shown_name(const cJSON *entry, const char *source_name) {
-    const char *alias = text_of(entry, "alias");
+    const char *alias = runtime_json_text(entry, "alias");
     if (alias != NULL) {
         char *copy = spisor_memory_allocate(strlen(alias) + 1);
         return copy == NULL ? NULL : strcpy(copy, alias);
@@ -250,7 +248,7 @@ static int copies_member(cJSON *to, const cJSON *from, const char *member) {
 
 static cJSON *copy_entry(const cJSON *entry, const char *name, const char *full_name) {
     cJSON *copy = cJSON_CreateObject();
-    if (copy == NULL || cJSON_AddStringToObject(copy, "id", text_of(entry, "id")) == NULL ||
+    if (copy == NULL || cJSON_AddStringToObject(copy, "id", runtime_json_text(entry, "id")) == NULL ||
         cJSON_AddStringToObject(copy, "name", name) == NULL || cJSON_AddStringToObject(copy, "fullName", full_name) == NULL ||
         cJSON_AddStringToObject(copy, "lastKnown", full_name) == NULL || !copies_member(copy, entry, "description") ||
         !copies_member(copy, entry, "categories")) {
@@ -261,11 +259,12 @@ static cJSON *copy_entry(const cJSON *entry, const char *name, const char *full_
 }
 
 static int check_name_is_free(const cJSON *copied, const cJSON *entry, cJSON **refusal) {
-    const char *name = text_of(entry, "name");
+    const char *name = runtime_json_text(entry, "name");
     for (const cJSON *earlier = copied->child; earlier != NULL; earlier = earlier->next) {
-        if (strcmp(text_of(earlier, "name"), name) == 0) {
+        if (strcmp(runtime_json_text(earlier, "name"), name) == 0) {
             refuse_with(refusal, "set an alias on one of them in the list so each entry has its own name",
-                        "%s and %s are both named %s", text_of(earlier, "id"), text_of(entry, "id"), name);
+                        "%s and %s are both named %s", runtime_json_text(earlier, "id"), runtime_json_text(entry, "id"),
+                        name);
             return 0;
         }
     }
@@ -294,7 +293,7 @@ static const cJSON *previous_entry_of(const cJSON *previous, const char *id) {
     const cJSON *entries = previous == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(previous, "entries");
     const cJSON *entry;
     cJSON_ArrayForEach(entry, entries) {
-        if (strcmp(text_of(entry, "id"), id) == 0) {
+        if (strcmp(runtime_json_text(entry, "id"), id) == 0) {
             return entry;
         }
     }
@@ -305,7 +304,7 @@ static const cJSON *previous_entry_of(const cJSON *previous, const char *id) {
 static entry_result left_unlooked(const runtime_marketplace_build_request *request, const cJSON *entry,
                                   const char *reason, cJSON *skipped) {
     entry_result result = {ENTRY_FAILED, NULL, 0};
-    const char *id = text_of(entry, "id");
+    const char *id = runtime_json_text(entry, "id");
     const cJSON *kept = previous_entry_of(request->previous, id);
     if (kept != NULL) {
         result.copy = cJSON_Duplicate(kept, 1);
@@ -326,10 +325,10 @@ static int adds_skipped_for_name(cJSON *skipped, const char *id, const char *sou
 /** The copy of one entry from what its repository answered; a name that is no import name skips it. */
 static entry_result copied_from(const cJSON *entry, const cJSON *answer, cJSON *skipped) {
     entry_result result = {ENTRY_FAILED, NULL, 0};
-    const char *id = text_of(entry, "id");
+    const char *id = runtime_json_text(entry, "id");
     const char *folder = folder_name_of(id);
-    const char *source_name = folder != NULL ? folder : text_of(answer, "name");
-    const char *full_name = text_of(answer, "fullName");
+    const char *source_name = folder != NULL ? folder : runtime_json_text(answer, "name");
+    const char *full_name = runtime_json_text(answer, "fullName");
     char *name = source_name == NULL ? NULL : shown_name(entry, source_name);
     if (name != NULL && runtime_is_import_name(name)) {
         result.copy = copy_entry(entry, name, full_name);
@@ -344,12 +343,12 @@ static entry_result copied_from(const cJSON *entry, const cJSON *answer, cJSON *
 /** The copy of one list entry as its repository is now; one that cannot be looked up is carried over or skipped. */
 static entry_result copied_entry(const runtime_marketplace_build_request *request, const cJSON *entry, cJSON *skipped) {
     entry_result result = {ENTRY_FAILED, NULL, 0};
-    char *repository_id = repository_id_of(text_of(entry, "id"));
+    char *repository_id = repository_id_of(runtime_json_text(entry, "id"));
     lookup_result found = {NULL, "", 0};
     if (repository_id != NULL) {
         found = resolved(repository_id, request);
     }
-    const char *full_name = found.answer == NULL ? NULL : text_of(found.answer, "fullName");
+    const char *full_name = found.answer == NULL ? NULL : runtime_json_text(found.answer, "fullName");
     if (found.answer != NULL && (full_name == NULL || !runtime_marketplace_is_full_name(full_name))) {
         snprintf(found.reason, sizeof found.reason, "it cannot be looked up: the host answered a name that is not owner/name");
         cJSON_Delete(found.answer);
@@ -374,7 +373,8 @@ static int adds_copied_entry(cJSON *copied, cJSON *copy, cJSON **refusal) {
 
 static void append_reason(char *message, size_t size, const cJSON *row, int position) {
     size_t used = strlen(message);
-    snprintf(message + used, size - used, "%s%s: %s", position == 0 ? "" : "; ", text_of(row, "id"), text_of(row, "reason"));
+    snprintf(message + used, size - used, "%s%s: %s", position == 0 ? "" : "; ", runtime_json_text(row, "id"),
+             runtime_json_text(row, "reason"));
 }
 
 /** A list with entries whose copy holds none is refused with the reasons seen, since an empty copy would be published as true. */
