@@ -1,13 +1,12 @@
 #include "session_ready.h"
 
-#include <string.h>
-
 #include "host_definition.h"
 #include "host_service.h"
 #include "paths.h"
 #include "processes_ready.h"
 #include "ready_timeout.h"
 #include "runtime/processes.h"
+#include "user_home.h"
 
 cJSON *host_await_session_environment(const host_context *context, const char *host_id, double pid, cJSON **refusal) {
     const runtime_processes_definition *processes = runtime_processes_definition_of();
@@ -28,7 +27,7 @@ cJSON *host_await_session_environment(const host_context *context, const char *h
 }
 
 static int is_same_name(const char *left, const char *right) {
-    return RUNTIME_HOST_IS_WINDOWS ? host_equals_ignoring_case(left, right) : strcmp(left, right) == 0;
+    return runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, left, right);
 }
 
 static void remove_name(cJSON *environment, const char *name) {

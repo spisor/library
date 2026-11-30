@@ -8,12 +8,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "paths.h"
+#include "user_home.h"
+
 #if defined(_WIN32)
 #include <wchar.h>
 #include <windows.h>
 #else
 extern char **environ;
 #endif
+
+/** Whether environment already holds name, compared as this OS compares variable names. */
+static int holds_name(const cJSON *environment, const char *name) {
+    for (const cJSON *entry = environment->child; entry != NULL; entry = entry->next) {
+        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name)) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 #if defined(_WIN32)
 
@@ -25,16 +38,6 @@ static char *narrow_of(const wchar_t *wide, int units) {
         narrow[bytes] = 0;
     }
     return narrow;
-}
-
-/** Whether environment already holds name, compared as Windows compares variable names, ignoring case. */
-static int holds_name(const cJSON *environment, const char *name) {
-    for (const cJSON *entry = environment->child; entry != NULL; entry = entry->next) {
-        if (_stricmp(entry->string, name) == 0) {
-            return 1;
-        }
-    }
-    return 0;
 }
 
 /** Adds one NAME=VALUE entry; an entry whose name starts with =, a drive's current directory, is left out. */
@@ -83,7 +86,7 @@ cJSON *runtime_process_environment(void) {
         if (added) {
             memcpy(name, *entry, (size_t)(equals - *entry));
             name[equals - *entry] = 0;
-            added = cJSON_HasObjectItem(environment, name) ||
+            added = holds_name(environment, name) ||
                     cJSON_AddStringToObject(environment, name, equals + 1) != NULL;
         }
         spisor_memory_release(name);
