@@ -186,10 +186,12 @@ static void a_serve_run_started_publishes_that_it_is_ready(void) {
 
 #define PROXY_STANDARD                                                                                           \
     "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"ANTHROPIC_BASE_URL\", "        \
-    "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"value\": \"sk-ant-loader-proxy\"}}}}"
+    "\"placeholder\": {\"variable\": \"ANTHROPIC_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"
 #define LISTENING_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                                         \
-    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567}}}, "                             \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"proxy\": {\"port\": 34567, "                                     \
+    "\"placeholderAuthorization\": \"Bearer sk-ant-loader-proxy\"}}}, "                                       \
+    "\"frontDoor\": {\"placeholderAuthorization\": \"setting:proxy.placeholderAuthorization\"}, "             \
     "\"access\": [{\"kind\": \"network\", \"target\": \"example.com\", \"mode\": \"connect\"}, "                \
     "{\"kind\": \"port\", \"target\": \"setting:proxy.port\", \"mode\": \"listen\"}]}"
 
@@ -242,13 +244,15 @@ static void expect_front_door_environment(const char *manifest, const char *labe
 
 /**
  * The front door listens on the port its manifest declares by the setting `proxy.port`, which the user set to 43123
- * over its default, so the application is handed that address and the placeholder its standard declares; a port
- * declared as a number is handed as it stands.
+ * over its default, so the application is handed that address and the token its placeholder setting holds after the
+ * standard's prefix; a port declared as a number is handed as it stands.
  */
 static void a_front_door_serve_run_publishes_its_applications_variables(void) {
     expect_front_door_environment(LISTENING_MANIFEST, "a front door listening on its setting");
     expect_front_door_environment(
         "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+        "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "
+        "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
         "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}",
         "a front door listening on a declared number");
 }
@@ -300,13 +304,13 @@ static void a_front_door_with_no_port_to_hand_publishes_a_refusal(void) {
 static void a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member(void) {
     const char *standards[3] = {
         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"placeholder\": {\"variable\": \"TOKEN\", "
-        "\"value\": \"placeholder\"}}}}",
+        "\"authorizationPrefix\": \"Bearer \"}}}}",
         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-        "\"placeholder\": {\"value\": \"placeholder\"}}}}",
+        "\"placeholder\": {\"authorizationPrefix\": \"Bearer \"}}}}",
         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-        "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": 7}}}}"};
+        "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": 7}}}}"};
     const char *members[3] = {"application.proxy.baseUrlVariable", "application.proxy.placeholder.variable",
-                              "application.proxy.placeholder.value"};
+                              "application.proxy.placeholder.authorizationPrefix"};
     for (size_t index = 0; index < 3; index++) {
         char expected[256];
         snprintf(expected, sizeof expected, "the standard of " LOADER " declares a proxy whose %s is not text",
@@ -324,7 +328,7 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     install_plugin("a", LISTENING_MANIFEST);
     list_plugin_in("z", LAYER_LANGUAGE);
     write_loader_standard("{\"plugins\": [\"z\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                          "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": \"placeholder\"}}}}");
+                          "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
     write_in(portable, "plugins/a/config.json", PORT_SETTING);
     run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
@@ -346,7 +350,7 @@ static void a_proxy_with_no_front_door_to_read_publishes_a_refusal(void) {
     expect_front_door_refused(
         serving_with_standard("standard-requiring-no-plugin", LISTENING_MANIFEST, PORT_SETTING,
                               "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                              "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": \"placeholder\"}}}}"),
+                              "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"),
         LOADER "'s standard declares a proxy but requires no plugin to serve it",
         "run spisor-host install --catalog <path or url> again", "a standard requiring no plugin");
 }
@@ -403,6 +407,68 @@ static void a_front_door_port_set_in_the_home_wins_over_the_portable_one(void) {
     finish_base();
 }
 
+/** The ready record's environment of a front door run whose settings and standard are as given. */
+static void expect_placeholder_handed(const char *settings, const char *standard, const char *expected,
+                                      const char *label) {
+    started_run run = serving_with_standard(label, LISTENING_MANIFEST, settings, standard);
+    cJSON *record = ready_record();
+    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), expected, label);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, label);
+    finish_base();
+}
+
+/**
+ * The placeholder has one owner, the front door's own setting: a user who changes what the front door accepts changes
+ * what its application is handed, and the standard only says what the application writes before the token (S-126).
+ */
+static void a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed(void) {
+    expect_placeholder_handed("{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer sk-ant-changed\"}}",
+                              PROXY_STANDARD,
+                              "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                              "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-changed\"}",
+                              "a placeholder the user changed");
+    expect_placeholder_handed(PORT_SETTING,
+                              "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+                              "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"\"}}}}",
+                              "{\"WHERE\": \"http://127.0.0.1:43123\", \"TOKEN\": \"Bearer sk-ant-loader-proxy\"}",
+                              "an application that writes the token as the whole authorization");
+}
+
+/** A front door naming no placeholder setting, or one holding no token after the prefix, is refused, never handed. */
+static void a_front_door_with_no_placeholder_to_hand_publishes_a_refusal(void) {
+    expect_front_door_refused(
+        serving_front_door("front-door-without-placeholder",
+                           "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+                           "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"),
+        "a, the front door of " LOADER ", declares no setting holding its placeholder authorization",
+        "install a version of a that declares the setting holding its placeholder authorization as "
+        "frontDoor.placeholderAuthorization, setting:<key>",
+        "a front door declaring no placeholder");
+    expect_front_door_refused(
+        serving_front_door_set("front-door-placeholder-without-prefix", LISTENING_MANIFEST,
+                               "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"sk-ant-bare\"}}"),
+        "a, the front door of " LOADER ", takes its placeholder authorization from its setting "
+        "proxy.placeholderAuthorization, which holds no token after the prefix its application writes, \"Bearer \"",
+        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token",
+        "a placeholder without the application's prefix");
+    expect_front_door_refused(
+        serving_front_door_set("front-door-placeholder-only-prefix", LISTENING_MANIFEST,
+                               "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer \"}}"),
+        "which holds no token after the prefix its application writes",
+        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token",
+        "a placeholder holding the prefix alone");
+    expect_front_door_refused(
+        serving_front_door_set("front-door-placeholder-not-set",
+                               "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+                               "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\"}, "
+                               "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}",
+                               "{}"),
+        "a, the front door of " LOADER ", takes its placeholder authorization from its setting token, which is not set",
+        "set token of a to \"Bearer \" followed by the placeholder token", "a placeholder setting that is not set");
+}
+
 /** Writes `settings_json`, merged into the updates fixture's settings, as the loader's application settings. */
 static void enable_plugins(const char *settings_json) {
     cJSON *settings = settings_with(settings_json);
@@ -427,7 +493,7 @@ static void a_layer_not_holding_the_front_door_publishes_an_empty_environment(vo
                         "\"entry\": \"index.js\"}");
     enable_plugins("{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}");
     write_loader_standard("{\"plugins\": [\"n\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                          "\"placeholder\": {\"variable\": \"TOKEN\", \"value\": \"placeholder\"}}}}");
+                          "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
@@ -1041,6 +1107,8 @@ int main(void) {
     a_front_door_port_setting_that_is_not_set_publishes_a_refusal();
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();
     a_front_door_port_set_in_the_home_wins_over_the_portable_one();
+    a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
+    a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_layer_not_holding_the_front_door_publishes_an_empty_environment();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
