@@ -3,12 +3,15 @@
 # Each scenario writes the repo files of an install, a loader pinning the library, forebay-library and a language host
 # beneath it, into WORK and runs the check against them, so the check is proved on the shape a loader carries and not
 # only on the library's own. The scenarios that need a git checkout make one in a git with no global or system
-# configuration, so neither the machine's identity nor its hooks reach the fixture; long paths are on because a
-# scenario's object paths pass Windows' MAX_PATH beneath a build directory.
+# configuration, so neither the machine's identity nor its hooks reach the fixture, and with discovery stopped at the
+# scenario, so a checkout git cannot find (a path past Windows' MAX_PATH) fails instead of committing to the repository
+# the build directory is in. A scenario's directory is a hash of its name for the same path limit.
 
 cmake_minimum_required(VERSION 3.19)
 
-set(root "${WORK}/${SCENARIO}")
+string(SHA1 scenario_hash "${SCENARIO}")
+string(SUBSTRING "${scenario_hash}" 0 8 scenario_directory)
+set(root "${WORK}/${scenario_directory}")
 file(REMOVE_RECURSE "${root}")
 file(MAKE_DIRECTORY "${root}")
 
@@ -95,6 +98,7 @@ find_program(git_executable git REQUIRED)
 file(WRITE "${root}/fixture.gitconfig" "[core]\n    longpaths = true\n")
 set(ENV{GIT_CONFIG_GLOBAL} "${root}/fixture.gitconfig")
 set(ENV{GIT_CONFIG_NOSYSTEM} 1)
+set(ENV{GIT_CEILING_DIRECTORIES} "${root}")
 set(ENV{GIT_AUTHOR_NAME} fixture)
 set(ENV{GIT_AUTHOR_EMAIL} fixture@example.invalid)
 set(ENV{GIT_COMMITTER_NAME} fixture)
