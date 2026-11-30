@@ -122,7 +122,21 @@ foreach(scenario
             -P ${CMAKE_CURRENT_SOURCE_DIR}/layouts/layouts_check_test.cmake)
 endforeach()
 
-add_test(NAME weivel_pins_test
-    COMMAND ${CMAKE_COMMAND} -DREPO=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/check_weivel_pins.cmake)
+add_test(NAME install_pins_test
+    COMMAND ${CMAKE_COMMAND} -DREPO=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/check_install_pins.cmake)
+foreach(scenario
+        install_pins_check_passes_one_commit_of_each_repository
+        install_pins_check_refuses_a_core_pinned_beneath_a_sibling
+        install_pins_check_refuses_a_second_library_beneath_a_sibling
+        install_pins_check_refuses_a_language_host_on_another_standard
+        install_pins_check_passes_a_language_host_test_kit_the_install_does_not_ship
+        install_pins_check_refuses_a_language_host_not_checked_out
+        install_pins_check_refuses_a_dependency_without_an_id
+        install_pins_check_refuses_a_language_host_dependency_without_an_id)
+    add_test(NAME ${scenario}
+        COMMAND ${CMAKE_COMMAND} -DSCENARIO=${scenario} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/install-pins-work
+            -DCHECK_SCRIPT=${PROJECT_SOURCE_DIR}/cmake/check_install_pins.cmake
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/install_pins/install_pins_check_test.cmake)
+endforeach()
 
 add_subdirectory(bindings)
