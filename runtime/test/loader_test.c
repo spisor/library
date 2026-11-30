@@ -455,7 +455,7 @@ static void refuses_an_installed_bundle_that_carries_no_standard(void) {
 }
 
 static const char *VALID_FACTS =
-    "{\"proxy\": {\"baseUrlVariable\": \"ACME_URL\", \"placeholder\": {\"variable\": \"ACME_TOKEN\", \"value\": \"none\"},"
+    "{\"proxy\": {\"baseUrlVariable\": \"ACME_URL\", \"placeholder\": {\"variable\": \"ACME_TOKEN\", \"authorizationPrefix\": \"Bearer \"},"
     " \"ownLogin\": {\"variables\": [\"ACME_KEY\"], \"stateFile\": {\"directoryVariable\": \"ACME_DIR\","
     " \"name\": \".acme.json\", \"member\": \"account\"}},"
     " \"modelVariables\": {\"tierModel\": \"ACME_{{TIER}}_MODEL\", \"tierModelName\": \"ACME_{{TIER}}_NAME\","
@@ -570,9 +570,17 @@ static void refuses_blank_proxy_names_naming_each(void) {
     cJSON_ReplaceItemInObject(proxy_of(base_url), "baseUrlVariable", cJSON_CreateString(""));
     check_paths(base_url, "/application/proxy/baseUrlVariable", "a blank base url variable");
     cJSON *placeholder = standard_with_facts();
-    cJSON_ReplaceItemInObject(cJSON_GetObjectItemCaseSensitive(proxy_of(placeholder), "placeholder"), "value",
+    cJSON_ReplaceItemInObject(cJSON_GetObjectItemCaseSensitive(proxy_of(placeholder), "placeholder"), "variable",
                               cJSON_CreateString(""));
-    check_paths(placeholder, "/application/proxy/placeholder/value", "a blank placeholder value");
+    check_paths(placeholder, "/application/proxy/placeholder/variable", "a blank placeholder variable");
+    cJSON *prefix = standard_with_facts();
+    cJSON_ReplaceItemInObject(cJSON_GetObjectItemCaseSensitive(proxy_of(prefix), "placeholder"), "authorizationPrefix",
+                              cJSON_CreateNumber(7));
+    check_paths(prefix, "/application/proxy/placeholder/authorizationPrefix", "an authorization prefix that is no text");
+    cJSON *empty_prefix = standard_with_facts();
+    cJSON_ReplaceItemInObject(cJSON_GetObjectItemCaseSensitive(proxy_of(empty_prefix), "placeholder"),
+                              "authorizationPrefix", cJSON_CreateString(""));
+    check_paths(empty_prefix, "", "an application that writes the token as the whole authorization");
     cJSON *variables = standard_with_facts();
     cJSON_ReplaceItemInObject(cJSON_GetObjectItemCaseSensitive(proxy_of(variables), "ownLogin"), "variables",
                               cJSON_CreateString("ACME_KEY"));
