@@ -27,6 +27,7 @@
 #include "spisor/path.h"
 #include "json_members.h"
 #include "host_path.h"
+#include "user_home.h"
 
 #define COMMAND_NAME_LIMIT 64
 #define FALLBACK_LIMIT 999
@@ -352,8 +353,7 @@ static cJSON *shim_change(const char *path, size_t index, const char *target, co
 static const char *environment_value(const cJSON *environment, const char *name) {
     const cJSON *entry;
     cJSON_ArrayForEach(entry, environment) {
-        int matches = RUNTIME_HOST_IS_WINDOWS ? names_equal(entry->string, name) : strcmp(entry->string, name) == 0;
-        if (matches && cJSON_IsString(entry)) {
+        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name) && cJSON_IsString(entry)) {
             return entry->valuestring;
         }
     }
