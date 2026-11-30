@@ -79,8 +79,9 @@ static int refuse_not_found(const char *name) {
 static int refuse_rewritten_history(const char *name, const char *application,
                                     const runtime_install_by_id_answer *answer) {
     const char *offered = answer->offered_tip;
-    const char *parts[5] = {name, "'s history was rewritten: no home holds its true tip ", answer->recorded_tip,
-                            " any more, and every home now serves ", offered};
+    const char *parts[5] = {name, "'s history was rewritten: no admitted home that answered holds its true tip ",
+                            answer->recorded_tip, " any more, and every admitted home that answered now serves ",
+                            offered};
     const char *fix_parts[6] = {"check with its maintainers that the rewrite is genuine, then run "
                                 "spisor-host install --name ",
                                 name, " --application ", application, " --accept-rewrite ", offered};

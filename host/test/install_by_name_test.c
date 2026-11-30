@@ -401,8 +401,10 @@ static void a_rewritten_history_asks_with_the_flags_kept_apart(void) {
     command_run run = install_name("greeter", NULL);
     CHECK(run.code == 1);
     char expected[256];
-    snprintf(expected, sizeof expected, "no home holds its true tip %s any more", before);
+    snprintf(expected, sizeof expected, "no admitted home that answered holds its true tip %s any more", before);
     expect_contains(run.err, expected, "the true tip kept before");
+    snprintf(expected, sizeof expected, "every admitted home that answered now serves %s", after);
+    expect_contains(run.err, expected, "the tip they serve now");
     snprintf(expected, sizeof expected, "--accept-rewrite %s", after);
     expect_contains(run.err, expected, "how to accept the rewrite");
     CHECK(strchr(run.err, '\x1b') == NULL);
