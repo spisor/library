@@ -179,16 +179,41 @@ static int declared_port(const runtime_host_run *run, const char *plugin, const 
     return port;
 }
 
-/** The placeholder token `value` carries after `prefix`, NULL when it is no text holding a token after prefix. */
+static int is_control_or_space(unsigned char character) {
+    return character <= ' ' || character == 0x7f;
+}
+
+/**
+ * Whether token is one the application can send whole: no control character anywhere and no space at either end.
+ *
+ * @implNote The proxy recognises its placeholder by an exact match, so a token a header would trim, or one carrying a
+ * line break that would start a header of its own, must never be handed out.
+ */
+static int is_sendable_token(const char *token) {
+    size_t length = strlen(token);
+    if (length == 0 || is_control_or_space((unsigned char)token[0]) ||
+        is_control_or_space((unsigned char)token[length - 1])) {
+        return 0;
+    }
+    for (size_t index = 0; index < length; index++) {
+        if ((unsigned char)token[index] < ' ' || (unsigned char)token[index] == 0x7f) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** The token `value` carries after `prefix`, NULL when it is no text holding a sendable token after prefix. */
 static const char *placeholder_token(const cJSON *value, const char *prefix) {
     const char *text = cJSON_GetStringValue(value);
     size_t length = strlen(prefix);
-    return text != NULL && strncmp(text, prefix, length) == 0 && text[length] != '\0' ? text + length : NULL;
+    return text != NULL && strncmp(text, prefix, length) == 0 && is_sendable_token(text + length) ? text + length
+                                                                                                  : NULL;
 }
 
 /**
  * A refusal of a placeholder setting: one that is not set when `value` and `detail` are NULL, one whose `detail` says
- * why it could not be read, else one holding no token after `prefix`.
+ * why it could not be read, else one holding no sendable token after `prefix`.
  */
 static cJSON *unusable_placeholder_refusal(const runtime_host_run *run, const char *plugin, const char *key,
                                            const char *prefix, const cJSON *value, const char *detail) {
@@ -197,11 +222,15 @@ static cJSON *unusable_placeholder_refusal(const runtime_host_run *run, const ch
                                           : ", which holds no token after the prefix its application writes, \"";
     const char *reason_parts[5] = {", takes its placeholder authorization from its setting ", key, problem,
                                    detail != NULL ? detail : value == NULL ? "" : prefix,
-                                   detail == NULL && value != NULL ? "\"" : ""};
+                                   detail == NULL && value != NULL
+                                       ? "\", or one with a space at either end or a control character"
+                                       : ""};
     const char *fix_parts[6] = {"set ", key, " of ", plugin, " to \"", prefix};
     char *reason = runtime_cache_text(reason_parts, 5);
     char *fix_start = runtime_cache_text(fix_parts, 6);
-    const char *fix_whole[2] = {fix_start, "\" followed by the placeholder token"};
+    const char *fix_whole[2] = {fix_start,
+                                "\" followed by the placeholder token, with no space at either end and no control "
+                                "character"};
     char *fix = fix_start == NULL ? NULL : runtime_cache_text(fix_whole, 2);
     cJSON *refusal = reason == NULL || fix == NULL ? NULL : front_door_refusal(run, plugin, reason, fix);
     spisor_memory_release(fix);

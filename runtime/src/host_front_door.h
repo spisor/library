@@ -25,7 +25,8 @@
  * or its placeholder's `variable` as text or its `authorizationPrefix` as a string, the standard requires no plugin, or
  * the front door is not among the run's plugins, has a manifest that cannot be read, declares no fixed port it listens
  * on or no setting holding its placeholder authorization, or names a setting that is not set, holds no port from 1 to
- * 65535 or holds no token after the prefix; or with it NULL when memory runs out.
+ * 65535 or holds no token after the prefix that has no space at either end and no control character; or with it NULL
+ * when memory runs out.
  */
 cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal);
 

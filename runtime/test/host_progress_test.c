@@ -299,6 +299,7 @@ static void a_front_door_with_no_port_to_hand_publishes_a_refusal(void) {
 }
 
 #define PORT_SETTING "{\"proxy\": {\"port\": 43123}}"
+#define TOKEN_FIX_END ", with no space at either end and no control character"
 
 /** A standard whose proxy lacks a member the environment needs names it, rather than answering out of memory. */
 static void a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member(void) {
@@ -451,13 +452,13 @@ static void a_front_door_with_no_placeholder_to_hand_publishes_a_refusal(void) {
                                "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"sk-ant-bare\"}}"),
         "a, the front door of " LOADER ", takes its placeholder authorization from its setting "
         "proxy.placeholderAuthorization, which holds no token after the prefix its application writes, \"Bearer \"",
-        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token",
+        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
         "a placeholder without the application's prefix");
     expect_front_door_refused(
         serving_front_door_set("front-door-placeholder-only-prefix", LISTENING_MANIFEST,
                                "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer \"}}"),
         "which holds no token after the prefix its application writes",
-        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token",
+        "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
         "a placeholder holding the prefix alone");
     expect_front_door_refused(
         serving_front_door_set("front-door-placeholder-not-set",
@@ -466,7 +467,30 @@ static void a_front_door_with_no_placeholder_to_hand_publishes_a_refusal(void) {
                                "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}",
                                "{}"),
         "a, the front door of " LOADER ", takes its placeholder authorization from its setting token, which is not set",
-        "set token of a to \"Bearer \" followed by the placeholder token", "a placeholder setting that is not set");
+        "set token of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
+        "a placeholder setting that is not set");
+}
+
+/**
+ * A token the proxy could not match exactly, one a header would trim or one whose line break would start a header of
+ * its own, is refused like a missing token rather than handed to the application.
+ */
+static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal(void) {
+    const char *settings[4] = {
+        "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer tok \\r\\nX-Injected: 1\"}}",
+        "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer tok \"}}",
+        "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer \\ttok\"}}",
+        "{\"proxy\": {\"port\": 43123, \"placeholderAuthorization\": \"Bearer to\\u0001k\"}}"};
+    const char *labels[4] = {"placeholder-carrying-a-header", "placeholder-with-a-trailing-space",
+                             "placeholder-with-a-leading-tab", "placeholder-with-a-control-character"};
+    for (size_t index = 0; index < 4; index++) {
+        expect_front_door_refused(
+            serving_front_door_set(labels[index], LISTENING_MANIFEST, settings[index]),
+            "which holds no token after the prefix its application writes, \"Bearer \", or one with a space at either "
+            "end or a control character",
+            "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
+            labels[index]);
+    }
 }
 
 /** Writes `settings_json`, merged into the updates fixture's settings, as the loader's application settings. */
@@ -1109,6 +1133,7 @@ int main(void) {
     a_front_door_port_set_in_the_home_wins_over_the_portable_one();
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
+    a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
     a_layer_not_holding_the_front_door_publishes_an_empty_environment();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
