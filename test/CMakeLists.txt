@@ -132,7 +132,16 @@ foreach(scenario
         install_pins_check_passes_a_language_host_test_kit_the_install_does_not_ship
         install_pins_check_refuses_a_language_host_not_checked_out
         install_pins_check_refuses_a_dependency_without_an_id
-        install_pins_check_refuses_a_language_host_dependency_without_an_id)
+        install_pins_check_refuses_a_language_host_dependency_without_an_id
+        install_pins_check_refuses_a_nested_pin_its_dependency_pins_at_another_commit
+        install_pins_check_refuses_a_nested_pin_its_dependency_does_not_pin
+        install_pins_check_refuses_a_nested_pin_naming_another_repository
+        install_pins_check_refuses_a_nested_pin_two_levels_down
+        install_pins_check_refuses_a_nested_pin_beneath_no_pinned_checkout
+        install_pins_check_passes_a_dependency_test_pin_the_install_does_not_record
+        install_pins_check_passes_a_git_checkout_at_its_pin_with_untracked_files
+        install_pins_check_refuses_a_git_checkout_at_another_commit
+        install_pins_check_refuses_a_git_checkout_with_uncommitted_changes)
     add_test(NAME ${scenario}
         COMMAND ${CMAKE_COMMAND} -DSCENARIO=${scenario} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/install-pins-work
             -DCHECK_SCRIPT=${PROJECT_SOURCE_DIR}/cmake/check_install_pins.cmake
