@@ -1051,8 +1051,8 @@ static void refuses_a_previous_or_staging_folder_that_is_no_bundle_leaving_it(vo
 #define LOADER_STANDARD                                                                                               \
     "{\"application\": {\"id\": \"acme\", \"label\": \"Acme\", \"binary\": \"acme\","                                   \
     " \"home\": {\"envOverride\": \"ACME_HOME\", \"candidates\": [\"~/.acme\"]}, \"packages\": {\"npm\": \"acme\"},"   \
-    " \"proxy\": {\"baseUrlVariable\": \"ACME_URL\", \"placeholder\": {\"variable\": \"ACME_TOKEN\", \"value\": "     \
-    "\"none\"}, \"ownLogin\": {\"variables\": [\"ACME_KEY\"]}},"                                                      \
+    " \"proxy\": {\"baseUrlVariable\": \"ACME_URL\", \"placeholder\": {\"variable\": \"ACME_TOKEN\", "                \
+    "\"authorizationPrefix\": \"Bearer \"}, \"ownLogin\": {\"variables\": [\"ACME_KEY\"]}},"                                                      \
     " \"entry\": {\"runsInProcess\": false, \"directories\": [\"{{entryRoot}}\"],"                                     \
     " \"files\": [{\"path\": \"{{entryRoot}}/a.json\", \"json\": {\"command\": \"{{boot}}\"}}], \"settings\": []}},"    \
     " \"pathCommands\": {\"requested\": [\"acme\"], \"minimum\": 1}, \"background\": [], \"plugins\": [\"proxy\"]}"
