@@ -1,0 +1,118 @@
+# -DSCENARIO=<name> -DWORK=<dir> -DCHECK_SCRIPT=<check_install_pins.cmake>
+#
+# Each scenario writes the repo files of an install, a loader pinning the library, forebay-library and a language host
+# beneath it, into WORK and runs the check against them, so the check is proved on the shape a loader carries and not
+# only on the library's own.
+
+cmake_minimum_required(VERSION 3.19)
+
+set(root "${WORK}/${SCENARIO}")
+file(REMOVE_RECURSE "${root}")
+file(MAKE_DIRECTORY "${root}")
+
+set(core_id "github:1455223370")
+set(standard_id "github:1456093642")
+set(conformance_id "github:1426141679")
+set(typescript_id "github:1427561829")
+set(rust_id "github:1471393328")
+set(library_id "github:1434914426")
+set(forebay_library_id "github:1434954468")
+string(REPEAT "a" 40 core_commit)
+string(REPEAT "b" 40 standard_commit)
+string(REPEAT "c" 40 other_commit)
+string(REPEAT "d" 40 sibling_commit)
+string(REPEAT "e" 40 library_commit)
+
+function(dependency id import_name commit path result)
+    set(entry "{\"id\": \"${id}\", \"importName\": \"${import_name}\", \"commit\": \"${commit}\"")
+    if(path)
+        string(APPEND entry ", \"path\": \"${path}\"")
+    endif()
+    set(${result} "${entry}}" PARENT_SCOPE)
+endfunction()
+
+function(write_repo_file directory)
+    list(JOIN ARGN ", " entries)
+    file(MAKE_DIRECTORY "${root}/${directory}")
+    file(WRITE "${root}/${directory}/repo.json" "{\"format\": 1, \"dependencies\": [${entries}]}\n")
+endfunction()
+
+function(write_language_host directory core standard)
+    dependency(${core_id} core ${core} "" core_entry)
+    dependency(${standard_id} standard ${standard} "" standard_entry)
+    write_repo_file("${directory}" "${core_entry}" "${standard_entry}" ${ARGN})
+endfunction()
+
+# The loader's repo file: a language host, the library and forebay-library, each with what it builds against.
+function(write_install forebay_library_core forebay_library_library)
+    dependency(${typescript_id} typescript ${sibling_commit} "" typescript)
+    dependency(${core_id} core ${core_commit} siblings/typescript/siblings/core typescript_core)
+    dependency(${conformance_id} conformance ${sibling_commit} siblings/typescript/siblings/conformance
+        typescript_conformance)
+    dependency(${library_id} library ${library_commit} "" library)
+    dependency(${core_id} core ${core_commit} siblings/library/siblings/core library_core)
+    dependency(${standard_id} standard ${standard_commit} siblings/library/siblings/standard library_standard)
+    dependency(${forebay_library_id} forebay-library ${sibling_commit} "" forebay_library)
+    dependency(${library_id} library ${forebay_library_library} siblings/forebay-library/siblings/library
+        forebay_library_library_entry)
+    dependency(${core_id} core ${forebay_library_core} siblings/forebay-library/siblings/core forebay_library_core)
+    dependency(${standard_id} standard ${standard_commit} siblings/forebay-library/siblings/standard
+        forebay_library_standard)
+    write_repo_file(. "${typescript}" "${typescript_core}" "${typescript_conformance}" "${library}" "${library_core}"
+        "${library_standard}" "${forebay_library}" "${forebay_library_library_entry}" "${forebay_library_core}"
+        "${forebay_library_standard}" ${ARGN})
+endfunction()
+
+function(expect expected_exit must_match)
+    execute_process(COMMAND ${CMAKE_COMMAND} -DREPO=${root} -P ${CHECK_SCRIPT}
+                    RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    string(REGEX REPLACE "[ \t\r\n]+" " " output "${out}${err}")
+    if(expected_exit STREQUAL "0" AND NOT code STREQUAL "0")
+        message(FATAL_ERROR "${SCENARIO}: exit ${code}, expected 0\n${output}")
+    endif()
+    if(NOT expected_exit STREQUAL "0" AND code STREQUAL "0")
+        message(FATAL_ERROR "${SCENARIO}: exit 0, expected a refusal\n${output}")
+    endif()
+    if(NOT output MATCHES "${must_match}")
+        message(FATAL_ERROR "${SCENARIO}: output does not match '${must_match}'\n${output}")
+    endif()
+endfunction()
+
+if(SCENARIO STREQUAL "install_pins_check_passes_one_commit_of_each_repository")
+    write_install(${core_commit} ${library_commit})
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit})
+    expect(0 "")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_core_pinned_beneath_a_sibling")
+    write_install(${other_commit} ${library_commit})
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit})
+    expect(1 "core .${core_id}.: ${core_commit} at siblings/typescript/siblings/core, pinned by repo.json .* ${other_commit} at siblings/forebay-library/siblings/core, pinned by repo.json")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_second_library_beneath_a_sibling")
+    write_install(${core_commit} ${other_commit})
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit})
+    expect(1 "library .${library_id}.: ${library_commit} at siblings/library, pinned by repo.json ${other_commit} at siblings/forebay-library/siblings/library, pinned by repo.json")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_language_host_on_another_standard")
+    write_install(${core_commit} ${library_commit})
+    write_language_host(siblings/typescript ${core_commit} ${other_commit})
+    expect(1 "standard .${standard_id}.: .*${other_commit} at siblings/standard, pinned by siblings/typescript/repo.json")
+elseif(SCENARIO STREQUAL "install_pins_check_passes_a_language_host_test_kit_the_install_does_not_ship")
+    write_install(${core_commit} ${library_commit})
+    dependency(${conformance_id} conformance ${other_commit} "" host_conformance)
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit} "${host_conformance}")
+    expect(0 "")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_language_host_not_checked_out")
+    dependency(${rust_id} rust ${sibling_commit} "" rust)
+    write_install(${core_commit} ${library_commit} "${rust}")
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit})
+    expect(1 "siblings/rust/repo.json is missing")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_dependency_without_an_id")
+    write_install(${core_commit} ${library_commit} "{\"importName\": \"library\", \"commit\": \"${other_commit}\"}")
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit})
+    expect(1 "repo.json pins dependency [0-9]+ .'library'. without an id")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_language_host_dependency_without_an_id")
+    write_install(${core_commit} ${library_commit})
+    write_language_host(siblings/typescript ${core_commit} ${standard_commit}
+        "{\"importName\": \"core\", \"commit\": \"${other_commit}\"}")
+    expect(1 "siblings/typescript/repo.json pins dependency 2 .'core'. without an id")
+else()
+    message(FATAL_ERROR "unknown scenario ${SCENARIO}")
+endif()

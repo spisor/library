@@ -322,8 +322,15 @@ weivel/typescript's `engines` names and npm on the `PATH`, and the Java tests a 
 `SPISOR_BINDINGS_JAVA_HOME`, which defaults to `JAVA_HOME`. Without them, without a checkout, on a sanitized build
 or on a 32-bit platform each test is registered as skipped, saying why. Nothing under `test/bindings/` is linked
 into, staged beside or installed with any shipped artifact.
-`weivel_pins_test` fails when this repository's `core` or `standard` pin differs from `siblings/typescript`'s, so the
-two layers that load weivel load one.
+`install_pins_test` fails when the tree this repository's `repo.json` describes carries one repository at more than
+one commit, so every binary an install carries builds from one commit of each: one library, one forebay-library, one
+weivel core and standard. The rule is scoped to what an install ships: every checkout `repo.json` pins, at any path,
+and the `core` and `standard` each weivel language host it pins (`siblings/typescript`, `siblings/rust`) names in its
+own `repo.json`, which is what that host carries. A sibling's other pins are its own tests' checkouts and are not
+read: weivel/c, weivel/java and weivel/standard each pin a core their own tests run against, naula pins its own
+conformance kit, and a plugin pins the forebay-library its own tests load, none of which an install builds.
+`cmake/check_install_pins.cmake` is the check; any repository that assembles an install runs it over its own root:
+`forebay-library` does, and each loader does over the whole install it carries.
 
 ### The places
 
