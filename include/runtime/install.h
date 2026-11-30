@@ -305,10 +305,10 @@ typedef struct runtime_install_register_loader_answer {
 /**
  * The plugin to install by its repo `id`, such as git:dd92836cca7c292258635112ecfe1acb7b4f6ecd or that id followed by
  * /kernel, the `at` places the consumer recorded for its repo, at least one, the absolute `cache` place it is
- * installed into, where naula also keeps what confirmed the repo, and the absolute `plugin_directory` it is deployed
- * into. `version` is the one to install, or NULL for the release index's latest; `accept_primary` the place the user
- * accepted as the repo's new primary, or NULL; `accept_number` the disputed numbers the user accepted, each a
- * dispute's `accept` text joined by commas, or NULL. First shape ends at `accept_number`.
+ * installed into, where naula also keeps the repo's true tip, and the absolute `plugin_directory` it is deployed
+ * into. `version` is the one to install, or NULL for the release index's latest; `accept_rewrite` the whole commit the
+ * user accepted as the true tip of a rewritten history, or NULL; `accept_number` the disputed numbers the user
+ * accepted, each a dispute's `accept` text joined by commas, or NULL. First shape ends at `accept_number`.
  */
 typedef struct runtime_install_by_id_argument {
     uint32_t size;
@@ -318,19 +318,20 @@ typedef struct runtime_install_by_id_argument {
     const char *cache;
     const char *plugin_directory;
     const char *version;
-    const char *accept_primary;
+    const char *accept_rewrite;
     const char *accept_number;
 } runtime_install_by_id_argument;
 
 /**
- * What was installed: the `id` asked for, the `name` and `full_name` (owner/name) of the primary it was installed
- * from, the `homes` that confirmed the id as places, and its `primary`; then `version`, `commit` (empty when the index
- * states none), `sha256`, the release index's digest, and `cache_problem`, why naula could not keep its
- * confirmations in the cache, or NULL. When the primary changed and the user has not accepted it,
- * `needs_user_acceptance` is set, `recorded_primary` names the primary confirmed before and `primary` the new one;
- * when records of the repo disagree on an account's number (see runtime_identity_resolution) and the user has not
- * accepted it, `needs_number_acceptance` is set and `disputes` lists each such account once. Either way nothing was
- * installed. First shape ends at `storage`.
+ * What was installed: the `id` asked for, the `name` the repo.json at the repo's true tip states, the `homes` admitted
+ * at `true_tip` as places, `release_home`, the admitted home the release was read from, and `full_name`, its
+ * owner/name as its provider answered; then `version`, `commit` (empty when the index states none), `sha256`, the
+ * release index's digest, and `cache_problem`, why naula could not keep the true tip in the cache, or NULL. When the
+ * repo's history was rewritten (see runtime_identity_resolution) and the user has not accepted it,
+ * `needs_rewrite_acceptance` is set, `recorded_tip` names the true tip kept before and `offered_tip` the one the homes
+ * serve now; when records of the repo disagree on an account's number and the user has not accepted it,
+ * `needs_number_acceptance` is set and `disputes` lists each such account once. Either way nothing was installed.
+ * First shape ends at `storage`.
  */
 typedef struct runtime_install_by_id_answer {
     uint32_t size;
@@ -339,9 +340,11 @@ typedef struct runtime_install_by_id_answer {
     const char *full_name;
     const char *const *homes;
     size_t home_count;
-    const char *primary;
-    uint32_t needs_user_acceptance;
-    const char *recorded_primary;
+    const char *release_home;
+    const char *true_tip;
+    uint32_t needs_rewrite_acceptance;
+    const char *recorded_tip;
+    const char *offered_tip;
     uint32_t needs_number_acceptance;
     const runtime_identity_dispute *disputes;
     size_t dispute_count;
@@ -573,20 +576,20 @@ typedef struct runtime_install_definition {
     spisor_status (*register_loader)(void *context, const runtime_install_register_loader_argument *argument,
                                      runtime_install_register_loader_answer *answer, spisor_refusal *refusal);
     /**
-     * Installs the plugin the repo id names into the cache from the latest release of its primary, which naula
-     * confirms from the `at` places, checking every file against the release index's digest, and deploys it into the
-     * plugin directory under its import name. A new version comes only from the confirmed primary, never a copy, a
-     * fork or a name. naula keeps what confirmed the repo under the cache's identities when it resolves, before any
-     * release is read. A primary other than the one confirmed before installs nothing until `accept_primary` names it,
-     * and an account's number other than the one confirmed before nothing until `accept_number` names it. A REFUSED or
-     * OUT_OF_MEMORY answer may leave the version in the cache, where a later install finds it; the answer is taken
-     * before the plugin is deployed, the last write, so OUT_OF_MEMORY never follows a deploy. The release index is read
-     * through the primary's provider, by number.
+     * Installs the plugin the repo id names into the cache from the latest release of a home admitted at the repo's
+     * true tip, which naula decides from the repo's history starting at the `at` places, checking every file against
+     * the release index's digest, and deploys it into the plugin directory under the name the true tip states. A new
+     * version comes only from a home serving the true tip, never a copy, a fork, a stale home or a name. naula keeps
+     * the true tip under the cache's identities when it resolves, before any release is read. A rewritten history
+     * installs nothing until `accept_rewrite` names the tip it offers, and an account's number other than the one
+     * recorded before nothing until `accept_number` names it. A REFUSED or OUT_OF_MEMORY answer may leave the version
+     * in the cache, where a later install finds it; the answer is taken before the plugin is deployed, the last write,
+     * so OUT_OF_MEMORY never follows a deploy. The release index is read through each such home's provider, by number,
+     * in naula's order of the admitted homes, from the first that offers one.
      *
      * @return OK; MALFORMED, also for an id that is not an id at all; REFUSED for a local id, which has no home to
-     * install from, a repo naula does not confirm, a primary whose provider reads no release, a release without an
-     * index, a file failing its digest, or a deploy the disk
-     * refuses; OUT_OF_MEMORY.
+     * install from, a repo whose history admits no home, no home at the true tip whose provider reads a release, a
+     * release without an index, a file failing its digest, or a deploy the disk refuses; OUT_OF_MEMORY.
      */
     spisor_status (*by_id)(void *context, const runtime_install_by_id_argument *argument,
                            runtime_install_by_id_answer *answer, spisor_refusal *refusal);

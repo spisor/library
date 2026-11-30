@@ -12,6 +12,7 @@
 #define GITHUB_HOST "github.com"
 #define ACCEPT_NUMBER_FIX "accept a number as <provider>[@host]:<account>=<number>, several joined by commas"
 #define AT_FIX "record each place as <provider>[@host]:<number>, web:<domain> or a git url"
+#define ACCEPT_REWRITE_FIX "accept a rewrite as the whole commit the resolution offered"
 
 static runtime_mutex registry_lock = RUNTIME_MUTEX_INIT;
 static naula_providers *registry;
@@ -92,16 +93,15 @@ int runtime_identity_is_token_text(const char *text) {
     return 1;
 }
 
-/** What the session's callbacks read and record: the request, the accepted primary as at writes it, the declined. */
+/** What the session's callbacks read and record: the request and what it declined. */
 typedef struct session_context {
     const runtime_identity_request *request;
-    char accepted_primary[RUNTIME_PLACE_TEXT_SIZE];
     runtime_identity_acceptance *acceptance;
 } session_context;
 
 int runtime_identity_needs_the_user(naula_status status, const naula_refusal *refusal,
                                     const runtime_identity_acceptance *acceptance) {
-    if (acceptance->primary_needed && status == NAULA_REFUSED && strcmp(refusal->code, "primary-changed") == 0) {
+    if (acceptance->rewrite_needed && status == NAULA_REFUSED && strcmp(refusal->code, "history-rewritten") == 0) {
         return 1;
     }
     int refused_for_the_number = status == NAULA_REFUSED && strcmp(refusal->code, "number-disputed") == 0;
@@ -160,23 +160,17 @@ static const char *token_for(void *context, const char *provider, const char *ho
     return equals_ignoring_case(named, request->token_host) ? request->token : NULL;
 }
 
-static int accept_primary(void *context, const char *id, const naula_place *was, const naula_place *becomes) {
+static int accept_rewrite(void *context, const char *id, const char *was, const char *becomes) {
     session_context *session = context;
-    char offered[RUNTIME_PLACE_TEXT_SIZE];
     (void)id;
-    if (!runtime_identity_place_text(becomes, offered, sizeof offered)) {
-        return 0;
-    }
-    if (session->accepted_primary[0] != '\0' && strcmp(offered, session->accepted_primary) == 0) {
+    const char *accepted = session->request->accept_rewrite;
+    if (accepted != NULL && strcmp(accepted, becomes) == 0) {
         return 1;
     }
-    session->acceptance->primary_needed = 1;
-    snprintf(session->acceptance->offered_primary, sizeof session->acceptance->offered_primary, "%s", offered);
-    if (was == NULL ||
-        !runtime_identity_place_text(was, session->acceptance->recorded_primary,
-                                     sizeof session->acceptance->recorded_primary)) {
-        session->acceptance->recorded_primary[0] = '\0';
-    }
+    runtime_identity_acceptance *acceptance = session->acceptance;
+    acceptance->rewrite_needed = 1;
+    snprintf(acceptance->recorded_tip, sizeof acceptance->recorded_tip, "%s", was);
+    snprintf(acceptance->offered_tip, sizeof acceptance->offered_tip, "%s", becomes);
     return 0;
 }
 
@@ -219,24 +213,22 @@ static void start_place(naula_place *place) {
     place->size = sizeof *place;
 }
 
-/** Writes the accepted place text as at writes it, normalised by naula's reading; empty for none. */
-static naula_status normalise_accepted(const char *text, const char *what, char *normalised, size_t size,
-                                       naula_refusal *refusal) {
-    naula_place place;
-    normalised[0] = '\0';
-    if (text == NULL) {
-        return NAULA_OK;
+/** Whether text is a whole commit as naula writes one: 40 or 64 lowercase hex digits. */
+static int is_whole_commit(const char *text) {
+    size_t length = strspn(text, "0123456789abcdef");
+    return text[length] == '\0' && (length == 40 || length == 64);
+}
+
+static naula_status check_accepted(const runtime_identity_request *request, naula_refusal *refusal) {
+    if (request->accept_rewrite != NULL && !is_whole_commit(request->accept_rewrite)) {
+        return refuse_malformed(refusal, "invalid_accepted", ACCEPT_REWRITE_FIX, "the accepted rewrite",
+                                request->accept_rewrite);
     }
-    start_place(&place);
-    naula_status status = naula_place_parse(text, &place, NULL);
-    if (status == NAULA_OK && !runtime_identity_place_text(&place, normalised, size)) {
-        status = NAULA_MALFORMED;
+    if (request->accept_number != NULL && !is_accept_number_list(request->accept_number)) {
+        return refuse_malformed(refusal, "invalid_accepted", ACCEPT_NUMBER_FIX, "the accepted number",
+                                request->accept_number);
     }
-    naula_place_release(&place);
-    if (status == NAULA_OUT_OF_MEMORY) {
-        return status;
-    }
-    return status == NAULA_OK ? NAULA_OK : refuse_malformed(refusal, "invalid_accepted", AT_FIX, what, text);
+    return NAULA_OK;
 }
 
 static void release_places(naula_place *places, size_t count) {
@@ -283,9 +275,9 @@ static naula_status open_session(session_context *context, naula_session **sessi
     options.cache_directory = context->request->cache;
     options.providers = providers;
     options.token_for = token_for;
-    options.accept_primary = accept_primary;
     options.accept_number = accept_number;
     options.context = context;
+    options.accept_rewrite = accept_rewrite;
     status = naula_session_open(&options, session, refusal);
     return status == NAULA_REFUSED ? NAULA_MALFORMED : status;
 }
@@ -297,12 +289,7 @@ naula_status runtime_identity_resolve(const runtime_identity_request *request, n
     memset(&context, 0, sizeof context);
     context.request = request;
     context.acceptance = acceptance;
-    naula_status status = normalise_accepted(request->accept_primary, "the accepted primary", context.accepted_primary,
-                                             sizeof context.accepted_primary, refusal);
-    if (status == NAULA_OK && request->accept_number != NULL && !is_accept_number_list(request->accept_number)) {
-        status = refuse_malformed(refusal, "invalid_accepted", ACCEPT_NUMBER_FIX, "the accepted number",
-                                  request->accept_number);
-    }
+    naula_status status = check_accepted(request, refusal);
     naula_place *places = status == NAULA_OK ? places_of(request, &status, refusal) : NULL;
     naula_session *session = NULL;
     if (status == NAULA_OK) {
@@ -315,11 +302,38 @@ naula_status runtime_identity_resolve(const runtime_identity_request *request, n
         reference.id = (char *)request->id;
         reference.at = places;
         reference.at_count = request->at_count;
-        status = naula_resolve(session, &reference, resolution, refusal);
+        status = naula_resolve(session, &reference, NULL, resolution, refusal);
     }
     naula_session_close(session);
     if (places != NULL) {
         release_places(places, request->at_count);
     }
     return status;
+}
+
+const naula_verdict *runtime_identity_verdict_of(const naula_resolution *resolution, const naula_place *home) {
+    char wanted[RUNTIME_PLACE_TEXT_SIZE];
+    char weighed[RUNTIME_PLACE_TEXT_SIZE];
+    if (!runtime_identity_place_text(home, wanted, sizeof wanted)) {
+        return NULL;
+    }
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        if (runtime_identity_place_text(&verdict->home, weighed, sizeof weighed) && strcmp(weighed, wanted) == 0) {
+            return verdict;
+        }
+    }
+    return NULL;
+}
+
+int runtime_identity_serves_the_true_tip(const naula_resolution *resolution, size_t index) {
+    static const char *const serving[] = {"admitted", "rename-pending", "move-pending"};
+    const naula_verdict *verdict =
+        resolution->state == NAULA_CURRENT ? runtime_identity_verdict_of(resolution, &resolution->homes[index]) : NULL;
+    for (size_t code = 0; verdict != NULL && verdict->admitted && code < sizeof serving / sizeof serving[0]; code++) {
+        if (strcmp(verdict->code, serving[code]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }

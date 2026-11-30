@@ -10,11 +10,13 @@
 #define RUNTIME_TOKEN_LIMIT 512
 
 #define RUNTIME_DISPUTE_LIMIT 8
+#define RUNTIME_COMMIT_TEXT_SIZE 65
 
 /**
- * One resolve: the repo `id` and its `at` place texts; the absolute `cache` naula keeps confirmations in, or NULL;
- * a `token` sent only to `token_host`, or both NULL; the place the user accepted as the new primary, or NULL; and the
- * disputed numbers the user accepted, a comma-separated list of `<provider>[@host]:<account>=<number>`, or NULL.
+ * One resolve: the repo `id` and its `at` place texts; the absolute `cache` naula keeps true tips in, or NULL; a
+ * `token` sent only to `token_host`, or both NULL; the whole commit the user accepted as the true tip of a rewritten
+ * history, or NULL; and the disputed numbers the user accepted, a comma-separated list of
+ * `<provider>[@host]:<account>=<number>`, or NULL.
  */
 typedef struct runtime_identity_request {
     const char *id;
@@ -23,7 +25,7 @@ typedef struct runtime_identity_request {
     const char *cache;
     const char *token;
     const char *token_host;
-    const char *accept_primary;
+    const char *accept_rewrite;
     const char *accept_number;
 } runtime_identity_request;
 
@@ -39,19 +41,20 @@ typedef struct runtime_identity_disputed {
 } runtime_identity_disputed;
 
 /**
- * What naula asked the user during a resolve and the request did not accept: a new primary, with the one confirmed
- * before, and every disputed number, each once; naula asks about at most RUNTIME_DISPUTE_LIMIT accounts a run.
+ * What naula asked the user during a resolve and the request did not accept: a rewritten history, with the true tip
+ * kept before and the tip the homes serve now, and every disputed number, each once; naula asks about at most
+ * RUNTIME_DISPUTE_LIMIT accounts a run.
  */
 typedef struct runtime_identity_acceptance {
-    int primary_needed;
-    char recorded_primary[RUNTIME_PLACE_TEXT_SIZE];
-    char offered_primary[RUNTIME_PLACE_TEXT_SIZE];
+    int rewrite_needed;
+    char recorded_tip[RUNTIME_COMMIT_TEXT_SIZE];
+    char offered_tip[RUNTIME_COMMIT_TEXT_SIZE];
     size_t dispute_count;
     runtime_identity_disputed disputes[RUNTIME_DISPUTE_LIMIT];
 } runtime_identity_acceptance;
 
 /**
- * Whether a resolve answered with `status` and `refusal` is the user's to settle: a declined primary, or a declined
+ * Whether a resolve answered with `status` and `refusal` is the user's to settle: a declined rewrite, or a declined
  * number on an answer naula gave or refused only for want of that number. Any other refusal wins over a prompt.
  */
 int runtime_identity_needs_the_user(naula_status status, const naula_refusal *refusal,
@@ -60,12 +63,23 @@ int runtime_identity_needs_the_user(naula_status status, const naula_refusal *re
 /**
  * Resolves the request through naula_resolve over the process's providers, reading history through each provider's
  * API, since the installer cannot assume git. OK fills `resolution`, released with naula_resolution_release, whose
- * `size` the caller sets; MALFORMED, with `refusal`, for no `at`, a place, accepted place or cache naula will not
+ * `size` the caller sets; MALFORMED, with `refusal`, for no `at`, a place, accepted commit or cache naula will not
  * take; OUT_OF_MEMORY; any other status is naula's refusal of the id. `acceptance` is filled whatever the answer: a
- * declined primary answers REFUSED `primary-changed`, a declined number may still answer OK.
+ * declined rewrite answers REFUSED `history-rewritten`, a declined number may still answer OK. Trust starts at the
+ * cache's true tip, never at a commit the caller names, since the installer holds no clone.
  */
 naula_status runtime_identity_resolve(const runtime_identity_request *request, naula_resolution *resolution,
                                       runtime_identity_acceptance *acceptance, naula_refusal *refusal);
+
+/** naula's verdict on `home`, one of `resolution`'s homes; NULL when naula gave none. */
+const naula_verdict *runtime_identity_verdict_of(const naula_resolution *resolution, const naula_place *home);
+
+/**
+ * Whether `resolution`'s home at `index` serves its true tip: a CURRENT answer whose verdict on that home is
+ * `admitted`, `rename-pending` or `move-pending`. A stale, diverged or unheard home does not, so nothing it offers
+ * can be older than what custody reached.
+ */
+int runtime_identity_serves_the_true_tip(const naula_resolution *resolution, size_t index);
 
 /** The providers every resolve of this process reads: naula's built-in ones, opened on first use, and those added. */
 naula_status runtime_identity_providers(naula_providers **providers);

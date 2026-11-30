@@ -154,7 +154,7 @@ static catalog_answer install_with(const char *label, const char *id, const char
 }
 
 static int succeeded(const catalog_answer answer, const char *label) {
-    int matched = answer.status == SPISOR_OK && !cJSON_HasObjectItem(answer.tree, "needsUserAcceptance") &&
+    int matched = answer.status == SPISOR_OK && !cJSON_HasObjectItem(answer.tree, "needsRewriteAcceptance") &&
                   !cJSON_HasObjectItem(answer.tree, "needsNumberAcceptance");
     if (!matched) {
         const char *message = text_at(answer.tree, "message");
@@ -196,17 +196,18 @@ static int is_flagged(const catalog_answer answer, const char *member) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answer.tree, member));
 }
 
-static void installs_from_the_primary_naula_confirms(void) {
+static void installs_from_a_home_serving_the_true_tip(void) {
     fake_forge_reset();
     const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
     add_released(5, "alpha", file);
-    add_released(6, "bee", file);
+    fake_repo *bee = add_released(6, "bee", file);
     catalog_answer answer = install_with("confirmed", FAKE_ID, "forge:6", NULL);
-    if (succeeded(answer, "from the primary")) {
+    if (succeeded(answer, "from a home at the true tip")) {
         check_text(text_at(answer.tree, "id"), FAKE_ID, "id");
         check_text(text_at(answer.tree, "name"), "greeter", "name");
-        check_text(text_at(answer.tree, "fullName"), "alpha/greeter", "the primary's owner and name");
-        check_text(text_at(answer.tree, "primary"), "forge:5", "primary");
+        check_text(text_at(answer.tree, "fullName"), "bee/greeter", "the release home's owner and name");
+        check_text(text_at(answer.tree, "releaseHome"), "forge:6", "the release home");
+        check_text(text_at(answer.tree, "trueTip"), fake_forge_tip(bee), "the true tip");
         CHECK(homes_are(answer, "[\"forge:6\",\"forge:5\"]"));
         check_text(text_at(answer.tree, "version"), "1.0.0", "version");
         check_text(text_at(answer.tree, "commit"), "abc123", "commit");
@@ -303,44 +304,84 @@ static void a_stale_answer_installs_nothing(void) {
     cJSON_Delete(first.tree);
     alpha->times_out = 1;
     catalog_answer stale = install_with("stale", FAKE_ID, "forge:5", NULL);
-    CHECK(expect_cache_refusal_refused(stale, "could not be confirmed at its primary forge:5", "a stale answer"));
+    CHECK(expect_cache_refusal_refused(stale, "serving its true tip could be heard", "a stale answer"));
     cJSON_Delete(stale.tree);
 }
 
-/** alpha#12 is the primary; then bee#13 is, as after a planned move. */
-static void a_changed_primary_installs_nothing_until_the_user_accepts_it(void) {
+/**
+ * alpha, the place of at, still serves the version bee extended, and offers a tampered release; bee serves the true
+ * tip and offers a good one. Every home is equal, so the release comes from bee, never from a home behind the true tip.
+ */
+static void a_release_is_read_from_a_home_at_the_true_tip_never_a_stale_one(void) {
     fake_forge_reset();
-    const char *before = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
-    add_released(12, "alpha", before);
-    add_released(13, "bee", before);
-    catalog_answer first = install_with("moved", FAKE_ID, "forge:12", NULL);
-    CHECK(succeeded(first, "before the move"));
-    check_text(text_at(first.tree, "primary"), "forge:12", "first primary");
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = first;
+    alpha->index = index_tampered;
+    alpha->index_url = index_tampered_url;
+    add_released(6, "bee", NULL)->tip = second;
+    catalog_answer answer = install_with("true-tip", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "from the home at the true tip")) {
+        check_text(text_at(answer.tree, "releaseHome"), "forge:6", "the home at the true tip");
+        check_text(text_at(answer.tree, "fullName"), "bee/greeter", "its owner and name");
+        check_text(text_at(answer.tree, "trueTip"), second, "the true tip");
+    }
+    cJSON_Delete(answer.tree);
+}
+
+/** The host still calls the repo greeter-old while the true tip names it greeter: it deploys as greeter. */
+static void a_pending_rename_deploys_under_the_name_the_true_tip_states(void) {
+    fake_forge_reset();
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter-old", fake_forge_file("greeter", FAKE_HOME("alpha")));
+    alpha->index = index_good;
+    alpha->index_url = index_good_url;
+    catalog_answer answer = install_with("rename", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "a pending rename")) {
+        check_text(text_at(answer.tree, "name"), "greeter", "the true tip's name");
+        check_text(text_at(answer.tree, "fullName"), "alpha/greeter-old", "the host's own owner and name");
+    }
+    CHECK(exists_in_scratch("rename/plugins/greeter.json"));
+    cJSON_Delete(answer.tree);
+}
+
+/** alpha served `before`, which the cache kept; then its history is force pushed to `after`, which lacks it. */
+static void a_rewritten_history_installs_nothing_until_the_user_accepts_it(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha"));
+    const char *before = fake_forge_grow("before", NULL, file);
+    const char *after = fake_forge_grow("after", NULL, file);
+    fake_repo *alpha = add_released(12, "alpha", NULL);
+    alpha->tip = before;
+    catalog_answer first = install_with("rewritten", FAKE_ID, "forge:12", NULL);
+    CHECK(succeeded(first, "before the rewrite"));
     cJSON_Delete(first.tree);
-    const char *after = fake_forge_file("greeter", FAKE_HOME("bee") "," FAKE_HOME("alpha"));
-    fake_forge_reset();
-    add_released(12, "alpha", after);
-    add_released(13, "bee", after);
-    catalog_answer asked = install_with("moved", FAKE_ID, "forge:12", NULL);
-    CHECK(asked.status == SPISOR_OK && is_flagged(asked, "needsUserAcceptance"));
-    check_text(text_at(asked.tree, "recordedPrimary"), "forge:12", "recorded primary");
-    check_text(text_at(asked.tree, "primary"), "forge:13", "new primary");
+    alpha->tip = after;
+    catalog_answer asked = install_with("rewritten", FAKE_ID, "forge:12", NULL);
+    CHECK(asked.status == SPISOR_OK && is_flagged(asked, "needsRewriteAcceptance"));
+    check_text(text_at(asked.tree, "recordedTip"), before, "recorded tip");
+    check_text(text_at(asked.tree, "offeredTip"), after, "offered tip");
     CHECK(!cJSON_HasObjectItem(asked.tree, "version"));
     cJSON_Delete(asked.tree);
-    catalog_answer wrong = install_with("moved", FAKE_ID, "forge:12", "{\"acceptPrimary\":\"forge:99\"}");
-    CHECK(wrong.status == SPISOR_OK && is_flagged(wrong, "needsUserAcceptance"));
+    char accepting[128];
+    snprintf(accepting, sizeof accepting, "{\"acceptRewrite\":\"%s\"}", before);
+    catalog_answer wrong = install_with("rewritten", FAKE_ID, "forge:12", accepting);
+    CHECK(wrong.status == SPISOR_OK && is_flagged(wrong, "needsRewriteAcceptance"));
     cJSON_Delete(wrong.tree);
-    catalog_answer accepted = install_with("moved", FAKE_ID, "forge:12", "{\"acceptPrimary\":\"forge:13\"}");
-    CHECK(succeeded(accepted, "accepted primary"));
-    check_text(text_at(accepted.tree, "fullName"), "bee/greeter", "installed from the new primary");
+    snprintf(accepting, sizeof accepting, "{\"acceptRewrite\":\"%s\"}", after);
+    catalog_answer accepted = install_with("rewritten", FAKE_ID, "forge:12", accepting);
+    if (succeeded(accepted, "accepted rewrite")) {
+        check_text(text_at(accepted.tree, "trueTip"), after, "installed at the accepted tip");
+    }
     cJSON_Delete(accepted.tree);
-    catalog_answer again = install_with("moved", FAKE_ID, "forge:12", NULL);
+    catalog_answer again = install_with("rewritten", FAKE_ID, "forge:12", NULL);
     CHECK(succeeded(again, "after acceptance"));
     cJSON_Delete(again.tree);
 }
 
 /**
- * One consumer confirmed bee at 20; bee is deleted and re-registered at 21, and another consumer installed through
+ * One consumer admitted bee at 20; bee is deleted and re-registered at 21, and another consumer installed through
  * it. A third consumer whose at names both of their places reads both records, which disagree on bee's number.
  */
 static void a_disputed_number_installs_nothing_until_the_user_accepts_it(void) {
@@ -355,7 +396,7 @@ static void a_disputed_number_installs_nothing_until_the_user_accepts_it(void) {
     bee->gone = 1;
     add_released(21, "bee", file);
     const char *first_contact[] = {"forge:21", "forge:30", NULL};
-    install_order contact = {"number", FAKE_ID, first_contact, "{\"acceptPrimary\":\"forge:10\"}"};
+    install_order contact = {"number", FAKE_ID, first_contact, NULL};
     catalog_answer contacted = install_as(&contact);
     cJSON_Delete(contacted.tree);
     const char *both[] = {"forge:10", "forge:30", NULL};
@@ -407,14 +448,16 @@ static void a_cache_naula_cannot_keep_records_in_is_a_warning(void) {
 
 static void run_against_the_forge(void) {
     a_cache_naula_cannot_keep_records_in_is_a_warning();
-    installs_from_the_primary_naula_confirms();
+    installs_from_a_home_serving_the_true_tip();
+    a_release_is_read_from_a_home_at_the_true_tip_never_a_stale_one();
+    a_pending_rename_deploys_under_the_name_the_true_tip_states();
     a_folder_id_installs_at_its_folder();
     an_id_key_lands_in_its_folder_on_windows_paths();
     a_copy_naula_refuses_is_the_install_refusal();
     a_tampered_file_is_refused_and_nothing_is_deployed();
     a_release_without_an_index_is_refused_naming_it();
     a_stale_answer_installs_nothing();
-    a_changed_primary_installs_nothing_until_the_user_accepts_it();
+    a_rewritten_history_installs_nothing_until_the_user_accepts_it();
     a_disputed_number_installs_nothing_until_the_user_accepts_it();
     refuses_a_local_id_and_a_missing_argument();
 }

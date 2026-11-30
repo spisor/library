@@ -353,7 +353,7 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
     argument.cache = cache_member_text(request, "cache");
     argument.plugin_directory = cache_member_text(request, "pluginDir");
     argument.version = cache_member_text(request, "version");
-    argument.accept_primary = cache_member_text(request, "acceptPrimary");
+    argument.accept_rewrite = cache_member_text(request, "acceptRewrite");
     argument.accept_number = cache_member_text(request, "acceptNumber");
     status = install->by_id(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
@@ -362,10 +362,12 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
         cache_add_text(*tree, "name", answer.name);
         cache_add_text(*tree, "fullName", answer.full_name);
         CHECK(cJSON_AddItemToObject(*tree, "homes", cache_texts_json(answer.homes, answer.home_count)));
-        cache_add_text(*tree, "primary", answer.primary);
-        if (answer.needs_user_acceptance) {
-            cache_add_text(*tree, "recordedPrimary", answer.recorded_primary);
-            CHECK(cJSON_AddTrueToObject(*tree, "needsUserAcceptance") != NULL);
+        cache_add_text(*tree, "releaseHome", answer.release_home);
+        cache_add_text(*tree, "trueTip", answer.true_tip);
+        if (answer.needs_rewrite_acceptance) {
+            cache_add_text(*tree, "recordedTip", answer.recorded_tip);
+            cache_add_text(*tree, "offeredTip", answer.offered_tip);
+            CHECK(cJSON_AddTrueToObject(*tree, "needsRewriteAcceptance") != NULL);
         }
         if (answer.needs_number_acceptance) {
             cJSON *disputes = cJSON_AddArrayToObject(*tree, "disputes");

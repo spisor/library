@@ -787,7 +787,7 @@ static uint32_t is_true(const cJSON *answered, const char *name) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, name)) ? 1u : 0u;
 }
 
-#define BY_ID_TEXT_COUNT 9
+#define BY_ID_TEXT_COUNT 11
 
 static spisor_status fill_dispute(void **storage, const cJSON *json, void *row) {
     runtime_identity_dispute *dispute = row;
@@ -806,12 +806,14 @@ static spisor_status fill_rows(void **storage, const cJSON *array, size_t width,
                                size_t *count);
 
 static spisor_status fill_by_id(const cJSON *answered, void *filled) {
-    static const char *const names[BY_ID_TEXT_COUNT] = {"id",      "name",    "fullName", "primary", "recordedPrimary",
-                                                        "version", "commit",  "sha256",   "cacheProblem"};
+    static const char *const names[BY_ID_TEXT_COUNT] = {"id",         "name",    "fullName",   "releaseHome",
+                                                        "trueTip",    "recordedTip", "offeredTip", "version",
+                                                        "commit",     "sha256",  "cacheProblem"};
     runtime_install_by_id_answer *answer = filled;
-    const char **copies[BY_ID_TEXT_COUNT] = {&answer->id,      &answer->name,   &answer->full_name,
-                                             &answer->primary, &answer->recorded_primary, &answer->version,
-                                             &answer->commit,  &answer->sha256, &answer->cache_problem};
+    const char **copies[BY_ID_TEXT_COUNT] = {&answer->id,          &answer->name,         &answer->full_name,
+                                             &answer->release_home, &answer->true_tip,    &answer->recorded_tip,
+                                             &answer->offered_tip, &answer->version,      &answer->commit,
+                                             &answer->sha256,      &answer->cache_problem};
     spisor_status status = runtime_start_storage(&answer->storage);
     for (size_t index = 0; status == SPISOR_OK && index < BY_ID_TEXT_COUNT; index++) {
         status = copy_member(&answer->storage, answered, names[index], copies[index]);
@@ -826,7 +828,7 @@ static spisor_status fill_by_id(const cJSON *answered, void *filled) {
         status = fill_rows(&answer->storage, disputes, sizeof(runtime_identity_dispute), fill_dispute,
                            (void **)&answer->disputes, &answer->dispute_count);
     }
-    answer->needs_user_acceptance = is_true(answered, "needsUserAcceptance");
+    answer->needs_rewrite_acceptance = is_true(answered, "needsRewriteAcceptance");
     answer->needs_number_acceptance = is_true(answered, "needsNumberAcceptance");
     return status;
 }
@@ -842,7 +844,7 @@ static spisor_status check_by_id_id(const char *id, spisor_refusal *refusal) {
 
 /** Whether every optional text of the argument is NULL or not empty, and `at` holds texts. */
 static int are_optional_texts(const runtime_install_by_id_argument *argument) {
-    const char *const optional[3] = {argument->version, argument->accept_primary, argument->accept_number};
+    const char *const optional[3] = {argument->version, argument->accept_rewrite, argument->accept_number};
     for (size_t index = 0; index < 3; index++) {
         if (optional[index] != NULL && optional[index][0] == '\0') {
             return 0;
@@ -857,7 +859,7 @@ static spisor_status serve_by_id(const runtime_install_by_id_argument *argument,
     cJSON *operation_refusal = NULL;
     runtime_install_by_id_request request = {argument->id,     argument->at,          argument->at_count,
                                              argument->cache,  argument->plugin_directory, argument->version,
-                                             argument->accept_primary, argument->accept_number};
+                                             argument->accept_rewrite, argument->accept_number};
     cJSON *answered = runtime_install_by_id(&request, fill_by_id, answer, &operation_refusal);
     spisor_status status = SPISOR_OK;
     if (answered == NULL) {
@@ -890,7 +892,7 @@ static spisor_status by_id(void *context, const runtime_install_by_id_argument *
         status = check_by_id_id(argument->id, refusal);
     }
     if (status == SPISOR_OK && (!are_optional_texts(argument) || (argument->at_count > 0 && argument->at == NULL))) {
-        status = runtime_refuse_member(refusal, "at, version, accepted primary or accepted number", HEADER);
+        status = runtime_refuse_member(refusal, "at, version, accepted rewrite or accepted number", HEADER);
     }
     return status != SPISOR_OK ? status : serve_by_id(argument, answer, refusal);
 }

@@ -344,7 +344,8 @@ static spisor_status resolve_a_repo(void) {
     argument.at_count = 1;
     argument.cache = place.base;
     spisor_status status = identity->resolve(identity->context, &argument, &answer, &refusal);
-    if (status == SPISOR_OK && (answer.home_count != 2 || answer.primary == NULL || strcmp(answer.primary, "forge:5") != 0)) {
+    if (status == SPISOR_OK && (answer.home_count != 2 || answer.homes[0] == NULL || strcmp(answer.homes[0], "forge:5") != 0 ||
+                                answer.true_tip == NULL || answer.verdict_count != 2)) {
         status = WRONG_ANSWER;
     }
     status = empty_unless_answered(status, &answer, sizeof answer);

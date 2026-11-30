@@ -150,7 +150,7 @@ static command_run run_install(const char *const *arguments, int count) {
 /** The places every install of a case accepts with --accept-at, or NULL for none. */
 static const char *accepting_at;
 
-static command_run install_with_all_flags(const char *name, const char *accept, const char *accept_primary,
+static command_run install_with_all_flags(const char *name, const char *accept, const char *accept_rewrite,
                                           const char *accept_number) {
     const char *arguments[12] = {"--name", name, "--application", APPLICATION_HOST};
     int count = 4;
@@ -158,9 +158,9 @@ static command_run install_with_all_flags(const char *name, const char *accept, 
         arguments[count++] = "--accept";
         arguments[count++] = accept;
     }
-    if (accept_primary != NULL) {
-        arguments[count++] = "--accept-primary";
-        arguments[count++] = accept_primary;
+    if (accept_rewrite != NULL) {
+        arguments[count++] = "--accept-rewrite";
+        arguments[count++] = accept_rewrite;
     }
     if (accept_number != NULL) {
         arguments[count++] = "--accept-number";
@@ -173,8 +173,8 @@ static command_run install_with_all_flags(const char *name, const char *accept, 
     return run_install(arguments, count);
 }
 
-static command_run install_with_flags(const char *name, const char *accept, const char *accept_primary) {
-    return install_with_all_flags(name, accept, accept_primary, NULL);
+static command_run install_with_flags(const char *name, const char *accept, const char *accept_rewrite) {
+    return install_with_all_flags(name, accept, accept_rewrite, NULL);
 }
 
 static command_run install_with_flags_at(const char *name, const char *accept_at) {
@@ -382,44 +382,44 @@ static void restore_forge(void) {
         "000000000000000000000000000000000000000b";
 }
 
-/** Makes eleven's homes list `first` before the other, so the first of them is the primary. */
-static void list_homes_of_eleven(const char *first, const char *second) {
-    char homes[256];
-    snprintf(homes, sizeof homes, "{\"provider\":\"forge\",\"account\":\"%s\"},{\"provider\":\"forge\",\"account\":\"%s\"}",
-             first, second);
-    const char *file = fake_forge_file("greeter", homes);
-    fake_forge_reset();
-    fake_forge_add(11, "o", "greeter", file)->root = "000000000000000000000000000000000000000b";
-    fake_forge_add(12, "p", "greeter", file)->root = "000000000000000000000000000000000000000b";
-}
+#define ELEVEN_ROOT "000000000000000000000000000000000000000b"
 
-static void a_changed_primary_asks_with_the_two_flags_kept_apart(void) {
-    start_world("primary");
-    list_one_marketplace(COPY_OF(ENTRY_OF("git:000000000000000000000000000000000000000b", "forge:11", "greeter")));
-    list_homes_of_eleven("o", "p");
+/** eleven served `before`, which naula kept as its true tip; then its history is force pushed to `after`. */
+static void a_rewritten_history_asks_with_the_flags_kept_apart(void) {
+    start_world("rewrite");
+    list_one_marketplace(COPY_OF(ENTRY_OF("git:" ELEVEN_ROOT, "forge:11", "greeter")));
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("o"));
+    const char *before = fake_forge_grow("before", ELEVEN_ROOT, file);
+    const char *after = fake_forge_grow("after", ELEVEN_ROOT, file);
+    fake_repo *eleven = fake_forge_add(11, "o", "greeter", NULL);
+    eleven->tip = before;
     command_run first = install_name("greeter", NULL);
     CHECK(first.code == 0);
     free_run(&first);
-    list_homes_of_eleven("p", "o");
+    eleven->tip = after;
     command_run run = install_name("greeter", NULL);
     CHECK(run.code == 1);
-    expect_contains(run.err, "was confirmed with the primary forge:11", "the primary confirmed before");
-    expect_contains(run.err, "--accept-primary forge:12", "how to accept the primary");
+    char expected[256];
+    snprintf(expected, sizeof expected, "no home holds its true tip %s any more", before);
+    expect_contains(run.err, expected, "the true tip kept before");
+    snprintf(expected, sizeof expected, "--accept-rewrite %s", after);
+    expect_contains(run.err, expected, "how to accept the rewrite");
     CHECK(strchr(run.err, '\x1b') == NULL);
     free_run(&run);
-    command_run wrong_flag = install_with_flags("greeter", "forge:12", NULL);
+    command_run wrong_flag = install_with_flags("greeter", after, NULL);
     CHECK(wrong_flag.code == 1);
     free_run(&wrong_flag);
-    command_run accepted = install_with_flags("greeter", NULL, "forge:12");
+    command_run accepted = install_with_flags("greeter", NULL, after);
     CHECK(accepted.code == 0);
-    expect_contains(accepted.out, "p/greeter", "installed from the new primary");
+    expect_contains(accepted.out, after, "installed at the accepted tip");
     free_run(&accepted);
     finish_world(&world);
     restore_forge();
 }
 
 /**
- * One copy confirmed bee at 20; bee is re-registered at 21 and another copy installs through it; a third whose places
+ * One copy admitted bee at 20; bee is re-registered at 21 and another copy installs through it; a third whose places
  * name both of theirs reads both records, which disagree on bee's number, so the user is asked.
  */
 static void a_disputed_number_asks_with_its_own_flag(void) {
@@ -440,7 +440,7 @@ static void a_disputed_number_asks_with_its_own_flag(void) {
     list_one_marketplace(COPY_OF("{\"id\":\"git:00000000000000000000000000000000000000aa\",\"at\":[\"forge:21\",\"forge:30\"],"
                                  "\"name\":\"greeter\",\"fullName\":\"alpha/greeter\"}"));
     accepting_at = "forge:21,forge:30";
-    command_run contact = install_with_flags("greeter", NULL, "forge:10");
+    command_run contact = install_with_flags("greeter", NULL, NULL);
     CHECK(contact.code == 0);
     free_run(&contact);
     list_one_marketplace(COPY_OF("{\"id\":\"git:00000000000000000000000000000000000000aa\",\"at\":[\"forge:10\",\"forge:30\"],"
@@ -451,7 +451,8 @@ static void a_disputed_number_asks_with_its_own_flag(void) {
     expect_contains(run.err, "the account forge:bee was confirmed as forge:20 and now answers as forge:21", "the dispute");
     expect_contains(run.err, "--accept-number forge:bee=21", "how to accept the number");
     free_run(&run);
-    command_run wrong_flag = install_with_all_flags("greeter", NULL, "forge:21", "forge:gamma=21");
+    command_run wrong_flag = install_with_all_flags("greeter", NULL, "00000000000000000000000000000000000000aa",
+                                                    "forge:gamma=21");
     CHECK(wrong_flag.code == 1);
     free_run(&wrong_flag);
     command_run accepted = install_with_all_flags("greeter", NULL, NULL, "forge:bee=21");
@@ -463,11 +464,11 @@ static void a_disputed_number_asks_with_its_own_flag(void) {
     restore_forge();
 }
 
-static void accept_primary_does_not_accept_a_changed_name(void) {
+static void accept_rewrite_does_not_accept_a_changed_name(void) {
     start_world("flags");
     write_in(world.base.state, "marketplace-names.json", "{\"format\":2,\"names\":{\"spisor/greeter\":{\"id\":\"git:0000000000000000000000000000000000000005\",\"at\":[\"forge:5\"]}}}");
     list_one_marketplace(COPY_OF(ENTRY_OF("git:000000000000000000000000000000000000000b", "forge:11", "greeter")));
-    command_run run = install_with_flags("greeter", NULL, "git:000000000000000000000000000000000000000b");
+    command_run run = install_with_flags("greeter", NULL, ELEVEN_ROOT);
     CHECK(run.code == 1);
     expect_contains(run.err, "--accept git:000000000000000000000000000000000000000b", "the name still needs its own flag");
     CHECK(!exists_in(world.base.cache, "bundles/git+000000000000000000000000000000000000000b"));
@@ -580,10 +581,10 @@ static void run_against_the_forge(void) {
     one_unreadable_source_does_not_stop_the_others_and_is_printed_escaped();
     a_failed_first_install_records_nothing();
     a_bare_name_that_moves_to_another_marketplace_asks();
-    a_changed_primary_asks_with_the_two_flags_kept_apart();
+    a_rewritten_history_asks_with_the_flags_kept_apart();
     a_disputed_number_asks_with_its_own_flag();
     places_swapped_under_a_remembered_name_need_the_user();
-    accept_primary_does_not_accept_a_changed_name();
+    accept_rewrite_does_not_accept_a_changed_name();
     answers_2_for_an_accept_without_a_name_and_for_a_name_with_a_catalog();
     printed_json_escapes_every_control_character();
 }

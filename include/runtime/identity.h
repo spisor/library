@@ -4,8 +4,10 @@
 /**
  * @file
  * runtime's `identity` service: a plugin's id, as `git:<root commit>[/<path>]` or `local:<name>`, read by naula; and
- * the homes that speak for a repo, which naula confirms from the places a consumer recorded for it (`at`), such as
- * `github:<number>`, `gitea@git.example.com:<number>` or `web:example.org`. A size-prefixed struct is read only up to
+ * a repo's true tip and the homes admitted at it, which naula decides from the repo's own history starting at the
+ * places a consumer recorded for it (`at`), such as `github:<number>`, `gitea@git.example.com:<number>` or
+ * `web:example.org`.
+ * Every home is equal: none is the one new versions come from. A size-prefixed struct is read only up to
  * its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the call; what an answer or a refusal
  * points at is the provider's until the release for its kind.
  */
@@ -51,9 +53,9 @@ typedef struct runtime_identity_folder_answer {
  * A repo to resolve: its repo `id` and the `at` places the consumer recorded for it, at least one. `cache` is the
  * absolute cache place naula keeps its confirmations in, under `identities`, or NULL to keep none. `token` is an access
  * token sent only to `token_host`, which names the host it belongs to (github.com for GitHub), or both NULL.
- * `accept_primary` is the place the user accepted as the repo's new primary, or NULL; `accept_number` the disputed
- * numbers the user accepted, each a dispute's `accept` text, joined by commas, or NULL. First shape ends at
- * `accept_number`.
+ * `accept_rewrite` is the whole commit the user accepted as the true tip of a rewritten history, the `offered_tip` a
+ * resolution asked about, or NULL; `accept_number` the disputed numbers the user accepted, each a dispute's `accept`
+ * text, joined by commas, or NULL. First shape ends at `accept_number`.
  */
 typedef struct runtime_identity_resolve_argument {
     uint32_t size;
@@ -63,7 +65,7 @@ typedef struct runtime_identity_resolve_argument {
     const char *cache;
     const char *token;
     const char *token_host;
-    const char *accept_primary;
+    const char *accept_rewrite;
     const char *accept_number;
 } runtime_identity_resolve_argument;
 
@@ -81,29 +83,46 @@ typedef struct runtime_identity_dispute {
 } runtime_identity_dispute;
 
 /**
- * The homes that speak for a repo. `state` is "confirmed", "stale" (answered from the cache, since a home could not
- * be heard) or "domain-only"; `homes` are those homes as places, in the confirmed homes' own order with `at` breaking
- * a tie only between places that do not list each other, and `primary` the one new versions come from; `full_name`
- * (account/name), `name` and `default_branch` are the primary's, NULL when it is a domain or the answer is stale.
+ * What naula found for one home, as naula words it: `home` the place, `admitted` 1 for a home admitted at the true tip,
+ * `code` naula's verdict and `detail` its reason. An admitted home is `admitted`, or warned as `rename-pending`,
+ * `move-pending`, `stale`, `homes-diverged`, `not-in-history` or `home-unheard`; a home that is not is `copy-of`,
+ * `not-in-history`, `dead-skipped`, `unverifiable`, `number-changed`, `number-disputed` or `home-unheard`. An element
+ * of an array, so it has no size.
+ */
+typedef struct runtime_identity_verdict {
+    const char *home;
+    uint32_t admitted;
+    const char *code;
+    const char *detail;
+} runtime_identity_verdict;
+
+/**
+ * A repo as its history decides it. `state` is "current", or "stale" when no admitted home could be heard and the
+ * answer is the cache's; `true_tip` is the newest commit custody reached; `homes` are the homes admitted at it, as
+ * places, every one equal; `name` is the `name` the repo.json at the true tip states, NULL for a stale answer; and
+ * `verdicts` say what naula found for every home it weighed, so a surface can show a warning beside an answer.
  *
- * When the repo's primary changed and the user has not accepted it, `needs_user_acceptance` is 1, `recorded_primary`
- * names the primary confirmed before, `primary` the new one, and nothing else is set. When records of this repo that
- * the consumer's `at` grew from (its lineage, read when that `at` has no record of its own) hold different numbers for
- * an account, nothing local can tell a deleted and re-registered account from a genuine change, so the user is asked:
- * `needs_number_acceptance` is 1, `disputes` lists every such account once, and nothing else is set. A refusal that is
- * neither waits for no acceptance and is answered as a refusal. First shape ends at `storage`.
+ * When no admitted home holds the true tip a record kept and they all serve one other line of the repo, the history
+ * was rewritten and nothing local can tell a genuine force push from a hostile one, so the user is asked:
+ * `needs_rewrite_acceptance` is 1, `recorded_tip` names the true tip kept before, `offered_tip` the tip the homes serve
+ * now, and nothing else is set. When records of this repo that the consumer's `at` grew from (its lineage, read when
+ * that `at` has no record of its own) hold different numbers for an account, nothing local can tell a deleted and
+ * re-registered account from a genuine change, so the user is asked: `needs_number_acceptance` is 1, `disputes` lists
+ * every such account once, and nothing else is set. A refusal that is neither waits for no acceptance and is answered
+ * as a refusal. First shape ends at `storage`.
  */
 typedef struct runtime_identity_resolution {
     uint32_t size;
     const char *state;
+    const char *true_tip;
     const char *const *homes;
     size_t home_count;
-    const char *primary;
-    const char *full_name;
     const char *name;
-    const char *default_branch;
-    uint32_t needs_user_acceptance;
-    const char *recorded_primary;
+    const runtime_identity_verdict *verdicts;
+    size_t verdict_count;
+    uint32_t needs_rewrite_acceptance;
+    const char *recorded_tip;
+    const char *offered_tip;
     uint32_t needs_number_acceptance;
     const runtime_identity_dispute *disputes;
     size_t dispute_count;
@@ -133,14 +152,14 @@ typedef struct runtime_identity_definition {
     spisor_status (*folder)(void *context, const runtime_identity_id_argument *argument,
                             runtime_identity_folder_answer *answer, spisor_refusal *refusal);
     /**
-     * Resolves a repo through naula: from `at`, never from a name, to every home linked both ways to the place of `at`
-     * that confirms and comes first in the confirmed homes' own order, so a rename, a transfer, a fork or a copy at an
-     * old name cannot redirect it. A provider word with no provider is refused with the fix to install a plugin that
-     * provides a resolver.
+     * Resolves a repo through naula: from `at` and the cache, never from a name, along the repo's own history to its
+     * true tip and the homes admitted there, so a rename, a transfer, a fork or a copy at an old name cannot redirect
+     * it. A provider word with no provider is refused with the fix to install a plugin that provides a resolver.
      *
      * @return OK, also when the user's acceptance is needed; MALFORMED for an id that is not a repo id, no `at`, a
-     * place that is not one, an accepted primary or number that is not one, a relative cache, or a token that is not one to 512 printable ASCII characters without a
-     * space or that has no token host; REFUSED with naula's code and fix when nothing confirms the id; OUT_OF_MEMORY.
+     * place that is not one, an accepted rewrite that is not a whole commit or an accepted number that is not one, a
+     * relative cache, or a token that is not one to 512 printable ASCII characters without a space or that has no
+     * token host; REFUSED with naula's code and fix when the history admits no home; OUT_OF_MEMORY.
      */
     spisor_status (*resolve)(void *context, const runtime_identity_resolve_argument *argument,
                              runtime_identity_resolution *answer, spisor_refusal *refusal);

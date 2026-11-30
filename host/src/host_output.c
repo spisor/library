@@ -14,7 +14,7 @@
 #define USAGE                                                                                                         \
     "usage:\n"                                                                                                        \
     "  spisor-host install --catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]...\n"       \
-    "  spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-primary <place>] "\
+    "  spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>] "\
     "[--accept-number <account>=<number>,...] [--accept-at <place>,...]\n"                                                                                     \
     "  spisor-host status\n"                                                                                          \
     "  spisor-host update\n"                                                                                          \

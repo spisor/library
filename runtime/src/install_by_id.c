@@ -23,7 +23,7 @@
 #define MESSAGE_SIZE 2048
 #define CACHE_PROBLEM_SIZE 512
 
-/** One install, and what kept the cache from holding naula's confirmations, empty when nothing did. */
+/** One install, and what kept the cache from holding naula's true tip, empty when nothing did. */
 typedef struct install_request {
     const runtime_install_by_id_request *install;
     runtime_install_by_id_taker take;
@@ -31,15 +31,19 @@ typedef struct install_request {
     char cache_problem[CACHE_PROBLEM_SIZE];
 } install_request;
 
-/** The primary naula confirmed, as the release is read from it: its provider, host, number, account and name. */
-typedef struct primary_home {
+/**
+ * The admitted home a release is read from, its provider, host, number and owner/name as its provider answered, and
+ * `name`, the name the repo.json at the true tip states.
+ */
+typedef struct release_home {
     const char *provider;
     const char *host;
     uint64_t number;
     const char *account;
+    const char *repository_name;
     const char *name;
     char place[RUNTIME_PLACE_TEXT_SIZE];
-} primary_home;
+} release_home;
 
 typedef struct release_index {
     cJSON *catalog;
@@ -87,7 +91,7 @@ static int check_texts(const runtime_install_by_id_request *install, cJSON **ref
     return check_required_text(install->id, "id", refusal) && check_required_text(install->cache, "cache", refusal) &&
            check_required_text(install->plugin_directory, "plugin_directory", refusal) &&
            check_optional_text(install->version, "version", refusal) &&
-           check_optional_text(install->accept_primary, "accept_primary", refusal) &&
+           check_optional_text(install->accept_rewrite, "accept_rewrite", refusal) &&
            check_optional_text(install->accept_number, "accept_number", refusal);
 }
 
@@ -179,37 +183,25 @@ static int is_plugin_item(const cJSON *item, cJSON **refusal) {
     return 0;
 }
 
-/**
- * Reads the index of the primary's latest release through the primary's provider, by number, and checks its one item;
- * 0 with a refusal, or without one out of memory.
- */
-static int read_release_index(const install_request *request, const primary_home *primary, release_index *index,
-                              cJSON **refusal) {
-    memset(index, 0, sizeof *index);
+/** Reads the asset of the home's latest release through its provider, by number; `refused` says why it did not. */
+static naula_status read_index_asset(const release_home *home, naula_release_index *read, naula_refusal *refused) {
     naula_providers *providers = NULL;
-    naula_refusal refused = empty_refusal();
-    naula_release_index read;
-    memset(&read, 0, sizeof read);
-    read.size = sizeof read;
     naula_status status = runtime_identity_providers(&providers);
     const naula_provider *provider =
-        status == NAULA_OK ? naula_providers_find(providers, primary->provider, &refused) : NULL;
-    if (status == NAULA_OK && provider == NULL) {
-        status = NAULA_REFUSED;
+        status == NAULA_OK ? naula_providers_find(providers, home->provider, refused) : NULL;
+    if (status != NAULA_OK || provider == NULL) {
+        return status != NAULA_OK ? status : NAULA_REFUSED;
     }
-    if (provider != NULL) {
-        status = provider->release_index(provider->context, primary->host, primary->number, NULL, INDEX_ASSET, NULL,
-                                         &read, &refused);
-    }
-    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-        refuse_naula(&refused, refusal);
-    }
+    return provider->release_index(provider->context, home->host, home->number, NULL, INDEX_ASSET, NULL, read,
+                                   refused);
+}
+
+/** Checks the index read as the catalog of its one plugin item; 0 with a refusal, or without one out of memory. */
+static int take_release_index(const install_request *request, const naula_release_index *read, release_index *index,
+                              cJSON **refusal) {
     const char *id = request->install->id;
-    if (status == NAULA_OK) {
-        index->catalog = read_catalog(id, read.url, read.bytes, read.length, refusal);
-        digest_of(read.bytes, read.length, index->sha256);
-    }
-    naula_release_index_release(&read);
+    index->catalog = read_catalog(id, read->url, read->bytes, read->length, refusal);
+    digest_of(read->bytes, read->length, index->sha256);
     index->item = index->catalog == NULL
                       ? NULL
                       : cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(index->catalog, "items"), id);
@@ -268,10 +260,10 @@ static int add_disputes(cJSON *answer, const runtime_identity_acceptance *accept
 static cJSON *acceptance_answer(const install_request *request, const runtime_identity_acceptance *acceptance) {
     cJSON *answer = cJSON_CreateObject();
     int built = answer != NULL && add_text(answer, "id", request->install->id);
-    if (built && acceptance->primary_needed) {
-        built = add_text(answer, "primary", acceptance->offered_primary) &&
-                add_text(answer, "recordedPrimary", acceptance->recorded_primary) &&
-                cJSON_AddTrueToObject(answer, "needsUserAcceptance") != NULL;
+    if (built && acceptance->rewrite_needed) {
+        built = add_text(answer, "recordedTip", acceptance->recorded_tip) &&
+                add_text(answer, "offeredTip", acceptance->offered_tip) &&
+                cJSON_AddTrueToObject(answer, "needsRewriteAcceptance") != NULL;
     } else if (built) {
         built = add_disputes(answer, acceptance) && cJSON_AddTrueToObject(answer, "needsNumberAcceptance") != NULL;
     }
@@ -286,15 +278,16 @@ static const char *commit_of(const cJSON *item, const char *version) {
     return text_of(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version), "commit");
 }
 
-static cJSON *installed_answer(const install_request *request, const primary_home *primary,
+static cJSON *installed_answer(const install_request *request, const release_home *home,
                                const naula_resolution *resolution, const release_index *index, const char *version) {
     char full_name[RUNTIME_PLACE_TEXT_SIZE];
-    snprintf(full_name, sizeof full_name, "%s/%s", primary->account, primary->name);
+    snprintf(full_name, sizeof full_name, "%s/%s", home->account, home->repository_name);
     cJSON *answer = cJSON_CreateObject();
-    int built = answer != NULL && add_text(answer, "id", request->install->id) && add_text(answer, "name", primary->name) &&
+    int built = answer != NULL && add_text(answer, "id", request->install->id) && add_text(answer, "name", home->name) &&
                 add_text(answer, "fullName", full_name) && add_homes(answer, resolution) &&
-                add_text(answer, "primary", primary->place) && add_text(answer, "version", version) &&
-                add_text(answer, "commit", commit_of(index->item, version)) && add_text(answer, "sha256", index->sha256) &&
+                add_text(answer, "releaseHome", home->place) && add_text(answer, "trueTip", resolution->true_tip) &&
+                add_text(answer, "version", version) && add_text(answer, "commit", commit_of(index->item, version)) &&
+                add_text(answer, "sha256", index->sha256) &&
                 (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
     if (!built) {
         cJSON_Delete(answer);
@@ -303,27 +296,22 @@ static cJSON *installed_answer(const install_request *request, const primary_hom
     return answer;
 }
 
-/** The primary of a confirmed resolution, as a release is read from it; 0 with a refusal when it has none. */
-static int primary_of(const install_request *request, const naula_resolution *resolution, primary_home *primary,
-                      cJSON **refusal) {
-    memset(primary, 0, sizeof *primary);
-    const naula_place *place = resolution->home_count == 0 ? NULL : &resolution->homes[resolution->primary];
-    if (place == NULL || !runtime_identity_place_text(place, primary->place, sizeof primary->place)) {
-        refuse(refusal, RUNTIME_IDENTITY_FIX, "nothing confirms %s", request->install->id);
+/** The home at `index` as a release is read from it; 0 when it serves no true tip or is no provider's repository. */
+static int release_home_at(const naula_resolution *resolution, size_t index, release_home *home) {
+    const naula_place *place = &resolution->homes[index];
+    const naula_repository *repository = &resolution->repositories[index];
+    memset(home, 0, sizeof *home);
+    if (!runtime_identity_serves_the_true_tip(resolution, index) || place->kind != NAULA_HOME_PROVIDER ||
+        repository->account == NULL || repository->name == NULL ||
+        !runtime_identity_place_text(place, home->place, sizeof home->place)) {
         return 0;
     }
-    if (resolution->state != NAULA_CONFIRMED || place->kind != NAULA_HOME_PROVIDER ||
-        resolution->primary_repository.account == NULL || resolution->primary_repository.name == NULL) {
-        refuse(refusal, "try again once its primary can be reached",
-               "%s could not be confirmed at its primary %s now, so no release can be read from it",
-               request->install->id, primary->place);
-        return 0;
-    }
-    primary->provider = place->provider;
-    primary->host = place->host;
-    primary->number = place->number;
-    primary->account = resolution->primary_repository.account;
-    primary->name = resolution->primary_repository.name;
+    home->provider = place->provider;
+    home->host = place->host;
+    home->number = place->number;
+    home->account = repository->account;
+    home->repository_name = repository->name;
+    home->name = resolution->file.name;
     return 1;
 }
 
@@ -333,11 +321,11 @@ static spisor_status take_answer(const install_request *request, const cJSON *an
 }
 
 /** Deploys the installed version, the install's last write; 0 with a refusal, or without one out of memory. */
-static int deploy(const install_request *request, const primary_home *primary, const cJSON *installed,
+static int deploy(const install_request *request, const release_home *home, const cJSON *installed,
                   cJSON **refusal) {
     const runtime_install_by_id_request *install = request->install;
     runtime_cache_deploy_request deployment = {text_of(installed, "directory"), install->plugin_directory, install->id,
-                                               primary->name, NULL};
+                                               home->name, NULL};
     return deployment.directory != NULL && runtime_cache_deploy(&deployment, refusal);
 }
 
@@ -345,15 +333,15 @@ static int deploy(const install_request *request, const primary_home *primary, c
  * Installs the chosen version into the cache, takes the answer and only then deploys, so no allocation can fail after
  * the deploy has written the plugin; NULL with a refusal, or without one out of memory.
  */
-static cJSON *install_release(const install_request *request, const primary_home *primary,
+static cJSON *install_release(const install_request *request, const release_home *home,
                               const naula_resolution *resolution, const release_index *index, cJSON **refusal) {
     const runtime_install_by_id_request *install = request->install;
     const char *version = chosen_version(request, index, refusal);
     cJSON *installed = version == NULL ? NULL
                                        : runtime_cache_install_version(install->cache, install->id, index->item, version,
                                                                        runtime_platform_key(), refusal);
-    cJSON *answer = installed == NULL ? NULL : installed_answer(request, primary, resolution, index, version);
-    if (answer != NULL && (take_answer(request, answer) != SPISOR_OK || !deploy(request, primary, installed, refusal))) {
+    cJSON *answer = installed == NULL ? NULL : installed_answer(request, home, resolution, index, version);
+    if (answer != NULL && (take_answer(request, answer) != SPISOR_OK || !deploy(request, home, installed, refusal))) {
         cJSON_Delete(answer);
         answer = NULL;
     }
@@ -361,16 +349,64 @@ static cJSON *install_release(const install_request *request, const primary_home
     return answer;
 }
 
-static cJSON *install_from_primary(const install_request *request, const naula_resolution *resolution,
-                                   cJSON **refusal) {
-    primary_home primary;
-    if (!primary_of(request, resolution, &primary, refusal)) {
+/** What reading the releases of the homes at the true tip found: the home offering one and the index it offered. */
+typedef struct offered_release {
+    release_home home;
+    naula_release_index read;
+    naula_refusal first_refused;
+    int any_home;
+} offered_release;
+
+/**
+ * Reads the index from the first home serving the true tip, in naula's order of the admitted homes, whose provider
+ * offers one: OK, OUT_OF_MEMORY, or another status with `first_refused` saying why the first home offered none.
+ */
+static naula_status read_offered_release(const naula_resolution *resolution, offered_release *offered) {
+    naula_status status = NAULA_REFUSED;
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        if (!release_home_at(resolution, index, &offered->home)) {
+            continue;
+        }
+        naula_refusal refused = empty_refusal();
+        naula_release_index_release(&offered->read);
+        memset(&offered->read, 0, sizeof offered->read);
+        offered->read.size = sizeof offered->read;
+        status = read_index_asset(&offered->home, &offered->read, &refused);
+        if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
+            return status;
+        }
+        if (!offered->any_home) {
+            offered->first_refused = refused;
+        }
+        offered->any_home = 1;
+    }
+    return status;
+}
+
+static cJSON *install_from_homes(const install_request *request, const naula_resolution *resolution,
+                                 cJSON **refusal) {
+    if (resolution->state == NAULA_CURRENT && resolution->file.name == NULL) {
+        refuse(refusal, "publish a repo.json that states the repo's name",
+               "the repo.json at %s's true tip %s states no name", request->install->id, resolution->true_tip);
         return NULL;
     }
+    offered_release offered;
+    memset(&offered, 0, sizeof offered);
+    offered.read.size = sizeof offered.read;
+    naula_status status = read_offered_release(resolution, &offered);
     release_index index;
-    cJSON *answer = read_release_index(request, &primary, &index, refusal)
-                        ? install_release(request, &primary, resolution, &index, refusal)
-                        : NULL;
+    memset(&index, 0, sizeof index);
+    cJSON *answer = NULL;
+    if (status == NAULA_OK && take_release_index(request, &offered.read, &index, refusal)) {
+        answer = install_release(request, &offered.home, resolution, &index, refusal);
+    } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY && offered.any_home) {
+        refuse_naula(&offered.first_refused, refusal);
+    } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+        refuse(refusal, "try again once a home serving its true tip can be heard",
+               "no home of %s serving its true tip could be heard now, so no release can be read",
+               request->install->id);
+    }
+    naula_release_index_release(&offered.read);
     cJSON_Delete(index.catalog);
     return answer;
 }
@@ -378,7 +414,7 @@ static cJSON *install_from_primary(const install_request *request, const naula_r
 static cJSON *install_resolved(install_request *request, char *repo_id, cJSON **refusal) {
     const runtime_install_by_id_request *install = request->install;
     runtime_identity_request resolving = {repo_id, install->at, install->at_count, install->cache, NULL, NULL,
-                                          install->accept_primary, install->accept_number};
+                                          install->accept_rewrite, install->accept_number};
     naula_resolution resolution;
     memset(&resolution, 0, sizeof resolution);
     resolution.size = sizeof resolution;
@@ -392,7 +428,7 @@ static cJSON *install_resolved(install_request *request, char *repo_id, cJSON **
     if (runtime_identity_needs_the_user(status, &refused, &acceptance)) {
         answer = acceptance_answer(request, &acceptance);
     } else if (status == NAULA_OK) {
-        answer = install_from_primary(request, &resolution, refusal);
+        answer = install_from_homes(request, &resolution, refusal);
     } else if (status != NAULA_OUT_OF_MEMORY) {
         refuse_naula(&refused, refusal);
     }
@@ -417,7 +453,7 @@ cJSON *runtime_install_by_id(const runtime_install_by_id_request *install, runti
     }
     if (made != SPISOR_OK) {
         snprintf(request.cache_problem, sizeof request.cache_problem,
-                 "the cache place %s could not be made, so naula keeps no confirmation of this install", install->cache);
+                 "the cache place %s could not be made, so naula keeps no true tip of this install", install->cache);
     }
     char *repo_id = runtime_identity_repo_of(install->id);
     cJSON *answer = repo_id == NULL ? NULL : install_resolved(&request, repo_id, refusal);

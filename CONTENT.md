@@ -523,8 +523,9 @@ powershell -ExecutionPolicy Bypass -File install/install.ps1 <path to catalog.js
 `spisor-host marketplace build --list <path> --out <path> [--token-env <variable> --token-host <host>]` builds the generated copy of a marketplace
 list with `marketplace.build`, stamping it with the current UTC time, and writes it to `--out` atomically, creating the folder
 it lies in. `--out` may not be the list itself. A list and its copy are format 2. Each entry is resolved through naula from
-its `at` places, and the copy carries the places beside the name and the owner/name of the primary. A copy already at `--out` is the previous copy: an
-entry naula does not confirm is carried over from it unchanged, or, when it has none, printed as skipped with its reason, and
+its `at` places along the repo's own history to its true tip, and the copy carries the places beside the name that
+tip states and the owner/name of the first home, in naula's order, serving it. A copy already at `--out` is the
+previous copy: an entry naula answers nothing current for is carried over from it unchanged, or, when it has none, printed as skipped with its reason, and
 the copy is still written. `--token-env` names an environment variable holding an access token, which naula's providers send
 only to the host the places name (never to another host, a redirect included) and which is never printed or written.
 `--token-host` is required with `--token-env` and names the one host the token is for, `github.com` for places on GitHub or
@@ -535,7 +536,7 @@ copy. Gitea, Forgejo and Codeberg answer 401 to a lookup by number without a tok
 copy as it was and exits 1; a name in a message is printed with its control characters escaped, and the JSON the commands
 print has 0x7F and U+0080 to U+009F escaped as well.
 
-`spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-primary <place>]
+`spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>]
 [--accept-number <account>=<number>,...] [--accept-at <place>,...]` installs one
 plugin by the name a marketplace gives it, from the marketplaces listed under `marketplaces` in the portable `settings.json`,
 into the `plugin` folder (from `paths.resolve`) of the home of the registered application `--application` names; without
@@ -549,13 +550,15 @@ name that moves to another marketplace asks as a changed id does; a different id
 the command is run again with `--accept` naming the new id, and the same id at other places prints both lists and installs
 nothing until `--accept-at` names the offered places, so a copy that keeps an id and points it at a copy of the repo never
 installs unasked. The record, `<state>/marketplace-names.json`, is format 2; a record of format 1 is refused, with the fix to
-remove it. `install.by_id` then resolves the id from the remembered places through naula, reads the index of its primary's
-latest release through the primary's provider, by number, installs it into the cache and deploys it, and only once that has
-succeeded are the names recorded, so a failed first install records nothing. A primary other than the one naula confirmed
-before prints both and installs nothing until `--accept-primary` names the new one; accounts whose numbers the repo's
+remove it. `install.by_id` then resolves the id from the remembered places through naula to the repo's true tip, where
+every home is equal, reads the index of the latest release of the first home serving that tip whose provider offers
+one, by number, installs it into the cache and deploys it under the name the true tip states, and only once that has
+succeeded are the names recorded, so a failed first install records nothing. A history rewritten since naula kept its true tip (no
+home holds that tip any more, and every home serves one other line) prints both tips and installs nothing until
+`--accept-rewrite` names the offered one; accounts whose numbers the repo's
 records disagree on, which a deleted and re-registered account also causes, print each account and both numbers and install
 nothing until `--accept-number` lists each one as `<account>=<number>`; a refusal that is neither is printed as a refusal,
-and the four flags are never taken for each other. A cache naula could not keep its confirmations in is printed as a
+and the four flags are never taken for each other. A cache naula could not keep the true tip in is printed as a
 warning. The JSON of what was installed is printed, then what `install.warnings` finds the plugin
 depends on by a name. Everything printed that came from a source, a copy or a refusal is printed with its control characters
 escaped; the command takes no `--catalog` or `--plugin`.
