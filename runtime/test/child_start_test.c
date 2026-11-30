@@ -467,6 +467,79 @@ static void a_descendant_may_leave_the_cancels_group_on_every_os(void) {
     finish_base();
 }
 
+/** Starts `hang` with `cancel` on a thread of its own and waits until its child and grandchild stand. */
+static void start_hang(background_run *background, runtime_processes_cancel *cancel) {
+    memset(background, 0, sizeof *background);
+    background->argument = action_argument("hang");
+    background->argument.environment = hang_environment(&background->argument.environment_count);
+    background->argument.cancel = cancel;
+    CHECK(runtime_thread_start(&background->thread, run_in_background, background));
+}
+
+/** A child killed from outside, with its cancel never requested, ended by itself as far as the run knows. */
+static void a_kill_from_outside_is_no_cancel(void) {
+    start_child_world("outside-kill");
+    runtime_processes_cancel *cancel = open_cancel();
+    background_run background;
+    start_hang(&background, cancel);
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    kill_pid((long)pid_written("child"));
+    CHECK(wait_until(has_finished, &background, STOPPED_MILLISECONDS));
+    runtime_thread_join(&background.thread);
+    CHECK(background.ran.status == SPISOR_OK && background.ran.answer.cancelled == 0);
+    CHECK(background.ran.answer.failure == NULL ||
+          strstr(background.ran.answer.failure, "cancelled") == NULL);
+    kill_pid((long)pid_written("grandchild"));
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, cancel);
+    finish_base();
+}
+
+/** A cancel that stopped one run stays requested, so the next run given it is stopped too, not left to hang. */
+static void a_cancel_that_stopped_a_run_stops_the_next(void) {
+    runtime_processes_cancel *cancel = open_cancel();
+    for (int round = 0; round < 2; round++) {
+        start_child_world(round == 0 ? "stops-next-first" : "stops-next-second");
+        background_run background;
+        start_hang(&background, cancel);
+        if (round == 0) {
+            CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+            CHECK(processes()->request_cancel(NULL, cancel, NULL) == SPISOR_OK);
+        }
+        CHECK(wait_until(has_finished, &background, STOPPED_MILLISECONDS));
+        stop_left_over(&background);
+        check_cancelled(&background.ran);
+        release_run(&background.ran);
+        finish_base();
+    }
+    processes()->release_cancel(NULL, cancel);
+}
+
+/**
+ * A request at any moment of the run, between the run's taking its group back and giving it back included, stops it:
+ * a lost request leaves the run hanging, which stop_left_over reports.
+ */
+static void a_request_at_any_moment_stops_the_run(void) {
+    char label[32];
+    for (int round = 0; round < 24; round++) {
+        snprintf(label, sizeof label, "any-moment-%d", round);
+        start_child_world(label);
+        runtime_processes_cancel *cancel = open_cancel();
+        background_run background;
+        start_hang(&background, cancel);
+        if (round % 2 == 0) {
+            CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+        }
+        runtime_pause_milliseconds((unsigned)(round * 3 % 37));
+        CHECK(processes()->request_cancel(NULL, cancel, NULL) == SPISOR_OK);
+        stop_left_over(&background);
+        check_cancelled(&background.ran);
+        release_run(&background.ran);
+        processes()->release_cancel(NULL, cancel);
+        finish_base();
+    }
+}
+
 /** An argument and an answer of the first shape never have the appended members read or written. */
 static void a_first_shape_never_reads_the_cancel(void) {
     start_child_world("first-shape");
@@ -526,6 +599,9 @@ int main(void) {
     a_cancel_after_the_child_exited_keeps_its_result();
     a_descendant_may_leave_the_cancels_group_on_every_os();
     a_first_shape_never_reads_the_cancel();
+    a_kill_from_outside_is_no_cancel();
+    a_cancel_that_stopped_a_run_stops_the_next();
+    a_request_at_any_moment_stops_the_run();
 #if defined(_WIN32)
     a_child_of_a_caller_with_no_console_opens_no_console_window();
 #endif
