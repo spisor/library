@@ -6,6 +6,8 @@
 
 #include "atomic.h"
 #include "child_process.h"
+#include "process_alive.h"
+#include "spisor/definition.h"
 #include "process_run.h"
 #include "text_copy.h"
 #include "thread.h"
@@ -396,6 +398,92 @@ static void a_cancel_never_requested_changes_nothing(void) {
     finish_base();
 }
 
+
+/** Whether the pid written to `child` names a process that has exited. */
+static int child_has_exited(const void *unused) {
+    (void)unused;
+    double child = pid_written("child");
+    return child > 0 && !runtime_process_is_alive(child);
+}
+
+/**
+ * A request that lands after the child exited 0, while its grandchild still holds the standard error the run drains
+ * for its grace, stopped nothing the run is waiting on: the run answers as it would without one, with the result the
+ * action wrote, or, if it answers cancelled, with the stop's exit code as the header promises.
+ */
+static void a_cancel_after_the_child_exited_keeps_its_result(void) {
+    start_child_world("cancel-after-exit");
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("linger");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    double started = runtime_now_milliseconds();
+    while (!child_has_exited(NULL) && runtime_now_milliseconds() - started < STARTED_MILLISECONDS) {
+        runtime_pause_milliseconds(1);
+    }
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    CHECK(wait_until(has_finished, &background, STOPPED_MILLISECONDS));
+    runtime_thread_join(&background.thread);
+    CHECK(background.ran.status == SPISOR_OK);
+    CHECK(!background.ran.answer.cancelled || background.ran.answer.exit_code == CANCELLED_EXIT_CODE);
+    CHECK(background.ran.answer.cancelled || background.ran.answer.exit_code == 0);
+    check_text(background.ran.answer.result == NULL ? NULL : background.ran.answer.result->text, "done",
+               "a run that exited 0 before its cancel was requested keeps its result");
+    kill_pid((long)pid_written("grandchild"));
+    release_run(&background.ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_base();
+}
+
+/**
+ * A descendant may leave the group a cancel stops on POSIX (setsid), as processes.hold's hosts do; on Windows the
+ * matching move is CREATE_BREAKAWAY_FROM_JOB, which processes.hold tries first. Inside a cancel's job it should be
+ * allowed alike, or a host an action holds dies with the action on Windows only.
+ */
+static void a_descendant_may_leave_the_cancels_group_on_every_os(void) {
+    start_child_world("breakaway");
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument("breakaway");
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    run_answer ran = run(&background.argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0);
+    if (ran.answer.exit_code != 0) {
+        fprintf(stderr, "breakaway answered %lld: %s\n", (long long)ran.answer.exit_code,
+                ran.answer.failure == NULL ? "(none)" : ran.answer.failure);
+    }
+    double grandchild = 0;
+    double started = runtime_now_milliseconds();
+    while (ran.answer.exit_code == 0 && (grandchild = pid_written("grandchild")) == 0 &&
+           runtime_now_milliseconds() - started < STARTED_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    kill_pid((long)grandchild);
+    release_run(&ran);
+    processes()->release_cancel(NULL, background.argument.cancel);
+    finish_base();
+}
+
+/** An argument and an answer of the first shape never have the appended members read or written. */
+static void a_first_shape_never_reads_the_cancel(void) {
+    start_child_world("first-shape");
+    runtime_processes_run_action_argument argument = action_argument("greet");
+    argument.size = (uint32_t)SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, input);
+    argument.cancel = (runtime_processes_cancel *)(uintptr_t)1;
+    runtime_processes_run_action_answer answer = SPISOR_INIT(runtime_processes_run_action_answer);
+    answer.size = (uint32_t)SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, storage);
+    answer.cancelled = 7;
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    CHECK(processes()->run_action(NULL, &argument, &answer, &refusal) == SPISOR_OK);
+    CHECK(answer.exit_code == 0 && answer.cancelled == 7);
+    processes()->release_run_action_answer(NULL, &answer);
+    processes()->release_refusal(NULL, &refusal);
+    finish_base();
+}
+
 #if defined(_WIN32)
 /**
  * A window start leaves the interface with no console, and a console program it starts would get a console window of
@@ -435,6 +523,9 @@ int main(void) {
     a_cancel_stops_a_hung_action_and_its_child();
     a_cancel_requested_first_stops_the_run_at_its_start();
     a_cancel_never_requested_changes_nothing();
+    a_cancel_after_the_child_exited_keeps_its_result();
+    a_descendant_may_leave_the_cancels_group_on_every_os();
+    a_first_shape_never_reads_the_cancel();
 #if defined(_WIN32)
     a_child_of_a_caller_with_no_console_opens_no_console_window();
 #endif

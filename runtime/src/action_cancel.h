@@ -31,12 +31,13 @@ void runtime_cancel_free(runtime_processes_cancel *cancel);
 /** Gives the cancel to one run; 0 when another run holds it, since a cancel stops one run at a time. */
 int runtime_cancel_enter(runtime_processes_cancel *cancel);
 
-/** The run's group, stopped at once when the cancel is already requested. */
+/** The run's group, stopped at once when the cancel is already requested and the run's group was not stopped yet. */
 void runtime_cancel_attach(runtime_processes_cancel *cancel, runtime_process_group group);
 
 /**
- * Takes the group back before the run lets go of it (reaps its child or closes its job), so no request reaches a group
- * id that may name another: whether the cancel stopped the group while it was attached, 0 or 1.
+ * Takes the group back before the run may let go of it (reaps its child or closes its job), so no request reaches a
+ * group id that may name another: whether the cancel has stopped the run's group, 0 or 1. The run may attach it again
+ * while its child runs.
  */
 int runtime_cancel_detach(runtime_processes_cancel *cancel);
 
