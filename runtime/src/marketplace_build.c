@@ -173,7 +173,8 @@ static int check_places_are_on_token_host(const cJSON *entries, const char *toke
 }
 
 /**
- * What naula answered for one repository: its primary's `name` and `full_name`, or `found` 0 with reason saying why it
+ * What naula answered for one repository: the `name` its true tip states and the `full_name` of its first home serving
+ * that tip, or `found` 0 with reason saying why it
  * could not be confirmed. `out_of_memory` is set when memory ran out, which is not the host's to answer for.
  */
 typedef struct lookup_result {
@@ -189,15 +190,28 @@ static int is_rate_limited(const naula_refusal *refused) {
     return strstr(refused->code, "rate_limited") != NULL || strstr(refused->detail, "rate_limited") != NULL;
 }
 
-static void take_primary(const naula_resolution *resolution, lookup_result *result) {
-    const naula_repository *primary = &resolution->primary_repository;
-    if (resolution->state != NAULA_CONFIRMED || primary->account == NULL || primary->name == NULL) {
+/** The repository of the first home, in naula's order, that serves the true tip and is a provider's; NULL for none. */
+static const naula_repository *shown_repository(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        const naula_repository *repository = &resolution->repositories[index];
+        if (runtime_identity_serves_the_true_tip(resolution, index) && repository->account != NULL &&
+            repository->name != NULL) {
+            return repository;
+        }
+    }
+    return NULL;
+}
+
+static void take_shown(const naula_resolution *resolution, lookup_result *result) {
+    const naula_repository *shown = shown_repository(resolution);
+    if (shown == NULL || resolution->file.name == NULL) {
         snprintf(result->reason, sizeof result->reason,
-                 "it has no owner/name to show: its primary is not a repository on a provider");
+                 shown == NULL ? "it has no owner/name to show: no home serving its true tip is a repository on a provider"
+                               : "it has no name to show: the repo.json at its true tip states none");
         return;
     }
-    snprintf(result->name, sizeof result->name, "%s", primary->name);
-    snprintf(result->full_name, sizeof result->full_name, "%s/%s", primary->account, primary->name);
+    snprintf(result->name, sizeof result->name, "%s", resolution->file.name);
+    snprintf(result->full_name, sizeof result->full_name, "%s/%s", shown->account, shown->name);
     result->found = 1;
 }
 
@@ -237,7 +251,7 @@ static lookup_result resolved(const char *repository_id, const cJSON *entry,
     refused.size = sizeof refused;
     naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &refused);
     if (status == NAULA_OK) {
-        take_primary(&resolution, &result);
+        take_shown(&resolution, &result);
     } else if (status == NAULA_OUT_OF_MEMORY) {
         result.out_of_memory = 1;
     } else {
@@ -382,7 +396,7 @@ static int adds_skipped_for_name(cJSON *skipped, const char *id, const char *sou
     return adds_skipped(skipped, id, reason);
 }
 
-/** The copy of one entry from what its repository's primary answered; a name that is no import name skips it. */
+/** The copy of one entry from what naula answered for its repository; a name that is no import name skips it. */
 static entry_result copied_from(const cJSON *entry, const lookup_result *found, cJSON *skipped) {
     entry_result result = {ENTRY_FAILED, NULL, 0};
     const char *id = text_of(entry, "id");

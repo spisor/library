@@ -20,9 +20,10 @@ typedef struct runtime_marketplace_build_request {
 
 /**
  * marketplace.build: answers {copy, skipped}, the generated copy of a marketplace list that
- * marketplace.schema.json describes. Each entry carries its id and at, the fullName of the primary naula confirms for
- * the repo from at, and a name: the list's alias when one is set, otherwise the primary's name, or the last segment of
- * the folder when the id names a folder below the repo, derived as an import name. The list's description and
+ * marketplace.schema.json describes. Each entry carries its id and at, the fullName (owner/name) of the first home,
+ * in naula's order, that serves the true tip naula reaches for the repo from at, and a name: the list's alias when one
+ * is set, otherwise the name the true tip states, or the last segment of the folder when the id names a folder below
+ * the repo, derived as an import name. The list's description and
  * categories are carried. built is the RFC 3339 time the copy states, taken from the caller so the same list and
  * answers build the same copy. No cache is kept: a build trusts each entry's at alone.
  *
@@ -30,7 +31,7 @@ typedef struct runtime_marketplace_build_request {
  * run of separators to its first and trimming "-" and "." at both ends. An entry whose derived name is still no import
  * name (empty, or reserved such as "con" or "package") is left out of the copy and listed in skipped as {id, reason}.
  *
- * An entry naula does not confirm does not stop the build: when previous, the copy this build replaces, has an entry
+ * An entry naula answers nothing current for does not stop the build: when previous, the copy this build replaces, has an entry
  * of that id, that entry is carried over unchanged, and otherwise the entry is left out and listed in skipped with the
  * reason. token is the access token naula sends to the host a place names, and only there; it is never written into
  * the copy or a refusal. tokenHost, required with token, is the one host it belongs to: github.com for places on

@@ -76,14 +76,15 @@ static int refuse_not_found(const char *name) {
     return refuse_with(parts, 2, "check the spelling, or name its marketplace as <marketplace>/<name>");
 }
 
-static int refuse_changed_primary(const char *name, const char *application,
-                                  const runtime_install_by_id_answer *answer) {
-    const char *primary = answer->primary;
-    const char *parts[5] = {name, " was confirmed with the primary ", answer->recorded_primary,
-                            ", and its repo's homes now name this as the primary: ", primary};
-    const char *fix_parts[8] = {"check that ", primary, " is the plugin you mean, then run spisor-host install --name ", name,
-                                " --application ", application, " --accept-primary ", primary};
-    return refuse_with_fix_parts(parts, 5, fix_parts, 8);
+static int refuse_rewritten_history(const char *name, const char *application,
+                                    const runtime_install_by_id_answer *answer) {
+    const char *offered = answer->offered_tip;
+    const char *parts[5] = {name, "'s history was rewritten: no home holds its true tip ", answer->recorded_tip,
+                            " any more, and every home now serves ", offered};
+    const char *fix_parts[6] = {"check with its maintainers that the rewrite is genuine, then run "
+                                "spisor-host install --name ",
+                                name, " --application ", application, " --accept-rewrite ", offered};
+    return refuse_with_fix_parts(parts, 5, fix_parts, 6);
 }
 
 /** The `count` texts joined by `separator`, freed; NULL when memory runs out. */
@@ -213,7 +214,8 @@ static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
         cJSON_Delete(json);
         return NULL;
     }
-    built = cJSON_AddStringToObject(json, "primary", text_or_empty(installed->primary)) != NULL &&
+    built = cJSON_AddStringToObject(json, "releaseHome", text_or_empty(installed->release_home)) != NULL &&
+            cJSON_AddStringToObject(json, "trueTip", text_or_empty(installed->true_tip)) != NULL &&
             cJSON_AddStringToObject(json, "version", text_or_empty(installed->version)) != NULL &&
             cJSON_AddStringToObject(json, "commit", text_or_empty(installed->commit)) != NULL &&
             cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL;
@@ -324,14 +326,14 @@ static int install_found(const host_context *context, const host_name_request *r
     argument.at_count = found->at_count;
     argument.cache = context->cache;
     argument.plugin_directory = plugin_directory;
-    argument.accept_primary = request->accepted_primary;
+    argument.accept_rewrite = request->accepted_rewrite;
     argument.accept_number = request->accepted_number;
     spisor_status status = install->by_id(install->context, &argument, &installed, &declined);
     spisor_memory_release(plugin_directory);
     if (status != SPISOR_OK) {
         code = host_refuse_printably(host_refusal_json(&declined));
-    } else if (installed.needs_user_acceptance) {
-        code = refuse_changed_primary(request->name, request->application, &installed);
+    } else if (installed.needs_rewrite_acceptance) {
+        code = refuse_rewritten_history(request->name, request->application, &installed);
     } else if (installed.needs_number_acceptance) {
         code = refuse_changed_number(request->name, request->application, &installed);
     } else if (settles_names(context, request, found, 1, &code)) {

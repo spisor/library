@@ -7,20 +7,38 @@
 #include "identity_naula.h"
 #include "naula/memory.h"
 #include "naula/provider.h"
+#include "naula/sha256.h"
 
 #define REPO_LIMIT 64
 #define TEXT_LIMIT 32
 #define TEXT_SIZE 2048
+#define COMMIT_LIMIT 128
+#define COMMIT_SIZE 65
+
+typedef struct fake_commit {
+    char id[COMMIT_SIZE];
+    char parent[COMMIT_SIZE];
+    const char *file;
+} fake_commit;
 
 static fake_repo repos[REPO_LIMIT];
 static size_t repo_count;
 static char texts[TEXT_LIMIT][TEXT_SIZE];
 static size_t text_count;
+static fake_commit commits[COMMIT_LIMIT];
+static size_t commit_count;
 static const char *default_index;
 static const char *default_index_url;
 static unsigned calls;
 static unsigned calls_with_token;
 static char last_token[128];
+
+static void require(int condition, const char *what) {
+    if (!condition) {
+        fprintf(stderr, "the fake forge is full: %s\n", what);
+        abort();
+    }
+}
 
 /** Counts a call and the token it carried, so a test sees where a token went. */
 static void note(const char *token) {
@@ -43,16 +61,14 @@ void fake_forge_reset(void) {
     memset(repos, 0, sizeof repos);
     repo_count = 0;
     text_count = 0;
+    commit_count = 0;
     calls = 0;
     calls_with_token = 0;
     last_token[0] = '\0';
 }
 
 fake_repo *fake_forge_add(uint64_t number, const char *account, const char *name, const char *file) {
-    if (repo_count == REPO_LIMIT) {
-        fprintf(stderr, "the fake forge holds at most %d repos\n", REPO_LIMIT);
-        abort();
-    }
+    require(repo_count < REPO_LIMIT, "repos");
     fake_repo *repo = &repos[repo_count++];
     memset(repo, 0, sizeof *repo);
     repo->number = number;
@@ -70,13 +86,78 @@ void fake_forge_release_everything(const char *index, const char *url) {
 }
 
 const char *fake_forge_file(const char *name, const char *homes) {
-    if (text_count == TEXT_LIMIT) {
-        fprintf(stderr, "the fake forge holds at most %d files\n", TEXT_LIMIT);
-        abort();
-    }
+    require(text_count < TEXT_LIMIT, "files");
     char *text = texts[text_count++];
     snprintf(text, TEXT_SIZE, "{\"format\":2,\"name\":\"%s\",\"importName\":\"plugin\",\"homes\":[%s]}", name, homes);
     return text;
+}
+
+static fake_commit *commit_by_id(const char *id) {
+    for (size_t index = 0; id != NULL && index < commit_count; index++) {
+        if (strcmp(commits[index].id, id) == 0) {
+            return &commits[index];
+        }
+    }
+    return NULL;
+}
+
+static const char *add_commit(const char *id, const char *parent, const char *file) {
+    fake_commit *existing = commit_by_id(id);
+    if (existing != NULL) {
+        return existing->id;
+    }
+    require(commit_count < COMMIT_LIMIT, "commits");
+    fake_commit *made = &commits[commit_count++];
+    snprintf(made->id, sizeof made->id, "%s", id);
+    snprintf(made->parent, sizeof made->parent, "%s", parent == NULL ? "" : parent);
+    made->file = file;
+    return made->id;
+}
+
+/** A 40 hex commit id derived from the label, so one label always names one commit. */
+static void id_of(const char *label, char id[COMMIT_SIZE]) {
+    naula_sha256 hash;
+    char hex[NAULA_SHA256_HEX_SIZE];
+    naula_sha256_start(&hash);
+    naula_sha256_add(&hash, (const uint8_t *)label, strlen(label));
+    naula_sha256_hex(&hash, hex);
+    snprintf(id, COMMIT_SIZE, "%.40s", hex);
+}
+
+const char *fake_forge_grow(const char *label, const char *parent, const char *file) {
+    char id[COMMIT_SIZE];
+    const char *base = add_commit(parent == NULL ? FAKE_ROOT : parent, NULL, NULL);
+    id_of(label, id);
+    return add_commit(id, base, file);
+}
+
+static const char *root_of(const fake_repo *repo) {
+    return repo->root == NULL ? FAKE_ROOT : repo->root;
+}
+
+const char *fake_forge_tip(fake_repo *repo) {
+    if (repo->tip != NULL) {
+        return repo->tip;
+    }
+    const char *root = add_commit(root_of(repo), NULL, NULL);
+    if (repo->file == NULL) {
+        return root;
+    }
+    char label[TEXT_SIZE + COMMIT_SIZE + 1];
+    char id[COMMIT_SIZE];
+    snprintf(label, sizeof label, "%s %s", root, repo->file);
+    id_of(label, id);
+    return add_commit(id, root, repo->file);
+}
+
+/** Whether `from` reaches `target` along its parents. */
+static int reaches(const char *from, const char *target) {
+    for (const fake_commit *at = commit_by_id(from); at != NULL; at = commit_by_id(at->parent)) {
+        if (strcmp(at->id, target) == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /** The live repo of a number; a gone one answers NOT_FOUND, as a provider answers a deleted repo. */
@@ -87,6 +168,15 @@ static fake_repo *by_number(uint64_t number) {
         }
     }
     return NULL;
+}
+
+/** The commit `ref` names on `repo`: its working branch, or a commit that branch reaches; NULL for neither. */
+static const fake_commit *resolve_ref(fake_repo *repo, const char *ref) {
+    const char *tip = fake_forge_tip(repo);
+    if (strcmp(ref, "development") == 0 || strcmp(ref, "main") == 0) {
+        return commit_by_id(tip);
+    }
+    return reaches(tip, ref) ? commit_by_id(ref) : NULL;
 }
 
 static naula_status refuse(naula_refusal *refusal, naula_status status, const char *code) {
@@ -104,13 +194,9 @@ static naula_status reach(const fake_repo *repo, naula_refusal *refusal) {
     return repo->refused_with != NULL ? refuse(refusal, NAULA_REFUSED, repo->refused_with) : NAULA_OK;
 }
 
-static const char *root_of(const fake_repo *repo) {
-    return repo->root == NULL ? FAKE_ROOT : repo->root;
-}
-
 static naula_status describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     (void)context;
-    *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_PARENT_COUNT |
+    *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_COMMIT |
                  NAULA_OP_RELEASE_INDEX;
     *anonymous_lookup = 1;
     return NAULA_OK;
@@ -164,21 +250,22 @@ static naula_status read_file(void *context, const char *host, uint64_t number, 
     note(token);
     *bytes = NULL;
     *length = 0;
-    const fake_repo *repo = by_number(number);
+    fake_repo *repo = by_number(number);
     naula_status status = reach(repo, refusal);
     if (status != NAULA_OK) {
         return status;
     }
-    if (repo->file == NULL || ref == NULL || strcmp(ref, "development") != 0 || strcmp(path, "repo.json") != 0) {
+    const fake_commit *found = resolve_ref(repo, ref);
+    if (found == NULL || found->file == NULL || strcmp(path, "repo.json") != 0) {
         return refuse(refusal, NAULA_REFUSED, "missing_file_or_ref");
     }
-    *length = strlen(repo->file);
+    *length = strlen(found->file);
     *bytes = naula_memory_allocate(*length + 1);
     if (*bytes == NULL) {
         *length = 0;
         return NAULA_OUT_OF_MEMORY;
     }
-    memcpy(*bytes, repo->file, *length + 1);
+    memcpy(*bytes, found->file, *length + 1);
     return NAULA_OK;
 }
 
@@ -186,29 +273,39 @@ static naula_status contains(void *context, const char *host, uint64_t number, c
                              const char *token, int *contained, naula_refusal *refusal) {
     (void)context;
     (void)host;
-    (void)ref;
     note(token);
     *contained = 0;
-    const fake_repo *repo = by_number(number);
+    fake_repo *repo = by_number(number);
     naula_status status = reach(repo, refusal);
-    if (status == NAULA_OK) {
-        *contained = strcmp(commit, root_of(repo)) == 0;
+    if (status != NAULA_OK) {
+        return status;
     }
-    return status;
+    const fake_commit *tip = resolve_ref(repo, ref);
+    if (tip == NULL) {
+        return refuse(refusal, NAULA_REFUSED, "missing_commit_or_ref");
+    }
+    *contained = reaches(tip->id, commit);
+    return NAULA_OK;
 }
 
-static naula_status parent_count(void *context, const char *host, uint64_t number, const char *commit,
-                                 const char *token, size_t *count, naula_refusal *refusal) {
+static naula_status read_commit(void *context, const char *host, uint64_t number, const char *ref, const char *token,
+                                naula_commit *out, naula_refusal *refusal) {
     (void)context;
     (void)host;
     note(token);
-    *count = 0;
-    const fake_repo *repo = by_number(number);
+    fake_repo *repo = by_number(number);
     naula_status status = reach(repo, refusal);
-    if (status == NAULA_OK && strcmp(commit, root_of(repo)) != 0) {
-        return refuse(refusal, NAULA_REFUSED, "missing_commit");
+    if (status != NAULA_OK) {
+        return status;
     }
-    return status;
+    const fake_commit *found = resolve_ref(repo, ref);
+    if (found == NULL) {
+        return refuse(refusal, NAULA_REFUSED, "missing_commit_or_ref");
+    }
+    snprintf(out->id, sizeof out->id, "%s", found->id);
+    snprintf(out->first_parent, sizeof out->first_parent, "%s", found->parent);
+    out->parent_count = found->parent[0] != '\0' ? 1u : 0u;
+    return NAULA_OK;
 }
 
 static naula_status list_repos(void *context, const char *host, const char *account, const char *token,
@@ -259,7 +356,7 @@ static const naula_provider provider = {.size = (uint32_t)(offsetof(naula_provid
                                         .find = find,
                                         .read_file = read_file,
                                         .contains = contains,
-                                        .parent_count = parent_count,
+                                        .commit = read_commit,
                                         .list_repos = list_repos,
                                         .release_index = release_index};
 

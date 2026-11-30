@@ -157,8 +157,8 @@ typedef struct resolve_call {
 
 static char cache[1024];
 
-/** Resolves `id` from the places of `at`, a NULL-terminated list, with the accepted places, through `cache`. */
-static resolve_call resolve_with(const char *id, const char *const *at, const char *accept_primary,
+/** Resolves `id` from the places of `at`, a NULL-terminated list, with what the user accepted, through `cache`. */
+static resolve_call resolve_with(const char *id, const char *const *at, const char *accept_rewrite,
                                  const char *accept_number) {
     runtime_identity_resolve_argument argument = SPISOR_INIT(runtime_identity_resolve_argument);
     resolve_call call = {SPISOR_OK, SPISOR_INIT(runtime_identity_resolution), SPISOR_INIT(spisor_refusal)};
@@ -170,7 +170,7 @@ static resolve_call resolve_with(const char *id, const char *const *at, const ch
     argument.at = at;
     argument.at_count = count;
     argument.cache = cache[0] == '\0' ? NULL : cache;
-    argument.accept_primary = accept_primary;
+    argument.accept_rewrite = accept_rewrite;
     argument.accept_number = accept_number;
     call.status = identity()->resolve(identity()->context, &argument, &call.answer, &call.refusal);
     return call;
@@ -182,7 +182,7 @@ static void release_resolve_call(resolve_call *call) {
 }
 
 static int resolved(const resolve_call *call, const char *label) {
-    int matched = call->status == SPISOR_OK && !call->answer.needs_user_acceptance &&
+    int matched = call->status == SPISOR_OK && !call->answer.needs_rewrite_acceptance &&
                   !call->answer.needs_number_acceptance;
     if (!matched) {
         fprintf(stderr, "%s: expected a resolution, got status %d and \"%s\"\n", label, (int)call->status,
@@ -192,27 +192,80 @@ static int resolved(const resolve_call *call, const char *label) {
     return matched;
 }
 
+/** naula's verdict on `home` in the answer, NULL when it gave none. */
+static const runtime_identity_verdict *verdict_on(const runtime_identity_resolution *answer, const char *home) {
+    for (size_t index = 0; index < answer->verdict_count; index++) {
+        if (strcmp(answer->verdicts[index].home, home) == 0) {
+            return &answer->verdicts[index];
+        }
+    }
+    return NULL;
+}
+
+static void check_verdict(const runtime_identity_resolution *answer, const char *home, uint32_t admitted,
+                          const char *code) {
+    const runtime_identity_verdict *verdict = verdict_on(answer, home);
+    if (verdict == NULL || verdict->admitted != admitted || strcmp(verdict->code, code) != 0) {
+        fprintf(stderr, "%s: expected verdict %s (admitted %u), got %s\n", home, code, (unsigned)admitted,
+                verdict == NULL ? "none" : verdict->code);
+        check_failures++;
+    }
+}
+
 static void start_forge(const char *label) {
     fake_forge_reset();
     scratch_in(cache, sizeof cache, "identity", label);
 }
 
-static void a_repo_resolves_to_the_homes_that_list_each_other(void) {
-    start_forge("both-ways");
+static void a_repo_resolves_to_the_homes_admitted_at_its_true_tip(void) {
+    start_forge("admitted");
     const char *file = fake_forge_file("lib", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
-    fake_forge_add(10, "alpha", "lib", file);
+    fake_repo *alpha = fake_forge_add(10, "alpha", "lib", file);
     fake_forge_add(20, "bee", "lib", file);
     const char *at[] = {"forge:10", NULL};
     resolve_call call = resolve_with(FAKE_ID, at, NULL, NULL);
-    if (resolved(&call, "both ways")) {
-        check_text(call.answer.state, "confirmed", "state");
+    if (resolved(&call, "admitted")) {
+        check_text(call.answer.state, "current", "state");
+        check_text(call.answer.true_tip, fake_forge_tip(alpha), "true tip");
         CHECK(call.answer.home_count == 2);
         check_text(call.answer.homes[0], "forge:10", "first home");
         check_text(call.answer.homes[1], "forge:20", "second home");
-        check_text(call.answer.primary, "forge:10", "primary");
-        check_text(call.answer.full_name, "alpha/lib", "full name");
         check_text(call.answer.name, "lib", "name");
-        check_text(call.answer.default_branch, "main", "default branch");
+        CHECK(call.answer.verdict_count == 2);
+        check_verdict(&call.answer, "forge:10", 1, "admitted");
+        check_verdict(&call.answer, "forge:20", 1, "admitted");
+    }
+    release_resolve_call(&call);
+}
+
+/** bee extended the true tip while alpha, the place of at, still serves the version before it. */
+static void a_stale_home_stays_admitted_and_is_surfaced_as_its_verdict(void) {
+    start_forge("stale-home");
+    const char *file = fake_forge_file("lib", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    fake_forge_add(10, "alpha", "lib", NULL)->tip = first;
+    fake_forge_add(20, "bee", "lib", NULL)->tip = second;
+    const char *at[] = {"forge:10", NULL};
+    resolve_call call = resolve_with(FAKE_ID, at, NULL, NULL);
+    if (resolved(&call, "a stale home")) {
+        check_text(call.answer.true_tip, second, "the true tip bee serves");
+        CHECK(call.answer.home_count == 2);
+        check_verdict(&call.answer, "forge:10", 1, "stale");
+        check_verdict(&call.answer, "forge:20", 1, "admitted");
+    }
+    release_resolve_call(&call);
+}
+
+/** The repo.json names the repo lib while the host still calls it lib-old: the file wins, the host is warned. */
+static void a_pending_rename_answers_the_name_its_true_tip_states(void) {
+    start_forge("rename");
+    fake_forge_add(10, "alpha", "lib-old", fake_forge_file("lib", FAKE_HOME("alpha")));
+    const char *at[] = {"forge:10", NULL};
+    resolve_call call = resolve_with(FAKE_ID, at, NULL, NULL);
+    if (resolved(&call, "a pending rename")) {
+        check_text(call.answer.name, "lib", "the name the true tip states");
+        check_verdict(&call.answer, "forge:10", 1, "rename-pending");
     }
     release_resolve_call(&call);
 }
@@ -239,36 +292,31 @@ static void an_unknown_provider_is_refused_with_the_plugin_fix(void) {
     release_resolve_call(&call);
 }
 
-/** alpha lists itself first; then bee does, and alpha follows bee, so bee becomes the primary. */
-static void make_bee_the_primary(void) {
-    const char *moved = fake_forge_file("lib", FAKE_HOME("bee") "," FAKE_HOME("alpha"));
-    fake_forge_reset();
-    fake_forge_add(10, "alpha", "lib", moved);
-    fake_forge_add(20, "bee", "lib", moved);
-}
-
-static void a_changed_primary_needs_the_user_until_accepted(void) {
-    start_forge("primary");
-    const char *file = fake_forge_file("lib", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
-    fake_forge_add(10, "alpha", "lib", file);
-    fake_forge_add(20, "bee", "lib", file);
+/** alpha served `before` and the cache kept it; then alpha's history is force pushed to `after`, which lacks it. */
+static void a_rewritten_history_needs_the_user_until_accepted(void) {
+    start_forge("rewrite");
+    const char *file = fake_forge_file("lib", FAKE_HOME("alpha"));
+    const char *before = fake_forge_grow("before", NULL, file);
+    const char *after = fake_forge_grow("after", NULL, file);
+    fake_repo *alpha = fake_forge_add(10, "alpha", "lib", NULL);
+    alpha->tip = before;
     const char *at[] = {"forge:10", NULL};
     resolve_call first = resolve_with(FAKE_ID, at, NULL, NULL);
-    CHECK(resolved(&first, "before the move"));
+    CHECK(resolved(&first, "before the rewrite"));
     release_resolve_call(&first);
-    make_bee_the_primary();
+    alpha->tip = after;
     resolve_call asked = resolve_with(FAKE_ID, at, NULL, NULL);
-    CHECK(asked.status == SPISOR_OK && asked.answer.needs_user_acceptance == 1);
-    check_text(asked.answer.recorded_primary, "forge:10", "recorded primary");
-    check_text(asked.answer.primary, "forge:20", "new primary");
-    CHECK(asked.answer.home_count == 0 && asked.answer.state == NULL);
+    CHECK(asked.status == SPISOR_OK && asked.answer.needs_rewrite_acceptance == 1);
+    check_text(asked.answer.recorded_tip, before, "recorded tip");
+    check_text(asked.answer.offered_tip, after, "offered tip");
+    CHECK(asked.answer.home_count == 0 && asked.answer.state == NULL && asked.answer.verdict_count == 0);
     release_resolve_call(&asked);
-    resolve_call wrong = resolve_with(FAKE_ID, at, "forge:99", NULL);
-    CHECK(wrong.status == SPISOR_OK && wrong.answer.needs_user_acceptance == 1);
+    resolve_call wrong = resolve_with(FAKE_ID, at, before, NULL);
+    CHECK(wrong.status == SPISOR_OK && wrong.answer.needs_rewrite_acceptance == 1);
     release_resolve_call(&wrong);
-    resolve_call accepted = resolve_with(FAKE_ID, at, "forge:20", NULL);
-    if (resolved(&accepted, "accepted primary")) {
-        check_text(accepted.answer.primary, "forge:20", "accepted primary");
+    resolve_call accepted = resolve_with(FAKE_ID, at, after, NULL);
+    if (resolved(&accepted, "accepted rewrite")) {
+        check_text(accepted.answer.true_tip, after, "the accepted tip");
     }
     release_resolve_call(&accepted);
     resolve_call again = resolve_with(FAKE_ID, at, NULL, NULL);
@@ -277,7 +325,7 @@ static void a_changed_primary_needs_the_user_until_accepted(void) {
 }
 
 /**
- * One consumer confirmed bee at 20; bee is deleted and re-registered at 21, and another consumer confirmed it there.
+ * One consumer admitted bee at 20; bee is deleted and re-registered at 21, and another consumer admitted it there.
  * A third consumer whose at names both of their places reads both records, which disagree on bee's number.
  */
 static void a_disagreeing_lineage(const char *label) {
@@ -293,7 +341,7 @@ static void a_disagreeing_lineage(const char *label) {
     bee->gone = 1;
     fake_forge_add(21, "bee", "lib", file);
     const char *second_at[] = {"forge:21", "forge:30", NULL};
-    resolve_call second = resolve_with(FAKE_ID, second_at, "forge:10", NULL);
+    resolve_call second = resolve_with(FAKE_ID, second_at, NULL, NULL);
     release_resolve_call(&second);
 }
 
@@ -308,7 +356,7 @@ static void a_disputed_number_needs_the_user_until_accepted(void) {
         check_text(asked.answer.disputes[0].offered_number, "forge:21", "offered number");
         check_text(asked.answer.disputes[0].accept, "forge:bee=21", "how to accept it");
     }
-    CHECK(asked.answer.home_count == 0 && asked.answer.needs_user_acceptance == 0);
+    CHECK(asked.answer.home_count == 0 && asked.answer.needs_rewrite_acceptance == 0);
     release_resolve_call(&asked);
     resolve_call wrong = resolve_with(FAKE_ID, at, NULL, "forge:gamma=21,forge:bee=22");
     CHECK(wrong.status == SPISOR_OK && wrong.answer.needs_number_acceptance == 1);
@@ -347,9 +395,9 @@ static void a_refusal_that_asks_nothing_wins_over_a_declined_acceptance(void) {
     CHECK(!runtime_identity_needs_the_user(NAULA_REFUSED, &copy, &acceptance));
     CHECK(!runtime_identity_needs_the_user(NAULA_UNREACHABLE, &copy, &acceptance));
     acceptance.dispute_count = 0;
-    acceptance.primary_needed = 1;
-    naula_refusal primary = refusal_of("primary-changed", "accept the new primary");
-    CHECK(runtime_identity_needs_the_user(NAULA_REFUSED, &primary, &acceptance));
+    acceptance.rewrite_needed = 1;
+    naula_refusal rewritten = refusal_of("history-rewritten", "accept the new history");
+    CHECK(runtime_identity_needs_the_user(NAULA_REFUSED, &rewritten, &acceptance));
     CHECK(!runtime_identity_needs_the_user(NAULA_REFUSED, &copy, &acceptance));
 }
 
@@ -369,8 +417,11 @@ static void a_resolve_without_what_it_needs_is_malformed(void) {
     call = resolve_with(FAKE_ID, bad_at, NULL, NULL);
     check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "forge:zero", "a place that is none");
     release_resolve_call(&call);
-    call = resolve_with(FAKE_ID, at, "nowhere", NULL);
-    check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "accepted primary", "an accepted primary that is no place");
+    call = resolve_with(FAKE_ID, at, "forge:10", NULL);
+    check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "accepted rewrite", "an accepted rewrite that is a place");
+    release_resolve_call(&call);
+    call = resolve_with(FAKE_ID, at, "DD92836CCA7C292258635112ECFE1ACB7B4F6ECD", NULL);
+    check_refused(call.status, SPISOR_MALFORMED, &call.refusal, "accepted rewrite", "an accepted rewrite in capitals");
     release_resolve_call(&call);
     snprintf(cache, sizeof cache, "relative/cache");
     call = resolve_with(FAKE_ID, at, NULL, NULL);
@@ -423,10 +474,12 @@ int main(void) {
     a_parse_without_an_id_is_malformed();
     a_folder_swaps_the_colon_for_a_plus_and_the_slash_for_an_equals_sign();
     a_folder_no_portable_name_or_one_id_alone_can_carry_is_refused();
-    a_repo_resolves_to_the_homes_that_list_each_other();
+    a_repo_resolves_to_the_homes_admitted_at_its_true_tip();
+    a_stale_home_stays_admitted_and_is_surfaced_as_its_verdict();
+    a_pending_rename_answers_the_name_its_true_tip_states();
     a_fork_is_refused_as_a_copy();
     an_unknown_provider_is_refused_with_the_plugin_fix();
-    a_changed_primary_needs_the_user_until_accepted();
+    a_rewritten_history_needs_the_user_until_accepted();
     a_disputed_number_needs_the_user_until_accepted();
     a_refusal_that_asks_nothing_wins_over_a_declined_acceptance();
     a_resolve_without_what_it_needs_is_malformed();

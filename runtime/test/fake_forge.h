@@ -12,12 +12,14 @@
 #define FAKE_HOME(account) "{\"provider\":\"forge\",\"account\":\"" account "\"}"
 
 /**
- * A repo the fake provider `forge` answers by number: its account and name, the repo.json its development branch
- * holds, the number it was forked from (0 for none), and whether it is gone, which answers NOT_FOUND by number and
- * nothing by name. `root` is the root commit it holds, FAKE_ROOT when NULL; `refused_with`, when set, is the code
- * every call by number is refused with, as a host that rate limits or wants a token. `index` and `index_url` are the latest release's
- * weivel-index.json and the address it is offered at, NULL for a repo with no such asset; `times_out` makes every call
- * by number time out, as a host that cannot be heard.
+ * A repo the fake provider `forge` answers by number: its account and name, the repo.json its working branch serves,
+ * the number it was forked from (0 for none), and whether it is gone, which answers NOT_FOUND by number and nothing by
+ * name. Every repo reads one shared commit graph, as clones of one history do. `tip` is the commit its working branch
+ * serves, one fake_forge_grow made; when NULL it serves one commit holding `file` on `root`, the same commit for every
+ * repo with that file and root. `root` is the root commit it holds, FAKE_ROOT when NULL; `refused_with`, when set, is
+ * the code every call by number is refused with, as a host that rate limits or wants a token. `index` and `index_url`
+ * are the latest release's weivel-index.json and the address it is offered at, NULL for a repo with no such asset;
+ * `times_out` makes every call by number time out, as a host that cannot be heard.
  */
 typedef struct fake_repo {
     uint64_t number;
@@ -31,12 +33,13 @@ typedef struct fake_repo {
     const char *index;
     const char *index_url;
     int times_out;
+    const char *tip;
 } fake_repo;
 
 /** Registers the fake provider `forge` with runtime's providers, once per process. */
 void fake_forge_install(void);
 
-/** Forgets every repo and file the fake holds. */
+/** Forgets every repo, commit and file the fake holds. */
 void fake_forge_reset(void);
 
 /**
@@ -45,8 +48,17 @@ void fake_forge_reset(void);
  */
 void fake_forge_release_everything(const char *index, const char *url);
 
-/** Adds a repo holding FAKE_ROOT, with no parents, and `file` on its development branch. */
+/** Adds a repo whose working branch serves one commit holding `file` on FAKE_ROOT. */
 fake_repo *fake_forge_add(uint64_t number, const char *account, const char *name, const char *file);
+
+/**
+ * A commit labelled `label` on `parent`, FAKE_ROOT when NULL, holding the repo.json `file`; its id is derived from the
+ * label, so one label grown twice is one commit. It lives until the reset.
+ */
+const char *fake_forge_grow(const char *label, const char *parent, const char *file);
+
+/** The commit the repo's working branch serves. */
+const char *fake_forge_tip(fake_repo *repo);
 
 /** How many calls the fake answered since the reset, and how many of them carried `token`. */
 unsigned fake_forge_calls(void);

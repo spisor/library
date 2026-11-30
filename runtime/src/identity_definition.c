@@ -146,7 +146,7 @@ static spisor_status refuse_naula(naula_status status, const naula_refusal *naul
 }
 
 static const char *state_text(uint32_t state) {
-    return state == NAULA_STALE ? "stale" : state == NAULA_DOMAIN_ONLY ? "domain-only" : "confirmed";
+    return state == NAULA_STALE ? "stale" : "current";
 }
 
 static int copy_place(void **storage, const naula_place *place, const char **copy) {
@@ -154,14 +154,27 @@ static int copy_place(void **storage, const naula_place *place, const char **cop
     return runtime_identity_place_text(place, text, sizeof text) && runtime_storage_copy(storage, text, copy);
 }
 
-static int copy_full_name(void **storage, const naula_repository *repository, const char **copy) {
-    char text[RUNTIME_PLACE_TEXT_SIZE];
-    *copy = NULL;
-    if (repository->account == NULL || repository->name == NULL) {
-        return 1;
+static int copy_nonempty(void **storage, const char *text, const char **copy) {
+    return runtime_storage_copy(storage, text[0] == '\0' ? NULL : text, copy);
+}
+
+static int fill_verdicts(void **storage, const naula_resolution *found, runtime_identity_resolution *answer) {
+    runtime_identity_verdict *verdicts = NULL;
+    if (!runtime_storage_take_array(storage, found->verdict_count, sizeof *verdicts, (void **)&verdicts)) {
+        return 0;
     }
-    snprintf(text, sizeof text, "%s/%s", repository->account, repository->name);
-    return runtime_storage_copy(storage, text, copy);
+    for (size_t index = 0; index < found->verdict_count; index++) {
+        const naula_verdict *verdict = &found->verdicts[index];
+        verdicts[index].admitted = verdict->admitted ? 1u : 0u;
+        if (!copy_place(storage, &verdict->home, &verdicts[index].home) ||
+            !runtime_storage_copy(storage, verdict->code, &verdicts[index].code) ||
+            !runtime_storage_copy(storage, verdict->detail, &verdicts[index].detail)) {
+            return 0;
+        }
+    }
+    answer->verdicts = verdicts;
+    answer->verdict_count = found->verdict_count;
+    return 1;
 }
 
 static int fill_homes(void **storage, const naula_resolution *found, runtime_identity_resolution *answer) {
@@ -180,22 +193,18 @@ static int fill_homes(void **storage, const naula_resolution *found, runtime_ide
 }
 
 static int fill_found(const naula_resolution *found, runtime_identity_resolution *answer) {
-    const naula_repository *primary = &found->primary_repository;
     void **storage = &answer->storage;
     return runtime_storage_copy(storage, state_text(found->state), &answer->state) &&
-           fill_homes(storage, found, answer) &&
-           (found->home_count == 0 || copy_place(storage, &found->homes[found->primary], &answer->primary)) &&
-           copy_full_name(storage, primary, &answer->full_name) &&
-           runtime_storage_copy(storage, primary->name, &answer->name) &&
-           runtime_storage_copy(storage, primary->default_branch, &answer->default_branch);
+           copy_nonempty(storage, found->true_tip, &answer->true_tip) && fill_homes(storage, found, answer) &&
+           runtime_storage_copy(storage, found->file.name, &answer->name) && fill_verdicts(storage, found, answer);
 }
 
 static int fill_asked(const runtime_identity_acceptance *acceptance, runtime_identity_resolution *answer) {
     void **storage = &answer->storage;
-    if (acceptance->primary_needed) {
-        answer->needs_user_acceptance = 1;
-        return runtime_storage_copy(storage, acceptance->recorded_primary, &answer->recorded_primary) &&
-               runtime_storage_copy(storage, acceptance->offered_primary, &answer->primary);
+    if (acceptance->rewrite_needed) {
+        answer->needs_rewrite_acceptance = 1;
+        return runtime_storage_copy(storage, acceptance->recorded_tip, &answer->recorded_tip) &&
+               runtime_storage_copy(storage, acceptance->offered_tip, &answer->offered_tip);
     }
     answer->needs_number_acceptance = 1;
     runtime_identity_dispute *disputes = NULL;
@@ -245,7 +254,8 @@ static spisor_status resolve(void *context, const runtime_identity_resolve_argum
                              runtime_identity_resolution *answer, spisor_refusal *refusal) {
     (void)context;
     if (argument == NULL || !spisor_has_shape(argument->size, RESOLVE_SHAPE) ||
-        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, RESOLUTION_SHAPE, answer->home_count | answer->dispute_count)) {
+        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, RESOLUTION_SHAPE,
+                                        answer->home_count | answer->verdict_count | answer->dispute_count)) {
         return spisor_refuse_shape(refusal, "identity's resolve");
     }
     spisor_status status = check_resolve_argument(argument, refusal);
@@ -254,7 +264,7 @@ static spisor_status resolve(void *context, const runtime_identity_resolve_argum
     }
     runtime_identity_request request = {argument->id,    argument->at,         argument->at_count,
                                         argument->cache, argument->token,      argument->token_host,
-                                        argument->accept_primary, argument->accept_number};
+                                        argument->accept_rewrite, argument->accept_number};
     naula_resolution found;
     memset(&found, 0, sizeof found);
     found.size = sizeof found;

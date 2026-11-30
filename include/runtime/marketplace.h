@@ -210,9 +210,10 @@ typedef struct runtime_marketplace_definition {
     uint32_t size;
     void *context;
     /**
-     * Builds the copy of a list: each entry carries its id and `at` places, the full name its repository's primary has
-     * now and a name, the list's alias or else the repository's or its folder's name, derived as an import name. An
-     * entry naula does not confirm from its places is carried over from `previous`, or left out; an entry whose name
+     * Builds the copy of a list: each entry carries its id and `at` places, the owner/name of the first home admitted
+     * at its repo's true tip that a provider answered, and a name, the list's alias or else the name the true tip
+     * states or its folder's name, derived as an import name. An entry naula resolves no current answer for from its
+     * places is carried over from `previous`, or left out; an entry whose name
      * cannot be made an import name is left out. The token is never written into the copy or a refusal.
      *
      * @return OK; REFUSED for a list or previous copy that breaks its schema, a built that is not RFC 3339, a local or

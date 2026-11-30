@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://spisor.github.io/library/marketplace-copy.schema.json",
   "title": "spisor marketplace copy",
-  "description": "The generated copy of a marketplace list, carrying each entry's places and name and the owner/name of its primary when the copy was built, so a host need not resolve every id to list it. Nobody edits it.",
+  "description": "The generated copy of a marketplace list, carrying each entry's places and name and the owner/name of the first home serving its true tip when the copy was built, so a host need not resolve every id to list it. Nobody edits it.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -71,7 +71,7 @@
             "fix": "use lowercase words joined by single hyphens or dots, for example \"config-ledger\" or \"api.http\""
           },
           "fullName": {
-            "description": "The owner and name of the repository's primary when the copy was built, for a surface to show.",
+            "description": "The owner and name of the first home, in naula's order, serving the repository's true tip when the copy was built, for a surface to show.",
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])",
             "fix": "write owner/name, for example \"spisor/runtime\""
