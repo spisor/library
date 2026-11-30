@@ -142,6 +142,39 @@ static void start_grandchild(const char *program) {
 #endif
 }
 
+/**
+ * Starts this program again as `<program> grandchild` outside the job or process group it runs in: on Windows with
+ * CREATE_BREAKAWAY_FROM_JOB, elsewhere after setsid; 0 when the start was refused.
+ */
+static int start_grandchild_outside(const char *program) {
+#if defined(_WIN32)
+    char line[4200];
+    snprintf(line, sizeof line, "\"%s\" grandchild", program);
+    STARTUPINFOA startup;
+    PROCESS_INFORMATION information;
+    memset(&startup, 0, sizeof startup);
+    startup.cb = sizeof startup;
+    if (!CreateProcessA(program, line, NULL, NULL, FALSE, CREATE_BREAKAWAY_FROM_JOB | CREATE_NO_WINDOW, NULL, NULL,
+                        &startup, &information)) {
+        fprintf(stderr, "breakaway refused: %lu\n", (unsigned long)GetLastError());
+        return 0;
+    }
+    CloseHandle(information.hThread);
+    CloseHandle(information.hProcess);
+    return 1;
+#else
+    pid_t forked = fork();
+    if (forked == 0) {
+        if (setsid() < 0) {
+            _exit(126);
+        }
+        execl(program, program, "grandchild", (char *)NULL);
+        _exit(127);
+    }
+    return forked > 0;
+#endif
+}
+
 static void hang(const char *program) {
     start_grandchild(program);
     write_pid("child");
@@ -178,6 +211,18 @@ int main(int count, char **arguments) {
     }
     if (strcmp(action, "hang") == 0) {
         hang(arguments[0]);
+    }
+    if (strcmp(action, "linger") == 0) {
+        start_grandchild(arguments[0]);
+        write_pid("child");
+        return write_result(result, "\"done\"");
+    }
+    if (strcmp(action, "breakaway") == 0) {
+        if (!start_grandchild_outside(arguments[0])) {
+            return 6;
+        }
+        write_pid("child");
+        return write_result(result, "\"outside\"");
     }
 #if defined(_WIN32)
     if (strcmp(action, "crash") == 0) {

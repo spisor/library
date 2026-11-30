@@ -320,7 +320,9 @@ typedef struct runtime_processes_definition {
      * Once the child exits the result file is read when it exited 0, and deleted whatever happened. Safe to call from
      * several threads at once, each call naming a result file of its own. With a cancel, the child runs in a job object
      * of its own on Windows and leads a process group of its own elsewhere, so a request stops it and every process it
-     * started that stayed in that job or group, and the run answers once they are stopped.
+     * started that stayed in that job or group, and the run answers once they are stopped. A descendant that asks to
+     * leave (CREATE_BREAKAWAY_FROM_JOB on Windows, setsid or setpgid elsewhere) is let go on every OS. A request after
+     * the child exited by itself stops nothing, and the run answers as it would without one.
      *
      * @return OK, also for a run that exited with a code other than 0, which `failure` describes; MALFORMED, also for a
      * loader that is no host id; REFUSED when the environment does not resolve to `cache` and `state`, no result name

@@ -138,6 +138,7 @@ typedef struct windows_run {
     int out_of_memory;
     runtime_processes_cancel *cancel;
     HANDLE job;
+    int stopped;
     int cancelled;
 } windows_run;
 
@@ -200,6 +201,22 @@ static void close_handle(HANDLE *handle) {
 }
 
 /**
+ * A job a descendant may leave by asking to (CREATE_BREAKAWAY_FROM_JOB), as one leaves a process group with setsid, so a
+ * host an action starts to outlive it, as processes.hold starts one, does; NULL when none could be made.
+ */
+static HANDLE breakaway_job(void) {
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+    memset(&limits, 0, sizeof limits);
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    if (job != NULL && !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
+        CloseHandle(job);
+        job = NULL;
+    }
+    return job;
+}
+
+/**
  * prepare for a run whose standard error is taken and whose environment is environment, and with a cancel, in a job of
  * its own that the cancel stops whole.
  */
@@ -209,7 +226,7 @@ static int prepare_reporting_errors(windows_run *run, const cJSON *environment, 
     run->environment = runtime_windows_environment_block(environment);
     run->out_of_memory = run->out_of_memory || run->environment == NULL;
     run->cancel = cancel;
-    run->job = cancel == NULL ? NULL : CreateJobObjectW(NULL, NULL);
+    run->job = cancel == NULL ? NULL : breakaway_job();
     return prepared && run->environment != NULL && (cancel == NULL || run->job != NULL);
 }
 
@@ -238,6 +255,17 @@ static int create(const wchar_t *application, wchar_t *line, windows_run *run, P
     startup.lpAttributeList = run->attributes;
     return CreateProcessW(application, line, NULL, NULL, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
                           information) != 0;
+}
+
+/**
+ * Takes the job back from the run's cancel once the child has exited, so a request landing in the output's grace
+ * stops nothing of a run that ended by itself.
+ */
+static void take_job_back(windows_run *run) {
+    if (run->job != NULL && run->cancel != NULL) {
+        run->stopped = runtime_cancel_detach(run->cancel);
+        run->cancel = NULL;
+    }
 }
 
 /** Reads whatever the pipe holds now, keeping what fits; 0 once its write end is closed everywhere. */
@@ -276,6 +304,9 @@ static int await_exit(windows_run *run, HANDLE process, unsigned timeout_millise
         open = open && drain(run->output_read, collected);
         int exited = WaitForSingleObject(process, POLL_MILLISECONDS) == WAIT_OBJECT_0;
         ULONGLONG now = GetTickCount64();
+        if (exited && exited_at == 0) {
+            take_job_back(run);
+        }
         exited_at = exited && exited_at == 0 ? now : exited_at;
         if (exited && (!open || now - exited_at >= RUN_OUTPUT_GRACE_MILLISECONDS || now >= deadline)) {
             break;
@@ -289,12 +320,13 @@ static int await_exit(windows_run *run, HANDLE process, unsigned timeout_millise
     DWORD code = 0;
     int read = GetExitCodeProcess(process, &code) != 0;
     *exit_code = (int64_t)code;
+    run->cancelled = run->stopped && read && code == ERROR_CANCELLED;
     return read;
 }
 
 /**
  * Puts the suspended child in the run's job, given to its cancel, then lets it run; 0 after stopping a child the job
- * would not take.
+ * would not take or that could not be resumed.
  *
  * @implNote The child starts suspended so it is in the job before it can start a process of its own, which the job
  * then holds too.
@@ -308,7 +340,14 @@ static int join_job(windows_run *run, PROCESS_INFORMATION *information) {
         return 0;
     }
     runtime_cancel_attach(run->cancel, run->job);
-    ResumeThread(information->hThread);
+    if (ResumeThread(information->hThread) == (DWORD)-1) {
+        DWORD error = GetLastError();
+        runtime_cancel_detach(run->cancel);
+        TerminateProcess(information->hProcess, 1);
+        WaitForSingleObject(information->hProcess, 5000);
+        SetLastError(error);
+        return 0;
+    }
     return 1;
 }
 
@@ -336,7 +375,7 @@ static int run_prepared(const char *executable, const cJSON *arguments, unsigned
     if (started) {
         close_handle(&run->output_write);
         exited = await_exit(run, information.hProcess, timeout_milliseconds, exit_code, &collected);
-        run->cancelled = run->job != NULL && runtime_cancel_detach(run->cancel);
+        take_job_back(run);
         close_process(&information);
     }
     release(run);
@@ -408,6 +447,7 @@ typedef struct run_files {
     int taken_descriptor;
     char **environment;
     runtime_processes_cancel *cancel;
+    int stopped;
     int cancelled;
 } run_files;
 
@@ -484,41 +524,48 @@ static int drain(int descriptor, run_output *collected) {
     return read_now > 0 || (read_now < 0 && errno == EINTR);
 }
 
-/** Takes the run's group back from its cancel, once, before its child is reaped. */
+/** Takes the run's group back from its cancel, so no request reaches the group while its child may be reaped. */
 static void take_group_back(run_files *files) {
     if (files->cancel != NULL) {
-        files->cancelled = runtime_cancel_detach(files->cancel);
-        files->cancel = NULL;
+        files->stopped = runtime_cancel_detach(files->cancel) || files->stopped;
+    }
+}
+
+/** Gives the group back to the cancel while its child still runs; a request made meanwhile stops it at once. */
+static void give_group_back(pid_t child, run_files *files) {
+    if (files->cancel != NULL) {
+        runtime_cancel_attach(files->cancel, child);
     }
 }
 
 static void stop(pid_t child, run_files *files) {
     int status = 0;
-    kill(child, SIGKILL);
     take_group_back(files);
+    files->cancel = NULL;
+    kill(child, SIGKILL);
     while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
     }
 }
 
 /**
  * child's pid once it has exited, reaped and its status in *status; 0 while it runs; -1 when it cannot be waited for.
+ * Once it is reaped the run counts as cancelled only when the cancel stopped it, as SIGKILL ending it says.
  *
- * @implNote The exit is seen without reaping (WNOWAIT), so the group goes back from the cancel while the child's pid,
- * which names the group, cannot yet be given to another process.
+ * @implNote The group is taken back from the cancel before each look and given back while the child runs, so no
+ * request ever signals the group of a pid already reaped and perhaps given to another process. WNOWAIT, which would
+ * look without reaping, is not used: darwin's waitid is unreliable with it.
  */
 static pid_t reap_if_exited(pid_t child, int *status, run_files *files) {
-    siginfo_t exited;
-    memset(&exited, 0, sizeof exited);
-    if (waitid(P_PID, (id_t)child, &exited, WEXITED | WNOHANG | WNOWAIT) != 0) {
-        return -1;
-    }
-    if (exited.si_pid != child) {
-        return 0;
-    }
     take_group_back(files);
     pid_t reaped;
-    while ((reaped = waitpid(child, status, 0)) < 0 && errno == EINTR) {
+    while ((reaped = waitpid(child, status, WNOHANG)) < 0 && errno == EINTR) {
     }
+    if (reaped == 0) {
+        give_group_back(child, files);
+        return 0;
+    }
+    files->cancel = NULL;
+    files->cancelled = reaped == child && files->stopped && WIFSIGNALED(*status) && WTERMSIG(*status) == SIGKILL;
     return reaped;
 }
 
@@ -633,7 +680,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
 
 int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
                         char **output, char **problem) {
-    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0};
+    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0, 0};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, output, problem, &silenced);
     *exit_code = (int)code;
@@ -642,7 +689,7 @@ int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned
 
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
                               const char *input, const char *output, int *exit_code, char **problem) {
-    run_files files = {input, output, 1, NULL, NULL, 0};
+    run_files files = {input, output, 1, NULL, NULL, 0, 0};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, NULL, problem, &files);
     *exit_code = (int)code;
@@ -686,7 +733,7 @@ int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *
         return 0;
     }
     char **variables = variables_of(reported->environment);
-    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0};
+    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0, 0};
     int ran = 0;
     if (variables != NULL) {
         ran = run_with(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,

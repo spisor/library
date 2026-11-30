@@ -213,7 +213,10 @@ being the unsigned one Windows reports. An environment given as NULL with a coun
 `run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
 it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
 stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
-`cancelled` 1 with a failure saying so. A cancel stays requested, so one requested before its run starts stops it at
+`cancelled` 1 with a failure saying so. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
+or `setsid` elsewhere, is let go on every OS, as a host an action starts to outlive it must be. A request after the child
+exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
+no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at
 once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
 on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
 spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's

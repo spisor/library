@@ -61,6 +61,7 @@ int runtime_cancel_enter(runtime_processes_cancel *cancel) {
     runtime_mutex_lock(&cancel->lock);
     int entered = !cancel->entered;
     cancel->entered = 1;
+    cancel->stopped = entered ? 0 : cancel->stopped;
     runtime_mutex_unlock(&cancel->lock);
     return entered;
 }
@@ -69,7 +70,6 @@ void runtime_cancel_attach(runtime_processes_cancel *cancel, runtime_process_gro
     runtime_mutex_lock(&cancel->lock);
     cancel->group = group;
     cancel->attached = 1;
-    cancel->stopped = 0;
     stop_if_requested(cancel);
     runtime_mutex_unlock(&cancel->lock);
 }
