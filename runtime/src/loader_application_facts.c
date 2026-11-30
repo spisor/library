@@ -107,9 +107,14 @@ static void check_proxy(issue_list *list, const cJSON *proxy) {
     const cJSON *placeholder = member(proxy, "placeholder");
     if (cJSON_IsObject(placeholder)) {
         require_text(list, placeholder, "variable", "/application/proxy/placeholder");
-        require_text(list, placeholder, "value", "/application/proxy/placeholder");
+        if (!cJSON_IsString(member(placeholder, "authorizationPrefix"))) {
+            runtime_loader_add_issue(list, "/application/proxy/placeholder/authorizationPrefix",
+                                     "authorizationPrefix is not a string",
+                                     "declare the text the application writes before the variable's value in its "
+                                     "authorization, such as \"Bearer \", or \"\" for none");
+        }
     } else {
-        runtime_loader_add_issue(list, "/application/proxy/placeholder", "placeholder is not an object", "declare {variable, value}");
+        runtime_loader_add_issue(list, "/application/proxy/placeholder", "placeholder is not an object", "declare {variable, authorizationPrefix}");
     }
     check_own_login(list, member(proxy, "ownLogin"));
     check_model_variables(list, member(proxy, "modelVariables"));
