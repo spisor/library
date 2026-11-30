@@ -181,3 +181,8 @@ target_compile_definitions(install_by_name_test PRIVATE ${host_test_fixture_defi
 add_dependencies(install_by_name_test spisor_host_test spisor_boot fake_application layer_fixture spisor_host_test_bundles)
 add_test(NAME host_install_by_name_test COMMAND install_by_name_test)
 set_tests_properties(host_install_by_name_test PROPERTIES SKIP_RETURN_CODE 77)
+
+host_executable(variables_json_test variables_json_test variables_json_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+target_include_directories(variables_json_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+add_test(NAME host_variables_json_test COMMAND variables_json_test)

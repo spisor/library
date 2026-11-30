@@ -10,7 +10,7 @@ jobs:
     uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
-      runners: '["windows-latest"]'
+      runners: '["windows-latest","macos-15-intel"]'
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
@@ -26,7 +26,7 @@ jobs:
     uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: 'cmake node gradle'
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      runners: '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]'
       node_version: '24'
       node_install: 'node --version'
       node_build: ''

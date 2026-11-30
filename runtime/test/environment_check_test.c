@@ -1,9 +1,15 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "allocation.h"
 #include "check.h"
 #include "definition_support.h"
+#include "process_environment.h"
 #include "spisor/json_allocation.h"
 #include "runtime/commands.h"
 #include "runtime/detect.h"
@@ -16,6 +22,13 @@
 #define ABSOLUTE_PLACE "C:\\spisor-environment-check"
 #else
 #define ABSOLUTE_PLACE "/spisor-environment-check"
+#endif
+
+/** The count of environments every service refuses on this OS. */
+#if defined(_WIN32)
+#define REFUSED_ENVIRONMENT_COUNT 6
+#else
+#define REFUSED_ENVIRONMENT_COUNT 5
 #endif
 
 /** One environment every service refuses, as an array and its count. */
@@ -208,16 +221,73 @@ static void it_leaves_out_a_name_that_begins_with_equals(void) {
     spisor_release_refusal(NULL, &refusal);
 }
 
+/** Whether places' resolve of `environment` answers the state and cache it answers for `expected`. */
+static void check_resolves_alike(const runtime_variable *expected, const runtime_variable *environment, size_t count) {
+    const runtime_places_definition *places = runtime_places_definition_of();
+    runtime_places_resolve_argument argument = SPISOR_INIT(runtime_places_resolve_argument);
+    runtime_places_answer wanted = SPISOR_INIT(runtime_places_answer);
+    runtime_places_answer answer = SPISOR_INIT(runtime_places_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_memory_fail_at(0);
+    argument.environment = expected;
+    argument.environment_count = count;
+    CHECK(places->resolve(places->context, &argument, &wanted, NULL) == SPISOR_OK);
+    argument.environment = environment;
+    CHECK(places->resolve(places->context, &argument, &answer, &refusal) == SPISOR_OK);
+    CHECK(answer.state != NULL && wanted.state != NULL && strcmp(answer.state, wanted.state) == 0);
+    CHECK(answer.cache != NULL && wanted.cache != NULL && strcmp(answer.cache, wanted.cache) == 0);
+    places->release_answer(places->context, &answer);
+    places->release_answer(places->context, &wanted);
+    spisor_release_refusal(NULL, &refusal);
+}
+
+#if defined(_WIN32)
+
+/** Windows names variables ignoring case, so places read UserProfile and LocalAppData as the variables they are. */
+static void it_reads_a_name_in_any_case(void) {
+    static const runtime_variable upper[2] = {{"USERPROFILE", ABSOLUTE_PLACE}, {"LOCALAPPDATA", ABSOLUTE_PLACE}};
+    static const runtime_variable mixed[2] = {{"UserProfile", ABSOLUTE_PLACE}, {"LocalAppData", ABSOLUTE_PLACE}};
+    check_resolves_alike(upper, mixed, 2);
+}
+
+#else
+
+/** Elsewhere names are compared byte for byte, so Path beside PATH is two variables, and both are kept. */
+static void it_keeps_names_that_differ_in_case(void) {
+    static const runtime_variable plain[1] = {{"HOME", ABSOLUTE_PLACE}};
+    static const runtime_variable both[3] = {{"HOME", ABSOLUTE_PLACE}, {"Path", "/one"}, {"PATH", "/two"}};
+    check_resolves_alike(plain, both, 1);
+    check_resolves_alike(both, both, 3);
+    CHECK(setenv("SpisorEnvironmentCase", "lower", 1) == 0 && setenv("SPISORENVIRONMENTCASE", "upper", 1) == 0);
+    spisor_memory_fail_at(0);
+    cJSON *environment = runtime_process_environment();
+    CHECK(environment != NULL);
+    CHECK(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SpisorEnvironmentCase")) != NULL &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SpisorEnvironmentCase")),
+                 "lower") == 0);
+    CHECK(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISORENVIRONMENTCASE")) != NULL &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SPISORENVIRONMENTCASE")),
+                 "upper") == 0);
+    cJSON_Delete(environment);
+    unsetenv("SpisorEnvironmentCase");
+    unsetenv("SPISORENVIRONMENTCASE");
+}
+
+#endif
+
 int main(void) {
     static const runtime_variable holding_equals[1] = {{"A=B", "1"}};
     static const runtime_variable empty_name[1] = {{"", "1"}};
     static const runtime_variable named_twice[2] = {{"A", "1"}, {"A", "2"}};
     static const runtime_variable no_value[1] = {{"A", NULL}};
-    static const refused_environment environments[5] = {{"a name holding =", holding_equals, 1},
+    static const runtime_variable named_twice_in_another_case[2] = {{"Path", "1"}, {"PATH", "2"}};
+    static const refused_environment environments[6] = {{"a name holding =", holding_equals, 1},
                                                         {"an empty name", empty_name, 1},
                                                         {"a name given twice", named_twice, 2},
                                                         {"a variable without a value", no_value, 1},
-                                                        {"a count without variables", NULL, 1}};
+                                                        {"a count without variables", NULL, 1},
+                                                        {"a name given twice in another case",
+                                                         named_twice_in_another_case, 2}};
     static const struct {
         const char *operation;
         environment_call call;
@@ -236,10 +306,15 @@ int main(void) {
     spisor_json_use_library_allocator();
     uint64_t allowed = refusal_allocations();
     for (size_t call = 0; call < 12; call++) {
-        for (size_t environment = 0; environment < 5; environment++) {
+        for (size_t environment = 0; environment < REFUSED_ENVIRONMENT_COUNT; environment++) {
             it_refuses_before_allocating(calls[call].operation, calls[call].call, &environments[environment], allowed);
         }
     }
     it_leaves_out_a_name_that_begins_with_equals();
+#if defined(_WIN32)
+    it_reads_a_name_in_any_case();
+#else
+    it_keeps_names_that_differ_in_case();
+#endif
     return check_summary("environment_check_test");
 }

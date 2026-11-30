@@ -210,7 +210,15 @@ environment given and, on Windows, `CREATE_NO_WINDOW`, waits for it, then reads 
 whatever happened once the child ran. A failed run's `failure` is the last 4096 bytes of its standard error, where its
 error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exitCode` is never negative, a Windows code
 being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
-`run_action` as in `ui.session`. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
+`run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
+it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
+stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
+`cancelled` 1 with a failure saying so. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
+or `setsid` elsewhere, is let go on every OS, as a host an action starts to outlive it must be. A request after the child
+exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
+no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at
+once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
+on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
 spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's
 entry, run with `ui <runtime binary> [<loader>] [--window]`. It runs in the terminal, in spisor-host's place, unless
 `--window` is given or no terminal is attached; a window is started detached, so the command that opened it returns at
@@ -560,8 +568,10 @@ instead of calling cJSON directly, and is told whether memory or the text failed
   before cJSON reads the text.
 - **A duplicated key keeps its first position and its last value**, so every cJSON lookup and
   iteration over the tree sees what JavaScript sees.
-- **Environment lookups are case-sensitive, except on Windows**, where names match ignoring ASCII
-  case, as the host's `process.env` matches them.
+- **Environment names are case-sensitive, except on Windows**, where they match ordinally ignoring
+  case, as Windows compares them: every check, read and block C makes of an environment matches names
+  through `runtime_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
+  and refused, and two variables elsewhere.
 
 ## The one command
 

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "action_cancel.h"
 #include "hosts_layer_start.h"
 #include "json_service.h"
 #include "places.h"
@@ -18,6 +19,9 @@
 #define PLACES_MESSAGE "the cache and state the call names are not the places its environment resolves to"
 #define PLACES_FIX "pass the cache and state that places' resolve answers for the same environment"
 #define UNREADABLE_RESULT_MESSAGE "the result the action's run wrote could not be read as JSON"
+#define CANCELLED_FAILURE "the action was cancelled before it finished"
+#define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
+#define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
 
 static int is_same_text(const char *left, const char *right) {
@@ -97,6 +101,19 @@ static cJSON *result_value(const char *text, cJSON **refusal) {
     return value;
 }
 
+/** {exitCode, failure, cancelled: true} for a run its cancel stopped; NULL out of memory. */
+static cJSON *cancelled_answer(int64_t exit_code) {
+    cJSON *answer = cJSON_CreateObject();
+    int built = answer != NULL && cJSON_AddNumberToObject(answer, "exitCode", (double)exit_code) != NULL &&
+                cJSON_AddStringToObject(answer, "failure", CANCELLED_FAILURE) != NULL &&
+                cJSON_AddTrueToObject(answer, "cancelled") != NULL;
+    if (!built) {
+        cJSON_Delete(answer);
+        answer = NULL;
+    }
+    return answer;
+}
+
 /** {exitCode, result?, failure?}; NULL with *refusal set as result_value sets it, or with it NULL out of memory. */
 static cJSON *answer_of(int64_t exit_code, const char *text, const char *errors, cJSON **refusal) {
     cJSON *value = text == NULL ? NULL : result_value(text, refusal);
@@ -121,19 +138,22 @@ static cJSON *answer_of(int64_t exit_code, const char *text, const char *errors,
  * Runs the layer's start and answers what it did. The result file is removed whatever happened once the start was
  * attempted, since a child that ran may have written it before memory ran out.
  */
-static cJSON *run_layer(const cJSON *layer, const char *result, cJSON **refusal) {
+static cJSON *run_layer(const cJSON *layer, const char *result, runtime_processes_cancel *cancel, cJSON **refusal) {
     int64_t exit_code = 1;
     int out_of_memory = 0;
+    int cancelled = 0;
     char *errors = NULL;
     char *problem = NULL;
-    int ran = runtime_run_reporting_errors(runtime_json_text(layer, "executable"),
-                                           cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
-                                           cJSON_GetObjectItemCaseSensitive(layer, "environment"), &exit_code,
-                                           &errors, &problem);
-    char *text = runtime_take_result(result, ran && exit_code == 0 ? 0 : 1, &out_of_memory);
+    runtime_reported_run reported = {runtime_json_text(layer, "executable"),
+                                     cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
+                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel};
+    int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
+    char *text = runtime_take_result(result, ran && exit_code == 0 && !cancelled ? 0 : 1, &out_of_memory);
     cJSON *answer = NULL;
     if (!ran && problem != NULL) {
         *refusal = runtime_refusal(problem, RUNTIME_REINSTALL_FIX);
+    } else if (ran && cancelled && !out_of_memory) {
+        answer = cancelled_answer(exit_code);
     } else if (ran && !out_of_memory) {
         answer = answer_of(exit_code, text, errors, refusal);
     }
@@ -143,12 +163,12 @@ static cJSON *run_layer(const cJSON *layer, const char *result, cJSON **refusal)
     return answer;
 }
 
-cJSON *runtime_processes_run_action(const runtime_child_action_request *request, cJSON **refusal) {
+/** The run's answer once its cancel, when it has one, is its own; NULL with *refusal set as the run refuses. */
+static cJSON *run_holding_cancel(const runtime_child_action_request *request, cJSON **refusal) {
     int out_of_memory = 0;
     char *result = NULL;
     cJSON *layer = NULL;
     cJSON *answer = NULL;
-    *refusal = NULL;
     if (!places_agree(request, refusal)) {
         return NULL;
     }
@@ -157,8 +177,21 @@ cJSON *runtime_processes_run_action(const runtime_child_action_request *request,
         *refusal = runtime_refusal(RUNTIME_UNNAMED_RESULT_MESSAGE, RUNTIME_UNNAMED_RESULT_FIX);
     }
     layer = result == NULL ? NULL : action_layer(request, result, refusal);
-    answer = layer == NULL ? NULL : run_layer(layer, result, refusal);
+    answer = layer == NULL ? NULL : run_layer(layer, result, request->cancel, refusal);
     cJSON_Delete(layer);
     spisor_memory_release(result);
+    return answer;
+}
+
+cJSON *runtime_processes_run_action(const runtime_child_action_request *request, cJSON **refusal) {
+    *refusal = NULL;
+    if (request->cancel != NULL && !runtime_cancel_enter(request->cancel)) {
+        *refusal = runtime_refusal(CANCEL_HELD_MESSAGE, CANCEL_HELD_FIX);
+        return NULL;
+    }
+    cJSON *answer = run_holding_cancel(request, refusal);
+    if (request->cancel != NULL) {
+        runtime_cancel_leave(request->cancel);
+    }
     return answer;
 }
