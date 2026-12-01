@@ -12,8 +12,13 @@
  * access of its manifest with mode `listen`, whose target is a port number or `setting:<key>`. The token is what the
  * setting its manifest names as `frontDoor.placeholderAuthorization`, `setting:<key>`, holds after the placeholder's
  * `authorizationPrefix`, the text the application writes before the variable's value in its authorization. Each key is
- * read from the plugin's merged settings as its scope's config answers them. Any other layer, and a loader whose
- * standard declares no proxy, hands an empty object.
+ * read from the plugin's merged settings as its scope's config answers them. When the proxy declares `modelVariables`,
+ * each name it gives, every `{{TIER}}` in `tierModel` and `tierModelName` standing for a tier in upper case, is set to
+ * what the map in the setting the manifest names as `frontDoor.modelMap`, `setting:<key>`, assigns: each tier's first
+ * model and its name, the name defaulting to the model, and under `model` the `default` slot's first model; a setting
+ * holding no map sets none. Any other layer, and a loader whose standard declares no proxy, hands an empty object.
+ * Whether the application has a login of its own is the launch's to decide, never the run's: the run serves every
+ * launch holding it, each in an environment of its own.
  *
  * @implNote The declaration is read rather than the plugin asked: a front door listens before its activation answers,
  * on the port its declaration names, so once `started` is told it activated the declared port is the bound one. A
@@ -25,8 +30,9 @@
  * or its placeholder's `variable` as text or its `authorizationPrefix` as a string, the standard requires no plugin, or
  * the front door is not among the run's plugins, has a manifest that cannot be read, declares no fixed port it listens
  * on or no setting holding its placeholder authorization, or names a setting that is not set, holds no port from 1 to
- * 65535 or holds no token after the prefix that has no space at either end and no control character; or with it NULL
- * when memory runs out.
+ * 65535 or holds no token after the prefix that has no space at either end and no control character; when the proxy
+ * declares model variables and the front door declares no setting holding its model map, or that setting holds no
+ * object or a tier with a model whose name is not letters, digits and _ alone; or with it NULL when memory runs out.
  */
 cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal);
 
