@@ -18,6 +18,7 @@
 typedef struct fake_commit {
     char id[COMMIT_SIZE];
     char parent[COMMIT_SIZE];
+    char second_parent[COMMIT_SIZE];
     const char *file;
 } fake_commit;
 
@@ -110,6 +111,7 @@ static const char *add_commit(const char *id, const char *parent, const char *fi
     fake_commit *made = &commits[commit_count++];
     snprintf(made->id, sizeof made->id, "%s", id);
     snprintf(made->parent, sizeof made->parent, "%s", parent == NULL ? "" : parent);
+    made->second_parent[0] = '\0';
     made->file = file;
     return made->id;
 }
@@ -135,6 +137,15 @@ static const char *root_of(const fake_repo *repo) {
     return repo->root == NULL ? FAKE_ROOT : repo->root;
 }
 
+const char *fake_forge_merge(const char *label, const char *first, const char *second, const char *file) {
+    char id[COMMIT_SIZE];
+    id_of(label, id);
+    const char *made = add_commit(id, first, file);
+    fake_commit *merge = commit_by_id(made);
+    snprintf(merge->second_parent, sizeof merge->second_parent, "%s", second);
+    return made;
+}
+
 const char *fake_forge_tip(fake_repo *repo) {
     if (repo->tip != NULL) {
         return repo->tip;
@@ -152,12 +163,14 @@ const char *fake_forge_tip(fake_repo *repo) {
 
 /** Whether `from` reaches `target` along its parents. */
 static int reaches(const char *from, const char *target) {
-    for (const fake_commit *at = commit_by_id(from); at != NULL; at = commit_by_id(at->parent)) {
-        if (strcmp(at->id, target) == 0) {
-            return 1;
-        }
+    const fake_commit *at = commit_by_id(from);
+    if (at == NULL) {
+        return 0;
     }
-    return 0;
+    if (strcmp(at->id, target) == 0) {
+        return 1;
+    }
+    return reaches(at->parent, target) || reaches(at->second_parent, target);
 }
 
 /** The live repo of a number; a gone one answers NOT_FOUND, as a provider answers a deleted repo. */
@@ -304,7 +317,7 @@ static naula_status read_commit(void *context, const char *host, uint64_t number
     }
     snprintf(out->id, sizeof out->id, "%s", found->id);
     snprintf(out->first_parent, sizeof out->first_parent, "%s", found->parent);
-    out->parent_count = found->parent[0] != '\0' ? 1u : 0u;
+    out->parent_count = (found->parent[0] != '\0' ? 1u : 0u) + (found->second_parent[0] != '\0' ? 1u : 0u);
     return NAULA_OK;
 }
 

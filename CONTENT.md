@@ -552,10 +552,10 @@ the command is run again with `--accept` naming the new id, and the same id at o
 nothing until `--accept-at` names the offered places, so a copy that keeps an id and points it at a copy of the repo never
 installs unasked. The record, `<state>/marketplace-names.json`, is format 2; a record of format 1 is refused, with the fix to
 remove it. `install.by_id` then resolves the id from the remembered places through naula to the repo's true tip, where
-every home is equal, reads the index of the latest release of every home serving that tip, by number, keeps only a
-release whose version states a whole commit the true tip holds (any other is refused by name), installs the one at the
-newest commit along the tip's line into the cache (one commit's releases listing different files are refused as
-`releases-disagree`) and deploys it under the name the true tip states, and only once that has succeeded are the names
+every home is equal, reads the index of the latest release of every home serving that tip, by number, takes the
+highest `latest` they state (a lagging mirror lacking it takes no part), requires every home offering that version to
+state one whole commit the true tip holds and the same files (else `releases-disagree`, or a refusal by name), installs
+it into the cache and deploys it under the name the true tip states, and only once that has succeeded are the names
 recorded, so a failed first install records nothing. A history rewritten since naula kept its true tip (no
 admitted home that answered holds that tip any more, and every one of them serves one other line) prints both tips and installs nothing until
 `--accept-rewrite` names the offered one; accounts whose numbers the repo's

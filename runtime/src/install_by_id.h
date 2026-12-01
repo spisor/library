@@ -27,28 +27,29 @@ typedef struct runtime_install_by_id_request {
 
 /**
  * install's byId: resolves the repo the id names through naula from its `at` places to its true tip, installs the
- * plugin into cache from the newest release the homes serving that tip offer, deploys it into the plugin directory
+ * plugin into cache from a release the homes serving that tip offer, deploys it into the plugin directory
  * under the name the true tip states, and answers {id, name, fullName, homes, verdicts, releaseHome, trueTip, version,
  * commit, sha256, cacheProblem?, firstContact?}. name is the true tip's, homes the places admitted at it, verdicts
  * naula's verdict on every home it weighed as [{home, admitted, code, detail}], releaseHome the one the release was
  * read from and fullName its owner/name, commit the whole commit the index states for the version, sha256 the digest of
  * the release index, cacheProblem why naula could not keep the true tip in the cache, and firstContact true when no
- * record of these at places was kept before, so what they serve was trusted on first use. version is the index's latest
- * when omitted. A local id is refused: it has no home to install from.
+ * record of these at places was kept before, so what they serve was trusted on first use. version is the highest
+ * latest the indexes state when omitted. A local id is refused: it has no home to install from.
  *
  * @implNote Every admitted home is equal, so the release index of every home serving the true tip is read; a stale,
  * diverged, unheard or off-line home is never read, and a copy or a fork is never admitted. A release is bound to the
- * history: its version must state a whole commit the true tip holds, asked of the offering home's provider, or the
- * install is refused by name. Of the bound releases the one whose commit every other one's is held by is installed, so
- * a home that syncs commits but not releases cannot downgrade it; two releases of one commit listing different files,
- * or two commits neither of which holds the other, are refused as releases-disagree. Each index is the
+ * history: the version comes first, the one asked for or else the highest `latest` across the indexes, by the
+ * catalog's version ordering, and only the homes whose index offers it take part, so a lagging mirror neither
+ * downgrades nor blocks it. They must state one whole commit for it and list the same files, or the install is refused
+ * as releases-disagree; that commit must be one the true tip holds, asked of the offering home's provider, or the
+ * install is refused by name; and no home offering the version is a refusal naming it. Each index is the
  * weivel-index.json asset of that home's latest release, which its provider reads by number, so a name taken in
  * between cannot substitute it. Each file the index lists is checked against the index's digest by cache.install,
  * relative to the address the release offers the index at, and a file url that leaves the index's own directory is
  * refused as any catalog's is.
  *
  * What this does not close: a release is bound to a commit, never to what was built from it, so a home serving the
- * true tip that uploads a malicious build for the newest commit is installed. Closing that needs signed or
+ * true tip that uploads a malicious build of a version's commit is installed. Closing that needs signed or
  * reproducible builds.
  *
  * naula keeps the true tip under the cache's identities, where a later install starts. A rewritten history installs
