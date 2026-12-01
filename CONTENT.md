@@ -553,11 +553,13 @@ nothing until `--accept-at` names the offered places, so a copy that keeps an id
 installs unasked. The record, `<state>/marketplace-names.json`, is format 2; a record of format 1 is refused, with the fix to
 remove it. `install.by_id` then resolves the id from the remembered places through naula to the repo's true tip, where
 every home is equal, reads the index of the latest release of every home serving that tip, by number, takes the
-highest `latest` they state (a lagging mirror lacking it takes no part), requires every home offering that version to
-state one whole commit and the same files (else `releases-disagree`), requires every other home serving the tip to say
-the tip holds that commit, since no home vouches for its own release (a home that says no is named in the refusal; with
-no other such home the install goes ahead and prints a note that it is unwitnessed; a binding is about the commit, not
-the bytes, so a release only one home publishes for a commit is that home's build), installs
+highest `latest` they state (a lagging mirror lacking it takes no part, and when two or more of them publish an index
+and one alone offers the version, a note names the version and that home), requires every home offering that version
+to state one whole commit and the same files (else `releases-disagree`), requires every home serving the tip, the
+offering one included, to say the tip holds that commit (a home that says no is named in the refusal; only another home
+witnesses it, so with no other such home the install goes ahead and prints a note that only the publishing home vouched
+for it; a binding is about the commit, not the bytes, so a release only one home publishes for a commit is that home's
+build), installs
 it into the cache and deploys it under the name the true tip states, and only once that has succeeded are the names
 recorded, so a failed first install records nothing. A history rewritten since naula kept its true tip (no
 admitted home that answered holds that tip any more, and every one of them serves one other line) prints both tips and installs nothing until
