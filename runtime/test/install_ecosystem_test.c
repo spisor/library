@@ -1,5 +1,6 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
+#include "transport_hooks.h"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -921,6 +922,7 @@ static const char *self_path(const char *argument) {
 }
 
 int main(int argc, char **argv) {
+    naula_fetch_allow_plain_http(1);
     if (argc == 4 && strcmp(argv[1], "--child") == 0) {
         return run_child_install(argv[2], argv[3]);
     }

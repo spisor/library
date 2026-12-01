@@ -30,6 +30,7 @@
 #include "timestamp_text.h"
 #include "tree_snapshot.h"
 #include "pause.h"
+#include "transport_hooks.h"
 
 #define ENTRY_LOADER "entry-loader"
 #define CLAUDE_LOADER "claude-loader"
@@ -1796,6 +1797,7 @@ int main(int argc, char **argv) {
     uint64_t first = argc > 2 ? strtoull(argv[2], NULL, 10) : 1;
     uint64_t last = argc > 3 ? strtoull(argv[3], NULL, 10) : 0;
     spisor_json_use_library_allocator();
+    naula_fetch_allow_plain_http(1);
     install = runtime_install_definition_of();
     if (is_selected(only, entry.label) && strcmp(only, refused_entry.label) != 0) {
         every_failure_of(&entry, SPISOR_OK, first == 0 ? 1 : first, last);

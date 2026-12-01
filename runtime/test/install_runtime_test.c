@@ -13,6 +13,8 @@
 #include "install_runtime.h"
 #include "process_run.h"
 
+#include "transport_hooks.h"
+
 #define TEST_VERSION "1.2.3"
 #define MINIMUM "22.18.0"
 #if defined(_WIN32)
@@ -284,6 +286,19 @@ static void refuses_a_platform_with_no_pinned_build(void) {
     cJSON_AddStringToObject(argument, "platform", "aix-ppc64");
     catalog_answer answer = install_call(INSTALL_RUNTIME, argument);
     expect_cache_refusal_refused(answer, "aix-ppc64", "no pinned build");
+    cJSON_Delete(answer.tree);
+    CHECK(!exists_in(fixture.base.cache, "runtimes"));
+    finish_runtime(&fixture);
+}
+
+/** Outside a test that allows plain http, an archive pinned at any url but an https one is refused before a fetch. */
+static void refuses_a_pinned_archive_that_is_not_served_over_https(void) {
+    runtime_fixture fixture;
+    start_runtime(&fixture, "not-https", NULL);
+    naula_fetch_allow_plain_http(0);
+    catalog_answer answer = acquire(&fixture);
+    naula_fetch_allow_plain_http(1);
+    expect_cache_refusal_refused(answer, "which is not an https url", "a pin served from a file url");
     cJSON_Delete(answer.tree);
     CHECK(!exists_in(fixture.base.cache, "runtimes"));
     finish_runtime(&fixture);
@@ -674,6 +689,7 @@ static void unpacks_into_a_cache_deeper_than_the_windows_path_limit(void) {
 int main(void) {
     node_archive_stem(TEST_VERSION, STEM, sizeof STEM);
     snprintf(ARCHIVE_NAME, sizeof ARCHIVE_NAME, "%s" ARCHIVE_ENDING, STEM);
+    naula_fetch_allow_plain_http(1);
     acquires_the_pinned_runtime_and_answers_its_executable();
     names_the_archive_and_its_folder_from_the_pin_never_from_its_url();
     refuses_a_pinned_version_reaching_outside_its_folder();
@@ -685,6 +701,7 @@ int main(void) {
     removes_the_runtime_versions_no_longer_pinned();
     refuses_an_archive_whose_hash_differs_from_the_pin_and_leaves_no_executable();
     refuses_a_platform_with_no_pinned_build();
+    refuses_a_pinned_archive_that_is_not_served_over_https();
     refuses_a_cache_with_no_typescript_host_to_read_the_pin_from();
     refuses_a_typescript_host_whose_host_json_pins_no_node();
     refuses_two_installed_javascript_items_that_pin_different_nodes_naming_both();
