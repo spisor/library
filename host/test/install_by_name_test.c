@@ -221,8 +221,10 @@ static void installs_by_name_and_prints_the_warnings(void) {
     expect_contains(run.out, "\"name\": \"greeter\"", "the installed name");
     expect_contains(run.out, "\"code\": \"admitted\"", "naula's verdict on the home");
     expect_contains(run.out, "\"firstContact\": true", "the first install trusted first contact");
-    expect_contains(run.err, "note: no other home serving the true tip of git:0000000000000000000000000000000000000005 "
-                             "could witness the commit its release states", "the note on an unwitnessed release");
+    expect_contains(run.err,
+                    "note: only forge:5, the home that published this release of "
+                    "git:0000000000000000000000000000000000000005, vouched that its commit is on the true tip\n",
+                    "the note on an unwitnessed release");
     expect_contains(run.err,
                     "note: naula kept no record of the places of git:0000000000000000000000000000000000000005 before "
                     "this install\n",

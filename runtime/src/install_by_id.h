@@ -42,9 +42,10 @@ typedef struct runtime_install_by_id_request {
  * history: the version comes first, the one asked for or else the highest `latest` across the indexes, by the catalog's
  * version ordering, and only the homes whose index offers it take part, so a lagging mirror neither downgrades nor
  * blocks it. They must state one whole commit for it and list the same files, or the install is refused as
- * releases-disagree; every other home serving the true tip must say the true tip holds that commit, since no home
- * vouches for its own release, or the install is refused naming the home that did not, and with no other such home
- * there is no witness and the answer says unwitnessed; and no home offering the version is a refusal naming it. Each
+ * releases-disagree; every home serving the true tip must say the true tip holds that commit, the offering one
+ * included, which catches an honest mistake, or the install is refused naming the home that did not; only another
+ * home witnesses it, since no home vouches for its own release, so with no other such home the answer says
+ * unwitnessed; and no home offering the version is a refusal naming it. Each
  * index is the weivel-index.json asset of that home's latest release, which its provider reads by number, so a name
  * taken in between cannot substitute it. Each file the index lists is checked against the index's digest by
  * cache.install, relative to the address the release offers the index at, and a file url that leaves the index's own

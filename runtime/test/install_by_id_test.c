@@ -602,7 +602,7 @@ static void a_lying_offerer_is_refused_when_another_serving_home_says_no(void) {
     forget_owned();
 }
 
-/** alpha is the only home serving the true tip: nothing but alpha can say its commit is there, so the answer says so. */
+/** alpha is the only home serving the true tip: no other home can witness its commit, so the answer says so. */
 static void a_lone_serving_home_installs_unwitnessed(void) {
     fake_forge_reset();
     add_released(5, "alpha", fake_forge_file("greeter", FAKE_HOME("alpha")));
@@ -611,6 +611,20 @@ static void a_lone_serving_home_installs_unwitnessed(void) {
         CHECK(is_flagged(answer, "unwitnessed"));
     }
     cJSON_Delete(answer.tree);
+}
+
+/** alpha alone serves the true tip and publishes a build of a commit off it, as from an unmerged branch. */
+static void a_lone_serving_home_is_asked_about_its_own_release(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha"));
+    const char *unmerged = fake_forge_grow("unmerged", NULL, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", file);
+    offer_release(alpha, "release-unmerged", PLUGIN_ENTRY, unmerged);
+    catalog_answer answer = install_with("lone-unmerged", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "forge:5, which serves the true tip", "an unmerged branch's build"));
+    CHECK(!exists_in_scratch("lone-unmerged/plugins"));
+    cJSON_Delete(answer.tree);
+    forget_owned();
 }
 
 /** alpha and bee both offer 1.0.0, each stating another commit of the true tip's line: neither is installed. */
@@ -781,6 +795,7 @@ static void run_against_the_forge(void) {
     an_index_stating_no_whole_commit_is_refused();
     a_lying_offerer_is_refused_when_another_serving_home_says_no();
     a_lone_serving_home_installs_unwitnessed();
+    a_lone_serving_home_is_asked_about_its_own_release();
     offerers_of_one_version_stating_different_commits_are_refused();
     a_witness_that_cannot_answer_refuses_the_install();
     a_witnessed_release_says_nothing_of_witnesses();
