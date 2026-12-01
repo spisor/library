@@ -524,7 +524,8 @@ powershell -ExecutionPolicy Bypass -File install/install.ps1 <path to catalog.js
 list with `marketplace.build`, stamping it with the current UTC time, and writes it to `--out` atomically, creating the folder
 it lies in. `--out` may not be the list itself. A list and its copy are format 2. Each entry is resolved through naula from
 its `at` places along the repo's own history to its true tip, and the copy carries the places beside the name that
-tip states and the owner/name of the first home, in naula's order, serving it. A copy already at `--out` is the
+tip states and the owner/name of the first home, in naula's order, serving it. Every entry is marked `firstContact`:
+a build keeps no record, so what each entry's places serve is trusted on first use. A copy already at `--out` is the
 previous copy: an entry naula answers nothing current for is carried over from it unchanged, or, when it has none, printed as skipped with its reason, and
 the copy is still written. `--token-env` names an environment variable holding an access token, which naula's providers send
 only to the host the places name (never to another host, a redirect included) and which is never printed or written.
@@ -561,7 +562,8 @@ admitted home that answered holds that tip any more, and every one of them serve
 records disagree on, which a deleted and re-registered account also causes, print each account and both numbers and install
 nothing until `--accept-number` lists each one as `<account>=<number>`; a refusal that is neither is printed as a refusal,
 and the four flags are never taken for each other. A cache naula could not keep the true tip in is printed as a
-warning. The JSON of what was installed is printed, then what `install.warnings` finds the plugin
+warning, and an install whose places had no record kept before prints a note that it trusted first contact. The JSON of
+what was installed, naula's verdict on every home among it, is printed, then what `install.warnings` finds the plugin
 depends on by a name. Everything printed that came from a source, a copy or a refusal is printed with its control characters
 escaped; the command takes no `--catalog` or `--plugin`.
 
