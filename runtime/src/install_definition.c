@@ -844,6 +844,7 @@ static spisor_status fill_by_id(const cJSON *answered, void *filled) {
                            (void **)&answer->disputes, &answer->dispute_count);
     }
     answer->needs_rewrite_acceptance = is_true(answered, "needsRewriteAcceptance");
+    answer->unwitnessed = is_true(answered, "unwitnessed");
     answer->first_contact = is_true(answered, "firstContact");
     answer->needs_number_acceptance = is_true(answered, "needsNumberAcceptance");
     return status;

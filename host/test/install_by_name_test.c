@@ -221,6 +221,8 @@ static void installs_by_name_and_prints_the_warnings(void) {
     expect_contains(run.out, "\"name\": \"greeter\"", "the installed name");
     expect_contains(run.out, "\"code\": \"admitted\"", "naula's verdict on the home");
     expect_contains(run.out, "\"firstContact\": true", "the first install trusted first contact");
+    expect_contains(run.err, "note: no other home serving the true tip of git:0000000000000000000000000000000000000005 "
+                             "could witness the commit its release states", "the note on an unwitnessed release");
     expect_contains(run.err, "note: git:0000000000000000000000000000000000000005 was trusted on first contact",
                     "the note on first contact");
     expect_contains(run.err, "warning: git:0000000000000000000000000000000000000005: left-pad: ", "the warning for the dependency by name");

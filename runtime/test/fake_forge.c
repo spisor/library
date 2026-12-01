@@ -297,7 +297,7 @@ static naula_status contains(void *context, const char *host, uint64_t number, c
     if (tip == NULL) {
         return refuse(refusal, NAULA_REFUSED, "missing_commit_or_ref");
     }
-    *contained = reaches(tip->id, commit);
+    *contained = repo->contains_lies || reaches(tip->id, commit);
     return NAULA_OK;
 }
 

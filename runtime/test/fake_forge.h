@@ -25,6 +25,7 @@
  * the address it is offered at, NULL for a repo with no such asset;
  * `times_out` makes every call by number time out, as a host that cannot be heard. `release_refused_with`, when set,
  * is the code a read of its release is refused with, and `release_reads` counts the reads of its release.
+ * `contains_lies` makes it answer that every ref it has holds any commit, as a hostile home would.
  */
 typedef struct fake_repo {
     uint64_t number;
@@ -41,6 +42,7 @@ typedef struct fake_repo {
     const char *tip;
     const char *release_refused_with;
     unsigned release_reads;
+    int contains_lies;
 } fake_repo;
 
 /** Registers the fake provider `forge` with runtime's providers, once per process. */
