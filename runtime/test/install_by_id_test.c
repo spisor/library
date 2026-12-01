@@ -75,11 +75,12 @@ static void add_file_reference(cJSON *files, const char *key, const char *url_pr
 }
 
 /** The catalog item a release publishes; its file urls are file_name beside the index when url_prefix is NULL. */
-static cJSON *release_item(const char *url_prefix, const char *entry_digest_text, const char *commit) {
+static cJSON *release_item_of(const char *url_prefix, const char *entry_digest_text, const char *commit,
+                              const char *version_name) {
     cJSON *item = cJSON_CreateObject();
     cJSON_AddStringToObject(item, "kind", "plugin");
-    cJSON_AddStringToObject(item, "latest", "1.0.0");
-    cJSON *version = cJSON_AddObjectToObject(cJSON_AddObjectToObject(item, "versions"), "1.0.0");
+    cJSON_AddStringToObject(item, "latest", version_name);
+    cJSON *version = cJSON_AddObjectToObject(cJSON_AddObjectToObject(item, "versions"), version_name);
     cJSON_AddStringToObject(version, "commit", commit);
     cJSON *files = cJSON_AddObjectToObject(version, "files");
     add_file_reference(files, "plugin.json", url_prefix, "plugin.json", PLUGIN_MANIFEST);
@@ -87,18 +88,27 @@ static cJSON *release_item(const char *url_prefix, const char *entry_digest_text
     return item;
 }
 
-static void write_release(const char *directory, const char *entry_digest_text, const char *commit) {
+static cJSON *release_item(const char *url_prefix, const char *entry_digest_text, const char *commit) {
+    return release_item_of(url_prefix, entry_digest_text, commit, "1.0.0");
+}
+
+static void write_release_of(const char *directory, const char *entry_digest_text, const char *commit,
+                             const char *version) {
     char relative[128];
     snprintf(relative, sizeof relative, "%s/plugin.json", directory);
     write_in_scratch(relative, PLUGIN_MANIFEST);
     snprintf(relative, sizeof relative, "%s/index.js", directory);
     write_in_scratch(relative, PLUGIN_ENTRY);
-    cJSON *item = release_item(NULL, entry_digest_text, commit);
+    cJSON *item = release_item_of(NULL, entry_digest_text, commit, version);
     char *index = cJSON_PrintUnformatted(item);
     snprintf(relative, sizeof relative, "%s/weivel-index.json", directory);
     write_in_scratch(relative, index);
     cJSON_free(index);
     cJSON_Delete(item);
+}
+
+static void write_release(const char *directory, const char *entry_digest_text, const char *commit) {
+    write_release_of(directory, entry_digest_text, commit, "1.0.0");
 }
 
 static char *read_scratch(const char *relative);
@@ -490,14 +500,78 @@ static const char *own(char *text) {
     return text;
 }
 
-/** Gives the repo a release written under `directory` whose version states `commit`, its entry `entry_text`. */
-static fake_repo *offer_release(fake_repo *repo, const char *directory, const char *entry_text, const char *commit) {
+/** Gives the repo a release of `version` written under `directory`, stating `commit`, its entry `entry_text`. */
+static fake_repo *offer_version(fake_repo *repo, const char *directory, const char *entry_text, const char *commit,
+                                const char *version) {
     char relative[160];
-    write_release(directory, entry_text, commit);
+    write_release_of(directory, entry_text, commit, version);
     snprintf(relative, sizeof relative, "%s/weivel-index.json", directory);
     repo->index = own(read_scratch(relative));
     repo->index_url = own(index_url_of(directory));
     return repo;
+}
+
+static fake_repo *offer_release(fake_repo *repo, const char *directory, const char *entry_text, const char *commit) {
+    return offer_version(repo, directory, entry_text, commit, "1.0.0");
+}
+
+/**
+ * 2.0.0 is released from the main line on alpha, and 1.4.1 from a maintenance line merged into it on bee, so neither
+ * commit holds the other. The highest latest wins, and a pinned version installs the one offering it.
+ */
+static void a_maintenance_release_on_a_merged_line_beside_the_newest_installs_by_version(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *base = fake_forge_grow("base", NULL, file);
+    const char *main_line = fake_forge_grow("two-oh", base, file);
+    const char *maintenance = fake_forge_grow("one-four-one", base, file);
+    const char *tip = fake_forge_merge("merged", main_line, maintenance, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = tip;
+    offer_version(alpha, "release-two", PLUGIN_ENTRY, main_line, "2.0.0");
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = tip;
+    offer_version(bee, "release-one-four", PLUGIN_ENTRY, maintenance, "1.4.1");
+    catalog_answer newest = install_with("versions", FAKE_ID, "forge:6", NULL);
+    if (succeeded(newest, "the highest latest")) {
+        check_text(text_at(newest.tree, "version"), "2.0.0", "the highest latest");
+        check_text(text_at(newest.tree, "releaseHome"), "forge:5", "the home offering it");
+    }
+    cJSON_Delete(newest.tree);
+    catalog_answer pinned = install_with("versions", FAKE_ID, "forge:6", "{\"version\":\"1.4.1\"}");
+    if (succeeded(pinned, "a pinned maintenance version")) {
+        check_text(text_at(pinned.tree, "version"), "1.4.1", "the pinned version");
+        check_text(text_at(pinned.tree, "commit"), maintenance, "its commit on the merged line");
+    }
+    cJSON_Delete(pinned.tree);
+    forget_owned();
+}
+
+/** alpha, the place of at, lags at 1.0.0; bee offers 1.1.0. Pinned or not, alpha takes no part. */
+static void a_lagging_mirror_lacking_the_version_is_ignored(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = second;
+    offer_version(alpha, "release-lagging", PLUGIN_ENTRY, first, "1.0.0");
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = second;
+    offer_version(bee, "release-current", PLUGIN_ENTRY, second, "1.1.0");
+    catalog_answer latest = install_with("lagging", FAKE_ID, "forge:5", NULL);
+    if (succeeded(latest, "past a lagging mirror")) {
+        check_text(text_at(latest.tree, "version"), "1.1.0", "the version the mirror lacks");
+        check_text(text_at(latest.tree, "releaseHome"), "forge:6", "the home offering it");
+    }
+    cJSON_Delete(latest.tree);
+    catalog_answer pinned = install_with("lagging", FAKE_ID, "forge:5", "{\"version\":\"1.1.0\"}");
+    CHECK(succeeded(pinned, "a pinned version the mirror lacks"));
+    cJSON_Delete(pinned.tree);
+    catalog_answer missing = install_with("lagging", FAKE_ID, "forge:5", "{\"version\":\"9.9.9\"}");
+    CHECK(expect_cache_refusal_refused(missing, "offers version 9.9.9", "a version no home offers"));
+    cJSON_Delete(missing.tree);
+    forget_owned();
 }
 
 /** alpha's index names its version by an abbreviated commit, which no history can be checked against. */
@@ -522,30 +596,6 @@ static void an_index_stating_a_commit_off_the_true_tip_is_refused(void) {
     catalog_answer answer = install_with("elsewhere", FAKE_ID, "forge:5", NULL);
     CHECK(expect_cache_refusal_refused(answer, "which the true tip", "a commit off the true tip"));
     CHECK(!exists_in_scratch("elsewhere/plugins"));
-    cJSON_Delete(answer.tree);
-    forget_owned();
-}
-
-/**
- * alpha and bee both serve the true tip, but alpha, the place of at, still offers the release of the version before
- * it, as a mirror that syncs commits and not releases does. The newest release along the true tip's line wins.
- */
-static void the_release_of_the_newest_commit_along_the_true_tip_is_installed(void) {
-    fake_forge_reset();
-    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
-    const char *first = fake_forge_grow("first", NULL, file);
-    const char *second = fake_forge_grow("second", first, file);
-    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
-    alpha->tip = second;
-    offer_release(alpha, "release-first", PLUGIN_ENTRY, first);
-    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
-    bee->tip = second;
-    offer_release(bee, "release-second", PLUGIN_ENTRY, second);
-    catalog_answer answer = install_with("newest", FAKE_ID, "forge:5", NULL);
-    if (succeeded(answer, "the newest release")) {
-        check_text(text_at(answer.tree, "releaseHome"), "forge:6", "the home offering the newest release");
-        check_text(text_at(answer.tree, "commit"), second, "the newest commit");
-    }
     cJSON_Delete(answer.tree);
     forget_owned();
 }
@@ -666,7 +716,8 @@ static void run_against_the_forge(void) {
     a_release_without_an_index_is_refused_naming_it();
     an_index_stating_no_whole_commit_is_refused();
     an_index_stating_a_commit_off_the_true_tip_is_refused();
-    the_release_of_the_newest_commit_along_the_true_tip_is_installed();
+    a_maintenance_release_on_a_merged_line_beside_the_newest_installs_by_version();
+    a_lagging_mirror_lacking_the_version_is_ignored();
     two_releases_of_one_commit_with_different_files_are_refused();
     a_first_install_says_it_trusted_first_contact();
     a_home_not_in_history_is_never_read_for_a_release();

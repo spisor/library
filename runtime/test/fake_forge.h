@@ -64,6 +64,9 @@ fake_repo *fake_forge_add(uint64_t number, const char *account, const char *name
  */
 const char *fake_forge_grow(const char *label, const char *parent, const char *file);
 
+/** A merge commit labelled `label` whose first parent is `first` and second `second`, holding `file`. */
+const char *fake_forge_merge(const char *label, const char *first, const char *second, const char *file);
+
 /** The commit the repo's working branch serves. */
 const char *fake_forge_tip(fake_repo *repo);
 
