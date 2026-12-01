@@ -31,6 +31,8 @@
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 
+#include "naula/transport.h"
+
 #if defined(_WIN32)
 #include <process.h>
 #include <windows.h>
@@ -135,6 +137,16 @@ static int ends_with(const char *text, const char *ending) {
     size_t length = strlen(text);
     size_t ending_length = strlen(ending);
     return length >= ending_length && strcmp(text + length - ending_length, ending) == 0;
+}
+
+/**
+ * Whether url is an https one, or any url the fetch reads while a test lets the transport take plain http.
+ *
+ * @implNote The shipped transport never takes plain http, so only a test aims an install at a local archive, as the
+ * lookup by id does, and a shipped pin is https alone, as stage-bundle requires when it builds the pin.
+ */
+static int is_fetchable_pin(const char *url) {
+    return strncmp(url, "https://", 8) == 0 || naula_fetch_plain_http_is_allowed();
 }
 
 static cJSON *refused(const char *message, const char *subject, const char *fix) {
@@ -554,6 +566,11 @@ static cJSON *acquire_pinned(const node_pin *pin, const char *cache, const char 
     runtime.zip = ends_with(runtime.build.url, ZIP_ENDING);
     if (!runtime.zip && !ends_with(runtime.build.url, TAR_GZ_ENDING)) {
         *refusal = unpinned_refusal(pin, " is pinned to an archive that is neither a .zip nor a .tar.gz: ",
+                                    runtime.build.url);
+        return NULL;
+    }
+    if (!is_fetchable_pin(runtime.build.url)) {
+        *refusal = unpinned_refusal(pin, " is pinned to an archive at a url which is not an https url: ",
                                     runtime.build.url);
         return NULL;
     }

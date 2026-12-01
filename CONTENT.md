@@ -648,7 +648,8 @@ files. The host data carries `inProcessEntry` and the Node every JavaScript host
 builds}`: the pin and each platform's archive with its SHA-256 come from `host/bundle/node.json`, copied from
 nodejs.org's `SHASUMS256.txt` and never computed from a download, and the minimum, the lowest Node a `PATH` may offer
 instead, is weivel/typescript's `engines.node`. The script refuses a pin older than that minimum, a build that is not
-an https archive with a SHA-256, and a pin with no build for this platform. Moving Node is a change to `node.json` and
+an https archive with a SHA-256, and a pin with no build for this platform, and install refuses a pinned archive
+whose url is not https as well. Moving Node is a change to `node.json` and
 a new `typescript-host`, never to `runtime`; every installed item started on `javascript` that pins Node must pin the
 same one.
 
