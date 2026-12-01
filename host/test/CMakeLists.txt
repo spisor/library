@@ -186,3 +186,9 @@ host_executable(variables_json_test variables_json_test variables_json_test.c $<
     ${host_test_runtime_objects})
 target_include_directories(variables_json_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 add_test(NAME host_variables_json_test COMMAND variables_json_test)
+
+host_executable(application_environment_test application_environment_test application_environment_test.c
+    $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
+target_include_directories(application_environment_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+target_compile_definitions(application_environment_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME host_application_environment_test COMMAND application_environment_test)

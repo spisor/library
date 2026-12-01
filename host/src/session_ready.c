@@ -2,6 +2,7 @@
 
 #include "host_definition.h"
 #include "host_service.h"
+#include "own_login.h"
 #include "paths.h"
 #include "processes_ready.h"
 #include "ready_timeout.h"
@@ -39,6 +40,27 @@ static void remove_name(cJSON *environment, const char *name) {
         }
         variable = next;
     }
+}
+
+static const cJSON *member(const cJSON *object, const char *name) {
+    return cJSON_GetObjectItemCaseSensitive(object, name);
+}
+
+cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *standard) {
+    const cJSON *proxy = member(member(standard, "application"), "proxy");
+    const char *placeholder = cJSON_GetStringValue(member(member(proxy, "placeholder"), "variable"));
+    const char *token = placeholder == NULL ? NULL : cJSON_GetStringValue(member(published, placeholder));
+    int out_of_memory = 0;
+    int own_login =
+        token != NULL && host_has_own_login(base, member(proxy, "ownLogin"), placeholder, token, &out_of_memory);
+    cJSON *handed = out_of_memory ? NULL : cJSON_Duplicate(published, 1);
+    cJSON *merged;
+    if (handed != NULL && own_login) {
+        cJSON_DeleteItemFromObjectCaseSensitive(handed, placeholder);
+    }
+    merged = handed == NULL ? NULL : host_overlay_environment(base, handed);
+    cJSON_Delete(handed);
+    return merged;
 }
 
 cJSON *host_overlay_environment(const cJSON *base, const cJSON *published) {

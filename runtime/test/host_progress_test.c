@@ -493,6 +493,92 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
     }
 }
 
+#define MODELS_STANDARD                                                                                          \
+    "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "                      \
+    "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "                         \
+    "\"modelVariables\": {\"tierModel\": \"ACME_DEFAULT_{{TIER}}_MODEL\", "                                    \
+    "\"tierModelName\": \"ACME_DEFAULT_{{TIER}}_MODEL_NAME\", \"model\": \"ACME_MODEL\"}}}}"
+#define MODEL_MAP_MANIFEST                                                                                        \
+    "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                 \
+    "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"modelMap\": \"setting:routing.modelMap\"}, " \
+    "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
+#define HANDED_BASE "\"WHERE\": \"http://127.0.0.1:43123\", \"TOKEN\": \"sk-ant-loader-proxy\""
+
+/** The ready record's environment of a front door run declaring its model map, as `settings` and `standard` set. */
+static void expect_models_handed(const char *settings, const char *standard, const char *expected, const char *label) {
+    started_run run = serving_with_standard(label, MODEL_MAP_MANIFEST, settings, standard);
+    cJSON *record = ready_record();
+    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), expected, label);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, label);
+    finish_base();
+}
+
+/**
+ * The model variables are the standard's data and their values the front door's map: each tier's first model and its
+ * name, the name defaulting to the model, and the default slot's first model under the standard's `model` variable. A
+ * tier whose chain is empty names no model, and every {{TIER}} in a name stands for the tier in upper case.
+ */
+static void a_front_door_hands_the_models_its_map_assigns_under_the_names_its_standard_declares(void) {
+    expect_models_handed("{\"routing\": {\"modelMap\": {"
+                         "\"opus\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}], "
+                         "\"sonnet\": [], \"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}], "
+                         "\"default\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}]}}}",
+                         MODELS_STANDARD,
+                         "{" HANDED_BASE ", \"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", "
+                         "\"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\", \"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", "
+                         "\"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\", \"ACME_MODEL\": \"m-opus\"}",
+                         "a map's models under the standard's names");
+    expect_models_handed("{\"routing\": {\"modelMap\": {\"opus\": [{\"model\": \"m-opus\"}]}}}",
+                         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+                         "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
+                         "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
+                         "{" HANDED_BASE ", \"ZED_OPUS_OR_OPUS\": \"m-opus\"}",
+                         "every tier placeholder replaced, and only the declared names written");
+}
+
+/** A front door whose user stored no map hands the address and the placeholder alone, as before any map is chosen. */
+static void a_front_door_with_no_stored_map_hands_no_models(void) {
+    expect_models_handed("{}", MODELS_STANDARD, "{" HANDED_BASE "}", "no stored map");
+}
+
+/** A standard naming no model variables hands none, whatever the front door's map holds. */
+static void a_standard_naming_no_model_variables_hands_no_models(void) {
+    expect_models_handed("{\"routing\": {\"modelMap\": {\"opus\": [{\"model\": \"m-opus\"}]}}}",
+                         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+                         "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}",
+                         "{" HANDED_BASE "}", "a standard naming no model variables");
+}
+
+/**
+ * A standard naming model variables over a front door that declares no map, or a map that cannot name them, is refused
+ * rather than handed the application without the models its loader promises.
+ */
+static void a_front_door_with_no_usable_model_map_publishes_a_refusal(void) {
+    expect_front_door_refused(serving_with_standard("front-door-without-model-map", LISTENING_MANIFEST, PORT_SETTING,
+                                                    MODELS_STANDARD),
+                              "a, the front door of " LOADER ", declares no setting holding its model map",
+                              "install a version of a that declares the setting holding its model map as "
+                              "frontDoor.modelMap, setting:<key>",
+                              "a front door declaring no model map");
+    expect_front_door_refused(serving_with_standard("front-door-model-map-no-object", MODEL_MAP_MANIFEST,
+                                                    "{\"routing\": {\"modelMap\": [\"m-opus\"]}}", MODELS_STANDARD),
+                              "a, the front door of " LOADER ", takes its model map from its setting "
+                              "routing.modelMap, which holds no object of tiers to lists of models",
+                              "set routing.modelMap of a to an object of tiers to lists of {model, name}, or remove it",
+                              "a model map that is no object");
+    expect_front_door_refused(serving_with_standard("front-door-model-map-unnamable-tier", MODEL_MAP_MANIFEST,
+                                                    "{\"routing\": {\"modelMap\": {\"op=us\": [{\"model\": \"m\"}]}}}",
+                                                    MODELS_STANDARD),
+                              "takes its model map from its setting routing.modelMap, whose tier \"op=us\" cannot "
+                              "stand in a variable name",
+                              "set routing.modelMap of a with every tier named by letters, digits and _ alone",
+                              "a tier that cannot stand in a variable name");
+}
+
 /** Writes `settings_json`, merged into the updates fixture's settings, as the loader's application settings. */
 static void enable_plugins(const char *settings_json) {
     cJSON *settings = settings_with(settings_json);
@@ -1134,6 +1220,10 @@ int main(void) {
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
+    a_front_door_hands_the_models_its_map_assigns_under_the_names_its_standard_declares();
+    a_front_door_with_no_stored_map_hands_no_models();
+    a_standard_naming_no_model_variables_hands_no_models();
+    a_front_door_with_no_usable_model_map_publishes_a_refusal();
     a_layer_not_holding_the_front_door_publishes_an_empty_environment();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();

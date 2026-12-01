@@ -198,7 +198,10 @@ entry of `L-host`'s bundle as that catalog item's runtime says: a native one run
 runtime are two layers, each started from its own item. A layer reads each plugin's language from the catalog
 spisor-host's settings name, since install records the catalog source there alone. `spisor-host launch` holds the front
 door's layer and waits for it to be ready before it starts the others, whose session starts reuse the run the front
-door recorded, then starts the application with the front door's environment; `spisor-host action` runs the one layer
+door recorded, then starts the application with the front door's environment, but for the placeholder when the
+application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
+holds text, the placeholder's variable holds another token, or its state file records an account), which launch
+decides in its own environment since one run serves every launch holding it; `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.
 
@@ -235,7 +238,11 @@ door of a loader whose standard declares `application.proxy` publishes the proxy
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
 so the plugin reports nothing, and hands the application the token that setting holds after the standard's
-`authorizationPrefix`, so the placeholder has one owner (S-126); any other layer, and a loader with no proxy, publishes an empty environment (S-114). `tick` is a
+`authorizationPrefix`, so the placeholder has one owner (S-126). When the proxy declares `modelVariables` (`tierModel`
+and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), the run sets them from the map
+in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`: each tier's first model and its name,
+the name defaulting to the model, and the `default` slot's first model; a setting holding no map sets none. Any other
+layer, and a loader with no proxy, publishes an empty environment (S-114). `tick` is a
 SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking
