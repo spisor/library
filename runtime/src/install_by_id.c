@@ -549,9 +549,10 @@ static const offered_release *agreed_offer(const install_request *request, offer
 }
 
 /**
- * Whether every other home serving the true tip says the true tip holds the offer's commit, since no home vouches for
- * its own release (naula's custody, spec 5.3). With no other such home there is no witness: the install goes ahead and
- * `unwitnessed` is set. 1 when no witness disagrees; 0 with a refusal naming the one that did, or without one out of
+ * Whether every home serving the true tip says the true tip holds the offer's commit. Only another home witnesses it,
+ * since no home vouches for its own release (naula's custody, spec 5.3); the offering home is asked as well, which
+ * catches an honest mistake such as an unmerged branch's build. With no other such home the install goes ahead and
+ * `unwitnessed` is set. 1 when no home disagrees; 0 with a refusal naming the one that did, or without one out of
  * memory.
  */
 static int is_witnessed(install_request *request, const naula_resolution *resolution, const offered_release *offer,
@@ -559,7 +560,7 @@ static int is_witnessed(install_request *request, const naula_resolution *resolu
     size_t witnesses = 0;
     for (size_t index = 0; index < resolution->home_count; index++) {
         release_home witness;
-        if (!release_home_at(resolution, index, &witness) || strcmp(witness.place, offer->home.place) == 0) {
+        if (!release_home_at(resolution, index, &witness)) {
             continue;
         }
         naula_refusal refused = empty_refusal();
@@ -578,7 +579,7 @@ static int is_witnessed(install_request *request, const naula_resolution *resolu
                    request->install->id, offer->version);
             return 0;
         }
-        witnesses++;
+        witnesses += strcmp(witness.place, offer->home.place) != 0;
     }
     request->unwitnessed = witnesses == 0;
     return 1;

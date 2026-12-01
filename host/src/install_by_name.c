@@ -278,11 +278,14 @@ static int print_installed(const host_context *context, const runtime_install_by
     }
     if (installed->unwitnessed) {
         char *shown = host_printable(installed->id);
-        host_write(1, "note: no other home serving the true tip of ");
+        char *home = host_printable(installed->release_home);
+        host_write(1, "note: only ");
+        host_write(1, home == NULL ? "" : home);
+        host_write(1, ", the home that published this release of ");
         host_write(1, shown == NULL ? "" : shown);
-        host_write(1, " could witness the commit its release states, so only the home that published it says it is "
-                      "on the repo's history\n");
+        host_write(1, ", vouched that its commit is on the true tip\n");
         spisor_memory_release(shown);
+        spisor_memory_release(home);
     }
     if (installed->first_contact) {
         char *shown = host_printable(installed->id);
