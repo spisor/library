@@ -315,9 +315,8 @@ static int was_listed(const runtime_directory_listing *before, const char *name)
 }
 
 /**
- * Whether the resolve trusted first contact: a record of the id that was not there before is this `at`'s own, new
- * one. With no record written, a cache naula could not keep is read as first contact, since nothing shows a record
- * was used.
+ * Whether the cache folder showed no record of this `at` before the resolve: a record of the id there after that was
+ * not there before, or a cache naula reports it kept none of with no new record.
  */
 static int is_first_contact(const runtime_identity_request *request, const runtime_directory_listing *before,
                             int listed_before, const runtime_directory_listing *after, int listed_after,
@@ -345,6 +344,9 @@ naula_status runtime_identity_resolve(const runtime_identity_request *request, n
     int listed_before = 0;
     int listed_after = 0;
     memset(&after, 0, sizeof after);
+    if (first_contact == NULL) {
+        return resolve_through_naula(request, resolution, acceptance, refusal);
+    }
     *first_contact = 0;
     naula_status status = list_records(request, &before, &listed_before);
     if (status == NAULA_OK) {

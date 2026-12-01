@@ -77,7 +77,7 @@
             "fix": "write owner/name, for example \"spisor/runtime\""
           },
           "firstContact": {
-            "description": "Set by every build: the build keeps no record, so the history each entry's places serve was trusted on first use.",
+            "description": "Set by every build, which keeps no record of any entry's places.",
             "const": true,
             "fix": "leave firstContact as the build wrote it, true"
           },

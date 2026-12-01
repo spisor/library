@@ -67,9 +67,10 @@ int runtime_identity_needs_the_user(naula_status status, const naula_refusal *re
  * take; OUT_OF_MEMORY; any other status is naula's refusal of the id. `acceptance` is filled whatever the answer: a
  * declined rewrite answers REFUSED `history-rewritten`, a declined number may still answer OK. Trust starts at the
  * cache's true tip, never at a commit the caller names, since no marketplace entry or names record carries a commit.
- * `first_contact` is set to 1 when this `at` had no record of its own in the cache before the resolve, so the answer
- * trusted what its places serve (spec 5.5): with no cache, when the record is new, or when naula kept none and nothing
- * shows one was there; 0 otherwise.
+ * `first_contact`, NULL to skip it, is set to 1 when the cache folder showed no record of this `at` before the resolve:
+ * with no cache, when a record of the id is there after that was not there before, or when naula reports it kept none
+ * and no new one is there; 0 otherwise. It says only what the folder showed, never where naula's trust started, and a
+ * record another resolve writes meanwhile counts as new.
  */
 naula_status runtime_identity_resolve(const runtime_identity_request *request, naula_resolution *resolution,
                                       runtime_identity_acceptance *acceptance, int *first_contact,

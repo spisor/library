@@ -272,8 +272,7 @@ static spisor_status resolve(void *context, const runtime_identity_resolve_argum
     naula_refusal naula_refused;
     memset(&naula_refused, 0, sizeof naula_refused);
     naula_refused.size = sizeof naula_refused;
-    int first_contact = 0;
-    naula_status resolved = runtime_identity_resolve(&request, &found, &acceptance, &first_contact, &naula_refused);
+    naula_status resolved = runtime_identity_resolve(&request, &found, &acceptance, NULL, &naula_refused);
     int asked = runtime_identity_needs_the_user(resolved, &naula_refused, &acceptance);
     if (resolved != NAULA_OK && !asked) {
         naula_resolution_release(&found);
