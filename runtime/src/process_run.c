@@ -42,6 +42,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "group_watcher.h"
+
 extern char **environ;
 #endif
 
@@ -202,13 +204,15 @@ static void close_handle(HANDLE *handle) {
 
 /**
  * A job a descendant may leave by asking to (CREATE_BREAKAWAY_FROM_JOB), as one leaves a process group with setsid, so a
- * host an action starts to outlive it, as processes.hold starts one, does; NULL when none could be made.
+ * host an action starts to outlive it, as processes.hold starts one, does; NULL when none could be made. Its one handle
+ * is this process's, never inherited, and every process still in the job ends when it closes: when the run ends, or
+ * when this process ends however it ends.
  */
 static HANDLE breakaway_job(void) {
     HANDLE job = CreateJobObjectW(NULL, NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
     memset(&limits, 0, sizeof limits);
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (job != NULL && !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
         CloseHandle(job);
         job = NULL;
@@ -640,6 +644,21 @@ static int open_output_pipe(int ends[2]) {
 #endif
 }
 
+/**
+ * Starts the watcher that ends the group of child, which leads one, with this process: 0, or the errno once the group
+ * is stopped and its child reaped, since a run whose children could outlive this process is not started.
+ */
+static int watch_group(pid_t child, runtime_group_watcher *watcher) {
+    if (runtime_group_watcher_start(child, watcher)) {
+        return 0;
+    }
+    int error = errno != 0 ? errno : EAGAIN;
+    kill(-child, SIGKILL);
+    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+    }
+    return error;
+}
+
 static int run_with(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int64_t *exit_code,
                     char **output, char **problem, run_files *files) {
     *problem = NULL;
@@ -663,10 +682,15 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
     if (ends[1] >= 0) {
         close(ends[1]);
     }
+    runtime_group_watcher watcher = {0, -1, 0};
+    if (error == 0 && files->cancel != NULL) {
+        error = watch_group(child, &watcher);
+    }
     if (error == 0 && files->cancel != NULL) {
         runtime_cancel_attach(files->cancel, child);
     }
     int exited = error == 0 && await_exit(child, ends[0], deadline, exit_code, &collected, files);
+    runtime_group_watcher_release(&watcher);
     if (ends[0] >= 0) {
         close(ends[0]);
     }
