@@ -100,8 +100,9 @@ typedef struct runtime_identity_verdict {
  * A repo as its history decides it. `state` is "current", or "stale" when no admitted home could be heard and the
  * answer is the cache's; `true_tip` is the newest commit custody reached; `homes` are the homes admitted at it, as
  * places, every one equal, among them an admitted home that does not serve the true tip (stale, diverged, off its
- * line or unheard), whose verdict says so; `name` is the `name` the repo.json at the true tip states, NULL for a stale answer; and
- * `verdicts` say what naula found for every home it weighed, so a surface can show a warning beside an answer.
+ * line or unheard), whose verdict says so; `name` is the `name` the repo.json at the true tip states, NULL for a
+ * stale answer; and `verdicts` say what naula found for every home it weighed, so a surface can show a warning
+ * beside an answer.
  *
  * When no admitted home holds the true tip a record kept and they all serve one other line of the repo, the history
  * was rewritten and nothing local can tell a genuine force push from a hostile one, so the user is asked:

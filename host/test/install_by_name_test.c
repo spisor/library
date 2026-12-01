@@ -220,6 +220,9 @@ static void installs_by_name_and_prints_the_warnings(void) {
     expect_contains(run.out, "\"id\": \"git:0000000000000000000000000000000000000005\"", "the installed id");
     expect_contains(run.out, "\"name\": \"greeter\"", "the installed name");
     expect_contains(run.out, "\"code\": \"admitted\"", "naula's verdict on the home");
+    expect_contains(run.out, "\"firstContact\": true", "the first install trusted first contact");
+    expect_contains(run.err, "note: git:0000000000000000000000000000000000000005 was trusted on first contact",
+                    "the note on first contact");
     expect_contains(run.err, "warning: git:0000000000000000000000000000000000000005: left-pad: ", "the warning for the dependency by name");
     CHECK(exists_in(world.base.cache, "bundles/git+0000000000000000000000000000000000000005/1.0.0/plugin.json"));
     CHECK(exists_in(world.base.root, "app-home/plugin/greeter.json"));

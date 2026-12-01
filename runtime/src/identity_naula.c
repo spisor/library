@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "directory_tree.h"
 #include "naula/memory.h"
 #include "naula/session.h"
 #include "thread.h"
@@ -282,8 +283,90 @@ static naula_status open_session(session_context *context, naula_session **sessi
     return status == NAULA_REFUSED ? NAULA_MALFORMED : status;
 }
 
+/** The cache's records of the id, by name; an empty listing for no cache. */
+static naula_status list_records(const runtime_identity_request *request, runtime_directory_listing *listing,
+                                 int *listed) {
+    char folder[RUNTIME_PLACE_TEXT_SIZE * 4];
+    memset(listing, 0, sizeof *listing);
+    *listed = 0;
+    if (request->cache == NULL ||
+        snprintf(folder, sizeof folder, "%s/identities", request->cache) >= (int)sizeof folder) {
+        return NAULA_OK;
+    }
+    spisor_status status = runtime_list_directory(folder, listing);
+    *listed = status == SPISOR_OK;
+    return status == SPISOR_OUT_OF_MEMORY ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/** Whether `name` is a record of the id, `<hex>-<anchor>.json`. */
+static int is_record_of(const runtime_identity_request *request, const char *name) {
+    const char *hex = strchr(request->id, ':') == NULL ? request->id : strchr(request->id, ':') + 1;
+    size_t length = strlen(hex);
+    return strncmp(name, hex, length) == 0 && name[length] == '-';
+}
+
+static int was_listed(const runtime_directory_listing *before, const char *name) {
+    for (size_t index = 0; index < before->count; index++) {
+        if (strcmp(before->entries[index].name, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the resolve trusted first contact: a record of the id that was not there before is this `at`'s own, new
+ * one. With no record written, a cache naula could not keep is read as first contact, since nothing shows a record
+ * was used.
+ */
+static int is_first_contact(const runtime_identity_request *request, const runtime_directory_listing *before,
+                            int listed_before, const runtime_directory_listing *after, int listed_after,
+                            const naula_resolution *resolution) {
+    if (request->cache == NULL || !listed_before || !listed_after) {
+        return 1;
+    }
+    for (size_t index = 0; index < after->count; index++) {
+        const char *name = after->entries[index].name;
+        if (is_record_of(request, name) && !was_listed(before, name)) {
+            return 1;
+        }
+    }
+    return resolution->cache_problem[0] != '\0';
+}
+
+static naula_status resolve_through_naula(const runtime_identity_request *request, naula_resolution *resolution,
+                                          runtime_identity_acceptance *acceptance, naula_refusal *refusal);
+
 naula_status runtime_identity_resolve(const runtime_identity_request *request, naula_resolution *resolution,
-                                      runtime_identity_acceptance *acceptance, naula_refusal *refusal) {
+                                      runtime_identity_acceptance *acceptance, int *first_contact,
+                                      naula_refusal *refusal) {
+    runtime_directory_listing before;
+    runtime_directory_listing after;
+    int listed_before = 0;
+    int listed_after = 0;
+    memset(&after, 0, sizeof after);
+    *first_contact = 0;
+    naula_status status = list_records(request, &before, &listed_before);
+    if (status == NAULA_OK) {
+        status = resolve_through_naula(request, resolution, acceptance, refusal);
+    } else {
+        memset(acceptance, 0, sizeof *acceptance);
+    }
+    naula_status listed = status == NAULA_OK ? list_records(request, &after, &listed_after) : NAULA_OK;
+    if (listed == NAULA_OUT_OF_MEMORY) {
+        naula_resolution_release(resolution);
+        status = NAULA_OUT_OF_MEMORY;
+    }
+    if (status == NAULA_OK) {
+        *first_contact = is_first_contact(request, &before, listed_before, &after, listed_after, resolution);
+    }
+    runtime_free_directory_listing(&before);
+    runtime_free_directory_listing(&after);
+    return status;
+}
+
+static naula_status resolve_through_naula(const runtime_identity_request *request, naula_resolution *resolution,
+                                          runtime_identity_acceptance *acceptance, naula_refusal *refusal) {
     session_context context;
     memset(acceptance, 0, sizeof *acceptance);
     memset(&context, 0, sizeof context);

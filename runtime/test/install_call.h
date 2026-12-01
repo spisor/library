@@ -372,6 +372,9 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
             CHECK(cJSON_AddItemToArray(verdicts, row));
         }
         cache_add_text(*tree, "releaseHome", answer.release_home);
+        if (answer.first_contact) {
+            CHECK(cJSON_AddTrueToObject(*tree, "firstContact") != NULL);
+        }
         cache_add_text(*tree, "trueTip", answer.true_tip);
         if (answer.needs_rewrite_acceptance) {
             cache_add_text(*tree, "recordedTip", answer.recorded_tip);
