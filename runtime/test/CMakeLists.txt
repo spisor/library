@@ -283,9 +283,17 @@ target_link_libraries(host_tick_threads_test PRIVATE weivel_standard runtime_tes
 if(WIN32)
     target_link_libraries(host_tick_threads_test PRIVATE Ws2_32)
 endif()
-foreach(name install_test install_warnings_test install_methods_test install_entries_test install_runtime_test
-        install_ecosystem_test install_applications_test hosts_test)
+foreach(name install_test install_warnings_test install_methods_test install_entries_test install_applications_test
+        hosts_test)
     runtime_test(${name} ${runtime_install_test_objects})
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    if(WIN32)
+        add_dependencies(${name} runtime_launcher)
+    endif()
+endforeach()
+# They acquire a Node pinned at a file url, which install takes only while a test lets the transport take plain http.
+foreach(name install_runtime_test install_ecosystem_test)
+    runtime_test(${name} TEST_HOOKS ${runtime_install_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     if(WIN32)
         add_dependencies(${name} runtime_launcher)
@@ -357,7 +365,7 @@ if(WIN32)
     add_dependencies(out_of_memory_install_plugins_test runtime_launcher)
 endif()
 
-runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting
+runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_operations_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(out_of_memory_install_operations_test PRIVATE

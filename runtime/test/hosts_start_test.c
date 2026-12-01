@@ -853,6 +853,20 @@ static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     finish_base();
 }
 
+/** updates.check repairs what the references name, so the front door's apply names every other layer's item too. */
+static void the_front_door_s_session_start_records_the_other_layer_s_item_at_its_hinted_version(void) {
+    lay_out_two_layers("start-references-every-layer");
+    write_hint("fixture-one-host", "{\"libraries\":{},\"host\":\"3.0.0\"}");
+    catalog_answer front = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    expect_success(front, "the front door's session start");
+    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
+    check_text(text_at(recorded.run, "fixture-one-host"), "3.0.0", "the other layer's item in the references");
+    check_text(text_at(recorded.run, LAYER), "2.0.0", "the front door's own layer item");
+    runtime_free_host_references(&recorded);
+    cJSON_Delete(front.tree);
+    finish_base();
+}
+
 /** Each layer's plugins consume a capability only the other layer provides, so each layer's session start is refused. */
 static void lay_out_two_split_layers(const char *label) {
     start_world(label);
@@ -901,6 +915,7 @@ static void each_layer_publishes_its_refusal_to_its_own_record_in_either_order(v
 
 int main(void) {
     one_session_applies_once_and_the_other_layer_reuses_its_run();
+    the_front_door_s_session_start_records_the_other_layer_s_item_at_its_hinted_version();
     each_layer_publishes_its_refusal_to_its_own_record_in_either_order();
     only_the_front_door_layer_checks_for_updates();
     an_action_of_a_plugin_in_the_other_layer_is_refused_naming_its_layer();

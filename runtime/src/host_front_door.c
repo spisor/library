@@ -7,7 +7,6 @@
 
 #include "cache_refusal.h"
 #include "config.h"
-#include "hosts_layers.h"
 #include "json_service.h"
 #include "node_json_file.h"
 #include "plugin_scope.h"
@@ -537,21 +536,8 @@ static cJSON *proxy_environment(const runtime_host_run *run, const cJSON *standa
 }
 
 cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal) {
-    const cJSON *identity = member(run->started, "identity");
-    const char *cache = runtime_json_text(member(run->started, "places"), "cache");
-    int out_of_memory = 0;
-    cJSON *standard =
-        holds_front_door(run)
-            ? runtime_loader_standard(cache, run->host_id, runtime_json_text(identity, "version"), &out_of_memory)
-            : NULL;
-    cJSON *environment;
+    const cJSON *standard = holds_front_door(run) ? member(run->started, "standard") : NULL;
     *refusal = NULL;
-    if (out_of_memory) {
-        return NULL;
-    }
-    environment = cJSON_IsObject(member(member(standard, "application"), "proxy"))
-                      ? proxy_environment(run, standard, refusal)
-                      : cJSON_CreateObject();
-    cJSON_Delete(standard);
-    return environment;
+    return cJSON_IsObject(member(member(standard, "application"), "proxy")) ? proxy_environment(run, standard, refusal)
+                                                                              : cJSON_CreateObject();
 }

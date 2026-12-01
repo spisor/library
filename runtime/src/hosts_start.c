@@ -35,7 +35,7 @@
 
 /**
  * What a start resolved before it plans: its places, its identity, its settings and what it runs beside its plugins;
- * and once planned, the identity its run publishes and holds under.
+ * and once planned, the identity its run publishes and holds under and the loader's standard it read, NULL for none.
  */
 typedef struct start_context {
     runtime_hosts_start_request argument;
@@ -47,6 +47,7 @@ typedef struct start_context {
     cJSON *settings;
     cJSON *running;
     char *run_id;
+    cJSON *standard;
 } start_context;
 
 static cJSON *request_refusal(const char *member, const char *shape) {
@@ -127,6 +128,12 @@ static int prepare(start_context *context, cJSON **refusal) {
                            ? NULL
                            : running_of(&context->argument, runtime_json_text(context->identity, "version"));
     return context->running != NULL;
+}
+
+/** Whether the start is the SERVE session start of the layer holding the front door, the one start that applies. */
+static int is_front_door_session(const start_context *context) {
+    return context->argument.session && !context->argument.in_process &&
+           strcmp(context->run_id, context->argument.host_id) == 0;
 }
 
 static runtime_updates_target updates_target(const start_context *context) {
@@ -253,11 +260,8 @@ static cJSON *recorded_or_applied(const start_context *context, int *reused, cJS
  * and an empty rollback over the first's, so launch starts the front door's layer first and the other reuses its run.
  */
 static cJSON *planned(const start_context *context, int *reused, cJSON **refusal) {
-    int front_door = strcmp(context->run_id, context->argument.host_id) == 0;
     *reused = 0;
-    return context->argument.session && !context->argument.in_process && front_door
-               ? applied(context, refusal)
-               : recorded_or_applied(context, reused, refusal);
+    return is_front_door_session(context) ? applied(context, refusal) : recorded_or_applied(context, reused, refusal);
 }
 
 /**
@@ -274,9 +278,42 @@ static int has_required_plugins(const start_context *context, const runtime_load
                                           refusal);
 }
 
+/** Adds language's layer item to running at the version its boot hint names, unless no hint names one; 0 out of memory. */
+static int add_layer_item(cJSON *running, const char *cache, const char *language) {
+    char *layer_id = runtime_language_host_id(language);
+    int added = layer_id != NULL;
+    if (added && cJSON_GetObjectItemCaseSensitive(running, layer_id) == NULL) {
+        cJSON *refusal = NULL;
+        cJSON *hint = runtime_layer_hint(cache, layer_id, &refusal);
+        added = hint != NULL ? runtime_map_set(running, layer_id, runtime_json_text(hint, "host")) : refusal != NULL;
+        cJSON_Delete(hint);
+        cJSON_Delete(refusal);
+    }
+    spisor_memory_release(layer_id);
+    return added;
+}
+
 /**
- * Sets the run's identity from the front door runtime_read_front_door reads; 0 with *refusal set as it or the layers'
- * read refuses, or with it NULL when memory runs out.
+ * Adds to running the item of every other layer the loader's plugins run in; 0 when memory runs out.
+ *
+ * @implNote Only the front door's session start applies, so without them the references would never name another
+ * layer's item, and updates.check would never repair a damaged copy of it.
+ */
+static int add_other_layer_items(start_context *context, const runtime_loader_layers *layers) {
+    const cJSON *plugin;
+    int added = 1;
+    cJSON_ArrayForEach(plugin, layers->plugins) {
+        const char *language = runtime_plugin_language(layers->catalog, plugin->string);
+        if (added && language != NULL && strcmp(language, layers->front_door) != 0) {
+            added = add_layer_item(context->running, context->cache, language);
+        }
+    }
+    return added;
+}
+
+/**
+ * Sets the run's identity from the front door runtime_read_front_door reads, and keeps the standard the layers read;
+ * 0 with *refusal set as it or the layers' read refuses, or with it NULL when memory runs out.
  */
 static int identified(start_context *context, cJSON **refusal) {
     runtime_loader_layers layers;
@@ -287,8 +324,13 @@ static int identified(start_context *context, cJSON **refusal) {
                           ? runtime_run_identity(context->argument.host_id, context->argument.layer_language,
                                                  layers.front_door)
                           : NULL;
+    int completed = context->run_id != NULL &&
+                    (!is_front_door_session(context) || layers.front_door == NULL ||
+                     add_other_layer_items(context, &layers));
+    context->standard = layers.standard;
+    layers.standard = NULL;
     runtime_free_loader_layers(&layers);
-    return context->run_id != NULL;
+    return completed;
 }
 
 static cJSON *strings_of(const cJSON *capabilities, const char *member) {
@@ -608,6 +650,8 @@ static cJSON *answer_of(const start_context *context, cJSON *plan, int reused) {
                 (!context->argument.session || runtime_add_owned(answer, "timers", timers(context))) &&
                 cJSON_AddBoolToObject(answer, "noColor", runtime_environment_asks_no_color(context->argument.environment)) != NULL &&
                 cJSON_AddStringToObject(answer, "runId", context->run_id) != NULL &&
+                (context->standard == NULL ||
+                 runtime_add_owned(answer, "standard", cJSON_Duplicate(context->standard, 1))) &&
                 cJSON_AddItemToObjectCS(answer, "plan", plan);
     if (!built) {
         runtime_hosts_start_undo(plan);
@@ -624,6 +668,7 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->settings);
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
+    cJSON_Delete(context->standard);
 }
 
 /**

@@ -38,7 +38,7 @@ typedef struct runtime_hosts_start_request {
  * hosts.start: the whole start sequence of a host that runs its plugins in a language layer. Answers
  * {places, identity: {version, home, requiresCommand,
  * application?}, settings, plan, reusedRecordedRun, timers?: {recordRunMilliseconds, pruneFailuresBeforeExit,
- * updateCheckMilliseconds}, noColor, runId}: the places environment resolves to; the identity hostId's registration
+ * updateCheckMilliseconds}, noColor, runId, standard?}: the places environment resolves to; the identity hostId's registration
  * records, refused with the reinstall fix unless it carries a string version and home, its version being
  * the one the plan runs hostId at; the ecosystem settings of that home; and the plan updates.apply answers
  * with running naming hostId, the layer and each library at the version it runs. A start that is not the
@@ -50,7 +50,10 @@ typedef struct runtime_hosts_start_request {
  * naming it, an action_plugin of another language is refused, naming its language, and a narrowed plugin consuming a
  * capability that no plugin of the layer provides and a plugin of another language does is refused, naming both. runId
  * is the identity the run publishes its ready record and holds its holders under, as runtime_run_identity answers it
- * for the front door runtime_read_loader_layers reads. A session start, SERVE or in-process, of a loader whose
+ * for the front door runtime_read_loader_layers reads, and standard the loader standard that read holds, absent when
+ * the loader carries none. The front door's SERVE session start runs, beside its own layer, the item of every other
+ * layer the loader's plugins run in at the version its boot hint names, so its plan records them. A session start,
+ * SERVE or in-process, of a loader whose
  * standard requires a plugin that is not installed or not enabled is refused as runtime_check_required_plugins
  * refuses it.
  * timers are answered to the session start alone, its update check 0 unless runId is hostId, so one layer of a session

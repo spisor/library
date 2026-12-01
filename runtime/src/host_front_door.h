@@ -16,7 +16,8 @@
  * each name it gives, every `{{TIER}}` in `tierModel` and `tierModelName` standing for a tier in upper case, is set to
  * what the map in the setting the manifest names as `frontDoor.modelMap`, `setting:<key>`, assigns: each tier's first
  * model and its name, the name defaulting to the model, and under `model` the `default` slot's first model; a setting
- * holding no map sets none. Any other layer, and a loader whose standard declares no proxy, hands an empty object.
+ * holding no map sets none. The standard is the one hosts.start read and answered as the run's `standard`. Any other
+ * layer, and a loader whose standard declares no proxy, hands an empty object.
  * Whether the application has a login of its own is the launch's to decide, never the run's: the run serves every
  * launch holding it, each in an environment of its own.
  *
