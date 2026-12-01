@@ -286,10 +286,9 @@ static int print_installed(const host_context *context, const runtime_install_by
     }
     if (installed->first_contact) {
         char *shown = host_printable(installed->id);
-        host_write(1, "note: ");
+        host_write(1, "note: naula kept no record of the places of ");
         host_write(1, shown == NULL ? "" : shown);
-        host_write(1, " was trusted on first contact: no record of its places was kept before, so the history they "
-                      "serve now decided what was installed\n");
+        host_write(1, " before this install\n");
         spisor_memory_release(shown);
     }
     cJSON *printed = installed_json(installed);

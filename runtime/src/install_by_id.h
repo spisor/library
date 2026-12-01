@@ -32,8 +32,9 @@ typedef struct runtime_install_by_id_request {
  * commit, sha256, cacheProblem?, unwitnessed?, firstContact?}. name is the true tip's, homes the places admitted at it, verdicts
  * naula's verdict on every home it weighed as [{home, admitted, code, detail}], releaseHome the one the release was
  * read from and fullName its owner/name, commit the whole commit the index states for the version, sha256 the digest of
- * the release index, cacheProblem why naula could not keep the true tip in the cache, and firstContact true when no
- * record of these at places was kept before, so what they serve was trusted on first use. version is the highest
+ * the release index, cacheProblem why naula could not keep the true tip in the cache, unwitnessed true when no other
+ * home serving the true tip could witness the release's commit, and firstContact true when the cache folder showed no
+ * record of these at places before this install. version is the highest
  * latest the indexes state when omitted. A local id is refused: it has no home to install from.
  *
  * @implNote Every admitted home is equal, so the release index of every home serving the true tip is read; a stale,

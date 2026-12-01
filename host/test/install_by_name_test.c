@@ -223,8 +223,11 @@ static void installs_by_name_and_prints_the_warnings(void) {
     expect_contains(run.out, "\"firstContact\": true", "the first install trusted first contact");
     expect_contains(run.err, "note: no other home serving the true tip of git:0000000000000000000000000000000000000005 "
                              "could witness the commit its release states", "the note on an unwitnessed release");
-    expect_contains(run.err, "note: git:0000000000000000000000000000000000000005 was trusted on first contact",
+    expect_contains(run.err,
+                    "note: naula kept no record of the places of git:0000000000000000000000000000000000000005 before "
+                    "this install\n",
                     "the note on first contact");
+    CHECK(strstr(run.err, "decided") == NULL && strstr(run.err, "trusted") == NULL);
     expect_contains(run.err, "warning: git:0000000000000000000000000000000000000005: left-pad: ", "the warning for the dependency by name");
     CHECK(exists_in(world.base.cache, "bundles/git+0000000000000000000000000000000000000005/1.0.0/plugin.json"));
     CHECK(exists_in(world.base.root, "app-home/plugin/greeter.json"));
