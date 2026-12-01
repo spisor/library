@@ -32,6 +32,7 @@ typedef struct install_request {
     char cache_problem[CACHE_PROBLEM_SIZE];
     int first_contact;
     int unwitnessed;
+    int sole_offer;
 } install_request;
 
 /**
@@ -349,6 +350,7 @@ static cJSON *installed_answer(const install_request *request, const offered_rel
                 add_text(answer, "trueTip", resolution->true_tip) &&
                 add_text(answer, "version", offer->version) && add_text(answer, "commit", offer->commit) &&
                 add_text(answer, "sha256", offer->index.sha256) &&
+                (!request->sole_offer || cJSON_AddTrueToObject(answer, "soleOffer") != NULL) &&
                 (!request->unwitnessed || cJSON_AddTrueToObject(answer, "unwitnessed") != NULL) &&
                 (!request->first_contact || cJSON_AddTrueToObject(answer, "firstContact") != NULL) &&
                 (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
@@ -513,11 +515,13 @@ static void refuse_disagreeing(const install_request *request, const offered_rel
 /**
  * The offer to install: the first, in naula's order, whose index offers `version`. Every home offering it must state
  * one whole commit for it and list the same files; a home not offering it takes no part, so a lagging mirror neither
- * downgrades nor blocks a version. NULL with a refusal.
+ * downgrades nor blocks a version. `sole_offer` is set when two or more homes publish an index and only one offers
+ * the version. NULL with a refusal.
  */
-static const offered_release *agreed_offer(const install_request *request, offered_releases *offered,
-                                            const char *version, cJSON **refusal) {
+static const offered_release *agreed_offer(install_request *request, offered_releases *offered, const char *version,
+                                            cJSON **refusal) {
     const offered_release *chosen = NULL;
+    size_t offerers = 0;
     for (size_t index = 0; index < offered->count; index++) {
         offered_release *offer = &offered->offers[index];
         if (version_entry(offer, version) == NULL) {
@@ -540,7 +544,9 @@ static const offered_release *agreed_offer(const install_request *request, offer
             return NULL;
         }
         chosen = chosen == NULL ? offer : chosen;
+        offerers++;
     }
+    request->sole_offer = offered->count >= 2 && offerers == 1;
     if (chosen == NULL) {
         refuse(refusal, "install a version a home serving the true tip offers",
                "no home serving the true tip of %s offers version %s", request->install->id, version);

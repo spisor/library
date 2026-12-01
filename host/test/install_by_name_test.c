@@ -33,6 +33,7 @@
 
 static char fixture_root[1024];
 static char *index_text;
+static char *index_text_next;
 static char *index_url;
 static host_world world;
 static char *saved_out_path;
@@ -518,12 +519,17 @@ static void write_release(void) {
     sha256_of_text(MANIFEST, manifest_digest);
     sha256_of_text(ENTRY, entry_digest);
     char index[1024];
-    snprintf(index, sizeof index,
-             "{\"kind\":\"plugin\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"commit\":\"" FAKE_TIP_MARK "\",\"files\":{"
-             "\"plugin.json\":{\"url\":\"plugin.json\",\"sha256\":\"%s\",\"size\":%d},"
-             "\"dist/index.js\":{\"url\":\"index.js\",\"sha256\":\"%s\",\"size\":%d}}}}}",
-             manifest_digest, (int)strlen(MANIFEST), entry_digest, (int)strlen(ENTRY));
-    write_in(fixture_root, "release/weivel-index.json", index);
+    const char *versions[2] = {"1.0.0", "1.0.1"};
+    const char *names[2] = {"release/weivel-index.json", "release/weivel-index-next.json"};
+    for (size_t at = 0; at < 2; at++) {
+        snprintf(index, sizeof index,
+                 "{\"kind\":\"plugin\",\"latest\":\"%s\",\"versions\":{\"%s\":{\"commit\":\"" FAKE_TIP_MARK
+                 "\",\"files\":{\"plugin.json\":{\"url\":\"plugin.json\",\"sha256\":\"%s\",\"size\":%d},"
+                 "\"dist/index.js\":{\"url\":\"index.js\",\"sha256\":\"%s\",\"size\":%d}}}}}",
+                 versions[at], versions[at], manifest_digest, (int)strlen(MANIFEST), entry_digest, (int)strlen(ENTRY));
+        write_in(fixture_root, names[at], index);
+    }
+    index_text_next = text_in(fixture_root, "release/weivel-index-next.json");
     char *index_path = joined(fixture_root, "release/weivel-index.json");
     char *url = NULL;
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, index_path, &url);
@@ -585,6 +591,26 @@ static void places_swapped_under_a_remembered_name_need_the_user(void) {
     restore_forge();
 }
 
+/** greeter's two homes both publish a release index, and only bee offers 1.0.1: the host names the version and bee. */
+static void a_version_one_home_offers_is_printed_as_a_note(void) {
+    start_world("sole-offer");
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    fake_forge_reset();
+    fake_forge_add(5, "alpha", "greeter", file)->root = "0000000000000000000000000000000000000005";
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", file);
+    bee->root = "0000000000000000000000000000000000000005";
+    bee->index = index_text_next;
+    list_one_marketplace(COPY_OF(ENTRY_OF("git:0000000000000000000000000000000000000005", "forge:5", "greeter")));
+    command_run run = install_name("greeter", NULL);
+    CHECK(run.code == 0);
+    expect_contains(run.err, "note: version 1.0.1 of git:0000000000000000000000000000000000000005 is offered only by "
+                             "forge:6 of the homes serving its true tip that publish a release index\n",
+                    "the note on a version one home offers");
+    free_run(&run);
+    finish_world(&world);
+    restore_forge();
+}
+
 static void run_against_the_forge(void) {
     installs_by_name_and_prints_the_warnings();
     a_cache_naula_cannot_keep_records_in_is_printed_as_a_warning();
@@ -600,6 +626,7 @@ static void run_against_the_forge(void) {
     accept_rewrite_does_not_accept_a_changed_name();
     answers_2_for_an_accept_without_a_name_and_for_a_name_with_a_catalog();
     printed_json_escapes_every_control_character();
+    a_version_one_home_offers_is_printed_as_a_note();
 }
 
 #if !defined(_WIN32)
@@ -622,6 +649,7 @@ int main(void) {
     restore_forge();
     run_against_the_forge();
     spisor_memory_release(index_text);
+    spisor_memory_release(index_text_next);
     spisor_memory_release(index_url);
     return check_summary("install_by_name_test");
 }
