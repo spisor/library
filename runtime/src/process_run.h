@@ -58,9 +58,12 @@ typedef struct runtime_reported_run {
  *
  * @implNote On Windows it starts with CREATE_NO_WINDOW, as every run here does, so a caller with no console, such as an
  * interface started as a window, opens no console window for it. With a cancel the child runs in a job object of its
- * own on Windows and leads a process group of its own elsewhere, which the cancel stops whole. On every OS a descendant
- * that asks to leave is let go and is out of the cancel's reach: CREATE_BREAKAWAY_FROM_JOB on Windows, which the job
- * allows, and setsid or setpgid elsewhere, so a host an action starts to outlive it does. The cancel is taken back as
+ * own on Windows and leads a process group of its own elsewhere, which the cancel stops whole, and whatever of it still
+ * runs ends when the run ends or this process ends, a hard kill included: the job is killed on close and its one
+ * handle is never inherited, and a watcher in the group (group_watcher.h) kills the group once its pipe from this
+ * process ends. On every OS a descendant that asks to leave is let go and is out of the cancel's and the end's reach:
+ * CREATE_BREAKAWAY_FROM_JOB on Windows, which the job allows, and setsid or setpgid elsewhere, so a host an action
+ * starts to outlive it does. The cancel is taken back as
  * soon as the child is seen to exit, so a request during the output's grace stops nothing, and the run counts as
  * cancelled only when the stop ended the child. The end of the standard error is kept rather than its start since a
  * run reports what failed last, after whatever warnings came first.
