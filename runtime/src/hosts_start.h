@@ -51,7 +51,9 @@ typedef struct runtime_hosts_start_request {
  * capability that no plugin of the layer provides and a plugin of another language does is refused, naming both. runId
  * is the identity the run publishes its ready record and holds its holders under, as runtime_run_identity answers it
  * for the front door runtime_read_loader_layers reads, and standard the loader standard that read holds, absent when
- * the loader carries none. A session start, SERVE or in-process, of a loader whose
+ * the loader carries none. The front door's SERVE session start runs, beside its own layer, the item of every other
+ * layer the loader's plugins run in at the version its boot hint names, so its plan records them. A session start,
+ * SERVE or in-process, of a loader whose
  * standard requires a plugin that is not installed or not enabled is refused as runtime_check_required_plugins
  * refuses it.
  * timers are answered to the session start alone, its update check 0 unless runId is hostId, so one layer of a session
