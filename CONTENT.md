@@ -204,7 +204,18 @@ door's layer and waits for it to be ready before it starts the others, whose ses
 door recorded, then starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
 holds text, the placeholder's variable holds another token, or its state file records an account), which launch
-decides in its own environment since one run serves every launch holding it; `spisor-host action` runs the one layer
+decides in its own environment since one run serves every launch holding it. When the proxy declares `modelVariables`
+(`tierModel` and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), launch also reads
+the stored model map in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`, for the same
+reason, so a map edited while the front door serves reaches the next launch. A stored model map has one shape,
+`include/spisor/model_map.h`'s, which forebay-library's routing reads too: an object of tiers and `default` to chains,
+each a list of `{provider, model, name?}`, served first entry first. Each tier hands its first entry's model and, as
+its name, the stored `name`, else the model id, since the catalog's name needs the plugin; `default` hands its model
+under `model`. A stored model the catalog no longer holds is handed as stored, and the proxy's resolve decides what
+serves it. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
+with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
+on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
+`spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.
 
@@ -241,11 +252,8 @@ door of a loader whose standard, as its `hosts.start` read it, declares `applica
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
 so the plugin reports nothing, and hands the application the token that setting holds after the standard's
-`authorizationPrefix`, so the placeholder has one owner (S-126). When the proxy declares `modelVariables` (`tierModel`
-and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), the run sets them from the map
-in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`: each tier's first model and its name,
-the name defaulting to the model, and the `default` slot's first model; a setting holding no map sets none. Any other
-layer, and a loader with no proxy, publishes an empty environment (S-114). `tick` is a
+`authorizationPrefix`, so the placeholder has one owner (S-126). Any other layer, and a loader with no proxy,
+publishes an empty environment (S-114). `tick` is a
 SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking

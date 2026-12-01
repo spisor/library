@@ -3,6 +3,7 @@
 #endif
 
 #include "host_fixture.h"
+#include "front_door_models.h"
 
 #include "child_process.h"
 #include "links.h"
@@ -548,80 +549,167 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
     "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                 \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"modelMap\": \"setting:routing.modelMap\"}, " \
     "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
-#define HANDED_BASE "\"WHERE\": \"http://127.0.0.1:43123\", \"TOKEN\": \"sk-ant-loader-proxy\""
+#define MAP_SETTING(map) "{\"routing\": {\"modelMap\": " map "}}"
+#define OPUS_ENTRY "[{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}]"
 
-/** The ready record's environment of a front door run declaring its model map, as `settings` and `standard` set. */
-static void expect_models_handed(const char *settings, const char *standard, const char *expected, const char *label) {
-    started_run run = serving_with_standard(label, MODEL_MAP_MANIFEST, settings, standard);
-    cJSON *record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), expected, label);
-    CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
-    cJSON_Delete(record);
+/** What a launch read of the front door's map: whether it answered, the models, the warnings and the refusal. */
+typedef struct handed_models {
+    int handed;
+    cJSON *models;
+    cJSON *warnings;
+    cJSON *refusal;
+} handed_models;
+
+static handed_models read_models(const char *standard_json) {
+    runtime_front_door_places places = {cache, state, portable, application_home};
+    cJSON *standard = parsed(standard_json);
+    handed_models read = {0, cJSON_CreateObject(), cJSON_CreateArray(), NULL};
+    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, read.warnings, &read.refusal);
+    cJSON_Delete(standard);
+    return read;
+}
+
+static void release_models(handed_models *read) {
+    cJSON_Delete(read->models);
+    cJSON_Delete(read->warnings);
+    cJSON_Delete(read->refusal);
+}
+
+/** The models a launch of a loader whose front door serves with `manifest`, `settings` and `standard` is handed. */
+static handed_models models_at_launch(const char *label, const char *manifest, const char *settings,
+                                      const char *standard) {
+    started_run run = serving_with_standard(label, manifest, settings, standard);
+    handed_models read = read_models(standard);
     release_run(&run);
     stop_expecting(0, label);
     finish_base();
+    return read;
+}
+
+static void expect_warnings(const cJSON *warnings, const char *const *parts, size_t count, const char *label) {
+    if (cJSON_GetArraySize(warnings) != (int)count) {
+        char *printed = cJSON_PrintUnformatted(warnings);
+        fprintf(stderr, "%s: expected %u warnings, got %s\n", label, (unsigned)count, printed);
+        cJSON_free(printed);
+        check_failures++;
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        const char *warning = cJSON_GetStringValue(cJSON_GetArrayItem(warnings, (int)index));
+        if (warning == NULL || strstr(warning, parts[index]) == NULL) {
+            fprintf(stderr, "%s: expected a warning holding \"%s\", got \"%s\"\n", label, parts[index],
+                    warning == NULL ? "(null)" : warning);
+            check_failures++;
+        }
+    }
+}
+
+static void expect_models(const char *label, const char *settings, const char *standard, const char *expected,
+                          const char *const *warnings, size_t warning_count) {
+    handed_models read = models_at_launch(label, MODEL_MAP_MANIFEST, settings, standard);
+    CHECK(read.handed == 1 && read.refusal == NULL);
+    expect_json(read.models, expected, label);
+    expect_warnings(read.warnings, warnings, warning_count, label);
+    release_models(&read);
 }
 
 /**
- * The model variables are the standard's data and their values the front door's map: each tier's first model and its
- * name, the name defaulting to the model, and the default slot's first model under the standard's `model` variable. A
- * tier whose chain is empty names no model, and every {{TIER}} in a name stands for the tier in upper case.
+ * The model variables are the standard's data and their values the front door's stored map, read at launch: each
+ * tier's first entry hands its model and its stored name, else its model id, and the default slot's first entry its
+ * model under the standard's `model` variable. An empty chain names no model, and every {{TIER}} in a name stands for
+ * the tier in upper case.
  */
-static void a_front_door_hands_the_models_its_map_assigns_under_the_names_its_standard_declares(void) {
-    expect_models_handed("{\"routing\": {\"modelMap\": {"
-                         "\"opus\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}], "
-                         "\"sonnet\": [], \"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}], "
-                         "\"default\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}]}}}",
-                         MODELS_STANDARD,
-                         "{" HANDED_BASE ", \"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", "
-                         "\"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\", \"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", "
-                         "\"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\", \"ACME_MODEL\": \"m-opus\"}",
-                         "a map's models under the standard's names");
-    expect_models_handed("{\"routing\": {\"modelMap\": {\"opus\": [{\"model\": \"m-opus\"}]}}}",
-                         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                         "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
-                         "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
-                         "{" HANDED_BASE ", \"ZED_OPUS_OR_OPUS\": \"m-opus\"}",
-                         "every tier placeholder replaced, and only the declared names written");
+static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares(void) {
+    expect_models("models-under-the-standard-names",
+                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"sonnet\": [], "
+                              "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}, {\"provider\": \"q\", "
+                              "\"model\": \"m-later\"}], \"default\": " OPUS_ENTRY "}"),
+                  MODELS_STANDARD,
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\", "
+                  "\"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\", "
+                  "\"ACME_MODEL\": \"m-opus\"}",
+                  NULL, 0);
+    expect_models("every-tier-placeholder-replaced", MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"),
+                  "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+                  "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
+                  "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
+                  "{\"ZED_OPUS_OR_OPUS\": \"m-opus\"}", NULL, 0);
 }
 
-/** A front door whose user stored no map hands the address and the placeholder alone, as before any map is chosen. */
-static void a_front_door_with_no_stored_map_hands_no_models(void) {
-    expect_models_handed("{}", MODELS_STANDARD, "{" HANDED_BASE "}", "no stored map");
-}
-
-/** A standard naming no model variables hands none, whatever the front door's map holds. */
-static void a_standard_naming_no_model_variables_hands_no_models(void) {
-    expect_models_handed("{\"routing\": {\"modelMap\": {\"opus\": [{\"model\": \"m-opus\"}]}}}",
-                         "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
-                         "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}",
-                         "{" HANDED_BASE "}", "a standard naming no model variables");
+/** A front door whose user stored no map hands no models, and a standard naming no model variables reads no map. */
+static void a_launch_with_no_stored_map_or_no_model_variables_hands_no_models(void) {
+    expect_models("no-stored-map", "{}", MODELS_STANDARD, "{}", NULL, 0);
+    handed_models read = models_at_launch(
+        "no-model-variables", LISTENING_MANIFEST, PORT_SETTING,
+        "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+        "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
+    CHECK(read.handed == 1 && read.refusal == NULL);
+    expect_json(read.models, "{}", "a standard naming no model variables");
+    release_models(&read);
 }
 
 /**
- * A standard naming model variables over a front door that declares no map, or a map that cannot name them, is refused
- * rather than handed the application without the models its loader promises.
+ * A fault in the stored map never stops the application starting: a map that is no object, a tier that cannot stand
+ * in a variable name, a chain of any other shape than spisor/model_map.h's, a value no variable can carry and a tier
+ * whose variable an earlier one set are each skipped with a warning, and the rest of the map is handed.
  */
-static void a_front_door_with_no_usable_model_map_publishes_a_refusal(void) {
-    expect_front_door_refused(serving_with_standard("front-door-without-model-map", LISTENING_MANIFEST, PORT_SETTING,
-                                                    MODELS_STANDARD),
-                              "a, the front door of " LOADER ", declares no setting holding its model map",
-                              "install a version of a that declares the setting holding its model map as "
-                              "frontDoor.modelMap, setting:<key>",
-                              "a front door declaring no model map");
-    expect_front_door_refused(serving_with_standard("front-door-model-map-no-object", MODEL_MAP_MANIFEST,
-                                                    "{\"routing\": {\"modelMap\": [\"m-opus\"]}}", MODELS_STANDARD),
-                              "a, the front door of " LOADER ", takes its model map from its setting "
-                              "routing.modelMap, which holds no object of tiers to lists of models",
-                              "set routing.modelMap of a to an object of tiers to lists of {model, name}, or remove it",
-                              "a model map that is no object");
-    expect_front_door_refused(serving_with_standard("front-door-model-map-unnamable-tier", MODEL_MAP_MANIFEST,
-                                                    "{\"routing\": {\"modelMap\": {\"op=us\": [{\"model\": \"m\"}]}}}",
-                                                    MODELS_STANDARD),
-                              "takes its model map from its setting routing.modelMap, whose tier \"op=us\" cannot "
-                              "stand in a variable name",
-                              "set routing.modelMap of a with every tier named by letters, digits and _ alone",
-                              "a tier that cannot stand in a variable name");
+static void a_launch_skips_each_fault_of_the_stored_map_with_a_warning(void) {
+    const char *no_object[1] = {"holds no object of tiers to lists of models"};
+    const char *faults[5] = {"tier op=us is not letters, digits and _ alone", "tier sonnet holds no list",
+                             "tier haiku holds no list", "tier fable holds no list",
+                             "tier mythos holds a model or name with a control character"};
+    const char *repeated[1] = {"tier OPUS names a variable an earlier tier already set"};
+    const char *unsendable_name[1] = {"tier opus holds a model or name with a control character"};
+    expect_models("map-no-object", MAP_SETTING("[\"m-opus\"]"), MODELS_STANDARD, "{}", no_object, 1);
+    expect_models("map-faults",
+                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"op=us\": " OPUS_ENTRY ", "
+                              "\"sonnet\": {\"provider\": \"p\", \"model\": \"m-sonnet\"}, \"haiku\": null, "
+                              "\"fable\": [{\"provider\": \"p\", \"model\": \"m-fable\"}, {\"provider\": \"p\"}], "
+                              "\"mythos\": [{\"provider\": \"p\", \"model\": \"m\\r\\nX-Injected: 1\"}]}"),
+                  MODELS_STANDARD,
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults, 5);
+    expect_models("map-repeated-tier",
+                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"OPUS\": [{\"provider\": \"q\", \"model\": \"other\"}]}"),
+                  MODELS_STANDARD,
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", repeated,
+                  1);
+    expect_models("map-name-with-a-trailing-space",
+                  MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus \"}]}"),
+                  MODELS_STANDARD, "{}", unsendable_name, 1);
+}
+
+/** Only a front door that ships without declaring where its map is, a packaging error, refuses the launch. */
+static void a_launch_whose_front_door_declares_no_model_map_is_refused(void) {
+    handed_models read = models_at_launch("front-door-without-model-map", LISTENING_MANIFEST, PORT_SETTING,
+                                          MODELS_STANDARD);
+    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(read.refusal, "message"));
+    CHECK(read.handed == 0);
+    CHECK(message != NULL && strstr(message, "a, the front door of " LOADER
+                                             ", declares no setting holding its model map") != NULL);
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(read.refusal, "fix")),
+               "install a version of a that declares the setting holding its model map as frontDoor.modelMap, "
+               "setting:<key>",
+               "a front door declaring no model map");
+    release_models(&read);
+}
+
+/** The map is read at each launch, so one the user edits while the front door serves reaches the next launch. */
+static void a_map_edited_while_the_front_door_serves_reaches_the_next_launch(void) {
+    started_run run = serving_with_standard("map-edited-while-serving", MODEL_MAP_MANIFEST,
+                                            MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"), MODELS_STANDARD);
+    handed_models first = read_models(MODELS_STANDARD);
+    handed_models second;
+    write_in(portable, "plugins/a/config.json", MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-new\"}]}"));
+    second = read_models(MODELS_STANDARD);
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first.models, "ACME_DEFAULT_OPUS_MODEL")),
+               "m-opus", "the map before the edit");
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_OPUS_MODEL")),
+               "m-new", "the map after the edit");
+    release_models(&second);
+    release_models(&first);
+    release_run(&run);
+    stop_expecting(0, "a map edited while serving");
+    finish_base();
 }
 
 /** Writes `settings_json`, merged into the updates fixture's settings, as the loader's application settings. */
@@ -1267,10 +1355,11 @@ int main(void) {
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
-    a_front_door_hands_the_models_its_map_assigns_under_the_names_its_standard_declares();
-    a_front_door_with_no_stored_map_hands_no_models();
-    a_standard_naming_no_model_variables_hands_no_models();
-    a_front_door_with_no_usable_model_map_publishes_a_refusal();
+    a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
+    a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
+    a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
+    a_launch_whose_front_door_declares_no_model_map_is_refused();
+    a_map_edited_while_the_front_door_serves_reaches_the_next_launch();
     a_layer_not_holding_the_front_door_publishes_an_empty_environment();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
