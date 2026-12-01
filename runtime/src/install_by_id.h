@@ -29,14 +29,13 @@ typedef struct runtime_install_by_id_request {
  * install's byId: resolves the repo the id names through naula from its `at` places to its true tip, installs the
  * plugin into cache from a release the homes serving that tip offer, deploys it into the plugin directory under the
  * name the true tip states, and answers {id, name, fullName, homes, verdicts, releaseHome, trueTip, version, commit,
- * sha256, cacheProblem?, soleOffer?, unwitnessed?, firstContact?}. name is the true tip's, homes the places admitted at
+ * sha256, cacheProblem?, soleOffer?, unwitnessed?, trustStart}. name is the true tip's, homes the places admitted at
  * it, verdicts naula's verdict on every home it weighed as [{home, admitted, code, detail}], releaseHome the one the
  * release was read from and fullName its owner/name, commit the whole commit the index states for the version, sha256
  * the digest of the release index, cacheProblem why naula could not keep the true tip in the cache, soleOffer true when
  * two or more homes serving the true tip publish a release index and only one offers the version, unwitnessed true when
- * no other home serving the true tip could witness the release's commit, and firstContact true when the cache folder
- * showed no record of these at places before this install. version is the highest latest the indexes state when
- * omitted. A local id is refused: it has no home to install from.
+ * no other home serving the true tip could witness the release's commit, and trustStart naula's word for where its
+ * trust started: record, lineage or first-contact. version is the highest latest the indexes state when omitted. A local id is refused: it has no home to install from.
  *
  * @implNote Every admitted home is equal, so the release index of every home serving the true tip is read; a stale,
  * diverged, unheard or off-line home is never read, and a copy or a fork is never admitted. A release is bound to the

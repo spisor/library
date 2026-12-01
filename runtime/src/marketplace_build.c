@@ -249,7 +249,7 @@ static lookup_result resolved(const char *repository_id, const cJSON *entry,
     naula_refusal refused;
     memset(&refused, 0, sizeof refused);
     refused.size = sizeof refused;
-    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, NULL, &refused);
+    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &refused);
     if (status == NAULA_OK) {
         take_shown(&resolution, &result);
     } else if (status == NAULA_OUT_OF_MEMORY) {

@@ -787,7 +787,7 @@ static uint32_t is_true(const cJSON *answered, const char *name) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, name)) ? 1u : 0u;
 }
 
-#define BY_ID_TEXT_COUNT 11
+#define BY_ID_TEXT_COUNT 12
 
 static spisor_status fill_dispute(void **storage, const cJSON *json, void *row) {
     runtime_identity_dispute *dispute = row;
@@ -818,12 +818,12 @@ static spisor_status fill_verdict(void **storage, const cJSON *json, void *row) 
 static spisor_status fill_by_id(const cJSON *answered, void *filled) {
     static const char *const names[BY_ID_TEXT_COUNT] = {"id",         "name",    "fullName",   "releaseHome",
                                                         "trueTip",    "recordedTip", "offeredTip", "version",
-                                                        "commit",     "sha256",  "cacheProblem"};
+                                                        "commit",     "sha256",  "cacheProblem", "trustStart"};
     runtime_install_by_id_answer *answer = filled;
     const char **copies[BY_ID_TEXT_COUNT] = {&answer->id,          &answer->name,         &answer->full_name,
                                              &answer->release_home, &answer->true_tip,    &answer->recorded_tip,
                                              &answer->offered_tip, &answer->version,      &answer->commit,
-                                             &answer->sha256,      &answer->cache_problem};
+                                             &answer->sha256,      &answer->cache_problem, &answer->trust_start};
     spisor_status status = runtime_start_storage(&answer->storage);
     for (size_t index = 0; status == SPISOR_OK && index < BY_ID_TEXT_COUNT; index++) {
         status = copy_member(&answer->storage, answered, names[index], copies[index]);
@@ -846,7 +846,6 @@ static spisor_status fill_by_id(const cJSON *answered, void *filled) {
     answer->needs_rewrite_acceptance = is_true(answered, "needsRewriteAcceptance");
     answer->sole_offer = is_true(answered, "soleOffer");
     answer->unwitnessed = is_true(answered, "unwitnessed");
-    answer->first_contact = is_true(answered, "firstContact");
     answer->needs_number_acceptance = is_true(answered, "needsNumberAcceptance");
     return status;
 }

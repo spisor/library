@@ -330,8 +330,9 @@ typedef struct runtime_install_by_id_argument {
  * `cache_problem`, why naula could not keep the true tip in the cache, or NULL, `sole_offer`, 1 when two or more homes
  * serving the true tip publish a release index and only one offers the version installed, `unwitnessed`, 1 when no
  * other home serving the true tip could witness that it holds the release's commit, so only the offering home said so,
- * and `first_contact`, 1 when the cache folder showed no record of these `at` places before this install (a record
- * another install writes meanwhile counts as new). When the repo's history was rewritten (see
+ * and `trust_start`, naula's word for where its trust in the repo started: `record` (its record of these `at`
+ * places), `lineage` (the newest true tip of a record of other places that share one with these) or `first-contact`
+ * (the tip the first of these places to answer serves). When the repo's history was rewritten (see
  * runtime_identity_resolution) and the user has not accepted it, `needs_rewrite_acceptance` is set, `recorded_tip`
  * names the true tip kept before and `offered_tip` the one the homes serve now; when records of the repo disagree on an
  * account's number and the user has not accepted it, `needs_number_acceptance` is set and `disputes` lists each such
@@ -360,7 +361,7 @@ typedef struct runtime_install_by_id_answer {
     const char *cache_problem;
     uint32_t sole_offer;
     uint32_t unwitnessed;
-    uint32_t first_contact;
+    const char *trust_start;
     void *storage;
 } runtime_install_by_id_answer;
 
