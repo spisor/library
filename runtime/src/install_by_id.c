@@ -278,24 +278,6 @@ static const char *commit_of(const cJSON *item, const char *version) {
     return text_of(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version), "commit");
 }
 
-static cJSON *installed_answer(const install_request *request, const release_home *home,
-                               const naula_resolution *resolution, const release_index *index, const char *version) {
-    char full_name[RUNTIME_PLACE_TEXT_SIZE];
-    snprintf(full_name, sizeof full_name, "%s/%s", home->account, home->repository_name);
-    cJSON *answer = cJSON_CreateObject();
-    int built = answer != NULL && add_text(answer, "id", request->install->id) && add_text(answer, "name", home->name) &&
-                add_text(answer, "fullName", full_name) && add_homes(answer, resolution) &&
-                add_text(answer, "releaseHome", home->place) && add_text(answer, "trueTip", resolution->true_tip) &&
-                add_text(answer, "version", version) && add_text(answer, "commit", commit_of(index->item, version)) &&
-                add_text(answer, "sha256", index->sha256) &&
-                (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
-    if (!built) {
-        cJSON_Delete(answer);
-        answer = NULL;
-    }
-    return answer;
-}
-
 /** The home at `index` as a release is read from it; 0 when it serves no true tip or is no provider's repository. */
 static int release_home_at(const naula_resolution *resolution, size_t index, release_home *home) {
     const naula_place *place = &resolution->homes[index];
@@ -329,19 +311,45 @@ static int deploy(const install_request *request, const release_home *home, cons
     return deployment.directory != NULL && runtime_cache_deploy(&deployment, refusal);
 }
 
+/** One home serving the true tip with the release it offers: the index, the version chosen in it and that commit. */
+typedef struct offered_release {
+    release_home home;
+    release_index index;
+    const char *version;
+    const char *commit;
+} offered_release;
+
+static cJSON *installed_answer(const install_request *request, const offered_release *offer,
+                               const naula_resolution *resolution) {
+    const release_home *home = &offer->home;
+    char full_name[RUNTIME_PLACE_TEXT_SIZE];
+    snprintf(full_name, sizeof full_name, "%s/%s", home->account, home->repository_name);
+    cJSON *answer = cJSON_CreateObject();
+    int built = answer != NULL && add_text(answer, "id", request->install->id) && add_text(answer, "name", home->name) &&
+                add_text(answer, "fullName", full_name) && add_homes(answer, resolution) &&
+                add_text(answer, "releaseHome", home->place) && add_text(answer, "trueTip", resolution->true_tip) &&
+                add_text(answer, "version", offer->version) && add_text(answer, "commit", offer->commit) &&
+                add_text(answer, "sha256", offer->index.sha256) &&
+                (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
+    if (!built) {
+        cJSON_Delete(answer);
+        answer = NULL;
+    }
+    return answer;
+}
+
 /**
- * Installs the chosen version into the cache, takes the answer and only then deploys, so no allocation can fail after
+ * Installs the offered version into the cache, takes the answer and only then deploys, so no allocation can fail after
  * the deploy has written the plugin; NULL with a refusal, or without one out of memory.
  */
-static cJSON *install_release(const install_request *request, const release_home *home,
-                              const naula_resolution *resolution, const release_index *index, cJSON **refusal) {
+static cJSON *install_release(const install_request *request, const offered_release *offer,
+                              const naula_resolution *resolution, cJSON **refusal) {
     const runtime_install_by_id_request *install = request->install;
-    const char *version = chosen_version(request, index, refusal);
-    cJSON *installed = version == NULL ? NULL
-                                       : runtime_cache_install_version(install->cache, install->id, index->item, version,
-                                                                       runtime_platform_key(), refusal);
-    cJSON *answer = installed == NULL ? NULL : installed_answer(request, home, resolution, index, version);
-    if (answer != NULL && (take_answer(request, answer) != SPISOR_OK || !deploy(request, home, installed, refusal))) {
+    cJSON *installed = runtime_cache_install_version(install->cache, install->id, offer->index.item, offer->version,
+                                                     runtime_platform_key(), refusal);
+    cJSON *answer = installed == NULL ? NULL : installed_answer(request, offer, resolution);
+    if (answer != NULL &&
+        (take_answer(request, answer) != SPISOR_OK || !deploy(request, &offer->home, installed, refusal))) {
         cJSON_Delete(answer);
         answer = NULL;
     }
@@ -349,38 +357,194 @@ static cJSON *install_release(const install_request *request, const release_home
     return answer;
 }
 
-/** What reading the releases of the homes at the true tip found: the home offering one and the index it offered. */
-typedef struct offered_release {
-    release_home home;
-    naula_release_index read;
+/** Every release the homes serving the true tip offer, and why the first home that offered none did not. */
+typedef struct offered_releases {
+    offered_release *offers;
+    size_t count;
     naula_refusal first_refused;
     int any_home;
-} offered_release;
+} offered_releases;
+
+static void release_offers(offered_releases *offered) {
+    for (size_t index = 0; index < offered->count; index++) {
+        cJSON_Delete(offered->offers[index].index.catalog);
+    }
+    spisor_memory_release(offered->offers);
+}
+
+/** Whether text is a whole commit: 40 or 64 lowercase hex digits. */
+static int is_whole_commit(const char *text) {
+    size_t length = text == NULL ? 0 : strspn(text, "0123456789abcdef");
+    return text != NULL && text[length] == '\0' && (length == 40 || length == 64);
+}
+
+/** Whether `ref` holds `commit` on the home, asked through its provider: OK with `held`, or naula's refusal. */
+static naula_status holds(const release_home *home, const char *ref, const char *commit, int *held,
+                          naula_refusal *refused) {
+    naula_providers *providers = NULL;
+    *held = 0;
+    naula_status status = runtime_identity_providers(&providers);
+    const naula_provider *provider =
+        status == NAULA_OK ? naula_providers_find(providers, home->provider, refused) : NULL;
+    if (status != NAULA_OK || provider == NULL) {
+        return status != NAULA_OK ? status : NAULA_REFUSED;
+    }
+    return provider->contains(provider->context, home->host, home->number, ref, commit, NULL, held, refused);
+}
+
+/** A refusal for a naula answer, or none out of memory; always 0. */
+static int refuse_held(naula_status status, const naula_refusal *refused, cJSON **refusal) {
+    if (status != NAULA_OUT_OF_MEMORY) {
+        refuse_naula(refused, refusal);
+    }
+    return 0;
+}
 
 /**
- * Reads the index from the first home serving the true tip, in naula's order of the admitted homes, whose provider
- * offers one: OK, OUT_OF_MEMORY, or another status with `first_refused` saying why the first home offered none.
+ * Binds the release the home offers to the repo's history: the version chosen must state a whole commit the true tip
+ * holds, or the release is refused by name rather than installed unbound. 1 when bound; 0 with a refusal, or without
+ * one out of memory.
  */
-static naula_status read_offered_release(const naula_resolution *resolution, offered_release *offered) {
-    naula_status status = NAULA_REFUSED;
+static int bind_to_the_true_tip(const install_request *request, const naula_resolution *resolution,
+                                offered_release *offer, cJSON **refusal) {
+    offer->version = chosen_version(request, &offer->index, refusal);
+    if (offer->version == NULL) {
+        return 0;
+    }
+    offer->commit = commit_of(offer->index.item, offer->version);
+    if (!is_whole_commit(offer->commit)) {
+        refuse(refusal, "publish the release index with the whole commit each version was built from",
+               "the release index %s offers for %s %s states no whole commit, so it cannot be bound to the repo's "
+               "history", offer->home.place, request->install->id, offer->version);
+        return 0;
+    }
+    naula_refusal refused = empty_refusal();
+    int held = 0;
+    naula_status status = holds(&offer->home, resolution->true_tip, offer->commit, &held, &refused);
+    if (status != NAULA_OK) {
+        return refuse_held(status, &refused, refusal);
+    }
+    if (!held) {
+        refuse(refusal, "publish releases only of commits on the repo's history",
+               "the release %s offers for %s %s states commit %s, which the true tip %s does not hold",
+               offer->home.place, request->install->id, offer->version, offer->commit, resolution->true_tip);
+    }
+    return held;
+}
+
+/**
+ * Reads the release of every home serving the true tip, in naula's order of the admitted homes, and binds each to the
+ * history. A home whose provider offers no index is passed over, `first_refused` keeping why the first one offered
+ * none; an index that is read but cannot be bound refuses the install. 1 when every read release is bound; 0 with a
+ * refusal, or without one out of memory.
+ */
+static int read_offered_releases(const install_request *request, const naula_resolution *resolution,
+                                 offered_releases *offered, cJSON **refusal) {
+    offered->offers = spisor_memory_allocate((resolution->home_count == 0 ? 1 : resolution->home_count) *
+                                             sizeof *offered->offers);
+    if (offered->offers == NULL) {
+        return 0;
+    }
     for (size_t index = 0; index < resolution->home_count; index++) {
-        if (!release_home_at(resolution, index, &offered->home)) {
+        offered_release *offer = &offered->offers[offered->count];
+        memset(offer, 0, sizeof *offer);
+        if (!release_home_at(resolution, index, &offer->home)) {
             continue;
         }
         naula_refusal refused = empty_refusal();
-        naula_release_index_release(&offered->read);
-        memset(&offered->read, 0, sizeof offered->read);
-        offered->read.size = sizeof offered->read;
-        status = read_index_asset(&offered->home, &offered->read, &refused);
-        if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
-            return status;
+        naula_release_index read;
+        memset(&read, 0, sizeof read);
+        read.size = sizeof read;
+        naula_status status = read_index_asset(&offer->home, &read, &refused);
+        if (status == NAULA_OUT_OF_MEMORY) {
+            naula_release_index_release(&read);
+            return 0;
         }
-        if (!offered->any_home) {
-            offered->first_refused = refused;
+        if (status != NAULA_OK) {
+            offered->first_refused = offered->any_home ? offered->first_refused : refused;
+            offered->any_home = 1;
+            naula_release_index_release(&read);
+            continue;
         }
-        offered->any_home = 1;
+        int taken = take_release_index(request, &read, &offer->index, refusal);
+        naula_release_index_release(&read);
+        offered->count++;
+        if (!taken || !bind_to_the_true_tip(request, resolution, offer, refusal)) {
+            return 0;
+        }
     }
-    return status;
+    return 1;
+}
+
+/** Whether two versions list the same files with the same digests and sizes, wherever each is offered. */
+static int files_agree(const cJSON *left, const cJSON *right) {
+    const cJSON *left_files = cJSON_GetObjectItemCaseSensitive(left, "files");
+    const cJSON *right_files = cJSON_GetObjectItemCaseSensitive(right, "files");
+    if (cJSON_GetArraySize(left_files) != cJSON_GetArraySize(right_files)) {
+        return 0;
+    }
+    const cJSON *file;
+    cJSON_ArrayForEach(file, left_files) {
+        const cJSON *other = cJSON_GetObjectItemCaseSensitive(right_files, file->string);
+        const cJSON *sizes[2] = {cJSON_GetObjectItemCaseSensitive(file, "size"),
+                                 cJSON_GetObjectItemCaseSensitive(other, "size")};
+        const char *digest = text_of(file, "sha256");
+        const char *other_digest = text_of(other, "sha256");
+        if (other == NULL || digest == NULL || other_digest == NULL || strcmp(digest, other_digest) != 0 ||
+            !cJSON_Compare(sizes[0], sizes[1], 1)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static const cJSON *version_entry(const offered_release *offer) {
+    return cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(offer->index.item, "versions"),
+                                            offer->version);
+}
+
+static void refuse_disagreeing(const install_request *request, const offered_release *left,
+                               const offered_release *right, const char *why, cJSON **refusal) {
+    refuse(refusal, "ask the repo's maintainers to publish one release on every home",
+           "the releases %s and %s offer for %s %s (releases-disagree)", left->home.place, right->home.place,
+           request->install->id, why);
+}
+
+/**
+ * The offer to install: the one whose commit every other offer's commit is held by, so a home that syncs commits but
+ * not releases cannot downgrade it. Two offers of one commit must list the same files; two commits neither of which
+ * holds the other leave nothing newest. NULL with a refusal, or without one out of memory.
+ */
+static const offered_release *newest_offer(const install_request *request, const offered_releases *offered,
+                                           cJSON **refusal) {
+    const offered_release *newest = &offered->offers[0];
+    for (size_t index = 1; index < offered->count; index++) {
+        const offered_release *other = &offered->offers[index];
+        if (strcmp(other->commit, newest->commit) == 0) {
+            if (!files_agree(version_entry(newest), version_entry(other))) {
+                refuse_disagreeing(request, newest, other, "state one commit with different files", refusal);
+                return NULL;
+            }
+            continue;
+        }
+        naula_refusal refused = empty_refusal();
+        int other_is_newer = 0;
+        int newest_holds = 0;
+        naula_status status = holds(&newest->home, other->commit, newest->commit, &other_is_newer, &refused);
+        if (status == NAULA_OK && !other_is_newer) {
+            status = holds(&newest->home, newest->commit, other->commit, &newest_holds, &refused);
+        }
+        if (status != NAULA_OK) {
+            refuse_held(status, &refused, refusal);
+            return NULL;
+        }
+        if (!other_is_newer && !newest_holds) {
+            refuse_disagreeing(request, newest, other, "state commits neither of which holds the other", refusal);
+            return NULL;
+        }
+        newest = other_is_newer ? other : newest;
+    }
+    return newest;
 }
 
 static cJSON *install_from_homes(const install_request *request, const naula_resolution *resolution,
@@ -390,24 +554,21 @@ static cJSON *install_from_homes(const install_request *request, const naula_res
                "the repo.json at %s's true tip %s states no name", request->install->id, resolution->true_tip);
         return NULL;
     }
-    offered_release offered;
+    offered_releases offered;
     memset(&offered, 0, sizeof offered);
-    offered.read.size = sizeof offered.read;
-    naula_status status = read_offered_release(resolution, &offered);
-    release_index index;
-    memset(&index, 0, sizeof index);
     cJSON *answer = NULL;
-    if (status == NAULA_OK && take_release_index(request, &offered.read, &index, refusal)) {
-        answer = install_release(request, &offered.home, resolution, &index, refusal);
-    } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY && offered.any_home) {
+    int read = read_offered_releases(request, resolution, &offered, refusal);
+    if (read && offered.count > 0) {
+        const offered_release *newest = newest_offer(request, &offered, refusal);
+        answer = newest == NULL ? NULL : install_release(request, newest, resolution, refusal);
+    } else if (read && offered.any_home) {
         refuse_naula(&offered.first_refused, refusal);
-    } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+    } else if (read) {
         refuse(refusal, "try again once a home serving its true tip can be heard",
                "no home of %s serving its true tip could be heard now, so no release can be read",
                request->install->id);
     }
-    naula_release_index_release(&offered.read);
-    cJSON_Delete(index.catalog);
+    release_offers(&offered);
     return answer;
 }
 

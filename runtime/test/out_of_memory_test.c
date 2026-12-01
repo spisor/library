@@ -1673,7 +1673,7 @@ static void every_cache_and_catalog_operation(void) {
 #define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"api\":1,\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
 #define PLUGIN_ENTRY "export default {};"
 #define RELEASE_INDEX                                                                                              \
-    "{\"kind\":\"plugin\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"commit\":\"abc123\",\"files\":{"        \
+    "{\"kind\":\"plugin\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"commit\":\"" FAKE_TIP_MARK "\",\"files\":{"        \
     "\"plugin.json\":{\"url\":\"plugin.json\",\"sha256\":"                                                         \
     "\"6ef2fa406ca66093ba8b6348f8b0547fc59e0d34de3bcddee40baaa4ece95cb3\",\"size\":74},"                         \
     "\"dist/index.js\":{\"url\":\"index.js\",\"sha256\":"                                                          \
