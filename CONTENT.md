@@ -233,7 +233,7 @@ starts shares, so none of them opens a console window. A headless install refuse
 with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
 `finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
 ready when every plugin activated, and otherwise a refusal naming the first that did not. The layer holding the front
-door of a loader whose standard declares `application.proxy` publishes the proxy's `baseUrlVariable` as
+door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
 `http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
