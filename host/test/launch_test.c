@@ -739,6 +739,28 @@ static void refuses_the_launch_with_the_refusal_the_other_layer_publishes(void) 
     finish_world(&world);
 }
 
+/** The other layer starts only once the front door is ready, so a front door that refuses leaves it never started. */
+static void refuses_the_launch_with_the_front_door_s_refusal_never_starting_the_other_layer(void) {
+    host_world world;
+    install_two_layer_world(&world, "front-door-refused");
+    world.refusing_language = "typescript";
+    program launcher;
+    const char *passed[] = {"refused", "0", NULL};
+    launch(&world, &launcher, passed, NULL);
+    CHECK(program_finish(&launcher, 30000) == 1);
+    expect_contains(launcher.err, "the fixture session host refused", "the front door's refusal");
+    expect_unheld(&world, LOADER_ID, "the front door after it refused");
+    expect_unheld(&world, LOADER_ID "." FIXTURE_LANGUAGE, "the other layer after the front door refused");
+    char *starts = text_in(world.starts, "");
+    CHECK(starts == NULL || strstr(starts, RUNTIME_FIXTURE_BINARY " " FIXTURE_LANGUAGE " " LOADER_ID) == NULL);
+    cJSON *never = application_start(&world, "refused");
+    CHECK(never == NULL);
+    cJSON_Delete(never);
+    spisor_memory_release(starts);
+    program_free(&launcher);
+    finish_world(&world);
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
@@ -772,6 +794,7 @@ int main(void) {
     runs_the_application_when_the_loader_cannot_be_registered_again_saying_why();
     starts_both_layers_of_a_loader_whose_plugins_span_two_each_under_its_identity();
     refuses_the_launch_with_the_refusal_the_other_layer_publishes();
+    refuses_the_launch_with_the_front_door_s_refusal_never_starting_the_other_layer();
     expect_user_path_unchanged(&guard);
     return check_summary("launch_test");
 }
