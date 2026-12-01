@@ -266,12 +266,12 @@ static int run_application(const host_context *context, const char *binary, cJSO
     return ran ? exit_code : host_refuse(refusal);
 }
 
-static int run_held(const host_context *context, const cJSON *layers, const char *binary, cJSON *starts,
-                    const cJSON *arguments) {
+static int run_held(const host_context *context, const cJSON *standard, const cJSON *layers, const char *binary,
+                    cJSON *starts, const cJSON *arguments) {
     cJSON *refusal = NULL;
     double self = host_process_id();
     cJSON *published = held_and_ready(context, starts, layers, self, &refusal);
-    cJSON *environment = published == NULL ? NULL : host_overlay_environment(context->environment, published);
+    cJSON *environment = published == NULL ? NULL : host_application_environment(context->environment, published, standard);
     cJSON_Delete(published);
     if (published != NULL && environment == NULL) {
         host_release_all(context, starts, self);
@@ -301,7 +301,7 @@ static int launch(const host_context *context, const char *loader_id, int count,
     cJSON *layers = NULL;
     cJSON *starts = required ? starts_of(context, loader_id, &loader, &layers, &refusal) : NULL;
     cJSON *passed = starts == NULL ? NULL : application_arguments(count, arguments);
-    int code = passed == NULL ? host_refuse(refusal) : run_held(context, layers, binary, starts, passed);
+    int code = passed == NULL ? host_refuse(refusal) : run_held(context, loader.standard, layers, binary, starts, passed);
     cJSON_Delete(passed);
     cJSON_Delete(starts);
     cJSON_Delete(layers);

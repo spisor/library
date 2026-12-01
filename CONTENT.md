@@ -198,7 +198,10 @@ entry of `L-host`'s bundle as that catalog item's runtime says: a native one run
 runtime are two layers, each started from its own item. A layer reads each plugin's language from the catalog
 spisor-host's settings name, since install records the catalog source there alone. `spisor-host launch` holds the front
 door's layer and waits for it to be ready before it starts the others, whose session starts reuse the run the front
-door recorded, then starts the application with the front door's environment; `spisor-host action` runs the one layer
+door recorded, then starts the application with the front door's environment, but for the placeholder when the
+application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
+holds text, the placeholder's variable holds another token, or its state file records an account), which launch
+decides in its own environment since one run serves every launch holding it; `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.
 
