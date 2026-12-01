@@ -325,17 +325,16 @@ typedef struct runtime_install_by_id_argument {
 /**
  * What was installed: the `id` asked for, the `name` the repo.json at the repo's true tip states, the `homes` admitted
  * at `true_tip` as places, `verdicts`, naula's verdict on every home it weighed as runtime_identity_resolution carries
- * them, `release_home`, the admitted home the release was read from, and `full_name`, its
- * owner/name as its provider answered; then `version`, `commit` (the whole commit the release is bound to),
- * `sha256`, the release index's digest, `cache_problem`, why naula could not keep the true tip in the cache, or NULL,
- * `unwitnessed`, 1 when no other home serving the true tip could witness that it holds the release's commit, so only
- * the offering home said so, and `first_contact`, 1 when the cache folder showed no record of these `at` places
- * before this install (a record another install writes meanwhile counts as new). When the
- * repo's history was rewritten (see runtime_identity_resolution) and the user has not accepted it,
- * `needs_rewrite_acceptance` is set, `recorded_tip` names the true tip kept before and `offered_tip` the one the homes
- * serve now; when records of the repo disagree on an account's number and the user has not accepted it,
- * `needs_number_acceptance` is set and `disputes` lists each such account once. Either way nothing was installed.
- * First shape ends at `storage`.
+ * them, `release_home`, the admitted home the release was read from, and `full_name`, its owner/name as its provider
+ * answered; then `version`, `commit` (the whole commit the release is bound to), `sha256`, the release index's digest,
+ * `cache_problem`, why naula could not keep the true tip in the cache, or NULL, `unwitnessed`, 1 when no other home
+ * serving the true tip could witness that it holds the release's commit, so only the offering home said so, and
+ * `first_contact`, 1 when the cache folder showed no record of these `at` places before this install (a record another
+ * install writes meanwhile counts as new). When the repo's history was rewritten (see runtime_identity_resolution) and
+ * the user has not accepted it, `needs_rewrite_acceptance` is set, `recorded_tip` names the true tip kept before and
+ * `offered_tip` the one the homes serve now; when records of the repo disagree on an account's number and the user has
+ * not accepted it, `needs_number_acceptance` is set and `disputes` lists each such account once. Either way nothing was
+ * installed. First shape ends at `storage`.
  */
 typedef struct runtime_install_by_id_answer {
     uint32_t size;
@@ -591,12 +590,13 @@ typedef struct runtime_install_definition {
      * serving the true tip, never a copy, a fork, a stale home or a name. The version is `version`, else the highest
      * `latest` those homes' indexes state, and only the homes offering it take part. A release is bound to a commit and
      * not to the build made from it, so a home serving the true tip can still publish a malicious build of a version's
-     * commit; only signed or reproducible builds close that. naula keeps the true tip under the cache's identities when
-     * it resolves, before any release is read. A rewritten history installs nothing until `accept_rewrite` names the
-     * tip it offers, and an account's number other than the one recorded before nothing until `accept_number` names it.
-     * A REFUSED or OUT_OF_MEMORY answer may leave the version in the cache, where a later install finds it; the answer
-     * is taken before the plugin is deployed, the last write, so OUT_OF_MEMORY never follows a deploy. Each release
-     * index is read through its home's provider, by number.
+     * commit; a binding is about the commit, not the bytes, so a release only one home publishes for a commit is that
+     * home's build. Only signed or reproducible builds close that. naula keeps the true tip under the cache's
+     * identities when it resolves, before any release is read. A rewritten history installs nothing until
+     * `accept_rewrite` names the tip it offers, and an account's number other than the one recorded before nothing
+     * until `accept_number` names it. A REFUSED or OUT_OF_MEMORY answer may leave the version in the cache, where a
+     * later install finds it; the answer is taken before the plugin is deployed, the last write, so OUT_OF_MEMORY never
+     * follows a deploy. Each release index is read through its home's provider, by number.
      *
      * @return OK; MALFORMED, also for an id that is not an id at all; REFUSED for a local id, which has no home to
      * install from, a repo whose history admits no home, no home at the true tip whose provider reads a release, a
