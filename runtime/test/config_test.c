@@ -783,7 +783,8 @@ static void expect_text_member(const answer *result, const char *member, const c
 static void a_declared_key_defaults_to_its_declared_layer(void) {
     scratch_home home;
     fresh_declared_home(&home, "declared-layer");
-    const char *settings = "{\"shared\":{\"layer\":\"portable\"},\"local\":{\"layer\":\"application\"}}";
+    const char *settings = "{\"shared\":{\"type\":\"number\",\"layer\":\"portable\"},"
+                           "\"local\":{\"type\":\"number\",\"layer\":\"application\"}}";
     answer shared = declared_set(&home, settings, 0, NULL, "shared", "1");
     CHECK(ANSWERED(shared));
     finish(&shared);
@@ -797,7 +798,7 @@ static void a_declared_key_defaults_to_its_declared_layer(void) {
 static void a_declared_key_with_no_layer_defaults_to_portable(void) {
     scratch_home home;
     fresh_declared_home(&home, "declared-no-layer");
-    answer result = declared_set(&home, "{\"shared\":{\"type\":\"string\"}}", 0, NULL, "shared", "1");
+    answer result = declared_set(&home, "{\"shared\":{\"type\":\"number\"}}", 0, NULL, "shared", "1");
     CHECK(ANSWERED(result));
     finish(&result);
     expect_portable_file(&home, "p", "{\n  \"shared\": 1\n}\n", "a declared key with no layer is portable");
@@ -920,6 +921,21 @@ static void a_declared_shape_runtime_cannot_read_is_refused(void) {
     expect_text_member(&widening, "message", "the declaration of \"m\" carries a shape its type cannot take",
                        "the shape on text is named");
     finish(&widening);
+    answer unknown = declared_set(&home, "{\"m\":{\"type\":\"string\"}}", 0, NULL, "m", "\"x\"");
+    CHECK(unknown.status == SPISOR_MALFORMED);
+    expect_text_member(&unknown, "message", "the declaration of \"m\" carries a type runtime does not know",
+                       "the unknown type is named");
+    finish(&unknown);
+    static const char *const choiceless[] = {"{\"m\":{\"type\":\"choice\"}}",
+                                             "{\"m\":{\"type\":\"choice\",\"choices\":[]}}",
+                                             "{\"m\":{\"type\":\"multi-choice\",\"choices\":[]}}"};
+    for (size_t index = 0; index < sizeof choiceless / sizeof choiceless[0]; index++) {
+        answer refused = declared_set(&home, choiceless[index], 0, NULL, "m", "null");
+        CHECK(refused.status == SPISOR_MALFORMED);
+        expect_text_member(&refused, "message", "the declaration of \"m\" is a choice with no choices to take",
+                           choiceless[index]);
+        finish(&refused);
+    }
     CHECK(spisor_probe_file(home.portable) != SPISOR_FILE_PRESENT);
 }
 
@@ -936,7 +952,8 @@ static void an_undeclared_key_keeps_the_application_default(void) {
 static void an_explicit_layer_wins_over_the_declaration(void) {
     scratch_home home;
     fresh_declared_home(&home, "explicit-layer");
-    answer result = declared_set(&home, "{\"shared\":{\"layer\":\"portable\"}}", 0, "application", "shared", "1");
+    answer result = declared_set(&home, "{\"shared\":{\"type\":\"number\",\"layer\":\"portable\"}}", 0, "application",
+                                 "shared", "1");
     CHECK(ANSWERED(result));
     finish(&result);
     expect_file(&home, "p", "{\n  \"shared\": 1\n}\n", "the explicit layer wins");

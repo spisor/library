@@ -16,7 +16,8 @@
     "{\"id\": \"viewer\", \"config\": {\"name\": \"viewer\", \"defaults\": {\"theme\": \"dark\", \"depth\": 3, "    \
     "\"debug\": false, \"nothing\": null, \"list\": [1, 2], \"cache\": {\"enabled\": true, \"ttl\": 60, "            \
     "\"inner\": {\"deep\": \"x\"}}, \"token\": \"kept\", \"dot.ted\": 1, \"\": 2}}, "                                \
-    "\"settings\": {\"theme\": {\"type\": \"choice\", \"layer\": \"application\"}, "                                \
+    "\"settings\": {\"theme\": {\"type\": \"choice\", \"choices\": [\"dark\", \"light\", \"blue\"], "              \
+    "\"layer\": \"application\"}, "                                                                                \
     "\"depth\": {\"type\": \"number\", \"layer\": \"portable\"}, \"token\": {\"type\": \"secret\"}}}"
 #define SCOPE_APPLICATION_FILE "{\"theme\": \"light\", \"cache\": {\"ttl\": 30}}"
 

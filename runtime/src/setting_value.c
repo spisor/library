@@ -161,10 +161,24 @@ static int holds_kind(const cJSON *declaration, const cJSON *value, spisor_shape
     }
 }
 
-static int holds(const cJSON *declaration, const cJSON *value, spisor_shape_fault *fault) {
+int runtime_setting_value_holds(const cJSON *declaration, const cJSON *value, spisor_shape_fault *fault) {
     const cJSON *shape = cJSON_GetObjectItemCaseSensitive(declaration, "shape");
     fault->path[0] = '\0';
+    if (value == NULL || cJSON_IsNull(value)) {
+        return 1;
+    }
     return holds_kind(declaration, value, fault) && (shape == NULL || spisor_shape_holds(shape, value, fault));
+}
+
+int runtime_setting_lacks_choices(const cJSON *declaration) {
+    uint32_t kind = kind_of(declaration);
+    const cJSON *choices = cJSON_GetObjectItemCaseSensitive(declaration, "choices");
+    return (kind == RUNTIME_UI_FIELD_CHOICE || kind == RUNTIME_UI_FIELD_MULTI_CHOICE) &&
+           !(cJSON_IsArray(choices) && cJSON_GetArraySize(choices) > 0);
+}
+
+int runtime_setting_type_is_known(const cJSON *declaration) {
+    return kind_of(declaration) != 0;
 }
 
 spisor_status runtime_check_setting_value(const char *written, const cJSON *declaration, const cJSON *value,
@@ -173,7 +187,7 @@ spisor_status runtime_check_setting_value(const char *written, const cJSON *decl
     spisor_shape_fault fault = {place, sizeof place, NULL, NULL};
     char detail[DETAIL_BYTES];
     char fix[DETAIL_BYTES];
-    if (value == NULL || cJSON_IsNull(value) || holds(declaration, value, &fault)) {
+    if (runtime_setting_value_holds(declaration, value, &fault)) {
         return SPISOR_OK;
     }
     snprintf(detail, sizeof detail, "config.set(\"%s\"): the setting \"%s\" of the type %s takes %s%s%s, not %s",

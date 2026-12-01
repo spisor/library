@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "config_conversion.h"
+#include "merge.h"
 #include "setting_value.h"
 #include "spisor/definition.h"
 #include "spisor/json_file.h"
@@ -80,7 +81,11 @@ static spisor_status check_field(const cJSON *declaration, const char *path, spi
         return refuse_setting(refusal, path, declaration->string, "with choices that are not a list of texts",
                               "declare its choices as a list of texts, such as [\"light\", \"dark\"]");
     }
-    shape = runtime_check_declared_shape(declaration, &fault);
+    if (runtime_setting_lacks_choices(declaration)) {
+        return refuse_setting(refusal, path, declaration->string, "as a choice with no choices to take",
+                              "declare its choices as a list of one or more texts, such as [\"light\", \"dark\"]");
+    }
+    shape =runtime_check_declared_shape(declaration, &fault);
     if (shape == RUNTIME_SHAPE_UNREADABLE || shape == RUNTIME_SHAPE_ON_A_KIND_IT_CANNOT_NARROW) {
         return refuse_shape(refusal, path, declaration->string, shape, &fault);
     }
@@ -117,6 +122,34 @@ static spisor_status check_settings(const cJSON *settings, const char *path, spi
     return SPISOR_OK;
 }
 
+static spisor_status refuse_default(spisor_refusal *refusal, const char *path, const char *key,
+                                    const spisor_shape_fault *fault) {
+    char problem[DETAIL_BYTES];
+    int at_place = fault->path[0] != '\0';
+    snprintf(problem, sizeof problem, "with a default in config.defaults its declaration refuses: it takes %s%s%s, not %s",
+             fault->expected, at_place ? " at " : "", fault->path, fault->found);
+    return refuse_setting(refusal, path, key, problem,
+                          "give the setting a default of its type, choices and shape, or leave the default out");
+}
+
+/** Every declared setting's default in `config.defaults`, checked against its declaration as a set would check it. */
+static spisor_status check_defaults(const runtime_scope_manifest *manifest, const char *path,
+                                    spisor_refusal *refusal) {
+    const cJSON *defaults = cJSON_GetObjectItemCaseSensitive(manifest->config, "defaults");
+    const cJSON *declaration;
+    char place[256];
+    spisor_shape_fault fault = {place, sizeof place, NULL, NULL};
+    if (!cJSON_IsObject(defaults)) {
+        return SPISOR_OK;
+    }
+    cJSON_ArrayForEach(declaration, manifest->settings) {
+        if (!runtime_setting_value_holds(declaration, runtime_walk(defaults, declaration->string), &fault)) {
+            return refuse_default(refusal, path, declaration->string, &fault);
+        }
+    }
+    return SPISOR_OK;
+}
+
 static spisor_status check_manifest(const runtime_scope_manifest *manifest, const char *path,
                                     spisor_refusal *refusal) {
     if (!cJSON_IsObject(manifest->manifest)) {
@@ -129,7 +162,8 @@ static spisor_status check_manifest(const runtime_scope_manifest *manifest, cons
         return refuse_manifest(refusal, path, "declares a config that is not a record",
                                "declare config as a record, its defaults and name inside it, or leave it out");
     }
-    return check_settings(manifest->settings, path, refusal);
+    spisor_status status = check_settings(manifest->settings, path, refusal);
+    return status == SPISOR_OK ? check_defaults(manifest, path, refusal) : status;
 }
 
 static spisor_status refuse_unread(spisor_json_file_state state, const char *path, spisor_refusal *refusal) {
