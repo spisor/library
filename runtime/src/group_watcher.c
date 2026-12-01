@@ -123,6 +123,7 @@ int runtime_group_watcher_start(pid_t group, runtime_group_watcher *watcher) {
     }
     watcher->pid = pid;
     watcher->pipe = ends[1];
+    watcher->group = group;
     return 1;
 }
 
@@ -130,6 +131,7 @@ void runtime_group_watcher_release(runtime_group_watcher *watcher) {
     if (watcher->pid <= 0) {
         return;
     }
+    kill(-watcher->group, SIGKILL);
     close(watcher->pipe);
     reap(watcher->pid);
     watcher->pid = 0;

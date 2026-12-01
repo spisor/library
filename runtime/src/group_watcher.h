@@ -11,6 +11,7 @@
 typedef struct runtime_group_watcher {
     pid_t pid;
     int pipe;
+    pid_t group;
 } runtime_group_watcher;
 
 /**
@@ -22,7 +23,14 @@ typedef struct runtime_group_watcher {
  */
 int runtime_group_watcher_start(pid_t group, runtime_group_watcher *watcher);
 
-/** Lets the watcher go, which kills whatever of its group still runs, and reaps it; nothing for none. */
+/**
+ * Lets the watcher go, which kills whatever of its group still runs, and reaps it; nothing for none.
+ *
+ * @implNote This process kills the group as well, before it reaps the watcher, whose entry, a zombie at worst, keeps the
+ * group's id from naming another group meanwhile. On macOS a group stop can miss a process its member was forking as
+ * the stop landed, and a cancel's stop kills the watcher too, so this sweep, made once the run's child is reaped and
+ * so done forking, is what reaches it.
+ */
 void runtime_group_watcher_release(runtime_group_watcher *watcher);
 
 #endif
