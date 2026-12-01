@@ -45,6 +45,8 @@ static int fill_declarations(void **storage, const spisor_value *description, ru
         declarations[index].key = entry->key;
         declarations[index].type = value_text(&entry->value, "type");
         declarations[index].layer = runtime_settings_layer_named(value_text(&entry->value, "layer"));
+        declarations[index].choices = spisor_value_member(&entry->value, "choices", 7);
+        declarations[index].shape = spisor_value_member(&entry->value, "shape", 5);
     }
     config->settings = declarations;
     config->setting_count = count;
