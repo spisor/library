@@ -11,6 +11,7 @@
 #include "node_json_file.h"
 #include "plugin_scope.h"
 #include "registry.h"
+#include "sendable_text.h"
 #include "json_members.h"
 
 #define SETTING_TARGET "setting:"
@@ -178,36 +179,13 @@ static int declared_port(const runtime_host_run *run, const char *plugin, const 
     return port;
 }
 
-static int is_control_or_space(unsigned char character) {
-    return character <= ' ' || character == 0x7f;
-}
-
-/**
- * Whether token is one the application can send whole: no control character anywhere and no space at either end.
- *
- * @implNote The proxy recognises its placeholder by an exact match, so a token a header would trim, or one carrying a
- * line break that would start a header of its own, must never be handed out.
- */
-static int is_sendable_token(const char *token) {
-    size_t length = strlen(token);
-    if (length == 0 || is_control_or_space((unsigned char)token[0]) ||
-        is_control_or_space((unsigned char)token[length - 1])) {
-        return 0;
-    }
-    for (size_t index = 0; index < length; index++) {
-        if ((unsigned char)token[index] < ' ' || (unsigned char)token[index] == 0x7f) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 /** The token `value` carries after `prefix`, NULL when it is no text holding a sendable token after prefix. */
 static const char *placeholder_token(const cJSON *value, const char *prefix) {
     const char *text = cJSON_GetStringValue(value);
     size_t length = strlen(prefix);
-    return text != NULL && strncmp(text, prefix, length) == 0 && is_sendable_token(text + length) ? text + length
-                                                                                                  : NULL;
+    return text != NULL && strncmp(text, prefix, length) == 0 && runtime_is_sendable_text(text + length)
+               ? text + length
+               : NULL;
 }
 
 /**
@@ -270,192 +248,6 @@ static int add_placeholder(cJSON *environment, const runtime_host_run *run, cons
     return added;
 }
 
-#define TIER_PLACEHOLDER "{{TIER}}"
-#define DEFAULT_SLOT "default"
-#define NO_MODEL_MAP_FIX_END " that declares the setting holding its model map as frontDoor.modelMap, setting:<key>"
-#define MODEL_MAP_FIX_END " to an object of tiers to lists of {model, name}, or remove it"
-
-static cJSON *no_model_map_refusal(const runtime_host_run *run, const char *plugin) {
-    return undeclared_refusal(run, plugin,
-                              ", declares no setting holding its model map, so its application cannot be handed the "
-                              "models its loader names",
-                              NO_MODEL_MAP_FIX_END);
-}
-
-/** A refusal of the model map setting `key`: `problem` and `detail` after its name, fixed as `fix_end` says. */
-static cJSON *model_map_refusal(const runtime_host_run *run, const char *plugin, const char *key, const char *problem,
-                                const char *detail, const char *fix_end) {
-    const char *reason_parts[4] = {", takes its model map from its setting ", key, problem, detail};
-    const char *fix_parts[5] = {"set ", key, " of ", plugin, fix_end};
-    char *reason = runtime_cache_text(reason_parts, 4);
-    char *fix = runtime_cache_text(fix_parts, 5);
-    cJSON *refusal = reason == NULL || fix == NULL ? NULL : front_door_refusal(run, plugin, reason, fix);
-    spisor_memory_release(fix);
-    spisor_memory_release(reason);
-    return refusal;
-}
-
-static int is_ascii_word_character(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-           (character >= '0' && character <= '9') || character == '_';
-}
-
-static int is_tier_name(const char *tier) {
-    if (*tier == '\0') {
-        return 0;
-    }
-    for (; *tier != '\0'; tier++) {
-        if (!is_ascii_word_character(*tier)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/** The first assignment of chain when it names a model, NULL otherwise. */
-static const cJSON *primary_of(const cJSON *chain) {
-    const cJSON *first = cJSON_IsArray(chain) ? chain->child : NULL;
-    return runtime_json_nonempty_text(first, "model") != NULL ? first : NULL;
-}
-
-static int is_tier_chain(const cJSON *chain) {
-    return primary_of(chain) != NULL && strcmp(chain->string, DEFAULT_SLOT) != 0;
-}
-
-/** The first tier of map whose chain names a model and whose name cannot stand in a variable name, NULL for none. */
-static const char *unnamable_tier(const cJSON *map) {
-    const cJSON *chain;
-    cJSON_ArrayForEach(chain, map) {
-        if (is_tier_chain(chain) && !is_tier_name(chain->string)) {
-            return chain->string;
-        }
-    }
-    return NULL;
-}
-
-/** name_template with every {{TIER}} replaced by tier in upper case; NULL when memory runs out. */
-static char *tier_variable(const char *name_template, const char *tier) {
-    size_t placeholder_length = strlen(TIER_PLACEHOLDER);
-    size_t tier_length = strlen(tier);
-    size_t count = 0;
-    for (const char *at = strstr(name_template, TIER_PLACEHOLDER); at != NULL;
-         at = strstr(at + placeholder_length, TIER_PLACEHOLDER)) {
-        count++;
-    }
-    char *name = spisor_memory_allocate(strlen(name_template) - count * placeholder_length + count * tier_length + 1);
-    char *written = name;
-    const char *rest = name_template;
-    if (name == NULL) {
-        return NULL;
-    }
-    for (const char *at = strstr(rest, TIER_PLACEHOLDER); at != NULL; at = strstr(rest, TIER_PLACEHOLDER)) {
-        memcpy(written, rest, (size_t)(at - rest));
-        written += at - rest;
-        for (size_t index = 0; index < tier_length; index++) {
-            *written++ = tier[index] >= 'a' && tier[index] <= 'z' ? (char)(tier[index] - 'a' + 'A') : tier[index];
-        }
-        rest = at + placeholder_length;
-    }
-    strcpy(written, rest);
-    return name;
-}
-
-static int add_tier_variable(cJSON *environment, const char *name_template, const char *tier, const char *value) {
-    char *name = name_template == NULL ? NULL : tier_variable(name_template, tier);
-    int added = name_template == NULL || (name != NULL && cJSON_AddStringToObject(environment, name, value) != NULL);
-    spisor_memory_release(name);
-    return added;
-}
-
-static int add_tier_pair(cJSON *environment, const cJSON *variables, const cJSON *chain) {
-    const cJSON *primary = primary_of(chain);
-    const char *model = runtime_json_nonempty_text(primary, "model");
-    const char *name = runtime_json_nonempty_text(primary, "name");
-    if (!is_tier_chain(chain)) {
-        return 1;
-    }
-    return add_tier_variable(environment, runtime_json_text(variables, "tierModel"), chain->string, model) &&
-           add_tier_variable(environment, runtime_json_text(variables, "tierModelName"), chain->string,
-                             name == NULL ? model : name);
-}
-
-/** Every tier's pair the standard's variables name, then its `model` variable set to the default slot's model. */
-static int add_model_pairs(cJSON *environment, const cJSON *variables, const cJSON *map) {
-    const cJSON *chain;
-    const char *default_variable = runtime_json_text(variables, "model");
-    const char *default_model = runtime_json_nonempty_text(primary_of(member(map, DEFAULT_SLOT)), "model");
-    cJSON_ArrayForEach(chain, map) {
-        if (!add_tier_pair(environment, variables, chain)) {
-            return 0;
-        }
-    }
-    return default_variable == NULL || default_model == NULL ||
-           cJSON_AddStringToObject(environment, default_variable, default_model) != NULL;
-}
-
-static cJSON *unnamable_tier_refusal(const runtime_host_run *run, const char *plugin, const char *key,
-                                     const char *tier) {
-    const char *problem_parts[3] = {", whose tier \"", tier, "\" cannot stand in a variable name"};
-    char *problem = runtime_cache_text(problem_parts, 3);
-    cJSON *refusal = problem == NULL ? NULL
-                                     : model_map_refusal(run, plugin, key, problem, "",
-                                                         " with every tier named by letters, digits and _ alone");
-    spisor_memory_release(problem);
-    return refusal;
-}
-
-/** Adds the pairs of the map `value` holds, nothing when it is NULL; 0 with *refusal set as add_models answers. */
-static int add_stored_models(cJSON *environment, const runtime_host_run *run, const char *plugin, const char *key,
-                             const cJSON *variables, const cJSON *value, cJSON **refusal) {
-    const char *tier = cJSON_IsObject(value) ? unnamable_tier(value) : NULL;
-    if (value == NULL) {
-        return 1;
-    }
-    if (!cJSON_IsObject(value)) {
-        *refusal = model_map_refusal(run, plugin, key, ", which holds no object of tiers to lists of models", "",
-                                     MODEL_MAP_FIX_END);
-        return 0;
-    }
-    if (tier != NULL) {
-        *refusal = unnamable_tier_refusal(run, plugin, key, tier);
-        return 0;
-    }
-    return add_model_pairs(environment, variables, value);
-}
-
-/**
- * Sets the model variables the standard names, `variables`, to what the map in the setting the front door's manifest
- * names as `frontDoor.modelMap` assigns: each tier's first model and its name, the name defaulting to the model, and
- * the default slot's first model. Nothing when the standard names no model variables or the setting holds no map. 0
- * with *refusal set when the front door names no such setting or its setting holds no usable map, or with it NULL
- * when memory runs out.
- */
-static int add_models(cJSON *environment, const runtime_host_run *run, const char *plugin, const char *path,
-                      const cJSON *manifest, const cJSON *variables, cJSON **refusal) {
-    const char *key = setting_key(member(member(manifest, "frontDoor"), "modelMap"));
-    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
-    cJSON *value = NULL;
-    spisor_status status;
-    int added = 0;
-    if (variables == NULL) {
-        return 1;
-    }
-    if (key == NULL) {
-        *refusal = no_model_map_refusal(run, plugin);
-        return 0;
-    }
-    status = setting_of(path, key, &value, &refused);
-    if (status == SPISOR_OK || status == SPISOR_NONE) {
-        added = add_stored_models(environment, run, plugin, key, variables, value, refusal);
-    } else if (status != SPISOR_OUT_OF_MEMORY) {
-        *refusal = model_map_refusal(run, plugin, key, ", which cannot be read: ",
-                                     refused.detail == NULL ? "" : refused.detail, MODEL_MAP_FIX_END);
-    }
-    cJSON_Delete(value);
-    spisor_refusal_release(&refused);
-    return added;
-}
-
 static int add_base_url(cJSON *environment, const cJSON *proxy, int port) {
     char base_url[sizeof LOOPBACK_URL + 8];
     snprintf(base_url, sizeof base_url, LOOPBACK_URL "%d", port);
@@ -474,8 +266,7 @@ static cJSON *located_front_door_environment(const runtime_host_run *run, const 
     }
     if (environment != NULL &&
         !(add_base_url(environment, proxy, port) &&
-          add_placeholder(environment, run, plugin, path, manifest, member(proxy, "placeholder"), refusal) &&
-          add_models(environment, run, plugin, path, manifest, member(proxy, "modelVariables"), refusal))) {
+          add_placeholder(environment, run, plugin, path, manifest, member(proxy, "placeholder"), refusal))) {
         cJSON_Delete(environment);
         environment = NULL;
     }

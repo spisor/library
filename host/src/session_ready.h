@@ -21,14 +21,15 @@ cJSON *host_await_session_environment(const host_context *context, const char *h
 cJSON *host_overlay_environment(const cJSON *base, const cJSON *published);
 
 /**
- * The environment the application of `standard` starts with: base with published set over it as
- * host_overlay_environment sets it, but for the variable of the standard's `application.proxy.placeholder` when the
+ * The environment the application of `standard` starts with: base with published, then models, set over it as
+ * host_overlay_environment sets each, but for the variable of the standard's `application.proxy.placeholder` when the
  * application has a login of its own in base, as host_has_own_login decides from the proxy's `ownLogin`; NULL when
  * memory runs out.
  *
  * @implNote The launch decides it, never the front door's run: one run serves every launch holding it, and each
  * launch starts its application in an environment of its own.
  */
-cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *standard);
+cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *models,
+                                    const cJSON *standard);
 
 #endif
