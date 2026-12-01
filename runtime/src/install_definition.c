@@ -805,6 +805,16 @@ static spisor_status fill_rows(void **storage, const cJSON *array, size_t width,
                                spisor_status (*fill)(void **storage, const cJSON *json, void *row), void **rows,
                                size_t *count);
 
+static spisor_status fill_verdict(void **storage, const cJSON *json, void *row) {
+    runtime_identity_verdict *verdict = row;
+    verdict->admitted = is_true(json, "admitted");
+    spisor_status status = copy_member(storage, json, "home", &verdict->home);
+    if (status == SPISOR_OK) {
+        status = copy_member(storage, json, "code", &verdict->code);
+    }
+    return status == SPISOR_OK ? copy_member(storage, json, "detail", &verdict->detail) : status;
+}
+
 static spisor_status fill_by_id(const cJSON *answered, void *filled) {
     static const char *const names[BY_ID_TEXT_COUNT] = {"id",         "name",    "fullName",   "releaseHome",
                                                         "trueTip",    "recordedTip", "offeredTip", "version",
@@ -822,6 +832,11 @@ static spisor_status fill_by_id(const cJSON *answered, void *filled) {
         !runtime_storage_texts(&answer->storage, cJSON_GetObjectItemCaseSensitive(answered, "homes"), &answer->homes,
                                &answer->home_count)) {
         status = SPISOR_OUT_OF_MEMORY;
+    }
+    const cJSON *verdicts = cJSON_GetObjectItemCaseSensitive(answered, "verdicts");
+    if (status == SPISOR_OK && verdicts != NULL) {
+        status = fill_rows(&answer->storage, verdicts, sizeof(runtime_identity_verdict), fill_verdict,
+                           (void **)&answer->verdicts, &answer->verdict_count);
     }
     const cJSON *disputes = cJSON_GetObjectItemCaseSensitive(answered, "disputes");
     if (status == SPISOR_OK && disputes != NULL) {
@@ -882,7 +897,8 @@ static spisor_status by_id(void *context, const runtime_install_by_id_argument *
     spisor_status status;
     (void)context;
     if (argument == NULL || !spisor_has_shape(argument->size, BY_ID_SHAPE) ||
-        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, BY_ID_ANSWER_SHAPE, answer->home_count | answer->dispute_count)) {
+        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, BY_ID_ANSWER_SHAPE,
+                                        answer->home_count | answer->verdict_count | answer->dispute_count)) {
         return spisor_refuse_shape(refusal, "install's by_id");
     }
     places[0] = argument->cache;

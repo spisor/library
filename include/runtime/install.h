@@ -324,7 +324,8 @@ typedef struct runtime_install_by_id_argument {
 
 /**
  * What was installed: the `id` asked for, the `name` the repo.json at the repo's true tip states, the `homes` admitted
- * at `true_tip` as places, `release_home`, the admitted home the release was read from, and `full_name`, its
+ * at `true_tip` as places, `verdicts`, naula's verdict on every home it weighed as runtime_identity_resolution carries
+ * them, `release_home`, the admitted home the release was read from, and `full_name`, its
  * owner/name as its provider answered; then `version`, `commit` (the whole commit the release is bound to),
  * `sha256`, the release index's digest, and `cache_problem`, why naula could not keep the true tip in the cache, or NULL. When the
  * repo's history was rewritten (see runtime_identity_resolution) and the user has not accepted it,
@@ -340,6 +341,8 @@ typedef struct runtime_install_by_id_answer {
     const char *full_name;
     const char *const *homes;
     size_t home_count;
+    const runtime_identity_verdict *verdicts;
+    size_t verdict_count;
     const char *release_home;
     const char *true_tip;
     uint32_t needs_rewrite_acceptance;

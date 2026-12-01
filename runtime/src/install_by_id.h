@@ -28,8 +28,9 @@ typedef struct runtime_install_by_id_request {
 /**
  * install's byId: resolves the repo the id names through naula from its `at` places to its true tip, installs the
  * plugin into cache from the newest release the homes serving that tip offer, deploys it into the plugin directory
- * under the name the true tip states, and answers {id, name, fullName, homes, releaseHome, trueTip, version, commit,
- * sha256, cacheProblem?}. name is the true tip's, homes the places admitted at it, releaseHome the one the release was
+ * under the name the true tip states, and answers {id, name, fullName, homes, verdicts, releaseHome, trueTip, version,
+ * commit, sha256, cacheProblem?}. name is the true tip's, homes the places admitted at it, verdicts naula's verdict on
+ * every home it weighed as [{home, admitted, code, detail}], releaseHome the one the release was
  * read from and fullName its owner/name, commit the whole commit the index states for the version, sha256 the digest of
  * the release index, cacheProblem why naula could not keep the true tip in the cache. version is the index's latest
  * when omitted. A local id is refused: it has no home to install from.
