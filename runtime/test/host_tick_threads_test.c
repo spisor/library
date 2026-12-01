@@ -15,7 +15,7 @@
 /**
  * @file
  * A plugin's `config.get` through its scope on one thread while another runs a blocking `tick` of `weivel.host`, as a
- * host program calls `tick` on a worker (rev 225). The tick's update check asks an https catalog source the loopback
+ * host program calls `tick` on a worker. The tick's update check asks an https catalog source the loopback
  * fixture answers only after STALL_MILLISECONDS, so the tick waits on I/O as a real one does.
  */
 

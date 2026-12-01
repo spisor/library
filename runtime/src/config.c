@@ -122,7 +122,7 @@ static locate_status locate_application(const runtime_config_request *request, c
     return status;
 }
 
-/** The plugin's file in the portable place, named by the manifest id and never by config.name (spec section 3). */
+/** The plugin's file in the portable place, named by the manifest id and never by config.name. */
 static locate_status locate_portable(const runtime_config_request *request, config_target *target) {
     if (request->portable == NULL) {
         return LOCATED;
@@ -249,7 +249,7 @@ static spisor_status check_layers(const layer_files *files) {
     return ran_out_reading(files) ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
-/** defaults, then the portable layer, then the application layer, each merged over the last (spec section 4). */
+/** defaults, then the portable layer, then the application layer, each merged over the last. */
 static cJSON *merged_layers(const cJSON *defaults, const layer_files *files) {
     if (ran_out_reading(files)) {
         return NULL;
