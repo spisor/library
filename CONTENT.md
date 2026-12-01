@@ -556,7 +556,8 @@ every home is equal, reads the index of the latest release of every home serving
 highest `latest` they state (a lagging mirror lacking it takes no part), requires every home offering that version to
 state one whole commit and the same files (else `releases-disagree`), requires every other home serving the tip to say
 the tip holds that commit, since no home vouches for its own release (a home that says no is named in the refusal; with
-no other such home the install goes ahead and prints a note that it is unwitnessed), installs
+no other such home the install goes ahead and prints a note that it is unwitnessed; a binding is about the commit, not
+the bytes, so a release only one home publishes for a commit is that home's build), installs
 it into the cache and deploys it under the name the true tip states, and only once that has succeeded are the names
 recorded, so a failed first install records nothing. A history rewritten since naula kept its true tip (no
 admitted home that answered holds that tip any more, and every one of them serves one other line) prints both tips and installs nothing until
