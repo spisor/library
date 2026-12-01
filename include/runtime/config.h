@@ -83,8 +83,9 @@ typedef struct runtime_config_set_answer {
 
 /**
  * The config service. Every operation answers MALFORMED for a home or portable place that is not absolute, no plugin,
- * `names` or `config` that is not a record, a declaration without a key, with a layer it does not know, with choices
- * that are not a list of texts, or with a shape that is unreadable or on a type it cannot narrow, a config
+ * `names` or `config` that is not a record, a declaration without a key, with a layer or type it does not know, with
+ * choices that are not a list of texts, as a choice or multi-choice without one or more choices, or with a shape that
+ * is unreadable or on a type it cannot narrow, a config
  * name or plugin id that is not one portable path segment, or places that are set but short of their first shape or
  * without an absolute secrets file, whether or not the key is a secret setting; and OUT_OF_MEMORY. A settings file
  * is read as the settings service reads one. First shape ends at `release_refusal`.

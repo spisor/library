@@ -284,28 +284,18 @@ plugin's manifest: the `id`, the `config` record and the `settings`, each declar
 `toggle`, `choice`, `multi-choice`, `path`, `list`, `key-value` and `structured`, whose `choices` are a list of texts
 when it has them, and whose `shape`, when it has one, is read as `spisor/setting_shape.h` reads one and narrows its
 type: a `list` takes only `{"list": "text"}` or `{"list": "non-empty-text"}`, a `key-value` only the same as a
-`record`, a `structured` any shape, and no other type one. It refuses at open a manifest one typo breaks, an unknown
-layer or type, choices that are not texts, a shape it cannot read or on a type it cannot narrow, a declaration or
-`config` that is no record, no `id`, or a config name or id no settings file can be named by, so one typo refuses that
-plugin rather than every later read. The scope's `config` answers `config.all`, `get`, `set`,
+`record`, a `structured` any shape, and no other type one. A `choice` or `multi-choice` needs a non-empty `choices`.
+It refuses at open a manifest one typo breaks, an unknown layer or type, choices that are not texts, a choice with no
+choices, a shape it cannot read or on a type it cannot narrow, a default in `config.defaults` that its setting's
+declaration would refuse on a set, a declaration or `config` that is no record, no `id`, or a config name or id no
+settings file can be named by, so one typo refuses that plugin rather than every later read. The scope's `config` answers `config.all`, `get`, `set`,
 `get_tree` and `settings_file` for that plugin alone. `all` and `get` are flattened: a record's members become dotted
 keys, a text, number or boolean is offered as the standard's kind, and a null, a list, a member whose name is empty or
 holds a dot, and a declared secret are not offered, so a get answers NONE for them. `get_tree` answers the setting at a
 dotted key whole as the standard's value tree, a list or a record as well as a text, number, boolean or null, and NONE
 for an absent key, a declared secret or a key inside one. `settings_file` answers the absolute path of the plugin's
 application settings file, `<config folder>/<config name>.json`, the one its `set` writes a key no declaration places
-elsewhere, which need not exist yet. A set of a declared secret is refused, since only `weivel.secrets` reaches one.
-
-Every write of a setting, the scope's `set`, `config.set`, `settings.set` and the interface's settings view through
-`config.set`, goes through one function, `runtime_config_set_value`, which checks every declared setting the write
-reaches (the key itself, one it lies inside, or one inside it) in the layer's tree as it would be written: null is
-always stored, and any other value must have its type's JSON shape (text for `text`, `secret` and `path`, a number, a
-boolean for `toggle`, one of `choices`, a list of `choices` without repeats, a list of texts, a record of texts, and any
-value for `structured`) and its `shape`. A refusal names the key written, the setting, its type, the place inside the
-value, such as `opus[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
-to the secrets store and must be text. A file edited by hand is not checked, so every reader still checks what it
-reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose choices
-or shape a manifest's check would refuse is refused as malformed. Its
+elsewhere, which need not exist yet. A set of a declared secret is refused, since only `weivel.secrets` reaches one. Its
 `secrets` are runtime's `secrets` under the plugin's id alone, in the host's secret places; a secret is UTF-8 text
 without a NUL byte, as every place runtime keeps one holds, and other bytes are refused. Its `paths` answer folders that
 are the plugin's alone, named by its id: `cache` its folder in the cache place, and `config` and `plugin` its own
@@ -321,6 +311,17 @@ checks over all four definitions an opened scope answers, which call config's op
 paths, log's `write` and secrets' `set` and `remove` without calling them, and the last failing every allocation of
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
+
+Every write of a setting, the scope's `set`, `config.set`, `settings.set` and the interface's settings view through
+`config.set`, goes through one function, `runtime_config_set_value`, which checks every declared setting the write
+reaches (the key itself, one it lies inside, or one inside it) in the layer's tree as it would be written: null is
+always stored, and any other value must have its type's JSON shape (text for `text`, `secret` and `path`, a number, a
+boolean for `toggle`, one of `choices`, a list of `choices` without repeats, a list of texts, a record of texts, and any
+value for `structured`) and its `shape`. A refusal names the key written, the setting, its type, the place inside the
+value, such as `opus[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
+to the secrets store and must be text. A file edited by hand is not checked, so every reader still checks what it
+reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
+choices or shape a manifest's check would refuse is refused as malformed.
 
 A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
 `ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper

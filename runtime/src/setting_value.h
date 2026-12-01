@@ -20,6 +20,18 @@ typedef enum runtime_declared_shape {
  */
 runtime_declared_shape runtime_check_declared_shape(const cJSON *declaration, spisor_shape_fault *fault);
 
+/** Whether the declaration's type, absent for text, is one runtime knows. */
+int runtime_setting_type_is_known(const cJSON *declaration);
+
+/** Whether the declaration is a choice or multi-choice without a non-empty list of `choices`. */
+int runtime_setting_lacks_choices(const cJSON *declaration);
+
+/**
+ * Whether value, NULL or null always, has the declaration's type's JSON shape, one of its choices where its type takes
+ * them, and its `shape` when it declares one; 0 with fault naming the place inside value. A secret is checked as text.
+ */
+int runtime_setting_value_holds(const cJSON *declaration, const cJSON *value, spisor_shape_fault *fault);
+
 /**
  * Whether value may be stored for the declaration, a member of a manifest's `settings` named by its key: null always,
  * else a value of its type's JSON shape and of its `shape` when it declares one. A secret declaration and a NULL value

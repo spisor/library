@@ -129,6 +129,20 @@ static void a_manifest_one_typo_breaks_is_refused_at_open(void) {
                      "{\"id\": \"viewer\", \"settings\": {\"pairs\": {\"type\": \"key-value\", \"shape\": "
                      "{\"fields\": {}}}}}",
                      "declares the setting \"pairs\" with a shape its type cannot take");
+    refuses_manifest("choiceless.json", "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"type\": \"choice\"}}}",
+                     "declares the setting \"theme\" as a choice with no choices to take");
+    refuses_manifest("choiceless-multi.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"themes\": {\"type\": \"multi-choice\", \"choices\": []}}}",
+                     "declares the setting \"themes\" as a choice with no choices to take");
+    refuses_manifest("default.json",
+                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"proxy\": {\"port\": \"8080\"}}}, "
+                     "\"settings\": {\"proxy.port\": {\"type\": \"number\"}}}",
+                     "declares the setting \"proxy.port\" with a default in config.defaults its declaration refuses: "
+                     "it takes a number, not text");
+    refuses_manifest("default-shape.json",
+                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"models\": {\"opus\": [{\"provider\": \"p\"}]}}}, "
+                     "\"settings\": {\"models\": {\"type\": \"structured\", \"shape\": " SPISOR_MODEL_MAP_SHAPE "}}}",
+                     "it takes non-empty text at opus[0].model, not nothing");
     refuses_manifest("settings.json", "{\"id\": \"viewer\", \"settings\": [\"theme\"]}",
                      "declares settings that are not a record");
     refuses_manifest("config.json", "{\"id\": \"viewer\", \"config\": \"viewer\"}",

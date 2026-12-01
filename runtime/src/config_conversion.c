@@ -142,16 +142,26 @@ static spisor_status refuse_unread_declaration(const char *key, const char *prob
     return spisor_refuse_as(refusal, SPISOR_MALFORMED, detail, fix);
 }
 
-/** Refuses the first declaration whose choices or shape runtime cannot read, as a manifest's check refuses it. */
+/** Refuses the first declaration whose type, choices or shape runtime cannot read, as a manifest's check refuses it. */
 static spisor_status check_declarations(const cJSON *declarations, spisor_refusal *refusal) {
     const cJSON *declaration;
     char place[256];
     spisor_shape_fault fault = {place, sizeof place, NULL, NULL};
     cJSON_ArrayForEach(declaration, declarations) {
         runtime_declared_shape shape = runtime_check_declared_shape(declaration, &fault);
+        if (!runtime_setting_type_is_known(declaration)) {
+            return refuse_unread_declaration(declaration->string, "carries a type runtime does not know",
+                                             "send type as one of text, secret, number, toggle, choice, multi-choice, "
+                                             "path, list, key-value or structured, or NULL for text",
+                                             refusal);
+        }
         if (!runtime_are_setting_choices(cJSON_GetObjectItemCaseSensitive(declaration, "choices"))) {
             return refuse_unread_declaration(declaration->string, "carries choices that are not a list of texts",
                                              "send choices as a list of texts, or NULL for none", refusal);
+        }
+        if (runtime_setting_lacks_choices(declaration)) {
+            return refuse_unread_declaration(declaration->string, "is a choice with no choices to take",
+                                             "send its choices as a list of one or more texts", refusal);
         }
         if (shape == RUNTIME_SHAPE_UNREADABLE || shape == RUNTIME_SHAPE_ON_A_KIND_IT_CANNOT_NARROW) {
             return refuse_unread_declaration(declaration->string,
