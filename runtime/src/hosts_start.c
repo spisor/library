@@ -35,7 +35,7 @@
 
 /**
  * What a start resolved before it plans: its places, its identity, its settings and what it runs beside its plugins;
- * and once planned, the identity its run publishes and holds under.
+ * and once planned, the identity its run publishes and holds under and the loader's standard it read, NULL for none.
  */
 typedef struct start_context {
     runtime_hosts_start_request argument;
@@ -47,6 +47,7 @@ typedef struct start_context {
     cJSON *settings;
     cJSON *running;
     char *run_id;
+    cJSON *standard;
 } start_context;
 
 static cJSON *request_refusal(const char *member, const char *shape) {
@@ -275,8 +276,8 @@ static int has_required_plugins(const start_context *context, const runtime_load
 }
 
 /**
- * Sets the run's identity from the front door runtime_read_front_door reads; 0 with *refusal set as it or the layers'
- * read refuses, or with it NULL when memory runs out.
+ * Sets the run's identity from the front door runtime_read_front_door reads, and keeps the standard the layers read;
+ * 0 with *refusal set as it or the layers' read refuses, or with it NULL when memory runs out.
  */
 static int identified(start_context *context, cJSON **refusal) {
     runtime_loader_layers layers;
@@ -287,6 +288,8 @@ static int identified(start_context *context, cJSON **refusal) {
                           ? runtime_run_identity(context->argument.host_id, context->argument.layer_language,
                                                  layers.front_door)
                           : NULL;
+    context->standard = layers.standard;
+    layers.standard = NULL;
     runtime_free_loader_layers(&layers);
     return context->run_id != NULL;
 }
@@ -608,6 +611,8 @@ static cJSON *answer_of(const start_context *context, cJSON *plan, int reused) {
                 (!context->argument.session || runtime_add_owned(answer, "timers", timers(context))) &&
                 cJSON_AddBoolToObject(answer, "noColor", runtime_environment_asks_no_color(context->argument.environment)) != NULL &&
                 cJSON_AddStringToObject(answer, "runId", context->run_id) != NULL &&
+                (context->standard == NULL ||
+                 runtime_add_owned(answer, "standard", cJSON_Duplicate(context->standard, 1))) &&
                 cJSON_AddItemToObjectCS(answer, "plan", plan);
     if (!built) {
         runtime_hosts_start_undo(plan);
@@ -624,6 +629,7 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->settings);
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
+    cJSON_Delete(context->standard);
 }
 
 /**
