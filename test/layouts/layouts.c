@@ -1048,6 +1048,7 @@ static void print_install_layouts(void) {
     FIELD(runtime_install_by_id_answer, commit);
     FIELD(runtime_install_by_id_answer, sha256);
     FIELD(runtime_install_by_id_answer, cache_problem);
+    FIELD(runtime_install_by_id_answer, first_contact);
     FIELD(runtime_install_by_id_answer, storage);
     SIZE(runtime_install_by_id_answer);
     FIELD(runtime_install_choice, application);

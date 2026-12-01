@@ -66,10 +66,14 @@ int runtime_identity_needs_the_user(naula_status status, const naula_refusal *re
  * `size` the caller sets; MALFORMED, with `refusal`, for no `at`, a place, accepted commit or cache naula will not
  * take; OUT_OF_MEMORY; any other status is naula's refusal of the id. `acceptance` is filled whatever the answer: a
  * declined rewrite answers REFUSED `history-rewritten`, a declined number may still answer OK. Trust starts at the
- * cache's true tip, never at a commit the caller names, since the installer holds no clone.
+ * cache's true tip, never at a commit the caller names, since no marketplace entry or names record carries a commit.
+ * `first_contact` is set to 1 when this `at` had no record of its own in the cache before the resolve, so the answer
+ * trusted what its places serve (spec 5.5): with no cache, when the record is new, or when naula kept none and nothing
+ * shows one was there; 0 otherwise.
  */
 naula_status runtime_identity_resolve(const runtime_identity_request *request, naula_resolution *resolution,
-                                      runtime_identity_acceptance *acceptance, naula_refusal *refusal);
+                                      runtime_identity_acceptance *acceptance, int *first_contact,
+                                      naula_refusal *refusal);
 
 /** naula's verdict on `home`, one of `resolution`'s homes; NULL when naula gave none. */
 const naula_verdict *runtime_identity_verdict_of(const naula_resolution *resolution, const naula_place *home);

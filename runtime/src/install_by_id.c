@@ -29,6 +29,7 @@ typedef struct install_request {
     runtime_install_by_id_taker take;
     void *taken;
     char cache_problem[CACHE_PROBLEM_SIZE];
+    int first_contact;
 } install_request;
 
 /**
@@ -350,9 +351,11 @@ static cJSON *installed_answer(const install_request *request, const offered_rel
     cJSON *answer = cJSON_CreateObject();
     int built = answer != NULL && add_text(answer, "id", request->install->id) && add_text(answer, "name", home->name) &&
                 add_text(answer, "fullName", full_name) && add_homes(answer, resolution) &&
-                add_verdicts(answer, resolution) && add_text(answer, "releaseHome", home->place) && add_text(answer, "trueTip", resolution->true_tip) &&
+                add_verdicts(answer, resolution) && add_text(answer, "releaseHome", home->place) &&
+                add_text(answer, "trueTip", resolution->true_tip) &&
                 add_text(answer, "version", offer->version) && add_text(answer, "commit", offer->commit) &&
                 add_text(answer, "sha256", offer->index.sha256) &&
+                (!request->first_contact || cJSON_AddTrueToObject(answer, "firstContact") != NULL) &&
                 (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
     if (!built) {
         cJSON_Delete(answer);
@@ -604,7 +607,8 @@ static cJSON *install_resolved(install_request *request, char *repo_id, cJSON **
     resolution.size = sizeof resolution;
     runtime_identity_acceptance acceptance;
     naula_refusal refused = empty_refusal();
-    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &refused);
+    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &request->first_contact,
+                                                   &refused);
     cJSON *answer = NULL;
     if (request->cache_problem[0] == '\0' && resolution.cache_problem[0] != '\0') {
         snprintf(request->cache_problem, sizeof request->cache_problem, "%s", resolution.cache_problem);

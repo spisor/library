@@ -51,6 +51,7 @@ const runtime_marketplace_held_value runtime_marketplace_held_values[] = {
     {COPY_SCHEMA, ENTRY_PROPERTY "at/items/pattern", PLACE_PATTERN},
     {COPY_SCHEMA, ENTRY_PROPERTY "name/pattern", IMPORT_NAME_PATTERN},
     {COPY_SCHEMA, ENTRY_PROPERTY "fullName/pattern", FULL_NAME_PATTERN},
+    {COPY_SCHEMA, ENTRY_PROPERTY "firstContact/const", "true"},
     {COPY_SCHEMA, ENTRY_PROPERTY CATEGORY_ITEM, IMPORT_NAME_PATTERN},
     {COPY_SCHEMA, ENTRY_PROPERTY "categories/uniqueItems", "true"},
 };
@@ -289,11 +290,15 @@ static int has_full_name(const cJSON *entry, const char *member) {
 }
 
 static int check_copy_entry(const cJSON *entry, size_t position, char *problem, size_t size) {
-    static const char *const allowed[] = {"id", "at", "name", "fullName", "description", "categories"};
+    static const char *const allowed[] = {"id", "at", "name", "fullName", "firstContact", "description", "categories"};
     static const char *const required[] = {"id", "at", "name", "fullName"};
-    if (!cJSON_IsObject(entry) || !has_only_members(entry, allowed, 6)) {
+    if (!cJSON_IsObject(entry) || !has_only_members(entry, allowed, 7)) {
         return refuse(problem, size, "entries[%zu] is not an object with only %s", position,
-                      "id, at, name, fullName, description and categories");
+                      "id, at, name, fullName, firstContact, description and categories");
+    }
+    const cJSON *first_contact = cJSON_GetObjectItemCaseSensitive(entry, "firstContact");
+    if (first_contact != NULL && !cJSON_IsTrue(first_contact)) {
+        return refuse(problem, size, "entries[%zu].%s is not true", position, "firstContact");
     }
     if (!has_members(entry, required, 4, position, problem, size)) {
         return 0;

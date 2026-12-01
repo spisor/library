@@ -243,7 +243,8 @@ static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
             cJSON_AddStringToObject(json, "trueTip", text_or_empty(installed->true_tip)) != NULL &&
             cJSON_AddStringToObject(json, "version", text_or_empty(installed->version)) != NULL &&
             cJSON_AddStringToObject(json, "commit", text_or_empty(installed->commit)) != NULL &&
-            cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL;
+            cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL &&
+            (!installed->first_contact || cJSON_AddTrueToObject(json, "firstContact") != NULL);
     if (!built) {
         cJSON_Delete(json);
         return NULL;
@@ -272,6 +273,14 @@ static int print_installed(const host_context *context, const runtime_install_by
         host_write(1, "warning: ");
         host_write(1, shown == NULL ? "" : shown);
         host_write(1, "\n");
+        spisor_memory_release(shown);
+    }
+    if (installed->first_contact) {
+        char *shown = host_printable(installed->id);
+        host_write(1, "note: ");
+        host_write(1, shown == NULL ? "" : shown);
+        host_write(1, " was trusted on first contact: no record of its places was kept before, so the history they "
+                      "serve now decided what was installed\n");
         spisor_memory_release(shown);
     }
     cJSON *printed = installed_json(installed);

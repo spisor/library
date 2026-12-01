@@ -101,6 +101,8 @@ static void builds_a_copy_with_current_names_and_the_places(void) {
     entry_member_is(answer, 0, "name", "runtime");
     entry_member_is(answer, 0, "fullName", "spisor/runtime");
     entry_member_is(answer, 0, "description", "The runtime.");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry_at(answer, 0), "firstContact")));
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry_at(answer, 1), "firstContact")));
     check_text(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(entry_at(answer, 0), "at"), 0)->valuestring,
                "forge:1", "the places are carried");
     CHECK(!cJSON_HasObjectItem(entry_at(answer, 0), "lastKnown"));

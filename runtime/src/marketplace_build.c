@@ -249,7 +249,8 @@ static lookup_result resolved(const char *repository_id, const cJSON *entry,
     naula_refusal refused;
     memset(&refused, 0, sizeof refused);
     refused.size = sizeof refused;
-    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &refused);
+    int first_contact = 0;
+    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &first_contact, &refused);
     if (status == NAULA_OK) {
         take_shown(&resolution, &result);
     } else if (status == NAULA_OUT_OF_MEMORY) {
@@ -325,7 +326,8 @@ static cJSON *copy_entry(const cJSON *entry, const char *name, const char *full_
     cJSON *copy = cJSON_CreateObject();
     if (copy == NULL || cJSON_AddStringToObject(copy, "id", text_of(entry, "id")) == NULL ||
         !copies_member(copy, entry, "at") || cJSON_AddStringToObject(copy, "name", name) == NULL ||
-        cJSON_AddStringToObject(copy, "fullName", full_name) == NULL || !copies_member(copy, entry, "description") ||
+        cJSON_AddStringToObject(copy, "fullName", full_name) == NULL ||
+        cJSON_AddTrueToObject(copy, "firstContact") == NULL || !copies_member(copy, entry, "description") ||
         !copies_member(copy, entry, "categories")) {
         cJSON_Delete(copy);
         return NULL;

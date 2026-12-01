@@ -638,6 +638,22 @@ static void with_no_release_anywhere_the_first_homes_refusal_is_reported(void) {
     cJSON_Delete(answer.tree);
 }
 
+/** The first install keeps no record yet, so it trusts what its at places serve; the next one starts at the record. */
+static void a_first_install_says_it_trusted_first_contact(void) {
+    fake_forge_reset();
+    add_released(5, "alpha", fake_forge_file("greeter", FAKE_HOME("alpha")));
+    catalog_answer first = install_with("first-contact", FAKE_ID, "forge:5", NULL);
+    if (succeeded(first, "the first install")) {
+        CHECK(is_flagged(first, "firstContact"));
+    }
+    cJSON_Delete(first.tree);
+    catalog_answer again = install_with("first-contact", FAKE_ID, "forge:5", NULL);
+    if (succeeded(again, "the install after it")) {
+        CHECK(!cJSON_HasObjectItem(again.tree, "firstContact"));
+    }
+    cJSON_Delete(again.tree);
+}
+
 static void run_against_the_forge(void) {
     a_cache_naula_cannot_keep_records_in_is_a_warning();
     installs_from_a_home_serving_the_true_tip();
@@ -652,6 +668,7 @@ static void run_against_the_forge(void) {
     an_index_stating_a_commit_off_the_true_tip_is_refused();
     the_release_of_the_newest_commit_along_the_true_tip_is_installed();
     two_releases_of_one_commit_with_different_files_are_refused();
+    a_first_install_says_it_trusted_first_contact();
     a_home_not_in_history_is_never_read_for_a_release();
     diverged_homes_are_never_read_for_a_release();
     a_home_offering_no_release_is_passed_over();

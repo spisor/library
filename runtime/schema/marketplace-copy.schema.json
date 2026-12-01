@@ -76,6 +76,11 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])",
             "fix": "write owner/name, for example \"spisor/runtime\""
           },
+          "firstContact": {
+            "description": "Set by every build: the build keeps no record, so the history each entry's places serve was trusted on first use.",
+            "const": true,
+            "fix": "leave firstContact as the build wrote it, true"
+          },
           "description": {
             "description": "A short line saying what the entry is.",
             "type": "string",
