@@ -1,7 +1,7 @@
 spisor_bound_tests()
 
 foreach(name json_kind_test path_test file_test javascript_test json_write_test json_file_test lock_test
-    memory_error_test temporary_name_test)
+    memory_error_test temporary_name_test model_map_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_library spisor_allocator)
     spisor_strict_warnings(${name})
