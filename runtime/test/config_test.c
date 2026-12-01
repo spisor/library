@@ -25,6 +25,7 @@
 #include "merge.h"
 #include "spisor/file.h"
 #include "spisor/json_kind.h"
+#include "spisor/model_map.h"
 #include "links.h"
 #include "temporary_entries.h"
 
@@ -816,6 +817,112 @@ static void a_declared_layer_that_is_neither_is_refused_naming_the_declaration(v
     CHECK(spisor_probe_file(home.portable) != SPISOR_FILE_PRESENT);
 }
 
+#define TYPED_SETTINGS                                                                                            \
+    "{\"name\":{\"type\":\"text\"},\"untyped\":{},\"depth\":{\"type\":\"number\"},\"debug\":{\"type\":\"toggle\"},"  \
+    "\"where\":{\"type\":\"path\"},\"mode\":{\"type\":\"choice\",\"choices\":[\"a\",\"b\"]},"                         \
+    "\"modes\":{\"type\":\"multi-choice\",\"choices\":[\"a\",\"b\"]},\"tags\":{\"type\":\"list\"},"                   \
+    "\"pairs\":{\"type\":\"key-value\"},\"anything\":{\"type\":\"structured\"},"                                     \
+    "\"names\":{\"type\":\"list\",\"shape\":{\"list\":\"non-empty-text\"}},\"outer.depth\":{\"type\":\"number\"},"    \
+    "\"models\":{\"type\":\"structured\",\"shape\":" SPISOR_MODEL_MAP_SHAPE "}}"
+
+static void expect_typed_refusal(const scratch_home *home, const char *key, const char *value_json,
+                                 const char *detail) {
+    answer result = declared_set(home, TYPED_SETTINGS, 0, NULL, key, value_json);
+    const cJSON *message = cJSON_GetObjectItemCaseSensitive(result.tree, "message");
+    if (result.status != SPISOR_REFUSED || !cJSON_IsString(message) || strstr(message->valuestring, detail) == NULL) {
+        fprintf(stderr, "set %s to %s: expected REFUSED naming \"%s\", got %d \"%s\"\n", key, value_json, detail,
+                (int)result.status, cJSON_IsString(message) ? message->valuestring : "");
+        check_failures++;
+    }
+    finish(&result);
+}
+
+static void expect_typed_set(const scratch_home *home, const char *key, const char *value_json) {
+    answer result = declared_set(home, TYPED_SETTINGS, 0, NULL, key, value_json);
+    if (!ANSWERED(result)) {
+        const cJSON *message = cJSON_GetObjectItemCaseSensitive(result.tree, "message");
+        fprintf(stderr, "set %s to %s: refused \"%s\"\n", key, value_json,
+                cJSON_IsString(message) ? message->valuestring : "");
+        check_failures++;
+    }
+    finish(&result);
+}
+
+/** Each kind's JSON shape and a declared shape are checked on a set, naming the place inside the value. */
+static void a_set_refuses_a_value_its_declaration_does_not_take(void) {
+    scratch_home home;
+    fresh_declared_home(&home, "typed-refused");
+    expect_typed_refusal(&home, "name", "7", "config.set(\"name\"): the setting \"name\" of the type text takes text, "
+                                             "not a number");
+    expect_typed_refusal(&home, "untyped", "{}", "the setting \"untyped\" of the type text takes text, not a record");
+    expect_typed_refusal(&home, "depth", "\"2\"", "of the type number takes a number, not text");
+    expect_typed_refusal(&home, "debug", "1", "of the type toggle takes a toggle, not a number");
+    expect_typed_refusal(&home, "where", "[]", "of the type path takes text, not a list");
+    expect_typed_refusal(&home, "mode", "\"c\"", "of the type choice takes one of its choices, not text that is no choice");
+    expect_typed_refusal(&home, "modes", "\"a\"", "takes a list of its choices, not text");
+    expect_typed_refusal(&home, "modes", "[\"a\",\"c\"]", "takes one of its choices at [1], not text that is no choice");
+    expect_typed_refusal(&home, "modes", "[\"a\",\"b\",\"a\"]", "takes a choice not listed before at [2], not a repeat");
+    expect_typed_refusal(&home, "tags", "[\"x\",1]", "of the type list takes text at [1], not a number");
+    expect_typed_refusal(&home, "pairs", "{\"k\":true}", "of the type key-value takes text at k, not a toggle");
+    expect_typed_refusal(&home, "names", "[\"n\",\"\"]", "takes non-empty text at [1], not empty text");
+    expect_typed_refusal(&home, "models", "{\"opus\":[{\"provider\":\"p\",\"model\":7}]}",
+                         "the setting \"models\" of the type structured takes non-empty text at opus[0].model, "
+                         "not a number");
+    expect_typed_refusal(&home, "models.opus", "[{\"provider\":\"p\"}]",
+                         "config.set(\"models.opus\"): the setting \"models\" of the type structured takes non-empty "
+                         "text at opus[0].model, not nothing");
+    expect_typed_refusal(&home, "outer", "{\"depth\":\"x\"}",
+                         "config.set(\"outer\"): the setting \"outer.depth\" of the type number takes a number");
+    char path[1400];
+    portable_file_path(&home, "p", path, sizeof path);
+    CHECK(spisor_probe_file(path) != SPISOR_FILE_PRESENT);
+}
+
+static void a_set_stores_a_value_its_declaration_takes_and_null_always(void) {
+    scratch_home home;
+    fresh_declared_home(&home, "typed-stored");
+    expect_typed_set(&home, "name", "\"\"");
+    expect_typed_set(&home, "untyped", "\"x\"");
+    expect_typed_set(&home, "depth", "2");
+    expect_typed_set(&home, "debug", "false");
+    expect_typed_set(&home, "mode", "\"b\"");
+    expect_typed_set(&home, "modes", "[\"b\",\"a\"]");
+    expect_typed_set(&home, "tags", "[]");
+    expect_typed_set(&home, "pairs", "{\"k\":\"v\"}");
+    expect_typed_set(&home, "anything", "{\"a\":[1,null]}");
+    expect_typed_set(&home, "names", "[\"n\"]");
+    expect_typed_set(&home, "models", "{\"opus\":[{\"provider\":\"p\",\"model\":\"m\",\"name\":\"M\"}],\"sonnet\":[]}");
+    expect_typed_set(&home, "models.haiku", "[{\"provider\":\"p\",\"model\":\"h\"}]");
+    expect_typed_set(&home, "outer", "{\"depth\":1,\"other\":\"x\"}");
+    expect_typed_set(&home, "depth", "null");
+    expect_typed_set(&home, "models", "null");
+    char path[1400];
+    size_t length = 0;
+    portable_file_path(&home, "p", path, sizeof path);
+    char *stored = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    CHECK(stored != NULL && strstr(stored, "\"depth\": null") != NULL && strstr(stored, "\"models\": null") != NULL);
+    spisor_memory_release(stored);
+}
+
+/** A declaration the definition cannot read is refused before anything is written. */
+static void a_declared_shape_runtime_cannot_read_is_refused(void) {
+    scratch_home home;
+    fresh_declared_home(&home, "unread-shape");
+    answer unread = declared_set(&home, "{\"m\":{\"type\":\"structured\",\"shape\":{\"list\":\"date\"}}}", 0, NULL,
+                                 "m", "[]");
+    expect_refused(&unread, "an unreadable shape");
+    expect_text_member(&unread, "message", "the declaration of \"m\" carries a shape runtime cannot read",
+                       "the unreadable shape is named");
+    finish(&unread);
+    answer widening = declared_set(&home, "{\"m\":{\"type\":\"text\",\"shape\":\"non-empty-text\"}}", 0, NULL, "m",
+                                   "\"x\"");
+    expect_refused(&widening, "a shape on text");
+    expect_text_member(&widening, "message", "the declaration of \"m\" carries a shape its type cannot take",
+                       "the shape on text is named");
+    finish(&widening);
+    CHECK(spisor_probe_file(home.portable) != SPISOR_FILE_PRESENT);
+}
+
 static void an_undeclared_key_keeps_the_application_default(void) {
     scratch_home home;
     fresh_declared_home(&home, "undeclared");
@@ -1093,6 +1200,9 @@ int main(void) {
     a_declared_key_with_no_layer_defaults_to_portable();
     a_declared_layer_that_is_neither_is_refused_naming_the_declaration();
     an_undeclared_key_keeps_the_application_default();
+    a_set_refuses_a_value_its_declaration_does_not_take();
+    a_set_stores_a_value_its_declaration_takes_and_null_always();
+    a_declared_shape_runtime_cannot_read_is_refused();
     an_explicit_layer_wins_over_the_declaration();
     a_secret_setting_is_stored_as_a_secret_not_in_a_file();
     null_deletes_a_secret_setting();

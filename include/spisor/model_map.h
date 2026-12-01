@@ -16,6 +16,14 @@ extern "C" {
  * refused or skipped where it is read and never reshaped into this one.
  */
 
+/**
+ * The same shape in the vocabulary of spisor/setting_shape.h, which the setting holding a model map declares as its
+ * `shape`; a test holds every model map vector to the same verdict through both.
+ */
+#define SPISOR_MODEL_MAP_SHAPE                                                                                    \
+    "{\"record\": {\"list\": {\"fields\": {\"provider\": \"non-empty-text\", \"model\": \"non-empty-text\", "        \
+    "\"name\": \"text\"}, \"required\": [\"provider\", \"model\"]}}}"
+
 /** Whether entry is one entry of a chain. */
 int spisor_model_map_is_entry(const cJSON *entry);
 
