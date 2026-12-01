@@ -277,19 +277,28 @@ static int both_pids_written(const void *unused) {
     return pid_written("child") > 0 && pid_written("grandchild") > 0;
 }
 
-/** The world's environment and SPISOR_FIXTURE_PIDS, naming the folder `hang` writes its pids to. */
-static const runtime_variable *hang_environment(size_t *count) {
+/** The world's environment and SPISOR_FIXTURE_PIDS, naming `folder` as the one `hang` writes its pids to. */
+static const runtime_variable *environment_with_pids(const char *folder, size_t *count) {
     static runtime_variable environment[8];
     size_t world_count = 0;
     const runtime_variable *world = environment_of(&world_count);
     for (size_t index = 0; index < world_count && index < 7; index++) {
         environment[index] = world[index];
     }
-    snprintf(pids, sizeof pids, "%s/pids", scratch);
-    CHECK(spisor_make_directories(pids) == SPISOR_OK);
-    environment[7] = (runtime_variable){"SPISOR_FIXTURE_PIDS", pids};
+    environment[7] = (runtime_variable){"SPISOR_FIXTURE_PIDS", folder};
     *count = 8;
     return environment;
+}
+
+static void make_pids_folder(void) {
+    snprintf(pids, sizeof pids, "%s/pids", scratch);
+    CHECK(spisor_make_directories(pids) == SPISOR_OK);
+}
+
+/** The world's environment and SPISOR_FIXTURE_PIDS, naming the world's folder `hang` writes its pids to. */
+static const runtime_variable *hang_environment(size_t *count) {
+    make_pids_folder();
+    return environment_with_pids(pids, count);
 }
 
 static runtime_processes_cancel *open_cancel(void) {
@@ -540,6 +549,57 @@ static void a_request_at_any_moment_stops_the_run(void) {
     }
 }
 
+#define HOSTING_RUN "hosting-run"
+#define HOSTING_LABEL "hosting"
+#define GONE_MILLISECONDS 10000.0
+
+static const char *this_program;
+
+/** The host the next test kills: runs `hang` with a cancel, its pids written to `folder`, and returns only on failure. */
+static int host_a_hung_run(const char *folder) {
+    start_child_world(HOSTING_LABEL);
+    runtime_processes_run_action_argument argument = action_argument("hang");
+    argument.environment = environment_with_pids(folder, &argument.environment_count);
+    argument.cancel = open_cancel();
+    run_answer ran = run(&argument);
+    fprintf(stderr, "the hosted run answered %d, though its action never exits\n", (int)ran.status);
+    return 1;
+}
+
+/** @implNote Windows may hold an ended process's executable, which stands in this tree, for a moment after it ends. */
+static int is_removed(const void *tree) {
+    return runtime_remove_tree(tree) == SPISOR_OK;
+}
+
+static void expect_gone(double pid, const char *what) {
+    if (!wait_until(is_gone, &pid, GONE_MILLISECONDS)) {
+        fprintf(stderr, "%s is still running after its host was killed\n", what);
+        check_failures++;
+        kill_pid((long)pid);
+    }
+}
+
+/**
+ * A host killed hard, as taskkill /F or SIGKILL kill the interface, runs none of its own code as it ends, so the child
+ * of its running action and that child's own child end only because the system ends them with it.
+ */
+static void a_host_killed_hard_takes_its_runs_processes_with_it(void) {
+    start_child_world("killed-host");
+    make_pids_folder();
+    const char *arguments[2] = {HOSTING_RUN, pids};
+    child_process host = start_child(this_program, arguments, 2, 0, NULL);
+    CHECK(host.pid > 0);
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    char hosted_world[1400];
+    snprintf(hosted_world, sizeof hosted_world, "%s/updates-%ld-" HOSTING_LABEL, RUNTIME_SCRATCH_PATH, host.pid);
+    kill_child(&host);
+    expect_gone(pid_written("child"), "the killed host's running action");
+    expect_gone(pid_written("grandchild"), "the process the killed host's action started");
+    release_child(&host);
+    CHECK(wait_until(is_removed, hosted_world, GONE_MILLISECONDS));
+    finish_base();
+}
+
 /** An argument and an answer of the first shape never have the appended members read or written. */
 static void a_first_shape_never_reads_the_cancel(void) {
     start_child_world("first-shape");
@@ -579,7 +639,11 @@ static void a_child_of_a_caller_with_no_console_opens_no_console_window(void) {
 }
 #endif
 
-int main(void) {
+int main(int count, char **arguments) {
+    if (count == 3 && strcmp(arguments[1], HOSTING_RUN) == 0) {
+        return host_a_hung_run(arguments[2]);
+    }
+    this_program = arguments[0];
     greet_answers_hello_and_leaves_no_result_file();
     a_failing_action_answers_its_exit_code_and_what_it_wrote_to_standard_error();
     an_action_that_writes_no_result_answers_none();
@@ -602,6 +666,7 @@ int main(void) {
     a_kill_from_outside_is_no_cancel();
     a_cancel_that_stopped_a_run_stops_the_next();
     a_request_at_any_moment_stops_the_run();
+    a_host_killed_hard_takes_its_runs_processes_with_it();
 #if defined(_WIN32)
     a_child_of_a_caller_with_no_console_opens_no_console_window();
 #endif
