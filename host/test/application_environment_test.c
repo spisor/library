@@ -51,7 +51,7 @@ static cJSON *started_with(const char *variables, const char *home) {
     cJSON *standard = cJSON_Parse(STANDARD);
     snprintf(path, sizeof path, "%s/%s", scratch, home);
     cJSON_AddStringToObject(base, home_variable(), path);
-    cJSON *started = host_application_environment(base, published, standard);
+    cJSON *started = host_application_environment(base, published, NULL, standard);
     CHECK(started != NULL);
     cJSON_Delete(standard);
     cJSON_Delete(published);
@@ -123,10 +123,27 @@ static void a_standard_without_a_proxy_hands_what_was_published(void) {
     cJSON *base = cJSON_Parse("{\"ACME_API_KEY\": \"sk-own\"}");
     cJSON *published = cJSON_Parse(PUBLISHED);
     cJSON *standard = cJSON_Parse("{\"application\": {}}");
-    cJSON *started = host_application_environment(base, published, standard);
+    cJSON *started = host_application_environment(base, published, NULL, standard);
     check_text(value_of(started, "ACME_AUTH_TOKEN"), "acme-placeholder", "no proxy declared");
     cJSON_Delete(started);
     cJSON_Delete(standard);
+    cJSON_Delete(published);
+    cJSON_Delete(base);
+}
+
+/** The models a launch read from the front door's map are set over the user's own variables of the same name. */
+static void the_models_the_launch_read_are_set_over_the_environment(void) {
+    cJSON *base = cJSON_Parse("{\"ACME_MODEL\": \"mine\"}");
+    cJSON *published = cJSON_Parse(PUBLISHED);
+    cJSON *models = cJSON_Parse("{\"ACME_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\"}");
+    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *started = host_application_environment(base, published, models, standard);
+    check_text(value_of(started, "ACME_MODEL"), "m-opus", "a model set over the user's own");
+    check_text(value_of(started, "ACME_DEFAULT_OPUS_MODEL"), "m-opus", "a tier's model");
+    check_text(value_of(started, "ACME_BASE_URL"), "http://127.0.0.1:40001", "the published address beside them");
+    cJSON_Delete(started);
+    cJSON_Delete(standard);
+    cJSON_Delete(models);
     cJSON_Delete(published);
     cJSON_Delete(base);
 }
@@ -139,5 +156,6 @@ int main(void) {
     an_account_the_state_file_records_keeps_the_placeholder_out();
     the_configured_directory_replaces_the_home();
     a_standard_without_a_proxy_hands_what_was_published();
+    the_models_the_launch_read_are_set_over_the_environment();
     return check_summary("application_environment_test");
 }

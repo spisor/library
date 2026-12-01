@@ -5,6 +5,7 @@
 #include "host_child.h"
 #include "allocation.h"
 #include "host_commands.h"
+#include "front_door_models.h"
 #include "host_context.h"
 #include "host_holds.h"
 #include "host_output.h"
@@ -266,12 +267,42 @@ static int run_application(const host_context *context, const char *binary, cJSO
     return ran ? exit_code : host_refuse(refusal);
 }
 
-static int run_held(const host_context *context, const cJSON *standard, const cJSON *layers, const char *binary,
-                    cJSON *starts, const cJSON *arguments) {
+static void write_warnings(const cJSON *warnings) {
+    const cJSON *warning;
+    cJSON_ArrayForEach(warning, warnings) {
+        host_write(1, "spisor: ");
+        host_write(1, warning->valuestring);
+        host_write(1, "\n");
+    }
+}
+
+/**
+ * The environment the application of loader_id starts with once its front door published `published`: its own login
+ * kept and the models of its front door's map handed, each map fault written to stderr; NULL with *refusal set as
+ * runtime_front_door_models refuses, or with it NULL when memory runs out.
+ */
+static cJSON *launch_environment(const host_context *context, const char *loader_id, const loader_start *loader,
+                                 const cJSON *published, cJSON **refusal) {
+    runtime_front_door_places places = {context->cache, context->state, context->portable,
+                                        host_text(loader->registration, "home")};
+    cJSON *models = cJSON_CreateObject();
+    cJSON *warnings = cJSON_CreateArray();
+    int handed = models != NULL && warnings != NULL &&
+                 runtime_front_door_models(&places, loader_id, loader->standard, models, warnings, refusal);
+    cJSON *environment =
+        handed ? host_application_environment(context->environment, published, models, loader->standard) : NULL;
+    write_warnings(warnings);
+    cJSON_Delete(warnings);
+    cJSON_Delete(models);
+    return environment;
+}
+
+static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
+                    const cJSON *layers, const char *binary, cJSON *starts, const cJSON *arguments) {
     cJSON *refusal = NULL;
     double self = host_process_id();
     cJSON *published = held_and_ready(context, starts, layers, self, &refusal);
-    cJSON *environment = published == NULL ? NULL : host_application_environment(context->environment, published, standard);
+    cJSON *environment = published == NULL ? NULL : launch_environment(context, loader_id, loader, published, &refusal);
     cJSON_Delete(published);
     if (published != NULL && environment == NULL) {
         host_release_all(context, starts, self);
@@ -301,7 +332,7 @@ static int launch(const host_context *context, const char *loader_id, int count,
     cJSON *layers = NULL;
     cJSON *starts = required ? starts_of(context, loader_id, &loader, &layers, &refusal) : NULL;
     cJSON *passed = starts == NULL ? NULL : application_arguments(count, arguments);
-    int code = passed == NULL ? host_refuse(refusal) : run_held(context, loader.standard, layers, binary, starts, passed);
+    int code = passed == NULL ? host_refuse(refusal) : run_held(context, loader_id, &loader, layers, binary, starts, passed);
     cJSON_Delete(passed);
     cJSON_Delete(starts);
     cJSON_Delete(layers);

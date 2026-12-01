@@ -46,7 +46,8 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *standard) {
+cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *models,
+                                    const cJSON *standard) {
     const cJSON *proxy = member(member(standard, "application"), "proxy");
     const char *placeholder = cJSON_GetStringValue(member(member(proxy, "placeholder"), "variable"));
     const char *token = placeholder == NULL ? NULL : cJSON_GetStringValue(member(published, placeholder));
@@ -59,6 +60,9 @@ cJSON *host_application_environment(const cJSON *base, const cJSON *published, c
         cJSON_DeleteItemFromObjectCaseSensitive(handed, placeholder);
     }
     merged = handed == NULL ? NULL : host_overlay_environment(base, handed);
+    cJSON_Delete(handed);
+    handed = merged;
+    merged = handed == NULL ? NULL : host_overlay_environment(handed, models);
     cJSON_Delete(handed);
     return merged;
 }
