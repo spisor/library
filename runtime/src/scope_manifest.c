@@ -11,6 +11,7 @@
 #include "spisor/json_file.h"
 
 #define DETAIL_BYTES 4096
+#define PROBLEM_BYTES 1024
 
 static spisor_status refuse_manifest(spisor_refusal *refusal, const char *path, const char *problem,
                                      const char *fix) {
@@ -54,7 +55,7 @@ static spisor_status refuse_type(spisor_refusal *refusal, const char *path, cons
 
 static spisor_status refuse_shape(spisor_refusal *refusal, const char *path, const char *key,
                                   runtime_declared_shape shape, const spisor_shape_fault *fault) {
-    char problem[DETAIL_BYTES];
+    char problem[PROBLEM_BYTES];
     if (shape == RUNTIME_SHAPE_ON_A_KIND_IT_CANNOT_NARROW) {
         return refuse_setting(refusal, path, key, "with a shape its type cannot take",
                               "declare a shape only on a list, as a list of text or non-empty-text, on a key-value, "
@@ -124,7 +125,7 @@ static spisor_status check_settings(const cJSON *settings, const char *path, spi
 
 static spisor_status refuse_default(spisor_refusal *refusal, const char *path, const char *key,
                                     const spisor_shape_fault *fault) {
-    char problem[DETAIL_BYTES];
+    char problem[PROBLEM_BYTES];
     int at_place = fault->path[0] != '\0';
     snprintf(problem, sizeof problem, "with a default in config.defaults its declaration refuses: it takes %s%s%s, not %s",
              fault->expected, at_place ? " at " : "", fault->path, fault->found);
