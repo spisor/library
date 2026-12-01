@@ -23,7 +23,8 @@
  * the code every call by number is refused with, as a host that rate limits or wants a token. `index` and `index_url`
  * are the latest release's weivel-index.json, where FAKE_TIP_MARK stands for the commit its working branch serves, and
  * the address it is offered at, NULL for a repo with no such asset;
- * `times_out` makes every call by number time out, as a host that cannot be heard.
+ * `times_out` makes every call by number time out, as a host that cannot be heard. `release_refused_with`, when set,
+ * is the code a read of its release is refused with, and `release_reads` counts the reads of its release.
  */
 typedef struct fake_repo {
     uint64_t number;
@@ -38,6 +39,8 @@ typedef struct fake_repo {
     const char *index_url;
     int times_out;
     const char *tip;
+    const char *release_refused_with;
+    unsigned release_reads;
 } fake_repo;
 
 /** Registers the fake provider `forge` with runtime's providers, once per process. */

@@ -354,6 +354,10 @@ static naula_status release_index(void *context, const char *host, uint64_t numb
     if (status != NAULA_OK) {
         return status;
     }
+    repo->release_reads++;
+    if (repo->release_refused_with != NULL) {
+        return refuse(refusal, NAULA_REFUSED, repo->release_refused_with);
+    }
     if (tag != NULL || strcmp(asset, "weivel-index.json") != 0 || repo->index == NULL) {
         return refuse(refusal, NAULA_REFUSED, "no_index_asset");
     }

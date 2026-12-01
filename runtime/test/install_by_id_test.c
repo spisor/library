@@ -554,6 +554,73 @@ static void two_releases_of_one_commit_with_different_files_are_refused(void) {
     forget_owned();
 }
 
+/** gamma is admitted but serves a side line that does not hold the true tip: its release is never read. */
+static void a_home_not_in_history_is_never_read_for_a_release(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee") "," FAKE_HOME("gamma"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    add_released(5, "alpha", NULL)->tip = second;
+    add_released(6, "bee", NULL)->tip = second;
+    fake_repo *gamma = add_released(7, "gamma", NULL);
+    gamma->tip = fake_forge_grow("side", NULL, file);
+    catalog_answer answer = install_with("side-line", FAKE_ID, "forge:5", NULL);
+    CHECK(succeeded(answer, "beside a home off the line"));
+    CHECK(gamma->release_reads == 0);
+    cJSON_Delete(answer.tree);
+}
+
+/**
+ * alpha, bee and gamma served `first`, which the cache kept; then alpha and bee were each extended while the other was
+ * down, so they diverge at `first`, which gamma still serves. Only gamma's release is read.
+ */
+static void diverged_homes_are_never_read_for_a_release(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee") "," FAKE_HOME("gamma"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    fake_repo *alpha = add_released(5, "alpha", NULL);
+    fake_repo *bee = add_released(6, "bee", NULL);
+    fake_repo *gamma = add_released(7, "gamma", NULL);
+    alpha->tip = bee->tip = gamma->tip = first;
+    catalog_answer before = install_with("diverged", FAKE_ID, "forge:5", NULL);
+    CHECK(succeeded(before, "before the homes diverge"));
+    cJSON_Delete(before.tree);
+    alpha->tip = fake_forge_grow("alpha-only", first, file);
+    bee->tip = fake_forge_grow("bee-only", first, file);
+    alpha->release_reads = bee->release_reads = 0;
+    catalog_answer answer = install_with("diverged", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "beside diverged homes")) {
+        check_text(text_at(answer.tree, "releaseHome"), "forge:7", "the home at the merge base");
+        check_text(text_at(answer.tree, "trueTip"), first, "the merge base");
+    }
+    CHECK(alpha->release_reads == 0 && bee->release_reads == 0);
+    cJSON_Delete(answer.tree);
+}
+
+/** alpha, the first home serving the true tip, offers no release, so bee's is installed. */
+static void a_home_offering_no_release_is_passed_over(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    add_released(5, "alpha", file)->release_refused_with = "missing_release";
+    add_released(6, "bee", file);
+    catalog_answer answer = install_with("passed-over", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "past a home with no release")) {
+        check_text(text_at(answer.tree, "releaseHome"), "forge:6", "the home that offers one");
+    }
+    cJSON_Delete(answer.tree);
+}
+
+/** Neither home offers a release: the refusal is the first home's, in naula's order. */
+static void with_no_release_anywhere_the_first_homes_refusal_is_reported(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    add_released(5, "alpha", file)->release_refused_with = "missing_release";
+    fake_forge_add(6, "bee", "greeter", file);
+    catalog_answer answer = install_with("nowhere", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "missing_release", "no release on any home"));
+    cJSON_Delete(answer.tree);
+}
+
 static void run_against_the_forge(void) {
     a_cache_naula_cannot_keep_records_in_is_a_warning();
     installs_from_a_home_serving_the_true_tip();
@@ -568,6 +635,10 @@ static void run_against_the_forge(void) {
     an_index_stating_a_commit_off_the_true_tip_is_refused();
     the_release_of_the_newest_commit_along_the_true_tip_is_installed();
     two_releases_of_one_commit_with_different_files_are_refused();
+    a_home_not_in_history_is_never_read_for_a_release();
+    diverged_homes_are_never_read_for_a_release();
+    a_home_offering_no_release_is_passed_over();
+    with_no_release_anywhere_the_first_homes_refusal_is_reported();
     a_stale_answer_installs_nothing();
     a_rewritten_history_installs_nothing_until_the_user_accepts_it();
     a_disputed_number_installs_nothing_until_the_user_accepts_it();
