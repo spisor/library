@@ -194,6 +194,29 @@ static char *plugin_directory_of(const host_context *context, const char *applic
     return directory;
 }
 
+static int add_verdict(cJSON *verdicts, const runtime_identity_verdict *verdict) {
+    cJSON *row = cJSON_CreateObject();
+    if (row == NULL || cJSON_AddStringToObject(row, "home", text_or_empty(verdict->home)) == NULL ||
+        cJSON_AddBoolToObject(row, "admitted", verdict->admitted != 0) == NULL ||
+        cJSON_AddStringToObject(row, "code", text_or_empty(verdict->code)) == NULL ||
+        cJSON_AddStringToObject(row, "detail", text_or_empty(verdict->detail)) == NULL ||
+        !cJSON_AddItemToArray(verdicts, row)) {
+        cJSON_Delete(row);
+        return 0;
+    }
+    return 1;
+}
+
+static int add_verdicts(cJSON *json, const runtime_install_by_id_answer *installed) {
+    cJSON *verdicts = cJSON_AddArrayToObject(json, "verdicts");
+    for (size_t index = 0; verdicts != NULL && index < installed->verdict_count; index++) {
+        if (!add_verdict(verdicts, &installed->verdicts[index])) {
+            return 0;
+        }
+    }
+    return verdicts != NULL;
+}
+
 /** What install.byId answered, as it is printed: unset texts as empty ones. NULL when memory runs out. */
 static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
     cJSON *json = cJSON_CreateObject();
@@ -215,7 +238,8 @@ static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
         cJSON_Delete(json);
         return NULL;
     }
-    built = cJSON_AddStringToObject(json, "releaseHome", text_or_empty(installed->release_home)) != NULL &&
+    built = add_verdicts(json, installed) &&
+            cJSON_AddStringToObject(json, "releaseHome", text_or_empty(installed->release_home)) != NULL &&
             cJSON_AddStringToObject(json, "trueTip", text_or_empty(installed->true_tip)) != NULL &&
             cJSON_AddStringToObject(json, "version", text_or_empty(installed->version)) != NULL &&
             cJSON_AddStringToObject(json, "commit", text_or_empty(installed->commit)) != NULL &&

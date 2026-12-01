@@ -362,6 +362,15 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
         cache_add_text(*tree, "name", answer.name);
         cache_add_text(*tree, "fullName", answer.full_name);
         CHECK(cJSON_AddItemToObject(*tree, "homes", cache_texts_json(answer.homes, answer.home_count)));
+        cJSON *verdicts = cJSON_AddArrayToObject(*tree, "verdicts");
+        for (size_t index = 0; index < answer.verdict_count; index++) {
+            cJSON *row = cJSON_CreateObject();
+            cache_add_text(row, "home", answer.verdicts[index].home);
+            CHECK(cJSON_AddBoolToObject(row, "admitted", answer.verdicts[index].admitted != 0) != NULL);
+            cache_add_text(row, "code", answer.verdicts[index].code);
+            cache_add_text(row, "detail", answer.verdicts[index].detail);
+            CHECK(cJSON_AddItemToArray(verdicts, row));
+        }
         cache_add_text(*tree, "releaseHome", answer.release_home);
         cache_add_text(*tree, "trueTip", answer.true_tip);
         if (answer.needs_rewrite_acceptance) {

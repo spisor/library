@@ -235,6 +235,29 @@ static int add_homes(cJSON *answer, const naula_resolution *resolution) {
     return homes != NULL;
 }
 
+static int add_verdict(cJSON *verdicts, const naula_verdict *verdict) {
+    char home[RUNTIME_PLACE_TEXT_SIZE];
+    cJSON *row = cJSON_CreateObject();
+    if (row == NULL || !runtime_identity_place_text(&verdict->home, home, sizeof home) ||
+        !add_text(row, "home", home) || cJSON_AddBoolToObject(row, "admitted", verdict->admitted) == NULL ||
+        !add_text(row, "code", verdict->code) || !add_text(row, "detail", verdict->detail) ||
+        !cJSON_AddItemToArray(verdicts, row)) {
+        cJSON_Delete(row);
+        return 0;
+    }
+    return 1;
+}
+
+static int add_verdicts(cJSON *answer, const naula_resolution *resolution) {
+    cJSON *verdicts = cJSON_AddArrayToObject(answer, "verdicts");
+    for (size_t index = 0; verdicts != NULL && index < resolution->verdict_count; index++) {
+        if (!add_verdict(verdicts, &resolution->verdicts[index])) {
+            return 0;
+        }
+    }
+    return verdicts != NULL;
+}
+
 static int add_dispute(cJSON *disputes, const runtime_identity_disputed *disputed) {
     cJSON *row = cJSON_CreateObject();
     if (row == NULL || !add_text(row, "account", disputed->account) ||
@@ -327,7 +350,7 @@ static cJSON *installed_answer(const install_request *request, const offered_rel
     cJSON *answer = cJSON_CreateObject();
     int built = answer != NULL && add_text(answer, "id", request->install->id) && add_text(answer, "name", home->name) &&
                 add_text(answer, "fullName", full_name) && add_homes(answer, resolution) &&
-                add_text(answer, "releaseHome", home->place) && add_text(answer, "trueTip", resolution->true_tip) &&
+                add_verdicts(answer, resolution) && add_text(answer, "releaseHome", home->place) && add_text(answer, "trueTip", resolution->true_tip) &&
                 add_text(answer, "version", offer->version) && add_text(answer, "commit", offer->commit) &&
                 add_text(answer, "sha256", offer->index.sha256) &&
                 (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));

@@ -205,6 +205,18 @@ static int homes_are(const catalog_answer answer, const char *expected) {
     return matched;
 }
 
+/** The code of naula's verdict on `home` in an install answer, NULL when it carries none. */
+static const char *verdict_code(const catalog_answer answer, const char *home) {
+    const cJSON *verdict;
+    cJSON_ArrayForEach(verdict, cJSON_GetObjectItemCaseSensitive(answer.tree, "verdicts")) {
+        const char *place = text_at(verdict, "home");
+        if (place != NULL && strcmp(place, home) == 0) {
+            return text_at(verdict, "code");
+        }
+    }
+    return NULL;
+}
+
 static int is_flagged(const catalog_answer answer, const char *member) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answer.tree, member));
 }
@@ -222,6 +234,8 @@ static void installs_from_a_home_serving_the_true_tip(void) {
         check_text(text_at(answer.tree, "releaseHome"), "forge:6", "the release home");
         check_text(text_at(answer.tree, "trueTip"), fake_forge_tip(bee), "the true tip");
         CHECK(homes_are(answer, "[\"forge:6\",\"forge:5\"]"));
+        check_text(verdict_code(answer, "forge:6"), "admitted", "the verdict on bee");
+        check_text(verdict_code(answer, "forge:5"), "admitted", "the verdict on alpha");
         check_text(text_at(answer.tree, "version"), "1.0.0", "version");
         check_text(text_at(answer.tree, "commit"), fake_forge_tip(bee), "the commit the release is bound to");
         char index_digest[NAULA_SHA256_HEX_SIZE];
@@ -592,6 +606,9 @@ static void diverged_homes_are_never_read_for_a_release(void) {
     if (succeeded(answer, "beside diverged homes")) {
         check_text(text_at(answer.tree, "releaseHome"), "forge:7", "the home at the merge base");
         check_text(text_at(answer.tree, "trueTip"), first, "the merge base");
+        check_text(verdict_code(answer, "forge:5"), "homes-diverged", "alpha diverged");
+        check_text(verdict_code(answer, "forge:6"), "homes-diverged", "bee diverged");
+        check_text(verdict_code(answer, "forge:7"), "admitted", "gamma at the merge base");
     }
     CHECK(alpha->release_reads == 0 && bee->release_reads == 0);
     cJSON_Delete(answer.tree);

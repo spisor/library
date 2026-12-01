@@ -1034,6 +1034,8 @@ static void print_install_layouts(void) {
     FIELD(runtime_install_by_id_answer, full_name);
     FIELD(runtime_install_by_id_answer, homes);
     FIELD(runtime_install_by_id_answer, home_count);
+    FIELD(runtime_install_by_id_answer, verdicts);
+    FIELD(runtime_install_by_id_answer, verdict_count);
     FIELD(runtime_install_by_id_answer, release_home);
     FIELD(runtime_install_by_id_answer, true_tip);
     FIELD(runtime_install_by_id_answer, needs_rewrite_acceptance);
