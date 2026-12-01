@@ -613,6 +613,44 @@ static void a_lone_serving_home_installs_unwitnessed(void) {
     cJSON_Delete(answer.tree);
 }
 
+/** alpha and bee both offer 1.0.0, each stating another commit of the true tip's line: neither is installed. */
+static void offerers_of_one_version_stating_different_commits_are_refused(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = second;
+    offer_release(alpha, "release-of-first", PLUGIN_ENTRY, first);
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = second;
+    offer_release(bee, "release-of-second", PLUGIN_ENTRY, second);
+    catalog_answer answer = install_with("two-commits", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "state different commits (releases-disagree)", "two commits for 1.0.0"));
+    CHECK(!exists_in_scratch("two-commits/plugins"));
+    cJSON_Delete(answer.tree);
+    forget_owned();
+}
+
+/** bee serves the true tip but cannot be heard on whether it holds alpha's commit: the install is refused. */
+static void a_witness_that_cannot_answer_refuses_the_install(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = second;
+    offer_release(alpha, "release-witnessed", PLUGIN_ENTRY, first);
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = second;
+    bee->contains_times_out_for = first;
+    catalog_answer answer = install_with("unheard-witness", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "timed_out", "a witness that cannot answer"));
+    CHECK(!exists_in_scratch("unheard-witness/plugins"));
+    cJSON_Delete(answer.tree);
+    forget_owned();
+}
+
 /** alpha and bee both serve the true tip, so bee witnesses alpha's commit. */
 static void a_witnessed_release_says_nothing_of_witnesses(void) {
     fake_forge_reset();
@@ -743,6 +781,8 @@ static void run_against_the_forge(void) {
     an_index_stating_no_whole_commit_is_refused();
     a_lying_offerer_is_refused_when_another_serving_home_says_no();
     a_lone_serving_home_installs_unwitnessed();
+    offerers_of_one_version_stating_different_commits_are_refused();
+    a_witness_that_cannot_answer_refuses_the_install();
     a_witnessed_release_says_nothing_of_witnesses();
     a_maintenance_release_on_a_merged_line_beside_the_newest_installs_by_version();
     a_lagging_mirror_lacking_the_version_is_ignored();

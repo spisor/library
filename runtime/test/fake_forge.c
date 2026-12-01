@@ -293,6 +293,9 @@ static naula_status contains(void *context, const char *host, uint64_t number, c
     if (status != NAULA_OK) {
         return status;
     }
+    if (repo->contains_times_out_for != NULL && strcmp(commit, repo->contains_times_out_for) == 0) {
+        return refuse(refusal, NAULA_TIMED_OUT, "timed_out");
+    }
     const fake_commit *tip = resolve_ref(repo, ref);
     if (tip == NULL) {
         return refuse(refusal, NAULA_REFUSED, "missing_commit_or_ref");
