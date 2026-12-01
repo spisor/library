@@ -27,20 +27,27 @@ typedef struct runtime_install_by_id_request {
 
 /**
  * install's byId: resolves the repo the id names through naula from its `at` places to its true tip, installs the
- * plugin into cache from the latest release of a home serving that tip, deploys it into the plugin directory under the
- * name the true tip states, and answers {id, name, fullName, homes, releaseHome, trueTip, version, commit, sha256,
- * cacheProblem?}. name is the true tip's, homes the places admitted at it, releaseHome the one the release was read
- * from and fullName its owner/name, commit the commit the index states for the version ("" when it states none), sha256
- * the digest of the release index, cacheProblem why naula could not keep the true tip in the cache. version is the
- * index's latest when omitted. A local id is refused: it has no home to install from.
+ * plugin into cache from the newest release the homes serving that tip offer, deploys it into the plugin directory
+ * under the name the true tip states, and answers {id, name, fullName, homes, releaseHome, trueTip, version, commit,
+ * sha256, cacheProblem?}. name is the true tip's, homes the places admitted at it, releaseHome the one the release was
+ * read from and fullName its owner/name, commit the whole commit the index states for the version, sha256 the digest of
+ * the release index, cacheProblem why naula could not keep the true tip in the cache. version is the index's latest
+ * when omitted. A local id is refused: it has no home to install from.
  *
- * @implNote Every admitted home is equal, so the release is read from the first home, in naula's order, that serves
- * the true tip and whose provider offers one; a stale, diverged or unheard home is never read, so a release cannot be
- * older than what custody reached, and a copy or a fork is never admitted. The release index is the weivel-index.json
- * asset of that home's latest release, which its provider reads by number, so a name taken in between cannot
- * substitute its index. Each file the index lists is checked against the index's digest by cache.install, relative to
- * the address the release offers the index at, and a file url that leaves the index's own directory is refused as any
- * catalog's is.
+ * @implNote Every admitted home is equal, so the release index of every home serving the true tip is read; a stale,
+ * diverged, unheard or off-line home is never read, and a copy or a fork is never admitted. A release is bound to the
+ * history: its version must state a whole commit the true tip holds, asked of the offering home's provider, or the
+ * install is refused by name. Of the bound releases the one whose commit every other one's is held by is installed, so
+ * a home that syncs commits but not releases cannot downgrade it; two releases of one commit listing different files,
+ * or two commits neither of which holds the other, are refused as releases-disagree. Each index is the
+ * weivel-index.json asset of that home's latest release, which its provider reads by number, so a name taken in
+ * between cannot substitute it. Each file the index lists is checked against the index's digest by cache.install,
+ * relative to the address the release offers the index at, and a file url that leaves the index's own directory is
+ * refused as any catalog's is.
+ *
+ * What this does not close: a release is bound to a commit, never to what was built from it, so a home serving the
+ * true tip that uploads a malicious build for the newest commit is installed. Closing that needs signed or
+ * reproducible builds.
  *
  * naula keeps the true tip under the cache's identities, where a later install starts. A rewritten history installs
  * nothing and answers {id, recordedTip, offeredTip, needsRewriteAcceptance: true} unless acceptRewrite names the

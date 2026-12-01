@@ -8,6 +8,9 @@
 #define FAKE_ROOT "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
 #define FAKE_ID "git:" FAKE_ROOT
 
+/** Written in a release index for the commit the offering repo's working branch serves. */
+#define FAKE_TIP_MARK "@TIP@"
+
 /** One home of a repo.json the fake answers: an account on the fake provider. */
 #define FAKE_HOME(account) "{\"provider\":\"forge\",\"account\":\"" account "\"}"
 
@@ -18,7 +21,8 @@
  * serves, one fake_forge_grow made; when NULL it serves one commit holding `file` on `root`, the same commit for every
  * repo with that file and root. `root` is the root commit it holds, FAKE_ROOT when NULL; `refused_with`, when set, is
  * the code every call by number is refused with, as a host that rate limits or wants a token. `index` and `index_url`
- * are the latest release's weivel-index.json and the address it is offered at, NULL for a repo with no such asset;
+ * are the latest release's weivel-index.json, where FAKE_TIP_MARK stands for the commit its working branch serves, and
+ * the address it is offered at, NULL for a repo with no such asset;
  * `times_out` makes every call by number time out, as a host that cannot be heard.
  */
 typedef struct fake_repo {

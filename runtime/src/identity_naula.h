@@ -76,8 +76,8 @@ const naula_verdict *runtime_identity_verdict_of(const naula_resolution *resolut
 
 /**
  * Whether `resolution`'s home at `index` serves its true tip: a CURRENT answer whose verdict on that home is
- * `admitted`, `rename-pending` or `move-pending`. A stale, diverged or unheard home does not, so nothing it offers
- * can be older than what custody reached.
+ * `admitted`, `rename-pending` or `move-pending`. A stale, diverged, unheard or off-line home does not, and is never
+ * asked for a release.
  */
 int runtime_identity_serves_the_true_tip(const naula_resolution *resolution, size_t index);
 

@@ -49,6 +49,19 @@ static void sha256_of(const char *text, char hex[NAULA_SHA256_HEX_SIZE]) {
     naula_sha256_hex(&hash, hex);
 }
 
+/** The digest of `index` as a home serving `tip` offers it, the fake's mark standing for that commit. */
+static void offered_digest(const char *index, const char *tip, char hex[NAULA_SHA256_HEX_SIZE]) {
+    const char *mark = strstr(index, FAKE_TIP_MARK);
+    naula_sha256 hash;
+    naula_sha256_start(&hash);
+    naula_sha256_add(&hash, (const uint8_t *)index, mark == NULL ? strlen(index) : (size_t)(mark - index));
+    if (mark != NULL) {
+        naula_sha256_add(&hash, (const uint8_t *)tip, strlen(tip));
+        naula_sha256_add(&hash, (const uint8_t *)mark + strlen(FAKE_TIP_MARK), strlen(mark + strlen(FAKE_TIP_MARK)));
+    }
+    naula_sha256_hex(&hash, hex);
+}
+
 static void add_file_reference(cJSON *files, const char *key, const char *url_prefix, const char *file_name,
                                const char *text) {
     char digest[NAULA_SHA256_HEX_SIZE];
@@ -62,25 +75,25 @@ static void add_file_reference(cJSON *files, const char *key, const char *url_pr
 }
 
 /** The catalog item a release publishes; its file urls are file_name beside the index when url_prefix is NULL. */
-static cJSON *release_item(const char *url_prefix, const char *entry_digest_text) {
+static cJSON *release_item(const char *url_prefix, const char *entry_digest_text, const char *commit) {
     cJSON *item = cJSON_CreateObject();
     cJSON_AddStringToObject(item, "kind", "plugin");
     cJSON_AddStringToObject(item, "latest", "1.0.0");
     cJSON *version = cJSON_AddObjectToObject(cJSON_AddObjectToObject(item, "versions"), "1.0.0");
-    cJSON_AddStringToObject(version, "commit", "abc123");
+    cJSON_AddStringToObject(version, "commit", commit);
     cJSON *files = cJSON_AddObjectToObject(version, "files");
     add_file_reference(files, "plugin.json", url_prefix, "plugin.json", PLUGIN_MANIFEST);
     add_file_reference(files, "dist/index.js", url_prefix, "index.js", entry_digest_text);
     return item;
 }
 
-static void write_release(const char *directory, const char *entry_digest_text) {
+static void write_release(const char *directory, const char *entry_digest_text, const char *commit) {
     char relative[128];
     snprintf(relative, sizeof relative, "%s/plugin.json", directory);
     write_in_scratch(relative, PLUGIN_MANIFEST);
     snprintf(relative, sizeof relative, "%s/index.js", directory);
     write_in_scratch(relative, PLUGIN_ENTRY);
-    cJSON *item = release_item(NULL, entry_digest_text);
+    cJSON *item = release_item(NULL, entry_digest_text, commit);
     char *index = cJSON_PrintUnformatted(item);
     snprintf(relative, sizeof relative, "%s/weivel-index.json", directory);
     write_in_scratch(relative, index);
@@ -104,8 +117,8 @@ static char *index_url_of(const char *directory) {
 
 static void prepare_releases(void) {
     scratch_in(scratch, sizeof scratch, "install-by-id", "world");
-    write_release("release", PLUGIN_ENTRY);
-    write_release("release-tampered", "export default 1;;");
+    write_release("release", PLUGIN_ENTRY, FAKE_TIP_MARK);
+    write_release("release-tampered", "export default 1;;", FAKE_TIP_MARK);
     index_good = read_scratch("release/weivel-index.json");
     index_tampered = read_scratch("release-tampered/weivel-index.json");
     index_good_url = index_url_of("release");
@@ -210,12 +223,10 @@ static void installs_from_a_home_serving_the_true_tip(void) {
         check_text(text_at(answer.tree, "trueTip"), fake_forge_tip(bee), "the true tip");
         CHECK(homes_are(answer, "[\"forge:6\",\"forge:5\"]"));
         check_text(text_at(answer.tree, "version"), "1.0.0", "version");
-        check_text(text_at(answer.tree, "commit"), "abc123", "commit");
-        char *index_path = in_scratch("release/weivel-index.json");
+        check_text(text_at(answer.tree, "commit"), fake_forge_tip(bee), "the commit the release is bound to");
         char index_digest[NAULA_SHA256_HEX_SIZE];
-        CHECK(spisor_sha256_file(index_path, index_digest) == SPISOR_OK);
+        offered_digest(index_good, fake_forge_tip(bee), index_digest);
         check_text(text_at(answer.tree, "sha256"), index_digest, "digest of the index");
-        spisor_memory_release(index_path);
     }
     CHECK(exists_in_scratch("confirmed/cache/bundles/" FOLDER "/1.0.0/plugin.json"));
     CHECK(exists_in_scratch("confirmed/cache/bundles/" FOLDER "/1.0.0/dist/index.js"));
@@ -246,7 +257,7 @@ static void an_id_key_lands_in_its_folder_on_windows_paths(void) {
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, scratch, &directory_url);
     char url_prefix[1600];
     snprintf(url_prefix, sizeof url_prefix, "%s/release", directory_url);
-    cJSON *item = release_item(url_prefix, PLUGIN_ENTRY);
+    cJSON *item = release_item(url_prefix, PLUGIN_ENTRY, FAKE_ROOT);
     cJSON *argument = cJSON_CreateObject();
     cJSON_AddStringToObject(argument, "cache", cache);
     cJSON_AddStringToObject(argument, "id", FAKE_ID "/kernel");
@@ -446,6 +457,103 @@ static void a_cache_naula_cannot_keep_records_in_is_a_warning(void) {
     cJSON_Delete(answer.tree);
 }
 
+#define OWNED_LIMIT 16
+
+/** Texts a case wrote for its repos, freed when the case ends. */
+static char *owned[OWNED_LIMIT];
+static size_t owned_count;
+
+static void forget_owned(void) {
+    for (size_t index = 0; index < owned_count; index++) {
+        spisor_memory_release(owned[index]);
+    }
+    owned_count = 0;
+}
+
+static const char *own(char *text) {
+    CHECK(owned_count < OWNED_LIMIT);
+    owned[owned_count++] = text;
+    return text;
+}
+
+/** Gives the repo a release written under `directory` whose version states `commit`, its entry `entry_text`. */
+static fake_repo *offer_release(fake_repo *repo, const char *directory, const char *entry_text, const char *commit) {
+    char relative[160];
+    write_release(directory, entry_text, commit);
+    snprintf(relative, sizeof relative, "%s/weivel-index.json", directory);
+    repo->index = own(read_scratch(relative));
+    repo->index_url = own(index_url_of(directory));
+    return repo;
+}
+
+/** alpha's index names its version by an abbreviated commit, which no history can be checked against. */
+static void an_index_stating_no_whole_commit_is_refused(void) {
+    fake_forge_reset();
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", fake_forge_file("greeter", FAKE_HOME("alpha")));
+    offer_release(alpha, "release-abbreviated", PLUGIN_ENTRY, "abc123");
+    catalog_answer answer = install_with("abbreviated", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "states no whole commit", "an abbreviated commit"));
+    CHECK(!exists_in_scratch("abbreviated/plugins"));
+    cJSON_Delete(answer.tree);
+    forget_owned();
+}
+
+/** alpha's index names a commit on a line its true tip does not hold, as a build from elsewhere would. */
+static void an_index_stating_a_commit_off_the_true_tip_is_refused(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha"));
+    const char *elsewhere = fake_forge_grow("elsewhere", NULL, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", file);
+    offer_release(alpha, "release-elsewhere", PLUGIN_ENTRY, elsewhere);
+    catalog_answer answer = install_with("elsewhere", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "which the true tip", "a commit off the true tip"));
+    CHECK(!exists_in_scratch("elsewhere/plugins"));
+    cJSON_Delete(answer.tree);
+    forget_owned();
+}
+
+/**
+ * alpha and bee both serve the true tip, but alpha, the place of at, still offers the release of the version before
+ * it, as a mirror that syncs commits and not releases does. The newest release along the true tip's line wins.
+ */
+static void the_release_of_the_newest_commit_along_the_true_tip_is_installed(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    const char *second = fake_forge_grow("second", first, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = second;
+    offer_release(alpha, "release-first", PLUGIN_ENTRY, first);
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = second;
+    offer_release(bee, "release-second", PLUGIN_ENTRY, second);
+    catalog_answer answer = install_with("newest", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "the newest release")) {
+        check_text(text_at(answer.tree, "releaseHome"), "forge:6", "the home offering the newest release");
+        check_text(text_at(answer.tree, "commit"), second, "the newest commit");
+    }
+    cJSON_Delete(answer.tree);
+    forget_owned();
+}
+
+/** alpha and bee offer one commit's release with different files: neither is installed. */
+static void two_releases_of_one_commit_with_different_files_are_refused(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *first = fake_forge_grow("first", NULL, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = first;
+    offer_release(alpha, "release-agreed", PLUGIN_ENTRY, first);
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = first;
+    offer_release(bee, "release-disagreeing", "export default 2;", first);
+    catalog_answer answer = install_with("disagree", FAKE_ID, "forge:5", NULL);
+    CHECK(expect_cache_refusal_refused(answer, "releases-disagree", "two releases of one commit"));
+    CHECK(!exists_in_scratch("disagree/plugins"));
+    cJSON_Delete(answer.tree);
+    forget_owned();
+}
+
 static void run_against_the_forge(void) {
     a_cache_naula_cannot_keep_records_in_is_a_warning();
     installs_from_a_home_serving_the_true_tip();
@@ -456,6 +564,10 @@ static void run_against_the_forge(void) {
     a_copy_naula_refuses_is_the_install_refusal();
     a_tampered_file_is_refused_and_nothing_is_deployed();
     a_release_without_an_index_is_refused_naming_it();
+    an_index_stating_no_whole_commit_is_refused();
+    an_index_stating_a_commit_off_the_true_tip_is_refused();
+    the_release_of_the_newest_commit_along_the_true_tip_is_installed();
+    two_releases_of_one_commit_with_different_files_are_refused();
     a_stale_answer_installs_nothing();
     a_rewritten_history_installs_nothing_until_the_user_accepts_it();
     a_disputed_number_installs_nothing_until_the_user_accepts_it();

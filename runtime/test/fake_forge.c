@@ -319,6 +319,27 @@ static naula_status list_repos(void *context, const char *host, const char *acco
     return refuse(refusal, NAULA_REFUSED, "unsupported_operation");
 }
 
+/** The index as the repo offers it, FAKE_TIP_MARK standing for the commit its working branch serves; NULL out of memory. */
+static char *offered_index(fake_repo *repo) {
+    const char *mark = strstr(repo->index, FAKE_TIP_MARK);
+    const char *tip = mark == NULL ? "" : fake_forge_tip(repo);
+    size_t mark_length = mark == NULL ? 0 : strlen(FAKE_TIP_MARK);
+    size_t length = strlen(repo->index) - mark_length + strlen(tip);
+    char *text = naula_memory_allocate(length + 1);
+    if (text == NULL) {
+        return NULL;
+    }
+    if (mark == NULL) {
+        memcpy(text, repo->index, length + 1);
+        return text;
+    }
+    size_t before = (size_t)(mark - repo->index);
+    memcpy(text, repo->index, before);
+    memcpy(text + before, tip, strlen(tip));
+    memcpy(text + before + strlen(tip), mark + mark_length, strlen(mark + mark_length) + 1);
+    return text;
+}
+
 static naula_status release_index(void *context, const char *host, uint64_t number, const char *tag,
                                   const char *asset, const char *token, naula_release_index *out,
                                   naula_refusal *refusal) {
@@ -328,7 +349,7 @@ static naula_status release_index(void *context, const char *host, uint64_t numb
     out->bytes = NULL;
     out->length = 0;
     out->url = NULL;
-    const fake_repo *repo = by_number(number);
+    fake_repo *repo = by_number(number);
     naula_status status = reach(repo, refusal);
     if (status != NAULA_OK) {
         return status;
@@ -336,14 +357,15 @@ static naula_status release_index(void *context, const char *host, uint64_t numb
     if (tag != NULL || strcmp(asset, "weivel-index.json") != 0 || repo->index == NULL) {
         return refuse(refusal, NAULA_REFUSED, "no_index_asset");
     }
-    out->length = strlen(repo->index);
-    out->bytes = naula_memory_allocate(out->length + 1);
+    char *text = offered_index(repo);
     out->url = naula_memory_duplicate_text(repo->index_url);
-    if (out->bytes == NULL || out->url == NULL) {
+    if (text == NULL || out->url == NULL) {
+        naula_memory_release(text);
         naula_release_index_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
-    memcpy(out->bytes, repo->index, out->length + 1);
+    out->bytes = (uint8_t *)text;
+    out->length = strlen(text);
     return NAULA_OK;
 }
 
