@@ -20,7 +20,7 @@
  * took, and answers their typed answer written back as that JSON, so a case reads as data and checks as text.
  *
  * A request holds `home`, `plugin`, `portable`, `names`, `config`, `settings` (each declaration under its key as
- * {type?, layer?}), `places` ({secretsFile, forceFileStore}), `key`, `value` and `layer`. A layer named neither
+ * {type?, layer?, choices?, shape?}), `places` ({secretsFile, forceFileStore}), `key`, `value` and `layer`. A layer named neither
  * "application" nor "portable" crosses as a layer no runtime_settings_layer has. An answer is {"values"} for all,
  * {"value"} or {} (NONE) for get, {"previous"?, "secret"?} for set, and {"message", "fix"} for a refusal.
  */
@@ -44,6 +44,7 @@ typedef struct typed_request {
     spisor_value_tree names;
     spisor_value_tree config;
     spisor_value_tree value;
+    spisor_value_tree settings;
     runtime_setting_declaration *declarations;
     size_t declaration_count;
     runtime_secret_places places;
@@ -77,6 +78,7 @@ static inline const spisor_value *config_fixture_value(const cJSON *request, con
 
 static inline void config_fixture_declarations(const cJSON *request, typed_request *typed) {
     const cJSON *settings = cJSON_GetObjectItemCaseSensitive(request, "settings");
+    const spisor_value *declared = config_fixture_value(request, "settings", &typed->settings);
     const cJSON *declaration;
     typed->declaration_count = 0;
     typed->declarations =
@@ -86,6 +88,9 @@ static inline void config_fixture_declarations(const cJSON *request, typed_reque
         entry->key = declaration->string;
         entry->type = runtime_json_text(declaration, "type");
         entry->layer = config_fixture_layer(cJSON_GetObjectItemCaseSensitive(declaration, "layer"));
+        const spisor_value *tree = spisor_value_member(declared, declaration->string, strlen(declaration->string));
+        entry->choices = spisor_value_member(tree, "choices", 7);
+        entry->shape = spisor_value_member(tree, "shape", 5);
     }
 }
 
@@ -99,7 +104,7 @@ static inline void config_fixture_read(const cJSON *request, typed_request *type
     runtime_config_get_argument get = SPISOR_INIT(runtime_config_get_argument);
     typed->places = no_places;
     typed->get = get;
-    typed->names = typed->config = typed->value = empty;
+    typed->names = typed->config = typed->value = typed->settings = empty;
     config_fixture_declarations(request, typed);
     plugin.home = scope.home = runtime_json_text(request, "home");
     plugin.portable = scope.portable = runtime_json_text(request, "portable");
@@ -126,6 +131,7 @@ static inline void config_fixture_forget(typed_request *typed) {
     spisor_value_release(&typed->names);
     spisor_value_release(&typed->config);
     spisor_value_release(&typed->value);
+    spisor_value_release(&typed->settings);
     spisor_memory_release(typed->declarations);
 }
 

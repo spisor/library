@@ -41,8 +41,9 @@ int runtime_is_settings_layer_name(const char *name);
 /**
  * The declarations as the object runtime_config_request's `settings` holds, NULL for none.
  *
- * @return OK; MALFORMED for declarations without their array, a declaration without a key, or a layer the settings do
- * not know; OUT_OF_MEMORY.
+ * @return OK; MALFORMED for declarations without their array, a declaration without a key, a layer the settings do
+ * not know, a type runtime does not know, choices that are not a list of texts, a choice with no choices, or a shape
+ * that is unreadable or on a type it cannot narrow; OUT_OF_MEMORY.
  */
 spisor_status runtime_declarations_json(const runtime_setting_declaration *settings, size_t count, cJSON **json,
                                         spisor_refusal *refusal);

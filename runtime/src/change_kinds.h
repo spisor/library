@@ -40,7 +40,7 @@ runtime_change_step runtime_change_out_of_memory(runtime_change_note *note);
  * so nothing depends on the current directory.
  *
  * @implNote A kind runtime does not know is refused here, before anything is written, because a
- * change that cannot be recorded is never applied (spec section 9).
+ * change that cannot be recorded is never applied.
  */
 const char *runtime_change_defect(const cJSON *change);
 

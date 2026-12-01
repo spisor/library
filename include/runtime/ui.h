@@ -171,7 +171,8 @@ typedef enum runtime_ui_field_kind {
     RUNTIME_UI_FIELD_MULTI_CHOICE = 6,
     RUNTIME_UI_FIELD_PATH = 7,
     RUNTIME_UI_FIELD_LIST = 8,
-    RUNTIME_UI_FIELD_KEY_VALUE = 9
+    RUNTIME_UI_FIELD_KEY_VALUE = 9,
+    RUNTIME_UI_FIELD_STRUCTURED = 10
 } runtime_ui_field_kind;
 
 /**

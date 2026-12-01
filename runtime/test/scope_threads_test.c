@@ -15,7 +15,7 @@
 /**
  * @file
  * A scope's operations called from two threads at once, as a host program calls `tick` on a worker while a plugin
- * reads its config on the main thread (rev 225). The blocking operation is processes' await_ready for a host that never
+ * reads its config on the main thread. The blocking operation is processes' await_ready for a host that never
  * becomes ready: of what a host reaches without the network it waits longest, polling the state place until its
  * timeout, as `tick`'s prune and update check would.
  */

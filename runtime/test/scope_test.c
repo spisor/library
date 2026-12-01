@@ -14,6 +14,7 @@
 #include "scope_fixture.h"
 #include "spisor/json_allocation.h"
 #include "spisor/json_file.h"
+#include "spisor/model_map.h"
 
 /**
  * @file
@@ -113,6 +114,35 @@ static void a_manifest_one_typo_breaks_is_refused_at_open(void) {
     refuses_manifest("choices.json",
                      "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"type\": \"choice\", \"choices\": [\"a\", 1]}}}",
                      "declares the setting \"theme\" with choices that are not a list of texts");
+    refuses_manifest("shape.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"map\": {\"type\": \"structured\", \"shape\": "
+                     "{\"record\": {\"list\": \"date\"}}}}}",
+                     "declares the setting \"map\" with a shape runtime cannot read: at record.list it expects");
+    refuses_manifest("shape-on-text.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"shape\": \"non-empty-text\"}}}",
+                     "declares the setting \"theme\" with a shape its type cannot take");
+    refuses_manifest("shape-widening-list.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"tags\": {\"type\": \"list\", \"shape\": {\"list\": "
+                     "\"number\"}}}}",
+                     "declares the setting \"tags\" with a shape its type cannot take");
+    refuses_manifest("shape-on-key-value.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"pairs\": {\"type\": \"key-value\", \"shape\": "
+                     "{\"fields\": {}}}}}",
+                     "declares the setting \"pairs\" with a shape its type cannot take");
+    refuses_manifest("choiceless.json", "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"type\": \"choice\"}}}",
+                     "declares the setting \"theme\" as a choice with no choices to take");
+    refuses_manifest("choiceless-multi.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"themes\": {\"type\": \"multi-choice\", \"choices\": []}}}",
+                     "declares the setting \"themes\" as a choice with no choices to take");
+    refuses_manifest("default.json",
+                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"proxy\": {\"port\": \"8080\"}}}, "
+                     "\"settings\": {\"proxy.port\": {\"type\": \"number\"}}}",
+                     "declares the setting \"proxy.port\" with a default in config.defaults its declaration refuses: "
+                     "it takes a number, not text");
+    refuses_manifest("default-shape.json",
+                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"models\": {\"opus\": [{\"provider\": \"p\"}]}}}, "
+                     "\"settings\": {\"models\": {\"type\": \"structured\", \"shape\": " SPISOR_MODEL_MAP_SHAPE "}}}",
+                     "it takes non-empty text at opus[0].model, not nothing");
     refuses_manifest("settings.json", "{\"id\": \"viewer\", \"settings\": [\"theme\"]}",
                      "declares settings that are not a record");
     refuses_manifest("config.json", "{\"id\": \"viewer\", \"config\": \"viewer\"}",
@@ -406,6 +436,35 @@ static void set_refuses_what_services_h_does_not_allow(void) {
     release(&scope, NULL);
 }
 
+#define MAP_MANIFEST                                                                                              \
+    "{\"id\": \"viewer\", \"config\": {\"name\": \"viewer\"}, \"settings\": {\"depth\": {\"type\": \"number\"}, " \
+    "\"models\": {\"type\": \"structured\", \"shape\": " SPISOR_MODEL_MAP_SHAPE "}, "                           \
+    "\"tags\": {\"type\": \"list\", \"shape\": {\"list\": \"non-empty-text\"}}}}"
+
+/** A set is checked against its declared type and shape, the refusal naming the place inside the value. */
+static void set_refuses_a_value_its_declaration_does_not_take(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    char *manifest = write_manifest(&place, "map.json", MAP_MANIFEST);
+    const weivel_standard_config *config;
+    CHECK(open_from(manifest, &scope, &refusal) == WEIVEL_STATUS_OK);
+    config = scope.config;
+    if (config == NULL) {
+        spisor_memory_release(manifest);
+        release(&scope, &refusal);
+        return;
+    }
+    CHECK(set_value(config, "depth", text_value("deep", 4), &refusal) == WEIVEL_STATUS_REFUSED);
+    CHECK(holds(refusal.detail, "the setting \"depth\" of the type number takes a number, not text"));
+    config->release_refusal(config->context, &refusal);
+    CHECK(set_value(config, "models.opus", text_value("p/m", 3), &refusal) == WEIVEL_STATUS_REFUSED);
+    CHECK(holds(refusal.detail, "config.set(\"models.opus\"): the setting \"models\" of the type structured takes a "
+                                "list at opus, not text"));
+    config->release_refusal(config->context, &refusal);
+    spisor_memory_release(manifest);
+    release(&scope, &refusal);
+}
+
 #define LONG_RECORD "a_record_whose_name_is_longer_than_every_key_a_leaf_of_this_plugin_has"
 #define LONG_HOLDER "a_record_whose_name_is_long_and_which_holds_one_short_leaf_below_it"
 
@@ -571,6 +630,7 @@ int main(void) {
     all_measures_every_key_it_builds();
     a_later_consumer_has_its_appended_bytes_zeroed();
     a_later_consumer_has_its_answers_and_refusal_zeroed_beyond();
+    set_refuses_a_value_its_declaration_does_not_take();
     a_scope_outlives_the_host_and_release_empties_it();
     the_host_refuses_to_start_somewhere_unusable();
     every_definition_of_the_scope_passes_the_described_checks();
