@@ -267,8 +267,8 @@ typedef struct runtime_hosts_definition {
      * item `<layer language>-host`, a planned plugin consumes a capability only a plugin of another layer provides, an
      * ACTION's plugin runs in another layer, the loader's front door has no language, as hosts' layer_start refuses
      * one, or as updates' apply refuses;
-     * OUT_OF_MEMORY, removing the run record this start wrote, and publishing no refusal. A refused or OUT_OF_MEMORY start may have recorded the references, which the
-     * next start would record alike.
+     * OUT_OF_MEMORY, removing the run record this start wrote, and publishing no refusal. A refused or OUT_OF_MEMORY
+     * start may have recorded the references, which the next start would record alike.
      */
     spisor_status (*start)(void *context, const runtime_hosts_start_argument *argument,
                            runtime_hosts_start_answer *answer, spisor_refusal *refusal);

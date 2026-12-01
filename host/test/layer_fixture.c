@@ -104,7 +104,8 @@ static void publish_ready(const host_context *context, const char *host_id, cons
     const runtime_processes_definition *processes = runtime_processes_definition_of();
     runtime_processes_ready_argument argument = SPISOR_INIT(runtime_processes_ready_argument);
     cJSON *environment = strcmp(mode, "refuse") == 0 || mode[0] == 0 ? NULL : cJSON_Parse(mode);
-    if (environment != NULL && language != NULL && host_text(context->environment, "SPISOR_FIXTURE_TAG_LAYER") != NULL) {
+    if (environment != NULL && language != NULL &&
+        host_text(context->environment, "SPISOR_FIXTURE_TAG_LAYER") != NULL) {
         tag_with_language(environment, language);
     }
     runtime_variable *variables =
@@ -169,8 +170,9 @@ static int run_action(int count, char **arguments, int with_result) {
 /**
  * A host's language layer as the tests need one, run as a native background host <host-id>, as a native layer
  * <runtime binary> <language> <loader id>, or as the JS runtime the cache records, <entry> <runtime binary> <language>
- * <loader id>: loops on processes.prune for its identity until it is told to exit. SPISOR_FIXTURE_START_DELAY milliseconds pass before it records its
- * start, as a slow process start would let them. Asked -p for its version, as install asks a node, it answers one.
+ * <loader id>: loops on processes.prune for its identity until it is told to exit. SPISOR_FIXTURE_START_DELAY
+ * milliseconds pass before it records its start, as a slow process start would let them. Asked -p for its version, as
+ * install asks a node, it answers one.
  */
 static int run(int count, char **arguments) {
     if (count >= 2 && strcmp(arguments[1], "-p") == 0) {

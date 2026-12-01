@@ -384,6 +384,51 @@ static void a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal(void)
                               "a front door whose manifest cannot be read");
 }
 
+/** The front door hands the standard its start read, so a standard rewritten while its plugins activate changes nothing. */
+static void a_front_door_hands_the_standard_its_start_read(void) {
+    weivel_standard_host_outcome outcome;
+    started_run run;
+    cJSON *record;
+    start_held_host_world("front-door-standard-read-once");
+    install_plugin("a", LISTENING_MANIFEST);
+    write_loader_standard(PROXY_STANDARD);
+    write_in(portable, "plugins/a/config.json", PORT_SETTING);
+    run = start_one(serve_arguments, 2);
+    write_loader_standard("{");
+    outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    record = ready_record();
+    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
+                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                "the standard the start read");
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a standard rewritten after the start");
+    finish_base();
+}
+
+/**
+ * The start's gate passes on any intact version of the front door, while its plan runs the one the catalog resolves, so
+ * a damaged resolved version leaves the front door unlocated at started.
+ */
+static void a_front_door_whose_planned_version_is_damaged_publishes_a_refusal(void) {
+    started_run run;
+    start_held_host_world("front-door-planned-version-damaged");
+    install_plugin("a", LISTENING_MANIFEST);
+    install_plugin("a", "{\"id\": \"a\", \"version\": \"2.0.0\", \"language\": \"typescript\", "
+                        "\"entry\": \"index.js\"}");
+    write_in(cache, "bundles/a/2.0.0/index.js", "damaged beyond its recorded size");
+    write_loader_standard(PROXY_STANDARD);
+    write_in(portable, "plugins/a/config.json", PORT_SETTING);
+    run = start_with(serve_arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count == 0);
+    CHECK(tell_started(NULL, 0, NULL) == WEIVEL_STATUS_OK);
+    expect_front_door_refused(run, "a, the front door of " LOADER ", could not be located",
+                              "run spisor-host install --catalog <path or url> again",
+                              "a front door whose planned version is damaged");
+}
+
 /** The port is the one the plugin reads: the home's config layer over the portable one, over the default. */
 static void a_front_door_port_set_in_the_home_wins_over_the_portable_one(void) {
     weivel_standard_host_outcome outcome;
@@ -1216,6 +1261,8 @@ int main(void) {
     a_proxy_with_no_front_door_to_read_publishes_a_refusal();
     a_front_door_port_setting_that_is_not_set_publishes_a_refusal();
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();
+    a_front_door_hands_the_standard_its_start_read();
+    a_front_door_whose_planned_version_is_damaged_publishes_a_refusal();
     a_front_door_port_set_in_the_home_wins_over_the_portable_one();
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();

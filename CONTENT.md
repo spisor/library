@@ -177,7 +177,10 @@ requires, else the one language its plugins are written in, runs as the loader; 
 `<loader id>.<language>`, and publishes its ready record and is held under that identity. A first required plugin the
 catalog lists in no language, or a loader requiring none whose plugins span two languages, is refused, naming them, as
 no language could hold the front door. Only the front door's session start applies updates; every other layer's reuses
-the run it recorded, so one session applies once. The plan loads every hinted
+the run it recorded, so one session applies once. That apply records, beside the front door's own layer, the item of
+every other layer the loader's plugins run in at the version its boot hint names, so `updates.check` repairs a damaged
+copy of any of them. A plugin enabled while a session runs therefore reaches a layer other than the front door's only at
+the next session: that layer's start, even a later one in the same session, reuses the run the front door recorded. The plan loads every hinted
 library with a binary but runtime itself, which the program was started with, and activates every plugin of that plan
 `cache.locate` finds installed. An ACTION plan names its plugin by that plugin's manifest path, the very text the plan's
 plugin carries, since the program matches it exactly; it names the service and method the action's declared `call`
@@ -233,7 +236,7 @@ starts shares, so none of them opens a console window. A headless install refuse
 with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
 `finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
 ready when every plugin activated, and otherwise a refusal naming the first that did not. The layer holding the front
-door of a loader whose standard declares `application.proxy` publishes the proxy's `baseUrlVariable` as
+door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
 `http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
@@ -646,7 +649,8 @@ files. The host data carries `inProcessEntry` and the Node every JavaScript host
 builds}`: the pin and each platform's archive with its SHA-256 come from `host/bundle/node.json`, copied from
 nodejs.org's `SHASUMS256.txt` and never computed from a download, and the minimum, the lowest Node a `PATH` may offer
 instead, is weivel/typescript's `engines.node`. The script refuses a pin older than that minimum, a build that is not
-an https archive with a SHA-256, and a pin with no build for this platform. Moving Node is a change to `node.json` and
+an https archive with a SHA-256, and a pin with no build for this platform, and install refuses a pinned archive
+whose url is not https as well. Moving Node is a change to `node.json` and
 a new `typescript-host`, never to `runtime`; every installed item started on `javascript` that pins Node must pin the
 same one.
 
