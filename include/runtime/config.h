@@ -28,14 +28,21 @@ extern "C" {
 #endif
 
 /**
- * One setting the plugin declares: its key, its type or NULL (`secret` keeps it out of every settings file), and the
- * runtime_settings_layer a set without a layer writes it to, RUNTIME_SETTINGS_LAYER_DEFAULT naming none, so the
- * portable layer, as runtime/settings.h has it. An element of an array, so it has no size.
+ * One setting the plugin declares: its key, its type or NULL for text (`secret` keeps it out of every settings file),
+ * the layer a set without a layer writes it to, its `choices`, a list of texts or NULL for none, and its `shape`, as
+ * spisor/setting_shape.h reads one, or NULL for none. A set checks its value against the type, the choices and the
+ * shape. An element of an array, so it has no size.
  */
 typedef struct runtime_setting_declaration {
     const char *key;
     const char *type;
+    /**
+     * The runtime_settings_layer a set without a layer writes it to, RUNTIME_SETTINGS_LAYER_DEFAULT naming none, so the
+     * portable layer, as runtime/settings.h has it.
+     */
     uint32_t layer;
+    const spisor_value *choices;
+    const spisor_value *shape;
 } runtime_setting_declaration;
 
 /**
@@ -76,7 +83,9 @@ typedef struct runtime_config_set_answer {
 
 /**
  * The config service. Every operation answers MALFORMED for a home or portable place that is not absolute, no plugin,
- * `names` or `config` that is not a record, a declaration without a key or with a layer it does not know, a config
+ * `names` or `config` that is not a record, a declaration without a key, with a layer or type it does not know, with
+ * choices that are not a list of texts, as a choice or multi-choice without one or more choices, or with a shape that
+ * is unreadable or on a type it cannot narrow, a config
  * name or plugin id that is not one portable path segment, or places that are set but short of their first shape or
  * without an absolute secrets file, whether or not the key is a secret setting; and OUT_OF_MEMORY. A settings file
  * is read as the settings service reads one. First shape ends at `release_refusal`.
@@ -109,7 +118,8 @@ typedef struct runtime_config_definition {
      * @param answer the consumer's empty answer. Required.
      * @return OK; MALFORMED as the settings service's set; REFUSED as that set, for a value that would write into a
      * declared secret below its key, a secret setting whose value is neither text nor null or whose host has no secret
-     * store, or as the secrets service refuses.
+     * store, a value that would leave a declared setting the write reaches holding other than null or a value of its
+     * type, choices and shape, the refusal naming the place inside it, or as the secrets service refuses.
      */
     spisor_status (*set)(void *context, const runtime_config_plugin *plugin, const runtime_settings_change *change,
                          runtime_config_set_answer *answer, spisor_refusal *refusal);

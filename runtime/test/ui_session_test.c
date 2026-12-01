@@ -14,12 +14,15 @@
 #include "runtime_testing_fixture.h"
 #include "spisor/allocation.h"
 #include "spisor/json_allocation.h"
+#include "spisor/json_value.h"
 #include "tree_snapshot.h"
 
 #define LOADER "test-loader"
 #define ALPHA                                                                                                      \
     "{\"id\": \"alpha\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"config\": {\"defaults\": {\"depth\": 2}}," \
-    " \"settings\": {\"depth\": {\"type\": \"number\", \"layer\": \"application\"}, \"token\": {\"type\": \"secret\"}}}"
+    " \"settings\": {\"depth\": {\"type\": \"number\", \"layer\": \"application\"}, \"token\": {\"type\": \"secret\"},"    \
+    " \"mode\": {\"type\": \"choice\", \"choices\": [\"a\", \"b\"]},"                                              \
+    " \"tags\": {\"type\": \"list\", \"shape\": {\"list\": \"non-empty-text\"}}}}"
 #define BETA "{\"id\": \"beta\", \"version\": \"2.0.0\", \"entry\": \"index.js\"}"
 #define GAMMA "{\"id\": \"gamma\", \"version\": \"3.0.0\", \"entry\": \"index.js\"}"
 #define FILE_REFERENCE \
@@ -153,6 +156,38 @@ static void expect_config_value(const runtime_config_plugin *config, const char 
     service->release_refusal(NULL, &refusal);
 }
 
+/** Sets key to the value of value_json through the plugin's config, as the settings view writes, answering the status. */
+static spisor_status set_through_config(const runtime_config_plugin *config, const char *key, const char *value_json) {
+    const runtime_config_definition *service = (const runtime_config_definition *)runtime_config_definition_of();
+    runtime_settings_change change = SPISOR_INIT(runtime_settings_change);
+    runtime_config_set_answer answer = SPISOR_INIT(runtime_config_set_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_value_tree value = SPISOR_INIT(spisor_value_tree);
+    cJSON *json = cJSON_Parse(value_json);
+    spisor_status status = spisor_value_of_json(json, &value);
+    change.key = key;
+    change.value = &value.root;
+    if (status == SPISOR_OK) {
+        status = service->set(NULL, config, &change, &answer, &refusal);
+    }
+    service->release_set_answer(NULL, &answer);
+    service->release_refusal(NULL, &refusal);
+    spisor_value_release(&value);
+    cJSON_Delete(json);
+    return status;
+}
+
+/** The description's choices and shape reach the config the settings view writes through, and its sets are checked. */
+static void expect_declared_checks(const runtime_config_plugin *config) {
+    const runtime_setting_declaration *mode = declaration_of(config, "mode");
+    const runtime_setting_declaration *tags = declaration_of(config, "tags");
+    CHECK(mode != NULL && mode->choices != NULL && mode->choices->kind == SPISOR_VALUE_LIST && mode->shape == NULL);
+    CHECK(tags != NULL && tags->shape != NULL && tags->shape->kind == SPISOR_VALUE_RECORD && tags->choices == NULL);
+    CHECK(set_through_config(config, "mode", "\"c\"") == SPISOR_REFUSED);
+    CHECK(set_through_config(config, "tags", "[\"\"]") == SPISOR_REFUSED);
+    CHECK(set_through_config(config, "tags", "[\"t\"]") == SPISOR_OK);
+}
+
 static void expect_alpha_config(const session_home *home, const runtime_ui_session_plugin *alpha) {
     const runtime_config_plugin *config = alpha->config;
     const runtime_setting_declaration *depth = declaration_of(config, "depth");
@@ -160,7 +195,7 @@ static void expect_alpha_config(const session_home *home, const runtime_ui_sessi
     check_text(config->plugin, "alpha", "the config's plugin");
     check_text(config->home, home->home.answer.home, "the config's home");
     check_text(config->portable, home->places.portable, "the config's portable place");
-    CHECK(config->names == NULL && config->config != NULL && config->setting_count == 2);
+    CHECK(config->names == NULL && config->config != NULL && config->setting_count == 4);
     CHECK(depth != NULL && depth->layer == RUNTIME_SETTINGS_LAYER_APPLICATION);
     check_text(depth == NULL ? NULL : depth->type, "number", "depth's type");
     CHECK(token != NULL && token->layer == RUNTIME_SETTINGS_LAYER_DEFAULT);
@@ -170,6 +205,7 @@ static void expect_alpha_config(const session_home *home, const runtime_ui_sessi
                "the secrets file");
     expect_config_value(config, "greeting", "hi");
     expect_config_value(config, "depth", "2");
+    expect_declared_checks(config);
 }
 
 static void a_loader_answers_each_enabled_plugin_with_its_description_and_config(void) {

@@ -5,10 +5,13 @@
 
 #include "config.h"
 #include "config_conversion.h"
+#include "merge.h"
+#include "setting_value.h"
 #include "spisor/definition.h"
 #include "spisor/json_file.h"
 
 #define DETAIL_BYTES 4096
+#define PROBLEM_BYTES 1024
 
 static spisor_status refuse_manifest(spisor_refusal *refusal, const char *path, const char *problem,
                                      const char *fix) {
@@ -39,7 +42,7 @@ static spisor_status refuse_layer(spisor_refusal *refusal, const char *path, con
 
 static spisor_status refuse_type(spisor_refusal *refusal, const char *path, const char *key, const cJSON *type) {
     static const char fix[] = "declare its type as one of text, secret, number, toggle, choice, multi-choice, path, "
-                              "list or key-value, or leave the type out for text";
+                              "list, key-value or structured, or leave the type out for text";
     char detail[DETAIL_BYTES];
     if (!cJSON_IsString(type)) {
         return refuse_setting(refusal, path, key, "with a type that is not text", fix);
@@ -50,15 +53,42 @@ static spisor_status refuse_type(spisor_refusal *refusal, const char *path, cons
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix);
 }
 
-/** The declaration's type and choices checked: OK, or REFUSED naming the first that runtime cannot read. */
+static spisor_status refuse_shape(spisor_refusal *refusal, const char *path, const char *key,
+                                  runtime_declared_shape shape, const spisor_shape_fault *fault) {
+    char problem[PROBLEM_BYTES];
+    if (shape == RUNTIME_SHAPE_ON_A_KIND_IT_CANNOT_NARROW) {
+        return refuse_setting(refusal, path, key, "with a shape its type cannot take",
+                              "declare a shape only on a list, as a list of text or non-empty-text, on a key-value, "
+                              "as a record of either, or on a structured setting");
+    }
+    int at_place = fault->path[0] != '\0';
+    snprintf(problem, sizeof problem, "with a shape runtime cannot read: %s%s%sit expects %s, not %s",
+             at_place ? "at " : "", fault->path, at_place ? " " : "", fault->expected, fault->found);
+    return refuse_setting(refusal, path, key, problem,
+                          "declare the shape from text, non-empty-text, number, toggle, {\"list\": shape}, "
+                          "{\"record\": shape} and {\"fields\": {name: shape}, \"required\": [name]}");
+}
+
+/** The declaration's type, choices and shape checked: OK, or REFUSED naming the first that runtime cannot read. */
 static spisor_status check_field(const cJSON *declaration, const char *path, spisor_refusal *refusal) {
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(declaration, "type");
+    char place[256];
+    spisor_shape_fault fault = {place, sizeof place, NULL, NULL};
+    runtime_declared_shape shape;
     if (type != NULL && !(cJSON_IsString(type) && runtime_field_kind_named(type->valuestring) != 0)) {
         return refuse_type(refusal, path, declaration->string, type);
     }
     if (!runtime_are_setting_choices(cJSON_GetObjectItemCaseSensitive(declaration, "choices"))) {
         return refuse_setting(refusal, path, declaration->string, "with choices that are not a list of texts",
                               "declare its choices as a list of texts, such as [\"light\", \"dark\"]");
+    }
+    if (runtime_setting_lacks_choices(declaration)) {
+        return refuse_setting(refusal, path, declaration->string, "as a choice with no choices to take",
+                              "declare its choices as a list of one or more texts, such as [\"light\", \"dark\"]");
+    }
+    shape =runtime_check_declared_shape(declaration, &fault);
+    if (shape == RUNTIME_SHAPE_UNREADABLE || shape == RUNTIME_SHAPE_ON_A_KIND_IT_CANNOT_NARROW) {
+        return refuse_shape(refusal, path, declaration->string, shape, &fault);
     }
     return SPISOR_OK;
 }
@@ -93,6 +123,34 @@ static spisor_status check_settings(const cJSON *settings, const char *path, spi
     return SPISOR_OK;
 }
 
+static spisor_status refuse_default(spisor_refusal *refusal, const char *path, const char *key,
+                                    const spisor_shape_fault *fault) {
+    char problem[PROBLEM_BYTES];
+    int at_place = fault->path[0] != '\0';
+    snprintf(problem, sizeof problem, "with a default in config.defaults its declaration refuses: it takes %s%s%s, not %s",
+             fault->expected, at_place ? " at " : "", fault->path, fault->found);
+    return refuse_setting(refusal, path, key, problem,
+                          "give the setting a default of its type, choices and shape, or leave the default out");
+}
+
+/** Every declared setting's default in `config.defaults`, checked against its declaration as a set would check it. */
+static spisor_status check_defaults(const runtime_scope_manifest *manifest, const char *path,
+                                    spisor_refusal *refusal) {
+    const cJSON *defaults = cJSON_GetObjectItemCaseSensitive(manifest->config, "defaults");
+    const cJSON *declaration;
+    char place[256];
+    spisor_shape_fault fault = {place, sizeof place, NULL, NULL};
+    if (!cJSON_IsObject(defaults)) {
+        return SPISOR_OK;
+    }
+    cJSON_ArrayForEach(declaration, manifest->settings) {
+        if (!runtime_setting_value_holds(declaration, runtime_walk(defaults, declaration->string), &fault)) {
+            return refuse_default(refusal, path, declaration->string, &fault);
+        }
+    }
+    return SPISOR_OK;
+}
+
 static spisor_status check_manifest(const runtime_scope_manifest *manifest, const char *path,
                                     spisor_refusal *refusal) {
     if (!cJSON_IsObject(manifest->manifest)) {
@@ -105,7 +163,8 @@ static spisor_status check_manifest(const runtime_scope_manifest *manifest, cons
         return refuse_manifest(refusal, path, "declares a config that is not a record",
                                "declare config as a record, its defaults and name inside it, or leave it out");
     }
-    return check_settings(manifest->settings, path, refusal);
+    spisor_status status = check_settings(manifest->settings, path, refusal);
+    return status == SPISOR_OK ? check_defaults(manifest, path, refusal) : status;
 }
 
 static spisor_status refuse_unread(spisor_json_file_state state, const char *path, spisor_refusal *refusal) {

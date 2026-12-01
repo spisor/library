@@ -41,7 +41,7 @@ void runtime_free_paths(runtime_paths *paths);
 
 /**
  * Whether home can anchor the paths every service writes: present, not empty, and absolute by the host OS's
- * rule, so nothing ever lands under the host's current directory (rev 146).
+ * rule, so nothing ever lands under the host's current directory.
  */
 int runtime_is_usable_home(const char *home);
 

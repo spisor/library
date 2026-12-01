@@ -1,36 +1,29 @@
 #include <string.h>
 
 #include "check.h"
+#include "spisor/json_file.h"
 #include "spisor/model_map.h"
 
-static void expect_fault(const char *map_json, const char *expected, const char *label) {
-    cJSON *map = cJSON_Parse(map_json);
-    const char *fault = spisor_model_map_fault(map);
-    if (expected == NULL ? fault != NULL : (fault == NULL || strcmp(fault, expected) != 0)) {
-        fprintf(stderr, "%s: expected %s, got %s\n", label, expected == NULL ? "no fault" : expected,
-                fault == NULL ? "no fault" : fault);
-        check_failures++;
+/** Every vector of test/vectors/model-map.json answers its fault: null for none, "" for no object, else the slot. */
+static void each_vector_answers_its_fault(void) {
+    spisor_json_file_state state = SPISOR_JSON_FILE_ABSENT;
+    cJSON *vectors = spisor_read_json_file(SPISOR_MODEL_MAP_VECTORS_PATH, &state);
+    const cJSON *vector;
+    int count = 0;
+    CHECK(cJSON_IsArray(vectors));
+    cJSON_ArrayForEach(vector, vectors) {
+        const char *label = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(vector, "label"));
+        const char *expected = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(vector, "fault"));
+        const char *fault = spisor_model_map_fault(cJSON_GetObjectItemCaseSensitive(vector, "map"));
+        if (expected == NULL ? fault != NULL : (fault == NULL || strcmp(fault, expected) != 0)) {
+            fprintf(stderr, "%s: expected %s, got %s\n", label, expected == NULL ? "no fault" : expected,
+                    fault == NULL ? "no fault" : fault);
+            check_failures++;
+        }
+        count++;
     }
-    cJSON_Delete(map);
-}
-
-static void a_map_of_chains_is_the_shape(void) {
-    expect_fault("{}", NULL, "an empty map");
-    expect_fault("{\"opus\": [{\"provider\": \"p\", \"model\": \"m\", \"name\": \"M\"}], \"sonnet\": [], "
-                 "\"default\": [{\"provider\": \"p\", \"model\": \"m\", \"derived\": true}]}",
-                 NULL, "chains of entries, an unread member kept");
-}
-
-/** No other shape is read as this one: a lone entry, null, an entry short of a member, or a name that is no text. */
-static void every_other_shape_is_a_fault(void) {
-    expect_fault("[]", "", "an array");
-    expect_fault("\"opus\"", "", "a string");
-    expect_fault("{\"opus\": {\"provider\": \"p\", \"model\": \"m\"}}", "opus", "a lone entry");
-    expect_fault("{\"sonnet\": [], \"opus\": null}", "opus", "a null chain");
-    expect_fault("{\"opus\": [{\"provider\": \"p\", \"model\": \"m\"}, {\"provider\": \"p\"}]}", "opus",
-                 "an entry with no model");
-    expect_fault("{\"opus\": [{\"provider\": \"\", \"model\": \"m\"}]}", "opus", "an empty provider");
-    expect_fault("{\"opus\": [{\"provider\": \"p\", \"model\": \"m\", \"name\": 7}]}", "opus", "a name that is no text");
+    CHECK(count > 0);
+    cJSON_Delete(vectors);
 }
 
 static void the_primary_is_the_first_entry_of_a_chain(void) {
@@ -47,8 +40,7 @@ static void the_primary_is_the_first_entry_of_a_chain(void) {
 }
 
 int main(void) {
-    a_map_of_chains_is_the_shape();
-    every_other_shape_is_a_fault();
+    each_vector_answers_its_fault();
     the_primary_is_the_first_entry_of_a_chain();
     return check_summary("model_map_test");
 }

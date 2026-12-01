@@ -24,6 +24,7 @@
 #include "runtime/settings.h"
 #include "runtime/ui.h"
 #include "runtime/updates.h"
+#include "spisor/setting_shape.h"
 #include "spisor/status.h"
 #include "spisor/value.h"
 
@@ -64,6 +65,14 @@ static void print_status_layouts(void) {
     FIELD(spisor_refusal, fix);
     FIELD(spisor_refusal, storage);
     SIZE(spisor_refusal);
+}
+
+static void print_shape_layouts(void) {
+    FIELD(spisor_shape_fault, path);
+    FIELD(spisor_shape_fault, path_bytes);
+    FIELD(spisor_shape_fault, expected);
+    FIELD(spisor_shape_fault, found);
+    SIZE(spisor_shape_fault);
 }
 
 static void print_value_layouts(void) {
@@ -214,6 +223,8 @@ static void print_config_layouts(void) {
     FIELD(runtime_setting_declaration, key);
     FIELD(runtime_setting_declaration, type);
     FIELD(runtime_setting_declaration, layer);
+    FIELD(runtime_setting_declaration, choices);
+    FIELD(runtime_setting_declaration, shape);
     SIZE(runtime_setting_declaration);
     FIELD(runtime_config_plugin, size);
     FIELD(runtime_config_plugin, home);
@@ -1819,6 +1830,7 @@ static void print_ui_layouts(void) {
 
 int main(void) {
     print_status_layouts();
+    print_shape_layouts();
     print_value_layouts();
     print_paths_layouts();
     print_places_layouts();

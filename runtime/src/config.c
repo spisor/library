@@ -18,6 +18,7 @@
 #include "paths.h"
 #include "secrets.h"
 #include "segment.h"
+#include "setting_value.h"
 #include "spisor/file.h"
 #include "spisor/json_file.h"
 #include "spisor/json_write.h"
@@ -122,7 +123,7 @@ static locate_status locate_application(const runtime_config_request *request, c
     return status;
 }
 
-/** The plugin's file in the portable place, named by the manifest id and never by config.name (spec section 3). */
+/** The plugin's file in the portable place, named by the manifest id and never by config.name. */
 static locate_status locate_portable(const runtime_config_request *request, config_target *target) {
     if (request->portable == NULL) {
         return LOCATED;
@@ -249,7 +250,7 @@ static spisor_status check_layers(const layer_files *files) {
     return ran_out_reading(files) ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
-/** defaults, then the portable layer, then the application layer, each merged over the last (spec section 4). */
+/** defaults, then the portable layer, then the application layer, each merged over the last. */
 static cJSON *merged_layers(const cJSON *defaults, const layer_files *files) {
     if (ran_out_reading(files)) {
         return NULL;
@@ -714,6 +715,30 @@ static place_status place_request(cJSON *root, const runtime_config_request *req
     return placed;
 }
 
+static int reaches(const char *written, const char *declared) {
+    return strcmp(written, declared) == 0 || path_below(written, declared) != NULL ||
+           path_below(declared, written) != NULL;
+}
+
+/**
+ * Refuses a set when the layer's tree, once the value is placed, holds at a declared setting the write reaches a value
+ * its declaration refuses. Secrets never reach a file, so they are not checked here.
+ */
+static spisor_status check_reached_settings(const runtime_config_request *request, const cJSON *root,
+                                            spisor_refusal *refusal) {
+    const cJSON *declaration;
+    cJSON_ArrayForEach(declaration, request->settings) {
+        if (reaches(request->key, declaration->string) && !is_secret_declaration(declaration)) {
+            spisor_status status = runtime_check_setting_value(request->key, declaration,
+                                                               runtime_walk(root, declaration->string), refusal);
+            if (status != SPISOR_OK) {
+                return status;
+            }
+        }
+    }
+    return SPISOR_OK;
+}
+
 static spisor_status store_value(const config_target *target, settings_file *file,
                                  const runtime_config_request *request, spisor_refusal *refusal) {
     int refused;
@@ -727,7 +752,7 @@ static spisor_status store_value(const config_target *target, settings_file *fil
         status = refuse_path(target->file, request->key, refusal);
     } else if (placed == PLACE_OUT_OF_MEMORY) {
         status = SPISOR_OUT_OF_MEMORY;
-    } else {
+    } else if ((status = check_reached_settings(request, root, refusal)) == SPISOR_OK) {
         status = write_settings(target, root);
         status = status == SPISOR_REFUSED ? refuse_write(target->file, refusal) : status;
     }

@@ -21,6 +21,11 @@ The C conventions every spisor and forebay library shares, as one static CMake t
   through `spisor_memory_allocate` and its family, cJSON's included, so an out-of-memory test sees all of them.
   `spisor_library` carries no allocator itself: each final binary links exactly one of `spisor_allocator` and the
   test-only `spisor_allocator_counting`, and the configure refuses anything else.
+- **Setting shapes** (`spisor/setting_shape.h`): the closed vocabulary a setting's `shape` is written in, `"text"`,
+  `"non-empty-text"`, `"number"`, `"toggle"`, `{"list": S}`, `{"record": S}` and
+  `{"fields": {name: S}, "required": [name]}`, growing only by appending; `spisor_shape_is_readable` refuses anything
+  else, and `spisor_shape_holds` checks a value, naming the place inside it that does not hold. It is no JSON Schema:
+  no patterns, ranges, unions or references.
 - **JSON reading** (`spisor/json_kind.h`): reading one whole JSON document exactly as `JSON.parse`
   reads it, for the files a library keeps on disk. Nothing crosses a library's boundary as JSON.
 - **Paths** (`spisor/path.h`): Node's `path.join` and `path.isAbsolute` for both platform rules,
@@ -208,7 +213,9 @@ decides in its own environment since one run serves every launch holding it. Whe
 (`tierModel` and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), launch also reads
 the stored model map in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`, for the same
 reason, so a map edited while the front door serves reaches the next launch. A stored model map has one shape,
-`include/spisor/model_map.h`'s, which forebay-library's routing reads too: an object of tiers and `default` to chains,
+`include/spisor/model_map.h`'s, which forebay-library's routing reads too and which `SPISOR_MODEL_MAP_SHAPE` states as
+the `shape` the setting holding it declares, `model_map_shape_test` holding both to one verdict on every vector of
+`test/vectors/model-map.json`: an object of tiers and `default` to chains,
 each a list of `{provider, model, name?}`, served first entry first. Each tier hands its first entry's model and, as
 its name, the stored `name`, else the model id, since the catalog's name needs the plugin; `default` hands its model
 under `model`. A stored model the catalog no longer holds is handed as stored, and the proxy's resolve decides what
@@ -273,9 +280,15 @@ them.
 
 A scope opens only once a host has begun the scopes, as `weivel.host`'s start does, and its `open` reads the
 plugin's manifest: the `id`, the `config` record and the `settings`, each declaration a record whose `layer` is
-`application` or `portable` when it has one, and refuses at open a manifest one typo breaks, an unknown layer, a
-declaration or `config` that is no record, no `id`, or a config name or id no settings file can be named by, so one
-typo refuses that plugin rather than every later read. The scope's `config` answers `config.all`, `get`, `set`,
+`application` or `portable` when it has one, whose `type` is one of `text` (also when it has none), `secret`, `number`,
+`toggle`, `choice`, `multi-choice`, `path`, `list`, `key-value` and `structured`, whose `choices` are a list of texts
+when it has them, and whose `shape`, when it has one, is read as `spisor/setting_shape.h` reads one and narrows its
+type: a `list` takes only `{"list": "text"}` or `{"list": "non-empty-text"}`, a `key-value` only the same as a
+`record`, a `structured` any shape, and no other type one. A `choice` or `multi-choice` needs a non-empty `choices`.
+It refuses at open a manifest one typo breaks, an unknown layer or type, choices that are not texts, a choice with no
+choices, a shape it cannot read or on a type it cannot narrow, a default in `config.defaults` that its setting's
+declaration would refuse on a set, a declaration or `config` that is no record, no `id`, or a config name or id no
+settings file can be named by, so one typo refuses that plugin rather than every later read. The scope's `config` answers `config.all`, `get`, `set`,
 `get_tree` and `settings_file` for that plugin alone. `all` and `get` are flattened: a record's members become dotted
 keys, a text, number or boolean is offered as the standard's kind, and a null, a list, a member whose name is empty or
 holds a dot, and a declared secret are not offered, so a get answers NONE for them. `get_tree` answers the setting at a
@@ -298,6 +311,17 @@ checks over all four definitions an opened scope answers, which call config's op
 paths, log's `write` and secrets' `set` and `remove` without calling them, and the last failing every allocation of
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
+
+Every write of a setting, the scope's `set`, `config.set`, `settings.set` and the interface's settings view through
+`config.set`, goes through one function, `runtime_config_set_value`, which checks every declared setting the write
+reaches (the key itself, one it lies inside, or one inside it) in the layer's tree as it would be written: null is
+always stored, and any other value must have its type's JSON shape (text for `text`, `secret` and `path`, a number, a
+boolean for `toggle`, one of `choices`, a list of `choices` without repeats, a list of texts, a record of texts, and any
+value for `structured`) and its `shape`. A refusal names the key written, the setting, its type, the place inside the
+value, such as `opus[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
+to the secrets store and must be text. A file edited by hand is not checked, so every reader still checks what it
+reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
+choices or shape a manifest's check would refuse is refused as malformed.
 
 A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
 `ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper

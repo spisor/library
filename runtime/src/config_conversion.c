@@ -5,13 +5,14 @@
 
 #include "definition_support.h"
 #include "runtime/ui.h"
+#include "setting_value.h"
 #include "spisor/json_value.h"
 
 #define CHANGE_SHAPE SPISOR_SHAPE_THROUGH(runtime_settings_change, layer)
 
 static const char *const LAYER_NAMES[] = {NULL, "application", "portable"};
-static const char *const FIELD_KIND_NAMES[] = {NULL,     "text",         "secret", "number", "toggle",
-                                               "choice", "multi-choice", "path",   "list",   "key-value"};
+static const char *const FIELD_KIND_NAMES[] = {NULL,   "text", "secret",    "number",    "toggle",    "choice",
+                                               "multi-choice", "path", "list", "key-value", "structured"};
 
 int runtime_is_empty_tree(const spisor_value_tree *tree) {
     return tree != NULL && spisor_has_shape(tree->size, SPISOR_SHAPE_THROUGH(spisor_value_tree, storage)) &&
@@ -23,7 +24,7 @@ static int is_known_layer(uint32_t layer) {
 }
 
 uint32_t runtime_field_kind_named(const char *name) {
-    for (uint32_t kind = RUNTIME_UI_FIELD_TEXT; kind <= RUNTIME_UI_FIELD_KEY_VALUE; kind++) {
+    for (uint32_t kind = RUNTIME_UI_FIELD_TEXT; kind <= RUNTIME_UI_FIELD_STRUCTURED; kind++) {
         if (strcmp(FIELD_KIND_NAMES[kind], name) == 0) {
             return kind;
         }
@@ -92,17 +93,34 @@ spisor_status runtime_scope_request(const runtime_settings_scope *scope, runtime
     return status;
 }
 
-static int add_declaration(cJSON *declarations, const runtime_setting_declaration *declaration) {
+/** Adds value, converted, under member of entry; NULL adds nothing. MALFORMED for a value no JSON holds. */
+static spisor_status add_value(cJSON *entry, const char *member, const spisor_value *value) {
+    cJSON *json = NULL;
+    spisor_status status = value == NULL ? SPISOR_OK : spisor_json_of_value(value, &json);
+    if (json != NULL && !cJSON_AddItemToObject(entry, member, json)) {
+        cJSON_Delete(json);
+        status = SPISOR_OUT_OF_MEMORY;
+    }
+    return status;
+}
+
+static spisor_status add_declaration(cJSON *declarations, const runtime_setting_declaration *declaration) {
     cJSON *entry = cJSON_CreateObject();
     int built = entry != NULL &&
                 (declaration->type == NULL || cJSON_AddStringToObject(entry, "type", declaration->type) != NULL) &&
                 (declaration->layer == RUNTIME_SETTINGS_LAYER_DEFAULT ||
                  cJSON_AddStringToObject(entry, "layer", LAYER_NAMES[declaration->layer]) != NULL);
-    if (!built || !cJSON_AddItemToObject(declarations, declaration->key, entry)) {
-        cJSON_Delete(entry);
-        return 0;
+    spisor_status status = built ? add_value(entry, "choices", declaration->choices) : SPISOR_OUT_OF_MEMORY;
+    if (status == SPISOR_OK) {
+        status = add_value(entry, "shape", declaration->shape);
     }
-    return 1;
+    if (status == SPISOR_OK && !cJSON_AddItemToObject(declarations, declaration->key, entry)) {
+        status = SPISOR_OUT_OF_MEMORY;
+    }
+    if (status != SPISOR_OK) {
+        cJSON_Delete(entry);
+    }
+    return status;
 }
 
 static spisor_status refuse_declaration(const runtime_setting_declaration *declaration, spisor_refusal *refusal) {
@@ -117,8 +135,49 @@ static spisor_status refuse_declaration(const runtime_setting_declaration *decla
     return spisor_refuse_as(refusal, SPISOR_MALFORMED, detail, "declare the setting's layer as application or portable");
 }
 
+static spisor_status refuse_unread_declaration(const char *key, const char *problem, const char *fix,
+                                               spisor_refusal *refusal) {
+    char detail[4096];
+    snprintf(detail, sizeof detail, "the declaration of \"%s\" %s", key, problem);
+    return spisor_refuse_as(refusal, SPISOR_MALFORMED, detail, fix);
+}
+
+/** Refuses the first declaration whose type, choices or shape runtime cannot read, as a manifest's check refuses it. */
+static spisor_status check_declarations(const cJSON *declarations, spisor_refusal *refusal) {
+    const cJSON *declaration;
+    char place[256];
+    spisor_shape_fault fault = {place, sizeof place, NULL, NULL};
+    cJSON_ArrayForEach(declaration, declarations) {
+        runtime_declared_shape shape = runtime_check_declared_shape(declaration, &fault);
+        if (!runtime_setting_type_is_known(declaration)) {
+            return refuse_unread_declaration(declaration->string, "carries a type runtime does not know",
+                                             "send type as one of text, secret, number, toggle, choice, multi-choice, "
+                                             "path, list, key-value or structured, or NULL for text",
+                                             refusal);
+        }
+        if (!runtime_are_setting_choices(cJSON_GetObjectItemCaseSensitive(declaration, "choices"))) {
+            return refuse_unread_declaration(declaration->string, "carries choices that are not a list of texts",
+                                             "send choices as a list of texts, or NULL for none", refusal);
+        }
+        if (runtime_setting_lacks_choices(declaration)) {
+            return refuse_unread_declaration(declaration->string, "is a choice with no choices to take",
+                                             "send its choices as a list of one or more texts", refusal);
+        }
+        if (shape == RUNTIME_SHAPE_UNREADABLE || shape == RUNTIME_SHAPE_ON_A_KIND_IT_CANNOT_NARROW) {
+            return refuse_unread_declaration(declaration->string,
+                                             shape == RUNTIME_SHAPE_UNREADABLE ? "carries a shape runtime cannot read"
+                                                                               : "carries a shape its type cannot take",
+                                             "send a shape spisor/setting_shape.h reads, only on a list, key-value "
+                                             "or structured setting it narrows, or NULL for none",
+                                             refusal);
+        }
+    }
+    return SPISOR_OK;
+}
+
 spisor_status runtime_declarations_json(const runtime_setting_declaration *settings, size_t count, cJSON **json,
                                         spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
     *json = NULL;
     for (size_t index = 0; index < count; index++) {
         if (settings == NULL || settings[index].key == NULL || !is_known_layer(settings[index].layer)) {
@@ -129,13 +188,21 @@ spisor_status runtime_declarations_json(const runtime_setting_declaration *setti
         return SPISOR_OK;
     }
     *json = cJSON_CreateObject();
-    for (size_t index = 0; *json != NULL && index < count; index++) {
-        if (!add_declaration(*json, &settings[index])) {
-            cJSON_Delete(*json);
-            *json = NULL;
-        }
+    status = *json == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    for (size_t index = 0; status == SPISOR_OK && index < count; index++) {
+        status = add_declaration(*json, &settings[index]);
     }
-    return *json == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    if (status == SPISOR_MALFORMED) {
+        status = spisor_refuse_as(refusal, SPISOR_MALFORMED, "a setting declaration's choices or shape is not a "
+                                  "well-formed value", "send them as spisor_value_check accepts, or NULL for none");
+    } else if (status == SPISOR_OK) {
+        status = check_declarations(*json, refusal);
+    }
+    if (status != SPISOR_OK) {
+        cJSON_Delete(*json);
+        *json = NULL;
+    }
+    return status;
 }
 
 int runtime_is_whole_change(const runtime_settings_change *change) {
