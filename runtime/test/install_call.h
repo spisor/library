@@ -372,6 +372,9 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
             CHECK(cJSON_AddItemToArray(verdicts, row));
         }
         cache_add_text(*tree, "releaseHome", answer.release_home);
+        if (answer.sole_offer) {
+            CHECK(cJSON_AddTrueToObject(*tree, "soleOffer") != NULL);
+        }
         if (answer.unwitnessed) {
             CHECK(cJSON_AddTrueToObject(*tree, "unwitnessed") != NULL);
         }

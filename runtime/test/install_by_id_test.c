@@ -627,6 +627,41 @@ static void a_lone_serving_home_is_asked_about_its_own_release(void) {
     forget_owned();
 }
 
+/**
+ * alpha and bee both publish a release index, and only bee offers the highest latest. It is installed, and the answer
+ * says only one home offers it, whether the version was asked for or not; offered by both, it says nothing.
+ */
+static void a_version_only_one_publishing_home_offers_is_flagged(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    const char *tip = fake_forge_grow("tip", NULL, file);
+    fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", NULL);
+    alpha->tip = tip;
+    offer_version(alpha, "release-one", PLUGIN_ENTRY, tip, "1.0.0");
+    fake_repo *bee = fake_forge_add(6, "bee", "greeter", NULL);
+    bee->tip = tip;
+    offer_version(bee, "release-ninety-nine", PLUGIN_ENTRY, tip, "99.0.0");
+    catalog_answer highest = install_with("sole", FAKE_ID, "forge:5", NULL);
+    if (succeeded(highest, "a version one home offers")) {
+        check_text(text_at(highest.tree, "version"), "99.0.0", "the highest latest");
+        check_text(text_at(highest.tree, "releaseHome"), "forge:6", "the one home offering it");
+        CHECK(is_flagged(highest, "soleOffer"));
+    }
+    cJSON_Delete(highest.tree);
+    catalog_answer pinned = install_with("sole", FAKE_ID, "forge:5", "{\"version\":\"99.0.0\"}");
+    if (succeeded(pinned, "a pinned version one home offers")) {
+        CHECK(is_flagged(pinned, "soleOffer"));
+    }
+    cJSON_Delete(pinned.tree);
+    offer_version(alpha, "release-ninety-nine-too", PLUGIN_ENTRY, tip, "99.0.0");
+    catalog_answer both = install_with("sole", FAKE_ID, "forge:5", NULL);
+    if (succeeded(both, "a version both homes offer")) {
+        CHECK(!cJSON_HasObjectItem(both.tree, "soleOffer"));
+    }
+    cJSON_Delete(both.tree);
+    forget_owned();
+}
+
 /** alpha and bee both offer 1.0.0, each stating another commit of the true tip's line: neither is installed. */
 static void offerers_of_one_version_stating_different_commits_are_refused(void) {
     fake_forge_reset();
@@ -796,6 +831,7 @@ static void run_against_the_forge(void) {
     a_lying_offerer_is_refused_when_another_serving_home_says_no();
     a_lone_serving_home_installs_unwitnessed();
     a_lone_serving_home_is_asked_about_its_own_release();
+    a_version_only_one_publishing_home_offers_is_flagged();
     offerers_of_one_version_stating_different_commits_are_refused();
     a_witness_that_cannot_answer_refuses_the_install();
     a_witnessed_release_says_nothing_of_witnesses();

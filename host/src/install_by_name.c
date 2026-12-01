@@ -244,6 +244,7 @@ static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
             cJSON_AddStringToObject(json, "version", text_or_empty(installed->version)) != NULL &&
             cJSON_AddStringToObject(json, "commit", text_or_empty(installed->commit)) != NULL &&
             cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL &&
+            (!installed->sole_offer || cJSON_AddTrueToObject(json, "soleOffer") != NULL) &&
             (!installed->unwitnessed || cJSON_AddTrueToObject(json, "unwitnessed") != NULL) &&
             (!installed->first_contact || cJSON_AddTrueToObject(json, "firstContact") != NULL);
     if (!built) {
@@ -275,6 +276,21 @@ static int print_installed(const host_context *context, const runtime_install_by
         host_write(1, shown == NULL ? "" : shown);
         host_write(1, "\n");
         spisor_memory_release(shown);
+    }
+    if (installed->sole_offer) {
+        char *version = host_printable(installed->version);
+        char *shown = host_printable(installed->id);
+        char *home = host_printable(installed->release_home);
+        host_write(1, "note: version ");
+        host_write(1, version == NULL ? "" : version);
+        host_write(1, " of ");
+        host_write(1, shown == NULL ? "" : shown);
+        host_write(1, " is offered only by ");
+        host_write(1, home == NULL ? "" : home);
+        host_write(1, " of the homes serving its true tip that publish a release index\n");
+        spisor_memory_release(version);
+        spisor_memory_release(shown);
+        spisor_memory_release(home);
     }
     if (installed->unwitnessed) {
         char *shown = host_printable(installed->id);
