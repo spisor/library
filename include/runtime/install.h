@@ -328,7 +328,8 @@ typedef struct runtime_install_by_id_argument {
  * them, `release_home`, the admitted home the release was read from, and `full_name`, its
  * owner/name as its provider answered; then `version`, `commit` (the whole commit the release is bound to),
  * `sha256`, the release index's digest, `cache_problem`, why naula could not keep the true tip in the cache, or NULL,
- * and `first_contact`, 1 when no record of these `at` places was kept before, so what they serve was trusted on first
+ * `unwitnessed`, 1 when no other home serving the true tip could witness that it holds the release's commit, so only
+ * the offering home said so, and `first_contact`, 1 when no record of these `at` places was kept before, so what they serve was trusted on first
  * use (naula's spec 5.5). When the
  * repo's history was rewritten (see runtime_identity_resolution) and the user has not accepted it,
  * `needs_rewrite_acceptance` is set, `recorded_tip` names the true tip kept before and `offered_tip` the one the homes
@@ -357,6 +358,7 @@ typedef struct runtime_install_by_id_answer {
     const char *commit;
     const char *sha256;
     const char *cache_problem;
+    uint32_t unwitnessed;
     uint32_t first_contact;
     void *storage;
 } runtime_install_by_id_answer;

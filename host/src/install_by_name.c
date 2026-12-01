@@ -244,6 +244,7 @@ static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
             cJSON_AddStringToObject(json, "version", text_or_empty(installed->version)) != NULL &&
             cJSON_AddStringToObject(json, "commit", text_or_empty(installed->commit)) != NULL &&
             cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL &&
+            (!installed->unwitnessed || cJSON_AddTrueToObject(json, "unwitnessed") != NULL) &&
             (!installed->first_contact || cJSON_AddTrueToObject(json, "firstContact") != NULL);
     if (!built) {
         cJSON_Delete(json);
@@ -273,6 +274,14 @@ static int print_installed(const host_context *context, const runtime_install_by
         host_write(1, "warning: ");
         host_write(1, shown == NULL ? "" : shown);
         host_write(1, "\n");
+        spisor_memory_release(shown);
+    }
+    if (installed->unwitnessed) {
+        char *shown = host_printable(installed->id);
+        host_write(1, "note: no other home serving the true tip of ");
+        host_write(1, shown == NULL ? "" : shown);
+        host_write(1, " could witness the commit its release states, so only the home that published it says it is "
+                      "on the repo's history\n");
         spisor_memory_release(shown);
     }
     if (installed->first_contact) {

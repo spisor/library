@@ -31,6 +31,7 @@ typedef struct install_request {
     void *taken;
     char cache_problem[CACHE_PROBLEM_SIZE];
     int first_contact;
+    int unwitnessed;
 } install_request;
 
 /**
@@ -348,6 +349,7 @@ static cJSON *installed_answer(const install_request *request, const offered_rel
                 add_text(answer, "trueTip", resolution->true_tip) &&
                 add_text(answer, "version", offer->version) && add_text(answer, "commit", offer->commit) &&
                 add_text(answer, "sha256", offer->index.sha256) &&
+                (!request->unwitnessed || cJSON_AddTrueToObject(answer, "unwitnessed") != NULL) &&
                 (!request->first_contact || cJSON_AddTrueToObject(answer, "firstContact") != NULL) &&
                 (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
     if (!built) {
@@ -547,29 +549,42 @@ static const offered_release *agreed_offer(const install_request *request, offer
 }
 
 /**
- * Whether the true tip holds the offer's commit; 1 when it does, 0 with a refusal naming the commit, or without one out
- * of memory.
+ * Whether every other home serving the true tip says the true tip holds the offer's commit, since no home vouches for
+ * its own release (naula's custody, spec 5.3). With no other such home there is no witness: the install goes ahead and
+ * `unwitnessed` is set. 1 when no witness disagrees; 0 with a refusal naming the one that did, or without one out of
+ * memory.
  */
-static int is_on_the_true_tip(const install_request *request, const naula_resolution *resolution,
-                              const offered_release *offer, cJSON **refusal) {
-    naula_refusal refused = empty_refusal();
-    int held = 0;
-    naula_status status = holds(&offer->home, resolution->true_tip, offer->commit, &held, &refused);
-    if (status != NAULA_OK) {
-        if (status != NAULA_OUT_OF_MEMORY) {
-            refuse_naula(&refused, refusal);
+static int is_witnessed(install_request *request, const naula_resolution *resolution, const offered_release *offer,
+                        cJSON **refusal) {
+    size_t witnesses = 0;
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        release_home witness;
+        if (!release_home_at(resolution, index, &witness) || strcmp(witness.place, offer->home.place) == 0) {
+            continue;
         }
-        return 0;
+        naula_refusal refused = empty_refusal();
+        int held = 0;
+        naula_status status = holds(&witness, resolution->true_tip, offer->commit, &held, &refused);
+        if (status != NAULA_OK) {
+            if (status != NAULA_OUT_OF_MEMORY) {
+                refuse_naula(&refused, refusal);
+            }
+            return 0;
+        }
+        if (!held) {
+            refuse(refusal, "publish releases only of commits on the repo's history",
+                   "%s, which serves the true tip %s, does not hold commit %s, which the release %s offers for %s %s "
+                   "states", witness.place, resolution->true_tip, offer->commit, offer->home.place,
+                   request->install->id, offer->version);
+            return 0;
+        }
+        witnesses++;
     }
-    if (!held) {
-        refuse(refusal, "publish releases only of commits on the repo's history",
-               "the release %s offers for %s %s states commit %s, which the true tip %s does not hold",
-               offer->home.place, request->install->id, offer->version, offer->commit, resolution->true_tip);
-    }
-    return held;
+    request->unwitnessed = witnesses == 0;
+    return 1;
 }
 
-static cJSON *install_from_homes(const install_request *request, const naula_resolution *resolution,
+static cJSON *install_from_homes(install_request *request, const naula_resolution *resolution,
                                  cJSON **refusal) {
     if (resolution->state == NAULA_CURRENT && resolution->file.name == NULL) {
         refuse(refusal, "publish a repo.json that states the repo's name",
@@ -583,7 +598,7 @@ static cJSON *install_from_homes(const install_request *request, const naula_res
     if (read && offered.count > 0) {
         const char *version = version_to_install(request, &offered, refusal);
         const offered_release *chosen = version == NULL ? NULL : agreed_offer(request, &offered, version, refusal);
-        answer = chosen != NULL && is_on_the_true_tip(request, resolution, chosen, refusal)
+        answer = chosen != NULL && is_witnessed(request, resolution, chosen, refusal)
                      ? install_release(request, chosen, resolution, refusal)
                      : NULL;
     } else if (read && offered.any_home) {

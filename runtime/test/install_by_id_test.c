@@ -587,17 +587,43 @@ static void an_index_stating_no_whole_commit_is_refused(void) {
 }
 
 /** alpha's index names a commit on a line its true tip does not hold, as a build from elsewhere would. */
-static void an_index_stating_a_commit_off_the_true_tip_is_refused(void) {
+static void a_lying_offerer_is_refused_when_another_serving_home_says_no(void) {
     fake_forge_reset();
-    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha"));
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
     const char *elsewhere = fake_forge_grow("elsewhere", NULL, file);
     fake_repo *alpha = fake_forge_add(5, "alpha", "greeter", file);
+    alpha->contains_lies = 1;
     offer_release(alpha, "release-elsewhere", PLUGIN_ENTRY, elsewhere);
+    fake_forge_add(6, "bee", "greeter", file);
     catalog_answer answer = install_with("elsewhere", FAKE_ID, "forge:5", NULL);
-    CHECK(expect_cache_refusal_refused(answer, "which the true tip", "a commit off the true tip"));
+    CHECK(expect_cache_refusal_refused(answer, "forge:6, which serves the true tip", "a lying offerer"));
     CHECK(!exists_in_scratch("elsewhere/plugins"));
     cJSON_Delete(answer.tree);
     forget_owned();
+}
+
+/** alpha is the only home serving the true tip: nothing but alpha can say its commit is there, so the answer says so. */
+static void a_lone_serving_home_installs_unwitnessed(void) {
+    fake_forge_reset();
+    add_released(5, "alpha", fake_forge_file("greeter", FAKE_HOME("alpha")));
+    catalog_answer answer = install_with("lone", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "a lone serving home")) {
+        CHECK(is_flagged(answer, "unwitnessed"));
+    }
+    cJSON_Delete(answer.tree);
+}
+
+/** alpha and bee both serve the true tip, so bee witnesses alpha's commit. */
+static void a_witnessed_release_says_nothing_of_witnesses(void) {
+    fake_forge_reset();
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    add_released(5, "alpha", file);
+    fake_forge_add(6, "bee", "greeter", file);
+    catalog_answer answer = install_with("witnessed", FAKE_ID, "forge:5", NULL);
+    if (succeeded(answer, "a witnessed release")) {
+        CHECK(!cJSON_HasObjectItem(answer.tree, "unwitnessed"));
+    }
+    cJSON_Delete(answer.tree);
 }
 
 /** alpha and bee offer one commit's release with different files: neither is installed. */
@@ -715,7 +741,9 @@ static void run_against_the_forge(void) {
     a_tampered_file_is_refused_and_nothing_is_deployed();
     a_release_without_an_index_is_refused_naming_it();
     an_index_stating_no_whole_commit_is_refused();
-    an_index_stating_a_commit_off_the_true_tip_is_refused();
+    a_lying_offerer_is_refused_when_another_serving_home_says_no();
+    a_lone_serving_home_installs_unwitnessed();
+    a_witnessed_release_says_nothing_of_witnesses();
     a_maintenance_release_on_a_merged_line_beside_the_newest_installs_by_version();
     a_lagging_mirror_lacking_the_version_is_ignored();
     two_releases_of_one_commit_with_different_files_are_refused();
