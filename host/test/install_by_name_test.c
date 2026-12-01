@@ -221,14 +221,14 @@ static void installs_by_name_and_prints_the_warnings(void) {
     expect_contains(run.out, "\"id\": \"git:0000000000000000000000000000000000000005\"", "the installed id");
     expect_contains(run.out, "\"name\": \"greeter\"", "the installed name");
     expect_contains(run.out, "\"code\": \"admitted\"", "naula's verdict on the home");
-    expect_contains(run.out, "\"firstContact\": true", "the first install trusted first contact");
+    expect_contains(run.out, "\"trustStart\": \"first-contact\"", "naula's word for where its trust started");
     expect_contains(run.err,
                     "note: only forge:5, the home that published this release of "
                     "git:0000000000000000000000000000000000000005, vouched that its commit is on the true tip\n",
                     "the note on an unwitnessed release");
     expect_contains(run.err,
-                    "note: naula kept no record of the places of git:0000000000000000000000000000000000000005 before "
-                    "this install\n",
+                    "note: naula's trust in git:0000000000000000000000000000000000000005 started at first contact, "
+                    "the tip the first of its places to answer serves\n",
                     "the note on first contact");
     CHECK(strstr(run.err, "decided") == NULL && strstr(run.err, "trusted") == NULL);
     expect_contains(run.err, "warning: git:0000000000000000000000000000000000000005: left-pad: ", "the warning for the dependency by name");

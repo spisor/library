@@ -30,7 +30,6 @@ typedef struct install_request {
     runtime_install_by_id_taker take;
     void *taken;
     char cache_problem[CACHE_PROBLEM_SIZE];
-    int first_contact;
     int unwitnessed;
     int sole_offer;
 } install_request;
@@ -352,7 +351,7 @@ static cJSON *installed_answer(const install_request *request, const offered_rel
                 add_text(answer, "sha256", offer->index.sha256) &&
                 (!request->sole_offer || cJSON_AddTrueToObject(answer, "soleOffer") != NULL) &&
                 (!request->unwitnessed || cJSON_AddTrueToObject(answer, "unwitnessed") != NULL) &&
-                (!request->first_contact || cJSON_AddTrueToObject(answer, "firstContact") != NULL) &&
+                add_text(answer, "trustStart", naula_trust_start_text(resolution->trust_start)) &&
                 (request->cache_problem[0] == '\0' || add_text(answer, "cacheProblem", request->cache_problem));
     if (!built) {
         cJSON_Delete(answer);
@@ -628,8 +627,7 @@ static cJSON *install_resolved(install_request *request, char *repo_id, cJSON **
     resolution.size = sizeof resolution;
     runtime_identity_acceptance acceptance;
     naula_refusal refused = empty_refusal();
-    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &request->first_contact,
-                                                   &refused);
+    naula_status status = runtime_identity_resolve(&resolving, &resolution, &acceptance, &refused);
     cJSON *answer = NULL;
     if (request->cache_problem[0] == '\0' && resolution.cache_problem[0] != '\0') {
         snprintf(request->cache_problem, sizeof request->cache_problem, "%s", resolution.cache_problem);

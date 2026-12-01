@@ -1050,7 +1050,7 @@ static void print_install_layouts(void) {
     FIELD(runtime_install_by_id_answer, cache_problem);
     FIELD(runtime_install_by_id_answer, sole_offer);
     FIELD(runtime_install_by_id_answer, unwitnessed);
-    FIELD(runtime_install_by_id_answer, first_contact);
+    FIELD(runtime_install_by_id_answer, trust_start);
     FIELD(runtime_install_by_id_answer, storage);
     SIZE(runtime_install_by_id_answer);
     FIELD(runtime_install_choice, application);

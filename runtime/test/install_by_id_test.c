@@ -801,20 +801,37 @@ static void with_no_release_anywhere_the_first_homes_refusal_is_reported(void) {
     cJSON_Delete(answer.tree);
 }
 
-/** The first install keeps no record yet, so it trusts what its at places serve; the next one starts at the record. */
-static void a_first_install_says_it_trusted_first_contact(void) {
+static int trust_started_at(const catalog_answer answer, const char *label, const char *expected) {
+    const char *start = text_at(answer.tree, "trustStart");
+    if (start == NULL || strcmp(start, expected) != 0) {
+        fprintf(stderr, "%s: trust started at %s, expected %s\n", label, start == NULL ? "(none)" : start, expected);
+        check_failures++;
+        return 0;
+    }
+    return 1;
+}
+
+/**
+ * The answer carries naula's own word for where its trust started: first contact with no record, the record after it,
+ * and the lineage for places that share one with a recorded set.
+ */
+static void an_install_says_where_naulas_trust_started(void) {
     fake_forge_reset();
-    add_released(5, "alpha", fake_forge_file("greeter", FAKE_HOME("alpha")));
-    catalog_answer first = install_with("first-contact", FAKE_ID, "forge:5", NULL);
-    if (succeeded(first, "the first install")) {
-        CHECK(is_flagged(first, "firstContact"));
-    }
+    const char *file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
+    add_released(5, "alpha", file);
+    add_released(6, "bee", file);
+    catalog_answer first = install_with("trust-start", FAKE_ID, "forge:5", NULL);
+    CHECK(succeeded(first, "the first install") && trust_started_at(first, "the first install", "first-contact"));
     cJSON_Delete(first.tree);
-    catalog_answer again = install_with("first-contact", FAKE_ID, "forge:5", NULL);
-    if (succeeded(again, "the install after it")) {
-        CHECK(!cJSON_HasObjectItem(again.tree, "firstContact"));
-    }
+    catalog_answer again = install_with("trust-start", FAKE_ID, "forge:5", NULL);
+    CHECK(succeeded(again, "the install after it") && trust_started_at(again, "the install after it", "record"));
     cJSON_Delete(again.tree);
+    const char *both[] = {"forge:5", "forge:6", NULL};
+    install_order grown = {"trust-start", FAKE_ID, both, NULL};
+    catalog_answer lineage = install_as(&grown);
+    CHECK(succeeded(lineage, "places grown from the record") &&
+          trust_started_at(lineage, "places grown from the record", "lineage"));
+    cJSON_Delete(lineage.tree);
 }
 
 static void run_against_the_forge(void) {
@@ -838,7 +855,7 @@ static void run_against_the_forge(void) {
     a_maintenance_release_on_a_merged_line_beside_the_newest_installs_by_version();
     a_lagging_mirror_lacking_the_version_is_ignored();
     two_releases_of_one_commit_with_different_files_are_refused();
-    a_first_install_says_it_trusted_first_contact();
+    an_install_says_where_naulas_trust_started();
     a_home_not_in_history_is_never_read_for_a_release();
     diverged_homes_are_never_read_for_a_release();
     a_home_offering_no_release_is_passed_over();

@@ -246,7 +246,7 @@ static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
             cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL &&
             (!installed->sole_offer || cJSON_AddTrueToObject(json, "soleOffer") != NULL) &&
             (!installed->unwitnessed || cJSON_AddTrueToObject(json, "unwitnessed") != NULL) &&
-            (!installed->first_contact || cJSON_AddTrueToObject(json, "firstContact") != NULL);
+            cJSON_AddStringToObject(json, "trustStart", text_or_empty(installed->trust_start)) != NULL;
     if (!built) {
         cJSON_Delete(json);
         return NULL;
@@ -267,6 +267,24 @@ static cJSON *report_of(const runtime_install_by_id_answer *installed) {
         return NULL;
     }
     return report;
+}
+
+/** naula's own word for where its trust started, said only when it is not this install's record of its places. */
+static void print_trust_start(const runtime_install_by_id_answer *installed) {
+    const char *start = text_or_empty(installed->trust_start);
+    const char *where = strcmp(start, "first-contact") == 0 ? " started at first contact, the tip the first of its places "
+                                                              "to answer serves\n"
+                        : strcmp(start, "lineage") == 0     ? " started at the newest true tip naula recorded for other "
+                                                              "places that share one with these\n"
+                                                            : NULL;
+    if (where == NULL) {
+        return;
+    }
+    char *shown = host_printable(installed->id);
+    host_write(1, "note: naula's trust in ");
+    host_write(1, shown == NULL ? "" : shown);
+    host_write(1, where);
+    spisor_memory_release(shown);
 }
 
 static int print_installed(const host_context *context, const runtime_install_by_id_answer *installed) {
@@ -303,13 +321,7 @@ static int print_installed(const host_context *context, const runtime_install_by
         spisor_memory_release(shown);
         spisor_memory_release(home);
     }
-    if (installed->first_contact) {
-        char *shown = host_printable(installed->id);
-        host_write(1, "note: naula kept no record of the places of ");
-        host_write(1, shown == NULL ? "" : shown);
-        host_write(1, " before this install\n");
-        spisor_memory_release(shown);
-    }
+    print_trust_start(installed);
     cJSON *printed = installed_json(installed);
     if (printed == NULL) {
         return refuse_out_of_memory();

@@ -378,8 +378,8 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
         if (answer.unwitnessed) {
             CHECK(cJSON_AddTrueToObject(*tree, "unwitnessed") != NULL);
         }
-        if (answer.first_contact) {
-            CHECK(cJSON_AddTrueToObject(*tree, "firstContact") != NULL);
+        if (answer.trust_start != NULL) {
+            cache_add_text(*tree, "trustStart", answer.trust_start);
         }
         cache_add_text(*tree, "trueTip", answer.true_tip);
         if (answer.needs_rewrite_acceptance) {
