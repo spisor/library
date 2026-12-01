@@ -682,7 +682,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
     if (ends[1] >= 0) {
         close(ends[1]);
     }
-    runtime_group_watcher watcher = {0, -1};
+    runtime_group_watcher watcher = {0, -1, 0};
     if (error == 0 && files->cancel != NULL) {
         error = watch_group(child, &watcher);
     }
