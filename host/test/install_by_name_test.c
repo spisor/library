@@ -227,8 +227,8 @@ static void installs_by_name_and_prints_the_warnings(void) {
                     "git:0000000000000000000000000000000000000005, vouched that its commit is on the true tip\n",
                     "the note on an unwitnessed release");
     expect_contains(run.err,
-                    "note: naula's trust in git:0000000000000000000000000000000000000005 started at first contact, "
-                    "the tip the first of its places to answer serves\n",
+                    "note: naula's trust in git:0000000000000000000000000000000000000005 started at first contact: "
+                    "the tip served by the first of its places, in their order, that answered and serves it\n",
                     "the note on first contact");
     CHECK(strstr(run.err, "decided") == NULL && strstr(run.err, "trusted") == NULL);
     expect_contains(run.err, "warning: git:0000000000000000000000000000000000000005: left-pad: ", "the warning for the dependency by name");
