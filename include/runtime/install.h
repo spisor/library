@@ -331,8 +331,9 @@ typedef struct runtime_install_by_id_argument {
  * serving the true tip publish a release index and only one offers the version installed, `unwitnessed`, 1 when no
  * other home serving the true tip could witness that it holds the release's commit, so only the offering home said so,
  * and `trust_start`, naula's word for where its trust in the repo started: `record` (its record of these `at`
- * places), `lineage` (the newest true tip of a record of other places that share one with these) or `first-contact`
- * (the tip the first of these places to answer serves). When the repo's history was rewritten (see
+ * places), `lineage` (the newest true tip naula recorded for another list of the repo's places that includes one of
+ * these) or `first-contact` (the tip served by the first of these places, in their order, that answered and serves
+ * the repo). When the repo's history was rewritten (see
  * runtime_identity_resolution) and the user has not accepted it, `needs_rewrite_acceptance` is set, `recorded_tip`
  * names the true tip kept before and `offered_tip` the one the homes serve now; when records of the repo disagree on an
  * account's number and the user has not accepted it, `needs_number_acceptance` is set and `disputes` lists each such

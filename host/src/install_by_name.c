@@ -272,11 +272,13 @@ static cJSON *report_of(const runtime_install_by_id_answer *installed) {
 /** naula's own word for where its trust started, said only when it is not this install's record of its places. */
 static void print_trust_start(const runtime_install_by_id_answer *installed) {
     const char *start = text_or_empty(installed->trust_start);
-    const char *where = strcmp(start, "first-contact") == 0 ? " started at first contact, the tip the first of its places "
-                                                              "to answer serves\n"
-                        : strcmp(start, "lineage") == 0     ? " started at the newest true tip naula recorded for other "
-                                                              "places that share one with these\n"
-                                                            : NULL;
+    const char *where = strcmp(start, "first-contact") == 0
+                            ? " started at first contact: the tip served by the first of its places, in their order, "
+                              "that answered and serves it\n"
+                        : strcmp(start, "lineage") == 0
+                            ? " started at the newest true tip naula recorded for another list of its places that "
+                              "includes one of these\n"
+                            : NULL;
     if (where == NULL) {
         return;
     }
