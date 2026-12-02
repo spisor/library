@@ -68,7 +68,6 @@ static inline cJSON *marketplace_build_tree(const cJSON *argument, spisor_refusa
     call.previous = marketplace_value(argument, "previous", &previous);
     call.token = runtime_json_text(argument, "token");
     call.token_host = runtime_json_text(argument, "tokenHost");
-    call.api_base = runtime_json_text(argument, "apiBase");
     marketplace_last_status = marketplace()->build(marketplace()->context, &call, &answer, refusal);
     if (marketplace_last_status == SPISOR_OK) {
         cJSON *skipped;
@@ -173,6 +172,10 @@ static inline cJSON *marketplace_lookup_tree(const cJSON *argument, spisor_refus
         tree = cJSON_CreateObject();
         marketplace_add_text(tree, "id", answer.id);
         marketplace_add_text(tree, "marketplace", answer.marketplace);
+        cJSON *at = cJSON_AddArrayToObject(tree, "at");
+        for (size_t index = 0; index < answer.at_count; index++) {
+            cJSON_AddItemToArray(at, cJSON_CreateString(answer.at[index]));
+        }
     }
     marketplace()->release_lookup_answer(marketplace()->context, &answer);
     for (size_t index = 0; index < count; index++) {
@@ -191,15 +194,37 @@ static inline cJSON *marketplace_remember_tree(const cJSON *argument, spisor_ref
     call.marketplace = runtime_json_text(argument, "marketplace");
     call.name = runtime_json_text(argument, "name");
     call.id = runtime_json_text(argument, "id");
+    const char *at[8];
+    const cJSON *place;
+    cJSON_ArrayForEach(place, cJSON_GetObjectItemCaseSensitive(argument, "at")) {
+        if (call.at_count < 8) {
+            at[call.at_count++] = cJSON_GetStringValue(place);
+        }
+    }
+    call.at = call.at_count == 0 ? NULL : at;
     call.accept = runtime_json_text(argument, "accept");
+    call.accept_at = runtime_json_text(argument, "acceptAt");
     call.check_only = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(argument, "record")) ? 1 : 0;
     marketplace_last_status = marketplace()->remember(marketplace()->context, &call, &answer, refusal);
     if (marketplace_last_status == SPISOR_OK) {
-        static const char *const memories[] = {"", "remembered", "settled", "needsUserAcceptance"};
+        static const char *const memories[] = {"", "remembered", "settled", "needsUserAcceptance", "needsAtAcceptance"};
         tree = cJSON_CreateObject();
-        cJSON_AddTrueToObject(tree, memories[answer.memory <= 3 ? answer.memory : 0]);
+        cJSON_AddTrueToObject(tree, memories[answer.memory <= 4 ? answer.memory : 0]);
         marketplace_add_text(tree, "was", answer.was);
         marketplace_add_text(tree, "now", answer.now);
+        if (answer.memory == RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE) {
+            cJSON *was_at = cJSON_AddArrayToObject(tree, "wasAt");
+            for (size_t index = 0; index < answer.was_at_count; index++) {
+                cJSON_AddItemToArray(was_at, cJSON_CreateString(answer.was_at[index]));
+            }
+        }
+        if (answer.memory == RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE ||
+            answer.memory == RUNTIME_MARKETPLACE_NEEDS_USER_ACCEPTANCE) {
+            cJSON *now_at = cJSON_AddArrayToObject(tree, "nowAt");
+            for (size_t index = 0; index < answer.now_at_count; index++) {
+                cJSON_AddItemToArray(now_at, cJSON_CreateString(answer.now_at[index]));
+            }
+        }
     }
     marketplace()->release_remember_answer(marketplace()->context, &answer);
     return tree;

@@ -350,26 +350,59 @@ static inline spisor_status install_by_id_call(const runtime_install_definition 
     runtime_install_by_id_argument argument = SPISOR_INIT(runtime_install_by_id_argument);
     runtime_install_by_id_answer answer = SPISOR_INIT(runtime_install_by_id_answer);
     spisor_status status;
-    (void)held;
     argument.id = runtime_json_text(request, "id");
+    argument.at = install_texts_of(held, cJSON_GetObjectItemCaseSensitive(request, "at"), &argument.at_count);
     argument.cache = runtime_json_text(request, "cache");
     argument.plugin_directory = runtime_json_text(request, "pluginDir");
     argument.version = runtime_json_text(request, "version");
-    argument.last_known = runtime_json_text(request, "lastKnown");
-    argument.accept_primary = runtime_json_text(request, "acceptPrimary");
-    argument.api_base = runtime_json_text(request, "apiBase");
+    argument.accept_rewrite = runtime_json_text(request, "acceptRewrite");
+    argument.accept_number = runtime_json_text(request, "acceptNumber");
     status = install->by_id(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = cJSON_CreateObject();
         cache_add_text(*tree, "id", answer.id);
         cache_add_text(*tree, "name", answer.name);
         cache_add_text(*tree, "fullName", answer.full_name);
-        CHECK(cJSON_AddItemToObject(*tree, "ids", cache_texts_json(answer.ids, answer.id_count)));
-        cache_add_text(*tree, "primary", answer.primary);
-        CHECK(cJSON_AddBoolToObject(*tree, "primaryConfirmed", answer.primary_confirmed != 0) != NULL);
-        if (answer.needs_user_acceptance) {
-            cache_add_text(*tree, "recordedPrimary", answer.recorded_primary);
-            CHECK(cJSON_AddTrueToObject(*tree, "needsUserAcceptance") != NULL);
+        CHECK(cJSON_AddItemToObject(*tree, "homes", cache_texts_json(answer.homes, answer.home_count)));
+        cJSON *verdicts = cJSON_AddArrayToObject(*tree, "verdicts");
+        for (size_t index = 0; index < answer.verdict_count; index++) {
+            cJSON *row = cJSON_CreateObject();
+            cache_add_text(row, "home", answer.verdicts[index].home);
+            CHECK(cJSON_AddBoolToObject(row, "admitted", answer.verdicts[index].admitted != 0) != NULL);
+            cache_add_text(row, "code", answer.verdicts[index].code);
+            cache_add_text(row, "detail", answer.verdicts[index].detail);
+            CHECK(cJSON_AddItemToArray(verdicts, row));
+        }
+        cache_add_text(*tree, "releaseHome", answer.release_home);
+        if (answer.sole_offer) {
+            CHECK(cJSON_AddTrueToObject(*tree, "soleOffer") != NULL);
+        }
+        if (answer.unwitnessed) {
+            CHECK(cJSON_AddTrueToObject(*tree, "unwitnessed") != NULL);
+        }
+        if (answer.trust_start != NULL) {
+            cache_add_text(*tree, "trustStart", answer.trust_start);
+        }
+        cache_add_text(*tree, "trueTip", answer.true_tip);
+        if (answer.needs_rewrite_acceptance) {
+            cache_add_text(*tree, "recordedTip", answer.recorded_tip);
+            cache_add_text(*tree, "offeredTip", answer.offered_tip);
+            CHECK(cJSON_AddTrueToObject(*tree, "needsRewriteAcceptance") != NULL);
+        }
+        if (answer.needs_number_acceptance) {
+            cJSON *disputes = cJSON_AddArrayToObject(*tree, "disputes");
+            for (size_t index = 0; index < answer.dispute_count; index++) {
+                cJSON *row = cJSON_CreateObject();
+                cache_add_text(row, "account", answer.disputes[index].account);
+                cache_add_text(row, "recordedNumber", answer.disputes[index].recorded_number);
+                cache_add_text(row, "offeredNumber", answer.disputes[index].offered_number);
+                cache_add_text(row, "accept", answer.disputes[index].accept);
+                CHECK(cJSON_AddItemToArray(disputes, row));
+            }
+            CHECK(cJSON_AddTrueToObject(*tree, "needsNumberAcceptance") != NULL);
+        }
+        if (answer.cache_problem != NULL) {
+            cache_add_text(*tree, "cacheProblem", answer.cache_problem);
         }
         cache_add_text(*tree, "version", answer.version);
         cache_add_text(*tree, "commit", answer.commit);

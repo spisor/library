@@ -27,8 +27,7 @@ extern "C" {
 /**
  * A list to build a copy of: `built` the RFC 3339 time the copy states, from the caller so the same inputs build the
  * same copy; `previous` the copy this build replaces, or NULL; `token` an access token sent only to `token_host`, the
- * one host the list's ids name, both NULL or both set; `api_base` replaces each host's API root and is refused unless
- * the library was built with its fetch test hooks. First shape ends at `api_base`.
+ * one host the list's places name, both NULL or both set. First shape ends at `token_host`.
  */
 typedef struct runtime_marketplace_build_argument {
     uint32_t size;
@@ -37,7 +36,6 @@ typedef struct runtime_marketplace_build_argument {
     const spisor_value *previous;
     const char *token;
     const char *token_host;
-    const char *api_base;
 } runtime_marketplace_build_argument;
 
 /** An entry left out of a copy, and why. An element of an array, so it has no size. */
@@ -136,7 +134,7 @@ typedef struct runtime_marketplace_lookup_argument {
 
 /** What a lookup found. Append-only: a published value keeps its number. */
 typedef enum runtime_marketplace_match {
-    /** One entry: `id`, first found in the source `marketplace`. */
+    /** One entry: `id` and its `at` places, first found in the source `marketplace`. */
     RUNTIME_MARKETPLACE_FOUND = 1,
     /** A bare name under more than one id: `ambiguous` lists every match as the marketplace/name that settles it. */
     RUNTIME_MARKETPLACE_AMBIGUOUS = 2
@@ -150,13 +148,16 @@ typedef struct runtime_marketplace_lookup_answer {
     const char *marketplace;
     const char *const *ambiguous;
     size_t ambiguous_count;
+    const char *const *at;
+    size_t at_count;
     void *storage;
 } runtime_marketplace_lookup_answer;
 
 /**
- * The id a name was given: the `state` place holding the record; `marketplace` the source it came from, or NULL to
- * remember the bare name; `accept` the id the user accepted in place of the remembered one, or NULL; and `check_only` 1
- * to answer without writing. First shape ends at `check_only`.
+ * The id and the `at` places a name was given: the `state` place holding the record; `marketplace` the source it came
+ * from, or NULL to remember the bare name; `accept` the id the user accepted in place of the remembered one, or NULL;
+ * `accept_at` the places the user accepted in place of the remembered ones, joined by commas, or NULL; and
+ * `check_only` 1 to answer without writing. First shape ends at `check_only`.
  */
 typedef struct runtime_marketplace_remember_argument {
     uint32_t size;
@@ -164,7 +165,10 @@ typedef struct runtime_marketplace_remember_argument {
     const char *marketplace;
     const char *name;
     const char *id;
+    const char *const *at;
+    size_t at_count;
     const char *accept;
+    const char *accept_at;
     uint32_t check_only;
 } runtime_marketplace_remember_argument;
 
@@ -174,12 +178,15 @@ typedef enum runtime_marketplace_memory {
     RUNTIME_MARKETPLACE_REMEMBERED = 1,
     /** A check only: recording would have remembered it. */
     RUNTIME_MARKETPLACE_SETTLED = 2,
-    /** The host remembers `was` for the name, and the name now gives `now`; nothing was recorded. */
-    RUNTIME_MARKETPLACE_NEEDS_USER_ACCEPTANCE = 3
+    /** The host remembers `was` for the name, and the name now gives `now` at `now_at`; nothing was recorded. */
+    RUNTIME_MARKETPLACE_NEEDS_USER_ACCEPTANCE = 3,
+    /** The id is the remembered one, at the places `was_at`, and the name now gives `now_at`; nothing was recorded. */
+    RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE = 4
 } runtime_marketplace_memory;
 
 /**
- * What remembering found, with `was` and `now` for NEEDS_USER_ACCEPTANCE. First shape ends at `storage`.
+ * What remembering found, with `was`, `now` and `now_at` for NEEDS_USER_ACCEPTANCE and `was_at` and `now_at` for
+ * NEEDS_AT_ACCEPTANCE. First shape ends at `storage`.
  */
 typedef struct runtime_marketplace_remember_answer {
     uint32_t size;
@@ -187,6 +194,10 @@ typedef struct runtime_marketplace_remember_answer {
     uint32_t memory;
     const char *was;
     const char *now;
+    const char *const *was_at;
+    size_t was_at_count;
+    const char *const *now_at;
+    size_t now_at_count;
     void *storage;
 } runtime_marketplace_remember_answer;
 
@@ -199,14 +210,15 @@ typedef struct runtime_marketplace_definition {
     uint32_t size;
     void *context;
     /**
-     * Builds the copy of a list: each entry carries the full name its repository has now and a name, the list's alias
-     * or else the repository's or its folder's name, derived as an import name. An entry whose repository cannot be
-     * looked up is carried over from `previous`, or left out; an entry whose name cannot be made an import name is left
-     * out. The token is never written into the copy or a refusal.
+     * Builds the copy of a list: each entry carries its id and `at` places, the owner/name of the first home admitted
+     * at its repo's true tip that a provider answered, and a name, the list's alias or else the name the true tip
+     * states or its folder's name, derived as an import name. An entry naula resolves no current answer for from its
+     * places is carried over from `previous`, or left out; an entry whose name
+     * cannot be made an import name is left out. The token is never written into the copy or a refusal.
      *
      * @return OK; REFUSED for a list or previous copy that breaks its schema, a built that is not RFC 3339, a local or
-     * repeated id, two entries of one name, a token for another host, or a list of entries none of which a copy would
-     * hold.
+     * repeated id, two entries of one name, a token for another host than a place names, or a list of entries none of
+     * which a copy would hold.
      */
     spisor_status (*build)(void *context, const runtime_marketplace_build_argument *argument,
                            runtime_marketplace_build_answer *answer, spisor_refusal *refusal);
@@ -235,8 +247,9 @@ typedef struct runtime_marketplace_definition {
     spisor_status (*lookup)(void *context, const runtime_marketplace_lookup_argument *argument,
                             runtime_marketplace_lookup_answer *answer, spisor_refusal *refusal);
     /**
-     * Keeps the id a name was given in the state place's marketplace-names.json, keyed by marketplace and name together
-     * and by the bare name, so a name quietly pointed elsewhere needs the user to accept it.
+     * Keeps the id and the places a name was given in the state place's marketplace-names.json, keyed by marketplace
+     * and name together and by the bare name, so a name, or the places of its id, quietly pointed elsewhere needs the
+     * user to accept it.
      *
      * @return OK; REFUSED for a record that is not that file's shape, which is left as it is, or one that cannot be
      * written.
