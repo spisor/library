@@ -5,6 +5,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "host_fixture.h"
+#include "json_of.h"
 #include "spisor/json_allocation.h"
 
 /**
@@ -192,7 +193,7 @@ static void put_ready_record(void) {
     char *text = path == NULL ? NULL
                               : (char *)spisor_read_file_reporting(path, &length,
                                                                    &(spisor_read_outcome){SPISOR_READ_FAILED});
-    cJSON *record = text == NULL ? NULL : spisor_parse_json_reporting((const uint8_t *)text, length, &(int){0});
+    cJSON *record = text == NULL ? NULL : json_of((const uint8_t *)text, length);
     char *environment = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(record, "environment"));
     put(environment == NULL ? "no environment" : environment);
     put(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused")));

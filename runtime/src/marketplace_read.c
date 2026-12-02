@@ -15,7 +15,7 @@
 #include "marketplace_check.h"
 #include "marketplace_sources.h"
 #include "spisor/file.h"
-#include "spisor/json_kind.h"
+#include "naula/json.h"
 #include "spisor/path.h"
 #include "json_members.h"
 
@@ -142,7 +142,8 @@ static cJSON *parsed_copy(const runtime_marketplace_read_request *order, const c
                           cJSON **refusal) {
     size_t skipped = length >= 3 && memcmp(text, BYTE_ORDER_MARK, 3) == 0 ? 3 : 0;
     int out_of_memory = 0;
-    cJSON *document = spisor_parse_json_reporting((const uint8_t *)text + skipped, length - skipped, &out_of_memory);
+    cJSON *document = NULL;
+    out_of_memory = naula_json_parse_keeping_last_value((const uint8_t *)text + skipped, length - skipped, &document, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
     if (document != NULL || out_of_memory) {
         return document;
     }
@@ -161,12 +162,18 @@ static int is_list_instead_of_copy(const cJSON *document) {
     return runtime_marketplace_check_list(document, problem, sizeof problem);
 }
 
+/** 1 for a copy; 0 with a refusal, or without one when memory runs out. */
 static int check_shape(const runtime_marketplace_read_request *order, const cJSON *document, cJSON **refusal) {
     char problem[PROBLEM_SIZE];
-    if (runtime_marketplace_check_copy(document, problem, sizeof problem)) {
-        return 1;
+    int verdict = runtime_marketplace_check_copy(document, problem, sizeof problem);
+    if (verdict != 0) {
+        return verdict > 0;
     }
-    if (is_list_instead_of_copy(document)) {
+    int is_list = is_list_instead_of_copy(document);
+    if (is_list < 0) {
+        return 0;
+    }
+    if (is_list) {
         refuse(refusal, BUILD_FIX, "%s answered a marketplace list where a copy is expected", order->source_id);
     } else {
         refuse(refusal, "serve the copy marketplace build writes", "%s is not a marketplace copy: %s", order->source_id,

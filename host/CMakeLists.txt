@@ -19,15 +19,6 @@ target_include_directories(host_objects PUBLIC src ${PROJECT_SOURCE_DIR}/runtime
 target_link_libraries(host_objects PUBLIC runtime_objects)
 spisor_strict_warnings(host_objects)
 
-add_library(host_marketplace_lookup OBJECT src/marketplace_lookup.c)
-target_include_directories(host_marketplace_lookup PRIVATE src)
-spisor_strict_warnings(host_marketplace_lookup)
-
-add_library(host_marketplace_lookup_test_hook OBJECT src/marketplace_lookup.c)
-target_include_directories(host_marketplace_lookup_test_hook PRIVATE src)
-target_compile_definitions(host_marketplace_lookup_test_hook PRIVATE HOST_MARKETPLACE_TEST_HOOK)
-spisor_strict_warnings(host_marketplace_lookup_test_hook)
-set_target_properties(host_marketplace_lookup_test_hook PROPERTIES SPISOR_TEST_ONLY TRUE)
 
 add_library(host_ready_timeout OBJECT src/ready_timeout.c)
 target_include_directories(host_ready_timeout PRIVATE src)
@@ -50,14 +41,14 @@ spisor_strict_warnings(host_ready_timeout_test_hook)
 set_target_properties(host_ready_timeout_test_hook PROPERTIES SPISOR_TEST_ONLY TRUE)
 
 set(host_runtime_shared_objects $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>
-    $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_identity_resolve> $<TARGET_OBJECTS:runtime_identity_also_at>
+    $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_identity>
     $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_marketplace_build> $<TARGET_OBJECTS:runtime_marketplace_reading>
     $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh>
     $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_updates> $<TARGET_OBJECTS:runtime_processes>
     $<TARGET_OBJECTS:runtime_hosts> $<TARGET_OBJECTS:runtime_hosts_definition>
     $<TARGET_OBJECTS:runtime_processes_definition>)
 set(host_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime_path_entry>
-    $<TARGET_OBJECTS:runtime_install> $<TARGET_OBJECTS:host_ready_timeout> $<TARGET_OBJECTS:host_marketplace_lookup>
+    $<TARGET_OBJECTS:runtime_install> $<TARGET_OBJECTS:host_ready_timeout>
     $<TARGET_OBJECTS:host_terminal_attached>)
 
 function(host_executable target output_name)
@@ -85,7 +76,7 @@ else()
 endif()
 set(host_boot_runtime_sources alive_stamp.c boot.c boot_hint.c boot_resolve.c cache_folders.c cache_marker.c cache_place.c cache_refusal.c
     catalog_answer.c catalog_path.c catalog_text.c directory_tree.c file_stream.c file_times.c process_alive.c host_references.c hosts_lock.c
-    identity_parse.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c atomic.c
+    identity_id.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c atomic.c
     user_home.c)
 list(TRANSFORM host_boot_runtime_sources PREPEND ${PROJECT_SOURCE_DIR}/runtime/src/)
 

@@ -11,7 +11,6 @@
 #include "install_by_id.h"
 #include "install_warning_report.h"
 #include "marketplace_copies.h"
-#include "marketplace_lookup.h"
 #include "marketplace_memory.h"
 #include "marketplace_name_lookup.h"
 #include "runtime/install.h"
@@ -20,11 +19,14 @@
 
 #define NO_MARKETPLACE_FIX "list marketplaces in the portable settings.json as marketplaces: [{id, url}], or fix the ones refused above"
 #define RUN_AGAIN_FIX "run the command again"
+#define RUNTIME_DISPUTE_SHOWN 8
 
-/** The name as it was found: which marketplace gave which id, and how the user asked for it. */
+/** The name as it was found: which marketplace gave which id and places, and how the user asked for it. */
 typedef struct found_name {
     const char *marketplace;
     const char *id;
+    const char *const *at;
+    size_t at_count;
     const char *bare;
     int was_asked_bare;
 } found_name;
@@ -74,21 +76,87 @@ static int refuse_not_found(const char *name) {
     return refuse_with(parts, 2, "check the spelling, or name its marketplace as <marketplace>/<name>");
 }
 
-static int refuse_changed_name(const char *label, const char *was, const char *now, const char *application) {
-    const char *parts[5] = {label, " was ", was, " when it was first installed, and it now means ", now};
-    const char *fix_parts[8] = {"check that ", now, " is the plugin you mean, then run spisor-host install --name ", label,
-                                " --application ", application, " --accept ", now};
-    return refuse_with_fix_parts(parts, 5, fix_parts, 8);
+static int refuse_rewritten_history(const char *name, const char *application,
+                                    const runtime_install_by_id_answer *answer) {
+    const char *offered = answer->offered_tip;
+    const char *parts[5] = {name, "'s history was rewritten: no admitted home that answered holds its true tip ",
+                            answer->recorded_tip, " any more, and every admitted home that answered now serves ",
+                            offered};
+    const char *fix_parts[6] = {"check with its maintainers that the rewrite is genuine, then run "
+                                "spisor-host install --name ",
+                                name, " --application ", application, " --accept-rewrite ", offered};
+    return refuse_with_fix_parts(parts, 5, fix_parts, 6);
 }
 
-static int refuse_changed_primary(const char *name, const char *application,
-                                  const runtime_install_by_id_answer *answer) {
-    const char *primary = answer->primary;
-    const char *parts[5] = {name, " is recorded as installed from ", answer->recorded_primary,
-                            ", and its repo's copies now name this as the primary: ", primary};
-    const char *fix_parts[8] = {"check that ", primary, " is the plugin you mean, then run spisor-host install --name ", name,
-                                " --application ", application, " --accept-primary ", primary};
-    return refuse_with_fix_parts(parts, 5, fix_parts, 8);
+/** The `count` texts joined by `separator`, freed; NULL when memory runs out. */
+static char *joined_texts(const char *const *texts, size_t count, const char *separator) {
+    char *joined = runtime_cache_text((const char *const[]){""}, 1);
+    for (size_t index = 0; joined != NULL && index < count; index++) {
+        const char *parts[3] = {joined, index == 0 ? "" : separator, texts[index]};
+        char *longer = runtime_cache_text(parts, 3);
+        spisor_memory_release(joined);
+        joined = longer;
+    }
+    return joined;
+}
+
+static int refuse_changed_name(const char *label, const runtime_marketplace_remember_answer *answer,
+                               const char *application) {
+    char *now_at = joined_texts(answer->now_at, answer->now_at_count, ",");
+    const char *places = now_at == NULL ? "" : now_at;
+    const char *parts[7] = {label, " was ", answer->was, " when it was first installed, and it now means ", answer->now,
+                            " at the places ", places};
+    const char *fix_parts[10] = {"check that ", answer->now, " at the places ", places,
+                                 " is the plugin you mean, then run spisor-host install --name ", label,
+                                 " --application ", application, " --accept ", answer->now};
+    int code = refuse_with_fix_parts(parts, 7, fix_parts, 10);
+    spisor_memory_release(now_at);
+    return code;
+}
+
+static int refuse_changed_number(const char *name, const char *application,
+                                 const runtime_install_by_id_answer *answer) {
+    const char *shown[RUNTIME_DISPUTE_SHOWN];
+    const char *accepts[RUNTIME_DISPUTE_SHOWN];
+    size_t count = answer->dispute_count < RUNTIME_DISPUTE_SHOWN ? answer->dispute_count : RUNTIME_DISPUTE_SHOWN;
+    char *lines[RUNTIME_DISPUTE_SHOWN] = {NULL};
+    for (size_t index = 0; index < count; index++) {
+        const runtime_identity_dispute *dispute = &answer->disputes[index];
+        const char *parts[6] = {"the account ", dispute->account, " was confirmed as ", dispute->recorded_number,
+                                " and now answers as ", dispute->offered_number};
+        lines[index] = runtime_cache_text(parts, 6);
+        shown[index] = lines[index] == NULL ? "" : lines[index];
+        accepts[index] = dispute->accept;
+    }
+    char *disputes = joined_texts(shown, count, "; ");
+    char *accept = joined_texts(accepts, count, ",");
+    const char *parts[3] = {name, ": ", disputes == NULL ? "" : disputes};
+    const char *fix_parts[8] = {"check that each account still belongs to the plugin's owner, then run spisor-host "
+                                "install --name ",
+                                name, " --application ", application, " --accept-number ", accept == NULL ? "" : accept,
+                                "", ""};
+    int code = refuse_with_fix_parts(parts, 3, fix_parts, 6);
+    for (size_t index = 0; index < count; index++) {
+        spisor_memory_release(lines[index]);
+    }
+    spisor_memory_release(accept);
+    spisor_memory_release(disputes);
+    return code;
+}
+
+static int refuse_changed_at(const char *label, const runtime_marketplace_remember_answer *answer,
+                             const char *application) {
+    char *was = joined_texts(answer->was_at, answer->was_at_count, ",");
+    char *now = joined_texts(answer->now_at, answer->now_at_count, ",");
+    const char *parts[5] = {label, " was installed from the places ", was == NULL ? "" : was,
+                            ", and its marketplace now lists it at ", now == NULL ? "" : now};
+    const char *fix_parts[8] = {"check that ", now == NULL ? "" : now,
+                                " are the places of the plugin you mean, then run spisor-host install --name ", label,
+                                " --application ", application, " --accept-at ", now == NULL ? "" : now};
+    int code = refuse_with_fix_parts(parts, 5, fix_parts, 8);
+    spisor_memory_release(now);
+    spisor_memory_release(was);
+    return code;
 }
 
 static int refuse_no_marketplace(const char *name) {
@@ -126,32 +194,59 @@ static char *plugin_directory_of(const host_context *context, const char *applic
     return directory;
 }
 
+static int add_verdict(cJSON *verdicts, const runtime_identity_verdict *verdict) {
+    cJSON *row = cJSON_CreateObject();
+    if (row == NULL || cJSON_AddStringToObject(row, "home", text_or_empty(verdict->home)) == NULL ||
+        cJSON_AddBoolToObject(row, "admitted", verdict->admitted != 0) == NULL ||
+        cJSON_AddStringToObject(row, "code", text_or_empty(verdict->code)) == NULL ||
+        cJSON_AddStringToObject(row, "detail", text_or_empty(verdict->detail)) == NULL ||
+        !cJSON_AddItemToArray(verdicts, row)) {
+        cJSON_Delete(row);
+        return 0;
+    }
+    return 1;
+}
+
+static int add_verdicts(cJSON *json, const runtime_install_by_id_answer *installed) {
+    cJSON *verdicts = cJSON_AddArrayToObject(json, "verdicts");
+    for (size_t index = 0; verdicts != NULL && index < installed->verdict_count; index++) {
+        if (!add_verdict(verdicts, &installed->verdicts[index])) {
+            return 0;
+        }
+    }
+    return verdicts != NULL;
+}
+
 /** What install.byId answered, as it is printed: unset texts as empty ones. NULL when memory runs out. */
 static cJSON *installed_json(const runtime_install_by_id_answer *installed) {
     cJSON *json = cJSON_CreateObject();
-    cJSON *ids = json == NULL ? NULL : cJSON_CreateArray();
-    int built = ids != NULL;
-    for (size_t index = 0; built && index < installed->id_count; index++) {
-        cJSON *id = cJSON_CreateString(installed->ids[index]);
-        built = id != NULL && cJSON_AddItemToArray(ids, id);
+    cJSON *homes = json == NULL ? NULL : cJSON_CreateArray();
+    int built = homes != NULL;
+    for (size_t index = 0; built && index < installed->home_count; index++) {
+        cJSON *home = cJSON_CreateString(installed->homes[index]);
+        built = home != NULL && cJSON_AddItemToArray(homes, home);
         if (!built) {
-            cJSON_Delete(id);
+            cJSON_Delete(home);
         }
     }
     built = built && cJSON_AddStringToObject(json, "id", text_or_empty(installed->id)) != NULL &&
             cJSON_AddStringToObject(json, "name", text_or_empty(installed->name)) != NULL &&
             cJSON_AddStringToObject(json, "fullName", text_or_empty(installed->full_name)) != NULL &&
-            cJSON_AddItemToObject(json, "ids", ids);
+            cJSON_AddItemToObject(json, "homes", homes);
     if (!built) {
-        cJSON_Delete(ids);
+        cJSON_Delete(homes);
         cJSON_Delete(json);
         return NULL;
     }
-    built = cJSON_AddStringToObject(json, "primary", text_or_empty(installed->primary)) != NULL &&
-            cJSON_AddBoolToObject(json, "primaryConfirmed", installed->primary_confirmed != 0) != NULL &&
+    built = add_verdicts(json, installed) &&
+            cJSON_AddStringToObject(json, "releaseHome", text_or_empty(installed->release_home)) != NULL &&
+            cJSON_AddStringToObject(json, "trueTip", text_or_empty(installed->true_tip)) != NULL &&
             cJSON_AddStringToObject(json, "version", text_or_empty(installed->version)) != NULL &&
             cJSON_AddStringToObject(json, "commit", text_or_empty(installed->commit)) != NULL &&
-            cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL;
+            cJSON_AddStringToObject(json, "sha256", text_or_empty(installed->sha256)) != NULL &&
+            (!installed->sole_offer || cJSON_AddTrueToObject(json, "soleOffer") != NULL) &&
+            (!installed->unwitnessed || cJSON_AddTrueToObject(json, "unwitnessed") != NULL) &&
+            cJSON_AddStringToObject(json, "trustStart", text_or_empty(installed->trust_start)) != NULL;
     if (!built) {
         cJSON_Delete(json);
         return NULL;
@@ -174,7 +269,61 @@ static cJSON *report_of(const runtime_install_by_id_answer *installed) {
     return report;
 }
 
+/** naula's own word for where its trust started, said only when it is not this install's record of its places. */
+static void print_trust_start(const runtime_install_by_id_answer *installed) {
+    const char *start = text_or_empty(installed->trust_start);
+    const char *where = strcmp(start, "first-contact") == 0
+                            ? " started at first contact: the tip served by the first of its places, in their order, "
+                              "that answered and serves it\n"
+                        : strcmp(start, "lineage") == 0
+                            ? " started at the newest true tip naula recorded for another list of its places that "
+                              "includes one of these\n"
+                            : NULL;
+    if (where == NULL) {
+        return;
+    }
+    char *shown = host_printable(installed->id);
+    host_write(1, "note: naula's trust in ");
+    host_write(1, shown == NULL ? "" : shown);
+    host_write(1, where);
+    spisor_memory_release(shown);
+}
+
 static int print_installed(const host_context *context, const runtime_install_by_id_answer *installed) {
+    if (installed->cache_problem != NULL) {
+        char *shown = host_printable(installed->cache_problem);
+        host_write(1, "warning: ");
+        host_write(1, shown == NULL ? "" : shown);
+        host_write(1, "\n");
+        spisor_memory_release(shown);
+    }
+    if (installed->sole_offer) {
+        char *version = host_printable(installed->version);
+        char *shown = host_printable(installed->id);
+        char *home = host_printable(installed->release_home);
+        host_write(1, "note: version ");
+        host_write(1, version == NULL ? "" : version);
+        host_write(1, " of ");
+        host_write(1, shown == NULL ? "" : shown);
+        host_write(1, " is offered only by ");
+        host_write(1, home == NULL ? "" : home);
+        host_write(1, " of the homes serving its true tip that publish a release index\n");
+        spisor_memory_release(version);
+        spisor_memory_release(shown);
+        spisor_memory_release(home);
+    }
+    if (installed->unwitnessed) {
+        char *shown = host_printable(installed->id);
+        char *home = host_printable(installed->release_home);
+        host_write(1, "note: only ");
+        host_write(1, home == NULL ? "" : home);
+        host_write(1, ", the home that published this release of ");
+        host_write(1, shown == NULL ? "" : shown);
+        host_write(1, ", vouched that its commit is on the true tip\n");
+        spisor_memory_release(shown);
+        spisor_memory_release(home);
+    }
+    print_trust_start(installed);
     cJSON *printed = installed_json(installed);
     if (printed == NULL) {
         return refuse_out_of_memory();
@@ -201,17 +350,23 @@ static int settles_name(const host_context *context, const host_name_request *re
     argument.marketplace = marketplace;
     argument.name = found->bare;
     argument.id = found->id;
+    argument.at = found->at;
+    argument.at_count = found->at_count;
     argument.accept = request->accepted_name_id;
+    argument.accept_at = request->accepted_at;
     argument.check_only = is_recording ? 0 : 1;
     spisor_status status = names->remember(names->context, &argument, &answer, &declined);
-    int is_settled = status == SPISOR_OK && answer.memory != RUNTIME_MARKETPLACE_NEEDS_USER_ACCEPTANCE;
+    int is_settled = status == SPISOR_OK && answer.memory != RUNTIME_MARKETPLACE_NEEDS_USER_ACCEPTANCE &&
+                     answer.memory != RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE;
     if (status != SPISOR_OK) {
         *code = host_refuse_printably(host_refusal_json(&declined));
     } else if (!is_settled) {
         const char *label_parts[3] = {marketplace == NULL ? "" : marketplace, "/", found->bare};
         char *label = marketplace == NULL ? NULL : runtime_cache_text(label_parts, 3);
         const char *shown = marketplace == NULL || label == NULL ? found->bare : label;
-        *code = refuse_changed_name(shown, answer.was, answer.now, request->application);
+        *code = answer.memory == RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE
+                    ? refuse_changed_at(shown, &answer, request->application)
+                    : refuse_changed_name(shown, &answer, request->application);
         spisor_memory_release(label);
     }
     names->release_remember_answer(names->context, &answer);
@@ -242,16 +397,20 @@ static int install_found(const host_context *context, const host_name_request *r
     runtime_install_by_id_answer installed = SPISOR_INIT(runtime_install_by_id_answer);
     spisor_refusal declined = SPISOR_INIT(spisor_refusal);
     argument.id = found->id;
+    argument.at = found->at;
+    argument.at_count = found->at_count;
     argument.cache = context->cache;
     argument.plugin_directory = plugin_directory;
-    argument.accept_primary = request->accepted_primary;
-    argument.api_base = host_marketplace_lookup_api_base();
+    argument.accept_rewrite = request->accepted_rewrite;
+    argument.accept_number = request->accepted_number;
     spisor_status status = install->by_id(install->context, &argument, &installed, &declined);
     spisor_memory_release(plugin_directory);
     if (status != SPISOR_OK) {
         code = host_refuse_printably(host_refusal_json(&declined));
-    } else if (installed.needs_user_acceptance) {
-        code = refuse_changed_primary(request->name, request->application, &installed);
+    } else if (installed.needs_rewrite_acceptance) {
+        code = refuse_rewritten_history(request->name, request->application, &installed);
+    } else if (installed.needs_number_acceptance) {
+        code = refuse_changed_number(request->name, request->application, &installed);
     } else if (settles_names(context, request, found, 1, &code)) {
         code = print_installed(context, &installed);
     }
@@ -265,8 +424,8 @@ static int install_looked_up(const host_context *context, const host_name_reques
     if (answer->match == RUNTIME_MARKETPLACE_AMBIGUOUS) {
         return refuse_ambiguous(request->name, answer->ambiguous, answer->ambiguous_count);
     }
-    found_name found = {answer->marketplace, answer->id, bare_name_of(request->name),
-                        strchr(request->name, '/') == NULL};
+    found_name found = {answer->marketplace, answer->id,          answer->at, answer->at_count,
+                        bare_name_of(request->name), strchr(request->name, '/') == NULL};
     return found.id == NULL || found.marketplace == NULL ? refuse_not_found(request->name)
                                                          : install_found(context, request, &found);
 }

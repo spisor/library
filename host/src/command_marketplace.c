@@ -12,15 +12,14 @@
 #include "host_options.h"
 #include "host_output.h"
 #include "host_service.h"
-#include "identity_resolve.h"
+#include "identity_naula.h"
 #include "json_service.h"
 #include "host_definition.h"
 #include "spisor/json_value.h"
 #include "runtime/marketplace.h"
-#include "marketplace_lookup.h"
 #include "paths.h"
 #include "spisor/file.h"
-#include "spisor/json_kind.h"
+#include "naula/json.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 
@@ -35,7 +34,10 @@ static cJSON *read_list(const char *path, cJSON **refusal) {
     uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
     int was_read = bytes != NULL;
     int out_of_memory = 0;
-    cJSON *list = was_read ? spisor_parse_json_reporting(bytes, length, &out_of_memory) : NULL;
+    cJSON *list = NULL;
+    if (was_read) {
+        out_of_memory = naula_json_parse_keeping_last_value(bytes, length, &list, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
+    }
     spisor_memory_release(bytes);
     if (list == NULL && outcome != SPISOR_READ_OUT_OF_MEMORY && !out_of_memory) {
         *refusal = refusal_naming(was_read ? "the list is not JSON: " : "the list could not be read: ", path,
@@ -101,7 +103,6 @@ static cJSON *copy_built(const build_inputs *inputs, const char *built, cJSON **
     argument.previous = inputs->previous == NULL ? NULL : &previous.root;
     argument.token = inputs->token;
     argument.token_host = inputs->token_host;
-    argument.api_base = host_marketplace_lookup_api_base();
     if (status == SPISOR_OK) {
         status = marketplace->build(marketplace->context, &argument, &answer, &declined);
         *refusal = status == SPISOR_OK ? NULL : host_refusal_json(&declined);
@@ -206,7 +207,10 @@ static cJSON *read_previous(const char *path, int *out_of_memory, cJSON **refusa
     size_t length = 0;
     spisor_read_outcome outcome = SPISOR_READ_FAILED;
     uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
-    cJSON *previous = bytes == NULL ? NULL : spisor_parse_json_reporting(bytes, length, out_of_memory);
+    cJSON *previous = NULL;
+    if (bytes != NULL) {
+        *out_of_memory = naula_json_parse_keeping_last_value(bytes, length, &previous, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
+    }
     *out_of_memory = *out_of_memory || outcome == SPISOR_READ_OUT_OF_MEMORY;
     if (bytes != NULL && previous == NULL && !*out_of_memory) {
         *refusal = refusal_naming("the copy already at --out is not JSON: ", path,
@@ -289,7 +293,7 @@ int host_command_marketplace_build(int count, char **arguments) {
     } else if (host_last_value(&options[0]) == NULL || host_last_value(&options[1]) == NULL) {
         code = host_misuse("--list <path> and --out <path> are both required");
     } else if (host_last_value(&options[2]) != NULL && host_last_value(&options[3]) == NULL) {
-        code = host_misuse("--token-env needs --token-host <host>: github.com for github ids, or the instance host");
+        code = host_misuse("--token-env needs --token-host <host>: github.com for places on GitHub, or the instance host");
     } else {
         build_paths paths = {host_last_value(&options[0]), host_last_value(&options[1]), host_last_value(&options[2]),
                              host_last_value(&options[3])};

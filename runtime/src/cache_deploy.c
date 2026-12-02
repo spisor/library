@@ -25,7 +25,7 @@
 #include "json_service.h"
 #include "process_alive.h"
 #include "spisor/file.h"
-#include "spisor/json_kind.h"
+#include "naula/json.h"
 #include "json_members.h"
 
 #define IDENTITY_SUFFIX "_identity.json"
@@ -156,15 +156,17 @@ static int read_request(const runtime_cache_deploy_request *request, deployment 
     plan->identity_id = nonempty(request->identity_id);
     plan->identity_name = nonempty(request->identity_name);
     plan->replaces = nonempty(request->replaces);
-    runtime_identity parsed;
     if (plan->directory == NULL || plan->plugin_directory == NULL || plan->identity_id == NULL ||
         plan->identity_name == NULL) {
         refuse(refusal, "the call needs a directory, a pluginDir and an identity with an id and a name",
                "pass the installed bundle's directory, the plugins directory, and the identity's id and owner/name");
         return 0;
     }
-    if (!runtime_identity_parse_id(plan->identity_id, &parsed)) {
-        refuse(refusal, "the identity id is not a valid id", "send an id such as github:<number> or local:<name>");
+    runtime_identity_kind kind = runtime_identity_kind_of(plan->identity_id);
+    if (kind == RUNTIME_IDENTITY_NOT_AN_ID) {
+        refuse(refusal, "the identity id is not a valid id", "send an id such as git:<root commit> or local:<name>");
+    }
+    if (kind == RUNTIME_IDENTITY_NOT_AN_ID || kind == RUNTIME_IDENTITY_OUT_OF_MEMORY) {
         return 0;
     }
     return resolve_directories(plan, refusal);
@@ -175,9 +177,11 @@ static int read_manifest(deployment *plan, cJSON **refusal) {
     char *path = runtime_cache_resolve(plan->directory, segments, 1);
     int out_of_memory = 0;
     plan->manifest_bytes = read_noting(plan, path, &plan->manifest_length);
-    plan->manifest = plan->manifest_bytes == NULL
-                         ? NULL
-                         : spisor_parse_json_reporting(plan->manifest_bytes, plan->manifest_length, &out_of_memory);
+    plan->manifest = NULL;
+    if (plan->manifest_bytes != NULL) {
+        out_of_memory = naula_json_parse_keeping_last_value(plan->manifest_bytes, plan->manifest_length,
+                                                            &plan->manifest, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
+    }
     plan->out_of_memory = plan->out_of_memory || out_of_memory;
     spisor_memory_release(path);
     if (plan->manifest == NULL || !cJSON_IsObject(plan->manifest)) {
@@ -269,7 +273,11 @@ static char *recorded_id(deployment *plan) {
     size_t length = 0;
     uint8_t *bytes = read_noting(plan, plan->destinations[IDENTITY_DESTINATION], &length);
     int out_of_memory = 0;
-    cJSON *identity = bytes == NULL ? NULL : spisor_parse_json_reporting(bytes, length, &out_of_memory);
+    cJSON *identity = NULL;
+    if (bytes != NULL) {
+        out_of_memory =
+            naula_json_parse_keeping_last_value(bytes, length, &identity, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
+    }
     const char *id = runtime_json_nonempty_text(identity, "id");
     char *copy = id == NULL ? NULL : runtime_cache_text(&id, 1);
     plan->out_of_memory = plan->out_of_memory || out_of_memory || (id != NULL && copy == NULL);
@@ -574,7 +582,11 @@ static int interrupted_names_entry(deployment *plan, const char *folder) {
         bytes = read_noting(plan, plan->destinations[MANIFEST_DESTINATION], &length);
     }
     int out_of_memory = 0;
-    cJSON *manifest = bytes == NULL ? NULL : spisor_parse_json_reporting(bytes, length, &out_of_memory);
+    cJSON *manifest = NULL;
+    if (bytes != NULL) {
+        out_of_memory =
+            naula_json_parse_keeping_last_value(bytes, length, &manifest, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
+    }
     int names_entry = runtime_json_nonempty_text(manifest, "entry") != NULL;
     plan->out_of_memory = plan->out_of_memory || staged == NULL || out_of_memory;
     cJSON_Delete(manifest);

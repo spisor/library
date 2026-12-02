@@ -19,6 +19,7 @@
 #include "runtime/definition.h"
 #include "runtime/item_version.h"
 #include "runtime/environment.h"
+#include "runtime/identity.h"
 #include "runtime/registry.h"
 #include "spisor/status.h"
 #include "spisor/value.h"
@@ -305,44 +306,66 @@ typedef struct runtime_install_register_loader_answer {
 } runtime_install_register_loader_answer;
 
 /**
- * The plugin to install by its repo `id`, such as github:5 or github:5/kernel, the absolute `cache` place it is
- * installed into and the absolute `plugin_directory` it is deployed into. `version` is the one to install, or NULL for
- * the release index's latest; `last_known` the owner/name a previous lookup saw, asked only when the number cannot be
- * looked up, or NULL; `accept_primary` the new primary the user accepted, or NULL; `api_base` the repo host's API
- * address, honoured only by a test build, or NULL. First shape ends at `api_base`.
+ * The plugin to install by its repo `id`, such as git:dd92836cca7c292258635112ecfe1acb7b4f6ecd or that id followed by
+ * /kernel, the `at` places the consumer recorded for its repo, at least one, the absolute `cache` place it is
+ * installed into, where naula also keeps the repo's true tip, and the absolute `plugin_directory` it is deployed
+ * into. `version` is the one to install, or NULL for the release index's latest; `accept_rewrite` the whole commit the
+ * user accepted as the true tip of a rewritten history, or NULL; `accept_number` the disputed numbers the user
+ * accepted, each a dispute's `accept` text joined by commas, or NULL. First shape ends at `accept_number`.
  */
 typedef struct runtime_install_by_id_argument {
     uint32_t size;
     const char *id;
+    const char *const *at;
+    size_t at_count;
     const char *cache;
     const char *plugin_directory;
     const char *version;
-    const char *last_known;
-    const char *accept_primary;
-    const char *api_base;
+    const char *accept_rewrite;
+    const char *accept_number;
 } runtime_install_by_id_argument;
 
 /**
- * The repo installed from, which is the verified primary and so can differ from the id asked for: its `id`, `name`
- * and `full_name`, the `ids` of its verified set, its `primary`, and whether a copy confirmed that primary. When the
- * primary differs from the one recorded for the id and the user has not accepted it, `needs_user_acceptance` is set,
- * `recorded_primary` names the recorded one and nothing was installed; otherwise `version`, `commit` (empty when the
- * index states none) and `sha256`, the release index's digest, say what was. First shape ends at `storage`.
+ * What was installed: the `id` asked for, the `name` the repo.json at the repo's true tip states, the `homes` admitted
+ * at `true_tip` as places, `verdicts`, naula's verdict on every home it weighed as runtime_identity_resolution carries
+ * them, `release_home`, the admitted home the release was read from, and `full_name`, its owner/name as its provider
+ * answered; then `version`, `commit` (the whole commit the release is bound to), `sha256`, the release index's digest,
+ * `cache_problem`, why naula could not keep the true tip in the cache, or NULL, `sole_offer`, 1 when two or more homes
+ * serving the true tip publish a release index and only one offers the version installed, `unwitnessed`, 1 when no
+ * other home serving the true tip could witness that it holds the release's commit, so only the offering home said so,
+ * and `trust_start`, naula's word for where its trust in the repo started: `record` (its record of these `at`
+ * places), `lineage` (the newest true tip naula recorded for another list of the repo's places that includes one of
+ * these) or `first-contact` (the tip served by the first of these places, in their order, that answered and serves
+ * the repo). When the repo's history was rewritten (see
+ * runtime_identity_resolution) and the user has not accepted it, `needs_rewrite_acceptance` is set, `recorded_tip`
+ * names the true tip kept before and `offered_tip` the one the homes serve now; when records of the repo disagree on an
+ * account's number and the user has not accepted it, `needs_number_acceptance` is set and `disputes` lists each such
+ * account once. Either way nothing was installed. First shape ends at `storage`.
  */
 typedef struct runtime_install_by_id_answer {
     uint32_t size;
     const char *id;
     const char *name;
     const char *full_name;
-    const char *const *ids;
-    size_t id_count;
-    const char *primary;
-    uint32_t primary_confirmed;
-    uint32_t needs_user_acceptance;
-    const char *recorded_primary;
+    const char *const *homes;
+    size_t home_count;
+    const runtime_identity_verdict *verdicts;
+    size_t verdict_count;
+    const char *release_home;
+    const char *true_tip;
+    uint32_t needs_rewrite_acceptance;
+    const char *recorded_tip;
+    const char *offered_tip;
+    uint32_t needs_number_acceptance;
+    const runtime_identity_dispute *disputes;
+    size_t dispute_count;
     const char *version;
     const char *commit;
     const char *sha256;
+    const char *cache_problem;
+    uint32_t sole_offer;
+    uint32_t unwitnessed;
+    const char *trust_start;
     void *storage;
 } runtime_install_by_id_answer;
 
@@ -607,19 +630,26 @@ typedef struct runtime_install_definition {
     spisor_status (*register_loader)(void *context, const runtime_install_register_loader_argument *argument,
                                      runtime_install_register_loader_answer *answer, spisor_refusal *refusal);
     /**
-     * Installs the plugin the repo id names into the cache from its primary's latest release, checking every file
-     * against the release index's digest, deploys it into the plugin directory under its import name, and records the
-     * verified set and primary under the cache's identities for the id asked for. A new version comes only from a
-     * confirmed primary, never a mirror; when the set cannot be read, or names a primary no copy confirms, the id asked
-     * for is the primary, unconfirmed. A primary that differs from the recorded one installs nothing until
-     * `accept_primary` names it. A REFUSED or OUT_OF_MEMORY answer may leave the version in the cache, where a later
-     * install finds it, and, once deployed, the plugin, which the next install replaces; the record is written only
-     * after the plugin is deployed.
+     * Installs the plugin the repo id names into the cache from a release the homes serving the repo's true tip offer,
+     * which naula decides from the repo's history starting at the `at` places, checking every file against the release
+     * index's digest, and deploys it into the plugin directory under the name the true tip states. A release is
+     * installed only when the version chosen states a whole commit the true tip holds; it comes only from a home
+     * serving the true tip, never a copy, a fork, a stale home or a name. The version is `version`, else the highest
+     * `latest` those homes' indexes state, and only the homes offering it take part. A release is bound to a commit and
+     * not to the build made from it, so a home serving the true tip can still publish a malicious build of a version's
+     * commit; a binding is about the commit, not the bytes, so a release only one home publishes for a commit is that
+     * home's build. Only signed or reproducible builds close that. naula keeps the true tip under the cache's
+     * identities when it resolves, before any release is read. A rewritten history installs nothing until
+     * `accept_rewrite` names the tip it offers, and an account's number other than the one recorded before nothing
+     * until `accept_number` names it. A REFUSED or OUT_OF_MEMORY answer may leave the version in the cache, where a
+     * later install finds it; the answer is taken before the plugin is deployed, the last write, so OUT_OF_MEMORY never
+     * follows a deploy. Each release index is read through its home's provider, by number.
      *
-     * @return OK; MALFORMED, also for an id that is not an id at all; REFUSED for a local id, which has no host to
-     * install from, a repo that cannot be looked up or was renamed during the install, copies naming different
-     * primaries, a release without an index, a file failing its digest, or a deploy or record the disk refuses;
-     * OUT_OF_MEMORY.
+     * @return OK; MALFORMED, also for an id that is not an id at all; REFUSED for a local id, which has no home to
+     * install from, a repo whose history admits no home, no home at the true tip whose provider reads a release, a
+     * release without an index, a version no such home offers, an index whose version states no whole commit or one the
+     * true tip does not hold, releases of the version that disagree (releases-disagree), a file failing its digest, or
+     * a deploy the disk refuses; OUT_OF_MEMORY.
      */
     spisor_status (*by_id)(void *context, const runtime_install_by_id_argument *argument,
                            runtime_install_by_id_answer *answer, spisor_refusal *refusal);
