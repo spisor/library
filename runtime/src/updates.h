@@ -38,7 +38,7 @@ typedef struct runtime_updates_apply_request {
  *
  * @implNote The references are read, changed and written under the registry lock (cache.sweep holds the
  * same one), so a concurrent check's next is never lost. A fetched version switches on the next start,
- * never this one (spec 7.2).
+ * never this one.
  */
 cJSON *runtime_updates_apply(const runtime_updates_apply_request *request, cJSON **refusal);
 
