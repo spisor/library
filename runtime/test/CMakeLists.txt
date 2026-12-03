@@ -240,6 +240,8 @@ foreach(name updates_test boot_hint_test boot_unlistable_test hosts_start_test h
 endforeach()
 runtime_test(runtime_testing_test TEST_HOOKS ${runtime_install_plain_http_test_objects})
 target_link_libraries(runtime_testing_test PRIVATE runtime_testing_objects)
+runtime_test(runtime_testing_places_snapshot_test TEST_HOOKS ${runtime_install_plain_http_test_objects})
+target_link_libraries(runtime_testing_places_snapshot_test PRIVATE runtime_testing_objects)
 runtime_test_with_allocator(runtime_testing_out_of_memory_test spisor_allocator_counting TEST_HOOKS
     ${runtime_install_plain_http_test_objects})
 target_link_libraries(runtime_testing_out_of_memory_test PRIVATE runtime_testing_objects)
