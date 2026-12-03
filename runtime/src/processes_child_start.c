@@ -13,7 +13,7 @@
 #include "registry.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
-#include "spisor/json_kind.h"
+#include "naula/json.h"
 #include "json_members.h"
 
 #define PLACES_MESSAGE "the cache and state the call names are not the places its environment resolves to"
@@ -93,8 +93,9 @@ static char *failure_of(const char *errors, int64_t exit_code) {
 
 /** text, the result the run wrote, as JSON; NULL with *refusal set when it is none, or with it NULL out of memory. */
 static cJSON *result_value(const char *text, cJSON **refusal) {
-    int out_of_memory = 0;
-    cJSON *value = spisor_parse_json_reporting((const uint8_t *)text, strlen(text), &out_of_memory);
+    cJSON *value = NULL;
+    int out_of_memory = naula_json_parse_keeping_last_value((const uint8_t *)text, strlen(text), &value,
+                                                            &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
     if (value == NULL && !out_of_memory) {
         *refusal = runtime_refusal(UNREADABLE_RESULT_MESSAGE, RUNTIME_REINSTALL_FIX);
     }
