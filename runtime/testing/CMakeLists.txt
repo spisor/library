@@ -1,7 +1,7 @@
 # Test-only, since it forges registrations, hints and install markers; runtime_testing carries runtime's objects from
 # the same commit, so its writers and the readers a test loads beside it are one source.
 add_library(runtime_testing_objects OBJECT src/home_layout.c src/home_prepare.c src/home_write.c src/home.c
-    src/real_places.c src/definition.c)
+    src/real_places.c src/places_snapshot.c src/definition.c)
 target_include_directories(runtime_testing_objects PUBLIC include src PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(runtime_testing_objects PUBLIC runtime_objects)
 target_compile_definitions(runtime_testing_objects PRIVATE RUNTIME_TESTING_BUILDING)
