@@ -16,7 +16,7 @@ typedef enum runtime_on_path_status {
  * extension in its order (.COM;.EXE;.BAT;.CMD when PATHEXT is unset or empty) and then bare, every name matched
  * ignoring ASCII case; on POSIX the entry must be a regular file carrying an execute bit.
  *
- * @implNote Reads directories and probes files only, and never launches anything (shared-host spec 8).
+ * @implNote Reads directories and probes files only, and never launches anything.
  * The bare name comes last on Windows, so an extensionless npm shell script never wins over the .cmd
  * beside it that Windows can run.
  */

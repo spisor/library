@@ -627,7 +627,7 @@ static char *reported_version(const char *executable, int *out_of_memory) {
 }
 
 /**
- * A compatible node on the PATH of environment, as spec 5.3 orders it before acquiring one; NULL when
+ * A compatible node on the PATH of environment, which is preferred to acquiring one; NULL when
  * there is none, its version cannot be read, or it ranks below minimum by semver, so a prerelease or nightly of the
  * minimum itself is refused, and NULL with *out_of_memory set when memory ran out finding or probing it, so a missing
  * node is never assumed.

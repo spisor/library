@@ -49,7 +49,7 @@ cJSON *runtime_install_detections(const cJSON *places, const char *item, const c
  * answering { detections }, one for each built-in method the merged package mapping (install's packages) names,
  * in the table's order.
  *
- * @implNote Never launches a program and never reaches the network (shared-host spec 8): a method reads
+ * @implNote Never launches a program and never reaches the network: a method reads
  * its package manager's own records.
  */
 cJSON *runtime_install_detect(const cJSON *places, const char *item, const cJSON *manifest_packages,

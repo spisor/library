@@ -552,7 +552,7 @@ static const offered_release *agreed_offer(install_request *request, offered_rel
 
 /**
  * Whether every home serving the true tip says the true tip holds the offer's commit. Only another home witnesses it,
- * since no home vouches for its own release (naula's custody, spec 5.3); the offering home is asked as well, which
+ * since no home vouches for its own release (naula's custody); the offering home is asked as well, which
  * catches an honest mistake such as an unmerged branch's build. With no other such home the install goes ahead and
  * `unwitnessed` is set. 1 when no home disagrees; 0 with a refusal naming the one that did, or without one out of
  * memory.

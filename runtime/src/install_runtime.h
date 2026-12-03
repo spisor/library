@@ -20,7 +20,7 @@ char *runtime_javascript_executable(const char *cache, const cJSON *environment,
 
 /**
  * install's runtime: { cache, environment, platform? } answering { name, version, executable, fetched, source },
- * in spec 5.3's order, by the Node pin node {pinned, minimum, builds: {<platform>: {url, sha256}}} the host.json
+ * in that order, by the Node pin node {pinned, minimum, builds: {<platform>: {url, sha256}}} the host.json
  * carries of every item a hint in <cache>/hosts names whose host.json says runtime javascript and carries node, all of
  * which must pin the same Node: a node on the PATH of environment of the pin's
  * minimum or newer, run once with -p process.versions.node under a bounded wait (source "path"), else the
