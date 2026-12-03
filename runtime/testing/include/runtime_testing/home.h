@@ -124,7 +124,31 @@ typedef struct runtime_testing_real_places_answer {
     void *storage;
 } runtime_testing_real_places_answer;
 
-/** The runtime.testing service. First shape ends at `release_refusal`. */
+/**
+ * One file or folder found in a place: its absolute `path` and, for a file, the lowercase hex `sha256` of its bytes and
+ * its `size` in bytes; a folder has a NULL `sha256` and a `size` of 0. An element of an array, so it has no size.
+ */
+typedef struct runtime_testing_snapshot_entry {
+    const char *path;
+    const char *sha256;
+    uint64_t size;
+} runtime_testing_snapshot_entry;
+
+/**
+ * Every file and folder in the places real_places answers, a place that is itself a file included, in the order a
+ * walk meets them: place by place, a folder before what it holds, names sorted. First shape ends at `storage`.
+ */
+typedef struct runtime_testing_places_snapshot_answer {
+    uint32_t size;
+    const runtime_testing_snapshot_entry *entries;
+    size_t entry_count;
+    void *storage;
+} runtime_testing_places_snapshot_answer;
+
+/**
+ * The runtime.testing service. First shape ends at `release_refusal`; `places_snapshot` and its release are there when
+ * its size reaches them.
+ */
 typedef struct runtime_testing_definition {
     uint32_t size;
     void *context;
@@ -150,6 +174,18 @@ typedef struct runtime_testing_definition {
     void (*release_home_answer)(void *context, runtime_testing_home_answer *answer);
     void (*release_real_places_answer)(void *context, runtime_testing_real_places_answer *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
+    /**
+     * Snapshots the places real_places answers for the same argument, so a test can show it left a user's own places
+     * as it found them. A link is never followed and is left out, as is a file or folder that cannot be read and
+     * everything a host writes on every run whatever a test does: a `logs` or `processes` folder and a `.lock` file,
+     * wherever they stand.
+     *
+     * @implNote A file is read by its bytes, never its times, so a rewrite of the same bytes reads as no change.
+     * @return OK; MALFORMED for a short shape or what places' resolve refuses; OUT_OF_MEMORY.
+     */
+    spisor_status (*places_snapshot)(void *context, const runtime_testing_real_places_argument *argument,
+                                     runtime_testing_places_snapshot_answer *answer, spisor_refusal *refusal);
+    void (*release_places_snapshot_answer)(void *context, runtime_testing_places_snapshot_answer *answer);
 } runtime_testing_definition;
 
 /** The static runtime_testing_definition, living until the library is unloaded. */
