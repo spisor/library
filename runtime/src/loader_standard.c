@@ -7,7 +7,7 @@
 
 #include "json_service.h"
 #include "loader_issues.h"
-#include "spisor/json_kind.h"
+#include "cJSON.h"
 #include "json_members.h"
 
 #define PORTABLE_NAME_LIMIT 64

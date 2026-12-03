@@ -26,8 +26,9 @@ The C conventions every spisor and forebay library shares, as one static CMake t
   `{"fields": {name: S}, "required": [name]}`, growing only by appending; `spisor_shape_is_readable` refuses anything
   else, and `spisor_shape_holds` checks a value, naming the place inside it that does not hold. It is no JSON Schema:
   no patterns, ranges, unions or references.
-- **JSON reading** (`spisor/json_kind.h`): reading one whole JSON document exactly as `JSON.parse`
-  reads it, for the files a library keeps on disk. Nothing crosses a library's boundary as JSON.
+- **JSON reading** is naula's (`naula/json.h`): `naula_json_parse_keeping_last_value` reads one whole JSON
+  document exactly as `JSON.parse` reads it, for the files a library keeps on disk; the library keeps no reader of its
+  own. Nothing crosses a library's boundary as JSON.
 - **Paths** (`spisor/path.h`): Node's `path.join` and `path.isAbsolute` for both platform rules,
   chosen by an argument rather than by the OS the code runs on, and basekit's `expandHome`.
 - **JavaScript semantics** (`spisor/javascript.h`): Node's lossy UTF-8 decoding, as
@@ -129,7 +130,7 @@ off the include path.
 | service | header | operations |
 |---|---|---|
 | `paths` | `include/runtime/paths.h` | `resolve` |
-| `identity` | `include/runtime/identity.h` | `parse`, `folder`, `resolve`, `agree`, `also_at`, `accepts_version` |
+| `identity` | `include/runtime/identity.h` | `parse`, `folder`, `resolve` |
 | `marketplace` | `include/runtime/marketplace.h` | `build`, `sources`, `read`, `lookup`, `remember` |
 | `places` | `include/runtime/places.h` | `resolve` |
 | `config` | `include/runtime/config.h` | `all`, `get`, `set` |
@@ -600,9 +601,9 @@ link into a shared library on Linux. Tests are built only when this repository i
 
 ## Reading a JSON file
 
-A library reads every JSON file it keeps (a registry file, say) through `spisor_parse_json_reporting`
-instead of calling cJSON directly, and is told whether memory or the text failed. It reads a document as
-`JSON.parse` does:
+A library reads every JSON file it keeps (a registry file, say) through naula's
+`naula_json_parse_keeping_last_value` instead of calling cJSON directly, and is told whether memory or the text failed
+(`NAULA_OUT_OF_MEMORY` or `NAULA_MALFORMED`). It reads a document as `JSON.parse` does:
 
 - **Invalid UTF-8 is refused**, because cJSON accepts it. A library reading a file the way Node
   does decodes it with `spisor_decode_utf8_lossy` first, so the replacement happens where Node's
@@ -615,7 +616,7 @@ instead of calling cJSON directly, and is told whether memory or the text failed
   cut it short at the NUL.
 - **An unpaired surrogate escape such as `\ud800` reads as U+FFFD**, which is what Node's UTF-8
   encoding of such a string holds; `JSON.stringify` emits one for an unpaired UTF-16 value, which a
-  Windows environment variable or argument can carry. cJSON refuses it, so the escape is rewritten
+  Windows environment variable or argument can carry. cJSON refuses it, so naula rewrites the escape
   before cJSON reads the text.
 - **A duplicated key keeps its first position and its last value**, so every cJSON lookup and
   iteration over the tree sees what JavaScript sees.
@@ -688,19 +689,23 @@ same one.
 
 `spisor-host marketplace build --list <path> --out <path> [--token-env <variable> --token-host <host>]` builds the generated copy of a marketplace
 list with `marketplace.build`, stamping it with the current UTC time, and writes it to `--out` atomically, creating the folder
-it lies in. `--out` may not be the list itself. A copy already at `--out` is the previous copy: an entry whose repository cannot
-be looked up is carried over from it unchanged, or, when it has none, printed as skipped with its reason, and the copy is
-still written. `--token-env` names an environment variable holding an access token, which `identity.resolve` sends as an
-authorization header only to the host the ids name (never to another host, a redirect included) and which is never printed or
-written. `--token-host` is required with `--token-env` and names the one host the token is for, `github.com` for github ids or the
-instance host for gitea and forgejo ids; a variable that is unset, empty or not usable as a token is refused, and so is a list
-holding an id on another host, before any lookup. A list with entries whose copy would hold none (every lookup refused, rate limited, not found or lost to the
-network) is refused with the reasons seen and writes nothing; an empty list still writes an empty copy.
-Gitea, Forgejo and Codeberg answer 401 to a lookup by number without a token. A refusal writes nothing, leaves an existing
+it lies in. `--out` may not be the list itself. A list and its copy are format 2. Each entry is resolved through naula from
+its `at` places along the repo's own history to its true tip, and the copy carries the places beside the name that
+tip states and the owner/name of the first home, in naula's order, serving it. Every entry is marked `firstContact`:
+a build keeps no record of any entry's places. A copy already at `--out` is the
+previous copy: an entry naula answers nothing current for is carried over from it unchanged, or, when it has none, printed as skipped with its reason, and
+the copy is still written. `--token-env` names an environment variable holding an access token, which naula's providers send
+only to the host the places name (never to another host, a redirect included) and which is never printed or written.
+`--token-host` is required with `--token-env` and names the one host the token is for, `github.com` for places on GitHub or
+the instance host; a variable that is unset, empty or not usable as a token is refused, and so is a list holding a place on
+another host, before anything is resolved. A list with entries whose copy would hold none (every home refused, rate limited,
+not found or lost to the network) is refused with the reasons seen and writes nothing; an empty list still writes an empty
+copy. Gitea, Forgejo and Codeberg answer 401 to a lookup by number without a token. A refusal writes nothing, leaves an existing
 copy as it was and exits 1; a name in a message is printed with its control characters escaped, and the JSON the commands
 print has 0x7F and U+0080 to U+009F escaped as well.
 
-`spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-primary <id>]` installs one
+`spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>]
+[--accept-number <account>=<number>,...] [--accept-at <place>,...]` installs one
 plugin by the name a marketplace gives it, from the marketplaces listed under `marketplaces` in the portable `settings.json`,
 into the `plugin` folder (from `paths.resolve`) of the home of the registered application `--application` names; without
 `--application` it is refused. No host runs a plugin deployed this way yet, since hosts move to deployed plugins in plan four.
@@ -708,12 +713,29 @@ It reads each source's copy with `marketplace.read` into a fresh folder under th
 that cannot be read is printed with its fix and skipped while the others are still searched; a source that names a `provider`
 is printed as skipped, since only a plugin can ask it. `marketplace.lookup` settles the name: a name found under two ids lists
 each `<marketplace>/<name>` form and installs nothing, and one found nowhere says so. `marketplace.remember` checks the id
-against the one on record for that marketplace and name, and, for a bare name, for the bare name too, so a name that moves
-to another marketplace asks as a changed id does; a different one prints both ids and installs nothing until the command is
-run again with `--accept` naming the new id. `install.by_id` then installs the id into the cache and deploys it, and only
-once that has succeeded are the names recorded, so a failed first install records nothing. A primary that the repo's
-copies newly name prints the recorded and new primary and installs nothing until `--accept-primary` names it; the two flags
-are never taken for each other. The JSON of what was installed is printed, then what `install.warnings` finds the plugin
+and its places against the ones on record for that marketplace and name, and, for a bare name, for the bare name too, so a
+name that moves to another marketplace asks as a changed id does; a different id prints both ids and installs nothing until
+the command is run again with `--accept` naming the new id, and the same id at other places prints both lists and installs
+nothing until `--accept-at` names the offered places, so a copy that keeps an id and points it at a copy of the repo never
+installs unasked. The record, `<state>/marketplace-names.json`, is format 2; a record of format 1 is refused, with the fix to
+remove it. `install.by_id` then resolves the id from the remembered places through naula to the repo's true tip, where
+every home is equal, reads the index of the latest release of every home serving that tip, by number, takes the
+highest `latest` they state (a lagging mirror lacking it takes no part, and when two or more of them publish an index
+and one alone offers the version, a note names the version and that home), requires every home offering that version
+to state one whole commit and the same files (else `releases-disagree`), requires every home serving the tip, the
+offering one included, to say the tip holds that commit (a home that says no is named in the refusal; only another home
+witnesses it, so with no other such home the install goes ahead and prints a note that only the publishing home vouched
+for it; a binding is about the commit, not the bytes, so a release only one home publishes for a commit is that home's
+build), installs
+it into the cache and deploys it under the name the true tip states, and only once that has succeeded are the names
+recorded, so a failed first install records nothing. A history rewritten since naula kept its true tip (no
+admitted home that answered holds that tip any more, and every one of them serves one other line) prints both tips and installs nothing until
+`--accept-rewrite` names the offered one; accounts whose numbers the repo's
+records disagree on, which a deleted and re-registered account also causes, print each account and both numbers and install
+nothing until `--accept-number` lists each one as `<account>=<number>`; a refusal that is neither is printed as a refusal,
+and the four flags are never taken for each other. A cache naula could not keep the true tip in is printed as a
+warning, and an install whose places the cache showed no record of before prints a note that naula kept none. The JSON of
+what was installed, naula's verdict on every home among it, is printed, then what `install.warnings` finds the plugin
 depends on by a name. Everything printed that came from a source, a copy or a refusal is printed with its control characters
 escaped; the command takes no `--catalog` or `--plugin`.
 
@@ -725,11 +747,15 @@ The tests check every vector under BOTH platform rules on whichever OS runs them
 generated with Node v26.3.1, whose Windows join also handles reserved device names (`CON`, `COM1`
 and the rest); regenerate them and re-run the tests when moving to another Node.
 
-## cJSON and the transport come from naula
+## cJSON, JSON reading and the transport come from naula
 
-cJSON is naula's `naula_cjson` target, which `spisor_library` links publicly; naula vendors it unmodified. `runtime`
-reaches hosts through naula's HTTP transport and hashes through naula's SHA-256, and keeps only what is its own: the
-`file:` urls of `fetch.get`, and hashing a whole file. naula's allocations go through this repository's allocator
-(`runtime/src/naula_allocator.c`), so an out-of-memory test counts and fails them as well. A binary whose fetch
+cJSON is naula's `naula_cjson` target, which `spisor_library` links publicly; naula vendors it unmodified, and it is
+the only cJSON a binary carries. Every JSON document is read through naula's `naula_json_parse_keeping_last_value`
+and UTF-8 is checked with `naula_json_is_valid_utf8`, so a binary that links `spisor_library` also links naula.
+`runtime` reaches hosts through naula's HTTP transport and hashes through naula's SHA-256, and keeps only what is its
+own: the `file:` urls of `fetch.get`, and hashing a whole file. naula's allocations go through this repository's
+allocator: both `spisor_allocator` and `spisor_allocator_counting` also answer naula's (`src/naula_allocator.c`), so an
+out-of-memory test counts and fails them as well. Each binary installs cJSON's hooks once, with
+`spisor_json_use_library_allocator`, never with naula's own, since both would point the one cJSON at the same allocator. A binary whose fetch
 objects carry the test hooks links `naula_test_hooks`, which alone allows plain http to the loopback fixture; every
 other binary links `naula`.

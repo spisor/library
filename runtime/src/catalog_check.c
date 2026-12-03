@@ -9,7 +9,7 @@
 #include "catalog_patterns.h"
 #include "catalog_schema.h"
 #include "catalog_text.h"
-#include "spisor/json_kind.h"
+#include "cJSON.h"
 #include "spisor/json_write.h"
 
 #define FIX_PATTERN                                                                                               \
@@ -198,7 +198,10 @@ static int check_map(checker *check, const cJSON *object, key_rule key_valid, ru
     }
     int valid = 1;
     for (size_t index = 0; valid && key_valid != NULL && index < count; index++) {
-        if (!key_valid(members[index]->string)) {
+        int verdict = key_valid(members[index]->string);
+        if (verdict < 0) {
+            valid = fail_out_of_memory(check);
+        } else if (!verdict) {
             valid = fail_pattern(check, key_pattern, members[index]->string);
         }
     }

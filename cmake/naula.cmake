@@ -9,7 +9,7 @@ function(spisor_add_naula)
     endif()
     set(checkout ${CMAKE_SOURCE_DIR}/siblings/naula)
     if(NOT EXISTS ${checkout}/CMakeLists.txt)
-        message(FATAL_ERROR "siblings/naula is missing: check out intisy/naula there at the commit repo.json pins, "
+        message(FATAL_ERROR "siblings/naula is missing: check out naula/naula there at the commit repo.json pins, "
             "as CI does")
     endif()
     set(NAULA_TESTS OFF)
