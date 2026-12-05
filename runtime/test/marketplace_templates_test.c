@@ -35,7 +35,7 @@ static const template_host HOSTS[] = {
     {"github", ".github/workflows/marketplace.yml", "actions/deploy-pages", "--token-env GITHUB_TOKEN --token-host github.com", 1},
     {"gitlab", ".gitlab-ci.yml", "pages: true", OPTIONAL_TOKEN_OPTIONS, 1},
     {"bitbucket", "bitbucket-pipelines.yml", ".bitbucket.io", OPTIONAL_TOKEN_OPTIONS, 1},
-    {"codeberg", ".forgejo/workflows/marketplace.yml", "git push --force origin pages", INSTANCE_TOKEN_OPTIONS, 1},
+    {"codeberg", ".forgejo/workflows/marketplace.yml", "git push --force origin pages", INSTANCE_TOKEN_OPTIONS, 0},
     {"forgejo", ".forgejo/workflows/marketplace.yml", "git push --force origin pages", INSTANCE_TOKEN_OPTIONS, 0},
     {"gitea", ".gitea/workflows/marketplace.yml", "git push --force origin pages", INSTANCE_TOKEN_OPTIONS, 0},
 };
