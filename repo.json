@@ -1,45 +1,66 @@
 {
-  "format": 1,
-  "importName": "library",
+  "format": 2,
+  "name": "library",
   "description": "The C code every application runs on: the `runtime` services, the installer and the native host program.",
   "topics": [
     "shared"
   ],
   "dependencies": [
     {
-      "id": "github:1455223370",
-      "importName": "core",
-      "commit": "15800809b3ee4fdb7aba4d43fe2e6f3015ab26a6"
+      "id": "git:48f4f179323bba14d0bbde60183da7c9d50acdbb",
+      "at": [
+        "github:1455223370"
+      ],
+      "commit": "15800809b3ee4fdb7aba4d43fe2e6f3015ab26a6",
+      "path": "siblings/core"
     },
     {
-      "id": "github:1456093642",
-      "importName": "standard",
-      "commit": "c94bdf2b6e8dd1ba4930a584fafb2e14a2c43145"
+      "id": "git:d343862b1b1c21340122e4cc3c30793431ffad22",
+      "at": [
+        "github:1456093642"
+      ],
+      "commit": "c94bdf2b6e8dd1ba4930a584fafb2e14a2c43145",
+      "path": "siblings/standard"
     },
     {
-      "id": "github:1457141747",
-      "importName": "c",
-      "commit": "f2deb90ac195aeb541a846c3d166e21467081c2c"
+      "id": "git:7a5a7e6514447b1319909a2f20ad10c43ffc3237",
+      "at": [
+        "github:1457141747"
+      ],
+      "commit": "f2deb90ac195aeb541a846c3d166e21467081c2c",
+      "path": "siblings/c"
     },
     {
-      "id": "github:1427561829",
-      "importName": "typescript",
-      "commit": "e60adefd969d597dd557f429b01f364847fa9fb7"
+      "id": "git:9b4c05d5e822c4d21bbbbad98c6733fdfd1d9036",
+      "at": [
+        "github:1427561829"
+      ],
+      "commit": "e60adefd969d597dd557f429b01f364847fa9fb7",
+      "path": "siblings/typescript"
     },
     {
-      "id": "github:1350572676",
-      "importName": "java",
-      "commit": "dae5e847b711a35d63d2111a49e593d94e69efe3"
+      "id": "git:8cd1eb2f40eab7d6a23c897eee10edfed3b1c871",
+      "at": [
+        "github:1350572676"
+      ],
+      "commit": "dae5e847b711a35d63d2111a49e593d94e69efe3",
+      "path": "siblings/java"
     },
     {
-      "id": "github:1471393328",
-      "importName": "rust",
-      "commit": "b27c07d7ce9f31abe163da4237511dd26e60638f"
+      "id": "git:63d4352ca9ba392a0f8a7d84608d8d7a986eb1d2",
+      "at": [
+        "github:1471393328"
+      ],
+      "commit": "b27c07d7ce9f31abe163da4237511dd26e60638f",
+      "path": "siblings/rust"
     },
     {
-      "id": "github:1472199689",
-      "importName": "naula",
-      "commit": "d2573160e747be1110b2c560c6defb2b8d4028e2"
+      "id": "git:f208cfe09b23274fafce2cb15d10451f1bb3b9f8",
+      "at": [
+        "github:1472199689"
+      ],
+      "commit": "d2573160e747be1110b2c560c6defb2b8d4028e2",
+      "path": "siblings/naula"
     }
   ]
 }

@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   test:
-    uses: intisy/workflows/.github/workflows/test.yml@main
+    uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["windows-latest","macos-15-intel"]'
@@ -15,7 +15,7 @@ jobs:
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
   sanitized:
-    uses: intisy/workflows/.github/workflows/test.yml@main
+    uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["ubuntu-latest","macos-latest"]'
@@ -23,7 +23,7 @@ jobs:
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
   release:
-    uses: intisy/workflows/.github/workflows/test.yml@main
+    uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: 'cmake node gradle'
       runners: '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]'
@@ -40,7 +40,7 @@ jobs:
         ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
         && ctest --test-dir build -C Release -V -R "_cost$"
   parity:
-    uses: intisy/workflows/.github/workflows/test.yml@main
+    uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
