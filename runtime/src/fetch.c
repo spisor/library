@@ -8,7 +8,6 @@
 #include <string.h>
 
 #include "answer_storage.h"
-#include "atomic.h"
 #include "definition_support.h"
 #include "directory_tree.h"
 #include "download/file.h"
@@ -16,17 +15,10 @@
 #include "file_stream.h"
 #include "paths.h"
 #include "prepared_undo.h"
+#include "random_value.h"
 #include "sha256_file.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
-
-#if defined(_WIN32)
-#include <process.h>
-#define current_process_id() _getpid()
-#else
-#include <unistd.h>
-#define current_process_id() getpid()
-#endif
 
 /**
  * @implNote One overall deadline standing for a 15 second connect plus a 60 second read.
@@ -199,23 +191,62 @@ static int take_stored_answer(const download_answer *received, runtime_fetch_get
     return 1;
 }
 
-/**
- * @implNote fetch is called from worker threads, so the staging name carries a per-call number as well as the process
- * id: two fetches of one destination in one process never write into one staging file.
- */
-static unsigned long next_staging_number(void) {
-    static volatile long staging_number = 0;
-    return (unsigned long)runtime_atomic_increment(&staging_number);
-}
+static char *parent_of(const char *path);
 
-static char *staging_path_of(const char *destination) {
-    size_t size = strlen(destination) + 48;
+/** `<destination's folder>/.fetch-<part>.partial` in a block of its own; NULL when memory ran out. */
+static char *staging_named(const char *destination, const char *part) {
+    char *parent = parent_of(destination);
+    if (parent == NULL) {
+        return NULL;
+    }
+    size_t size = strlen(parent) + strlen(part) + 32;
     char *staging = spisor_memory_allocate(size);
     if (staging != NULL) {
-        snprintf(staging, size, "%s.partial-%d-%lu", destination, (int)current_process_id(), next_staging_number());
+        snprintf(staging, size, "%s%s.fetch-%s.partial", parent, parent[0] == 0 ? "" : "/", part);
     }
+    spisor_memory_release(parent);
     return staging;
 }
+
+/**
+ * Names the staging file in destination's folder by a random part alone: SPISOR_OK, SPISOR_OUT_OF_MEMORY, or
+ * SPISOR_REFUSED when the system's random source gave nothing.
+ *
+ * @implNote The name is short and of fixed length whatever the destination's name, so a destination near NAME_MAX or
+ * MAX_PATH never has a staging file past it, and random, so no other program can name it in advance and plant
+ * something there. Worker threads fetch at once, and the random part keeps their staging files apart.
+ */
+static spisor_status name_staging(const char *destination, char **out_staging) {
+    *out_staging = NULL;
+    uint64_t value;
+    if (!runtime_random_64(&value)) {
+        return SPISOR_REFUSED;
+    }
+    char part[17];
+    snprintf(part, sizeof part, "%016" PRIx64, value);
+    *out_staging = staging_named(destination, part);
+    return *out_staging == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+#ifdef SPISOR_FETCH_TEST_HOOKS
+static const char *fixed_staging_part = NULL;
+
+void runtime_fetch_use_staging_part(const char *part) {
+    fixed_staging_part = part;
+}
+
+static spisor_status staging_path_of(const char *destination, char **out_staging) {
+    if (fixed_staging_part == NULL) {
+        return name_staging(destination, out_staging);
+    }
+    *out_staging = staging_named(destination, fixed_staging_part);
+    return *out_staging == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+#else
+static spisor_status staging_path_of(const char *destination, char **out_staging) {
+    return name_staging(destination, out_staging);
+}
+#endif
 
 static char *parent_of(const char *path) {
     const char *last = strrchr(path, '/');
@@ -316,9 +347,12 @@ static spisor_status fetch(const fetch_order *order, runtime_fetch_get_answer *a
     if (scheme == SCHEME_REFUSED) {
         return refuse_scheme(order->url, refusal);
     }
-    char *staging = staging_path_of(order->destination);
-    if (staging == NULL) {
-        return SPISOR_OUT_OF_MEMORY;
+    char *staging;
+    spisor_status named = staging_path_of(order->destination, &staging);
+    if (named != SPISOR_OK) {
+        return named == SPISOR_OUT_OF_MEMORY ? named
+                                             : refuse(refusal, "the system's random source gave nothing to name a "
+                                                               "staging file by", "try again");
     }
     spisor_status made = make_parent(order->destination);
     if (made != SPISOR_OK) {

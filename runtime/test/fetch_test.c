@@ -13,6 +13,7 @@
 #include "directory_tree.h"
 #include "http_fixture.h"
 #include "download/sha256.h"
+#include "fetch_file.h"
 #include "runtime/fetch.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
@@ -120,7 +121,7 @@ static int has_no_partial_file(void) {
     }
     int clean = 1;
     for (size_t index = 0; index < listing.count; index++) {
-        if (strstr(listing.entries[index].name, ".partial-") != NULL) {
+        if (strstr(listing.entries[index].name, ".partial") != NULL) {
             fprintf(stderr, "left behind: %s\n", listing.entries[index].name);
             clean = 0;
         }
@@ -398,6 +399,61 @@ static void a_file_url_is_copied_through_the_same_verification(void) {
     expect_nothing_stored("file url over");
 }
 
+/** Plants a link at link naming target: 1 when planted, 0 when this system refuses an unprivileged link. */
+static int plant_link(const char *link, const char *target) {
+#if defined(_WIN32)
+    wchar_t wide_link[1200];
+    wchar_t wide_target[1200];
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, link, -1, wide_link, 1200) == 0 ||
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, target, -1, wide_target, 1200) == 0) {
+        return 0;
+    }
+    for (wchar_t *at = wide_target; *at != 0; at++) {
+        *at = *at == L'/' ? L'\\' : *at;
+    }
+    return CreateSymbolicLinkW(wide_link, wide_target, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) != 0;
+#else
+    return symlink(target, link) == 0;
+#endif
+}
+
+/**
+ * Something planted at the staging name of a file: copy is never written through: a link there would carry the copy
+ * into whatever file it names, and a plain file there would be overwritten. The copy is refused as unwritable and
+ * both stay as they were.
+ */
+static void something_planted_at_the_staging_name_is_never_written_through(void) {
+    char source[1200];
+    char victim[1200];
+    char planted[1200];
+    snprintf(source, sizeof source, "%s/local catalog.bin", scratch);
+    snprintf(victim, sizeof victim, "%s/victim.txt", scratch);
+    snprintf(planted, sizeof planted, "%s/cache/bundles/.fetch-planted.partial", scratch);
+    CHECK(spisor_replace_file(source, (const uint8_t *)body, BODY_LENGTH) == SPISOR_OK);
+    CHECK(spisor_replace_file(victim, (const uint8_t *)"precious contents", 17) == SPISOR_OK);
+    char bundles[1200];
+    snprintf(bundles, sizeof bundles, "%s/cache/bundles", scratch);
+    CHECK(spisor_make_directories(bundles) == SPISOR_OK);
+    int linked = plant_link(planted, victim);
+    if (!linked) {
+        fprintf(stderr, "this system refuses an unprivileged link, so a plain file is planted instead\n");
+        CHECK(spisor_replace_file(planted, (const uint8_t *)"planted contents", 16) == SPISOR_OK);
+    }
+    char url[2400];
+    file_url_of(source, url, sizeof url);
+    runtime_fetch_use_staging_part("planted");
+    expect_refused(get(request_for(url)), "could not be written", "a planted staging name");
+    runtime_fetch_use_staging_part(NULL);
+    size_t length = 0;
+    uint8_t *read = spisor_read_file_reporting(linked ? victim : planted, &length,
+                                               &(spisor_read_outcome){SPISOR_READ_FAILED});
+    CHECK(read != NULL && length == (linked ? 17u : 16u) &&
+          memcmp(read, linked ? "precious contents" : "planted contents", length) == 0);
+    spisor_memory_release(read);
+    CHECK(spisor_probe_file(destination) != SPISOR_FILE_PRESENT);
+    CHECK(runtime_remove_file_entry(planted) == RUNTIME_ENTRY_DONE);
+}
+
 static void a_file_url_that_cannot_be_read_is_refused(void) {
     char source[1200];
     char url[2400];
@@ -460,6 +516,47 @@ static void clear_proxy_environment(void) {
 }
 #endif
 
+/** Fetches /file under its pin into at, the destination of this one call, expecting it stored there whole. */
+static void expect_stored_at(const char *at, const char *label) {
+    char kept[sizeof destination];
+    memcpy(kept, destination, sizeof kept);
+    snprintf(destination, sizeof destination, "%s", at);
+    cJSON *request = request_for_path("/file");
+    cJSON_AddStringToObject(request, "sha256", body_sha256);
+    answer result = get(request);
+    if (result.status != SPISOR_OK) {
+        fprintf(stderr, "%s: %s\n", label, result.refusal.detail == NULL ? "(no detail)" : result.refusal.detail);
+    }
+    expect_stored_body(result, label);
+    remove_destination();
+    memcpy(destination, kept, sizeof kept);
+}
+
+/**
+ * A destination whose path passes MAX_PATH is stored: on Windows the staging file and download's partial file beside
+ * it are longer still, and each is reached only with the extended-length prefix.
+ */
+static void a_destination_past_260_characters_is_stored(void) {
+    char deep[1100];
+    snprintf(deep, sizeof deep, "%s/cache/bundles", scratch);
+    while (strlen(deep) < 300) {
+        strcat(deep, "/a-folder-with-a-long-enough-name");
+    }
+    char at[1200];
+    snprintf(at, sizeof at, "%s/file.bin", deep);
+    expect_stored_at(at, "a destination past 260 characters");
+}
+
+/** A destination named near the 255 a file name may hold is stored: neither staging name grows with it. */
+static void a_destination_named_near_the_name_limit_is_stored(void) {
+    char name[256];
+    memset(name, 'n', 240);
+    memcpy(name + 240, ".bin", 5);
+    char at[1200];
+    snprintf(at, sizeof at, "%s/cache/bundles/%s", scratch, name);
+    expect_stored_at(at, "a name near the limit");
+}
+
 static void run_against_the_server(void) {
     char cut_body[CUT_BODY_LENGTH];
     memset(cut_body, 'c', sizeof cut_body);
@@ -497,6 +594,8 @@ static void run_against_the_server(void) {
     a_destination_held_open_with_the_same_bytes_is_accepted();
 #endif
     two_threads_fetching_one_destination_both_store_it();
+    a_destination_past_260_characters_is_stored();
+    a_destination_named_near_the_name_limit_is_stored();
     any_other_scheme_is_refused();
     an_unusable_argument_is_refused();
     spisor_memory_release(http_fixture_stop(server));
@@ -512,6 +611,7 @@ int main(void) {
     run_against_the_server();
     a_redirect_loop_is_refused();
     a_file_url_is_copied_through_the_same_verification();
+    something_planted_at_the_staging_name_is_never_written_through();
     a_file_url_that_cannot_be_read_is_refused();
     a_file_url_with_an_encoded_separator_is_refused();
     a_file_url_naming_a_host_is_refused();
