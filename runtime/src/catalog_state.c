@@ -7,7 +7,7 @@
 #include "catalog_path.h"
 #include "catalog_text.h"
 #include "catalog_url.h"
-#include "naula/sha256.h"
+#include "download/sha256.h"
 #include "paths.h"
 #include "spisor/file.h"
 #include "naula/json.h"
@@ -16,14 +16,14 @@
 #include "json_members.h"
 
 char *runtime_catalog_state_path(const char *cache, const char *location) {
-    naula_sha256 hash;
-    char hex[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)location, strlen(location));
-    naula_sha256_hex(&hash, hex);
-    char name[NAULA_SHA256_HEX_SIZE + 5];
-    memcpy(name, hex, NAULA_SHA256_HEX_SIZE - 1);
-    memcpy(name + NAULA_SHA256_HEX_SIZE - 1, ".json", 6);
+    download_sha256 hash;
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)location, strlen(location));
+    download_sha256_hex(&hash, hex);
+    char name[DOWNLOAD_SHA256_HEX_SIZE + 5];
+    memcpy(name, hex, DOWNLOAD_SHA256_HEX_SIZE - 1);
+    memcpy(name + DOWNLOAD_SHA256_HEX_SIZE - 1, ".json", 6);
     const char *segments[] = {cache, "catalog", name};
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 3);
 }

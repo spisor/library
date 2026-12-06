@@ -15,7 +15,8 @@ endif()
 add_library(runtime_objects OBJECT ${runtime_objects_sources})
 target_include_directories(runtime_objects PUBLIC src)
 target_include_directories(runtime_objects PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_include_directories(runtime_objects PUBLIC $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>)
+target_include_directories(runtime_objects PUBLIC $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:download,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(runtime_objects PUBLIC spisor_library ${runtime_random_libraries})
 set_target_properties(runtime_objects PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_objects)
@@ -28,7 +29,8 @@ add_library(runtime_objects_config_test_hooks OBJECT ${runtime_objects_sources})
 target_include_directories(runtime_objects_config_test_hooks PUBLIC src)
 target_include_directories(runtime_objects_config_test_hooks PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_include_directories(runtime_objects_config_test_hooks PUBLIC
-    $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>)
+    $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:download,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(runtime_objects_config_test_hooks PUBLIC spisor_library ${runtime_random_libraries})
 target_compile_definitions(runtime_objects_config_test_hooks PRIVATE SPISOR_CONFIG_TEST_HOOKS)
 spisor_strict_warnings(runtime_objects_config_test_hooks)
@@ -117,8 +119,9 @@ target_compile_definitions(runtime_fetch_test_hooks PRIVATE SPISOR_FETCH_TEST_HO
 spisor_strict_warnings(runtime_fetch_test_hooks)
 set_target_properties(runtime_fetch_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-# Every binary carrying runtime's objects links one of naula's two transports, naula_test_hooks when it is given
-# TEST_HOOKS; the binary's allocator answers naula's allocations, so an out-of-memory test counts them too.
+# Every binary carrying runtime's objects links one of naula's two builds, naula_test_hooks (with download_test_hooks)
+# when it is given TEST_HOOKS; the binary's allocator answers naula's allocations, so an out-of-memory test counts them
+# too. download keeps its own allocator.
 function(runtime_link_naula target)
     cmake_parse_arguments(PARSE_ARGV 1 NAULA "TEST_HOOKS" "" "")
     if(NAULA_TEST_HOOKS)

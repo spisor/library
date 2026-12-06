@@ -65,7 +65,7 @@ static void copy_sized(const char *source, const char *directory, const char *na
     size_t length = 0;
     uint8_t *bytes = spisor_read_file_reporting(source, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     char *path = runtime_joined(directory, name);
-    char sha256[NAULA_SHA256_HEX_SIZE];
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
     uint64_t size = 0;
     CHECK(bytes != NULL && spisor_make_directories(directory) == SPISOR_OK &&
           spisor_replace_file(path, bytes, length) == SPISOR_OK);
