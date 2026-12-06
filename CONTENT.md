@@ -747,15 +747,20 @@ The tests check every vector under BOTH platform rules on whichever OS runs them
 generated with Node v26.3.1, whose Windows join also handles reserved device names (`CON`, `COM1`
 and the rest); regenerate them and re-run the tests when moving to another Node.
 
-## cJSON, JSON reading and the transport come from naula
+## cJSON and JSON reading come from naula, the transport from download
 
 cJSON is naula's `naula_cjson` target, which `spisor_library` links publicly; naula vendors it unmodified, and it is
 the only cJSON a binary carries. Every JSON document is read through naula's `naula_json_parse_keeping_last_value`
 and UTF-8 is checked with `naula_json_is_valid_utf8`, so a binary that links `spisor_library` also links naula.
-`runtime` reaches hosts through naula's HTTP transport and hashes through naula's SHA-256, and keeps only what is its
-own: the `file:` urls of `fetch.get`, and hashing a whole file. naula's allocations go through this repository's
+`runtime` reaches hosts through `intisy/download`, pinned in `repo.json` at `siblings/download` like naula: `fetch.get`
+takes an https body with `download_fetch_into_file`, whose partial file and pinned hash are download's, into a
+staging file of the call's own beside the destination, and moves it into place only once the answer's texts are
+taken, so running out of memory writes nothing; it hashes through download's SHA-256. It keeps only what is its own:
+the `file:` urls of `fetch.get`, copied into the same staging file under the same hash check, and hashing a whole
+file. download keeps its own
+allocator, so an out-of-memory test fails none of its allocations. naula's allocations go through this repository's
 allocator: both `spisor_allocator` and `spisor_allocator_counting` also answer naula's (`src/naula_allocator.c`), so an
 out-of-memory test counts and fails them as well. Each binary installs cJSON's hooks once, with
 `spisor_json_use_library_allocator`, never with naula's own, since both would point the one cJSON at the same allocator. A binary whose fetch
-objects carry the test hooks links `naula_test_hooks`, which alone allows plain http to the loopback fixture; every
-other binary links `naula`.
+objects carry the test hooks links `naula_test_hooks`, which links `download_test_hooks`, which alone allows plain http
+to the loopback fixture; every other binary links `naula`, and with it `download`.

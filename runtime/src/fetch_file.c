@@ -7,6 +7,8 @@
 #include "ascii.h"
 #include "path_separator.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,12 +18,28 @@
 #include <time.h>
 #endif
 
+#include "download/sha256.h"
 #include "file_stream.h"
 #include "pause.h"
 #include "paths.h"
+#include "prepared_undo.h"
 
 #define FILE_CHUNK 65536
 #define FILE_URL_READ_FIX "check that the local catalog's files are where its index says"
+#define FILE_UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
+
+static void file_refuse(download_answer *answer, const char *fix, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(answer->detail, sizeof answer->detail, format, arguments);
+    va_end(arguments);
+    answer->outcome = DOWNLOAD_REFUSED;
+    answer->fix = fix;
+}
+
+static void file_out_of_memory(download_answer *answer) {
+    answer->outcome = DOWNLOAD_OUT_OF_MEMORY;
+}
 
 typedef enum decoding {
     DECODED,
@@ -80,27 +98,27 @@ static int make_local(char *decoded) {
  * @implNote Matches Node's fileURLToPath: an encoded "/" (and on Windows an encoded "\") is refused rather than decoded, so a url can never name a different path than
  * the one a containment check saw, and on Windows the path must start with a drive letter.
  */
-static char *local_path_of(const char *url, const char *path, naula_fetch_answer *answer) {
+static char *local_path_of(const char *url, const char *path, download_answer *answer) {
     size_t length = strcspn(path, "?#");
     char *decoded = spisor_memory_allocate(length + 1);
     if (decoded == NULL) {
-        naula_fetch_out_of_memory(answer);
+        file_out_of_memory(answer);
         return NULL;
     }
     decoding result = percent_decode(path, length, decoded);
     if (result != DECODED) {
         spisor_memory_release(decoded);
         if (result == ENCODED_SEPARATOR) {
-            naula_fetch_refuse(answer, "name the file by a file url whose path separators are plain slashes",
+            file_refuse(answer, "name the file by a file url whose path separators are plain slashes",
                                  "%s carries an encoded path separator, which could name a different path", url);
         } else {
-            naula_fetch_refuse(answer, FILE_URL_READ_FIX, "%s carries an escape that names no file", url);
+            file_refuse(answer, FILE_URL_READ_FIX, "%s carries an escape that names no file", url);
         }
         return NULL;
     }
     if (!make_local(decoded)) {
         spisor_memory_release(decoded);
-        naula_fetch_refuse(answer, FILE_URL_READ_FIX, "%s names no absolute path on this system", url);
+        file_refuse(answer, FILE_URL_READ_FIX, "%s names no absolute path on this system", url);
         return NULL;
     }
     return decoded;
@@ -122,7 +140,7 @@ static int is_local_host(const char *host, size_t length) {
     return 1;
 }
 
-static const char *path_after_authority(const char *url, naula_fetch_answer *answer) {
+static const char *path_after_authority(const char *url, download_answer *answer) {
     const char *rest = url + strlen("file:");
     if (strncmp(rest, "//", 2) != 0) {
         return rest;
@@ -130,7 +148,7 @@ static const char *path_after_authority(const char *url, naula_fetch_answer *ans
     const char *host = rest + 2;
     size_t host_length = strcspn(host, "/?#");
     if (!is_local_host(host, host_length)) {
-        naula_fetch_refuse(answer, "serve remote files over https and local ones by a file url with no host",
+        file_refuse(answer, "serve remote files over https and local ones by a file url with no host",
                              "%s names the host %.*s, which would read from a network share", url, (int)host_length,
                              host);
         return NULL;
@@ -138,24 +156,73 @@ static const char *path_after_authority(const char *url, naula_fetch_answer *ans
     return host + host_length;
 }
 
-static void copy_into_sink(FILE *file, const char *url, naula_fetch_sink *sink, naula_fetch_answer *answer) {
+static void refuse_unwritable(const char *path, download_answer *answer) {
+    file_refuse(answer, FILE_UNWRITABLE_FIX, "%s could not be written", path);
+    answer->outcome = DOWNLOAD_UNWRITABLE;
+}
+
+/** Copies the source into the open staging file, hashing it; 0 with the answer settled once it cannot go on. */
+static int copy_and_hash(FILE *source, FILE *target, const char *url, const char *staging, int limited,
+                         uint64_t max_bytes, download_answer *answer) {
     uint8_t *chunk = spisor_memory_allocate(FILE_CHUNK);
     if (chunk == NULL) {
-        naula_fetch_out_of_memory(answer);
-        return;
+        file_out_of_memory(answer);
+        return 0;
     }
+    download_sha256 hash;
+    download_sha256_start(&hash);
+    uint64_t bytes = 0;
     size_t read;
-    int taken = 1;
-    while (taken && (read = fread(chunk, 1, FILE_CHUNK, file)) > 0) {
-        taken = naula_fetch_sink_take(sink, chunk, read);
+    int copied = 1;
+    while (copied && (read = fread(chunk, 1, FILE_CHUNK, source)) > 0) {
+        if (limited && read > max_bytes - bytes) {
+            answer->outcome = DOWNLOAD_TOO_LARGE;
+            copied = 0;
+        } else if (fwrite(chunk, 1, read, target) != read) {
+            refuse_unwritable(staging, answer);
+            copied = 0;
+        } else {
+            download_sha256_add(&hash, chunk, read);
+            bytes += read;
+        }
     }
     spisor_memory_release(chunk);
-    if (!taken) {
-        answer->outcome = NAULA_FETCH_STOPPED_BY_SINK;
-    } else if (ferror(file)) {
-        naula_fetch_refuse(answer, FILE_URL_READ_FIX, "%s could not be read to its end", url);
+    if (copied && ferror(source)) {
+        file_refuse(answer, FILE_URL_READ_FIX, "%s could not be read to its end", url);
+        copied = 0;
+    }
+    download_sha256_hex(&hash, answer->sha256);
+    answer->bytes = bytes;
+    return copied;
+}
+
+/** Writes the source to staging and checks its hash; on any failure staging is removed and the answer settled. */
+static void copy_to_staging(FILE *source, const char *url, const char *staging, const char *sha256, int limited,
+                            uint64_t max_bytes, download_answer *answer) {
+    int out_of_memory;
+    FILE *target = runtime_open_file(staging, RUNTIME_FILE_WRITE, &out_of_memory);
+    if (target == NULL) {
+        if (out_of_memory) {
+            file_out_of_memory(answer);
+        } else {
+            refuse_unwritable(staging, answer);
+        }
+        return;
+    }
+    int copied = copy_and_hash(source, target, url, staging, limited, max_bytes, answer);
+    int closed = fclose(target) == 0;
+    if (copied && !closed) {
+        refuse_unwritable(staging, answer);
+        copied = 0;
+    }
+    if (copied && sha256 != NULL && strcmp(answer->sha256, sha256) != 0) {
+        answer->outcome = DOWNLOAD_HASH_MISMATCH;
+        copied = 0;
+    }
+    if (copied) {
+        answer->outcome = DOWNLOAD_RECEIVED;
     } else {
-        answer->outcome = NAULA_FETCH_RECEIVED;
+        spisor_remove_file_in_place(staging);
     }
 }
 
@@ -180,7 +247,8 @@ static void stall_if_asked(const char *url) {
 }
 #endif
 
-void runtime_fetch_file_url(const char *url, naula_fetch_sink *sink, naula_fetch_answer *answer) {
+void runtime_fetch_file_url(const char *url, const char *staging, const char *sha256, int limited,
+                            uint64_t max_bytes, download_answer *answer) {
     const char *path = path_after_authority(url, answer);
     char *local = path == NULL ? NULL : local_path_of(url, path, answer);
     if (local == NULL) {
@@ -188,16 +256,16 @@ void runtime_fetch_file_url(const char *url, naula_fetch_sink *sink, naula_fetch
     }
     stall_if_asked(url);
     int out_of_memory;
-    FILE *file = runtime_open_file(local, RUNTIME_FILE_READ, &out_of_memory);
+    FILE *source = runtime_open_file(local, RUNTIME_FILE_READ, &out_of_memory);
     spisor_memory_release(local);
-    if (file == NULL && out_of_memory) {
-        naula_fetch_out_of_memory(answer);
+    if (source == NULL && out_of_memory) {
+        file_out_of_memory(answer);
         return;
     }
-    if (file == NULL) {
-        naula_fetch_refuse(answer, FILE_URL_READ_FIX, "%s could not be read", url);
+    if (source == NULL) {
+        file_refuse(answer, FILE_URL_READ_FIX, "%s could not be read", url);
         return;
     }
-    copy_into_sink(file, url, sink, answer);
-    fclose(file);
+    copy_to_staging(source, url, staging, sha256, limited, max_bytes, answer);
+    fclose(source);
 }

@@ -1,5 +1,8 @@
 spisor_bound_tests()
 
+# download's test hooks, plain http among them, which a test takes for its loopback fixture.
+include_directories(${download_SOURCE_DIR}/src)
+
 function(runtime_test_with_allocator name allocator)
     cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS" "" "")
     add_executable(${name} ${name}.c ${RUNTIME_TEST_UNPARSED_ARGUMENTS} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)

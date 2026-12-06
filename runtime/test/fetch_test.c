@@ -12,12 +12,12 @@
 #include "definition_fixture.h"
 #include "directory_tree.h"
 #include "http_fixture.h"
-#include "naula/sha256.h"
+#include "download/sha256.h"
 #include "runtime/fetch.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
 #include "spisor/file.h"
-#include "transport_hooks.h"
+#include "hooks.h"
 #include "json_members.h"
 
 #if defined(_WIN32)
@@ -44,7 +44,7 @@ typedef struct answer {
 } answer;
 
 static char body[BODY_LENGTH];
-static char body_sha256[NAULA_SHA256_HEX_SIZE];
+static char body_sha256[DOWNLOAD_SHA256_HEX_SIZE];
 static char scratch[1024];
 static char destination[1200];
 static unsigned short server_port;
@@ -53,10 +53,10 @@ static void prepare_body(void) {
     for (size_t index = 0; index < BODY_LENGTH; index++) {
         body[index] = (char)('a' + index % 26);
     }
-    naula_sha256 hash;
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)body, BODY_LENGTH);
-    naula_sha256_hex(&hash, body_sha256);
+    download_sha256 hash;
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)body, BODY_LENGTH);
+    download_sha256_hex(&hash, body_sha256);
 }
 
 static void start_scratch(void) {
@@ -159,7 +159,7 @@ static void expect_stored_body(answer result, const char *label) {
     CHECK(result.answer.outcome == RUNTIME_FETCH_GET_STORED);
     check_text(result.answer.sha256, body_sha256, label);
     CHECK(result.answer.bytes == BODY_LENGTH);
-    char stored_sha256[NAULA_SHA256_HEX_SIZE] = "";
+    char stored_sha256[DOWNLOAD_SHA256_HEX_SIZE] = "";
     CHECK(spisor_sha256_file(destination, stored_sha256) == SPISOR_OK);
     check_text(stored_sha256, body_sha256, label);
     CHECK(has_no_partial_file());
@@ -424,9 +424,9 @@ static void a_file_url_naming_a_host_is_refused(void) {
 static void any_other_scheme_is_refused(void) {
     expect_refused(get(request_for("ftp://example.com/file.bin")), "uses the scheme ftp:", "ftp");
     expect_refused(get(request_for("no scheme at all")), "uses the scheme (none)", "no scheme");
-    naula_fetch_allow_plain_http(0);
+    download_allow_plain_http(0);
     expect_refused(get(request_for_path("/file")), "uses the scheme http:", "plain http");
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     expect_nothing_stored("other scheme");
 }
 
@@ -508,7 +508,7 @@ int main(void) {
 #endif
     prepare_body();
     start_scratch();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     run_against_the_server();
     a_redirect_loop_is_refused();
     a_file_url_is_copied_through_the_same_verification();
