@@ -552,7 +552,7 @@ static void a_destination_named_near_the_name_limit_is_stored(void) {
     char name[256];
     memset(name, 'n', 240);
     memcpy(name + 240, ".bin", 5);
-    char at[1200];
+    char at[sizeof scratch + sizeof name + 32];
     snprintf(at, sizeof at, "%s/cache/bundles/%s", scratch, name);
     expect_stored_at(at, "a name near the limit");
 }
