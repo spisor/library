@@ -8,7 +8,9 @@
 /**
  * Copies the file a file: url names to staging, a path of the caller's own that nothing else writes, hashing it as it
  * is written and keeping it only when it matches sha256 (NULL takes any), bounded by max_bytes when limited. The
- * answer is settled as download settles one, so a caller reads both the same way; on any failure staging is removed.
+ * answer is settled as download settles one, so a caller reads both the same way. staging is created only where
+ * nothing stands, never through a link at its name, and on POSIX readable by its owner alone; once created it is
+ * removed on any failure.
  *
  * @implNote download fetches no file: url, and a local catalog and the tests serve one, so this copy stays spisor's.
  */
@@ -22,5 +24,13 @@ void runtime_fetch_file_url(const char *url, const char *staging, const char *sh
  * does.
  */
 void runtime_fetch_stall_file_urls(const char *containing, unsigned milliseconds);
+
+/**
+ * Names every staging file `<destination's folder>/.fetch-<part>.partial`, so a test can plant something there; NULL
+ * restores the random part.
+ *
+ * @implNote Defined only when SPISOR_FETCH_TEST_HOOKS is set.
+ */
+void runtime_fetch_use_staging_part(const char *part);
 
 #endif

@@ -16,7 +16,7 @@
  */
 FILE *spisor_windows_open(const char *path, int writing, int *out_of_memory);
 
-/** Creates the UTF-8 path as spisor_windows_open does for writing, but only when nothing stands there yet. */
+/** Creates the UTF-8 path as spisor_windows_open does for writing, but only when nothing stands there yet, a link included. */
 FILE *spisor_windows_create_new(const char *path, int *out_of_memory);
 
 /**

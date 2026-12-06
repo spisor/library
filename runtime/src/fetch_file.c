@@ -196,11 +196,15 @@ static int copy_and_hash(FILE *source, FILE *target, const char *url, const char
     return copied;
 }
 
-/** Writes the source to staging and checks its hash; on any failure staging is removed and the answer settled. */
+/**
+ * Writes the source to staging and checks its hash. staging is created only where nothing stands, never through a link
+ * at its name, so something planted there makes the copy UNWRITABLE and is left as it was; once created, staging is
+ * removed on any failure, the answer settled.
+ */
 static void copy_to_staging(FILE *source, const char *url, const char *staging, const char *sha256, int limited,
                             uint64_t max_bytes, download_answer *answer) {
     int out_of_memory;
-    FILE *target = runtime_open_file(staging, RUNTIME_FILE_WRITE, &out_of_memory);
+    FILE *target = runtime_open_file(staging, RUNTIME_FILE_CREATE_NEW, &out_of_memory);
     if (target == NULL) {
         if (out_of_memory) {
             file_out_of_memory(answer);
