@@ -363,7 +363,9 @@ into the checkout: the package's dependencies installed with `npm ci` and its so
 jar built by the checkout's own Gradle wrapper into `test/bindings/weivel-java`. The TypeScript tests need the node
 weivel/typescript's `engines` names and npm on the `PATH`, and the Java tests a JDK of release 22 or later at
 `SPISOR_BINDINGS_JAVA_HOME`, which defaults to `JAVA_HOME`. Without them, without a checkout, on a sanitized build
-or on a 32-bit platform each test is registered as skipped, saying why. Nothing under `test/bindings/` is linked
+or on a 32-bit platform each test is registered as skipped, saying why, and so are the Java tests when the weivel/java
+checkout is built against another weivel/standard than the one `repo.json` pins, since its binding would refuse a
+description kind that standard added. Nothing under `test/bindings/` is linked
 into, staged beside or installed with any shipped artifact.
 `install_pins_test` fails when the tree this repository's `repo.json` describes carries one repository at more than
 one commit, so every binary an install carries builds from one commit of each: one library, one forebay-library, one
