@@ -282,18 +282,27 @@ set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRU
 set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
     src/standard_scope.c src/scope_http.c src/http_access.c src/http_transfer.c)
-add_library(runtime_standard OBJECT ${runtime_standard_sources})
-target_link_libraries(runtime_standard PUBLIC runtime_objects weivel_standard)
-target_include_directories(runtime_standard PRIVATE ${PROJECT_SOURCE_DIR}/src)
-# No function answers runtime_http, so its description is not exported: a scope hands it over beside each definition.
-weivel_describe(runtime_standard
-    HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/http.h
-    PREFIX runtime_http_described_
-    STATUS spisor_status
-    REFUSAL spisor_refusal
-    SERVICE runtime_http SYMBOL runtime_http_description)
-set_target_properties(runtime_standard PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
-spisor_strict_warnings(runtime_standard)
+function(runtime_standard_objects target)
+    add_library(${target} OBJECT ${runtime_standard_sources})
+    target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    # No function answers runtime_http, so its description is not exported: a scope hands it over beside each
+    # definition.
+    weivel_describe(${target}
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/http.h
+        PREFIX runtime_http_described_
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        SERVICE runtime_http SYMBOL runtime_http_description)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    spisor_strict_warnings(${target})
+endfunction()
+
+runtime_standard_objects(runtime_standard)
+runtime_standard_objects(runtime_standard_test_hooks)
+target_compile_definitions(runtime_standard_test_hooks PRIVATE RUNTIME_BUILDING RUNTIME_SCOPE_TEST_HOOKS)
+set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE
+    SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING)
 
 add_library(runtime_standard_host OBJECT src/host_run.c src/host_run_progress.c src/host_front_door.c
     src/standard_host.c)

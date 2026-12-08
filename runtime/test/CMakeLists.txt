@@ -61,7 +61,7 @@ target_link_libraries(scope_test PRIVATE weivel_standard spisor_described_checks
 runtime_test(scope_services_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_services_test PRIVATE weivel_standard)
 runtime_test_with_allocator(scope_http_test spisor_allocator_counting TEST_HOOKS http_fixture.c
-    $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_http_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_http_test PRIVATE Ws2_32)
