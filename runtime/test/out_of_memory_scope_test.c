@@ -71,6 +71,15 @@ static spisor_status answered(weivel_status status, weivel_standard_service_refu
     return (spisor_status)status;
 }
 
+/** As answered, for a refusal a scope's definition filled, released through that definition so its hold drops. */
+static spisor_status answered_through(weivel_status status, weivel_standard_service_refusal *refusal,
+                                      void (*release)(void *context, weivel_standard_service_refusal *refusal),
+                                      void *context) {
+    put(refusal->detail);
+    release(context, refusal);
+    return (spisor_status)status;
+}
+
 static spisor_status run_open(const char *manifest) {
     const weivel_standard_scopes *scopes = scopes_definition();
     weivel_standard_scope scope;
@@ -116,7 +125,7 @@ static spisor_status run_all(void) {
     }
     status = empty_unless_answered(status, &settings, sizeof settings);
     config->release_settings(config->context, &settings);
-    return answered((weivel_status)status, &refusal);
+    return answered_through((weivel_status)status, &refusal, config->release_refusal, config->context);
 }
 
 static spisor_status run_get(void) {
@@ -129,7 +138,7 @@ static spisor_status run_get(void) {
     put_value(&answer.value);
     status = empty_unless_answered(status, &answer, sizeof answer);
     config->release_answer(config->context, &answer);
-    return answered((weivel_status)status, &refusal);
+    return answered_through((weivel_status)status, &refusal, config->release_refusal, config->context);
 }
 
 static spisor_status run_get_tree(void) {
@@ -147,7 +156,7 @@ static spisor_status run_get_tree(void) {
     }
     status = empty_unless_answered(status, &tree, sizeof tree);
     config->release_tree(config->context, &tree);
-    return answered((weivel_status)status, &refusal);
+    return answered_through((weivel_status)status, &refusal, config->release_refusal, config->context);
 }
 
 static spisor_status run_settings_file(void) {
@@ -163,14 +172,15 @@ static spisor_status run_settings_file(void) {
     }
     status = empty_unless_answered(status, &file, sizeof file);
     config->release_settings_file(config->context, &file);
-    return answered((weivel_status)status, &refusal);
+    return answered_through((weivel_status)status, &refusal, config->release_refusal, config->context);
 }
 
 static spisor_status run_set(void) {
     const weivel_standard_config *config = opened.config;
     weivel_standard_setting_value value = {WEIVEL_STANDARD_SETTING_TEXT, 0, 0.0, "blue", 4};
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
-    return answered(config->set(config->context, "theme", &value, &refusal), &refusal);
+    weivel_status answer = config->set(config->context, "theme", &value, &refusal);
+    return answered_through(answer, &refusal, config->release_refusal, config->context);
 }
 
 static spisor_status run_secret_get(void) {
@@ -185,19 +195,21 @@ static spisor_status run_secret_get(void) {
     }
     status = empty_unless_answered(status, &secret, sizeof secret);
     secrets->release_secret(secrets->context, &secret);
-    return answered((weivel_status)status, &refusal);
+    return answered_through((weivel_status)status, &refusal, secrets->release_refusal, secrets->context);
 }
 
 static spisor_status run_secret_set(void) {
     const weivel_standard_secrets *secrets = opened.secrets;
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
-    return answered(secrets->set(secrets->context, "api", (const uint8_t *)"value", 5, &refusal), &refusal);
+    weivel_status answer = secrets->set(secrets->context, "api", (const uint8_t *)"value", 5, &refusal);
+    return answered_through(answer, &refusal, secrets->release_refusal, secrets->context);
 }
 
 static spisor_status run_secret_remove(void) {
     const weivel_standard_secrets *secrets = opened.secrets;
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
-    return answered(secrets->remove(secrets->context, "gone", &refusal), &refusal);
+    weivel_status answer = secrets->remove(secrets->context, "gone", &refusal);
+    return answered_through(answer, &refusal, secrets->release_refusal, secrets->context);
 }
 
 static spisor_status run_paths(void) {
@@ -223,7 +235,8 @@ static spisor_status run_log_write(void) {
     weivel_standard_entry entry = {"count", 5, {WEIVEL_STANDARD_VALUE_NUMBER, 0, 2.0, NULL, 0, NULL, NULL, 0}};
     weivel_standard_value fields = {WEIVEL_STANDARD_VALUE_RECORD, 0, 0.0, NULL, 0, NULL, &entry, 1};
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
-    return answered(log->write(log->context, WEIVEL_STANDARD_LOG_INFO, "written", &fields, &refusal), &refusal);
+    weivel_status answer = log->write(log->context, WEIVEL_STANDARD_LOG_INFO, "written", &fields, &refusal);
+    return answered_through(answer, &refusal, log->release_refusal, log->context);
 }
 
 /** Waits for the log's writer to write what the run handed it, by ending the host and beginning it again. */
