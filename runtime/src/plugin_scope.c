@@ -10,6 +10,112 @@
 #define RELEASED_DETAIL "the plugin's scope was released"
 #define RELEASED_FIX "call the plugin's services through a scope that is open"
 
+#if defined(RUNTIME_SCOPE_TEST_HOOKS)
+#include "scope_test_hooks.h"
+
+/** The one call a test holds inside its scope, and what the test reads of it; `lock` guards every member. */
+static struct {
+    runtime_mutex lock;
+    runtime_condition changed;
+    int prepared;
+    int armed;
+    const runtime_plugin_scope *scope;
+    int held;
+    int release_waiting;
+    int release_returned;
+    int let_go;
+    int left;
+} hold = {.lock = RUNTIME_MUTEX_INIT};
+
+void runtime_scope_test_hold_next_call(void) {
+    runtime_mutex_lock(&hold.lock);
+    if (!hold.prepared) {
+        runtime_condition_init(&hold.changed);
+        hold.prepared = 1;
+    }
+    hold.armed = 1;
+    hold.scope = NULL;
+    hold.held = 0;
+    hold.release_waiting = 0;
+    hold.release_returned = 0;
+    hold.let_go = 0;
+    hold.left = 0;
+    runtime_mutex_unlock(&hold.lock);
+}
+
+/** Waits up to `milliseconds` until `first` or `second` is set, and answers whether `first` is. */
+static int await_flag(const int *first, const int *second, double milliseconds) {
+    double deadline = runtime_clock_milliseconds() + milliseconds;
+    runtime_mutex_lock(&hold.lock);
+    while (!*first && !*second && runtime_clock_milliseconds() < deadline) {
+        runtime_condition_wait_for(&hold.changed, &hold.lock, deadline - runtime_clock_milliseconds());
+    }
+    int set = *first;
+    runtime_mutex_unlock(&hold.lock);
+    return set;
+}
+
+int runtime_scope_test_await_held(double milliseconds) {
+    return await_flag(&hold.held, &hold.held, milliseconds);
+}
+
+int runtime_scope_test_await_release_waiting(double milliseconds) {
+    return await_flag(&hold.release_waiting, &hold.release_returned, milliseconds);
+}
+
+void runtime_scope_test_release_returned(void) {
+    runtime_mutex_lock(&hold.lock);
+    hold.release_returned = 1;
+    runtime_condition_wake_all(&hold.changed);
+    runtime_mutex_unlock(&hold.lock);
+}
+
+void runtime_scope_test_let_held_go(void) {
+    runtime_mutex_lock(&hold.lock);
+    hold.let_go = 1;
+    runtime_condition_wake_all(&hold.changed);
+    runtime_mutex_unlock(&hold.lock);
+}
+
+int runtime_scope_test_held_call_left(void) {
+    runtime_mutex_lock(&hold.lock);
+    int left = hold.left;
+    runtime_mutex_unlock(&hold.lock);
+    return left;
+}
+
+static void hold_if_armed(const runtime_plugin_scope *scope) {
+    runtime_mutex_lock(&hold.lock);
+    if (hold.armed) {
+        hold.armed = 0;
+        hold.scope = scope;
+        hold.held = 1;
+        runtime_condition_wake_all(&hold.changed);
+        while (!hold.let_go) {
+            runtime_condition_wait(&hold.changed, &hold.lock);
+        }
+    }
+    runtime_mutex_unlock(&hold.lock);
+}
+
+static void mark_if_held(const runtime_plugin_scope *scope, int *flag) {
+    runtime_mutex_lock(&hold.lock);
+    if (hold.prepared && hold.scope == scope) {
+        *flag = 1;
+        runtime_condition_wake_all(&hold.changed);
+    }
+    runtime_mutex_unlock(&hold.lock);
+}
+
+#define HOLD_IF_ARMED(scope) hold_if_armed(scope)
+#define MARK_LEFT(scope) mark_if_held(scope, &hold.left)
+#define MARK_RELEASE_WAITING(scope) mark_if_held(scope, &hold.release_waiting)
+#else
+#define HOLD_IF_ARMED(scope) ((void)0)
+#define MARK_LEFT(scope) ((void)0)
+#define MARK_RELEASE_WAITING(scope) ((void)0)
+#endif
+
 runtime_config_request runtime_plugin_scope_request(const runtime_plugin_scope *scope) {
     runtime_config_request request = runtime_config_request_of(scope->host.home, scope->host.portable);
     request.plugin = scope->manifest.id;
@@ -35,6 +141,9 @@ spisor_status runtime_plugin_scope_enter(runtime_plugin_scope *scope, spisor_ref
         scope->calls.running++;
     }
     runtime_mutex_unlock(&scope->calls.lock);
+    if (!ended) {
+        HOLD_IF_ARMED(scope);
+    }
     if (ended && runtime_refusal_storage(refusal) == NULL && refusal != NULL &&
         spisor_has_shape(refusal->size, REFUSAL_SHAPE) && refusal->detail == NULL) {
         refusal->detail = RELEASED_DETAIL;
@@ -102,6 +211,7 @@ void runtime_plugin_scope_release_spisor_refusal(void *context, spisor_refusal *
 }
 
 void runtime_plugin_scope_leave(runtime_plugin_scope *scope) {
+    MARK_LEFT(scope);
     runtime_mutex_lock(&scope->calls.lock);
     scope->calls.running--;
     if (scope->calls.running == 0) {
@@ -120,6 +230,7 @@ void runtime_plugin_scope_close(runtime_plugin_scope *scope) {
     runtime_scope_http_end(scope);
     runtime_mutex_lock(&scope->calls.lock);
     while (scope->calls.running > 0) {
+        MARK_RELEASE_WAITING(scope);
         runtime_condition_wait(&scope->calls.idle, &scope->calls.lock);
     }
     runtime_mutex_unlock(&scope->calls.lock);
