@@ -2,13 +2,8 @@
 #define HOST_TEST_C_PLUGIN_FIXTURE_H
 
 #include "host_fixture.h"
+#include "process_image.h"
 #include "spisor/allocation.h"
-
-#if defined(__APPLE__)
-#include <libproc.h>
-#elif !defined(_WIN32)
-#include <unistd.h>
-#endif
 
 #if defined(_WIN32)
 #define SHARED_LIBRARY_PREFIX ""
@@ -161,45 +156,6 @@ static inline void list_c_plugin(host_world *world, const char *id, const char *
     spisor_memory_release(manifest_path);
     spisor_memory_release(folder);
     spisor_memory_release(manifest);
-}
-
-/** The executable process pid runs, its separators made `/`; NULL when it cannot be read, freed otherwise. */
-static inline char *process_image_of(long pid) {
-    char *image = NULL;
-#if defined(_WIN32)
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
-    wchar_t wide[4096];
-    DWORD units = 4096;
-    if (process != NULL && QueryFullProcessImageNameW(process, 0, wide, &units)) {
-        int bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int)units, NULL, 0, NULL, NULL);
-        image = bytes <= 0 ? NULL : spisor_memory_allocate((size_t)bytes + 1);
-        if (image != NULL) {
-            WideCharToMultiByte(CP_UTF8, 0, wide, (int)units, image, bytes, NULL, NULL);
-            image[bytes] = 0;
-        }
-    }
-    if (process != NULL) {
-        CloseHandle(process);
-    }
-#elif defined(__APPLE__)
-    char path[PROC_PIDPATHINFO_MAXSIZE];
-    if (proc_pidpath((int)pid, path, sizeof path) > 0) {
-        image = copy_text(path);
-    }
-#else
-    char link[64];
-    char path[4096];
-    snprintf(link, sizeof link, "/proc/%ld/exe", pid);
-    ssize_t length = readlink(link, path, sizeof path - 1);
-    if (length > 0) {
-        path[length] = 0;
-        image = copy_text(path);
-    }
-#endif
-    for (char *at = image; at != NULL && *at != 0; at++) {
-        *at = *at == '\\' ? '/' : *at;
-    }
-    return image;
 }
 
 /**
