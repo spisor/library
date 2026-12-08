@@ -12,13 +12,13 @@
 #define GREET_ACTION ", \"actions\": {\"greet\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\", " \
                      "\"argument\": {\"name\": \"world\"}}}}"
 
-/** The C fixture plugin as id in language providing `<id>:greeter`, declaring the action greet that calls it when it greets. */
+/** The C fixture plugin as id in language providing `<id>:greeter`, and the action greet calling it when it greets. */
 static void list_greeting_plugin(host_world *world, const char *id, const char *language, int greets) {
     char actions[512] = "";
     if (greets) {
         snprintf(actions, sizeof actions, GREET_ACTION, id);
     }
-    list_c_plugin(world, id, language, "greeter", actions);
+    list_c_plugin(world, id, language, "greeter", "[]", actions);
 }
 
 /**
@@ -139,7 +139,8 @@ static void expect_front_door_activated_first(const host_world *world) {
     long serving = place_in(activations, SERVING_PLUGIN " ");
     long second = place_in(activations, SECOND_PLUGIN " ");
     if (front < 0 || serving < 0 || second < front || second < serving) {
-        fprintf(stderr, "the front door's layer did not activate first:\n%s\n", activations == NULL ? "(none)" : activations);
+        fprintf(stderr, "the front door's layer did not activate first:\n%s\n",
+                activations == NULL ? "(none)" : activations);
         check_failures++;
     }
     spisor_memory_release(activations);

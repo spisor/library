@@ -45,6 +45,7 @@ host_executable(layer_fixture layer-fixture layer_fixture.c $<TARGET_OBJECTS:hos
 # A C plugin links weivel/c's shared layer, which the c-host bundle carries beside weivel-host.
 add_library(c_fixture_plugin SHARED c_fixture_plugin.c)
 target_link_libraries(c_fixture_plugin PRIVATE weivel_c_shared)
+target_include_directories(c_fixture_plugin PRIVATE ${PROJECT_SOURCE_DIR}/include)
 set_target_properties(c_fixture_plugin PROPERTIES C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(c_fixture_plugin)
 
@@ -88,6 +89,19 @@ set_tests_properties(host_launch_test PROPERTIES TIMEOUT 900)
 host_test(action_test)
 host_test(language_layers_test)
 add_dependencies(language_layers_test language_host_test_bundles c_fixture_plugin stage_bundle)
+
+set(plain_http_bundles $<TARGET_FILE_DIR:spisor_host_test>/plain-http-bundles)
+add_custom_target(plain_http_runtime_bundle
+    COMMAND stage_bundle library ${plain_http_bundles}/runtime ${PROJECT_SOURCE_DIR}/runtime/library.json
+        $<TARGET_FILE:runtime_plain_http>
+    VERBATIM)
+add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
+host_test(c_plugin_http_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c)
+target_compile_definitions(c_plugin_http_test PRIVATE PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}")
+if(WIN32)
+    target_link_libraries(c_plugin_http_test PRIVATE Ws2_32)
+endif()
+add_dependencies(c_plugin_http_test plain_http_runtime_bundle c_fixture_plugin)
 host_test(ui_command_test)
 host_test(hook_test)
 host_test(install_command_test)

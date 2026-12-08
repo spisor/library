@@ -130,19 +130,20 @@ static inline void list_c_host_program_as(host_world *world, const char *languag
 }
 
 /**
- * The C fixture plugin as id in language: its manifest providing `<id>:<service>`, with `members`, further JSON members
- * beginning with a comma or empty, written after its services; its entry the plugin library.
+ * The C fixture plugin as id in language: its manifest providing `<id>:<service>` and consuming the JSON array
+ * `consumes`, with `members`, further JSON members beginning with a comma or empty, written after its services; its
+ * entry the plugin library.
  */
 static inline void list_c_plugin(host_world *world, const char *id, const char *language, const char *service,
-                                 const char *members) {
+                                 const char *consumes, const char *members) {
     install_base *base = &world->base;
     const char *library = file_name_of(C_FIXTURE_PLUGIN_PATH);
-    size_t capacity = strlen(members) + 1024;
+    size_t capacity = strlen(consumes) + strlen(members) + 1024;
     char *manifest = spisor_memory_allocate(capacity);
     snprintf(manifest, capacity,
              "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"1.0.0\", \"language\": \"%s\", "
-             "\"entry\": \"%s\", \"services\": {\"provides\": [\"%s:%s\"]}%s}",
-             id, id, language, library, id, service, members);
+             "\"entry\": \"%s\", \"services\": {\"provides\": [\"%s:%s\"], \"consumes\": %s}%s}",
+             id, id, language, library, id, service, consumes, members);
     char rest[256];
     snprintf(rest, sizeof rest, "inputs/%s", id);
     char *folder = runtime_joined(base->root, rest);

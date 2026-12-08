@@ -2,8 +2,12 @@
  * @file
  * A plugin written in C, built as a shared library on weivel/c's shared layer and run by weivel/c's host program:
  * each activation is appended to the file C_FIXTURE_ACTIVATIONS_VARIABLE names, and every service its manifest provides
- * is registered as methods offering `greet`, which answers "hello, <name>, from <import name>", the name its arguments'
- * `name` gives, or "hello from <import name>" without one.
+ * is registered as methods offering `greet` and `fetch`. `greet` answers "hello, <name>, from <import name>", the name
+ * its arguments' `name` gives, or "hello from <import name>" without one. `fetch` GETs its arguments' `url` through the
+ * `http` its scope offers it and answers the whole body as text, or "refused: <detail>" when the http refused.
+ *
+ * @implNote `fetch` answers a refusal as its result rather than as a failure, since a run that tells `finished` of a
+ * failure leaves the action nothing to print, and the test reads what the http said.
  */
 
 #if !defined(_WIN32)
@@ -18,6 +22,8 @@
 #include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
 
+#include "runtime/http.h"
+
 #if defined(_WIN32)
 #include <process.h>
 #define C_FIXTURE_EXPORT __declspec(dllexport)
@@ -31,7 +37,9 @@
 /** The environment variable naming the file each activation appends "<import name> <pid>" to. */
 #define C_FIXTURE_ACTIVATIONS_VARIABLE "SPISOR_FIXTURE_ACTIVATIONS"
 #define MOST_ACTIVATIONS 8
-#define OPERATION_COUNT 1
+#define OPERATION_COUNT 2
+#define FETCH_DEADLINE_MILLISECONDS 20000
+#define FETCH_IDLE_MILLISECONDS 10000
 
 /** One activation of the plugin: its context, the methods it registered, and the import name they answer with. */
 typedef struct activation {
@@ -110,9 +118,95 @@ static weivel_c_status greet(void *data, const weivel_standard_value *arguments,
     return answer_text(answer, text);
 }
 
+static char *copy_of(const char *text, size_t length) {
+    char *copy = malloc(length + 1);
+    if (copy != NULL) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+    }
+    return copy;
+}
+
+static char *refused_text(const spisor_refusal *refusal) {
+    const char *detail = refusal->detail == NULL ? "no detail given" : refusal->detail;
+    size_t capacity = strlen(detail) + 16;
+    char *text = malloc(capacity);
+    if (text != NULL) {
+        snprintf(text, capacity, "refused: %s", detail);
+    }
+    return text;
+}
+
+/** Appends every chunk of the response to a new block, NULL with *refused set to why when a read was refused. */
+static char *read_body(const runtime_http *http, const runtime_http_response *response, char **refused) {
+    char *body = copy_of("", 0);
+    size_t length = 0;
+    spisor_status status = SPISOR_OK;
+    while (body != NULL && status == SPISOR_OK) {
+        runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        status = http->read(http->context, response, &chunk, &refusal);
+        char *grown = status == SPISOR_OK ? realloc(body, length + chunk.length + 1) : body;
+        if (grown == NULL || (status != SPISOR_OK && status != SPISOR_NONE)) {
+            *refused = grown == NULL ? NULL : refused_text(&refusal);
+            free(grown == NULL ? body : grown);
+            grown = NULL;
+        } else if (status == SPISOR_OK) {
+            memcpy(grown + length, chunk.bytes, chunk.length);
+            length += chunk.length;
+            grown[length] = 0;
+        }
+        body = grown;
+        http->release_chunk(http->context, &chunk);
+        http->release_refusal(http->context, &refusal);
+    }
+    return body;
+}
+
+/** GETs url through http: the whole body, or "refused: <detail>" when the http refused; NULL out of memory. */
+static char *fetched(const runtime_http *http, const char *url) {
+    runtime_http_request request = SPISOR_INIT(runtime_http_request);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    request.url = url;
+    request.deadline_milliseconds = FETCH_DEADLINE_MILLISECONDS;
+    request.idle_milliseconds = FETCH_IDLE_MILLISECONDS;
+    char *refused = NULL;
+    char *body = NULL;
+    if (http->open(http->context, &request, &response, &refusal) == SPISOR_OK) {
+        body = read_body(http, &response, &refused);
+    } else {
+        refused = refused_text(&refusal);
+    }
+    http->release_response(http->context, &response);
+    http->release_refusal(http->context, &refusal);
+    return refused != NULL ? refused : body;
+}
+
+static weivel_c_status fail(weivel_c_operation_answer *answer, const char *reason) {
+    answer->reason = reason;
+    return WEIVEL_C_STATUS_FAILED;
+}
+
+static weivel_c_status fetch(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
+    const activation *self = data;
+    const weivel_standard_value *url = text_member(arguments, "url");
+    void *service = NULL;
+    if (url == NULL) {
+        return fail(answer, "fetch needs a url");
+    }
+    if (weivel_c_context_get_service(self->context, RUNTIME_HTTP_SERVICE, &service, NULL) != WEIVEL_C_STATUS_OK) {
+        return fail(answer, "the plugin's scope offers it no http");
+    }
+    char *target = copy_of(url->text, url->length);
+    char *text = target == NULL ? NULL : fetched(service, target);
+    free(target);
+    return answer_text(answer, text);
+}
+
 static void describe_methods(activation *self) {
-    static const char *const NAMES[OPERATION_COUNT] = {"greet"};
-    static const weivel_c_operation_function CALLS[OPERATION_COUNT] = {greet};
+    static const char *const NAMES[OPERATION_COUNT] = {"greet", "fetch"};
+    static const weivel_c_operation_function CALLS[OPERATION_COUNT] = {greet, fetch};
     for (size_t index = 0; index < OPERATION_COUNT; index++) {
         self->operations[index].size = (uint32_t)sizeof self->operations[index];
         self->operations[index].name = NAMES[index];
@@ -153,7 +247,8 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     return WEIVEL_C_ENTRY_DONE;
 }
 
-static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
+static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,
+                           const char **reason) {
     (void)data;
     (void)completion;
     (void)reason;
