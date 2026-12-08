@@ -7,7 +7,7 @@
 #include "spisor/definition.h"
 #include "thread.h"
 
-#define CANCELLED_DETAIL "the response was cancelled before its body was read whole"
+#define CANCELLED_DETAIL "the request was cancelled before its response was read whole"
 #define CANCELLED_FIX "send the request again to read its body"
 
 /** The request's texts and bytes, copied so the transfer outlives the call that opened it. */
@@ -43,12 +43,20 @@ typedef struct held_chunk {
     int held;
 } held_chunk;
 
+/** runtime/http.h's cancel: whether it was cancelled, and the one transfer it serves, which its lock guards. */
+struct runtime_http_cancel {
+    runtime_mutex lock;
+    int cancelled;
+    runtime_http_transfer *serving;
+};
+
 struct runtime_http_transfer {
     runtime_mutex lock;
     runtime_condition changed;
     runtime_thread thread;
     int thread_started;
     download_cancel *token;
+    runtime_http_cancel *cancel;
     owned_request owned;
     download_request request;
     int head_arrived;
@@ -342,6 +350,40 @@ static int waited_for_head(runtime_http_transfer *transfer) {
     return arrived;
 }
 
+/** Makes `cancel` serve `transfer`, unless it was cancelled already or serves another transfer. */
+static spisor_status serve_with(runtime_http_cancel *cancel, runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    if (cancel == NULL) {
+        return SPISOR_OK;
+    }
+    runtime_mutex_lock(&cancel->lock);
+    if (cancel->cancelled) {
+        status = spisor_refuse_as(refusal, SPISOR_REFUSED, CANCELLED_DETAIL, CANCELLED_FIX);
+    } else if (cancel->serving != NULL) {
+        status = spisor_refuse_as(refusal, SPISOR_MALFORMED,
+                                  "the request names a cancel that serves another request whose response is open",
+                                  "open a cancel for each request, or release the other response first");
+    } else {
+        cancel->serving = transfer;
+        transfer->cancel = cancel;
+    }
+    runtime_mutex_unlock(&cancel->lock);
+    return status;
+}
+
+static void stop_serving(runtime_http_transfer *transfer) {
+    runtime_http_cancel *cancel = transfer->cancel;
+    if (cancel == NULL) {
+        return;
+    }
+    runtime_mutex_lock(&cancel->lock);
+    if (cancel->serving == transfer) {
+        cancel->serving = NULL;
+    }
+    transfer->cancel = NULL;
+    runtime_mutex_unlock(&cancel->lock);
+}
+
 spisor_status runtime_http_transfer_open(const runtime_http_request *request, runtime_http_transfer **transfer,
                                          spisor_refusal *refusal) {
     runtime_http_transfer *started = new_transfer(request);
@@ -349,6 +391,11 @@ spisor_status runtime_http_transfer_open(const runtime_http_request *request, ru
     *transfer = NULL;
     if (started == NULL) {
         return SPISOR_OUT_OF_MEMORY;
+    }
+    status = serve_with(request->cancel, started, refusal);
+    if (status != SPISOR_OK) {
+        runtime_http_transfer_free(started);
+        return status;
     }
     started->thread_started = runtime_thread_start(&started->thread, run_transfer, started);
     if (!started->thread_started) {
@@ -425,12 +472,42 @@ spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_
     return status;
 }
 
-void runtime_http_transfer_cancel(runtime_http_transfer *transfer) {
+static void cancel_transfer(runtime_http_transfer *transfer) {
     runtime_mutex_lock(&transfer->lock);
     transfer->cancelled = 1;
     runtime_condition_wake_all(&transfer->changed);
     runtime_mutex_unlock(&transfer->lock);
     download_cancel_stop(transfer->token);
+}
+
+runtime_http_cancel *runtime_http_cancel_create(void) {
+    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    runtime_http_cancel *cancel = spisor_memory_allocate_zeroed(1, sizeof *cancel);
+    if (cancel != NULL) {
+        cancel->lock = unlocked;
+    }
+    return cancel;
+}
+
+void runtime_http_cancel_stop(runtime_http_cancel *cancel) {
+    runtime_mutex_lock(&cancel->lock);
+    cancel->cancelled = 1;
+    if (cancel->serving != NULL) {
+        cancel_transfer(cancel->serving);
+    }
+    runtime_mutex_unlock(&cancel->lock);
+}
+
+void runtime_http_cancel_free(runtime_http_cancel *cancel) {
+    if (cancel == NULL) {
+        return;
+    }
+    runtime_mutex_lock(&cancel->lock);
+    if (cancel->serving != NULL) {
+        cancel->serving->cancel = NULL;
+    }
+    runtime_mutex_unlock(&cancel->lock);
+    spisor_memory_release(cancel);
 }
 
 static void stop_and_wait(runtime_http_transfer *transfer) {
@@ -452,6 +529,7 @@ void runtime_http_transfer_free(runtime_http_transfer *transfer) {
     if (transfer == NULL) {
         return;
     }
+    stop_serving(transfer);
     stop_and_wait(transfer);
     if (transfer->thread_started) {
         runtime_thread_join(&transfer->thread);

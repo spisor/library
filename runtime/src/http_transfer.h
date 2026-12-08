@@ -15,10 +15,12 @@
 typedef struct runtime_http_transfer runtime_http_transfer;
 
 /**
- * Starts a checked request on a thread of its own, copying all of it, and waits for the response's head.
+ * Starts a checked request on a thread of its own, copying all of it, and waits for the response's head. The request's
+ * cancel, when it names one, serves this transfer until it is freed.
  *
- * @return OK with `*transfer` running; REFUSED with intisy/download's detail and fix for a transfer that ended before
- * its head; OUT_OF_MEMORY. `*transfer` is NULL unless the answer is OK, and then nothing of it runs.
+ * @return OK with `*transfer` running; MALFORMED for a cancel serving another transfer; REFUSED for a cancel already
+ * cancelled or cancelled while waiting, saying so; REFUSED with intisy/download's detail and fix for a transfer that
+ * ended before its head; OUT_OF_MEMORY. `*transfer` is NULL unless the answer is OK, and then nothing of it runs.
  */
 spisor_status runtime_http_transfer_open(const runtime_http_request *request, runtime_http_transfer **transfer,
                                          spisor_refusal *refusal);
@@ -37,8 +39,17 @@ const runtime_http_header *runtime_http_transfer_headers(const runtime_http_tran
 spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_t **bytes, size_t *length,
                                          spisor_refusal *refusal);
 
-/** Stops the transfer, so a read waiting on it, and every later one, answers REFUSED. */
-void runtime_http_transfer_cancel(runtime_http_transfer *transfer);
+/** A new cancel, not cancelled and serving nothing; NULL when memory ran out. */
+runtime_http_cancel *runtime_http_cancel_create(void);
+
+/**
+ * Cancels from any thread, and stops the transfer the cancel serves: a wait for its head, or a read waiting on it and
+ * every later one, answers REFUSED saying it was cancelled.
+ */
+void runtime_http_cancel_stop(runtime_http_cancel *cancel);
+
+/** Frees a cancel; a transfer it still serves goes on without it. NULL does nothing. */
+void runtime_http_cancel_free(runtime_http_cancel *cancel);
 
 /**
  * Stops a transfer still running, waits until no read is inside it and its thread ended, and frees it. NULL does

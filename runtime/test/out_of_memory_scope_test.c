@@ -279,8 +279,15 @@ static spisor_status read_through(const runtime_http *http) {
     runtime_http_request request = SPISOR_INIT(runtime_http_request);
     const char *asked[] = {"X-Case"};
     runtime_http_response response;
+    runtime_http_cancel *cancel = NULL;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status;
+    spisor_status status = http->open_cancel(http->context, &cancel, &refusal);
+    if (status != SPISOR_OK) {
+        CHECK(cancel == NULL);
+        http->release_refusal(http->context, &refusal);
+        return status;
+    }
+    request.cancel = cancel;
     request.url = http_url;
     request.response_header_names = asked;
     request.response_header_name_count = 1;
@@ -295,6 +302,7 @@ static spisor_status read_through(const runtime_http *http) {
     put(refusal.detail);
     http->release_response(http->context, &response);
     http->release_refusal(http->context, &refusal);
+    http->release_cancel(http->context, cancel);
     return status;
 }
 

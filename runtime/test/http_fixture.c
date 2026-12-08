@@ -39,12 +39,19 @@ typedef int fixture_socket;
 #define HOLD_LIMIT_MILLISECONDS 10000
 #define LOG_LIMIT 65536
 
+/** What a route's answer holds back until the fixture is stopped. */
+typedef enum fixture_hold {
+    HOLD_NOTHING,
+    HOLD_HEAD,
+    HOLD_BODY
+} fixture_hold;
+
 struct http_fixture {
     const http_route *routes;
     size_t route_count;
     unsigned served[HTTP_ROUTE_LIMITED_COUNT];
     int is_proxy;
-    int holds_body;
+    fixture_hold hold;
     fixture_socket listener;
     unsigned short port;
     volatile int stopping;
@@ -172,6 +179,10 @@ static void answer_route(const http_fixture *fixture, fixture_socket connection,
     if (route->stall_milliseconds > 0) {
         runtime_pause_milliseconds(route->stall_milliseconds);
     }
+    if (fixture->hold == HOLD_HEAD) {
+        hold_until_stopped(fixture);
+        return;
+    }
     int length = snprintf(status_line, sizeof status_line, "HTTP/1.1 %d Fixture\r\nConnection: close\r\n%s",
                           route->status, route->extra_headers == NULL ? "" : route->extra_headers);
     if (route->etag != NULL) {
@@ -189,7 +200,7 @@ static void answer_route(const http_fixture *fixture, fixture_socket connection,
     }
     snprintf(status_line + length, sizeof status_line - (size_t)length, "\r\n");
     send_all(connection, status_line, strlen(status_line));
-    if (fixture->holds_body) {
+    if (fixture->hold == HOLD_BODY) {
         hold_until_stopped(fixture);
         return;
     }
@@ -268,7 +279,7 @@ static int open_listener(http_fixture *fixture) {
 }
 
 /** @implNote A client that gave up closes its end mid-answer, and macOS has no MSG_NOSIGNAL to stop that write raising SIGPIPE. */
-static http_fixture *start(const http_route *routes, size_t count, int is_proxy, int holds_body) {
+static http_fixture *start(const http_route *routes, size_t count, int is_proxy, fixture_hold hold) {
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
@@ -284,7 +295,7 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
     fixture->routes = routes;
     fixture->route_count = count;
     fixture->is_proxy = is_proxy;
-    fixture->holds_body = holds_body;
+    fixture->hold = hold;
     if (!open_listener(fixture)) {
         spisor_memory_release(fixture);
         return NULL;
@@ -304,15 +315,19 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
 }
 
 http_fixture *http_fixture_start(const http_route *routes, size_t count) {
-    return start(routes, count, 0, 0);
+    return start(routes, count, 0, HOLD_NOTHING);
+}
+
+http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t count) {
+    return start(routes, count, 0, HOLD_HEAD);
 }
 
 http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count) {
-    return start(routes, count, 0, 1);
+    return start(routes, count, 0, HOLD_BODY);
 }
 
 http_fixture *http_fixture_start_proxy(void) {
-    return start(NULL, 0, 1, 0);
+    return start(NULL, 0, 1, HOLD_NOTHING);
 }
 
 unsigned short http_fixture_port(const http_fixture *fixture) {

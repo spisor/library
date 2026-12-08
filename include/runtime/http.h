@@ -31,15 +31,23 @@ extern "C" {
 #define RUNTIME_HTTP_SERVICE "http"
 
 /**
+ * A cancel for one request, opened by `open_cancel` and freed by `release_cancel` once no response naming it is open.
+ * It serves one request at a time, from its `open` until its response is released, and once cancelled it stays
+ * cancelled.
+ */
+typedef struct runtime_http_cancel runtime_http_cancel;
+
+/**
  * One request, each member as intisy/download's download_request reads it: `url` https only; `method` NULL for GET,
  * else 1 to 16 capital letters; `body` of `body_length` bytes with its `content_type`; `header_lines`, whole
  * `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization or Cookie;
  * `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs;
  * `response_header_names`, the headers the response answers by name; `deadline_milliseconds` for the whole transfer
  * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
- * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; and `proxy`, an `http://host:port` the
+ * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; `proxy`, an `http://host:port` the
  * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
- * when given. First shape ends at `proxy_password`.
+ * when given; and `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none. First
+ * shape ends at `cancel`.
  */
 typedef struct runtime_http_request {
     uint32_t size;
@@ -62,6 +70,7 @@ typedef struct runtime_http_request {
     const char *proxy;
     const char *proxy_user;
     const char *proxy_password;
+    runtime_http_cancel *cancel;
 } runtime_http_request;
 
 /** One header the request asked for: its `name`, and the `value` the response sent, NULL when it sent none. */
@@ -103,9 +112,11 @@ typedef struct runtime_http {
      * network.
      *
      * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
-     * body beside a count above zero, a NULL line or name, or `limited` other than 0 or 1; REFUSED, sending nothing,
-     * for a url or a proxy whose origin the plugin's access does not name, and for a transfer that ended before its
-     * head, with intisy/download's detail and fix; OUT_OF_MEMORY.
+     * body beside a count above zero, a NULL line or name, `limited` other than 0 or 1, or a cancel serving another
+     * request still open; REFUSED, sending nothing, for a url or a proxy whose origin the plugin's access does not
+     * name and for a cancel already cancelled; REFUSED once its cancel was cancelled while it waited, its refusal
+     * saying so; REFUSED for a transfer that ended before its head, with intisy/download's detail and fix;
+     * OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);
@@ -119,14 +130,22 @@ typedef struct runtime_http {
     spisor_status (*read)(void *context, const runtime_http_response *response, runtime_http_chunk *chunk,
                           spisor_refusal *refusal);
     /**
-     * Ends the response's transfer from any thread, so a `read` waiting on it, and every later one, answers REFUSED.
+     * Opens a cancel a request names, so it can be stopped from the moment it is sent.
      *
-     * @return OK, also for a response whose transfer already ended; MALFORMED for no open response.
+     * @return OK; OUT_OF_MEMORY.
      */
-    spisor_status (*cancel)(void *context, const runtime_http_response *response, spisor_refusal *refusal);
+    spisor_status (*open_cancel)(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal);
+    /**
+     * Cancels from any thread: an `open` waiting for its head answers REFUSED, a `read` waiting on the transfer and
+     * every later one answer REFUSED, each refusal saying it was cancelled, and a later `open` naming it is refused.
+     *
+     * @return OK, also for a cancel already cancelled or serving no request; MALFORMED for no cancel.
+     */
+    spisor_status (*cancel)(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal);
     /** Ends a transfer still running, waits until it stopped, and frees the response. */
     void (*release_response)(void *context, runtime_http_response *response);
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);
+    void (*release_cancel)(void *context, runtime_http_cancel *cancel);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_http;
 

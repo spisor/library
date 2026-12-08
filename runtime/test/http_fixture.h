@@ -39,6 +39,9 @@ http_fixture *http_fixture_start(const http_route *routes, size_t count);
  */
 http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count);
 
+/** http_fixture_start's server, but holding each route's whole answer, its head too, as the body is held above. */
+http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t count);
+
 /**
  * A loopback proxy that records each request and refuses it with 502, so a test can see whether a client
  * sent a CONNECT for an https url and for which authority.
