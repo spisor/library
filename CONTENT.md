@@ -341,7 +341,9 @@ running; a response the plugin still holds keeps a reference to the scope, answe
 whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log and `http`
 alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer, waits
 until every call already running has left before it frees anything; a call started after the release began answers
-REFUSED. A refusal names a url's origin alone: runtime words every transfer refusal itself from
+REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
+release drops it, so the scope and the definitions its answers are released through live until the last answer is
+released; the scope's release waits for running calls, never for answers. A refusal names a url's origin alone: runtime words every transfer refusal itself from
 intisy/download's outcome, since download's own text names the whole url, path and query included. `scope_http_test` holds it against loopback servers
 over the download library's plain-http test hook, never the internet, and `out_of_memory_scope_test` fails every
 allocation of a refused `open` and of a scope opened, read through and released.

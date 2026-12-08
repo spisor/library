@@ -54,10 +54,12 @@ typedef struct runtime_scope_calls {
  * A call already running when the release begins is waited for; starting one after it began is the caller's misuse,
  * as with every service, and answers REFUSED while the scope's memory still lives.
  *
- * @implNote No answer a definition here fills points into the scope, and their releases read no context, so an answer
- * released after its scope is still freed whole. A log entry still waiting for the writer, and an open `http` response,
- * each hold a reference, so the scope lives until the entry is written or the response released, however soon the
- * scope is released; the scope's release still ends every response's transfer.
+ * @implNote Every answer and refusal an operation here fills with storage, an open `http` response and a cancel
+ * included, holds a reference, and its release, given the definition's context, drops it; so the scope, its
+ * definitions included, lives until the last one is released, however soon the scope is released, and a release read
+ * through a definition after the scope's release still finds it. A log entry waiting for the writer holds one too. The
+ * scope's release still ends every transfer and waits for every running call; it does not wait for answers. A refusal
+ * saying the scope was released holds no storage and no reference.
  */
 typedef struct runtime_plugin_scope {
     weivel_standard_config config;
@@ -95,6 +97,27 @@ spisor_status runtime_plugin_scope_enter(runtime_plugin_scope *scope, spisor_ref
  * for an unusable refusal; or REFUSED with the refusal filled as runtime_answer_service fills one.
  */
 weivel_status runtime_plugin_scope_enter_service(runtime_plugin_scope *scope, weivel_standard_service_refusal *refusal);
+
+/** A refusal's storage when the refusal reaches its first shape, else NULL. */
+void *runtime_refusal_storage(const spisor_refusal *refusal);
+
+/**
+ * Holds the scope once for an answer an operation filled with storage (`answer_storage`, NULL for none) and once for
+ * a refusal it filled, so the scope, its definitions included, lives until each is released.
+ */
+void runtime_plugin_scope_hold_answers(runtime_plugin_scope *scope, const void *answer_storage,
+                                       const weivel_standard_service_refusal *refusal);
+
+/** runtime_plugin_scope_hold_answers for a spisor_refusal, whose storage before the call was `refusal_before`. */
+void runtime_plugin_scope_hold_spisor_answers(runtime_plugin_scope *scope, const void *answer_storage,
+                                              const void *refusal_before, const spisor_refusal *refusal);
+
+/** Drops the reference an answer held, when `storage`, the storage it had before its release, was set. */
+void runtime_plugin_scope_drop_answer(void *context, const void *storage);
+
+/** The scope definitions' release of a refusal they filled, dropping the reference it held. */
+void runtime_plugin_scope_release_refusal(void *context, weivel_standard_service_refusal *refusal);
+void runtime_plugin_scope_release_spisor_refusal(void *context, spisor_refusal *refusal);
 
 /** Counts a call out of the scope that entered it, waking the release when it was the last. */
 void runtime_plugin_scope_leave(runtime_plugin_scope *scope);

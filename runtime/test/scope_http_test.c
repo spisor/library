@@ -1287,6 +1287,125 @@ static void releasing_the_scope_waits_for_a_config_get_still_reading(void) {
     spisor_memory_release(manifest);
 }
 
+/**
+ * Opens a fresh plugin's scope over `base`, counting live blocks from before the open, so a test can check that every
+ * answer released after the scope's release frees the scope whole.
+ */
+static int64_t open_counted_scope(const char *id, const char *base, weivel_standard_scope *scope, char **manifest) {
+    *manifest = plugin_manifest(id, SETTING_ACCESS, base, "");
+    int64_t before = spisor_memory_live_blocks();
+    CHECK(open_scope(*manifest, scope) == WEIVEL_STATUS_OK);
+    return before;
+}
+
+/** A config answer and a config refusal obtained before the scope's release are released after it, through config. */
+static void config_answers_outlive_their_scope(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    weivel_standard_setting_answer answer = WEIVEL_INIT(weivel_standard_setting_answer);
+    weivel_standard_setting_answer unused = WEIVEL_INIT(weivel_standard_setting_answer);
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    char *manifest = NULL;
+    int64_t before = open_counted_scope("configkeeper", "http://127.0.0.1:1", &scope, &manifest);
+    const weivel_standard_config *config = scope.config;
+    if (config != NULL) {
+        CHECK(config->get(config->context, "api", &answer, NULL) == WEIVEL_STATUS_OK && answer.storage != NULL);
+        CHECK(config->get(config->context, NULL, &unused, &refusal) == WEIVEL_STATUS_MALFORMED);
+        CHECK(refusal.storage != NULL);
+        release_scope(&scope);
+        CHECK(answer.value.kind == WEIVEL_STANDARD_SETTING_TEXT && holds(answer.value.text, "127.0.0.1:1"));
+        config->release_answer(config->context, &answer);
+        config->release_refusal(config->context, &refusal);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    CHECK(spisor_memory_live_blocks() == before);
+    spisor_memory_release(manifest);
+}
+
+/** A secret obtained before the scope's release is released after it, through secrets. */
+static void secrets_answers_outlive_their_scope(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    weivel_standard_secret secret = WEIVEL_INIT(weivel_standard_secret);
+    char *manifest = NULL;
+    int64_t before = open_counted_scope("secretkeeper", "http://127.0.0.1:1", &scope, &manifest);
+    const weivel_standard_secrets *secrets = scope.secrets;
+    if (secrets != NULL) {
+        CHECK(secrets->set(secrets->context, "token", (const uint8_t *)"kept", 4, NULL) == WEIVEL_STATUS_OK);
+        CHECK(secrets->get(secrets->context, "token", &secret, NULL) == WEIVEL_STATUS_OK && secret.storage != NULL);
+        release_scope(&scope);
+        CHECK(secret.length == 4 && memcmp(secret.bytes, "kept", 4) == 0);
+        secrets->release_secret(secrets->context, &secret);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    CHECK(spisor_memory_live_blocks() == before);
+    spisor_memory_release(manifest);
+}
+
+/** A log refusal obtained before the scope's release is released after it, through log. */
+static void log_refusals_outlive_their_scope(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    char *manifest = NULL;
+    int64_t before = open_counted_scope("logkeeper", "http://127.0.0.1:1", &scope, &manifest);
+    const weivel_standard_log *log = scope.log;
+    if (log != NULL) {
+        CHECK(log->write(log->context, 0, "no level", NULL, &refusal) == WEIVEL_STATUS_MALFORMED);
+        CHECK(refusal.storage != NULL);
+        release_scope(&scope);
+        CHECK(refusal.detail != NULL);
+        log->release_refusal(log->context, &refusal);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    CHECK(spisor_memory_live_blocks() == before);
+    spisor_memory_release(manifest);
+}
+
+/** A chunk, a cancel and a refusal obtained before the scope's release are released after it and its response. */
+static void http_answers_outlive_their_scope(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    runtime_http_cancel *cancel = NULL;
+    char base[96];
+    char url[128];
+    char elsewhere[128];
+    char *manifest = NULL;
+    url_of(base, sizeof base, "http", http_fixture_port(server), "");
+    url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+    url_of(elsewhere, sizeof elsewhere, "http", (unsigned short)(http_fixture_port(server) + 1), "/small");
+    int64_t before = open_counted_scope("httpkeeper", base, &scope, &manifest);
+    const runtime_http *http = http_of(&scope);
+    if (http != NULL) {
+        runtime_http_request request = request_of(url);
+        runtime_http_request refused = request_of(elsewhere);
+        runtime_http_response unopened = SPISOR_INIT(runtime_http_response);
+        CHECK(http->open_cancel(http->context, &cancel, NULL) == SPISOR_OK && cancel != NULL);
+        CHECK(http->open(http->context, &request, &response, NULL) == SPISOR_OK);
+        CHECK(http->read(http->context, &response, &chunk, NULL) == SPISOR_OK && chunk.storage != NULL);
+        CHECK(http->open(http->context, &refused, &unopened, &refusal) == SPISOR_REFUSED && refusal.storage != NULL);
+        release_scope(&scope);
+        CHECK(chunk.length == sizeof SMALL_BODY - 1 && memcmp(chunk.bytes, SMALL_BODY, chunk.length) == 0);
+        http->release_response(http->context, &response);
+        http->release_chunk(http->context, &chunk);
+        http->release_refusal(http->context, &refusal);
+        http->release_cancel(http->context, cancel);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    CHECK(spisor_memory_live_blocks() == before);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
 #define HELD_RESPONSES 8
 
 /** Writes a plugin whose access names one `setting:sN` per server, each defaulting to that server's origin. */
@@ -1500,6 +1619,10 @@ static const named_test TESTS[] = {
     NAMED(releasing_the_scope_ends_held_responses_together),
     NAMED(releasing_the_scope_waits_for_an_open_inside_its_access_check),
     NAMED(releasing_the_scope_waits_for_a_config_get_still_reading),
+    NAMED(config_answers_outlive_their_scope),
+    NAMED(secrets_answers_outlive_their_scope),
+    NAMED(log_refusals_outlive_their_scope),
+    NAMED(http_answers_outlive_their_scope),
 };
 
 /** Runs every test, or with an argument only the tests whose names hold it. */

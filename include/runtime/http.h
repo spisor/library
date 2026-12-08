@@ -22,6 +22,8 @@
  * the call; what an answer or a refusal points at is the provider's until the release for its kind. Every operation
  * may be called from any thread. The scope's release waits for every call already running on it; starting a call once
  * the release began is the caller's misuse, as with every service, and answers REFUSED while the scope's memory lives.
+ * Every answer and refusal filled with storage, a chunk and a cancel included, keeps the scope and this definition
+ * alive until it is released through it, so it may be released after the scope's release.
  */
 
 #include <stddef.h>

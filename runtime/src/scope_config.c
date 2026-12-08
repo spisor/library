@@ -351,21 +351,25 @@ static weivel_status set(void *context, const char *key, const weivel_standard_s
 }
 
 static void release_settings(void *context, weivel_standard_settings *settings) {
-    (void)context;
+    void *storage;
     if (settings == NULL || !spisor_has_shape(settings->size, SETTINGS_SHAPE)) {
         return;
     }
-    spisor_memory_release(settings->storage);
+    storage = settings->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(settings, SETTINGS_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static void release_answer(void *context, weivel_standard_setting_answer *answer) {
-    (void)context;
+    void *storage;
     if (answer == NULL || !spisor_has_shape(answer->size, ANSWER_SHAPE)) {
         return;
     }
-    spisor_memory_release(answer->storage);
+    storage = answer->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(answer, ANSWER_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static int is_empty_tree(const weivel_standard_value_tree *tree) {
@@ -421,14 +425,16 @@ static weivel_status get_tree(void *context, const char *key, weivel_standard_va
 
 static void release_tree(void *context, weivel_standard_value_tree *tree) {
     spisor_value_tree held = SPISOR_INIT(spisor_value_tree);
-    (void)context;
+    void *storage;
     if (tree == NULL || !spisor_has_shape(tree->size, TREE_SHAPE)) {
         return;
     }
+    storage = tree->storage;
     memcpy(&held.root, &tree->root, sizeof held.root);
-    held.storage = tree->storage;
+    held.storage = storage;
     spisor_value_release(&held);
     SPISOR_CLEAR_ANSWER(tree, TREE_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static weivel_status settings_file(void *context, weivel_standard_settings_file *file,
@@ -453,12 +459,14 @@ static weivel_status settings_file(void *context, weivel_standard_settings_file 
 }
 
 static void release_settings_file(void *context, weivel_standard_settings_file *file) {
-    (void)context;
+    void *storage;
     if (file == NULL || !spisor_has_shape(file->size, SETTINGS_FILE_SHAPE)) {
         return;
     }
-    spisor_memory_release(file->storage);
+    storage = file->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(file, SETTINGS_FILE_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static weivel_status entered_all(void *context, weivel_standard_settings *settings,
@@ -466,6 +474,7 @@ static weivel_status entered_all(void *context, weivel_standard_settings *settin
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = all(context, settings, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? settings->storage : NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -476,6 +485,7 @@ static weivel_status entered_get(void *context, const char *key, weivel_standard
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = get(context, key, answer, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? answer->storage : NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -486,6 +496,7 @@ static weivel_status entered_set(void *context, const char *key, const weivel_st
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = set(context, key, value, refusal);
+        runtime_plugin_scope_hold_answers(context, NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -496,6 +507,7 @@ static weivel_status entered_get_tree(void *context, const char *key, weivel_sta
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = get_tree(context, key, tree, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? tree->storage : NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -506,6 +518,7 @@ static weivel_status entered_settings_file(void *context, weivel_standard_settin
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = settings_file(context, file, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? file->storage : NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -520,7 +533,7 @@ void runtime_scope_config_fill(runtime_plugin_scope *scope) {
     config->set = entered_set;
     config->release_settings = release_settings;
     config->release_answer = release_answer;
-    config->release_refusal = runtime_release_service_refusal;
+    config->release_refusal = runtime_plugin_scope_release_refusal;
     config->get_tree = entered_get_tree;
     config->release_tree = release_tree;
     config->settings_file = entered_settings_file;

@@ -192,6 +192,7 @@ static weivel_status entered_write_entry(void *context, uint32_t level, const ch
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = write_entry(context, level, message, fields, refusal);
+        runtime_plugin_scope_hold_answers(context, NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -202,5 +203,5 @@ void runtime_scope_log_fill(runtime_plugin_scope *scope) {
     log->size = (uint32_t)sizeof *log;
     log->context = scope;
     log->write = entered_write_entry;
-    log->release_refusal = runtime_release_service_refusal;
+    log->release_refusal = runtime_plugin_scope_release_refusal;
 }

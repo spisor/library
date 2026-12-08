@@ -268,8 +268,8 @@ static spisor_status cancel_request(void *context, runtime_http_cancel *cancel, 
 }
 
 static void release_cancel(void *context, runtime_http_cancel *cancel) {
-    (void)context;
     runtime_http_cancel_free(cancel);
+    runtime_plugin_scope_drop_answer(context, cancel);
 }
 
 /** Reads only the response, which holds its scope, never the context, so a response released late is freed whole. */
@@ -286,19 +286,23 @@ static void release_response(void *context, runtime_http_response *response) {
 }
 
 static void release_chunk(void *context, runtime_http_chunk *chunk) {
-    (void)context;
+    void *storage;
     if (chunk == NULL || !spisor_has_shape(chunk->size, CHUNK_SHAPE)) {
         return;
     }
-    spisor_memory_release(chunk->storage);
+    storage = chunk->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(chunk, CHUNK_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static spisor_status entered_open_response(void *context, const runtime_http_request *request,
                                            runtime_http_response *response, spisor_refusal *refusal) {
     spisor_status status = runtime_plugin_scope_enter(context, refusal);
     if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
         status = open_response(context, request, response, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, NULL, before, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -308,7 +312,9 @@ static spisor_status entered_read_chunk(void *context, const runtime_http_respon
                                         runtime_http_chunk *chunk, spisor_refusal *refusal) {
     spisor_status status = runtime_plugin_scope_enter(context, refusal);
     if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
         status = read_chunk(context, response, chunk, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, status == SPISOR_OK ? chunk->storage : NULL, before, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -317,7 +323,10 @@ static spisor_status entered_read_chunk(void *context, const runtime_http_respon
 static spisor_status entered_open_cancel(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal) {
     spisor_status status = runtime_plugin_scope_enter(context, refusal);
     if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
         status = open_cancel(context, cancel, refusal);
+        void *opened = status == SPISOR_OK ? (void *)*cancel : NULL;
+        runtime_plugin_scope_hold_spisor_answers(context, opened, before, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -326,7 +335,9 @@ static spisor_status entered_open_cancel(void *context, runtime_http_cancel **ca
 static spisor_status entered_cancel_request(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal) {
     spisor_status status = runtime_plugin_scope_enter(context, refusal);
     if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
         status = cancel_request(context, cancel, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, NULL, before, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -348,7 +359,7 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     http->release_response = release_response;
     http->release_chunk = release_chunk;
     http->release_cancel = release_cancel;
-    http->release_refusal = spisor_release_refusal;
+    http->release_refusal = runtime_plugin_scope_release_spisor_refusal;
     scope->service.id = RUNTIME_HTTP_SERVICE;
     scope->service.definition = http;
     scope->service.description = runtime_http_description();
