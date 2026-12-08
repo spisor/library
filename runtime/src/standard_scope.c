@@ -49,6 +49,10 @@ static weivel_status open_scope(void *context, const char *manifest_path, weivel
         scope->paths = &opened->paths;
         scope->log = &opened->log;
         scope->storage = opened;
+        if (reaches_services(scope)) {
+            scope->services = &opened->service;
+            scope->service_count = 1;
+        }
         runtime_zero_beyond(scope, sizeof *scope);
     }
     return runtime_answer_service(status, &filled, refusal);
@@ -59,6 +63,7 @@ static void release_scope(void *context, weivel_standard_scope *scope) {
     if (scope == NULL || !spisor_has_shape(scope->size, SCOPE_SHAPE)) {
         return;
     }
+    runtime_scope_http_end(scope->storage);
     runtime_plugin_scope_release(scope->storage);
     SPISOR_CLEAR_ANSWER(scope, reaches_services(scope) ? SERVICES_SHAPE : SCOPE_SHAPE);
 }

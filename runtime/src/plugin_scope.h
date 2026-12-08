@@ -1,13 +1,16 @@
 #ifndef RUNTIME_PLUGIN_SCOPE_H
 #define RUNTIME_PLUGIN_SCOPE_H
 
+#include <weivel/scope.h>
 #include <weivel/services.h>
 
 #include "config.h"
+#include "runtime/http.h"
 #include "runtime/secrets.h"
 #include "scope_host.h"
 #include "scope_manifest.h"
 #include "spisor/status.h"
+#include "thread.h"
 
 /** The plugin's directories its `paths` answers, each absolute and resolved once at the open. */
 typedef struct runtime_scope_directories {
@@ -16,10 +19,18 @@ typedef struct runtime_scope_directories {
     char *plugin;
 } runtime_scope_directories;
 
+typedef struct runtime_scope_response runtime_scope_response;
+
+/** The responses of a scope's `http` still open, so the scope's release ends every one. */
+typedef struct runtime_scope_responses {
+    runtime_mutex lock;
+    runtime_scope_response *first;
+} runtime_scope_responses;
+
 /**
  * One plugin's scope, which the scope's `storage` holds: the definitions it answers, each with this scope as its
- * `context`, and what they read. Nothing in it but `references` changes after the open, so every operation reads it
- * from any thread.
+ * `context`, its `http` the one further service `service` lists, and what they read. Nothing in it but `references`
+ * and `responses`, which its lock guards, changes after the open, so every operation reads it from any thread.
  *
  * @implNote No answer a definition here fills points into the scope, and their releases read no context, so an answer
  * released after its scope is still freed whole. A log entry still waiting for the writer holds a reference, so the
@@ -30,6 +41,9 @@ typedef struct runtime_plugin_scope {
     weivel_standard_secrets secrets;
     weivel_standard_paths paths;
     weivel_standard_log log;
+    runtime_http http;
+    weivel_standard_scope_service service;
+    runtime_scope_responses responses;
     runtime_owned_scope_host host;
     runtime_scope_manifest manifest;
     runtime_scope_directories directories;
@@ -82,5 +96,14 @@ void runtime_scope_paths_fill(runtime_plugin_scope *scope);
 
 /** The scope's `log`, handing each entry to the log's writer (log_writer.h). */
 void runtime_scope_log_fill(runtime_plugin_scope *scope);
+
+/** The scope's `http` (runtime/http.h), listed as its `service` under RUNTIME_HTTP_SERVICE. */
+void runtime_scope_http_fill(runtime_plugin_scope *scope);
+
+/** Ends every response of the scope's `http` still open, waiting until each stopped; NULL does nothing. */
+void runtime_scope_http_end(runtime_plugin_scope *scope);
+
+/** runtime's description of runtime_http, which weivel-describe writes from include/runtime/http.h. */
+const weivel_standard_description *runtime_http_description(void);
 
 #endif

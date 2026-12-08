@@ -10,13 +10,16 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "check.h"
+#include "hooks.h"
+#include "http_fixture.h"
+#include "runtime/http.h"
 #include "scope_fixture.h"
 #include "spisor/json_allocation.h"
 
 /**
  * @file
- * Fails every allocation of `weivel.scope`'s open and release and of its config's, secrets', paths' and log's
- * operations, one at a time and then from one on, and requires each to answer OUT_OF_MEMORY with its answer and
+ * Fails every allocation of `weivel.scope`'s open and release and of its config's, secrets', paths', log's and
+ * http's operations, one at a time and then from one on, and requires each to answer OUT_OF_MEMORY with its answer and
  * refusal empty and nothing left allocated, or to answer as a clean run does.
  */
 
@@ -40,8 +43,12 @@ typedef struct clean_run {
     uint64_t allocations;
 } clean_run;
 
+#define HTTP_BODY "the body a loopback server answers"
+
 static scope_place place;
 static char *refused_manifest;
+static char *http_manifest;
+static char http_url[128];
 static weivel_standard_scope opened;
 static char printed[PRINT_CAPACITY];
 
@@ -227,6 +234,85 @@ static void settle_log(void) {
     CHECK(runtime_scopes_begin(&host) == SPISOR_OK);
 }
 
+static const runtime_http *http_of(const weivel_standard_scope *scope) {
+    return scope->services != NULL && scope->service_count == 1 ? scope->services[0].definition : NULL;
+}
+
+static spisor_status run_http_refused(void) {
+    const runtime_http *http = http_of(&opened);
+    runtime_http_request request = SPISOR_INIT(runtime_http_request);
+    runtime_http_response response;
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status;
+    request.url = http_url;
+    request.deadline_milliseconds = 20000;
+    start_empty(&response, sizeof response);
+    status = http->open(http->context, &request, &response, &refusal);
+    status = empty_unless_answered(status, &response, sizeof response);
+    put(refusal.detail);
+    put(refusal.fix);
+    http->release_response(http->context, &response);
+    http->release_refusal(http->context, &refusal);
+    return status;
+}
+
+/** Reads an open response to its end, putting how many bytes arrived; NONE at the end answers OK. */
+static spisor_status read_to_end(const runtime_http *http, const runtime_http_response *response,
+                                 spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    size_t length = 0;
+    char text[32];
+    while (status == SPISOR_OK) {
+        runtime_http_chunk chunk;
+        start_empty(&chunk, sizeof chunk);
+        status = http->read(http->context, response, &chunk, refusal);
+        status = empty_unless_answered(status, &chunk, sizeof chunk);
+        length += chunk.length;
+        http->release_chunk(http->context, &chunk);
+    }
+    snprintf(text, sizeof text, "%zu", length);
+    put(text);
+    return status == SPISOR_NONE ? SPISOR_OK : status;
+}
+
+static spisor_status read_through(const runtime_http *http) {
+    runtime_http_request request = SPISOR_INIT(runtime_http_request);
+    const char *asked[] = {"X-Case"};
+    runtime_http_response response;
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status;
+    request.url = http_url;
+    request.response_header_names = asked;
+    request.response_header_name_count = 1;
+    request.deadline_milliseconds = 20000;
+    start_empty(&response, sizeof response);
+    status = http->open(http->context, &request, &response, &refusal);
+    status = empty_unless_answered(status, &response, sizeof response);
+    if (status == SPISOR_OK) {
+        put(response.headers[0].value);
+        status = read_to_end(http, &response, &refusal);
+    }
+    put(refusal.detail);
+    http->release_response(http->context, &response);
+    http->release_refusal(http->context, &refusal);
+    return status;
+}
+
+/** Opens the scope of a plugin allowed to reach the loopback server, reads one response through it and releases it. */
+static spisor_status run_http_read(void) {
+    const weivel_standard_scopes *scopes = scopes_definition();
+    weivel_standard_scope scope;
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    spisor_status status;
+    start_empty(&scope, sizeof scope);
+    status = (spisor_status)scopes->open(scopes->context, http_manifest, &scope, &refusal);
+    if (status == SPISOR_OK) {
+        status = read_through(http_of(&scope));
+    }
+    scopes->release_scope(scopes->context, &scope);
+    return answered((weivel_status)status, &refusal);
+}
+
 static void settle(const operation_case *each) {
     if (each->settle != NULL) {
         each->settle();
@@ -340,13 +426,28 @@ int main(void) {
         {"secrets' get", run_secret_get, 1, SPISOR_OK, NULL},
         {"secrets' remove", run_secret_remove, 1, SPISOR_OK, NULL},
         {"paths' directories", run_paths, 1, SPISOR_OK, NULL},
-        {"log's write", run_log_write, 1, SPISOR_OK, settle_log}};
+        {"log's write", run_log_write, 1, SPISOR_OK, settle_log},
+        {"http's open refused", run_http_refused, 1, SPISOR_REFUSED, NULL},
+        {"http's open and read in a scope of its own", run_http_read, 0, SPISOR_OK, NULL}};
+    http_route route = {"/case", 200, "X-Case: answered\r\n", HTTP_BODY, sizeof HTTP_BODY - 1, HTTP_ROUTE_BODY_LENGTH,
+                        NULL, NULL, 0, 0};
+    http_fixture *server;
+    char manifest[1024];
     spisor_json_use_library_allocator();
     start_scope_place(&place, "out-of-memory-scope", "fixture");
     names = cJSON_CreateObject();
     CHECK(names != NULL);
     refused_manifest = write_manifest(&place, "layer.json",
                                       "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"layer\": \"aplication\"}}}");
+    download_allow_plain_http(1);
+    server = http_fixture_start(&route, 1);
+    CHECK(server != NULL);
+    snprintf(http_url, sizeof http_url, "http://127.0.0.1:%u/case", (unsigned)http_fixture_port(server));
+    snprintf(manifest, sizeof manifest,
+             "{\"id\": \"fetcher\", \"config\": {\"name\": \"fetcher\", \"defaults\": {\"api\": \"%s\"}}, "
+             "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}]}",
+             http_url);
+    http_manifest = write_manifest(&place, "fetcher.json", manifest);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
             every_failure_in_mode(&cases[index]);
@@ -354,8 +455,10 @@ int main(void) {
     }
     a_failed_begin_after_an_end_leaves_the_log_refusing();
     runtime_scopes_end();
+    spisor_memory_release(http_fixture_stop(server));
     cJSON_Delete(names);
     spisor_memory_release(refused_manifest);
+    spisor_memory_release(http_manifest);
     scope_place_free(&place);
     return check_summary("out_of_memory_scope_test");
 }

@@ -35,6 +35,8 @@ typedef int fixture_socket;
 #include "pause.h"
 
 #define REQUEST_LIMIT 8192
+#define HOLD_STEP_MILLISECONDS 10
+#define HOLD_LIMIT_MILLISECONDS 10000
 #define LOG_LIMIT 65536
 
 struct http_fixture {
@@ -42,6 +44,7 @@ struct http_fixture {
     size_t route_count;
     unsigned served[HTTP_ROUTE_LIMITED_COUNT];
     int is_proxy;
+    int holds_body;
     fixture_socket listener;
     unsigned short port;
     volatile int stopping;
@@ -150,7 +153,15 @@ static void answer_not_found(fixture_socket connection) {
     send_all(connection, answer, strlen(answer));
 }
 
-static void answer_route(fixture_socket connection, const http_route *route, const char *head) {
+/** Holds until stopped, or for HOLD_LIMIT_MILLISECONDS, so a client that never gives up cannot hang its test. */
+static void hold_until_stopped(const http_fixture *fixture) {
+    for (long held = 0; !fixture->stopping && held < HOLD_LIMIT_MILLISECONDS; held += HOLD_STEP_MILLISECONDS) {
+        runtime_pause_milliseconds(HOLD_STEP_MILLISECONDS);
+    }
+}
+
+static void answer_route(const http_fixture *fixture, fixture_socket connection, const http_route *route,
+                         const char *head) {
     char status_line[4096];
     if (header_equals(head, "If-None-Match", route->etag) ||
         header_equals(head, "If-Modified-Since", route->last_modified)) {
@@ -178,6 +189,10 @@ static void answer_route(fixture_socket connection, const http_route *route, con
     }
     snprintf(status_line + length, sizeof status_line - (size_t)length, "\r\n");
     send_all(connection, status_line, strlen(status_line));
+    if (fixture->holds_body) {
+        hold_until_stopped(fixture);
+        return;
+    }
     send_all(connection, route->body == NULL ? "" : route->body, route->body_length);
 }
 
@@ -197,7 +212,7 @@ static void serve_connection(http_fixture *fixture, fixture_socket connection) {
     if (route == NULL) {
         answer_not_found(connection);
     } else {
-        answer_route(connection, route, head);
+        answer_route(fixture, connection, route, head);
     }
 }
 
@@ -253,7 +268,7 @@ static int open_listener(http_fixture *fixture) {
 }
 
 /** @implNote A client that gave up closes its end mid-answer, and macOS has no MSG_NOSIGNAL to stop that write raising SIGPIPE. */
-static http_fixture *start(const http_route *routes, size_t count, int is_proxy) {
+static http_fixture *start(const http_route *routes, size_t count, int is_proxy, int holds_body) {
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
@@ -269,6 +284,7 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy)
     fixture->routes = routes;
     fixture->route_count = count;
     fixture->is_proxy = is_proxy;
+    fixture->holds_body = holds_body;
     if (!open_listener(fixture)) {
         spisor_memory_release(fixture);
         return NULL;
@@ -288,11 +304,15 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy)
 }
 
 http_fixture *http_fixture_start(const http_route *routes, size_t count) {
-    return start(routes, count, 0);
+    return start(routes, count, 0, 0);
+}
+
+http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count) {
+    return start(routes, count, 0, 1);
 }
 
 http_fixture *http_fixture_start_proxy(void) {
-    return start(NULL, 0, 1);
+    return start(NULL, 0, 1, 0);
 }
 
 unsigned short http_fixture_port(const http_fixture *fixture) {
