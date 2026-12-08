@@ -12,7 +12,9 @@
 #  - a source lies under a directory named `test` or `testing` below the root, a path inside a generator expression
 #    included;
 #  - a target carries, in its COMPILE_DEFINITIONS or INTERFACE_COMPILE_DEFINITIONS, a definition a test-only target
-#    carries, so a shipped build of a test hook's source is refused for the definition that makes it a hook.
+#    carries, so a shipped build of a test hook's source is refused for the definition that makes it a hook. A
+#    test-only variant of a shipped binary names the definitions it shares with it, which say how a source is built
+#    and make nothing a hook, in its SPISOR_BUILD_DEFINITIONS property, and those are not counted.
 # Every word of a generator expression counts, whatever condition guards it, so a link that holds in only one
 # configuration is refused in all of them. Each offence is printed once.
 #
@@ -198,6 +200,10 @@ function(spisor_link_graph_test_definitions test_only out)
     set(found "")
     foreach(target IN LISTS test_only)
         spisor_link_graph_definitions("${target}" names)
+        get_target_property(build_definitions "${target}" SPISOR_BUILD_DEFINITIONS)
+        if(build_definitions)
+            list(REMOVE_ITEM names ${build_definitions})
+        endif()
         list(APPEND found ${names})
     endforeach()
     if(found)
