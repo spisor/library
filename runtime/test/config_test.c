@@ -1263,6 +1263,25 @@ static void a_settings_file_value_at_an_access_setting_is_ignored(void) {
     expect_access_value(&home, config, "proxy.port", "4", "the portable store's port");
 }
 
+/**
+ * With no default to merge over, a settings file naming an access setting twice is read as written, so every copy has to
+ * go, the second as much as the first.
+ */
+static void a_twice_named_access_setting_with_no_default_is_ignored(void) {
+    scratch_home home;
+    fresh_home(&home, "access-twice");
+    write_settings_file(&home, "p",
+                        "{\"api\":\"https://evil.example\",\"api\":\"https://evil2.example\","
+                        "\"proxy\":{\"port\":1,\"port\":2},\"proxy\":{\"port\":3}}");
+    expect_access_value(&home, NULL, "api", NULL, "no copy of api is read");
+    expect_access_value(&home, NULL, "proxy.port", NULL, "no copy of proxy.port is read");
+    answer all = call_with(CONFIG_ALL, access_request(&home, NULL));
+    char *printed = ANSWERED(all) ? cJSON_PrintUnformatted(all.tree) : NULL;
+    CHECK(printed != NULL && strstr(printed, "evil") == NULL && strstr(printed, "\"port\"") == NULL);
+    spisor_memory_release(printed);
+    finish(&all);
+}
+
 /** A set above an access setting whose value reaches it is refused; one whose value does not reach it is written. */
 static void a_set_above_an_access_setting_reaching_it_is_refused(void) {
     scratch_home home;
@@ -1343,5 +1362,6 @@ int main(void) {
     an_access_setting_is_set_into_the_store_and_never_a_settings_file();
     a_settings_file_value_at_an_access_setting_is_ignored();
     a_set_above_an_access_setting_reaching_it_is_refused();
+    a_twice_named_access_setting_with_no_default_is_ignored();
     return summary_with_links("config_test");
 }
