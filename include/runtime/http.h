@@ -10,8 +10,13 @@
  * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
  * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
  * `setting:<key>` is the url the plugin's setting `key` holds, read through the plugin's own config at each `open`, so
- * a changed setting is honoured without a restart; any other target is an https url. A request through a proxy is
- * checked against its url, and the proxy's own origin must be one of those targets too.
+ * a changed setting is honoured without a restart; any other target is an https url. Such a setting is the user's: the
+ * plugin's own `config.set` refuses it, so a plugin cannot grant itself a target. A request through a proxy is checked
+ * against its url, and the proxy's own origin must be one of those targets too. A redirect is followed only to an
+ * origin the same check allows, so every hop is one the plugin's access names. The request is copied before it is
+ * checked, and the copy is what is sent.
+ *
+ * Refusals name a url's origin alone, never its path or query, where a key may sit.
  *
  * A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for
  * the call; what an answer or a refusal points at is the provider's until the release for its kind. Every operation
@@ -29,6 +34,12 @@ extern "C" {
 
 /** The id a scope answers runtime_http under. */
 #define RUNTIME_HTTP_SERVICE "http"
+
+/**
+ * The most responses one plugin's scope holds open at once: each holds a thread and a connection until it is released,
+ * so an `open` past them is refused until the plugin releases one.
+ */
+#define RUNTIME_HTTP_OPEN_RESPONSES 32
 
 /**
  * A cancel for one request, opened by `open_cancel` and freed by `release_cancel` once no response naming it is open.
@@ -101,7 +112,9 @@ typedef struct runtime_http_chunk {
 
 /**
  * One plugin's http. A response is read in order, one chunk at a time: the transfer holds no more than one chunk the
- * consumer has not taken. Every answer and refusal argument is required but the refusal, which may be NULL for none.
+ * consumer has not taken, and no longer than the request's deadline and idle limit allow. The scope's release ends
+ * every transfer still running; a response the plugin still holds then answers every read REFUSED and is freed whole
+ * at its own release. Every answer and refusal argument is required but the refusal, which may be NULL for none.
  * First shape ends at `release_refusal`.
  */
 typedef struct runtime_http {
@@ -114,9 +127,10 @@ typedef struct runtime_http {
      * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
      * body beside a count above zero, a NULL line or name, `limited` other than 0 or 1, or a cancel serving another
      * request still open; REFUSED, sending nothing, for a url or a proxy whose origin the plugin's access does not
-     * name and for a cancel already cancelled; REFUSED once its cancel was cancelled while it waited, its refusal
-     * saying so; REFUSED for a transfer that ended before its head, with intisy/download's detail and fix;
-     * OUT_OF_MEMORY.
+     * name, for a cancel already cancelled, and for a scope already holding RUNTIME_HTTP_OPEN_RESPONSES open responses
+     * or already released; REFUSED once its cancel was cancelled while it waited, its refusal saying so; REFUSED for a
+     * redirect to an origin the access does not name, which is never contacted, and for a transfer that ended before
+     * its head; OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);
@@ -124,8 +138,9 @@ typedef struct runtime_http {
      * The next chunk of the body. @blocking it waits until the next bytes arrived.
      *
      * @return OK with the chunk; NONE at the end of the body, the chunk left empty; MALFORMED for no open response or a
-     * chunk that is not empty; REFUSED once the response was cancelled, its refusal saying so, and for a transfer that
-     * ended short, past its byte limit or on a failure, with intisy/download's detail and fix; OUT_OF_MEMORY.
+     * chunk that is not empty; REFUSED once the response was cancelled or its scope released, its refusal saying so,
+     * for a chunk left untaken past the request's deadline or idle limit, and for a transfer that ended short, past its
+     * byte limit or on a failure; OUT_OF_MEMORY.
      */
     spisor_status (*read)(void *context, const runtime_http_response *response, runtime_http_chunk *chunk,
                           spisor_refusal *refusal);
@@ -142,7 +157,7 @@ typedef struct runtime_http {
      * @return OK, also for a cancel already cancelled or serving no request; MALFORMED for no cancel.
      */
     spisor_status (*cancel)(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal);
-    /** Ends a transfer still running, waits until it stopped, and frees the response. */
+    /** Ends a transfer still running, waits until it stopped, and frees the response, also once the scope is gone. */
     void (*release_response)(void *context, runtime_http_response *response);
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);
     void (*release_cancel)(void *context, runtime_http_cancel *cancel);

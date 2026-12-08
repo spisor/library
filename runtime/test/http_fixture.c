@@ -33,6 +33,7 @@ typedef int fixture_socket;
 #endif
 
 #include "pause.h"
+#include "thread.h"
 
 #define REQUEST_LIMIT 8192
 #define HOLD_STEP_MILLISECONDS 10
@@ -54,7 +55,8 @@ struct http_fixture {
     fixture_hold hold;
     fixture_socket listener;
     unsigned short port;
-    volatile int stopping;
+    runtime_mutex stopping_lock;
+    int stopping;
     char log[LOG_LIMIT];
     size_t log_length;
 #if defined(_WIN32)
@@ -161,13 +163,20 @@ static void answer_not_found(fixture_socket connection) {
 }
 
 /** Holds until stopped, or for HOLD_LIMIT_MILLISECONDS, so a client that never gives up cannot hang its test. */
-static void hold_until_stopped(const http_fixture *fixture) {
-    for (long held = 0; !fixture->stopping && held < HOLD_LIMIT_MILLISECONDS; held += HOLD_STEP_MILLISECONDS) {
+static int is_stopping(http_fixture *fixture) {
+    runtime_mutex_lock(&fixture->stopping_lock);
+    int stopping = fixture->stopping;
+    runtime_mutex_unlock(&fixture->stopping_lock);
+    return stopping;
+}
+
+static void hold_until_stopped(http_fixture *fixture) {
+    for (long held = 0; !is_stopping(fixture) && held < HOLD_LIMIT_MILLISECONDS; held += HOLD_STEP_MILLISECONDS) {
         runtime_pause_milliseconds(HOLD_STEP_MILLISECONDS);
     }
 }
 
-static void answer_route(const http_fixture *fixture, fixture_socket connection, const http_route *route,
+static void answer_route(http_fixture *fixture, fixture_socket connection, const http_route *route,
                          const char *head) {
     char status_line[4096];
     if (header_equals(head, "If-None-Match", route->etag) ||
@@ -228,12 +237,12 @@ static void serve_connection(http_fixture *fixture, fixture_socket connection) {
 }
 
 static void serve(http_fixture *fixture) {
-    while (!fixture->stopping) {
+    while (!is_stopping(fixture)) {
         fixture_socket connection = accept(fixture->listener, NULL, NULL);
         if (connection == INVALID_FIXTURE_SOCKET) {
             continue;
         }
-        if (!fixture->stopping) {
+        if (!is_stopping(fixture)) {
             serve_connection(fixture, connection);
         }
 #if defined(_WIN32)
@@ -288,10 +297,12 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
 #else
     signal(SIGPIPE, SIG_IGN);
 #endif
+    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
     http_fixture *fixture = spisor_memory_allocate_zeroed(1, sizeof *fixture);
     if (fixture == NULL) {
         return NULL;
     }
+    fixture->stopping_lock = unlocked;
     fixture->routes = routes;
     fixture->route_count = count;
     fixture->is_proxy = is_proxy;
@@ -348,7 +359,9 @@ static void wake_listener(const http_fixture *fixture) {
 }
 
 char *http_fixture_stop(http_fixture *fixture) {
+    runtime_mutex_lock(&fixture->stopping_lock);
     fixture->stopping = 1;
+    runtime_mutex_unlock(&fixture->stopping_lock);
     wake_listener(fixture);
 #if defined(_WIN32)
     WaitForSingleObject(fixture->thread, INFINITE);

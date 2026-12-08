@@ -49,6 +49,12 @@ void runtime_mutex_unlock(runtime_mutex *mutex);
 void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex);
 void runtime_condition_wake_all(runtime_condition *condition);
 
+/** As runtime_condition_wait, waiting no longer than `milliseconds`; it may return early, so a caller checks again. */
+void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds);
+
+/** Milliseconds on a clock no change of the wall clock moves, for measuring how long a wait has left. */
+double runtime_clock_milliseconds(void);
+
 /** Starts `run(argument)` on a new thread `thread` holds, which lives until the join; 0 when none could start. */
 int runtime_thread_start(runtime_thread *thread, void (*run)(void *argument), void *argument);
 

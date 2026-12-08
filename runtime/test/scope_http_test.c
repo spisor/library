@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -311,13 +312,24 @@ static void an_undeclared_origin_is_refused_before_anything_is_sent(void) {
     spisor_memory_release(manifest);
 }
 
-static spisor_status set_api(const weivel_standard_scope *scope, const char *url) {
+/** Sets the plugin's setting `key` to the text `text` through its own scope, as the plugin does. */
+static weivel_status set_through_the_scope(const weivel_standard_scope *scope, const char *key, const char *text,
+                                           weivel_standard_service_refusal *refusal) {
     weivel_standard_setting_value value;
     memset(&value, 0, sizeof value);
     value.kind = WEIVEL_STANDARD_SETTING_TEXT;
-    value.text = url;
-    value.text_length = strlen(url);
-    return (spisor_status)scope->config->set(scope->config->context, "api", &value, NULL);
+    value.text = text;
+    value.text_length = strlen(text);
+    return scope->config->set(scope->config->context, key, &value, refusal);
+}
+
+/** Sets `api` of the plugin whose config name is `name` the way the user does: in its application settings file. */
+static void set_api_as_the_user(const char *name, const char *url) {
+    char file[128];
+    char text[256];
+    snprintf(file, sizeof file, "%s.json", name);
+    snprintf(text, sizeof text, "{\"api\": \"%s\"}", url);
+    spisor_memory_release(touch_file(place.config, file, text, 0644));
 }
 
 static void a_changed_setting_is_read_again_at_the_next_open(void) {
@@ -338,7 +350,7 @@ static void a_changed_setting_is_read_again_at_the_next_open(void) {
     if (http != NULL) {
         CHECK(access_lets_through(http, first_url));
         CHECK(!access_lets_through(http, second_url));
-        CHECK(set_api(&scope, second_url) == SPISOR_OK);
+        set_api_as_the_user("mover", second_url);
         runtime_http_request request = request_of(first_url);
         expect_access_refused(http, &request, "may not reach", first_origin);
         CHECK(access_lets_through(http, second_url));
@@ -709,12 +721,414 @@ static void releasing_the_scope_ends_every_open_response(void) {
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
     const runtime_http *http = http_of(&scope);
     CHECK(http != NULL && open_held_alone(http, server, &response) == SPISOR_OK);
+    runtime_http kept = *http;
     double started = elapsed_clock_milliseconds();
     release_scope(&scope);
     CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
-    CHECK(spisor_memory_live_blocks() == before);
+    kept.release_response(kept.context, &response);
+    CHECK(response.storage == NULL && spisor_memory_live_blocks() == before);
     spisor_memory_release(http_fixture_stop(server));
     spisor_memory_release(manifest);
+}
+
+/** A response its plugin still holds when the scope is released answers REFUSED, and is freed whole at its release. */
+static void a_response_outlives_its_scope_and_is_freed_whole(void) {
+    http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = http_fixture_start_holding_body(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    char base[96];
+    url_of(base, sizeof base, "http", http_fixture_port(server), "");
+    char *manifest = plugin_manifest("outliver", SETTING_ACCESS, base, "");
+    int64_t before = spisor_memory_live_blocks();
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL && open_held_alone(http, server, &response) == SPISOR_OK);
+    runtime_http kept = *http;
+    release_scope(&scope);
+    double started = elapsed_clock_milliseconds();
+    CHECK(kept.read(kept.context, &response, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
+    CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS && holds(refusal.detail, "scope was released"));
+    kept.release_refusal(kept.context, &refusal);
+    kept.release_response(kept.context, &response);
+    CHECK(response.storage == NULL && spisor_memory_live_blocks() == before);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+typedef struct blocked_read {
+    runtime_http http;
+    runtime_http_response *response;
+    spisor_status status;
+    char detail[256];
+} blocked_read;
+
+static void read_until_answered(void *argument) {
+    blocked_read *state = argument;
+    runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    state->status = state->http.read(state->http.context, state->response, &chunk, &refusal);
+    snprintf(state->detail, sizeof state->detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
+    state->http.release_chunk(state->http.context, &chunk);
+    state->http.release_refusal(state->http.context, &refusal);
+}
+
+static void releasing_the_scope_answers_a_read_waiting_on_another_thread(void) {
+    http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = http_fixture_start_holding_body(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "blocked", &scope, &manifest);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    if (http != NULL && open_held_alone(http, server, &response) == SPISOR_OK) {
+        blocked_read state = {*http, &response, SPISOR_OK, ""};
+        runtime_thread thread;
+        CHECK(runtime_thread_start(&thread, read_until_answered, &state));
+        runtime_pause_milliseconds(CANCEL_DELAY_MILLISECONDS);
+        double started = elapsed_clock_milliseconds();
+        release_scope(&scope);
+        CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
+        runtime_thread_join(&thread);
+        CHECK(state.status == SPISOR_REFUSED && holds(state.detail, "scope was released"));
+        state.http.release_response(state.http.context, &response);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+/** A setting an access entry names is the user's: the plugin's own scope may not set it, nor a record holding it. */
+static void a_plugin_cannot_set_a_setting_its_access_names(void) {
+    http_route route = small_route();
+    http_fixture *declared = http_fixture_start(&route, 1);
+    http_fixture *anywhere = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char base[96];
+    char elsewhere[128];
+    url_of(base, sizeof base, "http", http_fixture_port(declared), "");
+    url_of(elsewhere, sizeof elsewhere, "http", http_fixture_port(anywhere), "/small");
+    char *manifest = plugin_manifest("selfsetter",
+                                     "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}, "
+                                     "{\"kind\": \"port\", \"mode\": \"listen\", \"target\": \"setting:proxy.port\"}]",
+                                     base, "");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    if (http != NULL && scope.config != NULL) {
+        const char *named[] = {"api", "proxy.port", "proxy"};
+        for (size_t index = 0; index < sizeof named / sizeof named[0]; index++) {
+            weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+            CHECK(set_through_the_scope(&scope, named[index], "9", &refusal) == WEIVEL_STATUS_REFUSED);
+            if (!holds(refusal.detail, named[index]) || !holds(refusal.detail, "user")) {
+                fprintf(stderr, "setting %s: expected a refusal naming it and the user, got \"%s\"\n", named[index],
+                        refusal.detail == NULL ? "" : refusal.detail);
+                check_failures++;
+            }
+            scopes_definition()->release_refusal(NULL, &refusal);
+        }
+        CHECK(set_through_the_scope(&scope, "api", elsewhere, NULL) == WEIVEL_STATUS_REFUSED);
+        CHECK(!access_lets_through(http, elsewhere));
+        CHECK(set_through_the_scope(&scope, "relay", "anything", NULL) == WEIVEL_STATUS_OK);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(declared));
+    char *log = http_fixture_stop(anywhere);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+}
+
+/** A redirect is followed only to an origin the plugin's access names, and no refusal carries a url's path. */
+static void a_redirect_reaches_only_a_declared_origin(void) {
+    http_route target = small_route();
+    http_fixture *undeclared = http_fixture_start(&target, 1);
+    char away[160];
+    char home[160];
+    snprintf(away, sizeof away, "Location: http://127.0.0.1:%u/small\r\n", (unsigned)http_fixture_port(undeclared));
+    http_route routes[3] = {
+        {"/away?key=SECRET", 302, away, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/home", 302, home, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/small", 200, NULL, SMALL_BODY, sizeof SMALL_BODY - 1, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    http_fixture *declared = http_fixture_start(routes, 3);
+    snprintf(home, sizeof home, "Location: http://127.0.0.1:%u/small\r\n", (unsigned)http_fixture_port(declared));
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(declared, "redirected", &scope, &manifest);
+    if (http != NULL) {
+        char url[160];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(declared), "/away?key=SECRET");
+        runtime_http_request request = request_of(url);
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_REFUSED && response.storage == NULL);
+        CHECK(!holds(refusal.detail, "SECRET") && !holds(refusal.detail, "/away") && !holds(refusal.fix, "SECRET"));
+        http->release_refusal(http->context, &refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(declared), "/home");
+        request = request_of(url);
+        char *body = NULL;
+        size_t length = 0;
+        size_t chunks = 0;
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
+        CHECK(read_body(http, &response, 0, &body, &length, &chunks, &refusal) == SPISOR_NONE);
+        CHECK(body != NULL && strcmp(body, SMALL_BODY) == 0);
+        http->release_response(http->context, &response);
+        http->release_refusal(http->context, &refusal);
+        spisor_memory_release(body);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(declared));
+    char *log = http_fixture_stop(undeclared);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+}
+
+/** A transfer that fails names its origin alone: a url's path and query, where a key may sit, stay out of it. */
+static void a_failed_transfer_names_no_path_or_query(void) {
+    static const char cut_body[] = "cut";
+    http_route cut = {"/cut?key=SECRET", 200, NULL, cut_body, sizeof cut_body - 1, 1000, NULL, NULL, 0, 0};
+    http_fixture *server = http_fixture_start(&cut, 1);
+    http_fixture *closed = http_fixture_start(&cut, 1);
+    unsigned short closed_port = http_fixture_port(closed);
+    spisor_memory_release(http_fixture_stop(closed));
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "quiet", &scope, &manifest);
+    if (http != NULL) {
+        char url[160];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        char *body = NULL;
+        size_t length = 0;
+        size_t chunks = 0;
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/cut?key=SECRET");
+        runtime_http_request request = request_of(url);
+        spisor_status status = open_request(http, &request, &response, &refusal);
+        if (status == SPISOR_OK) {
+            status = read_body(http, &response, 0, &body, &length, &chunks, &refusal);
+        }
+        CHECK(status == SPISOR_REFUSED && refusal.detail != NULL);
+        CHECK(!holds(refusal.detail, "SECRET") && !holds(refusal.detail, "/cut") && !holds(refusal.fix, "SECRET"));
+        http->release_response(http->context, &response);
+        http->release_refusal(http->context, &refusal);
+        spisor_memory_release(body);
+        url_of(url, sizeof url, "http", closed_port, "/gone?key=SECRET");
+        set_api_as_the_user("quiet", url);
+        request = request_of(url);
+        request.connect_milliseconds = 2000;
+        CHECK(open_request(http, &request, &response, &refusal) == SPISOR_REFUSED && refusal.detail != NULL);
+        CHECK(!holds(refusal.detail, "SECRET") && !holds(refusal.detail, "/gone") && !holds(refusal.fix, "SECRET"));
+        http->release_refusal(http->context, &refusal);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+/** A request whose size stops before `cancel` is short of its first shape, and its `cancel` is never read. */
+static void a_request_short_of_its_cancel_is_malformed(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "shortshape", &scope, &manifest);
+    runtime_http_cancel *cancel = http == NULL ? NULL : opened_cancel(http);
+    if (cancel != NULL) {
+        char url[128];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        CHECK(http->cancel(http->context, cancel, NULL) == SPISOR_OK);
+        request.size = (uint32_t)offsetof(runtime_http_request, cancel);
+        request.cancel = cancel;
+        CHECK(http->open(http->context, &request, &response, &refusal) == SPISOR_MALFORMED);
+        CHECK(holds(refusal.detail, "first shape") && response.storage == NULL);
+        http->release_refusal(http->context, &refusal);
+        http->release_cancel(http->context, cancel);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    char *log = http_fixture_stop(server);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+}
+
+/** A scope holds at most RUNTIME_HTTP_OPEN_RESPONSES open responses: one more is refused until one is released. */
+static void a_scope_holds_a_bounded_number_of_open_responses(void) {
+    static runtime_http_response responses[RUNTIME_HTTP_OPEN_RESPONSES + 1];
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "hoarder", &scope, &manifest);
+    if (http != NULL) {
+        char url[128];
+        char cap[16];
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        size_t opened = 0;
+        for (size_t index = 0; index <= RUNTIME_HTTP_OPEN_RESPONSES; index++) {
+            responses[index] = (runtime_http_response)SPISOR_INIT(runtime_http_response);
+        }
+        for (size_t index = 0; index < RUNTIME_HTTP_OPEN_RESPONSES; index++) {
+            opened += open_request(http, &request, &responses[index], &refusal) == SPISOR_OK ? 1 : 0;
+        }
+        CHECK(opened == RUNTIME_HTTP_OPEN_RESPONSES);
+        snprintf(cap, sizeof cap, "%d", RUNTIME_HTTP_OPEN_RESPONSES);
+        CHECK(http->open(http->context, &request, &responses[RUNTIME_HTTP_OPEN_RESPONSES], &refusal) ==
+              SPISOR_REFUSED);
+        CHECK(holds(refusal.detail, cap) && responses[RUNTIME_HTTP_OPEN_RESPONSES].storage == NULL);
+        http->release_refusal(http->context, &refusal);
+        http->release_response(http->context, &responses[0]);
+        CHECK(open_request(http, &request, &responses[RUNTIME_HTTP_OPEN_RESPONSES], &refusal) == SPISOR_OK);
+        for (size_t index = 0; index <= RUNTIME_HTTP_OPEN_RESPONSES; index++) {
+            http->release_response(http->context, &responses[index]);
+        }
+        http->release_refusal(http->context, &refusal);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+/** Opens a small body with the limits given, leaves its chunk untaken past them, and expects the read refused. */
+static void expect_an_untaken_chunk_cut_off(const runtime_http *http, http_fixture *server, uint32_t deadline,
+                                            uint32_t idle, const char *named) {
+    char url[128];
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+    runtime_http_request request = request_of(url);
+    request.deadline_milliseconds = deadline;
+    request.idle_milliseconds = idle;
+    CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
+    runtime_pause_milliseconds((long)(deadline + idle) * 3);
+    CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
+    if (!holds(refusal.detail, named)) {
+        fprintf(stderr, "expected a cut off naming %s, got \"%s\"\n", named,
+                refusal.detail == NULL ? "" : refusal.detail);
+        check_failures++;
+    }
+    http->release_chunk(http->context, &chunk);
+    http->release_response(http->context, &response);
+    http->release_refusal(http->context, &refusal);
+}
+
+/** A chunk left untaken holds the transfer no longer than its deadline or its idle limit allows. */
+static void a_chunk_left_untaken_is_cut_off_at_the_transfer_limits(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "dawdler", &scope, &manifest);
+    if (http != NULL) {
+        expect_an_untaken_chunk_cut_off(http, server, 500, 0, "deadline");
+        expect_an_untaken_chunk_cut_off(http, server, 0, 300, "idle");
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define RACING_THE_URL_IS_SKIPPED 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define RACING_THE_URL_IS_SKIPPED 1
+#endif
+
+#define URL_RACE_ATTEMPTS 400
+
+#if !defined(RACING_THE_URL_IS_SKIPPED)
+typedef struct url_flipper {
+    char *url;
+    const char *declared;
+    const char *undeclared;
+    volatile int stop;
+} url_flipper;
+
+static void flip_the_url(void *argument) {
+    url_flipper *state = argument;
+    size_t length = strlen(state->declared);
+    while (!state->stop) {
+        memcpy(state->url, state->undeclared, length);
+        memcpy(state->url, state->declared, length);
+    }
+}
+#endif
+
+/**
+ * The url is copied before it is checked, so another thread rewriting the caller's text while `open` runs can never
+ * get an undeclared origin past the check. Skipped under ThreadSanitizer, which reports the race the test makes.
+ */
+static void a_url_rewritten_while_open_runs_never_reaches_another_origin(void) {
+#if defined(RACING_THE_URL_IS_SKIPPED)
+    puts("a_url_rewritten_while_open_runs_never_reaches_another_origin: skipped under ThreadSanitizer");
+#else
+    http_route route = small_route();
+    http_fixture *declared = http_fixture_start(&route, 1);
+    http_fixture *undeclared = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(declared, "racer", &scope, &manifest);
+    char first[128];
+    char second[128];
+    char live[128];
+    url_of(first, sizeof first, "http", http_fixture_port(declared), "/small");
+    url_of(second, sizeof second, "http", http_fixture_port(undeclared), "/small");
+    CHECK(strlen(first) == strlen(second));
+    strcpy(live, first);
+    url_flipper state = {live, first, second, 0};
+    runtime_thread thread;
+    CHECK(http != NULL && runtime_thread_start(&thread, flip_the_url, &state));
+    for (int attempt = 0; http != NULL && attempt < URL_RACE_ATTEMPTS; attempt++) {
+        runtime_http_request request = request_of(live);
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        request.deadline_milliseconds = 2000;
+        (void)http->open(http->context, &request, &response, &refusal);
+        http->release_response(http->context, &response);
+        http->release_refusal(http->context, &refusal);
+    }
+    state.stop = 1;
+    if (http != NULL) {
+        runtime_thread_join(&thread);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(declared));
+    char *log = http_fixture_stop(undeclared);
+    size_t reached = 0;
+    for (const char *at = log; at != NULL && (at = strstr(at, "GET ")) != NULL; at++) {
+        reached++;
+    }
+    if (log == NULL || reached > 0) {
+        fprintf(stderr, "the undeclared server answered %u of %d opens\n", (unsigned)reached, URL_RACE_ATTEMPTS);
+        check_failures++;
+    }
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+#endif
 }
 
 static void expect_malformed(const runtime_http *http, const runtime_http_request *request,
@@ -766,28 +1180,54 @@ static void a_request_open_cannot_send_is_malformed(void) {
     spisor_memory_release(manifest);
 }
 
-int main(void) {
+typedef struct named_test {
+    const char *name;
+    void (*run)(void);
+} named_test;
+
+#define NAMED(test) {#test, test}
+
+static const named_test TESTS[] = {
+    NAMED(a_scope_answers_its_plugin_a_described_http),
+    NAMED(a_first_shape_scope_is_answered_no_services),
+    NAMED(a_setting_target_reaches_its_origin),
+    NAMED(an_undeclared_origin_is_refused_before_anything_is_sent),
+    NAMED(a_changed_setting_is_read_again_at_the_next_open),
+    NAMED(a_literal_target_is_an_https_origin_with_its_default_port),
+    NAMED(a_proxy_must_be_declared_as_well),
+    NAMED(a_plugin_without_network_access_reaches_nothing),
+    NAMED(a_body_streams_whole_and_in_order),
+    NAMED(a_byte_limit_ends_the_body),
+    NAMED(a_cancel_from_another_thread_ends_a_waiting_read),
+    NAMED(a_cancel_from_another_thread_ends_an_open_waiting_for_its_head),
+    NAMED(a_cancelled_cancel_refuses_the_next_open_unsent),
+    NAMED(a_cancel_serves_one_request_at_a_time),
+    NAMED(releasing_a_running_response_stops_it_at_once),
+    NAMED(releasing_the_scope_ends_every_open_response),
+    NAMED(a_response_outlives_its_scope_and_is_freed_whole),
+    NAMED(releasing_the_scope_answers_a_read_waiting_on_another_thread),
+    NAMED(a_request_open_cannot_send_is_malformed),
+    NAMED(a_plugin_cannot_set_a_setting_its_access_names),
+    NAMED(a_redirect_reaches_only_a_declared_origin),
+    NAMED(a_failed_transfer_names_no_path_or_query),
+    NAMED(a_request_short_of_its_cancel_is_malformed),
+    NAMED(a_scope_holds_a_bounded_number_of_open_responses),
+    NAMED(a_chunk_left_untaken_is_cut_off_at_the_transfer_limits),
+    NAMED(a_url_rewritten_while_open_runs_never_reaches_another_origin),
+};
+
+/** Runs every test, or with an argument only the tests whose names hold it. */
+int main(int argument_count, char **arguments) {
+    const char *only = argument_count > 1 ? arguments[1] : NULL;
     spisor_json_use_library_allocator();
     download_allow_plain_http(1);
     fill_large_body();
     start_scope_place(&place, "scope-http", "http");
-    a_scope_answers_its_plugin_a_described_http();
-    a_first_shape_scope_is_answered_no_services();
-    a_setting_target_reaches_its_origin();
-    an_undeclared_origin_is_refused_before_anything_is_sent();
-    a_changed_setting_is_read_again_at_the_next_open();
-    a_literal_target_is_an_https_origin_with_its_default_port();
-    a_proxy_must_be_declared_as_well();
-    a_plugin_without_network_access_reaches_nothing();
-    a_body_streams_whole_and_in_order();
-    a_byte_limit_ends_the_body();
-    a_cancel_from_another_thread_ends_a_waiting_read();
-    a_cancel_from_another_thread_ends_an_open_waiting_for_its_head();
-    a_cancelled_cancel_refuses_the_next_open_unsent();
-    a_cancel_serves_one_request_at_a_time();
-    releasing_a_running_response_stops_it_at_once();
-    releasing_the_scope_ends_every_open_response();
-    a_request_open_cannot_send_is_malformed();
+    for (size_t index = 0; index < sizeof TESTS / sizeof TESTS[0]; index++) {
+        if (only == NULL || strstr(TESTS[index].name, only) != NULL) {
+            TESTS[index].run();
+        }
+    }
     runtime_scopes_end();
     scope_place_free(&place);
     spisor_memory_release(large_body);

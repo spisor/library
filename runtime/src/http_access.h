@@ -17,4 +17,7 @@
 spisor_status runtime_http_check_access(const runtime_plugin_scope *scope, const char *url, const char *proxy,
                                         spisor_refusal *refusal);
 
+/** Whether the plugin of `scope` may reach `url`, as runtime_http_check_access judges a url, into `*allowed`. */
+spisor_status runtime_http_may_reach(const runtime_plugin_scope *scope, const char *url, int *allowed);
+
 #endif

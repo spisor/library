@@ -109,6 +109,10 @@ static spisor_status check_one(const runtime_plugin_scope *scope, const char *re
     return refuse_origin(scope, reach, url, refusal);
 }
 
+spisor_status runtime_http_may_reach(const runtime_plugin_scope *scope, const char *url, int *allowed) {
+    return origin_allowed(scope, url, allowed);
+}
+
 spisor_status runtime_http_check_access(const runtime_plugin_scope *scope, const char *url, const char *proxy,
                                         spisor_refusal *refusal) {
     spisor_status status = check_one(scope, "reach", url, refusal);

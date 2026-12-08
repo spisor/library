@@ -2,13 +2,38 @@
 
 #include <string.h>
 
+#include <stdio.h>
+
 #include "allocation.h"
 #include "download/fetch.h"
+#include "download/origin.h"
 #include "spisor/definition.h"
 #include "thread.h"
 
 #define CANCELLED_DETAIL "the request was cancelled before its response was read whole"
 #define CANCELLED_FIX "send the request again to read its body"
+#define SCOPE_ENDED_DETAIL "the plugin's scope was released, which ended the transfer from %s"
+#define SCOPE_ENDED_FIX "send the request again through a scope that is open"
+#define DEADLINE_DETAIL "the transfer from %s passed its deadline"
+#define IDLE_DETAIL "the transfer from %s waited past its idle limit"
+#define LIMITS_FIX "read the body sooner, or give the request a later deadline or a longer idle limit"
+#define HOP_DETAIL "%s redirected to %s, an origin the plugin's access does not name"
+#define HOP_FIX "declare that origin in plugin.json's access, or request it directly"
+#define REFUSED_DETAIL "%s was not reached: the request was refused before an answer arrived"
+#define UNRESOLVED_DETAIL "the host of %s did not resolve"
+#define SHORT_DETAIL "the answer from %s ended short of its declared length"
+#define CONNECT_DETAIL "no connection to %s was made in time"
+#define TOO_LARGE_DETAIL "the answer from %s is larger than the request's byte limit"
+#define TOO_LARGE_FIX "raise the request's byte limit, or ask for less"
+#define FAILED_DETAIL "the transfer from %s failed before the whole answer arrived"
+#define REFUSAL_TEXT_SIZE 1024
+
+/** Which of the request's limits ended a wait for a chunk to be taken. */
+typedef enum transfer_limit {
+    LIMIT_NONE,
+    LIMIT_DEADLINE,
+    LIMIT_IDLE
+} transfer_limit;
 
 /** The request's texts and bytes, copied so the transfer outlives the call that opened it. */
 typedef struct owned_request {
@@ -28,13 +53,19 @@ typedef struct owned_request {
     char *proxy_password;
 } owned_request;
 
-/** How the transfer ended, as intisy/download settled it, its texts copied. */
+/** How the transfer ended, as intisy/download settled it; its texts are not kept, since they may name the url. */
 typedef struct transfer_end {
     int ended;
     download_outcome outcome;
-    char *detail;
-    char *fix;
+    download_cut cut;
+    int host_unresolved;
 } transfer_end;
+
+/** A redirect the reachable check refused, by the origin it led to. */
+typedef struct refused_hop {
+    int refused;
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
+} refused_hop;
 
 /** The one chunk the transfer holds until a read takes it. */
 typedef struct held_chunk {
@@ -55,18 +86,26 @@ struct runtime_http_transfer {
     runtime_condition changed;
     runtime_thread thread;
     int thread_started;
+    int thread_joined;
     download_cancel *token;
+    runtime_http_cancel *requested_cancel;
     runtime_http_cancel *cancel;
     owned_request owned;
     download_request request;
+    runtime_http_reachable reachable;
+    void *reachable_context;
+    double started_at;
     int head_arrived;
     int64_t status;
     runtime_http_header *headers;
     size_t header_count;
     held_chunk chunk;
     transfer_end end;
+    refused_hop hop;
+    transfer_limit expired;
     int out_of_memory;
     int cancelled;
+    int ended_by_scope;
     int abandoned;
     unsigned readers;
 };
@@ -166,6 +205,21 @@ static int copy_request(const runtime_http_request *request, owned_request *owne
            copy_lists(request, owned);
 }
 
+/** intisy/download's hop check: a redirect is followed only where the transfer's reachable check allows. */
+static int check_hop(void *context, const char *url) {
+    runtime_http_transfer *transfer = context;
+    if (transfer->reachable == NULL || transfer->reachable(transfer->reachable_context, url)) {
+        return 1;
+    }
+    runtime_mutex_lock(&transfer->lock);
+    transfer->hop.refused = 1;
+    if (!download_origin_text(url, transfer->hop.origin, sizeof transfer->hop.origin)) {
+        snprintf(transfer->hop.origin, sizeof transfer->hop.origin, "a url whose origin cannot be read");
+    }
+    runtime_mutex_unlock(&transfer->lock);
+    return 0;
+}
+
 static void fill_download_request(const runtime_http_request *request, runtime_http_transfer *transfer) {
     download_request *sent = &transfer->request;
     const owned_request *owned = &transfer->owned;
@@ -188,6 +242,8 @@ static void fill_download_request(const runtime_http_request *request, runtime_h
     sent->proxy_password = owned->proxy_password;
     sent->cancel = transfer->token;
     sent->secret_header_lines = (const char *const *)owned->secret_header_lines;
+    sent->hop_check = check_hop;
+    sent->hop_context = transfer;
 }
 
 static runtime_http_transfer *new_transfer(const runtime_http_request *request) {
@@ -209,6 +265,7 @@ static runtime_http_transfer *new_transfer(const runtime_http_request *request) 
     for (size_t index = 0; index < transfer->header_count; index++) {
         transfer->headers[index].name = transfer->owned.response_header_names[index];
     }
+    transfer->requested_cancel = request->cancel;
     fill_download_request(request, transfer);
     return transfer;
 }
@@ -250,7 +307,54 @@ static download_verdict hear_head(void *context, long status, const char *const 
 }
 
 static int is_stopping(const runtime_http_transfer *transfer) {
-    return transfer->cancelled || transfer->abandoned;
+    return transfer->cancelled || transfer->abandoned || transfer->expired != LIMIT_NONE;
+}
+
+/**
+ * When a wait for the held chunk to be taken must end, on runtime_clock_milliseconds, or below 0 for never, and which
+ * limit ends it: the deadline counts from the transfer's start, the idle limit from the chunk's arrival.
+ */
+static double hand_over_until(const runtime_http_transfer *transfer, transfer_limit *limit) {
+    double until = -1.0;
+    *limit = LIMIT_NONE;
+    if (transfer->request.deadline_milliseconds > 0) {
+        until = transfer->started_at + transfer->request.deadline_milliseconds;
+        *limit = LIMIT_DEADLINE;
+    }
+    if (transfer->request.idle_milliseconds > 0) {
+        double idle_until = runtime_clock_milliseconds() + transfer->request.idle_milliseconds;
+        if (until < 0.0 || idle_until < until) {
+            until = idle_until;
+            *limit = LIMIT_IDLE;
+        }
+    }
+    return until;
+}
+
+/** Ends the transfer at a limit, dropping the chunk no read took; the transfer's lock is held. */
+static void expire(runtime_http_transfer *transfer, transfer_limit limit) {
+    transfer->expired = limit;
+    spisor_memory_release(transfer->chunk.bytes);
+    transfer->chunk.bytes = NULL;
+    transfer->chunk.length = 0;
+    transfer->chunk.held = 0;
+    runtime_condition_wake_all(&transfer->changed);
+}
+
+/** Waits, the lock held, until the held chunk was taken, the transfer stops, or a limit passes. */
+static void wait_until_taken(runtime_http_transfer *transfer) {
+    transfer_limit limit;
+    double until = hand_over_until(transfer, &limit);
+    while (transfer->chunk.held && !is_stopping(transfer)) {
+        double left = until - runtime_clock_milliseconds();
+        if (until < 0.0) {
+            runtime_condition_wait(&transfer->changed, &transfer->lock);
+        } else if (left <= 0.0) {
+            expire(transfer, limit);
+        } else {
+            runtime_condition_wait_for(&transfer->changed, &transfer->lock, left);
+        }
+    }
 }
 
 /** Hands one chunk over and waits until a read took it, so no second chunk is ever held beside it. */
@@ -277,9 +381,7 @@ static download_verdict hand_over(void *context, const uint8_t *bytes, size_t le
         copy = NULL;
     }
     runtime_condition_wake_all(&transfer->changed);
-    while (transfer->chunk.held && !is_stopping(transfer)) {
-        runtime_condition_wait(&transfer->changed, &transfer->lock);
-    }
+    wait_until_taken(transfer);
     if (is_stopping(transfer)) {
         verdict = DOWNLOAD_STOP;
     }
@@ -290,16 +392,11 @@ static download_verdict hand_over(void *context, const uint8_t *bytes, size_t le
 
 static void settle(void *context, const download_answer *answer) {
     runtime_http_transfer *transfer = context;
-    char *detail = answer->detail[0] == '\0' ? NULL : spisor_memory_duplicate_text(answer->detail);
-    char *fix = copy_text(answer->fix);
     runtime_mutex_lock(&transfer->lock);
     transfer->end.ended = 1;
     transfer->end.outcome = answer->outcome;
-    transfer->end.detail = detail;
-    transfer->end.fix = fix;
-    if ((answer->detail[0] != '\0' && detail == NULL) || !copied(answer->fix, fix)) {
-        transfer->out_of_memory = 1;
-    }
+    transfer->end.cut = answer->cut;
+    transfer->end.host_unresolved = answer->host_unresolved;
     runtime_condition_wake_all(&transfer->changed);
     runtime_mutex_unlock(&transfer->lock);
 }
@@ -324,18 +421,78 @@ static void run_transfer(void *argument) {
     runtime_mutex_unlock(&transfer->lock);
 }
 
-/** The refusal of a transfer that ended on a failure, as intisy/download worded it. */
+/** Refuses with `format`, whose one `%s` is the url's origin. */
+static spisor_status refuse_naming_origin(const runtime_http_transfer *transfer, const char *format, const char *fix,
+                                          spisor_refusal *refusal) {
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
+    char detail[REFUSAL_TEXT_SIZE];
+    if (!download_origin_text(transfer->owned.url, origin, sizeof origin)) {
+        snprintf(origin, sizeof origin, "a url whose origin cannot be read");
+    }
+    snprintf(detail, sizeof detail, format, origin);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix);
+}
+
+static spisor_status refuse_hop(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
+    char detail[REFUSAL_TEXT_SIZE];
+    if (!download_origin_text(transfer->owned.url, origin, sizeof origin)) {
+        snprintf(origin, sizeof origin, "a url whose origin cannot be read");
+    }
+    snprintf(detail, sizeof detail, HOP_DETAIL, origin, transfer->hop.origin);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, HOP_FIX);
+}
+
+/** The detail of a transfer that intisy/download settled as cut off, by why it was cut. */
+static const char *cut_detail(download_cut cut) {
+    switch (cut) {
+    case DOWNLOAD_CUT_SHORT:
+        return SHORT_DETAIL;
+    case DOWNLOAD_CUT_DEADLINE:
+        return DEADLINE_DETAIL;
+    case DOWNLOAD_CUT_IDLE:
+        return IDLE_DETAIL;
+    case DOWNLOAD_CUT_CONNECT:
+        return CONNECT_DETAIL;
+    default:
+        return FAILED_DETAIL;
+    }
+}
+
+/** The refusal of what intisy/download settled, worded here from its outcome, since its own text names the url. */
+static spisor_status refuse_outcome(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    switch (transfer->end.outcome) {
+    case DOWNLOAD_REFUSED:
+        return refuse_naming_origin(transfer, transfer->end.host_unresolved ? UNRESOLVED_DETAIL : REFUSED_DETAIL,
+                                    DOWNLOAD_NETWORK_FIX, refusal);
+    case DOWNLOAD_CUT_OFF:
+        return refuse_naming_origin(transfer, cut_detail(transfer->end.cut), DOWNLOAD_NETWORK_FIX, refusal);
+    case DOWNLOAD_TOO_LARGE:
+        return refuse_naming_origin(transfer, TOO_LARGE_DETAIL, TOO_LARGE_FIX, refusal);
+    default:
+        return refuse_naming_origin(transfer, FAILED_DETAIL, DOWNLOAD_NETWORK_FIX, refusal);
+    }
+}
+
+/** The refusal of a transfer that ended other than whole, the transfer's lock held. */
 static spisor_status refuse_ended(const runtime_http_transfer *transfer, spisor_refusal *refusal) {
-    const char *detail = transfer->end.detail;
-    const char *fix = transfer->end.fix == NULL ? DOWNLOAD_NETWORK_FIX : transfer->end.fix;
     if (transfer->out_of_memory || transfer->end.outcome == DOWNLOAD_OUT_OF_MEMORY) {
         return SPISOR_OUT_OF_MEMORY;
+    }
+    if (transfer->ended_by_scope) {
+        return refuse_naming_origin(transfer, SCOPE_ENDED_DETAIL, SCOPE_ENDED_FIX, refusal);
     }
     if (transfer->cancelled || transfer->end.outcome == DOWNLOAD_CANCELLED) {
         return spisor_refuse_as(refusal, SPISOR_REFUSED, CANCELLED_DETAIL, CANCELLED_FIX);
     }
-    return spisor_refuse_as(refusal, SPISOR_REFUSED,
-                            detail == NULL ? "the transfer ended before the whole response arrived" : detail, fix);
+    if (transfer->expired != LIMIT_NONE) {
+        return refuse_naming_origin(transfer, transfer->expired == LIMIT_DEADLINE ? DEADLINE_DETAIL : IDLE_DETAIL,
+                                    LIMITS_FIX, refusal);
+    }
+    if (transfer->hop.refused) {
+        return refuse_hop(transfer, refusal);
+    }
+    return refuse_outcome(transfer, refusal);
 }
 
 /** Waits until the head arrived or the transfer ended without one; whether the head arrived. */
@@ -384,33 +541,41 @@ static void stop_serving(runtime_http_transfer *transfer) {
     runtime_mutex_unlock(&cancel->lock);
 }
 
-spisor_status runtime_http_transfer_open(const runtime_http_request *request, runtime_http_transfer **transfer,
-                                         spisor_refusal *refusal) {
-    runtime_http_transfer *started = new_transfer(request);
-    spisor_status status;
-    *transfer = NULL;
-    if (started == NULL) {
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    status = serve_with(request->cancel, started, refusal);
+runtime_http_transfer *runtime_http_transfer_prepare(const runtime_http_request *request) {
+    return new_transfer(request);
+}
+
+const char *runtime_http_transfer_url(const runtime_http_transfer *transfer) {
+    return transfer->owned.url;
+}
+
+const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer) {
+    return transfer->owned.proxy;
+}
+
+spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, runtime_http_reachable reachable,
+                                          void *context, spisor_refusal *refusal) {
+    spisor_status status = serve_with(transfer->requested_cancel, transfer, refusal);
     if (status != SPISOR_OK) {
-        runtime_http_transfer_free(started);
+        runtime_http_transfer_free(transfer);
         return status;
     }
-    started->thread_started = runtime_thread_start(&started->thread, run_transfer, started);
-    if (!started->thread_started) {
-        runtime_http_transfer_free(started);
+    transfer->reachable = reachable;
+    transfer->reachable_context = context;
+    transfer->started_at = runtime_clock_milliseconds();
+    transfer->thread_started = runtime_thread_start(&transfer->thread, run_transfer, transfer);
+    if (!transfer->thread_started) {
+        runtime_http_transfer_free(transfer);
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "no thread could be started to carry the request",
                                 "free some of the system's resources, then send the request again");
     }
-    if (!waited_for_head(started)) {
-        runtime_mutex_lock(&started->lock);
-        status = refuse_ended(started, refusal);
-        runtime_mutex_unlock(&started->lock);
-        runtime_http_transfer_free(started);
+    if (!waited_for_head(transfer)) {
+        runtime_mutex_lock(&transfer->lock);
+        status = refuse_ended(transfer, refusal);
+        runtime_mutex_unlock(&transfer->lock);
+        runtime_http_transfer_free(transfer);
         return status;
     }
-    *transfer = started;
     return SPISOR_OK;
 }
 
@@ -452,7 +617,7 @@ spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_
     runtime_mutex_lock(&transfer->lock);
     transfer->readers++;
     for (;;) {
-        if (transfer->cancelled) {
+        if (transfer->cancelled || transfer->expired != LIMIT_NONE) {
             status = refuse_ended(transfer, refusal);
             break;
         }
@@ -525,20 +690,33 @@ static void stop_and_wait(runtime_http_transfer *transfer) {
     runtime_mutex_unlock(&transfer->lock);
 }
 
+static void join_once(runtime_http_transfer *transfer) {
+    if (transfer->thread_started && !transfer->thread_joined) {
+        runtime_thread_join(&transfer->thread);
+        transfer->thread_joined = 1;
+    }
+}
+
+void runtime_http_transfer_end(runtime_http_transfer *transfer) {
+    runtime_mutex_lock(&transfer->lock);
+    transfer->ended_by_scope = 1;
+    transfer->cancelled = 1;
+    runtime_condition_wake_all(&transfer->changed);
+    runtime_mutex_unlock(&transfer->lock);
+    download_cancel_stop(transfer->token);
+    join_once(transfer);
+}
+
 void runtime_http_transfer_free(runtime_http_transfer *transfer) {
     if (transfer == NULL) {
         return;
     }
     stop_serving(transfer);
     stop_and_wait(transfer);
-    if (transfer->thread_started) {
-        runtime_thread_join(&transfer->thread);
-    }
+    join_once(transfer);
     free_values(transfer);
     spisor_memory_release(transfer->headers);
     spisor_memory_release(transfer->chunk.bytes);
-    spisor_memory_release(transfer->end.detail);
-    spisor_memory_release(transfer->end.fix);
     free_owned(&transfer->owned);
     if (transfer->token != NULL) {
         download_cancel_release(transfer->token);
