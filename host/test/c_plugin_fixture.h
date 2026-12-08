@@ -4,6 +4,12 @@
 #include "host_fixture.h"
 #include "spisor/allocation.h"
 
+#if defined(__APPLE__)
+#include <libproc.h>
+#elif !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 #if defined(_WIN32)
 #define SHARED_LIBRARY_PREFIX ""
 #define SHARED_LIBRARY_ENDING ".dll"
@@ -106,7 +112,7 @@ static inline void list_c_host_program_as(host_world *world, const char *languag
     char *standard = runtime_joined(program_folder, WEIVEL_STANDARD_FILE);
     write_in(world->base.root, "staged/host-data.json", "{}");
     char *data = runtime_joined(world->base.root, "staged/host-data.json");
-    const char *arguments[] = {"language-host", folder, "1.0.0", language, "native", WEIVEL_HOST_FILE, data, core,
+    const char *arguments[] = {"language-host", folder, "1.1.0", language, "native", WEIVEL_HOST_FILE, data, core,
                                standard, WEIVEL_C_FILE, WEIVEL_C_STANDARD_FILE, NULL};
     program run;
     prepare_program(&run, world->base.root, "stage-second-language");
@@ -155,6 +161,63 @@ static inline void list_c_plugin(host_world *world, const char *id, const char *
     spisor_memory_release(manifest_path);
     spisor_memory_release(folder);
     spisor_memory_release(manifest);
+}
+
+/** The executable process pid runs, its separators made `/`; NULL when it cannot be read, freed otherwise. */
+static inline char *process_image_of(long pid) {
+    char *image = NULL;
+#if defined(_WIN32)
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    wchar_t wide[4096];
+    DWORD units = 4096;
+    if (process != NULL && QueryFullProcessImageNameW(process, 0, wide, &units)) {
+        int bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int)units, NULL, 0, NULL, NULL);
+        image = bytes <= 0 ? NULL : spisor_memory_allocate((size_t)bytes + 1);
+        if (image != NULL) {
+            WideCharToMultiByte(CP_UTF8, 0, wide, (int)units, image, bytes, NULL, NULL);
+            image[bytes] = 0;
+        }
+    }
+    if (process != NULL) {
+        CloseHandle(process);
+    }
+#elif defined(__APPLE__)
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    if (proc_pidpath((int)pid, path, sizeof path) > 0) {
+        image = copy_text(path);
+    }
+#else
+    char link[64];
+    char path[4096];
+    snprintf(link, sizeof link, "/proc/%ld/exe", pid);
+    ssize_t length = readlink(link, path, sizeof path - 1);
+    if (length > 0) {
+        path[length] = 0;
+        image = copy_text(path);
+    }
+#endif
+    for (char *at = image; at != NULL && *at != 0; at++) {
+        *at = *at == '\\' ? '/' : *at;
+    }
+    return image;
+}
+
+/**
+ * Expects the process pid to run the program of the installed bundle of item at version: its image ends
+ * `/bundles/<item>/<version>/<platform>/weivel-host`, which no other item's install folder does.
+ */
+static inline void expect_runs_program_of(long pid, const char *item, const char *version, const char *label) {
+    char ending[512];
+    snprintf(ending, sizeof ending, "/bundles/%s/%s/%s/" WEIVEL_HOST_FILE, item, version, runtime_platform_key());
+    char *image = process_image_of(pid);
+    size_t length = image == NULL ? 0 : strlen(image);
+    size_t ending_length = strlen(ending);
+    if (length < ending_length || strcmp(image + length - ending_length, ending) != 0) {
+        fprintf(stderr, "%s: process %ld runs %s, not one ending %s\n", label, pid, image == NULL ? "(unknown)" : image,
+                ending);
+        check_failures++;
+    }
+    spisor_memory_release(image);
 }
 
 /** Runs spisor-host action for the loader's plugin's action with no input, its code; run holds what it printed. */

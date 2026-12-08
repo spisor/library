@@ -4,7 +4,8 @@
  * each activation is appended to the file C_FIXTURE_ACTIVATIONS_VARIABLE names, and every service its manifest provides
  * is registered as methods offering `greet` and `fetch`. `greet` answers "hello, <name>, from <import name>", the name
  * its arguments' `name` gives, or "hello from <import name>" without one. `fetch` GETs its arguments' `url` through the
- * `http` its scope offers it and answers the whole body as text, or "refused: <detail>" when the http refused.
+ * `http` its scope offers it and answers the whole body as text, or "refused: <detail>" when the http refused. The
+ * plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
  *
  * @implNote `fetch` answers a refusal as its result rather than as a failure, since a run that tells `finished` of a
  * failure leaves the action nothing to print, and the test reads what the http said.
@@ -26,9 +27,11 @@
 
 #if defined(_WIN32)
 #include <process.h>
+#include <windows.h>
 #define C_FIXTURE_EXPORT __declspec(dllexport)
 #define process_id() _getpid()
 #else
+#include <time.h>
 #include <unistd.h>
 #define C_FIXTURE_EXPORT __attribute__((visibility("default")))
 #define process_id() getpid()
@@ -36,6 +39,8 @@
 
 /** The environment variable naming the file each activation appends "<import name> <pid>" to. */
 #define C_FIXTURE_ACTIVATIONS_VARIABLE "SPISOR_FIXTURE_ACTIVATIONS"
+#define C_FIXTURE_SLOW_VARIABLE "SPISOR_FIXTURE_SLOW_PLUGIN"
+#define SLOW_ACTIVATION_MILLISECONDS 2000
 #define MOST_ACTIVATIONS 8
 #define OPERATION_COUNT 2
 #define FETCH_DEADLINE_MILLISECONDS 20000
@@ -60,6 +65,22 @@ static int keep(activation *self) {
         }
     }
     return 0;
+}
+
+static void pause_milliseconds(long milliseconds) {
+#if defined(_WIN32)
+    Sleep((DWORD)milliseconds);
+#else
+    struct timespec pause = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
+    nanosleep(&pause, NULL);
+#endif
+}
+
+static void hold_back_if_slow(const char *import_name) {
+    const char *slow = getenv(C_FIXTURE_SLOW_VARIABLE);
+    if (slow != NULL && strcmp(slow, import_name) == 0) {
+        pause_milliseconds(SLOW_ACTIVATION_MILLISECONDS);
+    }
 }
 
 static void record_activation(const char *import_name) {
@@ -243,6 +264,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
             return WEIVEL_C_ENTRY_FAILED;
         }
     }
+    hold_back_if_slow(self->import_name);
     record_activation(self->import_name);
     return WEIVEL_C_ENTRY_DONE;
 }
