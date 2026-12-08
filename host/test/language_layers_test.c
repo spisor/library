@@ -55,6 +55,29 @@ static void install_language_world(host_world *world, const char *label) {
     CHECK(world_install(world, plugins, path) == 0);
     spisor_memory_release(node);
     world->front_door_language = FRONT_DOOR_LANGUAGE;
+    world->slow_plugin = FRONT_DOOR_PLUGIN;
+}
+
+/** The version of the language host staged at folder, as its host.json names it; freed. */
+static char *staged_version(const char *folder) {
+    cJSON *manifest = json_in(folder, "host.json");
+    char *version = copy_text(text_at(manifest, "version") == NULL ? "" : text_at(manifest, "version"));
+    cJSON_Delete(manifest);
+    return version;
+}
+
+/** Each native layer runs the program its own language's host item installed, never another language's. */
+static void expect_each_layer_runs_its_own_item(const host_world *world, long front, long second) {
+    char *c_host_folder = runtime_joined(STAGED_BUNDLES_PATH, "c-host");
+    char *c_host_version = staged_version(c_host_folder);
+    expect_runs_program_of(front, "c-host", c_host_version, "the front door's layer");
+    char *second_folder = runtime_joined(world->base.root, "staged/" SECOND_LANGUAGE "-host");
+    char *second_version = staged_version(second_folder);
+    expect_runs_program_of(second, SECOND_LANGUAGE "-host", second_version, "the second language's layer");
+    spisor_memory_release(second_version);
+    spisor_memory_release(second_folder);
+    spisor_memory_release(c_host_version);
+    spisor_memory_release(c_host_folder);
 }
 
 /** Where part first stands in text, or -1 when it does not. */
@@ -130,8 +153,10 @@ static char *greeted_by(host_world *world, const char *plugin) {
 }
 
 /**
- * The front door's plugins activate before the second language's: launch starts the other layers only once the front
- * door's is ready, and a layer is ready once its plugins were activated.
+ * The front door's plugins activate before the second language's, though the front door's plugin is held back two
+ * seconds as it activates (the world's slow plugin). Launch keeps no record of when it started each layer, so this
+ * observes the order: a launch starting every layer at once is caught unless the second layer takes longer than that to
+ * start.
  */
 static void expect_front_door_activated_first(const host_world *world) {
     char *activations = await_activations_holding(world, SECOND_PLUGIN " ");
@@ -157,6 +182,7 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
     long second = await_holders(&world, SECOND_IDENTITY, 2);
     long typescript = await_holders(&world, TYPESCRIPT_IDENTITY, 2);
     CHECK(front != second && front != typescript && second != typescript);
+    expect_each_layer_runs_its_own_item(&world, front, second);
     char *starts = await_starts_holding(&world, " typescript " LOADER_ID);
     expect_contains(starts, "typescript-host", "the TypeScript layer from its own item");
     expect_front_door_activated_first(&world);
