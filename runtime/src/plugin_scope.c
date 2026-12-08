@@ -5,6 +5,11 @@
 #include "atomic.h"
 #include "standard_refusal.h"
 
+#define REFUSAL_SHAPE SPISOR_SHAPE_THROUGH(spisor_refusal, storage)
+#define SERVICE_REFUSAL_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_service_refusal, storage)
+#define RELEASED_DETAIL "the plugin's scope was released"
+#define RELEASED_FIX "call the plugin's services through a scope that is open"
+
 runtime_config_request runtime_plugin_scope_request(const runtime_plugin_scope *scope) {
     runtime_config_request request = runtime_config_request_of(scope->host.home, scope->host.portable);
     request.plugin = scope->manifest.id;
@@ -30,22 +35,70 @@ spisor_status runtime_plugin_scope_enter(runtime_plugin_scope *scope, spisor_ref
         scope->calls.running++;
     }
     runtime_mutex_unlock(&scope->calls.lock);
-    if (ended) {
-        return spisor_refuse_as(refusal, SPISOR_REFUSED, "the plugin's scope was released",
-                                "call the plugin's services through a scope that is open");
+    if (ended && runtime_refusal_storage(refusal) == NULL && refusal != NULL &&
+        spisor_has_shape(refusal->size, REFUSAL_SHAPE) && refusal->detail == NULL) {
+        refusal->detail = RELEASED_DETAIL;
+        refusal->fix = RELEASED_FIX;
     }
-    return SPISOR_OK;
+    return ended ? SPISOR_REFUSED : SPISOR_OK;
 }
 
 weivel_status runtime_plugin_scope_enter_service(runtime_plugin_scope *scope,
                                                  weivel_standard_service_refusal *refusal) {
-    spisor_refusal filled = SPISOR_INIT(spisor_refusal);
-    spisor_status status;
     if (!runtime_is_usable_service_refusal(refusal)) {
         return WEIVEL_STATUS_MALFORMED;
     }
-    status = runtime_plugin_scope_enter(scope, &filled);
-    return status == SPISOR_OK ? WEIVEL_STATUS_OK : runtime_answer_service(status, &filled, refusal);
+    if (runtime_plugin_scope_enter(scope, NULL) == SPISOR_OK) {
+        return WEIVEL_STATUS_OK;
+    }
+    if (refusal != NULL) {
+        refusal->detail = RELEASED_DETAIL;
+        refusal->fix = RELEASED_FIX;
+    }
+    return WEIVEL_STATUS_REFUSED;
+}
+
+void *runtime_refusal_storage(const spisor_refusal *refusal) {
+    return refusal != NULL && spisor_has_shape(refusal->size, REFUSAL_SHAPE) ? refusal->storage : NULL;
+}
+
+void runtime_plugin_scope_hold_answers(runtime_plugin_scope *scope, const void *answer_storage,
+                                       const weivel_standard_service_refusal *refusal) {
+    if (answer_storage != NULL) {
+        runtime_plugin_scope_hold(scope);
+    }
+    if (refusal != NULL && refusal->storage != NULL) {
+        runtime_plugin_scope_hold(scope);
+    }
+}
+
+void runtime_plugin_scope_hold_spisor_answers(runtime_plugin_scope *scope, const void *answer_storage,
+                                              const void *refusal_before, const spisor_refusal *refusal) {
+    void *refusal_after = runtime_refusal_storage(refusal);
+    if (answer_storage != NULL) {
+        runtime_plugin_scope_hold(scope);
+    }
+    if (refusal_after != NULL && refusal_after != refusal_before) {
+        runtime_plugin_scope_hold(scope);
+    }
+}
+
+void runtime_plugin_scope_drop_answer(void *context, const void *storage) {
+    if (storage != NULL) {
+        runtime_plugin_scope_release(context);
+    }
+}
+
+void runtime_plugin_scope_release_refusal(void *context, weivel_standard_service_refusal *refusal) {
+    void *storage = refusal != NULL && spisor_has_shape(refusal->size, SERVICE_REFUSAL_SHAPE) ? refusal->storage : NULL;
+    runtime_release_service_refusal(context, refusal);
+    runtime_plugin_scope_drop_answer(context, storage);
+}
+
+void runtime_plugin_scope_release_spisor_refusal(void *context, spisor_refusal *refusal) {
+    void *storage = runtime_refusal_storage(refusal);
+    spisor_release_refusal(context, refusal);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 void runtime_plugin_scope_leave(runtime_plugin_scope *scope) {

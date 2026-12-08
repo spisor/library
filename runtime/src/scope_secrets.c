@@ -124,21 +124,24 @@ static weivel_status set_secret(void *context, const char *name, const uint8_t *
 }
 
 static void release_secret(void *context, weivel_standard_secret *secret) {
-    (void)context;
+    void *storage;
     if (secret == NULL || !spisor_has_shape(secret->size, SECRET_SHAPE)) {
         return;
     }
-    if (secret->storage != NULL) {
-        spisor_overwrite(secret->storage, secret->length);
+    storage = secret->storage;
+    if (storage != NULL) {
+        spisor_overwrite(storage, secret->length);
     }
-    spisor_memory_release(secret->storage);
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(secret, SECRET_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static weivel_status entered_remove_secret(void *context, const char *name, weivel_standard_service_refusal *refusal) {
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = remove_secret(context, name, refusal);
+        runtime_plugin_scope_hold_answers(context, NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -149,6 +152,7 @@ static weivel_status entered_get_secret(void *context, const char *name, weivel_
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = get_secret(context, name, secret, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? secret->storage : NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -159,6 +163,7 @@ static weivel_status entered_set_secret(void *context, const char *name, const u
     weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
     if (status == WEIVEL_STATUS_OK) {
         status = set_secret(context, name, bytes, length, refusal);
+        runtime_plugin_scope_hold_answers(context, NULL, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;
@@ -172,5 +177,5 @@ void runtime_scope_secrets_fill(runtime_plugin_scope *scope) {
     secrets->get = entered_get_secret;
     secrets->set = entered_set_secret;
     secrets->release_secret = release_secret;
-    secrets->release_refusal = runtime_release_service_refusal;
+    secrets->release_refusal = runtime_plugin_scope_release_refusal;
 }
