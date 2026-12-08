@@ -285,8 +285,6 @@ set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_
 add_library(runtime_standard OBJECT ${runtime_standard_sources})
 target_link_libraries(runtime_standard PUBLIC runtime_objects weivel_standard)
 target_include_directories(runtime_standard PRIVATE ${PROJECT_SOURCE_DIR}/src)
-# The access check reads an origin with intisy/download's own reader, which its public headers do not carry.
-set_property(SOURCE src/http_access.c APPEND PROPERTY INCLUDE_DIRECTORIES ${download_SOURCE_DIR}/src)
 # No function answers runtime_http, so its description is not exported: a scope hands it over beside each definition.
 weivel_describe(runtime_standard
     HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/http.h
