@@ -131,16 +131,28 @@ static spisor_status read_chunk(void *context, const runtime_http_response *resp
     return status;
 }
 
-static spisor_status cancel_response(void *context, const runtime_http_response *response,
-                                     spisor_refusal *refusal) {
-    const runtime_scope_response *opened;
+static spisor_status open_cancel(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal) {
     (void)context;
-    if (!is_open(response)) {
-        return spisor_refuse_shape(refusal, "http's cancel");
+    if (cancel == NULL) {
+        return spisor_refuse_shape(refusal, "http's open_cancel");
     }
-    opened = response->storage;
-    runtime_http_transfer_cancel(opened->transfer);
+    *cancel = runtime_http_cancel_create();
+    return *cancel == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+static spisor_status cancel_request(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal) {
+    (void)context;
+    if (cancel == NULL) {
+        return spisor_refuse_as(refusal, SPISOR_MALFORMED, "http's cancel was called without a cancel",
+                                "pass the cancel open_cancel answered");
+    }
+    runtime_http_cancel_stop(cancel);
     return SPISOR_OK;
+}
+
+static void release_cancel(void *context, runtime_http_cancel *cancel) {
+    (void)context;
+    runtime_http_cancel_free(cancel);
 }
 
 static void release_response(void *context, runtime_http_response *response) {
@@ -171,9 +183,11 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     http->context = scope;
     http->open = open_response;
     http->read = read_chunk;
-    http->cancel = cancel_response;
+    http->open_cancel = open_cancel;
+    http->cancel = cancel_request;
     http->release_response = release_response;
     http->release_chunk = release_chunk;
+    http->release_cancel = release_cancel;
     http->release_refusal = spisor_release_refusal;
     scope->service.id = RUNTIME_HTTP_SERVICE;
     scope->service.definition = http;

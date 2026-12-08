@@ -153,9 +153,9 @@ off the include path.
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
-| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `cancel` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel` |
 
-25 services, 116 operations.
+25 services, 117 operations.
 
 A `places` argument is what `places.resolve` answers.
 
@@ -325,8 +325,10 @@ and the proxy's own origin must be declared too. Origins are read and compared b
 the check reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived,
 with its status and the headers the request asked for by name; behind it one thread per response runs
 `download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is held,
-and `read` answers NONE at the body's end. `cancel` ends the transfer from any thread, and a `read` waiting on it, and
-every later one, answers REFUSED saying so. Releasing a response still running stops its transfer and waits for its
+and `read` answers NONE at the body's end. A request names a cancel `open_cancel` made, and `cancel` on it stops that
+request from any thread at any point: an `open` waiting for its head, a `read` waiting on the body and every later one
+answer REFUSED saying it was cancelled, and a later `open` naming it is refused unsent. A cancel serves one request at
+a time, from its `open` until its response is released. Releasing a response still running stops its transfer and waits for its
 thread, and the scope's release ends every response still open. `scope_http_test` holds it against loopback servers
 over the download library's plain-http test hook, never the internet, and `out_of_memory_scope_test` fails every
 allocation of a refused `open` and of a scope opened, read through and released.

@@ -209,8 +209,8 @@ static void a_scope_answers_its_plugin_a_described_http(void) {
               strcmp(service->description->blocking[0], "open") == 0 &&
               strcmp(service->description->blocking[1], "read") == 0);
         CHECK(http != NULL && http->size == sizeof *http && http->open != NULL && http->read != NULL &&
-              http->cancel != NULL && http->release_response != NULL && http->release_chunk != NULL &&
-              http->release_refusal != NULL);
+              http->open_cancel != NULL && http->cancel != NULL && http->release_response != NULL &&
+              http->release_chunk != NULL && http->release_cancel != NULL && http->release_refusal != NULL);
     }
     release_scope(&scope);
     CHECK(scope.services == NULL && scope.service_count == 0);
@@ -515,27 +515,39 @@ static void a_byte_limit_ends_the_body(void) {
     spisor_memory_release(manifest);
 }
 
-/** A response whose body the server holds, opened through `http`. */
-static spisor_status open_held(const runtime_http *http, http_fixture *server, runtime_http_response *response) {
+/** A response the server holds, opened through `http` and stopped by `cancel` when it is not NULL. */
+static spisor_status open_held(const runtime_http *http, http_fixture *server, runtime_http_cancel *cancel,
+                               runtime_http_response *response, spisor_refusal *refusal) {
     char url[128];
-    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     url_of(url, sizeof url, "http", http_fixture_port(server), "/held");
     runtime_http_request request = request_of(url);
-    spisor_status status = open_request(http, &request, response, &refusal);
+    request.cancel = cancel;
+    return http->open(http->context, &request, response, refusal);
+}
+
+static spisor_status open_held_alone(const runtime_http *http, http_fixture *server, runtime_http_response *response) {
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status = open_held(http, server, NULL, response, &refusal);
     http->release_refusal(http->context, &refusal);
     return status;
 }
 
+static runtime_http_cancel *opened_cancel(const runtime_http *http) {
+    runtime_http_cancel *cancel = NULL;
+    CHECK(http->open_cancel(http->context, &cancel, NULL) == SPISOR_OK && cancel != NULL);
+    return cancel;
+}
+
 typedef struct delayed_cancel {
     const runtime_http *http;
-    const runtime_http_response *response;
+    runtime_http_cancel *cancel;
     spisor_status status;
 } delayed_cancel;
 
 static void cancel_after_a_while(void *argument) {
-    delayed_cancel *cancel = argument;
+    delayed_cancel *delayed = argument;
     runtime_pause_milliseconds(CANCEL_DELAY_MILLISECONDS);
-    cancel->status = cancel->http->cancel(cancel->http->context, cancel->response, NULL);
+    delayed->status = delayed->http->cancel(delayed->http->context, delayed->cancel, NULL);
 }
 
 static void a_cancel_from_another_thread_ends_a_waiting_read(void) {
@@ -545,22 +557,117 @@ static void a_cancel_from_another_thread_ends_a_waiting_read(void) {
     char *manifest = NULL;
     const runtime_http *http = open_on(server, "canceller", &scope, &manifest);
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
-    if (http != NULL && open_held(http, server, &response) == SPISOR_OK) {
-        delayed_cancel cancel = {http, &response, SPISOR_MALFORMED};
+    runtime_http_cancel *cancel = http == NULL ? NULL : opened_cancel(http);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    if (cancel != NULL && open_held(http, server, cancel, &response, &refusal) == SPISOR_OK) {
+        delayed_cancel delayed = {http, cancel, SPISOR_MALFORMED};
         runtime_thread thread;
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
-        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-        CHECK(runtime_thread_start(&thread, cancel_after_a_while, &cancel));
+        CHECK(runtime_thread_start(&thread, cancel_after_a_while, &delayed));
         CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED);
         CHECK(holds(refusal.detail, "cancelled") && chunk.storage == NULL);
         runtime_thread_join(&thread);
-        CHECK(cancel.status == SPISOR_OK);
+        CHECK(delayed.status == SPISOR_OK);
         http->release_refusal(http->context, &refusal);
         CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED);
         CHECK(holds(refusal.detail, "cancelled"));
-        CHECK(http->cancel(http->context, &response, NULL) == SPISOR_OK);
-        http->release_refusal(http->context, &refusal);
+        CHECK(http->cancel(http->context, cancel, NULL) == SPISOR_OK);
         http->release_response(http->context, &response);
+    } else {
+        CHECK(0);
+    }
+    http->release_refusal(http->context, &refusal);
+    if (http != NULL) {
+        http->release_cancel(http->context, cancel);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+static void a_cancel_from_another_thread_ends_an_open_waiting_for_its_head(void) {
+    http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *server = http_fixture_start_holding_head(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "headless", &scope, &manifest);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    runtime_http_cancel *cancel = http == NULL ? NULL : opened_cancel(http);
+    if (cancel != NULL) {
+        delayed_cancel delayed = {http, cancel, SPISOR_MALFORMED};
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        runtime_thread thread;
+        double started = elapsed_clock_milliseconds();
+        CHECK(runtime_thread_start(&thread, cancel_after_a_while, &delayed));
+        CHECK(open_held(http, server, cancel, &response, &refusal) == SPISOR_REFUSED);
+        CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
+        CHECK(holds(refusal.detail, "cancelled") && response.storage == NULL);
+        runtime_thread_join(&thread);
+        CHECK(delayed.status == SPISOR_OK);
+        http->release_refusal(http->context, &refusal);
+        http->release_cancel(http->context, cancel);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(manifest);
+}
+
+static void a_cancelled_cancel_refuses_the_next_open_unsent(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "precancelled", &scope, &manifest);
+    runtime_http_cancel *cancel = http == NULL ? NULL : opened_cancel(http);
+    if (cancel != NULL) {
+        char url[128];
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        request.cancel = cancel;
+        CHECK(http->cancel(http->context, cancel, NULL) == SPISOR_OK);
+        CHECK(http->open(http->context, &request, &response, &refusal) == SPISOR_REFUSED);
+        CHECK(holds(refusal.detail, "cancelled") && response.storage == NULL);
+        http->release_refusal(http->context, &refusal);
+        http->release_cancel(http->context, cancel);
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    char *log = http_fixture_stop(server);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+}
+
+/** A cancel serves the request whose response is open, and once that response is released it serves the next. */
+static void a_cancel_serves_one_request_at_a_time(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    const runtime_http *http = open_on(server, "sharer", &scope, &manifest);
+    runtime_http_cancel *cancel = http == NULL ? NULL : opened_cancel(http);
+    if (cancel != NULL) {
+        char url[128];
+        runtime_http_response first = SPISOR_INIT(runtime_http_response);
+        runtime_http_response second = SPISOR_INIT(runtime_http_response);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        url_of(url, sizeof url, "http", http_fixture_port(server), "/small");
+        runtime_http_request request = request_of(url);
+        request.cancel = cancel;
+        CHECK(open_request(http, &request, &first, &refusal) == SPISOR_OK);
+        CHECK(http->open(http->context, &request, &second, &refusal) == SPISOR_MALFORMED);
+        CHECK(holds(refusal.detail, "cancel") && second.storage == NULL);
+        http->release_refusal(http->context, &refusal);
+        http->release_response(http->context, &first);
+        CHECK(open_request(http, &request, &second, &refusal) == SPISOR_OK);
+        http->release_response(http->context, &second);
+        http->release_refusal(http->context, &refusal);
+        http->release_cancel(http->context, cancel);
     } else {
         CHECK(0);
     }
@@ -577,7 +684,7 @@ static void releasing_a_running_response_stops_it_at_once(void) {
     const runtime_http *http = open_on(server, "releaser", &scope, &manifest);
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
     int64_t before = spisor_memory_live_blocks();
-    if (http != NULL && open_held(http, server, &response) == SPISOR_OK) {
+    if (http != NULL && open_held_alone(http, server, &response) == SPISOR_OK) {
         double started = elapsed_clock_milliseconds();
         http->release_response(http->context, &response);
         CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
@@ -601,7 +708,7 @@ static void releasing_the_scope_ends_every_open_response(void) {
     int64_t before = spisor_memory_live_blocks();
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
     const runtime_http *http = http_of(&scope);
-    CHECK(http != NULL && open_held(http, server, &response) == SPISOR_OK);
+    CHECK(http != NULL && open_held_alone(http, server, &response) == SPISOR_OK);
     double started = elapsed_clock_milliseconds();
     release_scope(&scope);
     CHECK(elapsed_clock_milliseconds() - started < PROMPT_MILLISECONDS);
@@ -649,7 +756,7 @@ static void a_request_open_cannot_send_is_malformed(void) {
         runtime_http_chunk chunk = SPISOR_INIT(runtime_http_chunk);
         runtime_http_response closed = SPISOR_INIT(runtime_http_response);
         CHECK(http->read(http->context, &closed, &chunk, NULL) == SPISOR_MALFORMED);
-        CHECK(http->cancel(http->context, &closed, NULL) == SPISOR_MALFORMED);
+        CHECK(http->cancel(http->context, NULL, NULL) == SPISOR_MALFORMED);
         http->release_response(http->context, &closed);
         http->release_chunk(http->context, &chunk);
     } else {
@@ -675,6 +782,9 @@ int main(void) {
     a_body_streams_whole_and_in_order();
     a_byte_limit_ends_the_body();
     a_cancel_from_another_thread_ends_a_waiting_read();
+    a_cancel_from_another_thread_ends_an_open_waiting_for_its_head();
+    a_cancelled_cancel_refuses_the_next_open_unsent();
+    a_cancel_serves_one_request_at_a_time();
     releasing_a_running_response_stops_it_at_once();
     releasing_the_scope_ends_every_open_response();
     a_request_open_cannot_send_is_malformed();
