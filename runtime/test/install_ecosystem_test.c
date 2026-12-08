@@ -1,6 +1,6 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
-#include "transport_hooks.h"
+#include "hooks.h"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -454,7 +454,7 @@ static void acquires_no_javascript_runtime_for_a_catalog_with_no_javascript_item
 /** A served runtime build install.runtime is pointed at: its archive's file: url and SHA-256. */
 typedef struct served_build {
     char url[2048];
-    char sha256[NAULA_SHA256_HEX_SIZE];
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
 } served_build;
 
 /** Bytes that do not compress, so an archive of them takes long enough to fetch and unpack that two installs overlap. */
@@ -793,7 +793,7 @@ static int runtime_is_intact(const install_base *base) {
 #endif
     char *executable = runtime_joined(directory, member);
     char *marker = text_in(directory, ".unpacked");
-    char hash[NAULA_SHA256_HEX_SIZE];
+    char hash[DOWNLOAD_SHA256_HEX_SIZE];
     int intact = marker != NULL && strlen(marker) == 130 && spisor_sha256_file(executable, hash) == SPISOR_OK &&
                  strncmp(marker + 65, hash, 64) == 0;
     spisor_memory_release(marker);
@@ -922,7 +922,7 @@ static const char *self_path(const char *argument) {
 }
 
 int main(int argc, char **argv) {
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     if (argc == 4 && strcmp(argv[1], "--child") == 0) {
         return run_child_install(argv[2], argv[3]);
     }

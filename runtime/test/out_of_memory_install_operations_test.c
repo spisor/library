@@ -30,7 +30,7 @@
 #include "timestamp_text.h"
 #include "tree_snapshot.h"
 #include "pause.h"
-#include "transport_hooks.h"
+#include "hooks.h"
 
 #define ENTRY_LOADER "entry-loader"
 #define CLAUDE_LOADER "claude-loader"
@@ -368,7 +368,7 @@ static char STAGED_ARCHIVE[80];
 
 static install_base archive_base;
 static char *staged_archive_url = NULL;
-static char staged_archive_sha256[NAULA_SHA256_HEX_SIZE];
+static char staged_archive_sha256[DOWNLOAD_SHA256_HEX_SIZE];
 
 static char *system_tar(void) {
 #if defined(_WIN32)
@@ -1395,7 +1395,7 @@ static void install_layer_item(const char *id, const char *entry) {
     const char *names[2] = {"host.json", entry};
     for (size_t index = 0; index < 2; index++) {
         char *path = runtime_joined(bundle, names[index]);
-        char sha256[NAULA_SHA256_HEX_SIZE];
+        char sha256[DOWNLOAD_SHA256_HEX_SIZE];
         uint64_t size = 0;
         CHECK(runtime_sha256_file_sized(path, sha256, &size) == SPISOR_OK);
         cJSON_AddStringToObject(hashes, names[index], sha256);
@@ -1797,7 +1797,7 @@ int main(int argc, char **argv) {
     uint64_t first = argc > 2 ? strtoull(argv[2], NULL, 10) : 1;
     uint64_t last = argc > 3 ? strtoull(argv[3], NULL, 10) : 0;
     spisor_json_use_library_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     install = runtime_install_definition_of();
     if (is_selected(only, entry.label) && strcmp(only, refused_entry.label) != 0) {
         every_failure_of(&entry, SPISOR_OK, first == 0 ? 1 : first, last);

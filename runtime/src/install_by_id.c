@@ -15,7 +15,7 @@
 #include "identity_naula.h"
 #include "json_service.h"
 #include "naula/memory.h"
-#include "naula/sha256.h"
+#include "download/sha256.h"
 #include "platform_key.h"
 #include "spisor/file.h"
 #include "naula/json.h"
@@ -52,7 +52,7 @@ typedef struct release_home {
 typedef struct release_index {
     cJSON *catalog;
     const cJSON *item;
-    char sha256[NAULA_SHA256_HEX_SIZE];
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
 } release_index;
 
 static cJSON *refuse(cJSON **refusal, const char *fix, const char *format, ...) {
@@ -166,11 +166,11 @@ static cJSON *read_catalog(const char *id, const char *url, const uint8_t *bytes
     return catalog;
 }
 
-static void digest_of(const uint8_t *bytes, size_t length, char sha256[NAULA_SHA256_HEX_SIZE]) {
-    naula_sha256 hash;
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, bytes, length);
-    naula_sha256_hex(&hash, sha256);
+static void digest_of(const uint8_t *bytes, size_t length, char sha256[DOWNLOAD_SHA256_HEX_SIZE]) {
+    download_sha256 hash;
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, bytes, length);
+    download_sha256_hex(&hash, sha256);
 }
 
 static int is_plugin_item(const cJSON *item, cJSON **refusal) {

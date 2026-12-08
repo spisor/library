@@ -13,6 +13,7 @@
 #define ANSWER_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_setting_answer, storage)
 #define TREE_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_value_tree, storage)
 #define SETTINGS_FILE_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_settings_file, storage)
+#define ACCESS_SETTING_TARGET "setting:"
 
 /**
  * One walk over a merged settings record: counting when `settings` is NULL, else filling them, each key built in
@@ -276,6 +277,45 @@ static spisor_status refuse_secret(spisor_refusal *refusal, const char *key) {
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "set a secret through weivel.secrets");
 }
 
+/** Whether one dotted key is the other, or lies inside it, so a set of either writes the other. */
+static int keys_overlap(const char *key, const char *other) {
+    size_t key_length = strlen(key);
+    size_t other_length = strlen(other);
+    size_t shorter = key_length < other_length ? key_length : other_length;
+    if (strncmp(key, other, shorter) != 0) {
+        return 0;
+    }
+    return key_length == other_length || (key_length < other_length ? other[shorter] : key[shorter]) == '.';
+}
+
+/** Whether `key` overlaps a setting one of the plugin's `access` entries names as its `setting:<key>` target. */
+static int is_access_setting(const runtime_plugin_scope *scope, const char *key) {
+    const cJSON *entry;
+    size_t prefix = strlen(ACCESS_SETTING_TARGET);
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(scope->manifest.manifest, "access")) {
+        const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
+        if (target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0 &&
+            keys_overlap(key, target + prefix)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static spisor_status refuse_users_setting(spisor_refusal *refusal, const char *key) {
+    char detail[4096];
+    snprintf(detail, sizeof detail,
+             "config's set was given \"%s\", a setting the plugin's access names, which the user sets and the plugin "
+             "never does",
+             key);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail,
+                            "ask the user to set it in the plugin's settings; a plugin only reads it");
+}
+
+/**
+ * @implNote A setting an access entry names decides what the plugin may reach, so letting the plugin write it would
+ * let the plugin grant itself any target; only the user, through the host, sets it.
+ */
 static weivel_status set(void *context, const char *key, const weivel_standard_setting_value *value,
                          weivel_standard_service_refusal *refusal) {
     runtime_config_request request = runtime_plugin_scope_request(context);
@@ -297,6 +337,9 @@ static weivel_status set(void *context, const char *key, const weivel_standard_s
     if (status == SPISOR_OK && runtime_config_is_secret_setting(&request, key)) {
         status = refuse_secret(&filled, key);
     }
+    if (status == SPISOR_OK && is_access_setting(context, key)) {
+        status = refuse_users_setting(&filled, key);
+    }
     if (status == SPISOR_OK) {
         request.key = key;
         request.value = json;
@@ -308,21 +351,25 @@ static weivel_status set(void *context, const char *key, const weivel_standard_s
 }
 
 static void release_settings(void *context, weivel_standard_settings *settings) {
-    (void)context;
+    void *storage;
     if (settings == NULL || !spisor_has_shape(settings->size, SETTINGS_SHAPE)) {
         return;
     }
-    spisor_memory_release(settings->storage);
+    storage = settings->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(settings, SETTINGS_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static void release_answer(void *context, weivel_standard_setting_answer *answer) {
-    (void)context;
+    void *storage;
     if (answer == NULL || !spisor_has_shape(answer->size, ANSWER_SHAPE)) {
         return;
     }
-    spisor_memory_release(answer->storage);
+    storage = answer->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(answer, ANSWER_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static int is_empty_tree(const weivel_standard_value_tree *tree) {
@@ -378,14 +425,16 @@ static weivel_status get_tree(void *context, const char *key, weivel_standard_va
 
 static void release_tree(void *context, weivel_standard_value_tree *tree) {
     spisor_value_tree held = SPISOR_INIT(spisor_value_tree);
-    (void)context;
+    void *storage;
     if (tree == NULL || !spisor_has_shape(tree->size, TREE_SHAPE)) {
         return;
     }
+    storage = tree->storage;
     memcpy(&held.root, &tree->root, sizeof held.root);
-    held.storage = tree->storage;
+    held.storage = storage;
     spisor_value_release(&held);
     SPISOR_CLEAR_ANSWER(tree, TREE_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
 }
 
 static weivel_status settings_file(void *context, weivel_standard_settings_file *file,
@@ -410,26 +459,83 @@ static weivel_status settings_file(void *context, weivel_standard_settings_file 
 }
 
 static void release_settings_file(void *context, weivel_standard_settings_file *file) {
-    (void)context;
+    void *storage;
     if (file == NULL || !spisor_has_shape(file->size, SETTINGS_FILE_SHAPE)) {
         return;
     }
-    spisor_memory_release(file->storage);
+    storage = file->storage;
+    spisor_memory_release(storage);
     SPISOR_CLEAR_ANSWER(file, SETTINGS_FILE_SHAPE);
+    runtime_plugin_scope_drop_answer(context, storage);
+}
+
+static weivel_status entered_all(void *context, weivel_standard_settings *settings,
+                                 weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = all(context, settings, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? settings->storage : NULL, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_get(void *context, const char *key, weivel_standard_setting_answer *answer,
+                           weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = get(context, key, answer, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? answer->storage : NULL, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_set(void *context, const char *key, const weivel_standard_setting_value *value,
+                           weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = set(context, key, value, refusal);
+        runtime_plugin_scope_hold_answers(context, NULL, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_get_tree(void *context, const char *key, weivel_standard_value_tree *tree,
+                                weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = get_tree(context, key, tree, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? tree->storage : NULL, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_settings_file(void *context, weivel_standard_settings_file *file,
+                                     weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = settings_file(context, file, refusal);
+        runtime_plugin_scope_hold_answers(context, status == WEIVEL_STATUS_OK ? file->storage : NULL, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
 }
 
 void runtime_scope_config_fill(runtime_plugin_scope *scope) {
     weivel_standard_config *config = &scope->config;
     config->size = (uint32_t)sizeof *config;
     config->context = scope;
-    config->all = all;
-    config->get = get;
-    config->set = set;
+    config->all = entered_all;
+    config->get = entered_get;
+    config->set = entered_set;
     config->release_settings = release_settings;
     config->release_answer = release_answer;
-    config->release_refusal = runtime_release_service_refusal;
-    config->get_tree = get_tree;
+    config->release_refusal = runtime_plugin_scope_release_refusal;
+    config->get_tree = entered_get_tree;
     config->release_tree = release_tree;
-    config->settings_file = settings_file;
+    config->settings_file = entered_settings_file;
     config->release_settings_file = release_settings_file;
 }

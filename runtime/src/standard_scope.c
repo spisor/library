@@ -9,6 +9,18 @@
 #include "standard_refusal.h"
 
 #define SCOPE_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_scope, storage)
+#define SERVICES_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_scope, service_count)
+
+static int reaches_services(const weivel_standard_scope *scope) {
+    return WEIVEL_STANDARD_HOLDS(weivel_standard_scope, scope, service_count);
+}
+
+static int is_empty_scope(const weivel_standard_scope *scope) {
+    if (!SPISOR_IS_EMPTY_ANSWER(scope, SCOPE_SHAPE)) {
+        return 0;
+    }
+    return !reaches_services(scope) || (scope->services == NULL && scope->service_count == 0);
+}
 
 static spisor_status refuse_missing_manifest(spisor_refusal *refusal) {
     return spisor_refuse_as(refusal, SPISOR_MALFORMED, "scopes' open was called without a manifest path",
@@ -24,7 +36,7 @@ static weivel_status open_scope(void *context, const char *manifest_path, weivel
     if (!runtime_is_usable_service_refusal(refusal)) {
         return WEIVEL_STATUS_MALFORMED;
     }
-    if (!SPISOR_IS_EMPTY_ANSWER(scope, SCOPE_SHAPE)) {
+    if (!is_empty_scope(scope)) {
         return runtime_answer_service(spisor_refuse_shape(&filled, "scopes' open"), &filled, refusal);
     }
     if (manifest_path == NULL) {
@@ -37,6 +49,10 @@ static weivel_status open_scope(void *context, const char *manifest_path, weivel
         scope->paths = &opened->paths;
         scope->log = &opened->log;
         scope->storage = opened;
+        if (reaches_services(scope)) {
+            scope->services = &opened->service;
+            scope->service_count = 1;
+        }
         runtime_zero_beyond(scope, sizeof *scope);
     }
     return runtime_answer_service(status, &filled, refusal);
@@ -47,8 +63,9 @@ static void release_scope(void *context, weivel_standard_scope *scope) {
     if (scope == NULL || !spisor_has_shape(scope->size, SCOPE_SHAPE)) {
         return;
     }
+    runtime_plugin_scope_close(scope->storage);
     runtime_plugin_scope_release(scope->storage);
-    SPISOR_CLEAR_ANSWER(scope, SCOPE_SHAPE);
+    SPISOR_CLEAR_ANSWER(scope, reaches_services(scope) ? SERVICES_SHAPE : SCOPE_SHAPE);
 }
 
 static const weivel_standard_scopes definition = {

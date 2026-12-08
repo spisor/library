@@ -50,7 +50,7 @@
 #include "registry.h"
 #include "spisor/file.h"
 #include "naula/repo_file.h"
-#include "transport_hooks.h"
+#include "hooks.h"
 
 /**
  * @file
@@ -1840,10 +1840,10 @@ static spisor_status install_the_ecosystem(void) {
 
 static void every_install_operation(void) {
     release_the_forge_repos();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     failure_case by_id = {"install's by_id", install_by_id, a_release_to_install, NULL, installed_by_id, 0};
     every_failure_of(&by_id);
-    naula_fetch_allow_plain_http(0);
+    download_allow_plain_http(0);
     failure_case ecosystem = {"install's ecosystem", install_the_ecosystem, a_catalog_with_one_plugin, NULL,
                               recorded_the_run, 1};
     every_failure_of(&ecosystem);

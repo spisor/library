@@ -15,6 +15,10 @@
 #define NAULA_BY_NUMBER "https://api.github.com/repositories/1472199689"
 #define FIRST_SIBLINGS "naula/build/bin/naula siblings\n"
 #define SECOND_SIBLINGS "naula/build/bin/naula siblings --repo siblings/library\n"
+#define DOWNLOAD_PIN_SOURCE "naula/repo.json"
+#define DOWNLOAD_BY_NUMBER "https://api.github.com/repositories/$download_number"
+#define DOWNLOAD_PLACE "git init -q naula/siblings/download"
+#define NAULA_BUILD "cmake -S naula -B naula/build"
 #define LIBRARY_ID "git:47990e995ce01f1ae67bc22efb0559e9542ee1f0"
 #define LIBRARY_PATH "siblings/library"
 #define TOKEN_HOST_OPTION "--token-host"
@@ -179,6 +183,18 @@ static void checks_the_library_comes_by_id(const template_host *host, const char
     }
 }
 
+/** naula builds on download before `naula siblings` can place it, so the pipeline fetches naula's own pin of it first. */
+static void checks_download_comes_before_naula_builds(const template_host *host, const char *text) {
+    const char *placed = strstr(text, DOWNLOAD_PLACE);
+    const char *built = strstr(text, NAULA_BUILD);
+    if (placed == NULL || built == NULL || placed > built || strstr(text, DOWNLOAD_PIN_SOURCE) == NULL ||
+        strstr(text, DOWNLOAD_BY_NUMBER) == NULL) {
+        fprintf(stderr, "%s: %s must fetch download by the number and commit naula's repo.json pins, into "
+                        "naula/siblings/download, before building naula\n", host->host, host->ci_file);
+        check_failures++;
+    }
+}
+
 static void checks_the_pipeline(const char *root, const template_host *host, char *shared_naula_commit) {
     char *text = read_text(root, host->host, host->ci_file);
     if (text == NULL) {
@@ -190,6 +206,7 @@ static void checks_the_pipeline(const char *root, const template_host *host, cha
         check_shared(commit, shared_naula_commit, host->host);
     }
     checks_the_library_comes_by_id(host, text);
+    checks_download_comes_before_naula_builds(host, text);
     CHECK(strstr(text, BUILD_COMMAND) != NULL);
     checks_the_token_goes_to_one_named_host(host, text);
     if (strstr(text, host->publish_marker) == NULL) {

@@ -228,7 +228,7 @@ static file_verdict check_file(const char *directory, const char *resolved_direc
     const char *key = recorded->string;
     char *path = runtime_cache_resolve(resolved_directory, &key, 1);
     file_verdict verdict = {NULL, path == NULL};
-    char actual[NAULA_SHA256_HEX_SIZE];
+    char actual[DOWNLOAD_SHA256_HEX_SIZE];
     if (path == NULL) {
         return verdict;
     }
