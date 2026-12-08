@@ -319,6 +319,7 @@ typedef struct host_world {
     const char *ready_timeout;
     const char *refusing_language;
     const char *front_door_language;
+    const char *slow_plugin;
     int tags_layer;
     const char *application_child;
     const char *application_exit_code;
@@ -339,6 +340,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->ready_timeout = NULL;
     world->refusing_language = NULL;
     world->front_door_language = NULL;
+    world->slow_plugin = NULL;
     world->tags_layer = 0;
     world->application_child = NULL;
     world->application_exit_code = NULL;
@@ -400,6 +402,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->front_door_language != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_FRONT_DOOR", world->front_door_language);
+    }
+    if (world->slow_plugin != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_SLOW_PLUGIN", world->slow_plugin);
     }
     if (world->tags_layer) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_TAG_LAYER", "1");

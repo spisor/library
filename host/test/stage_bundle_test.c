@@ -538,6 +538,120 @@ static void the_target_refuses_a_pin_with_no_build_for_this_platform(void) {
                                    runtime_platform_key());
 }
 
+/** The c-host target's inputs under <base>/built: weivel-host and the two shared libraries it links beside it. */
+static void write_c_host_inputs(void) {
+    char library[64];
+    char rest[96];
+    write_libraries();
+    write_in(base_folder, "built/weivel-host", "the host program");
+    shared_library_name("weivel_c", library, sizeof library);
+    snprintf(rest, sizeof rest, "built/%s", library);
+    write_in(base_folder, rest, "the shared layer");
+    shared_library_name("weivel_c_standard", library, sizeof library);
+    snprintf(rest, sizeof rest, "built/%s", library);
+    write_in(base_folder, rest, "the standard module");
+}
+
+/** Runs the c-host target's script into <base>/bundle at 4.5.6, its libraries `libraries`; its exit code. */
+static int stage_c_host_with(const char *libraries, program *run) {
+    char *directory = in_base("bundle");
+    char *program_path = in_base("built/weivel-host");
+    char *core = in_base("built/core.bin");
+    char *standard = in_base("built/standard.bin");
+    char *scratch = in_base("c-inputs");
+    const char *names[8] = {"STAGE_BUNDLE", "DIRECTORY", "VERSION", "PROGRAM", "LIBRARIES", "CORE", "STANDARD",
+                            "SCRATCH"};
+    const char *values[8] = {STAGE_BUNDLE_PATH, directory, "4.5.6", program_path, libraries, core, standard, scratch};
+    char *definitions[8];
+    const char *arguments[11];
+    for (size_t index = 0; index < 8; index++) {
+        definitions[index] = definition(names[index], values[index]);
+        arguments[index] = definitions[index];
+    }
+    arguments[8] = "-P";
+    arguments[9] = C_HOST_SCRIPT;
+    arguments[10] = NULL;
+    int code = run_in(CMAKE_PATH, arguments, base_folder, run);
+    for (size_t index = 0; index < 8; index++) {
+        spisor_memory_release(definitions[index]);
+    }
+    spisor_memory_release(scratch);
+    spisor_memory_release(standard);
+    spisor_memory_release(core);
+    spisor_memory_release(program_path);
+    spisor_memory_release(directory);
+    return code;
+}
+
+/** The two built libraries weivel-host links, as the target hands them: one -DLIBRARIES list (freed). */
+static char *c_host_libraries(void) {
+    char layer[64];
+    char module[64];
+    char rest[96];
+    shared_library_name("weivel_c", layer, sizeof layer);
+    shared_library_name("weivel_c_standard", module, sizeof module);
+    snprintf(rest, sizeof rest, "built/%s", layer);
+    char *layer_path = in_base(rest);
+    snprintf(rest, sizeof rest, "built/%s", module);
+    char *module_path = in_base(rest);
+    size_t length = strlen(layer_path) + strlen(module_path) + 2;
+    char *list = spisor_memory_allocate(length);
+    snprintf(list, length, "%s;%s", layer_path, module_path);
+    spisor_memory_release(module_path);
+    spisor_memory_release(layer_path);
+    return list;
+}
+
+static void expect_c_host_bundle_files(const char *directory) {
+    const char *const libraries[4] = {"weivel_c", "weivel_c_standard", "weivel_core", "weivel_standard"};
+    const char *const contents[4] = {"the shared layer", "the standard module", "the core", "the standard"};
+    char key[256];
+    char library[64];
+    per_platform("weivel-host", key, sizeof key);
+    expect_file(directory, key, "the host program");
+    for (size_t index = 0; index < 4; index++) {
+        shared_library_name(libraries[index], library, sizeof library);
+        per_platform(library, key, sizeof key);
+        expect_file(directory, key, contents[index]);
+    }
+}
+
+static void the_c_host_target_stages_weivel_host_beside_the_libraries_it_links_as_the_host_of_c(void) {
+    start_case("c-host");
+    write_c_host_inputs();
+    char *libraries = c_host_libraries();
+    program run;
+    CHECK(stage_c_host_with(libraries, &run) == 0);
+    check_text(run.err, "", "nothing refused");
+    char *directory = in_base("bundle");
+    expect_c_host_bundle_files(directory);
+    char expected[512];
+    snprintf(expected, sizeof expected,
+             "{\"kind\": \"language-host\", \"id\": \"c-host\", \"version\": \"4.5.6\", \"language\": \"c\", "
+             "\"runtime\": \"native\", \"entry\": \"%s/weivel-host\"}",
+             runtime_platform_key());
+    expect_manifest(directory, expected);
+    spisor_memory_release(directory);
+    program_free(&run);
+    spisor_memory_release(libraries);
+    finish_case();
+}
+
+static void the_c_host_target_refuses_a_library_that_is_no_file_staging_nothing(void) {
+    start_case("c-host-missing");
+    write_c_host_inputs();
+    char *missing = in_base("built/absent-library");
+    program run;
+    CHECK(stage_c_host_with(missing, &run) != 0);
+    char *message = unwrapped(run.err);
+    expect_contains(message, "absent-library is no file", "names the library");
+    spisor_memory_release(message);
+    CHECK(!exists_in(base_folder, "bundle"));
+    program_free(&run);
+    spisor_memory_release(missing);
+    finish_case();
+}
+
 static void answers_2_for_a_mode_missing_an_argument(void) {
     start_case("usage");
     const char *language_host[] = {"language-host", "bundle", "1.0.0", "fixture-one", NULL};
@@ -1208,5 +1322,7 @@ int main(int count, char **arguments) {
     the_target_refuses_an_engine_that_names_no_lower_bound();
     the_target_refuses_a_build_that_is_not_an_https_archive_with_a_sha256();
     the_target_refuses_a_pin_with_no_build_for_this_platform();
+    the_c_host_target_stages_weivel_host_beside_the_libraries_it_links_as_the_host_of_c();
+    the_c_host_target_refuses_a_library_that_is_no_file_staging_nothing();
     return summary_with_links("stage_bundle_test");
 }

@@ -25,12 +25,12 @@ extern char **environ;
  * remove by calling the services spisor-host's commands call, so the proof compares two thin callers of
  * one implementation.
  */
-typedef struct c_host {
+typedef struct proof_host {
     cJSON *environment;
     runtime_places_answer places;
     const char *state;
     const char *cache;
-} c_host;
+} proof_host;
 
 #if defined(_WIN32)
 
@@ -100,12 +100,12 @@ static void print_json(const cJSON *value) {
 static int refuse(cJSON *refusal) {
     const char *message = runtime_json_text(refusal, "message");
     const char *fix = runtime_json_text(refusal, "fix");
-    fprintf(stderr, "%s\nfix: %s\n", message == NULL ? "c-host ran out of memory" : message, fix == NULL ? "close other programs" : fix);
+    fprintf(stderr, "%s\nfix: %s\n", message == NULL ? "lifecycle-proof-host ran out of memory" : message, fix == NULL ? "close other programs" : fix);
     cJSON_Delete(refusal);
     return 1;
 }
 
-static int open_host(c_host *host, cJSON **refusal) {
+static int open_host(proof_host *host, cJSON **refusal) {
     runtime_places_answer empty = SPISOR_INIT(runtime_places_answer);
     memset(host, 0, sizeof *host);
     host->places = empty;
@@ -116,7 +116,7 @@ static int open_host(c_host *host, cJSON **refusal) {
     return resolved;
 }
 
-static void close_host(c_host *host) {
+static void close_host(proof_host *host) {
     const runtime_places_definition *places = runtime_places_definition_of();
     places->release_answer(places->context, &host->places);
     cJSON_Delete(host->environment);
@@ -138,7 +138,7 @@ static cJSON *ecosystem_sources(const char *catalog) {
     return sources;
 }
 
-static int install(const c_host *host, const char *catalog, char **plugins, int plugin_count) {
+static int install(const proof_host *host, const char *catalog, char **plugins, int plugin_count) {
     cJSON *sources = ecosystem_sources(catalog);
     cJSON *choices = cJSON_CreateObject();
     cJSON *requested = cJSON_CreateArray();
@@ -160,7 +160,7 @@ static int install(const c_host *host, const char *catalog, char **plugins, int 
     return host_place_boot(host->cache, &refusal) ? 0 : refuse(refusal);
 }
 
-static int status(const c_host *host) {
+static int status(const proof_host *host) {
     cJSON *refusal = NULL;
     cJSON *listed = host_listing_of(host->state, &refusal);
     cJSON *installed = listed == NULL ? NULL : host_installed_of(host->cache, &refusal);
@@ -180,7 +180,7 @@ static int status(const c_host *host) {
     return code;
 }
 
-static int update(const c_host *host) {
+static int update(const proof_host *host) {
     char now[RUNTIME_CATALOG_TIME_SIZE];
     runtime_catalog_format_time(runtime_now_milliseconds(), now);
     cJSON *refusal = NULL;
@@ -194,7 +194,7 @@ static int update(const c_host *host) {
     return refused ? refuse(refusal_of("not everything could be updated", "see refused above")) : 0;
 }
 
-static int remove_host(const c_host *host, const char *id) {
+static int remove_host(const proof_host *host, const char *id) {
     cJSON *refusal = NULL;
     cJSON *removed = host_removal_of(host->state, host->cache, id, &refusal);
     if (removed == NULL) {
@@ -213,7 +213,7 @@ static int remove_host(const c_host *host, const char *id) {
     return 0;
 }
 
-static int answer(const c_host *host, int count, char **arguments) {
+static int answer(const proof_host *host, int count, char **arguments) {
     if (count >= 4 && strcmp(arguments[1], "install") == 0) {
         return install(host, arguments[2], arguments + 3, count - 3);
     }
@@ -226,12 +226,12 @@ static int answer(const c_host *host, int count, char **arguments) {
     if (count == 3 && strcmp(arguments[1], "remove") == 0) {
         return remove_host(host, arguments[2]);
     }
-    fputs("usage: c-host install <catalog> <plugin>... | status | update | remove <id>\n", stderr);
+    fputs("usage: lifecycle-proof-host install <catalog> <plugin>... | status | update | remove <id>\n", stderr);
     return 2;
 }
 
 static int run(int count, char **arguments) {
-    c_host host;
+    proof_host host;
     cJSON *refusal = NULL;
     int code = open_host(&host, &refusal) ? answer(&host, count, arguments) : refuse(refusal);
     close_host(&host);

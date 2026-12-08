@@ -1,131 +1,52 @@
-#include "host_fixture.h"
-#include "spisor/allocation.h"
+#include "c_plugin_fixture.h"
 
 #define FRONT_DOOR_PLUGIN "compiled-one"
 #define SERVING_PLUGIN "serving-one"
 #define SECOND_PLUGIN "compiled-two"
-#define FRONT_DOOR_LANGUAGE "fixture-one"
+#define FRONT_DOOR_LANGUAGE "c"
 #define SECOND_LANGUAGE "fixture-two"
 #define TYPESCRIPT_IDENTITY LOADER_ID ".typescript"
 #define SECOND_IDENTITY LOADER_ID "." SECOND_LANGUAGE
 /** runtime's own interval between a run's prunes, after which a C layer that lost its holders ends. */
 #define RUNTIME_PRUNE_MILLISECONDS 5000
-#define GREET_ACTION "{\"greet\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\", \"argument\": {\"name\": \"world\"}}}}"
+#define GREET_ACTION ", \"actions\": {\"greet\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\", " \
+                     "\"argument\": {\"name\": \"world\"}}}}"
 
-/** The file name of path, after its last separator. */
-static const char *file_name_of(const char *path) {
-    const char *name = path;
-    for (const char *at = path; *at != 0; at++) {
-        if (*at == '/' || *at == '\\') {
-            name = at + 1;
-        }
-    }
-    return name;
-}
-
-/** Lists every file below folder, at its path relative to the item, as the platform files of version of item. */
-static void list_tree(install_base *base, cJSON *item, const char *id, const char *version, const char *folder,
-                      const char *prefix) {
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
-    for (size_t index = 0; index < listing.count; index++) {
-        const char *name = listing.entries[index].name;
-        char key[256];
-        int written = snprintf(key, sizeof key, "%s%s%s", prefix, prefix[0] == 0 ? "" : "/", name);
-        CHECK(written > 0 && (size_t)written < sizeof key);
-        if (written <= 0 || (size_t)written >= sizeof key) {
-            continue;
-        }
-        char *path = runtime_joined(folder, name);
-        if (listing.entries[index].is_directory) {
-            list_tree(base, item, id, version, path, key);
-        } else {
-            list_platform_copy(base, item, id, version, key, path);
-        }
-        spisor_memory_release(path);
-    }
-    runtime_free_directory_listing(&listing);
-}
-
-/** The language host stage-bundle staged for language at build time, listed as the catalog item it is. */
-static void list_staged_language_host(install_base *base, const char *language, const char *runtime) {
-    char id[128];
-    snprintf(id, sizeof id, "%s-host", language);
-    cJSON *item = catalog_item(base, id, "language-host", runtime, "1.0.0");
-    cJSON_AddStringToObject(item, "language", language);
-    char *folder = runtime_joined(STAGED_LANGUAGE_HOSTS_PATH, id);
-    list_tree(base, item, id, "1.0.0", folder, "");
-    spisor_memory_release(folder);
-}
-
-/** runtime as the build staged it, its binary the one a C layer binds weivel.host from. */
-static void list_staged_runtime(install_base *base) {
-    char *folder = runtime_joined(STAGED_BUNDLES_PATH, "runtime");
-    cJSON *declaration = json_in(folder, "library.json");
-    const char *version = text_at(declaration, "version");
-    cJSON *item = catalog_item(base, "runtime", "library", NULL, version);
-    char *declaration_path = runtime_joined(folder, "library.json");
-    char *binary = runtime_joined(folder, RUNTIME_BINARY_NAME);
-    list_platform_copy(base, item, "runtime", version, "library.json", declaration_path);
-    list_platform_copy(base, item, "runtime", version, RUNTIME_BINARY_NAME, binary);
-    spisor_memory_release(binary);
-    spisor_memory_release(declaration_path);
-    cJSON_Delete(declaration);
-    spisor_memory_release(folder);
-}
-
-/**
- * The C fixture plugin as id in language: its manifest providing `<id>:greeter` and, when it greets, declaring the
- * action greet that calls it; its entry the plugin library.
- */
-static void list_c_plugin(host_world *world, const char *id, const char *language, int greets) {
-    install_base *base = &world->base;
-    const char *library = file_name_of(C_FIXTURE_PLUGIN_PATH);
+/** The C fixture plugin as id in language providing `<id>:greeter`, and the action greet calling it when it greets. */
+static void list_greeting_plugin(host_world *world, const char *id, const char *language, int greets) {
     char actions[512] = "";
     if (greets) {
-        char action[400];
-        snprintf(action, sizeof action, GREET_ACTION, id);
-        snprintf(actions, sizeof actions, ", \"actions\": %s", action);
+        snprintf(actions, sizeof actions, GREET_ACTION, id);
     }
-    char manifest[2048];
-    snprintf(manifest, sizeof manifest,
-             "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"1.0.0\", \"language\": \"%s\", "
-             "\"entry\": \"%s\", \"services\": {\"provides\": [\"%s:greeter\"]}%s}",
-             id, id, language, library, id, actions);
-    char rest[256];
-    snprintf(rest, sizeof rest, "inputs/%s", id);
-    char *folder = runtime_joined(base->root, rest);
-    write_in(folder, "plugin.json", manifest);
-    char *manifest_path = runtime_joined(folder, "plugin.json");
-    cJSON *item = catalog_item(base, id, "plugin", language, "1.0.0");
-    list_platform_copy(base, item, id, "1.0.0", "plugin.json", manifest_path);
-    list_platform_copy(base, item, id, "1.0.0", library, C_FIXTURE_PLUGIN_PATH);
-    spisor_memory_release(manifest_path);
-    spisor_memory_release(folder);
+    list_c_plugin(world, id, language, "greeter", "[]", actions);
 }
 
 /**
- * A loader requiring FRONT_DOOR_PLUGIN, so the fixture-one layer holds the front door, with SERVING_PLUGIN beside it,
- * which declares no action, SECOND_PLUGIN in fixture-two and SESSION_PLUGIN in TypeScript, each language's host the
- * item the build staged and installed by install.
+ * A loader requiring FRONT_DOOR_PLUGIN, so the c layer holds the front door, with SERVING_PLUGIN beside it, which
+ * declares no action, SECOND_PLUGIN in fixture-two and SESSION_PLUGIN in TypeScript: c's host the c-host bundle the
+ * build staged, fixture-two's the same program staged again, each installed by install.
  */
 static void install_language_world(host_world *world, const char *label) {
     start_world_at(world, "language-layers", label);
     install_fake_application(world);
     install_base *base = &world->base;
     list_native_spisor_host(base, "1.0.0");
-    list_staged_runtime(base);
+    char *runtime_folder = runtime_joined(STAGED_BUNDLES_PATH, "runtime");
+    list_runtime_staged_in(base, runtime_folder);
+    spisor_memory_release(runtime_folder);
     list_loader_requiring(base, LOADER_ID, "1.0.0", application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}"),
                           "[]", 0, "[]", "[\"" FRONT_DOOR_PLUGIN "\"]");
-    list_c_plugin(world, FRONT_DOOR_PLUGIN, FRONT_DOOR_LANGUAGE, 1);
-    list_c_plugin(world, SERVING_PLUGIN, FRONT_DOOR_LANGUAGE, 0);
-    list_c_plugin(world, SECOND_PLUGIN, SECOND_LANGUAGE, 1);
+    list_greeting_plugin(world, FRONT_DOOR_PLUGIN, FRONT_DOOR_LANGUAGE, 1);
+    list_greeting_plugin(world, SERVING_PLUGIN, FRONT_DOOR_LANGUAGE, 0);
+    list_greeting_plugin(world, SECOND_PLUGIN, SECOND_LANGUAGE, 1);
     list_plugin(base, SESSION_PLUGIN, "1.0.0", "typescript");
     list_file(base, catalog_item(base, "forebay-library", "library", NULL, "0.1.2"), "forebay-library", "0.1.2",
               "package.json", "{\"version\": \"0.1.2\"}", 1);
-    list_staged_language_host(base, FRONT_DOOR_LANGUAGE, "native");
-    list_staged_language_host(base, SECOND_LANGUAGE, "native");
-    list_staged_language_host(base, "typescript", "javascript");
+    list_staged_c_host(base);
+    list_c_host_program_as(world, SECOND_LANGUAGE);
+    char *typescript_folder = runtime_joined(STAGED_LANGUAGE_HOSTS_PATH, "typescript-host");
+    list_language_host_staged_in(base, "typescript", "javascript", typescript_folder);
+    spisor_memory_release(typescript_folder);
     write_catalog(base);
     char *node = install_fake_node(world);
     char path[4096];
@@ -134,6 +55,29 @@ static void install_language_world(host_world *world, const char *label) {
     CHECK(world_install(world, plugins, path) == 0);
     spisor_memory_release(node);
     world->front_door_language = FRONT_DOOR_LANGUAGE;
+    world->slow_plugin = FRONT_DOOR_PLUGIN;
+}
+
+/** The version of the language host staged at folder, as its host.json names it; freed. */
+static char *staged_version(const char *folder) {
+    cJSON *manifest = json_in(folder, "host.json");
+    char *version = copy_text(text_at(manifest, "version") == NULL ? "" : text_at(manifest, "version"));
+    cJSON_Delete(manifest);
+    return version;
+}
+
+/** Each native layer runs the program its own language's host item installed, never another language's. */
+static void expect_each_layer_runs_its_own_item(const host_world *world, long front, long second) {
+    char *c_host_folder = runtime_joined(STAGED_BUNDLES_PATH, "c-host");
+    char *c_host_version = staged_version(c_host_folder);
+    expect_runs_program_of(front, "c-host", c_host_version, "the front door's layer");
+    char *second_folder = runtime_joined(world->base.root, "staged/" SECOND_LANGUAGE "-host");
+    char *second_version = staged_version(second_folder);
+    expect_runs_program_of(second, SECOND_LANGUAGE "-host", second_version, "the second language's layer");
+    spisor_memory_release(second_version);
+    spisor_memory_release(second_folder);
+    spisor_memory_release(c_host_version);
+    spisor_memory_release(c_host_folder);
 }
 
 /** Where part first stands in text, or -1 when it does not. */
@@ -157,10 +101,22 @@ static int activations_of(const host_world *world, const char *plugin) {
     return count;
 }
 
-static void expect_activated_in(const host_world *world, const char *plugin, long pid, const char *label) {
+/** What the activations file holds once it holds part, or what it holds after START_TIMEOUT; freed. */
+static char *await_activations_holding(const host_world *world, const char *part) {
+    double started = runtime_now_milliseconds();
     char *text = text_in(world->activations, "");
+    while ((text == NULL || strstr(text, part) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
+        spisor_memory_release(text);
+        runtime_pause_milliseconds(25);
+        text = text_in(world->activations, "");
+    }
+    return text;
+}
+
+static void expect_activated_in(const host_world *world, const char *plugin, long pid, const char *label) {
     char line[128];
     snprintf(line, sizeof line, "%s %ld\n", plugin, pid);
+    char *text = await_activations_holding(world, line);
     expect_contains(text, line, label);
     spisor_memory_release(text);
 }
@@ -185,8 +141,7 @@ static int has_run_record_of(const host_world *world, long pid) {
 /** Runs spisor-host action for the loader's plugin's greet with no input; the line it printed, freed. */
 static char *greeted_by(host_world *world, const char *plugin) {
     program run;
-    const char *arguments[] = {"action", LOADER_ID, plugin, "greet", NULL};
-    int code = world_run(world, &run, arguments, NULL);
+    int code = run_action(world, &run, plugin, "greet");
     if (code != 0) {
         fprintf(stderr, "action %s answered %d: %s\n%s\n", plugin, code, run.out, run.err);
         check_failures++;
@@ -195,6 +150,25 @@ static char *greeted_by(host_world *world, const char *plugin) {
     printed[strcspn(printed, "\r\n")] = 0;
     program_free(&run);
     return printed;
+}
+
+/**
+ * The front door's plugins activate before the second language's, though the front door's plugin is held back two
+ * seconds as it activates (the world's slow plugin). Launch keeps no record of when it started each layer, so this
+ * observes the order: a launch starting every layer at once is caught unless the second layer takes longer than that to
+ * start.
+ */
+static void expect_front_door_activated_first(const host_world *world) {
+    char *activations = await_activations_holding(world, SECOND_PLUGIN " ");
+    long front = place_in(activations, FRONT_DOOR_PLUGIN " ");
+    long serving = place_in(activations, SERVING_PLUGIN " ");
+    long second = place_in(activations, SECOND_PLUGIN " ");
+    if (front < 0 || serving < 0 || second < front || second < serving) {
+        fprintf(stderr, "the front door's layer did not activate first:\n%s\n",
+                activations == NULL ? "(none)" : activations);
+        check_failures++;
+    }
+    spisor_memory_release(activations);
 }
 
 static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_beside_the_live_session(void) {
@@ -208,19 +182,10 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
     long second = await_holders(&world, SECOND_IDENTITY, 2);
     long typescript = await_holders(&world, TYPESCRIPT_IDENTITY, 2);
     CHECK(front != second && front != typescript && second != typescript);
-    char *starts = await_starts_holding(&world, " " SECOND_LANGUAGE " " LOADER_ID "\n");
-    spisor_memory_release(starts);
-    starts = await_starts_holding(&world, " typescript " LOADER_ID);
-    long front_start = place_in(starts, FRONT_DOOR_LANGUAGE "-host ");
-    long second_start = place_in(starts, SECOND_LANGUAGE "-host ");
-    long typescript_start = place_in(starts, " typescript " LOADER_ID);
-    expect_contains(starts, " " FRONT_DOOR_LANGUAGE " " LOADER_ID "\n", "the front door's layer run for its language");
-    expect_contains(starts, " " SECOND_LANGUAGE " " LOADER_ID "\n", "the second layer run for its language");
+    expect_each_layer_runs_its_own_item(&world, front, second);
+    char *starts = await_starts_holding(&world, " typescript " LOADER_ID);
     expect_contains(starts, "typescript-host", "the TypeScript layer from its own item");
-    if (front_start < 0 || second_start < front_start || typescript_start < front_start) {
-        fprintf(stderr, "the front door's layer did not start first:\n%s\n", starts == NULL ? "(none)" : starts);
-        check_failures++;
-    }
+    expect_front_door_activated_first(&world);
     CHECK(has_run_record_of(&world, front));
     CHECK(has_run_record_of(&world, second));
     expect_activated_in(&world, FRONT_DOOR_PLUGIN, front, "the front door's plugin in its layer");
