@@ -107,7 +107,8 @@ function(spisor_java_standard_mismatch out)
     spisor_pinned_standard(${SPISOR_WEIVEL_JAVA_DIR}/repo.json ${standard_id} theirs)
     if(NOT ours STREQUAL theirs)
         string(CONCAT reason "weivel/java at ${SPISOR_WEIVEL_JAVA_DIR} is built against weivel/standard "
-            "${theirs}, not the ${ours} runtime is built against, so it cannot bind runtime's descriptions")
+            "${theirs}, not the ${ours} runtime is built against, so it cannot bind runtime's descriptions until "
+            "weivel/java's binder learns standard version 2 (weivel W-10)")
         set(${out} "${reason}" PARENT_SCOPE)
     endif()
 endfunction()
