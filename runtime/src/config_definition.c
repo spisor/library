@@ -5,8 +5,9 @@
 #include "config.h"
 #include "config_conversion.h"
 #include "definition_support.h"
+#include "spisor/json_value.h"
 
-#define PLUGIN_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_plugin, places)
+#define PLUGIN_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_plugin, access)
 #define GET_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_get_argument, key)
 #define SET_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_set_answer, storage)
 
@@ -16,6 +17,7 @@ typedef struct plugin_json {
     cJSON *config;
     cJSON *settings;
     cJSON *value;
+    cJSON *access;
 } plugin_json;
 
 static void free_plugin_json(plugin_json *json) {
@@ -23,6 +25,7 @@ static void free_plugin_json(plugin_json *json) {
     cJSON_Delete(json->config);
     cJSON_Delete(json->settings);
     cJSON_Delete(json->value);
+    cJSON_Delete(json->access);
 }
 
 static spisor_status read_places(const runtime_config_plugin *plugin, runtime_config_request *request,
@@ -35,6 +38,20 @@ static spisor_status read_places(const runtime_config_plugin *plugin, runtime_co
     }
     request->places = plugin->places;
     return SPISOR_OK;
+}
+
+/** The manifest's access list as JSON, NULL for none; MALFORMED when it is not a list. */
+static spisor_status access_json(const spisor_value *access, cJSON **json, spisor_refusal *refusal) {
+    spisor_status status;
+    if (access == NULL) {
+        return SPISOR_OK;
+    }
+    if (access->kind != SPISOR_VALUE_LIST) {
+        return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the argument's access is not a list",
+                                "send access as the manifest's access list, or leave it out for none");
+    }
+    status = spisor_json_of_value(access, json);
+    return status == SPISOR_OK || status == SPISOR_OUT_OF_MEMORY ? status : spisor_refuse_shape(refusal, "config's access");
 }
 
 /** The request a plugin's operation serves, its JSON held by `json`. */
@@ -56,12 +73,16 @@ static spisor_status plugin_request(const runtime_config_plugin *plugin, runtime
     if (status == SPISOR_OK) {
         status = read_places(plugin, request, refusal);
     }
+    if (status == SPISOR_OK) {
+        status = access_json(plugin->access, &json->access, refusal);
+    }
     request->home = plugin->home;
     request->portable = plugin->portable;
     request->plugin = plugin->plugin;
     request->names = json->names;
     request->config = json->config;
     request->settings = json->settings;
+    request->access = json->access;
     return status;
 }
 
