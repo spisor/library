@@ -11,8 +11,8 @@
  *
  * @return OK; REFUSED naming the origin it may not reach and the access entry that would allow it; OUT_OF_MEMORY.
  *
- * @implNote Origins are read and compared by intisy/download itself, so the access check reads a url exactly as the
- * transfer that sends it does: a second reader could take a host differently and let a request through to it.
+ * @implNote Origins are read and compared by intisy/download's own origin reader (download/origin.h), so the access
+ * check reads a url exactly as the transfer that sends it does: a second reader could take a host differently.
  */
 spisor_status runtime_http_check_access(const runtime_plugin_scope *scope, const char *url, const char *proxy,
                                         spisor_refusal *refusal);

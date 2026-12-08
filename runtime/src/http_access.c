@@ -6,11 +6,10 @@
 #include "allocation.h"
 #include "cJSON.h"
 #include "json_members.h"
+#include "download/origin.h"
 #include "spisor/definition.h"
-#include "url.h"
 
 #define SETTING_TARGET "setting:"
-#define ORIGIN_TEXT_SIZE (DOWNLOAD_HOST_LIMIT + 32)
 #define REFUSAL_DETAIL "%s may not %s %s: no network access of mode connect in its plugin.json names that origin"
 #define REFUSAL_FIX                                                                                                 \
     "declare it in %s's plugin.json under access, as {\"kind\": \"network\", \"mode\": \"connect\", \"target\": " \
@@ -23,8 +22,8 @@ static const char *setting_key(const char *target) {
 }
 
 static int is_https_url(const char *url) {
-    download_origin origin;
-    return download_url_origin(url, &origin) && strcmp(origin.scheme, "https") == 0;
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
+    return download_origin_text(url, origin, sizeof origin) && strncmp(origin, "https://", 8) == 0;
 }
 
 /** Whether the setting `key` of the scope's plugin holds a url of `url`'s origin, as its config reads it now. */
@@ -75,17 +74,14 @@ static spisor_status origin_allowed(const runtime_plugin_scope *scope, const cha
 
 /** `url`'s origin as `scheme://host:port`, or a phrase saying it has none. */
 static void origin_text(const char *url, char *text, size_t capacity) {
-    download_origin origin;
-    if (!download_url_origin(url, &origin)) {
+    if (!download_origin_text(url, text, capacity)) {
         snprintf(text, capacity, "a url whose origin cannot be read");
-        return;
     }
-    snprintf(text, capacity, "%s://%s:%u", origin.scheme, origin.host, origin.port);
 }
 
 static spisor_status refuse_origin(const runtime_plugin_scope *scope, const char *reach, const char *url,
                                    spisor_refusal *refusal) {
-    char origin[ORIGIN_TEXT_SIZE];
+    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
     const char *plugin = scope->manifest.id;
     origin_text(url, origin, sizeof origin);
     size_t detail_size = sizeof REFUSAL_DETAIL + strlen(plugin) + strlen(reach) + strlen(origin);
