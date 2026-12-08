@@ -827,7 +827,7 @@ static void a_plugin_cannot_set_a_setting_its_access_names(void) {
                         refusal.detail == NULL ? "" : refusal.detail);
                 check_failures++;
             }
-            scopes_definition()->release_refusal(NULL, &refusal);
+            scope.config->release_refusal(scope.config->context, &refusal);
         }
         CHECK(set_through_the_scope(&scope, "api", elsewhere, NULL) == WEIVEL_STATUS_REFUSED);
         CHECK(!access_lets_through(http, elsewhere));
@@ -1156,13 +1156,18 @@ static void releasing_the_scope_ends_an_open_waiting_on_a_redirect(void) {
 #define SLOW_CHECK_TARGETS 1500
 #define SLOW_CONFIG_ENTRIES 400000
 #define SLOWEST_SOLO_CALL_MILLISECONDS 15.0
+#define OVERLAP_ATTEMPTS 4
 
-/** A call on a scope that takes long enough for the scope to be released while it runs, and what it answered. */
+/**
+ * A call on a scope that takes long enough for the scope to be released while it runs: the definitions it calls,
+ * taken before any release, what it answered, and when it finished.
+ */
 typedef struct overlapping_call {
-    const weivel_standard_scope *scope;
     const runtime_http *http;
+    const weivel_standard_config *config;
     char url[128];
     weivel_status answer;
+    double finished_at;
 } overlapping_call;
 
 /** Opens an undeclared url, so the open spends its time in the access check over every one of many targets. */
@@ -1172,45 +1177,68 @@ static void open_through_a_slow_check(void *argument) {
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     call->answer = (weivel_status)call->http->open(call->http->context, &request, &response, &refusal);
+    call->finished_at = elapsed_clock_milliseconds();
     call->http->release_refusal(call->http->context, &refusal);
 }
 
 /** Reads a setting from a settings file large enough that the read takes a while. */
 static void get_from_a_large_file(void *argument) {
     overlapping_call *call = argument;
-    const weivel_standard_config *config = call->scope->config;
+    const weivel_standard_config *config = call->config;
     weivel_standard_setting_answer answer = WEIVEL_INIT(weivel_standard_setting_answer);
     call->answer = config->get(config->context, "api", &answer, NULL);
+    call->finished_at = elapsed_clock_milliseconds();
     config->release_answer(config->context, &answer);
 }
 
+/** Opens `manifest`'s scope and takes the definitions `call` uses from it. */
+static void open_for_call(const char *manifest, weivel_standard_scope *scope, overlapping_call *call) {
+    *scope = (weivel_standard_scope)WEIVEL_INIT(weivel_standard_scope);
+    CHECK(open_scope(manifest, scope) == WEIVEL_STATUS_OK);
+    call->http = http_of(scope);
+    call->config = scope->config;
+}
+
 /**
- * Times `run` alone, then runs it again on another thread and releases the scope a third of the way in: the release
- * must wait until the call left, so it takes a good part of the call's own time, and nothing the call reads is freed
- * under it. Answers what the overlapping call answered.
+ * Times `run` alone on a warm scope, then, on a fresh scope each attempt, runs it on another thread and releases the
+ * scope a quarter of the way in. The release must not return before the call it overlapped has finished, give or take
+ * a quarter of the call's time, which a release that did not wait misses by three quarters; an attempt whose call
+ * finished before the release began proves nothing and is tried again. Answers what the overlapping call answered.
  */
-static weivel_status release_while_running(weivel_standard_scope *scope, overlapping_call *call,
-                                           void (*run)(void *argument)) {
+static weivel_status release_while_running(const char *manifest, overlapping_call *call, void (*run)(void *argument)) {
+    weivel_standard_scope scope;
+    open_for_call(manifest, &scope, call);
+    run(call);
     double started = elapsed_clock_milliseconds();
     run(call);
     double solo = elapsed_clock_milliseconds() - started;
-    runtime_thread thread;
+    release_scope(&scope);
     if (solo < SLOWEST_SOLO_CALL_MILLISECONDS) {
         fprintf(stderr, "the call took only %.1f ms alone, too short to release the scope inside it\n", solo);
         check_failures++;
     }
-    call->answer = WEIVEL_STATUS_MALFORMED;
-    CHECK(runtime_thread_start(&thread, run, call));
-    runtime_pause_milliseconds((long)(solo / 3.0) + 1);
-    started = elapsed_clock_milliseconds();
-    release_scope(scope);
-    double release = elapsed_clock_milliseconds() - started;
-    runtime_thread_join(&thread);
-    if (release < solo / 6.0) {
-        fprintf(stderr, "the scope's release took %.1f ms beside a call of %.1f ms, so it did not wait for it\n",
-                release, solo);
-        check_failures++;
+    for (int attempt = 0; attempt < OVERLAP_ATTEMPTS; attempt++) {
+        runtime_thread thread;
+        open_for_call(manifest, &scope, call);
+        call->answer = WEIVEL_STATUS_MALFORMED;
+        CHECK(runtime_thread_start(&thread, run, call));
+        runtime_pause_milliseconds((long)(solo / 4.0) + 1);
+        double release_started = elapsed_clock_milliseconds();
+        release_scope(&scope);
+        double release_ended = elapsed_clock_milliseconds();
+        runtime_thread_join(&thread);
+        if (call->finished_at <= release_started) {
+            continue;
+        }
+        if (call->finished_at - release_ended > solo / 4.0) {
+            fprintf(stderr, "the scope's release ended %.1f ms before the %.1f ms call it overlapped\n",
+                    call->finished_at - release_ended, solo);
+            check_failures++;
+        }
+        return call->answer;
     }
+    fprintf(stderr, "no attempt released the scope while the call still ran\n");
+    check_failures++;
     return call->answer;
 }
 
@@ -1243,18 +1271,9 @@ static void releasing_the_scope_waits_for_an_open_inside_its_access_check(void) 
     char base[96];
     url_of(base, sizeof base, "http", http_fixture_port(server), "");
     char *manifest = slow_check_manifest("slowcheck", base);
-    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     static overlapping_call call;
-    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
-    call.scope = &scope;
-    call.http = http_of(&scope);
     url_of(call.url, sizeof call.url, "http", (unsigned short)(http_fixture_port(server) + 1), "/x");
-    if (call.http != NULL) {
-        CHECK(release_while_running(&scope, &call, open_through_a_slow_check) == WEIVEL_STATUS_REFUSED);
-    } else {
-        CHECK(0);
-        release_scope(&scope);
-    }
+    CHECK(release_while_running(manifest, &call, open_through_a_slow_check) == WEIVEL_STATUS_REFUSED);
     char *log = http_fixture_stop(server);
     CHECK(log != NULL && log[0] == '\0');
     spisor_memory_release(log);
@@ -1274,16 +1293,8 @@ static void releasing_the_scope_waits_for_a_config_get_still_reading(void) {
     spisor_memory_release(touch_file(place.config, "largeconfig.json", settings, 0644));
     spisor_memory_release(settings);
     char *manifest = plugin_manifest("largeconfig", SETTING_ACCESS, "http://127.0.0.1:1", "");
-    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     static overlapping_call call;
-    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
-    call.scope = &scope;
-    if (scope.config != NULL) {
-        CHECK(release_while_running(&scope, &call, get_from_a_large_file) == WEIVEL_STATUS_OK);
-    } else {
-        CHECK(0);
-        release_scope(&scope);
-    }
+    CHECK(release_while_running(manifest, &call, get_from_a_large_file) == WEIVEL_STATUS_OK);
     spisor_memory_release(manifest);
 }
 
