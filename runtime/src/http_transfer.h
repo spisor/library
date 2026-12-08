@@ -9,21 +9,35 @@
 
 /**
  * One response's transfer: intisy/download streaming it on a thread of its own, its `bytes` callback handing each
- * chunk over and waiting until a read took it, so the transfer holds no more than one chunk. Every function but the
- * free may be called from any thread.
+ * chunk over and waiting until a read took it, but no longer than the request's deadline and idle limit allow, so the
+ * transfer holds no more than one chunk and no thread past its limits. Every refusal it words names the url's origin
+ * alone, never its path or query. Every function but the free may be called from any thread.
  */
 typedef struct runtime_http_transfer runtime_http_transfer;
 
+/** Whether a url a redirect leads to may be followed; asked on the transfer's thread. */
+typedef int (*runtime_http_reachable)(void *context, const char *url);
+
 /**
- * Starts a checked request on a thread of its own, copying all of it, and waits for the response's head. The request's
- * cancel, when it names one, serves this transfer until it is freed.
- *
- * @return OK with `*transfer` running; MALFORMED for a cancel serving another transfer; REFUSED for a cancel already
- * cancelled or cancelled while waiting, saying so; REFUSED with intisy/download's detail and fix for a transfer that
- * ended before its head; OUT_OF_MEMORY. `*transfer` is NULL unless the answer is OK, and then nothing of it runs.
+ * Copies a request whose shape was checked, all of it, so everything after reads the copy and never the caller's
+ * memory again. NULL when memory ran out.
  */
-spisor_status runtime_http_transfer_open(const runtime_http_request *request, runtime_http_transfer **transfer,
-                                         spisor_refusal *refusal);
+runtime_http_transfer *runtime_http_transfer_prepare(const runtime_http_request *request);
+
+/** The copied url, and the copied proxy or NULL, which the transfer sends exactly as they are. */
+const char *runtime_http_transfer_url(const runtime_http_transfer *transfer);
+const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer);
+
+/**
+ * Starts a prepared transfer on a thread of its own and waits for the response's head; every redirect is followed
+ * only where `reachable` allows. The copied cancel, when the request named one, serves this transfer until it is freed.
+ *
+ * @return OK with the transfer running; MALFORMED for a cancel serving another transfer; REFUSED for a cancel already
+ * cancelled or cancelled while waiting, saying so, and for a transfer that ended before its head; OUT_OF_MEMORY. On any
+ * answer but OK the transfer is freed.
+ */
+spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, runtime_http_reachable reachable,
+                                          void *context, spisor_refusal *refusal);
 
 int64_t runtime_http_transfer_status(const runtime_http_transfer *transfer);
 
@@ -33,11 +47,17 @@ const runtime_http_header *runtime_http_transfer_headers(const runtime_http_tran
 /**
  * Takes the next chunk, waiting until it arrived: `*bytes` of `*length`, freed by the caller.
  *
- * @return OK; NONE at the end of the body; REFUSED once cancelled, and for a transfer that ended on a failure, with
- * intisy/download's detail and fix; OUT_OF_MEMORY.
+ * @return OK; NONE at the end of the body; REFUSED once cancelled or ended, and for a transfer that ended on a
+ * failure or passed its limits; OUT_OF_MEMORY.
  */
 spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_t **bytes, size_t *length,
                                          spisor_refusal *refusal);
+
+/**
+ * Ends a running transfer for good, as the release of its scope does: a read waiting on it and every later one answers
+ * REFUSED, and its thread has ended when this returns. Its memory stays until runtime_http_transfer_free.
+ */
+void runtime_http_transfer_end(runtime_http_transfer *transfer);
 
 /** A new cancel, not cancelled and serving nothing; NULL when memory ran out. */
 runtime_http_cancel *runtime_http_cancel_create(void);

@@ -4,6 +4,10 @@
 
 #include "thread.h"
 
+#if !defined(_WIN32)
+#include <time.h>
+#endif
+
 #ifdef _WIN32
 
 void runtime_mutex_lock(runtime_mutex *mutex) {
@@ -20,6 +24,15 @@ void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex) 
 
 void runtime_condition_wake_all(runtime_condition *condition) {
     WakeAllConditionVariable(&condition->condition);
+}
+
+void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds) {
+    DWORD wait = milliseconds <= 1.0 ? 1 : milliseconds >= 86400000.0 ? 86400000 : (DWORD)milliseconds;
+    SleepConditionVariableSRW(&condition->condition, &mutex->lock, wait, 0);
+}
+
+double runtime_clock_milliseconds(void) {
+    return (double)GetTickCount64();
 }
 
 static DWORD WINAPI run_thread(LPVOID started) {
@@ -56,6 +69,26 @@ void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex) 
 
 void runtime_condition_wake_all(runtime_condition *condition) {
     pthread_cond_broadcast(&condition->condition);
+}
+
+/**
+ * @implNote pthread_cond_timedwait reads CLOCK_REALTIME, so a step of the wall clock only ends one wait early or late;
+ * every caller measures with runtime_clock_milliseconds and waits again for what is left.
+ */
+void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds) {
+    struct timespec until;
+    long long nanoseconds;
+    clock_gettime(CLOCK_REALTIME, &until);
+    nanoseconds = (long long)until.tv_nsec + (long long)((milliseconds < 1.0 ? 1.0 : milliseconds) * 1000000.0);
+    until.tv_sec += (time_t)(nanoseconds / 1000000000LL);
+    until.tv_nsec = (long)(nanoseconds % 1000000000LL);
+    pthread_cond_timedwait(&condition->condition, &mutex->lock, &until);
+}
+
+double runtime_clock_milliseconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
 }
 
 static void *run_thread(void *started) {

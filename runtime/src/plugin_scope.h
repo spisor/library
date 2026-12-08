@@ -21,10 +21,15 @@ typedef struct runtime_scope_directories {
 
 typedef struct runtime_scope_response runtime_scope_response;
 
-/** The responses of a scope's `http` still open, so the scope's release ends every one. */
+/**
+ * The responses of a scope's `http` still open, `count` of them, so the scope's release ends every one, `ended` once it
+ * has, after which no response opens.
+ */
 typedef struct runtime_scope_responses {
     runtime_mutex lock;
     runtime_scope_response *first;
+    size_t count;
+    int ended;
 } runtime_scope_responses;
 
 /**
@@ -33,8 +38,9 @@ typedef struct runtime_scope_responses {
  * and `responses`, which its lock guards, changes after the open, so every operation reads it from any thread.
  *
  * @implNote No answer a definition here fills points into the scope, and their releases read no context, so an answer
- * released after its scope is still freed whole. A log entry still waiting for the writer holds a reference, so the
- * scope it was written through lives until the entry is written, however soon the scope is released.
+ * released after its scope is still freed whole. A log entry still waiting for the writer, and an open `http` response,
+ * each hold a reference, so the scope lives until the entry is written or the response released, however soon the
+ * scope is released; the scope's release still ends every response's transfer.
  */
 typedef struct runtime_plugin_scope {
     weivel_standard_config config;

@@ -13,6 +13,7 @@
 #define ANSWER_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_setting_answer, storage)
 #define TREE_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_value_tree, storage)
 #define SETTINGS_FILE_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_settings_file, storage)
+#define ACCESS_SETTING_TARGET "setting:"
 
 /**
  * One walk over a merged settings record: counting when `settings` is NULL, else filling them, each key built in
@@ -276,6 +277,45 @@ static spisor_status refuse_secret(spisor_refusal *refusal, const char *key) {
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "set a secret through weivel.secrets");
 }
 
+/** Whether one dotted key is the other, or lies inside it, so a set of either writes the other. */
+static int keys_overlap(const char *key, const char *other) {
+    size_t key_length = strlen(key);
+    size_t other_length = strlen(other);
+    size_t shorter = key_length < other_length ? key_length : other_length;
+    if (strncmp(key, other, shorter) != 0) {
+        return 0;
+    }
+    return key_length == other_length || (key_length < other_length ? other[shorter] : key[shorter]) == '.';
+}
+
+/** Whether `key` overlaps a setting one of the plugin's `access` entries names as its `setting:<key>` target. */
+static int is_access_setting(const runtime_plugin_scope *scope, const char *key) {
+    const cJSON *entry;
+    size_t prefix = strlen(ACCESS_SETTING_TARGET);
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(scope->manifest.manifest, "access")) {
+        const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
+        if (target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0 &&
+            keys_overlap(key, target + prefix)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static spisor_status refuse_users_setting(spisor_refusal *refusal, const char *key) {
+    char detail[4096];
+    snprintf(detail, sizeof detail,
+             "config's set was given \"%s\", a setting the plugin's access names, which the user sets and the plugin "
+             "never does",
+             key);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail,
+                            "ask the user to set it in the plugin's settings; a plugin only reads it");
+}
+
+/**
+ * @implNote A setting an access entry names decides what the plugin may reach, so letting the plugin write it would
+ * let the plugin grant itself any target; only the user, through the host, sets it.
+ */
 static weivel_status set(void *context, const char *key, const weivel_standard_setting_value *value,
                          weivel_standard_service_refusal *refusal) {
     runtime_config_request request = runtime_plugin_scope_request(context);
@@ -296,6 +336,9 @@ static weivel_status set(void *context, const char *key, const weivel_standard_s
     status = json_of_setting(value, &json, &filled);
     if (status == SPISOR_OK && runtime_config_is_secret_setting(&request, key)) {
         status = refuse_secret(&filled, key);
+    }
+    if (status == SPISOR_OK && is_access_setting(context, key)) {
+        status = refuse_users_setting(&filled, key);
     }
     if (status == SPISOR_OK) {
         request.key = key;

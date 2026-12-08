@@ -320,16 +320,26 @@ client every request in runtime takes. `open` refuses, before anything is sent, 
 port, the scheme's own port standing in for none) is not the origin of one of the plugin's `network` access entries
 of mode `connect`, its refusal naming the origin and the access entry to declare: a `setting:<key>` target is the url
 that setting holds, read through the plugin's own config at each `open`, so a changed setting is honoured without a
-restart, and any other target counts only as an https url. A request through a proxy is checked against its url,
-and the proxy's own origin must be declared too. Origins are read and compared by intisy/download's own reader, so
+restart, and any other target counts only as an https url. A setting an access entry of any kind names as its
+`setting:<key>` target is the user's: the scope's `config.set` refuses it, and a record holding it or a key inside it,
+naming the key, so a plugin cannot grant itself a target; the user sets it in the plugin's settings file or through
+the host. A request through a proxy is checked against its url, and the proxy's own origin must be declared too. A
+redirect is followed only to an origin the same check allows, through intisy/download's hop check, so a target that
+redirects elsewhere is refused without that hop being contacted. The request is copied before it is checked, and the
+copy is what is sent, so a caller rewriting its own text while `open` runs changes nothing. Origins are read and compared by intisy/download's own reader, so
 the check reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived,
 with its status and the headers the request asked for by name; behind it one thread per response runs
 `download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is held,
 and `read` answers NONE at the body's end. A request names a cancel `open_cancel` made, and `cancel` on it stops that
 request from any thread at any point: an `open` waiting for its head, a `read` waiting on the body and every later one
 answer REFUSED saying it was cancelled, and a later `open` naming it is refused unsent. A cancel serves one request at
-a time, from its `open` until its response is released. Releasing a response still running stops its transfer and waits for its
-thread, and the scope's release ends every response still open. `scope_http_test` holds it against loopback servers
+a time, from its `open` until its response is released. Releasing a response still running stops its transfer and
+waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES` (32) open responses, and a chunk left
+untaken holds its transfer no longer than the request's deadline or idle limit, after which the transfer is cut off,
+so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer still
+running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is freed
+whole at its own release. A refusal names a url's origin alone: runtime words every transfer refusal itself from
+intisy/download's outcome, since download's own text names the whole url, path and query included. `scope_http_test` holds it against loopback servers
 over the download library's plain-http test hook, never the internet, and `out_of_memory_scope_test` fails every
 allocation of a refused `open` and of a scope opened, read through and released.
 

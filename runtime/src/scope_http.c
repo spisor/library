@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 
 #include "allocation.h"
@@ -8,17 +9,51 @@
 #include "spisor/definition.h"
 #include "standard_refusal.h"
 
-#define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, proxy_password)
+#define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, cancel)
 #define RESPONSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_response, storage)
 #define CHUNK_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_chunk, storage)
 #define REQUEST_HEADER "runtime/http.h's runtime_http_request"
 
-/** One open response, listed in its scope so the scope's release ends every response still open. */
+/**
+ * One open response. It holds a reference to its scope, so it is freed whole at its own release even after the scope
+ * was released, and it is listed in the scope so the scope's release ends its transfer.
+ */
 struct runtime_scope_response {
     runtime_http_transfer *transfer;
+    runtime_plugin_scope *scope;
+    int listed;
     struct runtime_scope_response *previous;
     struct runtime_scope_response *next;
 };
+
+static spisor_status refuse_full(spisor_refusal *refusal) {
+    char detail[160];
+    snprintf(detail, sizeof detail, "the plugin already holds %d open responses, the most one scope holds",
+             RUNTIME_HTTP_OPEN_RESPONSES);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "release a response it no longer reads, then open again");
+}
+
+/** Takes one of the scope's open-response places, refusing when the scope was released or every place is taken. */
+static spisor_status take_place(runtime_scope_responses *responses, spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    runtime_mutex_lock(&responses->lock);
+    if (responses->ended) {
+        status = spisor_refuse_as(refusal, SPISOR_REFUSED, "the plugin's scope was released",
+                                  "send the request through a scope that is open");
+    } else if (responses->count >= RUNTIME_HTTP_OPEN_RESPONSES) {
+        status = refuse_full(refusal);
+    } else {
+        responses->count++;
+    }
+    runtime_mutex_unlock(&responses->lock);
+    return status;
+}
+
+static void give_back_place(runtime_scope_responses *responses) {
+    runtime_mutex_lock(&responses->lock);
+    responses->count--;
+    runtime_mutex_unlock(&responses->lock);
+}
 
 static void list_response(runtime_scope_responses *responses, runtime_scope_response *response) {
     runtime_mutex_lock(&responses->lock);
@@ -27,25 +62,26 @@ static void list_response(runtime_scope_responses *responses, runtime_scope_resp
         responses->first->previous = response;
     }
     responses->first = response;
+    response->listed = 1;
     runtime_mutex_unlock(&responses->lock);
 }
 
+/** Unlists a response and gives its place back. */
 static void unlist_response(runtime_scope_responses *responses, runtime_scope_response *response) {
     runtime_mutex_lock(&responses->lock);
-    if (response->previous != NULL) {
-        response->previous->next = response->next;
-    } else {
-        responses->first = response->next;
+    if (response->listed) {
+        if (response->previous != NULL) {
+            response->previous->next = response->next;
+        } else {
+            responses->first = response->next;
+        }
+        if (response->next != NULL) {
+            response->next->previous = response->previous;
+        }
+        response->listed = 0;
     }
-    if (response->next != NULL) {
-        response->next->previous = response->previous;
-    }
+    responses->count--;
     runtime_mutex_unlock(&responses->lock);
-}
-
-static void free_response(runtime_scope_response *response) {
-    runtime_http_transfer_free(response->transfer);
-    spisor_memory_release(response);
 }
 
 /** The member a request carries unusably, or NULL for a request open can send. */
@@ -80,24 +116,64 @@ static spisor_status check_request(const runtime_http_request *request, runtime_
     return member == NULL ? SPISOR_OK : runtime_refuse_member(refusal, member, REQUEST_HEADER);
 }
 
+/** The hop check every transfer of a scope follows: a redirect goes only to an origin the plugin's access names. */
+static int may_reach(void *context, const char *url) {
+    int allowed = 0;
+    return runtime_http_may_reach(context, url, &allowed) == SPISOR_OK && allowed;
+}
+
+/** Starts a prepared transfer the access check passed, in one of the scope's places, into `*opened`. */
+static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_transfer *transfer,
+                                    runtime_scope_response **opened, spisor_refusal *refusal) {
+    spisor_status status = take_place(&scope->responses, refusal);
+    if (status != SPISOR_OK) {
+        runtime_http_transfer_free(transfer);
+        return status;
+    }
+    *opened = spisor_memory_allocate_zeroed(1, sizeof **opened);
+    if (*opened == NULL) {
+        runtime_http_transfer_free(transfer);
+        give_back_place(&scope->responses);
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    status = runtime_http_transfer_start(transfer, may_reach, scope, refusal);
+    if (status != SPISOR_OK) {
+        spisor_memory_release(*opened);
+        *opened = NULL;
+        give_back_place(&scope->responses);
+        return status;
+    }
+    (*opened)->transfer = transfer;
+    (*opened)->scope = scope;
+    runtime_plugin_scope_hold(scope);
+    list_response(&scope->responses, *opened);
+    return SPISOR_OK;
+}
+
+/** The request is copied first and the copy checked and sent, so nothing the caller changes meanwhile is read. */
 static spisor_status open_response(void *context, const runtime_http_request *request,
                                    runtime_http_response *response, spisor_refusal *refusal) {
     runtime_plugin_scope *scope = context;
+    runtime_http_transfer *transfer = NULL;
     runtime_scope_response *opened = NULL;
     spisor_status status = check_request(request, response, refusal);
     if (status == SPISOR_OK) {
-        status = runtime_http_check_access(scope, request->url, request->proxy, refusal);
+        transfer = runtime_http_transfer_prepare(request);
+        status = transfer == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
     }
     if (status == SPISOR_OK) {
-        opened = spisor_memory_allocate_zeroed(1, sizeof *opened);
-        status = opened == NULL ? SPISOR_OUT_OF_MEMORY
-                                : runtime_http_transfer_open(request, &opened->transfer, refusal);
+        status = runtime_http_check_access(scope, runtime_http_transfer_url(transfer),
+                                           runtime_http_transfer_proxy(transfer), refusal);
+        if (status != SPISOR_OK) {
+            runtime_http_transfer_free(transfer);
+        }
+    }
+    if (status == SPISOR_OK) {
+        status = start_in_scope(scope, transfer, &opened, refusal);
     }
     if (status != SPISOR_OK) {
-        spisor_memory_release(opened);
         return status;
     }
-    list_response(&scope->responses, opened);
     response->status = runtime_http_transfer_status(opened->transfer);
     response->headers = runtime_http_transfer_headers(opened->transfer, &response->header_count);
     response->storage = opened;
@@ -155,13 +231,18 @@ static void release_cancel(void *context, runtime_http_cancel *cancel) {
     runtime_http_cancel_free(cancel);
 }
 
+/** Reads only the response, which holds its scope, never the context, so a response released late is freed whole. */
 static void release_response(void *context, runtime_http_response *response) {
-    runtime_plugin_scope *scope = context;
+    runtime_scope_response *opened;
+    (void)context;
     if (!is_open(response)) {
         return;
     }
-    unlist_response(&scope->responses, response->storage);
-    free_response(response->storage);
+    opened = response->storage;
+    unlist_response(&opened->scope->responses, opened);
+    runtime_http_transfer_free(opened->transfer);
+    runtime_plugin_scope_release(opened->scope);
+    spisor_memory_release(opened);
     SPISOR_CLEAR_ANSWER(response, RESPONSE_SHAPE);
 }
 
@@ -179,6 +260,8 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     runtime_http *http = &scope->http;
     scope->responses.lock = unlocked;
     scope->responses.first = NULL;
+    scope->responses.count = 0;
+    scope->responses.ended = 0;
     http->size = (uint32_t)sizeof *http;
     http->context = scope;
     http->open = open_response;
@@ -195,17 +278,13 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
 }
 
 void runtime_scope_http_end(runtime_plugin_scope *scope) {
-    runtime_scope_response *response;
     if (scope == NULL) {
         return;
     }
     runtime_mutex_lock(&scope->responses.lock);
-    response = scope->responses.first;
-    scope->responses.first = NULL;
-    runtime_mutex_unlock(&scope->responses.lock);
-    while (response != NULL) {
-        runtime_scope_response *next = response->next;
-        free_response(response);
-        response = next;
+    scope->responses.ended = 1;
+    for (runtime_scope_response *response = scope->responses.first; response != NULL; response = response->next) {
+        runtime_http_transfer_end(response->transfer);
     }
+    runtime_mutex_unlock(&scope->responses.lock);
 }
