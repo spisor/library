@@ -88,7 +88,7 @@ host_test(launch_test)
 # A sanitized macOS runner runs past the 300 s SPISOR_TEST_TIMEOUT_SECONDS gives every other test.
 set_tests_properties(host_launch_test PROPERTIES TIMEOUT 900)
 host_test(action_test)
-host_test(language_layers_test)
+host_test(language_layers_test process_image.c)
 add_dependencies(language_layers_test language_host_test_bundles c_fixture_plugin stage_bundle)
 
 set(plain_http_bundles $<TARGET_FILE_DIR:spisor_host_test>/plain-http-bundles)
@@ -97,7 +97,7 @@ add_custom_target(plain_http_runtime_bundle
         $<TARGET_PROPERTY:runtime_plain_http,SPISOR_DECLARATION> $<TARGET_FILE:runtime_plain_http>
     VERBATIM)
 add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
-host_test(c_plugin_http_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c)
+host_test(c_plugin_http_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c process_image.c)
 target_compile_definitions(c_plugin_http_test PRIVATE PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}")
 if(WIN32)
     target_link_libraries(c_plugin_http_test PRIVATE Ws2_32)
