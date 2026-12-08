@@ -25,16 +25,17 @@ if(WIN32)
 endif()
 spisor_strict_warnings(fake_application)
 
-set(c_host_runtime_objects $<TARGET_OBJECTS:runtime_change_reversal_test_hooks> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>
+set(lifecycle_proof_host_runtime_objects $<TARGET_OBJECTS:runtime_change_reversal_test_hooks> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>
     $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_identity>
     $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh>
     $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_updates> $<TARGET_OBJECTS:runtime_processes>
     $<TARGET_OBJECTS:runtime_hosts> $<TARGET_OBJECTS:runtime_hosts_definition>
     $<TARGET_OBJECTS:runtime_processes_definition>
     $<TARGET_OBJECTS:runtime_path_entry_test_hooks> $<TARGET_OBJECTS:runtime_install_test_hooks>)
-host_executable(c_host c-host c_host.c ${PROJECT_SOURCE_DIR}/host/src/host_definition.c ${c_host_runtime_objects})
+host_executable(lifecycle_proof_host lifecycle-proof-host lifecycle_proof_host.c
+    ${PROJECT_SOURCE_DIR}/host/src/host_definition.c ${lifecycle_proof_host_runtime_objects})
 if(WIN32)
-    add_dependencies(c_host runtime_launcher)
+    add_dependencies(lifecycle_proof_host runtime_launcher)
 endif()
 
 add_executable(javascript_trap javascript_trap.c)
@@ -42,55 +43,33 @@ spisor_strict_warnings(javascript_trap)
 
 host_executable(layer_fixture layer-fixture layer_fixture.c $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
 
-# The C fixture plugin and the two fixture languages' host programs share one folder with weivel/c's shared layer, so
-# stage-bundle stages each program beside the layer the plugin links too.
-set(language_host_inputs ${CMAKE_CURRENT_BINARY_DIR}/language-host-inputs)
+# A C plugin links weivel/c's shared layer, which the c-host bundle carries beside weivel-host.
 add_library(c_fixture_plugin SHARED c_fixture_plugin.c)
 target_link_libraries(c_fixture_plugin PRIVATE weivel_c_shared)
-set_target_properties(c_fixture_plugin PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY ${language_host_inputs}
-    LIBRARY_OUTPUT_DIRECTORY ${language_host_inputs} ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/language-host-archives)
+target_include_directories(c_fixture_plugin PRIVATE ${PROJECT_SOURCE_DIR}/include)
+set_target_properties(c_fixture_plugin PROPERTIES C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(c_fixture_plugin)
-foreach(language one two)
-    add_executable(fixture_${language}_host language_host_program.c)
-    target_compile_definitions(fixture_${language}_host PRIVATE HOST_LANGUAGE="fixture-${language}")
-    target_link_libraries(fixture_${language}_host PRIVATE weivel_c_shared weivel_standard_shared)
-    set_target_properties(fixture_${language}_host PROPERTIES OUTPUT_NAME fixture-${language}-host
-        RUNTIME_OUTPUT_DIRECTORY ${language_host_inputs})
-    spisor_strict_warnings(fixture_${language}_host)
-endforeach()
-add_custom_target(language_host_weivel_c
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:weivel_c_shared> $<TARGET_FILE_DIR:fixture_one_host>
-    VERBATIM)
-add_dependencies(language_host_weivel_c weivel_c_shared fixture_one_host fixture_two_host)
 
 set(language_host_bundles $<TARGET_FILE_DIR:spisor_host_test>/language-hosts)
-set(fixture_host_data ${CMAKE_CURRENT_BINARY_DIR}/fixture-host-data.json)
-file(WRITE ${fixture_host_data} "{}\n")
 set(typescript_host_inputs ${CMAKE_CURRENT_BINARY_DIR}/typescript-host-inputs)
 file(WRITE ${typescript_host_inputs}/host.js "export {};\n")
 set(typescript_host_data ${CMAKE_CURRENT_BINARY_DIR}/typescript-host-data.json)
 file(WRITE ${typescript_host_data} "{\"node\": {\"pinned\": \"26.13.1\", \"minimum\": \"22.18.0\", \"builds\": {}}}\n")
 set(staged_weivel $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_shared>)
 add_custom_target(language_host_test_bundles ALL
-    COMMAND ${CMAKE_COMMAND} -E chdir $<TARGET_FILE_DIR:fixture_one_host> $<TARGET_FILE:stage_bundle> language-host
-        ${language_host_bundles}/fixture-one-host 1.0.0 fixture-one native $<TARGET_FILE_NAME:fixture_one_host>
-        ${fixture_host_data} ${staged_weivel} $<TARGET_FILE_NAME:weivel_c_shared>
-    COMMAND ${CMAKE_COMMAND} -E chdir $<TARGET_FILE_DIR:fixture_two_host> $<TARGET_FILE:stage_bundle> language-host
-        ${language_host_bundles}/fixture-two-host 1.0.0 fixture-two native $<TARGET_FILE_NAME:fixture_two_host>
-        ${fixture_host_data} ${staged_weivel} $<TARGET_FILE_NAME:weivel_c_shared>
     COMMAND ${CMAKE_COMMAND} -E chdir ${typescript_host_inputs} $<TARGET_FILE:stage_bundle> language-host
         ${language_host_bundles}/typescript-host 1.0.0 typescript javascript host.js ${typescript_host_data} ${staged_weivel}
     VERBATIM)
-add_dependencies(language_host_test_bundles stage_bundle language_host_weivel_c weivel_core_shared
-    weivel_standard_shared weivel_c_shared spisor_host_test)
+add_dependencies(language_host_test_bundles stage_bundle weivel_core_shared weivel_standard_shared
+    spisor_host_test)
 
 set(host_test_fixture_definitions RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
     SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>" SPISOR_BOOT_PATH="$<TARGET_FILE:spisor_boot>"
     FAKE_APPLICATION_PATH="$<TARGET_FILE:fake_application>" LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>"
-    C_HOST_PATH="$<TARGET_FILE:c_host>" JAVASCRIPT_TRAP_PATH="$<TARGET_FILE:javascript_trap>"
+    LIFECYCLE_PROOF_HOST_PATH="$<TARGET_FILE:lifecycle_proof_host>" JAVASCRIPT_TRAP_PATH="$<TARGET_FILE:javascript_trap>"
     STAGED_BUNDLES_PATH="${host_test_bundles}" SPISOR_HOST_VERSION="${SPISOR_HOST_VERSION}" BUILD_TYPE="$<CONFIG>"
     STAGED_LANGUAGE_HOSTS_PATH="${language_host_bundles}" C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>"
-    RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>")
+    RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>" STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>")
 if(WIN32)
     list(APPEND host_test_fixture_definitions RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
 endif()
@@ -109,8 +88,21 @@ host_test(launch_test)
 # A sanitized macOS runner runs past the 300 s SPISOR_TEST_TIMEOUT_SECONDS gives every other test.
 set_tests_properties(host_launch_test PROPERTIES TIMEOUT 900)
 host_test(action_test)
-host_test(language_layers_test)
-add_dependencies(language_layers_test language_host_test_bundles c_fixture_plugin)
+host_test(language_layers_test process_image.c)
+add_dependencies(language_layers_test language_host_test_bundles c_fixture_plugin stage_bundle)
+
+set(plain_http_bundles $<TARGET_FILE_DIR:spisor_host_test>/plain-http-bundles)
+add_custom_target(plain_http_runtime_bundle
+    COMMAND stage_bundle library ${plain_http_bundles}/runtime
+        $<TARGET_PROPERTY:runtime_plain_http,SPISOR_DECLARATION> $<TARGET_FILE:runtime_plain_http>
+    VERBATIM)
+add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
+host_test(c_plugin_http_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c process_image.c)
+target_compile_definitions(c_plugin_http_test PRIVATE PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}")
+if(WIN32)
+    target_link_libraries(c_plugin_http_test PRIVATE Ws2_32)
+endif()
+add_dependencies(c_plugin_http_test plain_http_runtime_bundle c_fixture_plugin)
 host_test(ui_command_test)
 host_test(hook_test)
 host_test(install_command_test)
@@ -132,14 +124,15 @@ set_target_properties(stage_bundle_failing PROPERTIES SPISOR_TEST_ONLY TRUE)
 
 host_test(stage_bundle_test)
 add_dependencies(stage_bundle_test stage_bundle stage_bundle_failing)
-target_compile_definitions(stage_bundle_test PRIVATE STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>"
+target_compile_definitions(stage_bundle_test PRIVATE
     FAILING_STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle_failing>"
-    CMAKE_PATH="${CMAKE_COMMAND}" TYPESCRIPT_HOST_SCRIPT="${SPISOR_TYPESCRIPT_HOST_SCRIPT}")
+    CMAKE_PATH="${CMAKE_COMMAND}" TYPESCRIPT_HOST_SCRIPT="${SPISOR_TYPESCRIPT_HOST_SCRIPT}"
+    C_HOST_SCRIPT="${SPISOR_C_HOST_SCRIPT}")
 add_test(NAME host_stage_bundle_node_test COMMAND stage_bundle_test node)
 set_tests_properties(host_stage_bundle_node_test PROPERTIES SKIP_RETURN_CODE 77)
 host_test(install_script_test)
-host_test(c_host_proof)
-add_dependencies(c_host_proof c_host)
+host_test(lifecycle_proof_test)
+add_dependencies(lifecycle_proof_test lifecycle_proof_host)
 host_test(hook_without_javascript)
 add_dependencies(hook_without_javascript javascript_trap)
 # Its 200 ms latency budget is measured, so it runs with no other test beside it.
