@@ -52,6 +52,7 @@ static void fill_definitions(runtime_plugin_scope *scope) {
     runtime_scope_secrets_fill(scope);
     runtime_scope_paths_fill(scope);
     runtime_scope_log_fill(scope);
+    runtime_scope_http_fill(scope);
 }
 
 spisor_status runtime_plugin_scope_open(const char *manifest_path, runtime_plugin_scope **scope,

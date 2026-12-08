@@ -1,0 +1,137 @@
+#ifndef RUNTIME_PUBLIC_HTTP_H
+#define RUNTIME_PUBLIC_HTTP_H
+
+/**
+ * @file
+ * runtime's `http`: one plugin's HTTPS requests over intisy/download, answered in that plugin's scope alone under the
+ * id RUNTIME_HTTP_SERVICE, so it can refuse what that plugin may not reach. No library declares it and no function
+ * answers it: a scope makes one for each plugin, described by runtime's description of runtime_http.
+ *
+ * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
+ * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
+ * `setting:<key>` is the url the plugin's setting `key` holds, read through the plugin's own config at each `open`, so
+ * a changed setting is honoured without a restart; any other target is an https url. A request through a proxy is
+ * checked against its url, and the proxy's own origin must be one of those targets too.
+ *
+ * A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for
+ * the call; what an answer or a refusal points at is the provider's until the release for its kind. Every operation
+ * may be called from any thread.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "spisor/status.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** The id a scope answers runtime_http under. */
+#define RUNTIME_HTTP_SERVICE "http"
+
+/**
+ * One request, each member as intisy/download's download_request reads it: `url` https only; `method` NULL for GET,
+ * else 1 to 16 capital letters; `body` of `body_length` bytes with its `content_type`; `header_lines`, whole
+ * `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization or Cookie;
+ * `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs;
+ * `response_header_names`, the headers the response answers by name; `deadline_milliseconds` for the whole transfer
+ * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
+ * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; and `proxy`, an `http://host:port` the
+ * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
+ * when given. First shape ends at `proxy_password`.
+ */
+typedef struct runtime_http_request {
+    uint32_t size;
+    const char *url;
+    const char *method;
+    const uint8_t *body;
+    size_t body_length;
+    const char *content_type;
+    const char *const *header_lines;
+    size_t header_line_count;
+    const char *const *secret_header_lines;
+    size_t secret_header_line_count;
+    const char *const *response_header_names;
+    size_t response_header_name_count;
+    uint32_t deadline_milliseconds;
+    uint32_t idle_milliseconds;
+    uint32_t connect_milliseconds;
+    uint32_t limited;
+    uint64_t byte_limit;
+    const char *proxy;
+    const char *proxy_user;
+    const char *proxy_password;
+} runtime_http_request;
+
+/** One header the request asked for: its `name`, and the `value` the response sent, NULL when it sent none. */
+typedef struct runtime_http_header {
+    const char *name;
+    const char *value;
+} runtime_http_header;
+
+/**
+ * An open response: its final `status`, and one header per name the request asked for, in its order. `storage` holds
+ * the transfer, which `read` takes its body from. First shape ends at `storage`.
+ */
+typedef struct runtime_http_response {
+    uint32_t size;
+    int64_t status;
+    const runtime_http_header *headers;
+    size_t header_count;
+    void *storage;
+} runtime_http_response;
+
+/** The next `length` bytes of a response's body. First shape ends at `storage`. */
+typedef struct runtime_http_chunk {
+    uint32_t size;
+    const uint8_t *bytes;
+    size_t length;
+    void *storage;
+} runtime_http_chunk;
+
+/**
+ * One plugin's http. A response is read in order, one chunk at a time: the transfer holds no more than one chunk the
+ * consumer has not taken. Every answer and refusal argument is required but the refusal, which may be NULL for none.
+ * First shape ends at `release_refusal`.
+ */
+typedef struct runtime_http {
+    uint32_t size;
+    void *context;
+    /**
+     * Sends the request and answers once the response's head arrived, whatever its status. @blocking it waits on the
+     * network.
+     *
+     * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
+     * body beside a count above zero, a NULL line or name, or `limited` other than 0 or 1; REFUSED, sending nothing,
+     * for a url or a proxy whose origin the plugin's access does not name, and for a transfer that ended before its
+     * head, with intisy/download's detail and fix; OUT_OF_MEMORY.
+     */
+    spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
+                          spisor_refusal *refusal);
+    /**
+     * The next chunk of the body. @blocking it waits until the next bytes arrived.
+     *
+     * @return OK with the chunk; NONE at the end of the body, the chunk left empty; MALFORMED for no open response or a
+     * chunk that is not empty; REFUSED once the response was cancelled, its refusal saying so, and for a transfer that
+     * ended short, past its byte limit or on a failure, with intisy/download's detail and fix; OUT_OF_MEMORY.
+     */
+    spisor_status (*read)(void *context, const runtime_http_response *response, runtime_http_chunk *chunk,
+                          spisor_refusal *refusal);
+    /**
+     * Ends the response's transfer from any thread, so a `read` waiting on it, and every later one, answers REFUSED.
+     *
+     * @return OK, also for a response whose transfer already ended; MALFORMED for no open response.
+     */
+    spisor_status (*cancel)(void *context, const runtime_http_response *response, spisor_refusal *refusal);
+    /** Ends a transfer still running, waits until it stopped, and frees the response. */
+    void (*release_response)(void *context, runtime_http_response *response);
+    void (*release_chunk)(void *context, runtime_http_chunk *chunk);
+    void (*release_refusal)(void *context, spisor_refusal *refusal);
+} runtime_http;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

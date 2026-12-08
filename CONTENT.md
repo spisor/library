@@ -153,9 +153,9 @@ off the include path.
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
-| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `cancel` |
 
-25 services, 113 operations.
+25 services, 116 operations.
 
 A `places` argument is what `places.resolve` answers.
 
@@ -312,6 +312,24 @@ checks over all four definitions an opened scope answers, which call config's op
 paths, log's `write` and secrets' `set` and `remove` without calling them, and the last failing every allocation of
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
+
+Beside the four, a scope answers its plugin one further service, `http` (`include/runtime/http.h`), made for that
+plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no
+library declares it and no function answers it. It sends a plugin's HTTPS requests through intisy/download, the one
+client every request in runtime takes. `open` refuses, before anything is sent, a url whose origin (scheme, host and
+port, the scheme's own port standing in for none) is not the origin of one of the plugin's `network` access entries
+of mode `connect`, its refusal naming the origin and the access entry to declare: a `setting:<key>` target is the url
+that setting holds, read through the plugin's own config at each `open`, so a changed setting is honoured without a
+restart, and any other target counts only as an https url. A request through a proxy is checked against its url,
+and the proxy's own origin must be declared too. Origins are read and compared by intisy/download's own reader, so
+the check reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived,
+with its status and the headers the request asked for by name; behind it one thread per response runs
+`download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is held,
+and `read` answers NONE at the body's end. `cancel` ends the transfer from any thread, and a `read` waiting on it, and
+every later one, answers REFUSED saying so. Releasing a response still running stops its transfer and waits for its
+thread, and the scope's release ends every response still open. `scope_http_test` holds it against loopback servers
+over the download library's plain-http test hook, never the internet, and `out_of_memory_scope_test` fails every
+allocation of a refused `open` and of a scope opened, read through and released.
 
 Every write of a setting, the scope's `set`, `config.set`, `settings.set` and the interface's settings view through
 `config.set`, goes through one function, `runtime_config_set_value`, which checks every declared setting the write
