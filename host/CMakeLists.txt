@@ -103,6 +103,9 @@ else()
 endif()
 host_executable(stage_bundle stage-bundle bundle/stage_bundle.c ${stage_bundle_platform_sources} ${host_runtime_objects})
 
+set(SPISOR_C_HOST_VERSION 0.1.0)
+set(SPISOR_C_HOST_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/bundle/c_host_bundle.cmake)
+
 function(stage_bundles target executable directory)
     set(host_files $<TARGET_FILE:${executable}> $<TARGET_FILE:spisor_boot>)
     if(WIN32)
@@ -111,8 +114,14 @@ function(stage_bundles target executable directory)
     add_custom_target(${target} ALL
         COMMAND stage_bundle host ${directory}/spisor-host ${SPISOR_HOST_VERSION} ${host_files}
         COMMAND stage_bundle library ${directory}/runtime ${PROJECT_SOURCE_DIR}/runtime/library.json $<TARGET_FILE:runtime>
+        COMMAND ${CMAKE_COMMAND} -DSTAGE_BUNDLE=$<TARGET_FILE:stage_bundle> -DDIRECTORY=${directory}/c-host
+            -DVERSION=${SPISOR_C_HOST_VERSION} -DPROGRAM=$<TARGET_FILE:weivel-host>
+            "-DLIBRARIES=$<TARGET_FILE:weivel_c_shared>;$<TARGET_FILE:weivel_c_standard_shared>"
+            -DCORE=$<TARGET_FILE:weivel_core_shared> -DSTANDARD=$<TARGET_FILE:weivel_standard_shared>
+            -DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/${target}-c-host-inputs/$<CONFIG> -P ${SPISOR_C_HOST_SCRIPT}
         VERBATIM)
-    add_dependencies(${target} stage_bundle ${executable} spisor_boot runtime)
+    add_dependencies(${target} stage_bundle ${executable} spisor_boot runtime weivel-host weivel_c_shared
+        weivel_c_standard_shared weivel_core_shared weivel_standard_shared)
     if(WIN32)
         add_dependencies(${target} runtime_launcher)
     endif()
