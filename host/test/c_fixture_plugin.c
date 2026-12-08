@@ -1,8 +1,9 @@
 /**
  * @file
- * A plugin written in C, built as a shared library on weivel/c's `host` module: each activation is appended to the
- * file C_FIXTURE_ACTIVATIONS_VARIABLE names, and every service its manifest provides answers the method `greet` with
- * "hello, <name>, from <import name>", the name its arguments' `name` gives, or "hello from <import name>" without one.
+ * A plugin written in C, built as a shared library on weivel/c's shared layer and run by weivel/c's host program:
+ * each activation is appended to the file C_FIXTURE_ACTIVATIONS_VARIABLE names, and every service its manifest provides
+ * is registered as methods offering `greet`, which answers "hello, <name>, from <import name>", the name its arguments'
+ * `name` gives, or "hello from <import name>" without one.
  */
 
 #if !defined(_WIN32)
@@ -13,9 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <weivel/c/context.h>
+#include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
-
-#include "c_fixture_service.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -27,14 +28,19 @@
 #define process_id() getpid()
 #endif
 
-/** One activation of the plugin: its context, the object it registered, and the import name the object answers with. */
+/** The environment variable naming the file each activation appends "<import name> <pid>" to. */
+#define C_FIXTURE_ACTIVATIONS_VARIABLE "SPISOR_FIXTURE_ACTIVATIONS"
+#define MOST_ACTIVATIONS 8
+#define OPERATION_COUNT 1
+
+/** One activation of the plugin: its context, the methods it registered, and the import name they answer with. */
 typedef struct activation {
     weivel_c_context *context;
-    c_fixture_method_service service;
+    weivel_c_operation operations[OPERATION_COUNT];
+    const weivel_c_operation *listed[OPERATION_COUNT];
+    weivel_c_methods methods;
     char import_name[128];
 } activation;
-
-#define MOST_ACTIVATIONS 8
 
 static activation *activations[MOST_ACTIVATIONS];
 
@@ -71,19 +77,52 @@ static const weivel_standard_value *text_member(const weivel_standard_value *rec
     return NULL;
 }
 
-static int call(void *data, const char *method, const weivel_standard_value *arguments, char *result, size_t capacity) {
+static void release_text(void *data, weivel_c_operation_answer *answer) {
+    free(data);
+    answer->result.text = NULL;
+    answer->reason = NULL;
+}
+
+/** Answers `text`, a block of the plugin's that the answer's release frees. */
+static weivel_c_status answer_text(weivel_c_operation_answer *answer, char *text) {
+    if (text == NULL) {
+        answer->reason = "out of memory";
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
+    answer->result.kind = WEIVEL_STANDARD_VALUE_TEXT;
+    answer->result.text = text;
+    answer->result.length = strlen(text);
+    answer->release = release_text;
+    answer->release_data = text;
+    return WEIVEL_C_STATUS_OK;
+}
+
+static weivel_c_status greet(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
     const activation *self = data;
-    if (strcmp(method, "greet") != 0) {
-        snprintf(result, capacity, "%s offers no method %s", self->import_name, method);
-        return 0;
-    }
     const weivel_standard_value *name = text_member(arguments, "name");
-    if (name == NULL) {
-        snprintf(result, capacity, "hello from %s", self->import_name);
-    } else {
-        snprintf(result, capacity, "hello, %.*s, from %s", (int)name->length, name->text, self->import_name);
+    size_t capacity = strlen(self->import_name) + (name == NULL ? 0 : name->length) + 32;
+    char *text = malloc(capacity);
+    if (text != NULL && name == NULL) {
+        snprintf(text, capacity, "hello from %s", self->import_name);
+    } else if (text != NULL) {
+        snprintf(text, capacity, "hello, %.*s, from %s", (int)name->length, name->text, self->import_name);
     }
-    return 1;
+    return answer_text(answer, text);
+}
+
+static void describe_methods(activation *self) {
+    static const char *const NAMES[OPERATION_COUNT] = {"greet"};
+    static const weivel_c_operation_function CALLS[OPERATION_COUNT] = {greet};
+    for (size_t index = 0; index < OPERATION_COUNT; index++) {
+        self->operations[index].size = (uint32_t)sizeof self->operations[index];
+        self->operations[index].name = NAMES[index];
+        self->operations[index].call = CALLS[index];
+        self->operations[index].data = self;
+        self->listed[index] = &self->operations[index];
+    }
+    self->methods.size = (uint32_t)sizeof self->methods;
+    self->methods.operations = self->listed;
+    self->methods.count = OPERATION_COUNT;
 }
 
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
@@ -101,13 +140,11 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         return WEIVEL_C_ENTRY_FAILED;
     }
     self->context = context;
-    self->service.size = (uint32_t)sizeof self->service;
-    self->service.data = self;
-    self->service.call = call;
     snprintf(self->import_name, sizeof self->import_name, "%s", manifest->import_name);
+    describe_methods(self);
     for (uint32_t index = 0; index < manifest->services.provides.count; index++) {
         const char *id = manifest->services.provides.items[index].id;
-        if (weivel_c_context_register_service(context, id, &self->service, NULL, NULL, NULL) != WEIVEL_C_STATUS_OK) {
+        if (weivel_c_context_register_methods(context, id, &self->methods, NULL, NULL, NULL) != WEIVEL_C_STATUS_OK) {
             *reason = "a service the manifest provides could not be registered";
             return WEIVEL_C_ENTRY_FAILED;
         }
@@ -129,7 +166,7 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
     return WEIVEL_C_ENTRY_DONE;
 }
 
-C_FIXTURE_EXPORT weivel_c_status c_fixture_plugin_entry(weivel_c_entry *entry) {
+C_FIXTURE_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) {
     entry->activate = activate;
     entry->deactivate = deactivate;
     entry->data = NULL;
