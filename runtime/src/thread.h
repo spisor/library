@@ -49,7 +49,18 @@ void runtime_mutex_unlock(runtime_mutex *mutex);
 void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex);
 void runtime_condition_wake_all(runtime_condition *condition);
 
-/** As runtime_condition_wait, waiting no longer than `milliseconds`; it may return early, so a caller checks again. */
+/**
+ * Prepares a condition runtime_condition_wait_for may wait on, timed on a clock no change of the wall clock moves (on
+ * macOS, by a relative wait); freed with runtime_condition_destroy. A condition that is never waited on with a time
+ * may take RUNTIME_CONDITION_INIT instead.
+ */
+void runtime_condition_init(runtime_condition *condition);
+void runtime_condition_destroy(runtime_condition *condition);
+
+/**
+ * As runtime_condition_wait, waiting no longer than `milliseconds`, on a condition runtime_condition_init prepared; it
+ * may return early, so a caller checks again.
+ */
 void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds);
 
 /** Milliseconds on a clock no change of the wall clock moves, for measuring how long a wait has left. */
