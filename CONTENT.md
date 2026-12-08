@@ -724,6 +724,17 @@ whose url is not https as well. Moving Node is a change to `node.json` and
 a new `typescript-host`, never to `runtime`; every installed item started on `javascript` that pins Node must pin the
 same one.
 
+The `c-host` item every C plugin runs on, a `language-host` of `c` started on `native`, is weivel/c's host program,
+`weivel-host`, staged by the same build target as `spisor-host`'s bundles into `bundles/c-host` beside them. The target
+runs `host/bundle/c_host_bundle.cmake`, which calls `stage-bundle language-host` with `weivel-host` as the entry, the two
+shared libraries it links, `weivel_c` and `weivel_c_standard`, as its files, and empty host data: a C plugin links
+`weivel_c` too and shares the program's copy, and nothing but the program runs it, so the item carries no runtime of
+its own and no `inProcessEntry`. On macOS and Linux the program and its standard module find their libraries beside
+themselves, never at a path of the building machine. A layer of `c` runs `weivel-host <runtime binary> c <loader id>`,
+the program taking `runtime` as the provider library its `library.json` declares; a plugin's entry is its shared
+library exporting `weivel_c_plugin_entry`, and an action calls a method of a service the plugin registered with
+`weivel_c_context_register_methods`.
+
 `spisor-host marketplace build --list <path> --out <path> [--token-env <variable> --token-host <host>]` builds the generated copy of a marketplace
 list with `marketplace.build`, stamping it with the current UTC time, and writes it to `--out` atomically, creating the folder
 it lies in. `--out` may not be the list itself. A list and its copy are format 2. Each entry is resolved through naula from
