@@ -294,6 +294,44 @@ static void release_chunk(void *context, runtime_http_chunk *chunk) {
     SPISOR_CLEAR_ANSWER(chunk, CHUNK_SHAPE);
 }
 
+static spisor_status entered_open_response(void *context, const runtime_http_request *request,
+                                           runtime_http_response *response, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        status = open_response(context, request, response, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static spisor_status entered_read_chunk(void *context, const runtime_http_response *response,
+                                        runtime_http_chunk *chunk, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        status = read_chunk(context, response, chunk, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static spisor_status entered_open_cancel(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        status = open_cancel(context, cancel, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static spisor_status entered_cancel_request(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        status = cancel_request(context, cancel, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
 void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
     runtime_http *http = &scope->http;
@@ -303,10 +341,10 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     scope->responses.ended = 0;
     http->size = (uint32_t)sizeof *http;
     http->context = scope;
-    http->open = open_response;
-    http->read = read_chunk;
-    http->open_cancel = open_cancel;
-    http->cancel = cancel_request;
+    http->open = entered_open_response;
+    http->read = entered_read_chunk;
+    http->open_cancel = entered_open_cancel;
+    http->cancel = entered_cancel_request;
     http->release_response = release_response;
     http->release_chunk = release_chunk;
     http->release_cancel = release_cancel;

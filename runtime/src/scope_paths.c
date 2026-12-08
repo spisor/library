@@ -86,11 +86,38 @@ static weivel_status plugin_directory(void *context, const char **directory) {
     return answer_directory(scope->directories.plugin, directory);
 }
 
+static weivel_status entered_cache_directory(void *context, const char **directory) {
+    weivel_status status = WEIVEL_STATUS_REFUSED;
+    if (runtime_plugin_scope_enter(context, NULL) == SPISOR_OK) {
+        status = cache_directory(context, directory);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_config_directory(void *context, const char **directory) {
+    weivel_status status = WEIVEL_STATUS_REFUSED;
+    if (runtime_plugin_scope_enter(context, NULL) == SPISOR_OK) {
+        status = config_directory(context, directory);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_plugin_directory(void *context, const char **directory) {
+    weivel_status status = WEIVEL_STATUS_REFUSED;
+    if (runtime_plugin_scope_enter(context, NULL) == SPISOR_OK) {
+        status = plugin_directory(context, directory);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
 void runtime_scope_paths_fill(runtime_plugin_scope *scope) {
     weivel_standard_paths *paths = &scope->paths;
     paths->size = (uint32_t)sizeof *paths;
     paths->context = scope;
-    paths->cache = cache_directory;
-    paths->config = config_directory;
-    paths->plugin = plugin_directory;
+    paths->cache = entered_cache_directory;
+    paths->config = entered_config_directory;
+    paths->plugin = entered_plugin_directory;
 }

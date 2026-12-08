@@ -461,18 +461,68 @@ static void release_settings_file(void *context, weivel_standard_settings_file *
     SPISOR_CLEAR_ANSWER(file, SETTINGS_FILE_SHAPE);
 }
 
+static weivel_status entered_all(void *context, weivel_standard_settings *settings,
+                                 weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = all(context, settings, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_get(void *context, const char *key, weivel_standard_setting_answer *answer,
+                           weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = get(context, key, answer, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_set(void *context, const char *key, const weivel_standard_setting_value *value,
+                           weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = set(context, key, value, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_get_tree(void *context, const char *key, weivel_standard_value_tree *tree,
+                                weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = get_tree(context, key, tree, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_settings_file(void *context, weivel_standard_settings_file *file,
+                                     weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = settings_file(context, file, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
 void runtime_scope_config_fill(runtime_plugin_scope *scope) {
     weivel_standard_config *config = &scope->config;
     config->size = (uint32_t)sizeof *config;
     config->context = scope;
-    config->all = all;
-    config->get = get;
-    config->set = set;
+    config->all = entered_all;
+    config->get = entered_get;
+    config->set = entered_set;
     config->release_settings = release_settings;
     config->release_answer = release_answer;
     config->release_refusal = runtime_release_service_refusal;
-    config->get_tree = get_tree;
+    config->get_tree = entered_get_tree;
     config->release_tree = release_tree;
-    config->settings_file = settings_file;
+    config->settings_file = entered_settings_file;
     config->release_settings_file = release_settings_file;
 }

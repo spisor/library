@@ -20,7 +20,8 @@
  *
  * A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for
  * the call; what an answer or a refusal points at is the provider's until the release for its kind. Every operation
- * may be called from any thread.
+ * may be called from any thread. The scope's release waits for every call already running on it; starting a call once
+ * the release began is the caller's misuse, as with every service, and answers REFUSED while the scope's memory lives.
  */
 
 #include <stddef.h>

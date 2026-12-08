@@ -3,6 +3,7 @@
 #include "allocation.h"
 #include "spisor/definition.h"
 #include "atomic.h"
+#include "standard_refusal.h"
 
 runtime_config_request runtime_plugin_scope_request(const runtime_plugin_scope *scope) {
     runtime_config_request request = runtime_config_request_of(scope->host.home, scope->host.portable);
@@ -19,6 +20,56 @@ runtime_secret_places runtime_plugin_scope_secret_places(const runtime_plugin_sc
     places.secrets_file = scope->host.secrets_file;
     places.force_file_store = scope->host.force_file_store;
     return places;
+}
+
+spisor_status runtime_plugin_scope_enter(runtime_plugin_scope *scope, spisor_refusal *refusal) {
+    int ended;
+    runtime_mutex_lock(&scope->calls.lock);
+    ended = scope->calls.ended;
+    if (!ended) {
+        scope->calls.running++;
+    }
+    runtime_mutex_unlock(&scope->calls.lock);
+    if (ended) {
+        return spisor_refuse_as(refusal, SPISOR_REFUSED, "the plugin's scope was released",
+                                "call the plugin's services through a scope that is open");
+    }
+    return SPISOR_OK;
+}
+
+weivel_status runtime_plugin_scope_enter_service(runtime_plugin_scope *scope,
+                                                 weivel_standard_service_refusal *refusal) {
+    spisor_refusal filled = SPISOR_INIT(spisor_refusal);
+    spisor_status status;
+    if (!runtime_is_usable_service_refusal(refusal)) {
+        return WEIVEL_STATUS_MALFORMED;
+    }
+    status = runtime_plugin_scope_enter(scope, &filled);
+    return status == SPISOR_OK ? WEIVEL_STATUS_OK : runtime_answer_service(status, &filled, refusal);
+}
+
+void runtime_plugin_scope_leave(runtime_plugin_scope *scope) {
+    runtime_mutex_lock(&scope->calls.lock);
+    scope->calls.running--;
+    if (scope->calls.running == 0) {
+        runtime_condition_wake_all(&scope->calls.idle);
+    }
+    runtime_mutex_unlock(&scope->calls.lock);
+}
+
+void runtime_plugin_scope_close(runtime_plugin_scope *scope) {
+    if (scope == NULL) {
+        return;
+    }
+    runtime_mutex_lock(&scope->calls.lock);
+    scope->calls.ended = 1;
+    runtime_mutex_unlock(&scope->calls.lock);
+    runtime_scope_http_end(scope);
+    runtime_mutex_lock(&scope->calls.lock);
+    while (scope->calls.running > 0) {
+        runtime_condition_wait(&scope->calls.idle, &scope->calls.lock);
+    }
+    runtime_mutex_unlock(&scope->calls.lock);
 }
 
 void runtime_plugin_scope_hold(runtime_plugin_scope *scope) {
@@ -57,11 +108,15 @@ static void fill_definitions(runtime_plugin_scope *scope) {
 
 spisor_status runtime_plugin_scope_open(const char *manifest_path, runtime_plugin_scope **scope,
                                         spisor_refusal *refusal) {
+    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const runtime_condition quiet = RUNTIME_CONDITION_INIT;
     runtime_plugin_scope *opened = spisor_memory_allocate_zeroed(1, sizeof *opened);
     spisor_status status = opened == NULL ? SPISOR_OUT_OF_MEMORY : runtime_scopes_host(&opened->host);
     *scope = NULL;
     if (opened != NULL) {
         opened->references = 1;
+        opened->calls.lock = unlocked;
+        opened->calls.idle = quiet;
     }
     if (status == SPISOR_NONE) {
         status = refuse_unstarted(refusal);

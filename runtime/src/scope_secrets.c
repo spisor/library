@@ -135,13 +135,42 @@ static void release_secret(void *context, weivel_standard_secret *secret) {
     SPISOR_CLEAR_ANSWER(secret, SECRET_SHAPE);
 }
 
+static weivel_status entered_remove_secret(void *context, const char *name, weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = remove_secret(context, name, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_get_secret(void *context, const char *name, weivel_standard_secret *secret,
+                                        weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = get_secret(context, name, secret, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static weivel_status entered_set_secret(void *context, const char *name, const uint8_t *bytes, size_t length,
+                                        weivel_standard_service_refusal *refusal) {
+    weivel_status status = runtime_plugin_scope_enter_service(context, refusal);
+    if (status == WEIVEL_STATUS_OK) {
+        status = set_secret(context, name, bytes, length, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
 void runtime_scope_secrets_fill(runtime_plugin_scope *scope) {
     weivel_standard_secrets *secrets = &scope->secrets;
     secrets->size = (uint32_t)sizeof *secrets;
     secrets->context = scope;
-    secrets->remove = remove_secret;
-    secrets->get = get_secret;
-    secrets->set = set_secret;
+    secrets->remove = entered_remove_secret;
+    secrets->get = entered_get_secret;
+    secrets->set = entered_set_secret;
     secrets->release_secret = release_secret;
     secrets->release_refusal = runtime_release_service_refusal;
 }

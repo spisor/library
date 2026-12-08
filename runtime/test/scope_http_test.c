@@ -1152,6 +1152,141 @@ static void releasing_the_scope_ends_an_open_waiting_on_a_redirect(void) {
     releasing_the_scope_ends_an_open_still_waiting(1);
 }
 
+#define SETTING_TARGET_ACCESS(key) "{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:" key "\"}"
+#define SLOW_CHECK_TARGETS 1500
+#define SLOW_CONFIG_ENTRIES 400000
+#define SLOWEST_SOLO_CALL_MILLISECONDS 15.0
+
+/** A call on a scope that takes long enough for the scope to be released while it runs, and what it answered. */
+typedef struct overlapping_call {
+    const weivel_standard_scope *scope;
+    const runtime_http *http;
+    char url[128];
+    weivel_status answer;
+} overlapping_call;
+
+/** Opens an undeclared url, so the open spends its time in the access check over every one of many targets. */
+static void open_through_a_slow_check(void *argument) {
+    overlapping_call *call = argument;
+    runtime_http_request request = request_of(call->url);
+    runtime_http_response response = SPISOR_INIT(runtime_http_response);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    call->answer = (weivel_status)call->http->open(call->http->context, &request, &response, &refusal);
+    call->http->release_refusal(call->http->context, &refusal);
+}
+
+/** Reads a setting from a settings file large enough that the read takes a while. */
+static void get_from_a_large_file(void *argument) {
+    overlapping_call *call = argument;
+    const weivel_standard_config *config = call->scope->config;
+    weivel_standard_setting_answer answer = WEIVEL_INIT(weivel_standard_setting_answer);
+    call->answer = config->get(config->context, "api", &answer, NULL);
+    config->release_answer(config->context, &answer);
+}
+
+/**
+ * Times `run` alone, then runs it again on another thread and releases the scope a third of the way in: the release
+ * must wait until the call left, so it takes a good part of the call's own time, and nothing the call reads is freed
+ * under it. Answers what the overlapping call answered.
+ */
+static weivel_status release_while_running(weivel_standard_scope *scope, overlapping_call *call,
+                                           void (*run)(void *argument)) {
+    double started = elapsed_clock_milliseconds();
+    run(call);
+    double solo = elapsed_clock_milliseconds() - started;
+    runtime_thread thread;
+    if (solo < SLOWEST_SOLO_CALL_MILLISECONDS) {
+        fprintf(stderr, "the call took only %.1f ms alone, too short to release the scope inside it\n", solo);
+        check_failures++;
+    }
+    call->answer = WEIVEL_STATUS_MALFORMED;
+    CHECK(runtime_thread_start(&thread, run, call));
+    runtime_pause_milliseconds((long)(solo / 3.0) + 1);
+    started = elapsed_clock_milliseconds();
+    release_scope(scope);
+    double release = elapsed_clock_milliseconds() - started;
+    runtime_thread_join(&thread);
+    if (release < solo / 6.0) {
+        fprintf(stderr, "the scope's release took %.1f ms beside a call of %.1f ms, so it did not wait for it\n",
+                release, solo);
+        check_failures++;
+    }
+    return call->answer;
+}
+
+/** Writes a plugin whose access names SLOW_CHECK_TARGETS settings before the one `api` holding `base`. */
+static char *slow_check_manifest(const char *id, const char *base) {
+    size_t capacity = SLOW_CHECK_TARGETS * 80 + 1024;
+    char *access = spisor_memory_allocate(capacity);
+    char *text = spisor_memory_allocate(capacity + 512);
+    size_t used = (size_t)snprintf(access, capacity, "[");
+    for (int index = 0; index < SLOW_CHECK_TARGETS; index++) {
+        used += (size_t)snprintf(access + used, capacity - used, SETTING_TARGET_ACCESS("s%d") ", ", index);
+    }
+    snprintf(access + used, capacity - used, SETTING_TARGET_ACCESS("api") "]");
+    snprintf(text, capacity + 512,
+             "{\"id\": \"%s\", \"config\": {\"name\": \"%s\", \"defaults\": {\"api\": \"%s\"}}, "
+             "\"settings\": {\"api\": {\"type\": \"text\"}}, \"access\": %s}",
+             id, id, base, access);
+    char name[96];
+    snprintf(name, sizeof name, "%s.json", id);
+    char *manifest = write_manifest(&place, name, text);
+    spisor_memory_release(access);
+    spisor_memory_release(text);
+    return manifest;
+}
+
+/** The scope released while an `open` is inside its access check waits for it, and frees nothing it reads. */
+static void releasing_the_scope_waits_for_an_open_inside_its_access_check(void) {
+    http_route route = small_route();
+    http_fixture *server = http_fixture_start(&route, 1);
+    char base[96];
+    url_of(base, sizeof base, "http", http_fixture_port(server), "");
+    char *manifest = slow_check_manifest("slowcheck", base);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    static overlapping_call call;
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    call.scope = &scope;
+    call.http = http_of(&scope);
+    url_of(call.url, sizeof call.url, "http", (unsigned short)(http_fixture_port(server) + 1), "/x");
+    if (call.http != NULL) {
+        CHECK(release_while_running(&scope, &call, open_through_a_slow_check) == WEIVEL_STATUS_REFUSED);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    char *log = http_fixture_stop(server);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(manifest);
+}
+
+/** The scope released while a `config.get` reads a large settings file waits for it, and frees nothing it reads. */
+static void releasing_the_scope_waits_for_a_config_get_still_reading(void) {
+    size_t capacity = (size_t)SLOW_CONFIG_ENTRIES * 2 + 64;
+    char *settings = spisor_memory_allocate(capacity);
+    size_t used = (size_t)snprintf(settings, capacity, "{\"api\": \"http://127.0.0.1:1\", \"pad\": [0");
+    for (int index = 1; index < SLOW_CONFIG_ENTRIES; index++) {
+        settings[used++] = ',';
+        settings[used++] = '0';
+    }
+    snprintf(settings + used, capacity - used, "]}");
+    spisor_memory_release(touch_file(place.config, "largeconfig.json", settings, 0644));
+    spisor_memory_release(settings);
+    char *manifest = plugin_manifest("largeconfig", SETTING_ACCESS, "http://127.0.0.1:1", "");
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    static overlapping_call call;
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    call.scope = &scope;
+    if (scope.config != NULL) {
+        CHECK(release_while_running(&scope, &call, get_from_a_large_file) == WEIVEL_STATUS_OK);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    spisor_memory_release(manifest);
+}
+
 #define HELD_RESPONSES 8
 
 /** Writes a plugin whose access names one `setting:sN` per server, each defaulting to that server's origin. */
@@ -1363,6 +1498,8 @@ static const named_test TESTS[] = {
     NAMED(releasing_the_scope_ends_an_open_waiting_for_its_head),
     NAMED(releasing_the_scope_ends_an_open_waiting_on_a_redirect),
     NAMED(releasing_the_scope_ends_held_responses_together),
+    NAMED(releasing_the_scope_waits_for_an_open_inside_its_access_check),
+    NAMED(releasing_the_scope_waits_for_a_config_get_still_reading),
 };
 
 /** Runs every test, or with an argument only the tests whose names hold it. */

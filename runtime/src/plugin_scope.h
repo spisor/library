@@ -33,9 +33,26 @@ typedef struct runtime_scope_responses {
 } runtime_scope_responses;
 
 /**
+ * The calls running on a scope, `running` of them, which its release waits for, `ended` once the release began, after
+ * which no call enters. `idle` wakes the release when the last call leaves.
+ */
+typedef struct runtime_scope_calls {
+    runtime_mutex lock;
+    runtime_condition idle;
+    size_t running;
+    int ended;
+} runtime_scope_calls;
+
+/**
  * One plugin's scope, which the scope's `storage` holds: the definitions it answers, each with this scope as its
- * `context`, its `http` the one further service `service` lists, and what they read. Nothing in it but `references`
- * and `responses`, which its lock guards, changes after the open, so every operation reads it from any thread.
+ * `context`, its `http` the one further service `service` lists, and what they read. Nothing in it but `references`,
+ * `responses` and `calls`, which their locks guard, changes after the open, so every operation reads it from any
+ * thread.
+ *
+ * Every operation of every definition here, but a release, enters the scope first and leaves it when done, and the
+ * scope's release (runtime_plugin_scope_close) waits until every call that entered has left before it frees anything.
+ * A call already running when the release begins is waited for; starting one after it began is the caller's misuse,
+ * as with every service, and answers REFUSED while the scope's memory still lives.
  *
  * @implNote No answer a definition here fills points into the scope, and their releases read no context, so an answer
  * released after its scope is still freed whole. A log entry still waiting for the writer, and an open `http` response,
@@ -50,6 +67,7 @@ typedef struct runtime_plugin_scope {
     runtime_http http;
     weivel_standard_scope_service service;
     runtime_scope_responses responses;
+    runtime_scope_calls calls;
     runtime_owned_scope_host host;
     runtime_scope_manifest manifest;
     runtime_scope_directories directories;
@@ -65,6 +83,27 @@ typedef struct runtime_plugin_scope {
  */
 spisor_status runtime_plugin_scope_open(const char *manifest_path, runtime_plugin_scope **scope,
                                         spisor_refusal *refusal);
+
+/**
+ * Counts a call into the scope, from any thread. @return OK; REFUSED, saying the plugin's scope was released, once its
+ * release began, the call counted nowhere.
+ */
+spisor_status runtime_plugin_scope_enter(runtime_plugin_scope *scope, spisor_refusal *refusal);
+
+/**
+ * runtime_plugin_scope_enter for an operation answering through `weivel/services.h`: OK, the call counted in; MALFORMED
+ * for an unusable refusal; or REFUSED with the refusal filled as runtime_answer_service fills one.
+ */
+weivel_status runtime_plugin_scope_enter_service(runtime_plugin_scope *scope, weivel_standard_service_refusal *refusal);
+
+/** Counts a call out of the scope that entered it, waking the release when it was the last. */
+void runtime_plugin_scope_leave(runtime_plugin_scope *scope);
+
+/**
+ * Begins the scope's release: from now no call enters, every `http` transfer is ended so a call waiting on one returns,
+ * and then it waits, without polling, until every call that entered has left. NULL does nothing.
+ */
+void runtime_plugin_scope_close(runtime_plugin_scope *scope);
 
 /** Takes one more reference to an open scope, from any thread. */
 void runtime_plugin_scope_hold(runtime_plugin_scope *scope);
