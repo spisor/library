@@ -365,20 +365,6 @@ static int remove_at(cJSON *tree, const char *key);
 static place_status place_value(cJSON *root, const char *key, const cJSON *value);
 
 /**
- * Removes every value runtime_walk reaches at key, so a file holding one member twice cannot leave a second behind;
- * 0 when memory ran out. An array element becomes null, as remove_at leaves it, and the walk stops there.
- */
-static int remove_every_at(cJSON *tree, const char *key) {
-    const cJSON *found;
-    while ((found = runtime_walk(tree, key)) != NULL && !cJSON_IsNull(found)) {
-        if (!remove_at(tree, key)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/**
  * Replaces the value at every access setting in `merged` with its trusted value, so the plugin's own settings files,
  * which it can write, never decide one; 0 when memory ran out. A key crossing a value that is not an object is left
  * absent, which reaches nothing.
@@ -394,7 +380,7 @@ static int override_access_settings(const runtime_config_request *request, const
             continue;
         }
         value = trusted_value(defaults, files, key, &failed);
-        failed = failed || !remove_every_at(merged, key) ||
+        failed = failed || !remove_at(merged, key) ||
                  (value != NULL && place_value(merged, key, value) == PLACE_OUT_OF_MEMORY);
         cJSON_Delete(value);
         if (failed) {

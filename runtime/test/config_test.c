@@ -1263,10 +1263,7 @@ static void a_settings_file_value_at_an_access_setting_is_ignored(void) {
     expect_access_value(&home, config, "proxy.port", "4", "the portable store's port");
 }
 
-/**
- * With no default to merge over, a settings file naming an access setting twice is read as written, so every copy has to
- * go, the second as much as the first.
- */
+/** A settings file naming an access setting twice is read as its last copy, and that copy is ignored as well. */
 static void a_twice_named_access_setting_with_no_default_is_ignored(void) {
     scratch_home home;
     fresh_home(&home, "access-twice");
