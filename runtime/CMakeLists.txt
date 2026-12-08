@@ -355,100 +355,111 @@ foreach(symbol IN LISTS runtime_definition_symbols)
     list(APPEND runtime_exported_symbols ${description_symbol})
 endforeach()
 
-add_library(runtime SHARED src/library_load.c ${runtime_shipped_objects})
-target_compile_definitions(runtime PRIVATE RUNTIME_BUILDING)
-target_include_directories(runtime PRIVATE src ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(runtime PRIVATE spisor_library spisor_allocator ${runtime_secret_store_libraries} ${runtime_path_entry_libraries}
-    ${runtime_random_libraries})
-runtime_link_naula(runtime)
-set_target_properties(runtime PROPERTIES C_VISIBILITY_PRESET hidden)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_options(runtime PRIVATE -Wl,--exclude-libs,ALL)
-elseif(APPLE)
-    # ld64 has no --exclude-libs, and weivel/standard's archive gives its API default visibility, so only a list keeps
-    # what runtime links statically out of its exports.
-    list(TRANSFORM runtime_exported_symbols PREPEND "_" OUTPUT_VARIABLE runtime_macho_exports)
-    string(JOIN "\n" runtime_macho_export_lines ${runtime_macho_exports})
-    set(runtime_export_list ${CMAKE_CURRENT_BINARY_DIR}/runtime_exports.txt)
-    file(CONFIGURE OUTPUT ${runtime_export_list} CONTENT "${runtime_macho_export_lines}\n")
-    target_link_options(runtime PRIVATE "LINKER:-exported_symbols_list,${runtime_export_list}")
-    set_property(TARGET runtime APPEND PROPERTY LINK_DEPENDS ${runtime_export_list})
-endif()
-spisor_strict_warnings(runtime)
+# runtime's shared library as `target`, linking naula's test hooks when TEST_HOOKS is given, so a directory below
+# this one can build a variant of it.
+function(runtime_shared_library target)
+    cmake_parse_arguments(PARSE_ARGV 1 RUNTIME_LIBRARY "TEST_HOOKS" "" "")
+    set(naula_hooks "")
+    if(RUNTIME_LIBRARY_TEST_HOOKS)
+        set(naula_hooks TEST_HOOKS)
+    endif()
+    add_library(${target} SHARED ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/library_load.c ${runtime_shipped_objects})
+    target_compile_definitions(${target} PRIVATE RUNTIME_BUILDING)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src ${PROJECT_SOURCE_DIR}/src)
+    target_link_libraries(${target} PRIVATE spisor_library spisor_allocator ${runtime_secret_store_libraries}
+        ${runtime_path_entry_libraries} ${runtime_random_libraries})
+    runtime_link_naula(${target} ${naula_hooks})
+    set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(${target} PRIVATE -Wl,--exclude-libs,ALL)
+    elseif(APPLE)
+        # ld64 has no --exclude-libs, and weivel/standard's archive gives its API default visibility, so only a list
+        # keeps what runtime links statically out of its exports.
+        list(TRANSFORM runtime_exported_symbols PREPEND "_" OUTPUT_VARIABLE runtime_macho_exports)
+        string(JOIN "\n" runtime_macho_export_lines ${runtime_macho_exports})
+        set(runtime_export_list ${CMAKE_CURRENT_BINARY_DIR}/${target}_exports.txt)
+        file(CONFIGURE OUTPUT ${runtime_export_list} CONTENT "${runtime_macho_export_lines}\n")
+        target_link_options(${target} PRIVATE "LINKER:-exported_symbols_list,${runtime_export_list}")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${runtime_export_list})
+    endif()
+    spisor_strict_warnings(${target})
 
-# Each symbol is its definition's name with `_description`, the name weivel_describe's DESCRIBED_ELSEWHERE expects, so
-# a library nesting one of runtime's definitions finds its description without being told the symbol.
-file(GLOB runtime_described_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
-list(SORT runtime_described_headers)
-weivel_describe(runtime
-    HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers}
-    PREFIX runtime_described_
-    EXPORT RUNTIME_DEFINITION_API
-    STATUS spisor_status
-    REFUSAL spisor_refusal
-    VALUE spisor_value
-    TREE spisor_value_tree
-    SERVICE runtime_paths_definition SYMBOL runtime_paths_definition_description
-        ANSWERED_BY runtime_paths_definition_of
-    SERVICE runtime_identity_definition SYMBOL runtime_identity_definition_description
-        ANSWERED_BY runtime_identity_definition_of
-    SERVICE runtime_marketplace_definition SYMBOL runtime_marketplace_definition_description
-        ANSWERED_BY runtime_marketplace_definition_of
-    SERVICE runtime_places_definition SYMBOL runtime_places_definition_description
-        ANSWERED_BY runtime_places_definition_of
-    SERVICE runtime_config_definition SYMBOL runtime_config_definition_description
-        ANSWERED_BY runtime_config_definition_of
-    SERVICE runtime_settings_definition SYMBOL runtime_settings_definition_description
-        ANSWERED_BY runtime_settings_definition_of
-    SERVICE runtime_log_definition SYMBOL runtime_log_definition_description
-        ANSWERED_BY runtime_log_definition_of
-    SERVICE runtime_secrets_definition SYMBOL runtime_secrets_definition_description
-        ANSWERED_BY runtime_secrets_definition_of
-    SERVICE runtime_registry_definition SYMBOL runtime_registry_definition_description
-        ANSWERED_BY runtime_registry_definition_of
-    SERVICE runtime_changes_definition SYMBOL runtime_changes_definition_description
-        ANSWERED_BY runtime_changes_definition_of
-    SERVICE runtime_commands_definition SYMBOL runtime_commands_definition_description
-        ANSWERED_BY runtime_commands_definition_of
-    SERVICE runtime_install_definition SYMBOL runtime_install_definition_description
-        ANSWERED_BY runtime_install_definition_of
-    SERVICE runtime_fetch_definition SYMBOL runtime_fetch_definition_description
-        ANSWERED_BY runtime_fetch_definition_of
-    SERVICE runtime_catalog_definition SYMBOL runtime_catalog_definition_description
-        ANSWERED_BY runtime_catalog_definition_of
-    SERVICE runtime_cache_definition SYMBOL runtime_cache_definition_description
-        ANSWERED_BY runtime_cache_definition_of
-    SERVICE runtime_updates_definition SYMBOL runtime_updates_definition_description
-        ANSWERED_BY runtime_updates_definition_of
-    SERVICE runtime_boot_definition SYMBOL runtime_boot_definition_description
-        ANSWERED_BY runtime_boot_definition_of
-    SERVICE runtime_processes_definition SYMBOL runtime_processes_definition_description
-        ANSWERED_BY runtime_processes_definition_of
-    SERVICE runtime_hosts_definition SYMBOL runtime_hosts_definition_description
-        ANSWERED_BY runtime_hosts_definition_of
-    SERVICE runtime_loader_definition SYMBOL runtime_loader_definition_description
-        ANSWERED_BY runtime_loader_definition_of
-    SERVICE runtime_detect_definition SYMBOL runtime_detect_definition_description
-        ANSWERED_BY runtime_detect_definition_of
-    SERVICE runtime_lists_definition SYMBOL runtime_lists_definition_description
-        ANSWERED_BY runtime_lists_definition_of
-    SERVICE runtime_ui_definition SYMBOL runtime_ui_definition_description
-        ANSWERED_BY runtime_ui_definition_of)
-# The standard's services are described here from the standard's own headers, so each description names runtime's
-# function: a description the standard exported would be shared by every library serving the service.
-set(runtime_standard_headers ${weivel_standard_SOURCE_DIR}/include/weivel)
-weivel_describe(runtime
-    HEADERS ${PROJECT_SOURCE_DIR}/include/runtime/definition.h ${runtime_standard_headers}/services.h
-        ${runtime_standard_headers}/scope.h ${runtime_standard_headers}/host.h
-        ${runtime_standard_headers}/descriptions.h
-    PREFIX runtime_standard_described_
-    EXPORT RUNTIME_DEFINITION_API
-    SERVICE weivel_standard_host SYMBOL runtime_standard_host_definition_description
-        ANSWERED_BY runtime_standard_host_definition_of
-    SERVICE weivel_standard_scopes SYMBOL runtime_standard_scope_definition_description
-        ANSWERED_BY runtime_standard_scope_definition_of
-    DESCRIBED_ELSEWHERE weivel_standard_config weivel_standard_secrets weivel_standard_paths weivel_standard_log)
-target_link_libraries(runtime PRIVATE weivel_standard)
+    # Each symbol is its definition's name with `_description`, the name weivel_describe's DESCRIBED_ELSEWHERE expects,
+    # so a library nesting one of runtime's definitions finds its description without being told the symbol.
+    file(GLOB runtime_described_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
+    list(SORT runtime_described_headers)
+    weivel_describe(${target}
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers}
+        PREFIX runtime_described_
+        EXPORT RUNTIME_DEFINITION_API
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        VALUE spisor_value
+        TREE spisor_value_tree
+        SERVICE runtime_paths_definition SYMBOL runtime_paths_definition_description
+            ANSWERED_BY runtime_paths_definition_of
+        SERVICE runtime_identity_definition SYMBOL runtime_identity_definition_description
+            ANSWERED_BY runtime_identity_definition_of
+        SERVICE runtime_marketplace_definition SYMBOL runtime_marketplace_definition_description
+            ANSWERED_BY runtime_marketplace_definition_of
+        SERVICE runtime_places_definition SYMBOL runtime_places_definition_description
+            ANSWERED_BY runtime_places_definition_of
+        SERVICE runtime_config_definition SYMBOL runtime_config_definition_description
+            ANSWERED_BY runtime_config_definition_of
+        SERVICE runtime_settings_definition SYMBOL runtime_settings_definition_description
+            ANSWERED_BY runtime_settings_definition_of
+        SERVICE runtime_log_definition SYMBOL runtime_log_definition_description
+            ANSWERED_BY runtime_log_definition_of
+        SERVICE runtime_secrets_definition SYMBOL runtime_secrets_definition_description
+            ANSWERED_BY runtime_secrets_definition_of
+        SERVICE runtime_registry_definition SYMBOL runtime_registry_definition_description
+            ANSWERED_BY runtime_registry_definition_of
+        SERVICE runtime_changes_definition SYMBOL runtime_changes_definition_description
+            ANSWERED_BY runtime_changes_definition_of
+        SERVICE runtime_commands_definition SYMBOL runtime_commands_definition_description
+            ANSWERED_BY runtime_commands_definition_of
+        SERVICE runtime_install_definition SYMBOL runtime_install_definition_description
+            ANSWERED_BY runtime_install_definition_of
+        SERVICE runtime_fetch_definition SYMBOL runtime_fetch_definition_description
+            ANSWERED_BY runtime_fetch_definition_of
+        SERVICE runtime_catalog_definition SYMBOL runtime_catalog_definition_description
+            ANSWERED_BY runtime_catalog_definition_of
+        SERVICE runtime_cache_definition SYMBOL runtime_cache_definition_description
+            ANSWERED_BY runtime_cache_definition_of
+        SERVICE runtime_updates_definition SYMBOL runtime_updates_definition_description
+            ANSWERED_BY runtime_updates_definition_of
+        SERVICE runtime_boot_definition SYMBOL runtime_boot_definition_description
+            ANSWERED_BY runtime_boot_definition_of
+        SERVICE runtime_processes_definition SYMBOL runtime_processes_definition_description
+            ANSWERED_BY runtime_processes_definition_of
+        SERVICE runtime_hosts_definition SYMBOL runtime_hosts_definition_description
+            ANSWERED_BY runtime_hosts_definition_of
+        SERVICE runtime_loader_definition SYMBOL runtime_loader_definition_description
+            ANSWERED_BY runtime_loader_definition_of
+        SERVICE runtime_detect_definition SYMBOL runtime_detect_definition_description
+            ANSWERED_BY runtime_detect_definition_of
+        SERVICE runtime_lists_definition SYMBOL runtime_lists_definition_description
+            ANSWERED_BY runtime_lists_definition_of
+        SERVICE runtime_ui_definition SYMBOL runtime_ui_definition_description
+            ANSWERED_BY runtime_ui_definition_of)
+    # The standard's services are described here from the standard's own headers, so each description names
+    # runtime's function: a description the standard exported would be shared by every library serving the service.
+    set(runtime_standard_headers ${weivel_standard_SOURCE_DIR}/include/weivel)
+    weivel_describe(${target}
+        HEADERS ${PROJECT_SOURCE_DIR}/include/runtime/definition.h ${runtime_standard_headers}/services.h
+            ${runtime_standard_headers}/scope.h ${runtime_standard_headers}/host.h
+            ${runtime_standard_headers}/descriptions.h
+        PREFIX runtime_standard_described_
+        EXPORT RUNTIME_DEFINITION_API
+        SERVICE weivel_standard_host SYMBOL runtime_standard_host_definition_description
+            ANSWERED_BY runtime_standard_host_definition_of
+        SERVICE weivel_standard_scopes SYMBOL runtime_standard_scope_definition_description
+            ANSWERED_BY runtime_standard_scope_definition_of
+        DESCRIBED_ELSEWHERE weivel_standard_config weivel_standard_secrets weivel_standard_paths weivel_standard_log)
+    target_link_libraries(${target} PRIVATE weivel_standard)
+endfunction()
+
+runtime_shared_library(runtime)
 
 if(WIN32)
     add_executable(runtime_launcher src/launcher_windows.c src/command_line_windows.c)

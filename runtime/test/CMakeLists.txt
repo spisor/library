@@ -1,5 +1,16 @@
 spisor_bound_tests()
 
+# runtime for the host tests alone, letting intisy/download take plain http from the moment it loads, so a C plugin's
+# http reaches a loopback server through the staged program, which no shipped binary may. It keeps the name `runtime`
+# in a folder of its own, so a test stages it as the runtime item.
+runtime_shared_library(runtime_plain_http TEST_HOOKS)
+target_compile_definitions(runtime_plain_http PRIVATE RUNTIME_LOAD_ALLOWS_PLAIN_HTTP)
+target_include_directories(runtime_plain_http PRIVATE ${download_SOURCE_DIR}/src)
+set(runtime_plain_http_folder ${CMAKE_BINARY_DIR}/bin/plain-http)
+set_target_properties(runtime_plain_http PROPERTIES OUTPUT_NAME runtime
+    RUNTIME_OUTPUT_DIRECTORY ${runtime_plain_http_folder} LIBRARY_OUTPUT_DIRECTORY ${runtime_plain_http_folder}
+    ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plain-http)
+
 # download's test hooks, plain http among them, which a test takes for its loopback fixture.
 include_directories(${download_SOURCE_DIR}/src)
 
