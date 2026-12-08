@@ -6,6 +6,7 @@
 #define HTTP_PLUGIN "fetching-one"
 #define GREETING "hello over http"
 #define ACCESS_REFUSAL HTTP_PLUGIN " may not reach "
+#define PLAIN_HTTP_VERSION_ENDING "-plain-http"
 
 /** The loopback servers a world's plugin is pointed at: one its access declares, one it does not. */
 typedef struct servers {
@@ -49,6 +50,19 @@ static void list_fetching_plugin(host_world *world, const servers *loopback) {
     list_c_plugin(world, HTTP_PLUGIN, "c", "fetcher", "[\"" RUNTIME_HTTP_SERVICE "\"]", members);
 }
 
+/** The runtime staged in folder declares a version saying it lets download take plain http, so none mistakes it. */
+static void expect_named_as_plain_http(const char *folder) {
+    cJSON *declaration = json_in(folder, "library.json");
+    const char *version = text_at(declaration, "version");
+    size_t length = version == NULL ? 0 : strlen(version);
+    size_t ending = strlen(PLAIN_HTTP_VERSION_ENDING);
+    if (length <= ending || strcmp(version + length - ending, PLAIN_HTTP_VERSION_ENDING) != 0) {
+        fprintf(stderr, "the plain-http runtime declares version %s\n", version == NULL ? "(none)" : version);
+        check_failures++;
+    }
+    cJSON_Delete(declaration);
+}
+
 /**
  * A loader requiring HTTP_PLUGIN, run by the build's c-host bundle over the runtime that lets intisy/download take
  * plain http, which the loopback servers alone serve.
@@ -59,6 +73,7 @@ static void install_http_world(host_world *world, const servers *loopback) {
     install_base *base = &world->base;
     list_native_spisor_host(base, "1.0.0");
     char *runtime_folder = runtime_joined(PLAIN_HTTP_BUNDLES_PATH, "runtime");
+    expect_named_as_plain_http(runtime_folder);
     list_runtime_staged_in(base, runtime_folder);
     spisor_memory_release(runtime_folder);
     cJSON *application = application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}");

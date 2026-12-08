@@ -93,8 +93,8 @@ add_dependencies(language_layers_test language_host_test_bundles c_fixture_plugi
 
 set(plain_http_bundles $<TARGET_FILE_DIR:spisor_host_test>/plain-http-bundles)
 add_custom_target(plain_http_runtime_bundle
-    COMMAND stage_bundle library ${plain_http_bundles}/runtime ${PROJECT_SOURCE_DIR}/runtime/library.json
-        $<TARGET_FILE:runtime_plain_http>
+    COMMAND stage_bundle library ${plain_http_bundles}/runtime
+        $<TARGET_PROPERTY:runtime_plain_http,SPISOR_DECLARATION> $<TARGET_FILE:runtime_plain_http>
     VERBATIM)
 add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
 host_test(c_plugin_http_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c)
