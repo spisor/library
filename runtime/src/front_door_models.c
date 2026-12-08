@@ -227,7 +227,7 @@ static int hand_map(const map_reading *reading, const cJSON *map) {
 static int hand_stored_map(const runtime_front_door_places *places, const cJSON *manifest, map_reading *reading) {
     int failed = 0;
     cJSON *settings = runtime_read_settings(places->loader_home, NULL, places->portable, reading->plugin,
-                                            member(manifest, "config"), &failed);
+                                            member(manifest, "config"), member(manifest, "access"), &failed);
     cJSON *claimed = settings == NULL ? NULL : cJSON_CreateObject();
     int handed;
     if (settings == NULL) {

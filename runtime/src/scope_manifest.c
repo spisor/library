@@ -12,6 +12,7 @@
 
 #define DETAIL_BYTES 4096
 #define PROBLEM_BYTES 1024
+#define ACCESS_SETTING_TARGET "setting:"
 
 static spisor_status refuse_manifest(spisor_refusal *refusal, const char *path, const char *problem,
                                      const char *fix) {
@@ -151,6 +152,59 @@ static spisor_status check_defaults(const runtime_scope_manifest *manifest, cons
     return SPISOR_OK;
 }
 
+/** Whether one dotted key is the other, or lies inside it. */
+static int keys_overlap(const char *key, const char *other) {
+    size_t key_length = strlen(key);
+    size_t other_length = strlen(other);
+    size_t shorter = key_length < other_length ? key_length : other_length;
+    if (strncmp(key, other, shorter) != 0) {
+        return 0;
+    }
+    return key_length == other_length || (key_length < other_length ? other[shorter] : key[shorter]) == '.';
+}
+
+static int is_secret_declaration(const cJSON *declaration) {
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(declaration, "type"));
+    return type != NULL && strcmp(type, "secret") == 0;
+}
+
+/** The declared secret setting a `setting:<key>` target overlaps, NULL when none. */
+static const char *secret_named(const cJSON *settings, const char *key) {
+    const cJSON *declaration;
+    cJSON_ArrayForEach(declaration, settings) {
+        if (declaration->string != NULL && is_secret_declaration(declaration) && keys_overlap(key, declaration->string)) {
+            return declaration->string;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Refuses an access target naming a secret setting.
+ *
+ * @implNote A secret lives in the secret store, which the plugin writes through weivel.secrets, so a target held there
+ * would be the plugin's to move (rev 349).
+ */
+static spisor_status check_access_settings(const runtime_scope_manifest *manifest, const char *path,
+                                           spisor_refusal *refusal) {
+    const cJSON *entry;
+    size_t prefix = strlen(ACCESS_SETTING_TARGET);
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(manifest->manifest, "access")) {
+        const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
+        const char *secret = target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0
+                                 ? secret_named(manifest->settings, target + prefix)
+                                 : NULL;
+        if (secret != NULL) {
+            char detail[DETAIL_BYTES];
+            snprintf(detail, sizeof detail, "names the secret setting %s as an access target", secret);
+            return refuse_manifest(refusal, path, detail,
+                                   "name a setting that is not a secret as the target, since the plugin writes its "
+                                   "own secrets");
+        }
+    }
+    return SPISOR_OK;
+}
+
 static spisor_status check_manifest(const runtime_scope_manifest *manifest, const char *path,
                                     spisor_refusal *refusal) {
     if (!cJSON_IsObject(manifest->manifest)) {
@@ -164,6 +218,9 @@ static spisor_status check_manifest(const runtime_scope_manifest *manifest, cons
                                "declare config as a record, its defaults and name inside it, or leave it out");
     }
     spisor_status status = check_settings(manifest->settings, path, refusal);
+    if (status == SPISOR_OK) {
+        status = check_access_settings(manifest, path, refusal);
+    }
     return status == SPISOR_OK ? check_defaults(manifest, path, refusal) : status;
 }
 

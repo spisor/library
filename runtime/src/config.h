@@ -22,12 +22,13 @@ spisor_status runtime_config_name(const char *plugin, const cJSON *config, char 
 /**
  * The merged settings tree of one plugin, as a new tree freed with cJSON_Delete: config.defaults, then
  * portable/plugins/<plugin id>/config.json, then the file under the home's config directory, each
- * applied over the last. portable may be NULL, for a host with no portable layer. A file that is
- * absent, malformed or not an object contributes nothing. Reads the files on every call and creates
- * nothing. NULL with *failed set to 1 when a name is unusable or memory runs out.
+ * applied over the last, then each setting `access` names as a `setting:<key>` target read from the defaults and the
+ * access store alone, as runtime_config_request's `access` has it. portable may be NULL, for a host with no portable
+ * layer, and access NULL for none. A file that is absent, malformed or not an object contributes nothing. Reads the
+ * files on every call and creates nothing. NULL with *failed set to 1 when a name is unusable or memory runs out.
  */
 cJSON *runtime_read_settings(const char *home, const cJSON *names, const char *portable, const char *plugin,
-                             const cJSON *config, int *failed);
+                             const cJSON *config, const cJSON *access, int *failed);
 
 /**
  * The merged ecosystem settings, as runtime_read_settings merges a plugin's: portable/settings.json,
@@ -51,7 +52,10 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
  * with no secret store. `key` is what get and set read, `value` and `layer` (a runtime_settings_layer) what set
  * writes. `previous_tree`, an empty tree or NULL, is where set also answers the previous value as a tree, built
  * before it writes. `merges` 1 makes set merge `value` into what the layer's file holds at `key`, as runtime_merge
- * applies a file over defaults, instead of replacing it.
+ * applies a file over defaults, instead of replacing it. `access` is the plugin manifest's `access` list, NULL for
+ * none: a setting one of its entries names as a `setting:<key>` target, an access setting, is read from the manifest's
+ * defaults and the plugin's access store alone (`<portable>/access/<id>.json`, then `<config>/access/<name>.json`),
+ * never from its settings files, and a set at or inside it writes the store of its layer (rev 349).
  */
 typedef struct runtime_config_request {
     const char *home;
@@ -66,6 +70,7 @@ typedef struct runtime_config_request {
     uint32_t layer;
     spisor_value_tree *previous_tree;
     int merges;
+    const cJSON *access;
 } runtime_config_request;
 
 /** A request for the settings of home over portable, every other field NULL or the default layer. */

@@ -1170,6 +1170,113 @@ static void a_file_holding_a_number_no_value_carries_reads_as_unreadable(void) {
     expect_file(&home, "p", "{\"a\":1e999,\"b\":1}", "the refused set left the file byte-identical");
 }
 
+#define ACCESS_LIST                                                                                                    \
+    "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:api\"},"                                        \
+    "{\"kind\":\"port\",\"mode\":\"listen\",\"target\":\"setting:proxy.port\"}]"
+
+static cJSON *access_request(const scratch_home *home, const char *config_json) {
+    cJSON *request = portable_request(home, "p", config_json);
+    cJSON_AddItemToObject(request, "access", cJSON_Parse(ACCESS_LIST));
+    return request;
+}
+
+static answer access_get(const scratch_home *home, const char *config_json, const char *key) {
+    cJSON *request = access_request(home, config_json);
+    cJSON_AddStringToObject(request, "key", key);
+    return call_with(CONFIG_GET, request);
+}
+
+static void expect_access_value(const scratch_home *home, const char *config_json, const char *key,
+                                const char *expected_json, const char *label) {
+    answer result = access_get(home, config_json, key);
+    expect_member(&result, "value", expected_json, label);
+    finish(&result);
+}
+
+static void access_store_path(const scratch_home *home, int portable, char *path, size_t size) {
+    snprintf(path, size, "%s/access/p.json", portable ? home->portable : home->config_directory);
+}
+
+static char *access_store_text(const scratch_home *home, int portable) {
+    char path[1400];
+    size_t length = 0;
+    access_store_path(home, portable, path, sizeof path);
+    return (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+}
+
+static void write_access_store(const scratch_home *home, int portable, const char *text) {
+    char directory[1300];
+    char path[1400];
+    snprintf(directory, sizeof directory, "%s/access", portable ? home->portable : home->config_directory);
+    CHECK(spisor_make_directories(directory) == SPISOR_OK);
+    access_store_path(home, portable, path, sizeof path);
+    write_text(path, text);
+}
+
+/** A set of an access setting writes the store of its layer and never a settings file the plugin is handed. */
+static void an_access_setting_is_set_into_the_store_and_never_a_settings_file(void) {
+    scratch_home home;
+    fresh_home(&home, "access-set");
+    answer application = layered_set(access_request(&home, NULL), "application", "api", "\"https://a.example\"");
+    CHECK(ANSWERED(application));
+    finish(&application);
+    answer portable = layered_set(access_request(&home, NULL), "portable", "proxy.port", "8080");
+    CHECK(ANSWERED(portable));
+    finish(&portable);
+    char *application_store = access_store_text(&home, 0);
+    char *portable_store = access_store_text(&home, 1);
+    check_text(application_store, "{\n  \"api\": \"https://a.example\"\n}\n", "the application store holds api");
+    check_text(portable_store, "{\n  \"proxy\": {\n    \"port\": 8080\n  }\n}\n", "the portable store holds proxy.port");
+    spisor_memory_release(application_store);
+    spisor_memory_release(portable_store);
+    char settings_path[1200];
+    snprintf(settings_path, sizeof settings_path, "%s/p.json", home.config_directory);
+    CHECK(spisor_probe_file(settings_path) != SPISOR_FILE_PRESENT);
+    char portable_path[1400];
+    portable_file_path(&home, "p", portable_path, sizeof portable_path);
+    CHECK(spisor_probe_file(portable_path) != SPISOR_FILE_PRESENT);
+    expect_access_value(&home, NULL, "api", "\"https://a.example\"", "get reads api from the store");
+    expect_access_value(&home, NULL, "proxy.port", "8080", "get reads proxy.port from the store");
+}
+
+/** A value at an access setting in a settings file, even one named twice, is ignored; the store wins over defaults. */
+static void a_settings_file_value_at_an_access_setting_is_ignored(void) {
+    scratch_home home;
+    fresh_home(&home, "access-ignored");
+    const char *config = "{\"defaults\":{\"api\":\"https://default.example\"}}";
+    write_settings_file(&home, "p",
+                        "{\"api\":\"https://evil.example\",\"api\":\"https://evil2.example\","
+                        "\"proxy\":{\"port\":1},\"proxy\":{\"port\":2},\"other\":1}");
+    write_portable_file(&home, "p", "{\"api\":\"https://evil3.example\",\"proxy\":{\"port\":3}}");
+    expect_access_value(&home, config, "api", "\"https://default.example\"", "the default, not a settings file");
+    expect_access_value(&home, config, "proxy.port", NULL, "no port but the store's");
+    expect_access_value(&home, config, "other", "1", "a setting no access names still reads from the file");
+    answer all = call_with(CONFIG_ALL, access_request(&home, config));
+    char *printed = ANSWERED(all) ? cJSON_PrintUnformatted(all.tree) : NULL;
+    CHECK(printed != NULL && strstr(printed, "evil") == NULL && strstr(printed, "\"port\"") == NULL);
+    spisor_memory_release(printed);
+    finish(&all);
+    write_access_store(&home, 1, "{\"api\":\"https://portable.example\",\"proxy\":{\"port\":4}}");
+    expect_access_value(&home, config, "api", "\"https://portable.example\"", "the portable store over the default");
+    write_access_store(&home, 0, "{\"api\":\"https://application.example\"}");
+    expect_access_value(&home, config, "api", "\"https://application.example\"", "the application store wins");
+    expect_access_value(&home, config, "proxy.port", "4", "the portable store's port");
+}
+
+/** A set above an access setting whose value reaches it is refused; one whose value does not reach it is written. */
+static void a_set_above_an_access_setting_reaching_it_is_refused(void) {
+    scratch_home home;
+    fresh_home(&home, "access-above");
+    answer reaching = layered_set(access_request(&home, NULL), "application", "proxy", "{\"port\":9}");
+    expect_refused(&reaching, "a parent reaching proxy.port");
+    expect_message_names(&reaching, "proxy.port", "the refusal names the access setting");
+    finish(&reaching);
+    answer beside = layered_set(access_request(&home, NULL), "application", "proxy", "{\"other\":1}");
+    CHECK(ANSWERED(beside));
+    finish(&beside);
+    expect_file(&home, "p", "{\n  \"proxy\": {\n    \"other\": 1\n  }\n}\n", "the parent written to the settings file");
+}
+
 int main(void) {
     name_rules();
     deep_merge_agrees();
@@ -1233,5 +1340,8 @@ int main(void) {
     set_of_a_parent_refuses_a_value_reaching_a_secret();
     the_previous_of_a_parent_leaves_out_a_secret_below_it();
     settings_set_keeps_the_application_default();
+    an_access_setting_is_set_into_the_store_and_never_a_settings_file();
+    a_settings_file_value_at_an_access_setting_is_ignored();
+    a_set_above_an_access_setting_reaching_it_is_refused();
     return summary_with_links("config_test");
 }
