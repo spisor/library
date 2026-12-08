@@ -25,16 +25,17 @@ if(WIN32)
 endif()
 spisor_strict_warnings(fake_application)
 
-set(c_host_runtime_objects $<TARGET_OBJECTS:runtime_change_reversal_test_hooks> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>
+set(lifecycle_proof_host_runtime_objects $<TARGET_OBJECTS:runtime_change_reversal_test_hooks> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>
     $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_identity>
     $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh>
     $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_updates> $<TARGET_OBJECTS:runtime_processes>
     $<TARGET_OBJECTS:runtime_hosts> $<TARGET_OBJECTS:runtime_hosts_definition>
     $<TARGET_OBJECTS:runtime_processes_definition>
     $<TARGET_OBJECTS:runtime_path_entry_test_hooks> $<TARGET_OBJECTS:runtime_install_test_hooks>)
-host_executable(c_host c-host c_host.c ${PROJECT_SOURCE_DIR}/host/src/host_definition.c ${c_host_runtime_objects})
+host_executable(lifecycle_proof_host lifecycle-proof-host lifecycle_proof_host.c
+    ${PROJECT_SOURCE_DIR}/host/src/host_definition.c ${lifecycle_proof_host_runtime_objects})
 if(WIN32)
-    add_dependencies(c_host runtime_launcher)
+    add_dependencies(lifecycle_proof_host runtime_launcher)
 endif()
 
 add_executable(javascript_trap javascript_trap.c)
@@ -65,7 +66,7 @@ add_dependencies(language_host_test_bundles stage_bundle weivel_core_shared weiv
 set(host_test_fixture_definitions RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
     SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>" SPISOR_BOOT_PATH="$<TARGET_FILE:spisor_boot>"
     FAKE_APPLICATION_PATH="$<TARGET_FILE:fake_application>" LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>"
-    C_HOST_PATH="$<TARGET_FILE:c_host>" JAVASCRIPT_TRAP_PATH="$<TARGET_FILE:javascript_trap>"
+    LIFECYCLE_PROOF_HOST_PATH="$<TARGET_FILE:lifecycle_proof_host>" JAVASCRIPT_TRAP_PATH="$<TARGET_FILE:javascript_trap>"
     STAGED_BUNDLES_PATH="${host_test_bundles}" SPISOR_HOST_VERSION="${SPISOR_HOST_VERSION}" BUILD_TYPE="$<CONFIG>"
     STAGED_LANGUAGE_HOSTS_PATH="${language_host_bundles}" C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>"
     RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>" STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>")
@@ -130,8 +131,8 @@ target_compile_definitions(stage_bundle_test PRIVATE
 add_test(NAME host_stage_bundle_node_test COMMAND stage_bundle_test node)
 set_tests_properties(host_stage_bundle_node_test PROPERTIES SKIP_RETURN_CODE 77)
 host_test(install_script_test)
-host_test(c_host_proof)
-add_dependencies(c_host_proof c_host)
+host_test(lifecycle_proof_test)
+add_dependencies(lifecycle_proof_test lifecycle_proof_host)
 host_test(hook_without_javascript)
 add_dependencies(hook_without_javascript javascript_trap)
 # Its 200 ms latency budget is measured, so it runs with no other test beside it.

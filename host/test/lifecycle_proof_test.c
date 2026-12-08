@@ -187,16 +187,16 @@ static void print_around(const char *label, const char *tree, size_t length, siz
     fprintf(stderr, "--- %s, bytes %zu to %zu:\n%.*s\n", label, start, end, (int)(end - start), tree + start);
 }
 
-static void expect_same_trees(const lifecycle_trees *c_host, const lifecycle_trees *spisor_host) {
+static void expect_same_trees(const lifecycle_trees *proof_host, const lifecycle_trees *spisor_host) {
     for (int step = 0; step < STEP_COUNT; step++) {
-        size_t c_length = c_host->length[step];
+        size_t c_length = proof_host->length[step];
         size_t forebay_length = spisor_host->length[step];
-        if (c_length == forebay_length && memcmp(c_host->tree[step], spisor_host->tree[step], c_length) == 0) {
+        if (c_length == forebay_length && memcmp(proof_host->tree[step], spisor_host->tree[step], c_length) == 0) {
             continue;
         }
-        size_t at = first_difference(c_host->tree[step], c_length, spisor_host->tree[step], forebay_length);
-        fprintf(stderr, "after %s the c host's tree differs from spisor-host's at byte %zu\n", STEP_NAMES[step], at);
-        print_around("c host", c_host->tree[step], c_length, at);
+        size_t at = first_difference(proof_host->tree[step], c_length, spisor_host->tree[step], forebay_length);
+        fprintf(stderr, "after %s the lifecycle proof host's tree differs from spisor-host's at byte %zu\n", STEP_NAMES[step], at);
+        print_around("lifecycle proof host", proof_host->tree[step], c_length, at);
         print_around("spisor-host", spisor_host->tree[step], forebay_length, at);
         check_failures++;
     }
@@ -210,7 +210,7 @@ static void expect_home_restored(const lifecycle_trees *trees, const char *name)
 }
 
 static void prepare_proof_world(host_world *world) {
-    start_world_at(world, "c-host-proof", "lifecycle");
+    start_world_at(world, "lifecycle-proof", "lifecycle");
     install_fake_application(world);
     expect_no_javascript_on(world->bin, "the lifecycle PATH");
 }
@@ -223,22 +223,22 @@ static void prepare_proof_world(host_world *world) {
 static void a_host_in_c_leaves_the_tree_spisor_host_leaves_with_no_javascript_runtime(void) {
     host_world world;
     prepare_proof_world(&world);
-    host_under_proof c_host = {"the c host", copy_text(C_HOST_PATH), 0};
+    host_under_proof proof_host = {"the lifecycle proof host", copy_text(LIFECYCLE_PROOF_HOST_PATH), 0};
     host_under_proof spisor_host = {"spisor-host", staged_spisor_host(), 1};
     lifecycle_trees c_trees;
     lifecycle_trees forebay_trees;
     memset(&c_trees, 0, sizeof c_trees);
     memset(&forebay_trees, 0, sizeof forebay_trees);
-    run_lifecycle(&world, &c_host, &c_trees);
+    run_lifecycle(&world, &proof_host, &c_trees);
     run_lifecycle(&world, &spisor_host, &forebay_trees);
     expect_same_trees(&c_trees, &forebay_trees);
     check_text(c_trees.status, forebay_trees.status == NULL ? "" : forebay_trees.status, "the same status");
-    expect_home_restored(&c_trees, c_host.name);
+    expect_home_restored(&c_trees, proof_host.name);
     expect_home_restored(&forebay_trees, spisor_host.name);
     free_trees(&forebay_trees);
     free_trees(&c_trees);
     spisor_memory_release(spisor_host.executable);
-    spisor_memory_release(c_host.executable);
+    spisor_memory_release(proof_host.executable);
     finish_world(&world);
 }
 
@@ -247,5 +247,5 @@ int main(void) {
     guard_user_path(&guard);
     a_host_in_c_leaves_the_tree_spisor_host_leaves_with_no_javascript_runtime();
     expect_user_path_unchanged(&guard);
-    return check_summary("c_host_proof");
+    return check_summary("lifecycle_proof_test");
 }
