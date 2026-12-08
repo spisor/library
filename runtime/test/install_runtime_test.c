@@ -13,7 +13,7 @@
 #include "install_runtime.h"
 #include "process_run.h"
 
-#include "transport_hooks.h"
+#include "hooks.h"
 
 #define TEST_VERSION "1.2.3"
 #define MINIMUM "22.18.0"
@@ -40,7 +40,7 @@ typedef struct runtime_fixture {
     install_base base;
     char *archive;
     char *pinned_url;
-    char archive_sha256[NAULA_SHA256_HEX_SIZE];
+    char archive_sha256[DOWNLOAD_SHA256_HEX_SIZE];
     const char *pinned_sha256;
 } runtime_fixture;
 
@@ -206,7 +206,7 @@ static void keeps_only_the_executable_and_the_archive_s_hash_in_place_of_the_arc
     char *executable = executable_path(&fixture);
     CHECK(!exists_in(directory, ARCHIVE_NAME));
     CHECK(!exists_in(directory, in_stem("README.md")) && !exists_in(directory, in_stem("lib")));
-    char executable_sha256[NAULA_SHA256_HEX_SIZE];
+    char executable_sha256[DOWNLOAD_SHA256_HEX_SIZE];
     CHECK(spisor_sha256_file(executable, executable_sha256) == SPISOR_OK);
     char expected[200];
     snprintf(expected, sizeof expected, "%s\n%s\n", fixture.archive_sha256, executable_sha256);
@@ -295,9 +295,9 @@ static void refuses_a_platform_with_no_pinned_build(void) {
 static void refuses_a_pinned_archive_that_is_not_served_over_https(void) {
     runtime_fixture fixture;
     start_runtime(&fixture, "not-https", NULL);
-    naula_fetch_allow_plain_http(0);
+    download_allow_plain_http(0);
     catalog_answer answer = acquire(&fixture);
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     expect_cache_refusal_refused(answer, "which is not an https url", "a pin served from a file url");
     cJSON_Delete(answer.tree);
     CHECK(!exists_in(fixture.base.cache, "runtimes"));
@@ -689,7 +689,7 @@ static void unpacks_into_a_cache_deeper_than_the_windows_path_limit(void) {
 int main(void) {
     node_archive_stem(TEST_VERSION, STEM, sizeof STEM);
     snprintf(ARCHIVE_NAME, sizeof ARCHIVE_NAME, "%s" ARCHIVE_ENDING, STEM);
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     acquires_the_pinned_runtime_and_answers_its_executable();
     names_the_archive_and_its_folder_from_the_pin_never_from_its_url();
     refuses_a_pinned_version_reaching_outside_its_folder();

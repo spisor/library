@@ -10,43 +10,23 @@
 #include "answer_storage.h"
 #include "definition_support.h"
 #include "directory_tree.h"
-#include "prepared_undo.h"
-#include "fetch_answer.h"
+#include "download/file.h"
 #include "fetch_file.h"
 #include "file_stream.h"
-#include "naula/memory.h"
-#include "naula/transport.h"
 #include "paths.h"
+#include "prepared_undo.h"
+#include "random_value.h"
 #include "sha256_file.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
-#include "atomic.h"
-
-#if defined(_WIN32)
-#include <process.h>
-#include <windows.h>
-#define current_process_id() _getpid()
-#else
-#include <unistd.h>
-#define current_process_id() getpid()
-#endif
 
 /**
  * @implNote One overall deadline standing for a 15 second connect plus a 60 second read.
  */
-#define DOWNLOAD_DEADLINE_MILLISECONDS 75000u
+#define FETCH_DEADLINE_MILLISECONDS 75000u
 #define LONGEST_TIMEOUT_SECONDS 86400.0
 #define CORRUPT_FILE_FIX "never use it: ask the catalog's publisher to correct the file or its entry"
 #define UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
-
-/**
- * @implNote fetch is called from worker threads, so the partial name carries a per-call number as well as
- * the process id: two fetches of one destination in one process never write into one partial file.
- */
-static unsigned long next_partial_number(void) {
-    static volatile long partial_number = 0;
-    return (unsigned long)runtime_atomic_increment(&partial_number);
-}
 
 typedef struct fetch_order {
     const char *url;
@@ -58,23 +38,6 @@ typedef struct fetch_order {
     uint64_t max_bytes;
     unsigned deadline_milliseconds;
 } fetch_order;
-
-typedef struct fetch_files {
-    char *partial;
-    FILE *file;
-} fetch_files;
-
-static int is_lowercase_sha256(const char *text) {
-    if (strlen(text) != 64) {
-        return 0;
-    }
-    for (const char *at = text; *at != 0; at++) {
-        if (!((*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'f'))) {
-            return 0;
-        }
-    }
-    return 1;
-}
 
 static int is_header_value(const char *text) {
     if (text == NULL) {
@@ -97,7 +60,7 @@ static spisor_status refuse_argument(const char *member, const char *shape, spis
 }
 
 static int read_timeout(double seconds, fetch_order *order) {
-    order->deadline_milliseconds = DOWNLOAD_DEADLINE_MILLISECONDS;
+    order->deadline_milliseconds = FETCH_DEADLINE_MILLISECONDS;
     if (seconds == 0) {
         return 1;
     }
@@ -120,7 +83,7 @@ static spisor_status read_order(const runtime_fetch_get_argument *argument, fetc
         return refuse_argument("destination", "an absolute path inside the cache", refusal);
     }
     order->sha256 = argument->sha256;
-    if (order->sha256 != NULL && !is_lowercase_sha256(order->sha256)) {
+    if (order->sha256 != NULL && !download_sha256_is_hex(order->sha256)) {
         return refuse_argument("sha256", "64 lowercase hex digits, or NULL", refusal);
     }
     order->etag = argument->etag;
@@ -157,7 +120,7 @@ static url_scheme scheme_of(const char *url) {
     if (scheme_is(url, "file:")) {
         return SCHEME_FILE;
     }
-    if (scheme_is(url, "https:") || (naula_fetch_plain_http_is_allowed() && scheme_is(url, "http:"))) {
+    if (scheme_is(url, "https:") || (download_plain_http_is_allowed() && scheme_is(url, "http:"))) {
         return SCHEME_NETWORK;
     }
     return SCHEME_REFUSED;
@@ -176,6 +139,114 @@ static spisor_status refuse_scheme(const char *url, spisor_refusal *refusal) {
     return spisor_refuse_as(refusal, SPISOR_REFUSED, message,
                              "serve the catalog's files over https or from a local directory");
 }
+
+static spisor_status refuse(spisor_refusal *refusal, const char *detail, const char *fix) {
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix);
+}
+
+static spisor_status refuse_unwritable(const char *destination, spisor_refusal *refusal) {
+    char message[2048];
+    snprintf(message, sizeof message, "%s could not be written", destination);
+    return refuse(refusal, message, UNWRITABLE_FIX);
+}
+
+static spisor_status refuse_hash(const fetch_order *order, const char *actual, spisor_refusal *refusal) {
+    char message[2048];
+    snprintf(message, sizeof message, "%s has SHA-256 %s, but the request expects %s", order->url, actual, order->sha256);
+    return refuse(refusal, message, CORRUPT_FILE_FIX);
+}
+
+static spisor_status refuse_answer(const fetch_order *order, const download_answer *received,
+                                   spisor_refusal *refusal) {
+    char message[2048];
+    switch (received->outcome) {
+    case DOWNLOAD_STATUS:
+        snprintf(message, sizeof message, "%s answered HTTP %ld", order->url, received->status);
+        return refuse(refusal, message, "check that the catalog still publishes this file");
+    case DOWNLOAD_TOO_LARGE:
+        snprintf(message, sizeof message, "%s served more than the %" PRIu64 " bytes max_bytes allows", order->url,
+                 order->max_bytes);
+        return refuse(refusal, message, CORRUPT_FILE_FIX);
+    case DOWNLOAD_HASH_MISMATCH:
+        return refuse_hash(order, received->sha256, refusal);
+    case DOWNLOAD_UNWRITABLE:
+        return refuse_unwritable(order->destination, refusal);
+    default:
+        return refuse(refusal, received->detail, received->fix != NULL ? received->fix : DOWNLOAD_NETWORK_FIX);
+    }
+}
+
+static void release_get_answer_storage(runtime_fetch_get_answer *answer) {
+    runtime_release_stored_answer(answer, SPISOR_SHAPE_THROUGH(runtime_fetch_get_answer, storage));
+}
+
+static int take_stored_answer(const download_answer *received, runtime_fetch_get_answer *answer) {
+    if (!runtime_storage_copy(&answer->storage, received->sha256, &answer->sha256) ||
+        !runtime_storage_copy(&answer->storage, received->etag, &answer->etag) ||
+        !runtime_storage_copy(&answer->storage, received->last_modified, &answer->last_modified)) {
+        release_get_answer_storage(answer);
+        return 0;
+    }
+    answer->bytes = received->bytes;
+    return 1;
+}
+
+static char *parent_of(const char *path);
+
+/** `<destination's folder>/.fetch-<part>.partial` in a block of its own; NULL when memory ran out. */
+static char *staging_named(const char *destination, const char *part) {
+    char *parent = parent_of(destination);
+    if (parent == NULL) {
+        return NULL;
+    }
+    size_t size = strlen(parent) + strlen(part) + 32;
+    char *staging = spisor_memory_allocate(size);
+    if (staging != NULL) {
+        snprintf(staging, size, "%s%s.fetch-%s.partial", parent, parent[0] == 0 ? "" : "/", part);
+    }
+    spisor_memory_release(parent);
+    return staging;
+}
+
+/**
+ * Names the staging file in destination's folder by a random part alone: SPISOR_OK, SPISOR_OUT_OF_MEMORY, or
+ * SPISOR_REFUSED when the system's random source gave nothing.
+ *
+ * @implNote The name is short and of fixed length whatever the destination's name, so a destination near NAME_MAX or
+ * MAX_PATH never has a staging file past it, and random, so no other program can name it in advance and plant
+ * something there. Worker threads fetch at once, and the random part keeps their staging files apart.
+ */
+static spisor_status name_staging(const char *destination, char **out_staging) {
+    *out_staging = NULL;
+    uint64_t value;
+    if (!runtime_random_64(&value)) {
+        return SPISOR_REFUSED;
+    }
+    char part[17];
+    snprintf(part, sizeof part, "%016" PRIx64, value);
+    *out_staging = staging_named(destination, part);
+    return *out_staging == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+#ifdef SPISOR_FETCH_TEST_HOOKS
+static const char *fixed_staging_part = NULL;
+
+void runtime_fetch_use_staging_part(const char *part) {
+    fixed_staging_part = part;
+}
+
+static spisor_status staging_path_of(const char *destination, char **out_staging) {
+    if (fixed_staging_part == NULL) {
+        return name_staging(destination, out_staging);
+    }
+    *out_staging = staging_named(destination, fixed_staging_part);
+    return *out_staging == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+#else
+static spisor_status staging_path_of(const char *destination, char **out_staging) {
+    return name_staging(destination, out_staging);
+}
+#endif
 
 static char *parent_of(const char *path) {
     const char *last = strrchr(path, '/');
@@ -201,109 +272,16 @@ static spisor_status make_parent(const char *destination) {
     return made;
 }
 
-static spisor_status open_partial(const char *destination, fetch_files *files) {
-    size_t size = strlen(destination) + 48;
-    files->partial = spisor_memory_allocate(size);
-    files->file = NULL;
-    if (files->partial == NULL) {
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    snprintf(files->partial, size, "%s.partial-%d-%lu", destination, (int)current_process_id(),
-             next_partial_number());
-    spisor_status made = make_parent(destination);
-    if (made != SPISOR_OK) {
-        return made;
-    }
-    int out_of_memory;
-    files->file = runtime_open_file(files->partial, RUNTIME_FILE_WRITE, &out_of_memory);
-    return files->file != NULL ? SPISOR_OK : out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
-}
-
-static void discard_partial(fetch_files *files) {
-    if (files->file != NULL) {
-        fclose(files->file);
-    }
-    if (files->partial != NULL) {
-        spisor_remove_file_in_place(files->partial);
-    }
-    spisor_memory_release(files->partial);
-}
-
-static spisor_status refuse(spisor_refusal *refusal, const char *detail, const char *fix) {
-    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix);
-}
-
-static spisor_status refuse_unwritable(const char *destination, spisor_refusal *refusal) {
-    char message[2048];
-    snprintf(message, sizeof message, "%s could not be written", destination);
-    return refuse(refusal, message, UNWRITABLE_FIX);
-}
-
-static spisor_status refuse_answer(const fetch_order *order, const naula_fetch_answer *answer,
-                                   const naula_fetch_sink *sink, spisor_refusal *refusal) {
-    char message[NAULA_FETCH_DETAIL_SIZE + 2048];
-    switch (answer->outcome) {
-    case NAULA_FETCH_STATUS:
-        snprintf(message, sizeof message, "%s answered HTTP %ld", order->url, answer->status);
-        return refuse(refusal, message, "check that the catalog still publishes this file");
-    case NAULA_FETCH_CUT_OFF:
-        if (runtime_fetch_is_deadline_cut_off(answer)) {
-            return refuse(refusal, answer->detail, answer->fix);
-        }
-        snprintf(message, sizeof message, "%s ended after %" PRIu64 " of the %" PRIu64 " bytes it declared",
-                 order->url, sink->bytes, answer->declared);
-        return refuse(refusal, message, NAULA_FETCH_NETWORK_FIX);
-    case NAULA_FETCH_STOPPED_BY_SINK:
-        if (sink->unwritable) {
-            return refuse_unwritable(order->destination, refusal);
-        }
-        snprintf(message, sizeof message, "%s served more than the %" PRIu64 " bytes max_bytes allows", order->url,
-                 order->max_bytes);
-        return refuse(refusal, message, CORRUPT_FILE_FIX);
-    default:
-        return refuse(refusal, answer->detail, answer->fix);
-    }
-}
-
-static spisor_status refuse_unasked_304(const char *url, spisor_refusal *refusal) {
-    char message[2048];
-    snprintf(message, sizeof message, "%s answered 304 to a request that carried no etag or last_modified", url);
-    return refuse(refusal, message, "send the etag or last_modified the last stored answer carried, or neither");
-}
-
-static void release_get_answer_storage(runtime_fetch_get_answer *answer) {
-    runtime_release_stored_answer(answer, SPISOR_SHAPE_THROUGH(runtime_fetch_get_answer, storage));
-}
-
-/** Copies the stored answer's texts, taken before the file is moved into place so running out writes nothing. */
-static int take_stored_answer(const char *sha256, uint64_t bytes, const naula_fetch_answer *received,
-                              runtime_fetch_get_answer *answer) {
-    if (!runtime_storage_copy(&answer->storage, sha256, &answer->sha256) ||
-        !runtime_storage_copy(&answer->storage, received->etag, &answer->etag) ||
-        !runtime_storage_copy(&answer->storage, received->last_modified, &answer->last_modified)) {
-        release_get_answer_storage(answer);
-        return 0;
-    }
-    answer->bytes = bytes;
-    return 1;
-}
-
-static spisor_status refuse_hash(const fetch_order *order, const char *actual, spisor_refusal *refusal) {
-    char message[2048];
-    snprintf(message, sizeof message, "%s has SHA-256 %s, but the request expects %s", order->url, actual, order->sha256);
-    return refuse(refusal, message, CORRUPT_FILE_FIX);
-}
-
 /**
- * @implNote On Windows a rename onto a file another process has open fails, and when two hosts share one cache that file is the very one being stored, so a
- * destination already holding these bytes is accepted.
+ * @implNote On Windows a rename onto a file another process has open fails, and when two hosts share one cache that
+ * file is the very one being stored, so a destination already holding these bytes is accepted.
  */
-static spisor_status move_into_place(fetch_files *files, const char *destination, const char *sha256) {
-    spisor_status moved = runtime_move_file_over(files->partial, destination);
+static spisor_status move_into_place(const char *staging, const char *destination, const char *sha256) {
+    spisor_status moved = runtime_move_file_over(staging, destination);
     if (moved != SPISOR_REFUSED) {
         return moved;
     }
-    char present[NAULA_SHA256_HEX_SIZE];
+    char present[DOWNLOAD_SHA256_HEX_SIZE];
     spisor_status hashed = spisor_sha256_file(destination, present);
     if (hashed != SPISOR_OK) {
         return hashed;
@@ -311,73 +289,57 @@ static spisor_status move_into_place(fetch_files *files, const char *destination
     if (strcmp(present, sha256) != 0) {
         return SPISOR_REFUSED;
     }
-    return runtime_remove_file_entry(files->partial) == RUNTIME_ENTRY_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    return runtime_remove_file_entry(staging) == RUNTIME_ENTRY_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
-static spisor_status settle_received(const fetch_order *order, fetch_files *files, naula_fetch_sink *sink,
-                                     const naula_fetch_answer *received, runtime_fetch_get_answer *answer,
-                                     spisor_refusal *refusal) {
-    char actual[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_hex(&sink->hash, actual);
-    int closed = fclose(files->file) == 0;
-    files->file = NULL;
-    if (!closed) {
-        discard_partial(files);
-        return refuse_unwritable(order->destination, refusal);
-    }
-    if (order->sha256 != NULL && strcmp(actual, order->sha256) != 0) {
-        discard_partial(files);
-        return refuse_hash(order, actual, refusal);
-    }
-    if (!take_stored_answer(actual, sink->bytes, received, answer)) {
-        discard_partial(files);
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    spisor_status moved = move_into_place(files, order->destination, actual);
-    if (moved != SPISOR_OK) {
-        discard_partial(files);
-        release_get_answer_storage(answer);
-        return moved == SPISOR_OUT_OF_MEMORY ? moved : refuse_unwritable(order->destination, refusal);
-    }
-    spisor_memory_release(files->partial);
-    answer->outcome = RUNTIME_FETCH_GET_STORED;
-    return SPISOR_OK;
-}
-
-static void transfer(const fetch_order *order, url_scheme scheme, naula_fetch_sink *sink,
-                     naula_fetch_answer *answer) {
+/** The body goes to staging, a file of this call's own beside the destination, which settle moves into place. */
+static void transfer(const fetch_order *order, url_scheme scheme, const char *staging, download_answer *received) {
     if (scheme == SCHEME_FILE) {
-        runtime_fetch_file_url(order->url, sink, answer);
+        runtime_fetch_file_url(order->url, staging, order->sha256, order->limited, order->max_bytes, received);
         return;
     }
-    naula_fetch_request request;
+    download_request request;
     memset(&request, 0, sizeof request);
     request.size = sizeof request;
     request.url = order->url;
     request.etag = order->etag;
     request.last_modified = order->last_modified;
     request.deadline_milliseconds = order->deadline_milliseconds;
-    naula_fetch_over_network(&request, sink, answer);
+    request.limited = order->limited;
+    request.byte_limit = order->max_bytes;
+    download_fetch_into_file(&request, staging, order->sha256, received);
 }
 
-static spisor_status settle(const fetch_order *order, fetch_files *files, naula_fetch_sink *sink,
-                            const naula_fetch_answer *received, runtime_fetch_get_answer *answer,
-                            spisor_refusal *refusal) {
-    if (received->outcome == NAULA_FETCH_RECEIVED) {
-        return settle_received(order, files, sink, received, answer, refusal);
-    }
-    discard_partial(files);
-    if (received->outcome == NAULA_FETCH_OUT_OF_MEMORY) {
+/** The answer's texts are taken before the file is moved into place, so running out of memory writes nothing. */
+static spisor_status store(const fetch_order *order, const char *staging, const download_answer *received,
+                           runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
+    if (!take_stored_answer(received, answer)) {
+        spisor_remove_file_in_place(staging);
         return SPISOR_OUT_OF_MEMORY;
     }
-    if (received->outcome != NAULA_FETCH_NOT_MODIFIED) {
-        return refuse_answer(order, received, sink, refusal);
+    spisor_status moved = move_into_place(staging, order->destination, received->sha256);
+    if (moved != SPISOR_OK) {
+        spisor_remove_file_in_place(staging);
+        release_get_answer_storage(answer);
+        return moved == SPISOR_OUT_OF_MEMORY ? moved : refuse_unwritable(order->destination, refusal);
     }
-    if (order->etag == NULL && order->last_modified == NULL) {
-        return refuse_unasked_304(order->url, refusal);
-    }
-    answer->outcome = RUNTIME_FETCH_GET_NOT_MODIFIED;
+    answer->outcome = RUNTIME_FETCH_GET_STORED;
     return SPISOR_OK;
+}
+
+static spisor_status settle(const fetch_order *order, const char *staging, const download_answer *received,
+                            runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
+    switch (received->outcome) {
+    case DOWNLOAD_RECEIVED:
+        return store(order, staging, received, answer, refusal);
+    case DOWNLOAD_NOT_MODIFIED:
+        answer->outcome = RUNTIME_FETCH_GET_NOT_MODIFIED;
+        return SPISOR_OK;
+    case DOWNLOAD_OUT_OF_MEMORY:
+        return SPISOR_OUT_OF_MEMORY;
+    default:
+        return refuse_answer(order, received, refusal);
+    }
 }
 
 static spisor_status fetch(const fetch_order *order, runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
@@ -385,21 +347,25 @@ static spisor_status fetch(const fetch_order *order, runtime_fetch_get_answer *a
     if (scheme == SCHEME_REFUSED) {
         return refuse_scheme(order->url, refusal);
     }
-    fetch_files files;
-    spisor_status opened = open_partial(order->destination, &files);
-    if (opened != SPISOR_OK) {
-        discard_partial(&files);
-        return opened == SPISOR_OUT_OF_MEMORY ? opened : refuse_unwritable(order->destination, refusal);
+    char *staging;
+    spisor_status named = staging_path_of(order->destination, &staging);
+    if (named != SPISOR_OK) {
+        return named == SPISOR_OUT_OF_MEMORY ? named
+                                             : refuse(refusal, "the system's random source gave nothing to name a "
+                                                               "staging file by", "try again");
     }
-    naula_fetch_sink sink;
-    naula_fetch_sink_start(&sink, files.file, order->limited, order->max_bytes);
-    naula_fetch_answer received;
+    spisor_status made = make_parent(order->destination);
+    if (made != SPISOR_OK) {
+        spisor_memory_release(staging);
+        return made == SPISOR_OUT_OF_MEMORY ? made : refuse_unwritable(order->destination, refusal);
+    }
+    download_answer received;
     memset(&received, 0, sizeof received);
     received.size = sizeof received;
-    transfer(order, scheme, &sink, &received);
-    spisor_status status = settle(order, &files, &sink, &received, answer, refusal);
-    naula_memory_release(received.etag);
-    naula_memory_release(received.last_modified);
+    transfer(order, scheme, staging, &received);
+    spisor_status status = settle(order, staging, &received, answer, refusal);
+    download_answer_release(&received);
+    spisor_memory_release(staging);
     return status;
 }
 

@@ -64,7 +64,7 @@ static void install_plugin_in(const char *id, const char *language, const char *
 /** Writes `name` holding `content` into `directory` and records its size in `sizes`. */
 static void write_sized(const char *directory, const char *name, const char *content, cJSON *hashes, cJSON *sizes) {
     char *path = runtime_joined(directory, name);
-    char sha256[NAULA_SHA256_HEX_SIZE];
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
     write_file(path, content);
     sha256_of_text(content, sha256);
     cJSON_AddStringToObject(hashes, name, sha256);

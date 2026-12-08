@@ -17,7 +17,7 @@
 #include "paths.h"
 #include "service_scratch.h"
 #include "sha256_file.h"
-#include "transport_hooks.h"
+#include "hooks.h"
 
 #define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"api\":1,\"language\":\"typescript\",\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
 #define PLUGIN_ENTRY "export default {};"
@@ -42,29 +42,29 @@ static void write_in_scratch(const char *relative, const char *text) {
     spisor_memory_release(path);
 }
 
-static void sha256_of(const char *text, char hex[NAULA_SHA256_HEX_SIZE]) {
-    naula_sha256 hash;
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)text, strlen(text));
-    naula_sha256_hex(&hash, hex);
+static void sha256_of(const char *text, char hex[DOWNLOAD_SHA256_HEX_SIZE]) {
+    download_sha256 hash;
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)text, strlen(text));
+    download_sha256_hex(&hash, hex);
 }
 
 /** The digest of `index` as a home serving `tip` offers it, the fake's mark standing for that commit. */
-static void offered_digest(const char *index, const char *tip, char hex[NAULA_SHA256_HEX_SIZE]) {
+static void offered_digest(const char *index, const char *tip, char hex[DOWNLOAD_SHA256_HEX_SIZE]) {
     const char *mark = strstr(index, FAKE_TIP_MARK);
-    naula_sha256 hash;
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)index, mark == NULL ? strlen(index) : (size_t)(mark - index));
+    download_sha256 hash;
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)index, mark == NULL ? strlen(index) : (size_t)(mark - index));
     if (mark != NULL) {
-        naula_sha256_add(&hash, (const uint8_t *)tip, strlen(tip));
-        naula_sha256_add(&hash, (const uint8_t *)mark + strlen(FAKE_TIP_MARK), strlen(mark + strlen(FAKE_TIP_MARK)));
+        download_sha256_add(&hash, (const uint8_t *)tip, strlen(tip));
+        download_sha256_add(&hash, (const uint8_t *)mark + strlen(FAKE_TIP_MARK), strlen(mark + strlen(FAKE_TIP_MARK)));
     }
-    naula_sha256_hex(&hash, hex);
+    download_sha256_hex(&hash, hex);
 }
 
 static void add_file_reference(cJSON *files, const char *key, const char *url_prefix, const char *file_name,
                                const char *text) {
-    char digest[NAULA_SHA256_HEX_SIZE];
+    char digest[DOWNLOAD_SHA256_HEX_SIZE];
     sha256_of(text, digest);
     char url[1600];
     snprintf(url, sizeof url, "%s%s%s", url_prefix == NULL ? "" : url_prefix, url_prefix == NULL ? "" : "/", file_name);
@@ -249,7 +249,7 @@ static void installs_from_a_home_serving_the_true_tip(void) {
         check_text(verdict_code(answer, "forge:5"), "admitted", "the verdict on alpha");
         check_text(text_at(answer.tree, "version"), "1.0.0", "version");
         check_text(text_at(answer.tree, "commit"), fake_forge_tip(bee), "the commit the release is bound to");
-        char index_digest[NAULA_SHA256_HEX_SIZE];
+        char index_digest[DOWNLOAD_SHA256_HEX_SIZE];
         offered_digest(index_good, fake_forge_tip(bee), index_digest);
         check_text(text_at(answer.tree, "sha256"), index_digest, "digest of the index");
     }
@@ -881,7 +881,7 @@ int main(void) {
 #if !defined(_WIN32)
     clear_proxy_environment();
 #endif
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     fake_forge_install();
     prepare_releases();
     run_against_the_forge();

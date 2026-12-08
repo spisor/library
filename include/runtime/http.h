@@ -1,0 +1,175 @@
+#ifndef RUNTIME_PUBLIC_HTTP_H
+#define RUNTIME_PUBLIC_HTTP_H
+
+/**
+ * @file
+ * runtime's `http`: one plugin's HTTPS requests over intisy/download, answered in that plugin's scope alone under the
+ * id RUNTIME_HTTP_SERVICE, so it can refuse what that plugin may not reach. No library declares it and no function
+ * answers it: a scope makes one for each plugin, described by runtime's description of runtime_http.
+ *
+ * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
+ * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
+ * `setting:<key>` is the url the plugin's setting `key` holds, read through the plugin's own config at each `open`, so
+ * a changed setting is honoured without a restart; any other target is an https url. Such a setting is the user's: the
+ * plugin's own `config.set` refuses it, so a plugin cannot grant itself a target. A request through a proxy is checked
+ * against its url, and the proxy's own origin must be one of those targets too. A redirect is followed only to an
+ * origin the same check allows, so every hop is one the plugin's access names. The request is copied before it is
+ * checked, and the copy is what is sent.
+ *
+ * Refusals name a url's origin alone, never its path or query, where a key may sit.
+ *
+ * A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for
+ * the call; what an answer or a refusal points at is the provider's until the release for its kind. Every operation
+ * may be called from any thread. The scope's release waits for every call already running on it; starting a call once
+ * the release began is the caller's misuse, as with every service, and answers REFUSED while the scope's memory lives.
+ * Every answer and refusal filled with storage, a chunk and a cancel included, keeps the scope and this definition
+ * alive until it is released through it, so it may be released after the scope's release.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "spisor/status.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** The id a scope answers runtime_http under. */
+#define RUNTIME_HTTP_SERVICE "http"
+
+/**
+ * The most responses one plugin's scope holds open at once: each holds a thread and a connection until it is released,
+ * so an `open` past them is refused until the plugin releases one.
+ */
+#define RUNTIME_HTTP_OPEN_RESPONSES 32
+
+/**
+ * A cancel for one request, opened by `open_cancel` and freed by `release_cancel` once no response naming it is open.
+ * It serves one request at a time, from its `open` until its response is released, and once cancelled it stays
+ * cancelled.
+ */
+typedef struct runtime_http_cancel runtime_http_cancel;
+
+/**
+ * One request, each member as intisy/download's download_request reads it: `url` https only; `method` NULL for GET,
+ * else 1 to 16 capital letters; `body` of `body_length` bytes with its `content_type`; `header_lines`, whole
+ * `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization or Cookie;
+ * `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs;
+ * `response_header_names`, the headers the response answers by name; `deadline_milliseconds` for the whole transfer
+ * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
+ * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; `proxy`, an `http://host:port` the
+ * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
+ * when given; and `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none. First
+ * shape ends at `cancel`.
+ */
+typedef struct runtime_http_request {
+    uint32_t size;
+    const char *url;
+    const char *method;
+    const uint8_t *body;
+    size_t body_length;
+    const char *content_type;
+    const char *const *header_lines;
+    size_t header_line_count;
+    const char *const *secret_header_lines;
+    size_t secret_header_line_count;
+    const char *const *response_header_names;
+    size_t response_header_name_count;
+    uint32_t deadline_milliseconds;
+    uint32_t idle_milliseconds;
+    uint32_t connect_milliseconds;
+    uint32_t limited;
+    uint64_t byte_limit;
+    const char *proxy;
+    const char *proxy_user;
+    const char *proxy_password;
+    runtime_http_cancel *cancel;
+} runtime_http_request;
+
+/** One header the request asked for: its `name`, and the `value` the response sent, NULL when it sent none. */
+typedef struct runtime_http_header {
+    const char *name;
+    const char *value;
+} runtime_http_header;
+
+/**
+ * An open response: its final `status`, and one header per name the request asked for, in its order. `storage` holds
+ * the transfer, which `read` takes its body from. First shape ends at `storage`.
+ */
+typedef struct runtime_http_response {
+    uint32_t size;
+    int64_t status;
+    const runtime_http_header *headers;
+    size_t header_count;
+    void *storage;
+} runtime_http_response;
+
+/** The next `length` bytes of a response's body. First shape ends at `storage`. */
+typedef struct runtime_http_chunk {
+    uint32_t size;
+    const uint8_t *bytes;
+    size_t length;
+    void *storage;
+} runtime_http_chunk;
+
+/**
+ * One plugin's http. A response is read in order, one chunk at a time: the transfer holds no more than one chunk the
+ * consumer has not taken, and no longer than the request's deadline and idle limit allow. The scope's release ends
+ * every transfer still running; a response the plugin still holds then answers every read REFUSED and is freed whole
+ * at its own release; until then it keeps its whole scope alive, so a response never released holds the scope too.
+ * Every answer and refusal argument is required but the refusal, which may be NULL for none. First shape ends at
+ * `release_refusal`.
+ */
+typedef struct runtime_http {
+    uint32_t size;
+    void *context;
+    /**
+     * Sends the request and answers once the response's head arrived, whatever its status. @blocking it waits on the
+     * network.
+     *
+     * @return OK with the response open; MALFORMED for a request short of its first shape, no url, a NULL array or
+     * body beside a count above zero, a NULL line or name, `limited` other than 0 or 1, or a cancel serving another
+     * request still open; REFUSED, sending nothing, for a url or a proxy whose origin the plugin's access does not
+     * name, for a cancel already cancelled, and for a scope already holding RUNTIME_HTTP_OPEN_RESPONSES open responses
+     * or already released; REFUSED once its cancel was cancelled while it waited, its refusal saying so; REFUSED for a
+     * redirect to an origin the access does not name, which is never contacted, and for a transfer that ended before
+     * its head; OUT_OF_MEMORY.
+     */
+    spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
+                          spisor_refusal *refusal);
+    /**
+     * The next chunk of the body. @blocking it waits until the next bytes arrived.
+     *
+     * @return OK with the chunk; NONE at the end of the body, the chunk left empty; MALFORMED for no open response or a
+     * chunk that is not empty; REFUSED once the response was cancelled or its scope released, its refusal saying so,
+     * for a chunk left untaken past the request's deadline or idle limit, and for a transfer that ended short, past its
+     * byte limit or on a failure; OUT_OF_MEMORY.
+     */
+    spisor_status (*read)(void *context, const runtime_http_response *response, runtime_http_chunk *chunk,
+                          spisor_refusal *refusal);
+    /**
+     * Opens a cancel a request names, so it can be stopped from the moment it is sent.
+     *
+     * @return OK; OUT_OF_MEMORY.
+     */
+    spisor_status (*open_cancel)(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal);
+    /**
+     * Cancels from any thread: an `open` waiting for its head answers REFUSED, a `read` waiting on the transfer and
+     * every later one answer REFUSED, each refusal saying it was cancelled, and a later `open` naming it is refused.
+     *
+     * @return OK, also for a cancel already cancelled or serving no request; MALFORMED for no cancel.
+     */
+    spisor_status (*cancel)(void *context, runtime_http_cancel *cancel, spisor_refusal *refusal);
+    /** Ends a transfer still running, waits until it stopped, and frees the response, also once the scope is gone. */
+    void (*release_response)(void *context, runtime_http_response *response);
+    void (*release_chunk)(void *context, runtime_http_chunk *chunk);
+    void (*release_cancel)(void *context, runtime_http_cancel *cancel);
+    void (*release_refusal)(void *context, spisor_refusal *refusal);
+} runtime_http;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

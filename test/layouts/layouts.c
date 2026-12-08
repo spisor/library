@@ -8,6 +8,7 @@
 #include "runtime/config.h"
 #include "runtime/detect.h"
 #include "runtime/fetch.h"
+#include "runtime/http.h"
 #include "runtime/identity.h"
 #include "runtime/install.h"
 #include "runtime/item_version.h"
@@ -278,6 +279,56 @@ static void print_log_layouts(void) {
     FIELD(runtime_log_definition, release_answer);
     FIELD(runtime_log_definition, release_refusal);
     SIZE(runtime_log_definition);
+}
+
+static void print_http_layouts(void) {
+    FIELD(runtime_http_request, size);
+    FIELD(runtime_http_request, url);
+    FIELD(runtime_http_request, method);
+    FIELD(runtime_http_request, body);
+    FIELD(runtime_http_request, body_length);
+    FIELD(runtime_http_request, content_type);
+    FIELD(runtime_http_request, header_lines);
+    FIELD(runtime_http_request, header_line_count);
+    FIELD(runtime_http_request, secret_header_lines);
+    FIELD(runtime_http_request, secret_header_line_count);
+    FIELD(runtime_http_request, response_header_names);
+    FIELD(runtime_http_request, response_header_name_count);
+    FIELD(runtime_http_request, deadline_milliseconds);
+    FIELD(runtime_http_request, idle_milliseconds);
+    FIELD(runtime_http_request, connect_milliseconds);
+    FIELD(runtime_http_request, limited);
+    FIELD(runtime_http_request, byte_limit);
+    FIELD(runtime_http_request, proxy);
+    FIELD(runtime_http_request, proxy_user);
+    FIELD(runtime_http_request, proxy_password);
+    FIELD(runtime_http_request, cancel);
+    SIZE(runtime_http_request);
+    FIELD(runtime_http_header, name);
+    FIELD(runtime_http_header, value);
+    SIZE(runtime_http_header);
+    FIELD(runtime_http_response, size);
+    FIELD(runtime_http_response, status);
+    FIELD(runtime_http_response, headers);
+    FIELD(runtime_http_response, header_count);
+    FIELD(runtime_http_response, storage);
+    SIZE(runtime_http_response);
+    FIELD(runtime_http_chunk, size);
+    FIELD(runtime_http_chunk, bytes);
+    FIELD(runtime_http_chunk, length);
+    FIELD(runtime_http_chunk, storage);
+    SIZE(runtime_http_chunk);
+    FIELD(runtime_http, size);
+    FIELD(runtime_http, context);
+    FIELD(runtime_http, open);
+    FIELD(runtime_http, read);
+    FIELD(runtime_http, open_cancel);
+    FIELD(runtime_http, cancel);
+    FIELD(runtime_http, release_response);
+    FIELD(runtime_http, release_chunk);
+    FIELD(runtime_http, release_cancel);
+    FIELD(runtime_http, release_refusal);
+    SIZE(runtime_http);
 }
 
 static void print_identity_layouts(void) {
@@ -1848,6 +1899,7 @@ int main(void) {
     print_settings_layouts();
     print_config_layouts();
     print_log_layouts();
+    print_http_layouts();
     print_identity_layouts();
     print_fetch_layouts();
     print_detect_layouts();

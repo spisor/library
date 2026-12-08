@@ -64,7 +64,7 @@ static spisor_status add_entry(found_entries *found, const char *path, const cha
 
 /** A file that cannot be read, as one a writer is replacing can be, is left out rather than failing the snapshot. */
 static spisor_status add_file(found_entries *found, const char *path) {
-    char sha256[NAULA_SHA256_HEX_SIZE];
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
     uint64_t size = 0;
     spisor_status status = runtime_sha256_file_sized(path, sha256, &size);
     if (status == SPISOR_REFUSED) {

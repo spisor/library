@@ -1,5 +1,8 @@
 spisor_bound_tests()
 
+# download's test hooks, plain http among them, which a test takes for its loopback fixture.
+include_directories(${download_SOURCE_DIR}/src)
+
 set(host_test_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>
     $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:host_ready_timeout_test_hook>
     $<TARGET_OBJECTS:host_terminal_attached_test_hook>)

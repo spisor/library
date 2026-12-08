@@ -7,7 +7,7 @@
 #include "host_commands.h"
 #include "host_output.h"
 #include "fake_forge.h"
-#include "transport_hooks.h"
+#include "hooks.h"
 
 #if defined(_WIN32)
 #include <io.h>
@@ -514,8 +514,8 @@ static void write_release(void) {
     start_empty_directory(fixture_root);
     write_in(fixture_root, "release/plugin.json", MANIFEST);
     write_in(fixture_root, "release/index.js", ENTRY);
-    char manifest_digest[NAULA_SHA256_HEX_SIZE];
-    char entry_digest[NAULA_SHA256_HEX_SIZE];
+    char manifest_digest[DOWNLOAD_SHA256_HEX_SIZE];
+    char entry_digest[DOWNLOAD_SHA256_HEX_SIZE];
     sha256_of_text(MANIFEST, manifest_digest);
     sha256_of_text(ENTRY, entry_digest);
     char index[1024];
@@ -643,7 +643,7 @@ int main(void) {
 #if !defined(_WIN32)
     clear_proxy_environment();
 #endif
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     write_release();
     fake_forge_install();
     restore_forge();

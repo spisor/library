@@ -7,7 +7,7 @@
 #include "identity_naula.h"
 #include "naula/memory.h"
 #include "naula/provider.h"
-#include "naula/sha256.h"
+#include "download/sha256.h"
 
 #define REPO_LIMIT 64
 #define TEXT_LIMIT 32
@@ -118,11 +118,11 @@ static const char *add_commit(const char *id, const char *parent, const char *fi
 
 /** A 40 hex commit id derived from the label, so one label always names one commit. */
 static void id_of(const char *label, char id[COMMIT_SIZE]) {
-    naula_sha256 hash;
-    char hex[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)label, strlen(label));
-    naula_sha256_hex(&hash, hex);
+    download_sha256 hash;
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)label, strlen(label));
+    download_sha256_hex(&hash, hex);
     snprintf(id, COMMIT_SIZE, "%.40s", hex);
 }
 

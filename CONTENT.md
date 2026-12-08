@@ -153,9 +153,9 @@ off the include path.
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
-| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel` |
 
-25 services, 113 operations.
+25 services, 117 operations.
 
 A `places` argument is what `places.resolve` answers.
 
@@ -313,6 +313,41 @@ paths, log's `write` and secrets' `set` and `remove` without calling them, and t
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
 
+Beside the four, a scope answers its plugin one further service, `http` (`include/runtime/http.h`), made for that
+plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no
+library declares it and no function answers it. It sends a plugin's HTTPS requests through intisy/download, the one
+client every request in runtime takes. `open` refuses, before anything is sent, a url whose origin (scheme, host and
+port, the scheme's own port standing in for none) is not the origin of one of the plugin's `network` access entries
+of mode `connect`, its refusal naming the origin and the access entry to declare: a `setting:<key>` target is the url
+that setting holds, read through the plugin's own config at each `open`, so a changed setting is honoured without a
+restart, and any other target counts only as an https url. A setting an access entry of any kind names as its
+`setting:<key>` target is the user's: the scope's `config.set` refuses it, and a record holding it or a key inside it,
+naming the key, so a plugin cannot grant itself a target; the user sets it in the plugin's settings file or through
+the host. A request through a proxy is checked against its url, and the proxy's own origin must be declared too. A
+redirect is followed only to an origin the same check allows, through intisy/download's hop check, so a target that
+redirects elsewhere is refused without that hop being contacted. The request is copied before it is checked, and the
+copy is what is sent, so a caller rewriting its own text while `open` runs changes nothing. Origins are read and compared by intisy/download's own reader, so
+the check reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived,
+with its status and the headers the request asked for by name; behind it one thread per response runs
+`download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is held,
+and `read` answers NONE at the body's end. A request names a cancel `open_cancel` made, and `cancel` on it stops that
+request from any thread at any point: an `open` waiting for its head, a `read` waiting on the body and every later one
+answer REFUSED saying it was cancelled, and a later `open` naming it is refused unsent. A cancel serves one request at
+a time, from its `open` until its response is released. Releasing a response still running stops its transfer and
+waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES` (32) open responses, and a chunk left
+untaken holds its transfer no longer than the request's deadline or idle limit, after which the transfer is cut off,
+so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer still
+running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is freed
+whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log and `http`
+alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer, waits
+until every call already running has left before it frees anything; a call started after the release began answers
+REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
+release drops it, so the scope and the definitions its answers are released through live until the last answer is
+released; the scope's release waits for running calls, never for answers. A refusal names a url's origin alone: runtime words every transfer refusal itself from
+intisy/download's outcome, since download's own text names the whole url, path and query included. `scope_http_test` holds it against loopback servers
+over the download library's plain-http test hook, never the internet, and `out_of_memory_scope_test` fails every
+allocation of a refused `open` and of a scope opened, read through and released.
+
 Every write of a setting, the scope's `set`, `config.set`, `settings.set` and the interface's settings view through
 `config.set`, goes through one function, `runtime_config_set_value`, which checks every declared setting the write
 reaches (the key itself, one it lies inside, or one inside it) in the layer's tree as it would be written: null is
@@ -363,7 +398,9 @@ into the checkout: the package's dependencies installed with `npm ci` and its so
 jar built by the checkout's own Gradle wrapper into `test/bindings/weivel-java`. The TypeScript tests need the node
 weivel/typescript's `engines` names and npm on the `PATH`, and the Java tests a JDK of release 22 or later at
 `SPISOR_BINDINGS_JAVA_HOME`, which defaults to `JAVA_HOME`. Without them, without a checkout, on a sanitized build
-or on a 32-bit platform each test is registered as skipped, saying why. Nothing under `test/bindings/` is linked
+or on a 32-bit platform each test is registered as skipped, saying why, and so are the Java tests when the weivel/java
+checkout is built against another weivel/standard than the one `repo.json` pins, since its binding would refuse a
+description kind that standard added. Nothing under `test/bindings/` is linked
 into, staged beside or installed with any shipped artifact.
 `install_pins_test` fails when the tree this repository's `repo.json` describes carries one repository at more than
 one commit, so every binary an install carries builds from one commit of each: one library, one forebay-library, one
@@ -747,15 +784,20 @@ The tests check every vector under BOTH platform rules on whichever OS runs them
 generated with Node v26.3.1, whose Windows join also handles reserved device names (`CON`, `COM1`
 and the rest); regenerate them and re-run the tests when moving to another Node.
 
-## cJSON, JSON reading and the transport come from naula
+## cJSON and JSON reading come from naula, the transport from download
 
 cJSON is naula's `naula_cjson` target, which `spisor_library` links publicly; naula vendors it unmodified, and it is
 the only cJSON a binary carries. Every JSON document is read through naula's `naula_json_parse_keeping_last_value`
 and UTF-8 is checked with `naula_json_is_valid_utf8`, so a binary that links `spisor_library` also links naula.
-`runtime` reaches hosts through naula's HTTP transport and hashes through naula's SHA-256, and keeps only what is its
-own: the `file:` urls of `fetch.get`, and hashing a whole file. naula's allocations go through this repository's
+`runtime` reaches hosts through `intisy/download`, pinned in `repo.json` at `siblings/download` like naula: `fetch.get`
+takes an https body with `download_fetch_into_file`, whose partial file and pinned hash are download's, into a
+staging file of the call's own beside the destination, and moves it into place only once the answer's texts are
+taken, so running out of memory writes nothing; it hashes through download's SHA-256. It keeps only what is its own:
+the `file:` urls of `fetch.get`, copied into the same staging file under the same hash check, and hashing a whole
+file. download keeps its own
+allocator, so an out-of-memory test fails none of its allocations. naula's allocations go through this repository's
 allocator: both `spisor_allocator` and `spisor_allocator_counting` also answer naula's (`src/naula_allocator.c`), so an
 out-of-memory test counts and fails them as well. Each binary installs cJSON's hooks once, with
 `spisor_json_use_library_allocator`, never with naula's own, since both would point the one cJSON at the same allocator. A binary whose fetch
-objects carry the test hooks links `naula_test_hooks`, which alone allows plain http to the loopback fixture; every
-other binary links `naula`.
+objects carry the test hooks links `naula_test_hooks`, which links `download_test_hooks`, which alone allows plain http
+to the loopback fixture; every other binary links `naula`, and with it `download`.

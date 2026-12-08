@@ -22,7 +22,8 @@ set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.
     src/value.c src/value_block.c src/json_value.c src/entry_order.c src/json_allocation.c src/definition.c
     src/model_map.c src/setting_shape.c)
 add_library(spisor_library STATIC ${spisor_library_sources})
-target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>)
+target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:download,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(spisor_library PUBLIC naula_cjson)
 set_target_properties(spisor_library PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 if(UNIX)
@@ -45,13 +46,15 @@ spisor_strict_warnings(spisor_library)
 # blocks, cJSON's included, are counted with the library's. spisor_library reads JSON through naula, so a binary
 # linking it also links one of naula and naula_test_hooks.
 add_library(spisor_allocator OBJECT src/allocation.c src/naula_allocator.c)
-target_include_directories(spisor_allocator PRIVATE include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>)
+target_include_directories(spisor_allocator PRIVATE include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:download,INTERFACE_INCLUDE_DIRECTORIES>)
 set_target_properties(spisor_allocator PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden SPISOR_ALLOCATOR TRUE)
 spisor_strict_warnings(spisor_allocator)
 
 add_library(spisor_allocator_counting OBJECT EXCLUDE_FROM_ALL src/allocation.c src/naula_allocator.c)
 target_include_directories(spisor_allocator_counting PUBLIC src include
-    $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>)
+    $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:download,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_definitions(spisor_allocator_counting PUBLIC SPISOR_TESTING)
 if(NOT WIN32)
     find_package(Threads REQUIRED)
