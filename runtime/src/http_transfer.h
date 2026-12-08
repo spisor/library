@@ -33,8 +33,8 @@ const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer);
  * only where `reachable` allows. The copied cancel, when the request named one, serves this transfer until it is freed.
  *
  * @return OK with the transfer running; MALFORMED for a cancel serving another transfer; REFUSED for a cancel already
- * cancelled or cancelled while waiting, saying so, and for a transfer that ended before its head; OUT_OF_MEMORY. On any
- * answer but OK the transfer is freed.
+ * cancelled or cancelled while waiting, saying so, for a transfer ended before or while it waited, and for one that
+ * ended before its head; OUT_OF_MEMORY. The transfer stays the caller's to free whatever the answer.
  */
 spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, runtime_http_reachable reachable,
                                           void *context, spisor_refusal *refusal);
@@ -54,10 +54,14 @@ spisor_status runtime_http_transfer_read(runtime_http_transfer *transfer, uint8_
                                          spisor_refusal *refusal);
 
 /**
- * Ends a running transfer for good, as the release of its scope does: a read waiting on it and every later one answers
- * REFUSED, and its thread has ended when this returns. Its memory stays until runtime_http_transfer_free.
+ * Ends a transfer for good, as the release of its scope does, without waiting: a start not yet begun never begins, an
+ * open waiting for its head and a read waiting on the body, and every later one, answer REFUSED. Its memory stays
+ * until runtime_http_transfer_free.
  */
 void runtime_http_transfer_end(runtime_http_transfer *transfer);
+
+/** Waits until an ended transfer's thread has finished; a transfer that never started one returns at once. */
+void runtime_http_transfer_wait(runtime_http_transfer *transfer);
 
 /** A new cancel, not cancelled and serving nothing; NULL when memory ran out. */
 runtime_http_cancel *runtime_http_cancel_create(void);

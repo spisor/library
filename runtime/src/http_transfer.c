@@ -248,13 +248,12 @@ static void fill_download_request(const runtime_http_request *request, runtime_h
 
 static runtime_http_transfer *new_transfer(const runtime_http_request *request) {
     static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
-    static const runtime_condition quiet = RUNTIME_CONDITION_INIT;
     runtime_http_transfer *transfer = spisor_memory_allocate_zeroed(1, sizeof *transfer);
     if (transfer == NULL) {
         return NULL;
     }
     transfer->lock = unlocked;
-    transfer->changed = quiet;
+    runtime_condition_init(&transfer->changed);
     transfer->token = download_cancel_create();
     transfer->header_count = request->response_header_name_count;
     transfer->headers = spisor_memory_allocate_zeroed(transfer->header_count + 1, sizeof *transfer->headers);
@@ -553,27 +552,43 @@ const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer) {
     return transfer->owned.proxy;
 }
 
+/**
+ * Starts the transfer's thread unless the transfer was already ended or cancelled, deciding under its lock, so an end
+ * that came first is never followed by a thread nobody joins.
+ */
+static spisor_status start_thread_unless_ended(runtime_http_transfer *transfer, spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    runtime_mutex_lock(&transfer->lock);
+    if (transfer->cancelled) {
+        status = refuse_ended(transfer, refusal);
+    } else {
+        transfer->started_at = runtime_clock_milliseconds();
+        transfer->thread_started = runtime_thread_start(&transfer->thread, run_transfer, transfer);
+        if (!transfer->thread_started) {
+            status = spisor_refuse_as(refusal, SPISOR_REFUSED, "no thread could be started to carry the request",
+                                      "free some of the system's resources, then send the request again");
+        }
+    }
+    runtime_mutex_unlock(&transfer->lock);
+    return status;
+}
+
 spisor_status runtime_http_transfer_start(runtime_http_transfer *transfer, runtime_http_reachable reachable,
                                           void *context, spisor_refusal *refusal) {
     spisor_status status = serve_with(transfer->requested_cancel, transfer, refusal);
     if (status != SPISOR_OK) {
-        runtime_http_transfer_free(transfer);
         return status;
     }
     transfer->reachable = reachable;
     transfer->reachable_context = context;
-    transfer->started_at = runtime_clock_milliseconds();
-    transfer->thread_started = runtime_thread_start(&transfer->thread, run_transfer, transfer);
-    if (!transfer->thread_started) {
-        runtime_http_transfer_free(transfer);
-        return spisor_refuse_as(refusal, SPISOR_REFUSED, "no thread could be started to carry the request",
-                                "free some of the system's resources, then send the request again");
+    status = start_thread_unless_ended(transfer, refusal);
+    if (status != SPISOR_OK) {
+        return status;
     }
     if (!waited_for_head(transfer)) {
         runtime_mutex_lock(&transfer->lock);
         status = refuse_ended(transfer, refusal);
         runtime_mutex_unlock(&transfer->lock);
-        runtime_http_transfer_free(transfer);
         return status;
     }
     return SPISOR_OK;
@@ -690,10 +705,15 @@ static void stop_and_wait(runtime_http_transfer *transfer) {
     runtime_mutex_unlock(&transfer->lock);
 }
 
+/** Joins the transfer's thread once, whichever caller comes first claiming the join under the lock. */
 static void join_once(runtime_http_transfer *transfer) {
-    if (transfer->thread_started && !transfer->thread_joined) {
+    int joins;
+    runtime_mutex_lock(&transfer->lock);
+    joins = transfer->thread_started && !transfer->thread_joined;
+    transfer->thread_joined = 1;
+    runtime_mutex_unlock(&transfer->lock);
+    if (joins) {
         runtime_thread_join(&transfer->thread);
-        transfer->thread_joined = 1;
     }
 }
 
@@ -704,6 +724,9 @@ void runtime_http_transfer_end(runtime_http_transfer *transfer) {
     runtime_condition_wake_all(&transfer->changed);
     runtime_mutex_unlock(&transfer->lock);
     download_cancel_stop(transfer->token);
+}
+
+void runtime_http_transfer_wait(runtime_http_transfer *transfer) {
     join_once(transfer);
 }
 
@@ -721,5 +744,6 @@ void runtime_http_transfer_free(runtime_http_transfer *transfer) {
     if (transfer->token != NULL) {
         download_cancel_release(transfer->token);
     }
+    runtime_condition_destroy(&transfer->changed);
     spisor_memory_release(transfer);
 }

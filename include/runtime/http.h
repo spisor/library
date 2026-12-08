@@ -114,8 +114,9 @@ typedef struct runtime_http_chunk {
  * One plugin's http. A response is read in order, one chunk at a time: the transfer holds no more than one chunk the
  * consumer has not taken, and no longer than the request's deadline and idle limit allow. The scope's release ends
  * every transfer still running; a response the plugin still holds then answers every read REFUSED and is freed whole
- * at its own release. Every answer and refusal argument is required but the refusal, which may be NULL for none.
- * First shape ends at `release_refusal`.
+ * at its own release; until then it keeps its whole scope alive, so a response never released holds the scope too.
+ * Every answer and refusal argument is required but the refusal, which may be NULL for none. First shape ends at
+ * `release_refusal`.
  */
 typedef struct runtime_http {
     uint32_t size;

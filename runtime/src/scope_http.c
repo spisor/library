@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "atomic.h"
 #include "definition_support.h"
 #include "http_access.h"
 #include "http_transfer.h"
@@ -15,8 +16,11 @@
 #define REQUEST_HEADER "runtime/http.h's runtime_http_request"
 
 /**
- * One open response. It holds a reference to its scope, so it is freed whole at its own release even after the scope
- * was released, and it is listed in the scope so the scope's release ends its transfer.
+ * One response, from the moment its `open` starts. It holds a reference to its scope, so it is freed whole at its own
+ * release even after the scope was released, and it is listed in the scope before its transfer starts, so the scope's
+ * release ends it even while its `open` still waits. It is freed when its last reference drops: the one its `open`
+ * took, which the response's release or a failed `open` gives back, and the one the scope's release holds while it
+ * waits for the transfer to end.
  */
 struct runtime_scope_response {
     runtime_http_transfer *transfer;
@@ -24,7 +28,18 @@ struct runtime_scope_response {
     int listed;
     struct runtime_scope_response *previous;
     struct runtime_scope_response *next;
+    struct runtime_scope_response *ending_next;
+    volatile long references;
 };
+
+static void drop_response(runtime_scope_response *response) {
+    if (runtime_atomic_decrement(&response->references) > 0) {
+        return;
+    }
+    runtime_http_transfer_free(response->transfer);
+    runtime_plugin_scope_release(response->scope);
+    spisor_memory_release(response);
+}
 
 static spisor_status refuse_full(spisor_refusal *refusal) {
     char detail[160];
@@ -33,13 +48,17 @@ static spisor_status refuse_full(spisor_refusal *refusal) {
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "release a response it no longer reads, then open again");
 }
 
+static spisor_status refuse_released_scope(spisor_refusal *refusal) {
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, "the plugin's scope was released",
+                            "send the request through a scope that is open");
+}
+
 /** Takes one of the scope's open-response places, refusing when the scope was released or every place is taken. */
 static spisor_status take_place(runtime_scope_responses *responses, spisor_refusal *refusal) {
     spisor_status status = SPISOR_OK;
     runtime_mutex_lock(&responses->lock);
     if (responses->ended) {
-        status = spisor_refuse_as(refusal, SPISOR_REFUSED, "the plugin's scope was released",
-                                  "send the request through a scope that is open");
+        status = refuse_released_scope(refusal);
     } else if (responses->count >= RUNTIME_HTTP_OPEN_RESPONSES) {
         status = refuse_full(refusal);
     } else {
@@ -55,15 +74,21 @@ static void give_back_place(runtime_scope_responses *responses) {
     runtime_mutex_unlock(&responses->lock);
 }
 
-static void list_response(runtime_scope_responses *responses, runtime_scope_response *response) {
+/** Lists a response unless the scope was released meanwhile; whether it was listed. */
+static int list_response(runtime_scope_responses *responses, runtime_scope_response *response) {
+    int listed;
     runtime_mutex_lock(&responses->lock);
-    response->next = responses->first;
-    if (responses->first != NULL) {
-        responses->first->previous = response;
+    listed = !responses->ended;
+    if (listed) {
+        response->next = responses->first;
+        if (responses->first != NULL) {
+            responses->first->previous = response;
+        }
+        responses->first = response;
+        response->listed = 1;
     }
-    responses->first = response;
-    response->listed = 1;
     runtime_mutex_unlock(&responses->lock);
+    return listed;
 }
 
 /** Unlists a response and gives its place back. */
@@ -122,7 +147,25 @@ static int may_reach(void *context, const char *url) {
     return runtime_http_may_reach(context, url, &allowed) == SPISOR_OK && allowed;
 }
 
-/** Starts a prepared transfer the access check passed, in one of the scope's places, into `*opened`. */
+/** A response holding `transfer` and a reference to `scope`, or NULL with the transfer freed when memory ran out. */
+static runtime_scope_response *new_response(runtime_plugin_scope *scope, runtime_http_transfer *transfer) {
+    runtime_scope_response *response = spisor_memory_allocate_zeroed(1, sizeof *response);
+    if (response == NULL) {
+        runtime_http_transfer_free(transfer);
+        return NULL;
+    }
+    response->transfer = transfer;
+    response->scope = scope;
+    response->references = 1;
+    runtime_plugin_scope_hold(scope);
+    return response;
+}
+
+/**
+ * Starts a prepared transfer the access check passed, in one of the scope's places, into `*opened`. The response holds
+ * the scope and is listed before the transfer starts, since the start waits on the network and the scope may be
+ * released meanwhile; the release then ends the transfer and this open answers REFUSED.
+ */
 static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_transfer *transfer,
                                     runtime_scope_response **opened, spisor_refusal *refusal) {
     spisor_status status = take_place(&scope->responses, refusal);
@@ -130,24 +173,22 @@ static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_tr
         runtime_http_transfer_free(transfer);
         return status;
     }
-    *opened = spisor_memory_allocate_zeroed(1, sizeof **opened);
+    *opened = new_response(scope, transfer);
     if (*opened == NULL) {
-        runtime_http_transfer_free(transfer);
         give_back_place(&scope->responses);
         return SPISOR_OUT_OF_MEMORY;
     }
-    status = runtime_http_transfer_start(transfer, may_reach, scope, refusal);
-    if (status != SPISOR_OK) {
-        spisor_memory_release(*opened);
-        *opened = NULL;
-        give_back_place(&scope->responses);
-        return status;
+    if (!list_response(&scope->responses, *opened)) {
+        status = refuse_released_scope(refusal);
+    } else {
+        status = runtime_http_transfer_start(transfer, may_reach, scope, refusal);
     }
-    (*opened)->transfer = transfer;
-    (*opened)->scope = scope;
-    runtime_plugin_scope_hold(scope);
-    list_response(&scope->responses, *opened);
-    return SPISOR_OK;
+    if (status != SPISOR_OK) {
+        unlist_response(&scope->responses, *opened);
+        drop_response(*opened);
+        *opened = NULL;
+    }
+    return status;
 }
 
 /** The request is copied first and the copy checked and sent, so nothing the caller changes meanwhile is read. */
@@ -240,9 +281,7 @@ static void release_response(void *context, runtime_http_response *response) {
     }
     opened = response->storage;
     unlist_response(&opened->scope->responses, opened);
-    runtime_http_transfer_free(opened->transfer);
-    runtime_plugin_scope_release(opened->scope);
-    spisor_memory_release(opened);
+    drop_response(opened);
     SPISOR_CLEAR_ANSWER(response, RESPONSE_SHAPE);
 }
 
@@ -277,14 +316,28 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     scope->service.description = runtime_http_description();
 }
 
+/**
+ * Ends every listed transfer under the lock, holding a reference to each, and waits for them only once the lock is
+ * given back, so every transfer stops at once and no release waits behind another transfer's end.
+ */
 void runtime_scope_http_end(runtime_plugin_scope *scope) {
+    runtime_scope_response *ending = NULL;
     if (scope == NULL) {
         return;
     }
     runtime_mutex_lock(&scope->responses.lock);
     scope->responses.ended = 1;
     for (runtime_scope_response *response = scope->responses.first; response != NULL; response = response->next) {
+        runtime_atomic_increment(&response->references);
         runtime_http_transfer_end(response->transfer);
+        response->ending_next = ending;
+        ending = response;
     }
     runtime_mutex_unlock(&scope->responses.lock);
+    while (ending != NULL) {
+        runtime_scope_response *next = ending->ending_next;
+        runtime_http_transfer_wait(ending->transfer);
+        drop_response(ending);
+        ending = next;
+    }
 }

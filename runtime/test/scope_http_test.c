@@ -1079,6 +1079,152 @@ static void flip_the_url(void *argument) {
 #endif
 
 /**
+ * How long the server stalls a pending open's head, and how soon after the scope's release that open answers: well
+ * inside the stall, but past the second libcurl may take to notice a stopped transfer.
+ */
+#define PENDING_HEAD_STALL_MILLISECONDS 4000
+#define PENDING_OPEN_END_MILLISECONDS 2000.0
+
+typedef struct waiting_open {
+    runtime_http http;
+    char url[128];
+    spisor_status status;
+    char detail[256];
+    runtime_http_response response;
+} waiting_open;
+
+static void open_and_wait(void *argument) {
+    waiting_open *state = argument;
+    runtime_http_request request = request_of(state->url);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    state->status = state->http.open(state->http.context, &request, &state->response, &refusal);
+    snprintf(state->detail, sizeof state->detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
+    state->http.release_refusal(state->http.context, &refusal);
+}
+
+/**
+ * The scope released while another thread's `open` waits for its head, or for a redirect's hop, ends that open: it
+ * answers REFUSED saying the scope was released, and nothing of the scope is used after it is freed.
+ */
+static void releasing_the_scope_ends_an_open_still_waiting(int through_a_redirect) {
+    http_route target = small_route();
+    http_fixture *hop = http_fixture_start(&target, 1);
+    char location[160];
+    snprintf(location, sizeof location, "Location: http://127.0.0.1:%u/small\r\n", (unsigned)http_fixture_port(hop));
+    http_route slow = {"/slow", through_a_redirect ? 302 : 200, through_a_redirect ? location : NULL,
+                       through_a_redirect ? "" : SMALL_BODY, through_a_redirect ? 0 : sizeof SMALL_BODY - 1,
+                       HTTP_ROUTE_BODY_LENGTH, NULL, NULL, PENDING_HEAD_STALL_MILLISECONDS, 0};
+    http_fixture *server = http_fixture_start(&slow, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = NULL;
+    int64_t before = spisor_memory_live_blocks();
+    const runtime_http *http = open_on(server, through_a_redirect ? "pendinghop" : "pending", &scope, &manifest);
+    static waiting_open state;
+    runtime_thread thread;
+    if (http != NULL) {
+        state.http = *http;
+        state.response = (runtime_http_response)SPISOR_INIT(runtime_http_response);
+        url_of(state.url, sizeof state.url, "http", http_fixture_port(server), "/slow");
+        CHECK(runtime_thread_start(&thread, open_and_wait, &state));
+        runtime_pause_milliseconds(CANCEL_DELAY_MILLISECONDS);
+        double released = elapsed_clock_milliseconds();
+        release_scope(&scope);
+        runtime_thread_join(&thread);
+        CHECK(elapsed_clock_milliseconds() - released < PENDING_OPEN_END_MILLISECONDS);
+        CHECK(state.status == SPISOR_REFUSED && holds(state.detail, "scope was released"));
+        CHECK(state.response.storage == NULL);
+        state.http.release_response(state.http.context, &state.response);
+    } else {
+        CHECK(0);
+        release_scope(&scope);
+    }
+    spisor_memory_release(manifest);
+    CHECK(spisor_memory_live_blocks() == before);
+    spisor_memory_release(http_fixture_stop(server));
+    spisor_memory_release(http_fixture_stop(hop));
+}
+
+static void releasing_the_scope_ends_an_open_waiting_for_its_head(void) {
+    releasing_the_scope_ends_an_open_still_waiting(0);
+}
+
+static void releasing_the_scope_ends_an_open_waiting_on_a_redirect(void) {
+    releasing_the_scope_ends_an_open_still_waiting(1);
+}
+
+#define HELD_RESPONSES 8
+
+/** Writes a plugin whose access names one `setting:sN` per server, each defaulting to that server's origin. */
+static char *manifest_for_servers(const char *id, http_fixture *const *servers, size_t count) {
+    char access[2048] = "[";
+    char settings[1024] = "";
+    char defaults[1024] = "";
+    char text[8192];
+    char name[96];
+    for (size_t index = 0; index < count; index++) {
+        char piece[160];
+        snprintf(piece, sizeof piece, "%s{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:s%u\"}",
+                 index == 0 ? "" : ", ", (unsigned)index);
+        strcat(access, piece);
+        snprintf(piece, sizeof piece, "%s\"s%u\": {\"type\": \"text\"}", index == 0 ? "" : ", ", (unsigned)index);
+        strcat(settings, piece);
+        snprintf(piece, sizeof piece, "%s\"s%u\": \"http://127.0.0.1:%u\"", index == 0 ? "" : ", ", (unsigned)index,
+                 (unsigned)http_fixture_port(servers[index]));
+        strcat(defaults, piece);
+    }
+    strcat(access, "]");
+    snprintf(text, sizeof text,
+             "{\"id\": \"%s\", \"config\": {\"name\": \"%s\", \"defaults\": {%s}}, \"settings\": {%s}, \"access\": %s}",
+             id, id, defaults, settings, access);
+    snprintf(name, sizeof name, "%s.json", id);
+    return write_manifest(&place, name, text);
+}
+
+/** The scope's release stops every held transfer before it waits for any, so it takes no longer for many than one. */
+static void releasing_the_scope_ends_held_responses_together(void) {
+    static runtime_http_response responses[HELD_RESPONSES];
+    http_route route = {"/held", 200, NULL, "never sent", 10, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    http_fixture *servers[HELD_RESPONSES];
+    for (size_t index = 0; index < HELD_RESPONSES; index++) {
+        servers[index] = http_fixture_start_holding_body(&route, 1);
+    }
+    char *manifest = manifest_for_servers("ender", servers, HELD_RESPONSES);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    size_t opened = 0;
+    runtime_http kept;
+    memset(&kept, 0, sizeof kept);
+    if (http != NULL) {
+        kept = *http;
+        for (size_t index = 0; index < HELD_RESPONSES; index++) {
+            char url[128];
+            spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+            url_of(url, sizeof url, "http", http_fixture_port(servers[index]), "/held");
+            runtime_http_request request = request_of(url);
+            responses[index] = (runtime_http_response)SPISOR_INIT(runtime_http_response);
+            opened += open_request(http, &request, &responses[index], &refusal) == SPISOR_OK ? 1 : 0;
+            http->release_refusal(http->context, &refusal);
+        }
+    }
+    CHECK(opened == HELD_RESPONSES);
+    double started = elapsed_clock_milliseconds();
+    release_scope(&scope);
+    double took = elapsed_clock_milliseconds() - started;
+    if (took >= PROMPT_MILLISECONDS) {
+        fprintf(stderr, "the scope's release took %.0f ms over %u held responses\n", took, (unsigned)opened);
+        check_failures++;
+    }
+    for (size_t index = 0; index < HELD_RESPONSES; index++) {
+        if (kept.release_response != NULL) {
+            kept.release_response(kept.context, &responses[index]);
+        }
+        spisor_memory_release(http_fixture_stop(servers[index]));
+    }
+    spisor_memory_release(manifest);
+}
+
+/**
  * The url is copied before it is checked, so another thread rewriting the caller's text while `open` runs can never
  * get an undeclared origin past the check. Skipped under ThreadSanitizer, which reports the race the test makes.
  */
@@ -1214,6 +1360,9 @@ static const named_test TESTS[] = {
     NAMED(a_scope_holds_a_bounded_number_of_open_responses),
     NAMED(a_chunk_left_untaken_is_cut_off_at_the_transfer_limits),
     NAMED(a_url_rewritten_while_open_runs_never_reaches_another_origin),
+    NAMED(releasing_the_scope_ends_an_open_waiting_for_its_head),
+    NAMED(releasing_the_scope_ends_an_open_waiting_on_a_redirect),
+    NAMED(releasing_the_scope_ends_held_responses_together),
 };
 
 /** Runs every test, or with an argument only the tests whose names hold it. */
