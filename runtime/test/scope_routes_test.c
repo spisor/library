@@ -77,6 +77,7 @@ typedef struct test_route {
     const char *proxy_user;
     const char *proxy_password;
     int waits;
+    int fills_both;
     int inside;
     int let_go;
     int asked;
@@ -146,8 +147,15 @@ static spisor_status choose_way(void *context, const runtime_route_question *que
     if (route->answer != SPISOR_OK) {
         status = spisor_refuse_as(refusal, route->answer, "the route plugin's own reason, naming /secret-path", "none");
         route->refusals_held += refusal->storage != NULL ? 1 : 0;
+        if (route->fills_both) {
+            (void)fill_choice(route, choice);
+        }
     } else {
         status = fill_choice(route, choice);
+        if (route->fills_both) {
+            (void)spisor_refuse_as(refusal, SPISOR_REFUSED, "a refusal beside a choice", "none");
+            route->refusals_held += refusal->storage != NULL ? 1 : 0;
+        }
     }
     runtime_mutex_unlock(&route->lock);
     return status;
@@ -775,6 +783,28 @@ static void a_request_naming_its_own_proxy_or_an_undeclared_origin_is_never_rout
     spisor_memory_release(proxy_log);
 }
 
+/** A route filling its choice beside a refusal, or its refusal beside a choice, has both released either way. */
+static void a_route_filling_both_answers_has_both_released(void) {
+    route_world world;
+    if (open_world(&world, "bothrouter", "bothasker")) {
+        test_route route;
+        char detail[TEXT_SIZE];
+        runtime_http_request request = request_of(world.server_url);
+        start_route(&route, SPISOR_REFUSED, world.proxy_origin);
+        route.fills_both = 1;
+        CHECK(register_on(world.routes, &route, NULL) == SPISOR_OK);
+        CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED && holds(detail, "the route of"));
+        CHECK(route.choices_held == 0 && route.refusals_held == 0);
+        route.answer = SPISOR_OK;
+        route.proxy = NULL;
+        CHECK(open_and_release(world.http, &request, detail) == SPISOR_OK);
+        CHECK(route.choices_held == 0 && route.refusals_held == 0);
+        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        end_route(&route);
+    }
+    close_world(&world, NULL, NULL);
+}
+
 static void limited_refuses_a_response_no_route_chose_a_way_for(void) {
     route_world world;
     if (open_world(&world, "absentrouter", "unroutedasker")) {
@@ -828,6 +858,7 @@ static const named_test TESTS[] = {
     NAMED(a_route_that_refuses_or_chooses_wrongly_refuses_the_request),
     NAMED(the_choice_is_copied_before_it_is_released),
     NAMED(a_request_naming_its_own_proxy_or_an_undeclared_origin_is_never_routed),
+    NAMED(a_route_filling_both_answers_has_both_released),
     NAMED(limited_refuses_a_response_no_route_chose_a_way_for),
     NAMED(a_registration_short_of_its_route_is_malformed),
 };
