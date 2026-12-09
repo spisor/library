@@ -952,7 +952,8 @@ static void a_route_filling_both_answers_has_both_released(void) {
     close_world(&world, NULL, NULL);
 }
 
-static void limited_refuses_a_response_no_route_chose_a_way_for(void) {
+/** A response no route chose a way for tells no one, so a plugin reports alike with or without a route. */
+static void limited_on_a_response_no_route_chose_a_way_for_tells_no_one(void) {
     route_world world;
     if (open_world(&world, "absentrouter", "unroutedasker")) {
         runtime_http_response response = SPISOR_INIT(runtime_http_response);
@@ -960,8 +961,8 @@ static void limited_refuses_a_response_no_route_chose_a_way_for(void) {
         runtime_http_request request = request_of(world.server_url);
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         CHECK(world.http->open(world.http->context, &request, &response, NULL) == SPISOR_OK);
-        CHECK(world.http->limited(world.http->context, &response, &refusal) == SPISOR_MALFORMED);
-        CHECK(holds(refusal.detail, "no route chose a way for"));
+        CHECK(world.http->limited(world.http->context, &response, &refusal) == SPISOR_NONE);
+        CHECK(refusal.detail == NULL);
         world.http->release_refusal(world.http->context, &refusal);
         CHECK(world.http->limited(world.http->context, &closed, NULL) == SPISOR_MALFORMED);
         world.http->release_response(world.http->context, &response);
@@ -1008,7 +1009,7 @@ static const named_test TESTS[] = {
     NAMED(a_request_naming_its_own_proxy_or_an_undeclared_origin_is_never_routed),
     NAMED(a_route_filling_both_answers_has_both_released),
     NAMED(the_route_plugins_own_requests_are_never_routed),
-    NAMED(limited_refuses_a_response_no_route_chose_a_way_for),
+    NAMED(limited_on_a_response_no_route_chose_a_way_for_tells_no_one),
     NAMED(a_registration_short_of_its_route_is_malformed),
 };
 
