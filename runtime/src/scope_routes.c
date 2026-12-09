@@ -251,6 +251,11 @@ spisor_status runtime_routes_choose(const runtime_plugin_scope *requester, const
     spisor_status status;
     memset(way, 0, sizeof *way);
     holder = call_current();
+    if (holder != NULL && holder->owner == requester) {
+        end_call(holder);
+        drop_holder(holder);
+        holder = NULL;
+    }
     if (holder == NULL) {
         return SPISOR_NONE;
     }

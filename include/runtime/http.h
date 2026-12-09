@@ -21,7 +21,7 @@
  * (runtime/routes.h) chooses, when one is: directly, or through a proxy the route plugin's access names, every hop's
  * destination still checked against this plugin's access. A route that refuses, fails or chooses a proxy its plugin's
  * access does not name refuses the request, naming the route plugin, so a request meant to leave through a proxy never
- * goes directly. A request naming its own proxy is never routed.
+ * goes directly. A request naming its own proxy is never routed, nor is any request of the route plugin itself.
  *
  * Refusals name a url's origin alone, never its path or query, where a key may sit.
  *
