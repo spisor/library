@@ -186,6 +186,13 @@ static inline void write_access_store(host_world *world, const char *id, const c
     write_in(world->base.portable, rest, settings);
 }
 
+/** The user's portable settings of plugin id, the JSON object settings, in `<portable>/plugins/<id>/config.json`. */
+static inline void write_portable_settings(host_world *world, const char *id, const char *settings) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "plugins/%s/config.json", id);
+    write_in(world->base.portable, rest, settings);
+}
+
 /**
  * Expects the process pid to run the program of the installed bundle of item at version: its image ends
  * `/bundles/<item>/<version>/<platform>/weivel-host`, which no other item's install folder does.
