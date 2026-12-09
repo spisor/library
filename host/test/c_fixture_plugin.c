@@ -2,10 +2,13 @@
  * @file
  * A plugin written in C, built as a shared library on weivel/c's shared layer and run by weivel/c's host program:
  * each activation is appended to the file C_FIXTURE_ACTIVATIONS_VARIABLE names, and every service its manifest provides
- * is registered as methods offering `greet` and `fetch`. `greet` answers "hello, <name>, from <import name>", the name
- * its arguments' `name` gives, or "hello from <import name>" without one. `fetch` GETs its arguments' `url` through the
- * `http` its scope offers it and answers the whole body as text, or fails with "refused: <detail>" when the http
- * refused. The plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
+ * is registered as methods offering `greet`, `fetch` and `fetch-routed`. `greet` answers "hello, <name>, from <import
+ * name>", the name its arguments' `name` gives, or "hello from <import name>" without one. `fetch` GETs its arguments'
+ * `url` through the `http` its scope offers it and answers the whole body as text, or fails with "refused: <detail>"
+ * when the http refused. `fetch-routed` does the same naming its arguments' `key` as the request's route key, and with
+ * a `limited` argument reports the response limited through the http before releasing it, answering the body followed
+ * by a line `limited: <status>`, the status `limited` answered, as a provider judging a response limited does; with an
+ * `again` argument it then GETs the url once more under the same route key and answers that body on a line after. The plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
  */
 
 #if !defined(_WIN32)
@@ -39,7 +42,7 @@
 #define C_FIXTURE_SLOW_VARIABLE "SPISOR_FIXTURE_SLOW_PLUGIN"
 #define SLOW_ACTIVATION_MILLISECONDS 2000
 #define MOST_ACTIVATIONS 8
-#define OPERATION_COUNT 2
+#define OPERATION_COUNT 3
 #define FETCH_DEADLINE_MILLISECONDS 20000
 #define FETCH_IDLE_MILLISECONDS 10000
 
@@ -183,18 +186,57 @@ static char *read_body(const runtime_http *http, const runtime_http_response *re
     return body;
 }
 
+static const char *status_name(spisor_status status) {
+    switch (status) {
+    case SPISOR_OK:
+        return "OK";
+    case SPISOR_NONE:
+        return "NONE";
+    case SPISOR_MALFORMED:
+        return "MALFORMED";
+    case SPISOR_REFUSED:
+        return "REFUSED";
+    default:
+        return "OUT_OF_MEMORY";
+    }
+}
+
+/** Reports the response limited and appends the line naming what `limited` answered; NULL out of memory. */
+static char *report_limited(const runtime_http *http, const runtime_http_response *response, char *body) {
+    const char *name = status_name(http->limited(http->context, response, NULL));
+    size_t capacity = strlen(body) + strlen(name) + 16;
+    char *reported = realloc(body, capacity);
+    if (reported == NULL) {
+        free(body);
+        return NULL;
+    }
+    snprintf(reported + strlen(reported), capacity - strlen(reported), "\nlimited: %s", name);
+    return reported;
+}
+
+/** What a GET asks: its url, its route key or NULL, and whether its response is then reported limited. */
+typedef struct fetching {
+    const char *url;
+    const char *route_key;
+    int limited;
+} fetching;
+
 /** GETs url through http: the whole body, or "refused: <detail>" when the http refused; NULL out of memory. */
-static char *fetched(const runtime_http *http, const char *url) {
+static char *fetched(const runtime_http *http, const fetching *asked) {
     runtime_http_request request = SPISOR_INIT(runtime_http_request);
     runtime_http_response response = SPISOR_INIT(runtime_http_response);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    request.url = url;
+    request.url = asked->url;
+    request.route_key = asked->route_key;
     request.deadline_milliseconds = FETCH_DEADLINE_MILLISECONDS;
     request.idle_milliseconds = FETCH_IDLE_MILLISECONDS;
     char *refused = NULL;
     char *body = NULL;
     if (http->open(http->context, &request, &response, &refusal) == SPISOR_OK) {
         body = read_body(http, &response, &refused);
+        if (body != NULL && asked->limited) {
+            body = report_limited(http, &response, body);
+        }
     } else {
         refused = refused_text(&refusal);
     }
@@ -208,9 +250,27 @@ static weivel_c_status fail(weivel_c_operation_answer *answer, const char *reaso
     return WEIVEL_C_STATUS_FAILED;
 }
 
-static weivel_c_status fetch(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
-    const activation *self = data;
+/** `first`, a line break and `second`, both freed; a refusal of `second` stands alone, and NULL out of memory. */
+static char *followed_by(char *first, char *second) {
+    if (second == NULL || strncmp(second, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) == 0) {
+        free(first);
+        return second;
+    }
+    size_t capacity = strlen(first) + strlen(second) + 2;
+    char *both = malloc(capacity);
+    if (both != NULL) {
+        snprintf(both, capacity, "%s\n%s", first, second);
+    }
+    free(first);
+    free(second);
+    return both;
+}
+
+/** GETs the arguments' `url`, with the arguments' `key` as its route key when `routed`, reporting it limited as asked. */
+static weivel_c_status fetch_as(const activation *self, const weivel_standard_value *arguments, int routed,
+                                weivel_c_operation_answer *answer) {
     const weivel_standard_value *url = text_member(arguments, "url");
+    const weivel_standard_value *key = routed ? text_member(arguments, "key") : NULL;
     void *service = NULL;
     if (url == NULL) {
         return fail(answer, "fetch needs a url");
@@ -219,8 +279,16 @@ static weivel_c_status fetch(void *data, const weivel_standard_value *arguments,
         return fail(answer, "the plugin's scope offers it no http");
     }
     char *target = copy_of(url->text, url->length);
-    char *text = target == NULL ? NULL : fetched(service, target);
+    char *route_key = key == NULL ? NULL : copy_of(key->text, key->length);
+    fetching asked = {target, route_key, routed && text_member(arguments, "limited") != NULL};
+    char *text = target == NULL || (key != NULL && route_key == NULL) ? NULL : fetched(service, &asked);
+    if (text != NULL && routed && text_member(arguments, "again") != NULL &&
+        strncmp(text, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) != 0) {
+        asked.limited = 0;
+        text = followed_by(text, fetched(service, &asked));
+    }
     free(target);
+    free(route_key);
     if (text != NULL && strncmp(text, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) == 0) {
         answer->reason = text;
         answer->release = release_text;
@@ -230,9 +298,18 @@ static weivel_c_status fetch(void *data, const weivel_standard_value *arguments,
     return answer_text(answer, text);
 }
 
+static weivel_c_status fetch(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
+    return fetch_as(data, arguments, 0, answer);
+}
+
+static weivel_c_status fetch_routed(void *data, const weivel_standard_value *arguments,
+                                    weivel_c_operation_answer *answer) {
+    return fetch_as(data, arguments, 1, answer);
+}
+
 static void describe_methods(activation *self) {
-    static const char *const NAMES[OPERATION_COUNT] = {"greet", "fetch"};
-    static const weivel_c_operation_function CALLS[OPERATION_COUNT] = {greet, fetch};
+    static const char *const NAMES[OPERATION_COUNT] = {"greet", "fetch", "fetch-routed"};
+    static const weivel_c_operation_function CALLS[OPERATION_COUNT] = {greet, fetch, fetch_routed};
     for (size_t index = 0; index < OPERATION_COUNT; index++) {
         self->operations[index].size = (uint32_t)sizeof self->operations[index];
         self->operations[index].name = NAMES[index];
