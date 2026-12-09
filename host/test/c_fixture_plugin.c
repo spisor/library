@@ -7,7 +7,8 @@
  * `url` through the `http` its scope offers it and answers the whole body as text, or fails with "refused: <detail>"
  * when the http refused. `fetch-routed` does the same naming its arguments' `key` as the request's route key, and with
  * a `limited` argument reports the response limited through the http before releasing it, answering the body followed
- * by a line `limited: <status>`, the status `limited` answered, as a provider judging a response limited does. The plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
+ * by a line `limited: <status>`, the status `limited` answered, as a provider judging a response limited does; with an
+ * `again` argument it then GETs the url once more under the same route key and answers that body on a line after. The plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
  */
 
 #if !defined(_WIN32)
@@ -249,6 +250,22 @@ static weivel_c_status fail(weivel_c_operation_answer *answer, const char *reaso
     return WEIVEL_C_STATUS_FAILED;
 }
 
+/** `first`, a line break and `second`, both freed; a refusal of `second` stands alone, and NULL out of memory. */
+static char *followed_by(char *first, char *second) {
+    if (second == NULL || strncmp(second, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) == 0) {
+        free(first);
+        return second;
+    }
+    size_t capacity = strlen(first) + strlen(second) + 2;
+    char *both = malloc(capacity);
+    if (both != NULL) {
+        snprintf(both, capacity, "%s\n%s", first, second);
+    }
+    free(first);
+    free(second);
+    return both;
+}
+
 /** GETs the arguments' `url`, with the arguments' `key` as its route key when `routed`, reporting it limited as asked. */
 static weivel_c_status fetch_as(const activation *self, const weivel_standard_value *arguments, int routed,
                                 weivel_c_operation_answer *answer) {
@@ -265,6 +282,11 @@ static weivel_c_status fetch_as(const activation *self, const weivel_standard_va
     char *route_key = key == NULL ? NULL : copy_of(key->text, key->length);
     fetching asked = {target, route_key, routed && text_member(arguments, "limited") != NULL};
     char *text = target == NULL || (key != NULL && route_key == NULL) ? NULL : fetched(service, &asked);
+    if (text != NULL && routed && text_member(arguments, "again") != NULL &&
+        strncmp(text, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) != 0) {
+        asked.limited = 0;
+        text = followed_by(text, fetched(service, &asked));
+    }
     free(target);
     free(route_key);
     if (text != NULL && strncmp(text, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) == 0) {
