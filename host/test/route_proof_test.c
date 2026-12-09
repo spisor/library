@@ -1,28 +1,30 @@
 /**
  * @file
- * forebay's proxy-pool, built from the checkout repo.json pins, run by spisor-host in the c-host layer beside the C
- * fixture plugin as a provider asking through its scope's `http`. The provider reaches a name no resolver knows over
- * plain http, so only a proxy can carry it there: each listed proxy is a loopback fixture carrying every request to
- * one loopback server, and its log shows which one carried a request. A world without proxy-pool shows the provider
- * making the same calls unaware: its request goes directly and `limited` answers NONE.
+ * A route through the real host: spisor-host runs an action of the C fixture plugin, a provider asking through its
+ * scope's `http`, in the c-host layer beside the C route fixture, which reads its proxies through its scope's config,
+ * registers through its scope's routes and answers the first proxy until it hears that proxy limited. The provider
+ * reaches a name no resolver knows over plain http, so only a proxy can carry it there: each proxy is a loopback
+ * fixture carrying every request to one loopback server, and its log shows which one carried a request. A world with
+ * no route plugin shows the provider making the same calls unaware: its request goes directly and `limited` answers
+ * NONE.
  */
 
 #include "c_plugin_fixture.h"
 
 #include "http_fixture.h"
 #include "runtime/http.h"
+#include "runtime/routes.h"
 
 #define PROVIDER "fixture-provider"
-#define POOL "proxy-pool"
-#define POOL_VERSION "0.1.0"
+#define ROUTER "route-fixture"
+#define ROUTER_VERSION "1.0.0"
 #define ROUTE_KEY "account-1"
 #define TARGET_HOST "tunnel-target.invalid"
-#define GREETING "hello through the pool"
-#define STORE "plugins/" POOL "/" POOL ".json"
+#define GREETING "hello through the route"
 #define ACTION_BYTES 1024
 #define MEMBER_BYTES 4096
 
-/** The loopback server every request reaches, and the two proxies the pool lists, in its order. */
+/** The loopback server every request reaches, and the two proxies the route lists, in its order. */
 typedef struct loopback {
     http_fixture *server;
     http_fixture *first;
@@ -39,77 +41,58 @@ static void origin_of(const http_fixture *fixture, char *origin, size_t capacity
     snprintf(origin, capacity, "http://127.0.0.1:%u", (unsigned)http_fixture_port(fixture));
 }
 
-/** An action calling the provider's fetch-routed for url with the route key, reporting the response limited if asked. */
-static void routed_action(char *text, size_t capacity, const char *name, const char *url, int limited) {
-    snprintf(text, capacity,
-             "\"%s\": {\"call\": {\"service\": \"" PROVIDER ":fetcher\", \"method\": \"fetch-routed\", "
-             "\"argument\": {\"url\": \"%s\", \"key\": \"" ROUTE_KEY "\"%s}}}",
-             name, url, limited ? ", \"limited\": \"yes\"" : "");
-}
-
 /**
- * The C fixture plugin as PROVIDER: its access one network connect target, `setting:api`, the setting naming url's
- * origin, and two actions, fetch-limited reporting its response limited and fetch-again not.
+ * The C fixture plugin as PROVIDER: its access one network connect target, `setting:api`, the setting naming `api`,
+ * and the action fetch-limited, which GETs url under the route key, reports the response limited, then GETs it again.
  */
 static void list_provider(host_world *world, const char *api, const char *url) {
-    char limited[ACTION_BYTES];
-    char again[ACTION_BYTES];
+    char action[ACTION_BYTES];
     char members[MEMBER_BYTES];
-    routed_action(limited, sizeof limited, "fetch-limited", url, 1);
-    routed_action(again, sizeof again, "fetch-again", url, 0);
+    snprintf(action, sizeof action,
+             "\"fetch-limited\": {\"call\": {\"service\": \"" PROVIDER ":fetcher\", \"method\": \"fetch-routed\", "
+             "\"argument\": {\"url\": \"%s\", \"key\": \"" ROUTE_KEY "\", \"limited\": \"yes\", \"again\": \"yes\"}}}",
+             url);
     snprintf(members, sizeof members,
              ", \"config\": {\"name\": \"" PROVIDER "\", \"defaults\": {\"api\": \"%s\"}}, "
              "\"settings\": {\"api\": {\"type\": \"text\"}}, "
              "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}], "
-             "\"actions\": {%s, %s}",
-             api, limited, again);
+             "\"actions\": {%s}",
+             api, action);
     list_c_plugin(world, PROVIDER, "c", "fetcher", "[\"" RUNTIME_HTTP_SERVICE "\"]", members);
 }
 
-/**
- * proxy-pool's own plugin.json with the user's settings as its defaults: both proxies listed, each placed in the
- * provider's scope, which alone is automatic, so a pool that read no setting, or placed every proxy in the global
- * scope, would choose none.
- */
-static void list_pool(host_world *world, const loopback *proxies) {
+/** The C route fixture as ROUTER in c: its `proxies` setting, the user's, holding the two proxies' origins. */
+static void list_router(host_world *world, const loopback *proxies) {
     install_base *base = &world->base;
     char first[64];
     char second[64];
+    char manifest[MEMBER_BYTES];
+    const char *library = file_name_of(ROUTE_FIXTURE_PLUGIN_PATH);
     origin_of(proxies->first, first, sizeof first);
     origin_of(proxies->second, second, sizeof second);
-    char *manifest_text = read_text_file(PROXY_POOL_MANIFEST_PATH);
-    cJSON *manifest = manifest_text == NULL ? NULL : cJSON_Parse(manifest_text);
-    CHECK(manifest != NULL);
-    cJSON *defaults = cJSON_CreateObject();
-    cJSON *listed = cJSON_AddArrayToObject(defaults, "proxies");
-    cJSON_AddItemToArray(listed, cJSON_CreateString(first));
-    cJSON_AddItemToArray(listed, cJSON_CreateString(second));
-    cJSON *modes = cJSON_AddObjectToObject(defaults, "modes");
-    cJSON_AddStringToObject(modes, "default", "disabled");
-    cJSON_AddStringToObject(modes, "provider:" PROVIDER, "automatic");
-    cJSON_AddObjectToObject(defaults, "manualSelection");
-    cJSON *scopes = cJSON_AddObjectToObject(defaults, "scopes");
-    cJSON_AddStringToObject(scopes, first, "provider:" PROVIDER);
-    cJSON_AddStringToObject(scopes, second, "provider:" PROVIDER);
-    cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(manifest, "config"), "defaults", defaults);
-    char *written = cJSON_Print(manifest);
-    char *folder = runtime_joined(base->root, "inputs/" POOL);
-    write_in(folder, "plugin.json", written);
+    snprintf(manifest, sizeof manifest,
+             "{\"id\": \"" ROUTER "\", \"importName\": \"" ROUTER "\", \"api\": 1, \"version\": \"" ROUTER_VERSION
+             "\", \"language\": \"c\", \"entry\": \"%s\", "
+             "\"services\": {\"consumes\": [\"" RUNTIME_ROUTES_SERVICE "\", \"weivel.config\"]}, "
+             "\"config\": {\"name\": \"" ROUTER "\", \"defaults\": {\"proxies\": [\"%s\", \"%s\"]}}, "
+             "\"settings\": {\"proxies\": {\"type\": \"list\"}}, "
+             "\"access\": [{\"kind\": \"network\", \"mode\": \"route\", \"target\": \"any\"}, "
+             "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"setting:proxies\"}]}",
+             library, first, second);
+    char *folder = runtime_joined(base->root, "inputs/" ROUTER);
+    write_in(folder, "plugin.json", manifest);
     char *manifest_path = runtime_joined(folder, "plugin.json");
-    cJSON *item = catalog_item(base, POOL, "plugin", "c", POOL_VERSION);
-    list_platform_copy(base, item, POOL, POOL_VERSION, "plugin.json", manifest_path);
-    list_platform_copy(base, item, POOL, POOL_VERSION, file_name_of(PROXY_POOL_PLUGIN_PATH), PROXY_POOL_PLUGIN_PATH);
+    cJSON *item = catalog_item(base, ROUTER, "plugin", "c", ROUTER_VERSION);
+    list_platform_copy(base, item, ROUTER, ROUTER_VERSION, "plugin.json", manifest_path);
+    list_platform_copy(base, item, ROUTER, ROUTER_VERSION, library, ROUTE_FIXTURE_PLUGIN_PATH);
     spisor_memory_release(manifest_path);
     spisor_memory_release(folder);
-    cJSON_free(written);
-    cJSON_Delete(manifest);
-    spisor_memory_release(manifest_text);
 }
 
 /** A loader requiring the plugins `required` names, run by the build's c-host over the runtime that takes plain http. */
 static void install_world(host_world *world, const char *label, const char *required, const loopback *proxies,
                           const char *api, const char *url) {
-    start_world_at(world, "proxy-pool-proof", label);
+    start_world_at(world, "route-proof", label);
     install_fake_application(world);
     install_base *base = &world->base;
     list_native_spisor_host(base, "1.0.0");
@@ -120,7 +103,7 @@ static void install_world(host_world *world, const char *label, const char *requ
     list_loader_requiring(base, LOADER_ID, "1.0.0", application, "[]", 0, "[]", required);
     list_provider(world, api, url);
     if (proxies != NULL) {
-        list_pool(world, proxies);
+        list_router(world, proxies);
     }
     list_file(base, catalog_item(base, "forebay-library", "library", NULL, "0.1.2"), "forebay-library", "0.1.2",
               "package.json", "{\"version\": \"0.1.2\"}", 1);
@@ -129,30 +112,16 @@ static void install_world(host_world *world, const char *label, const char *requ
     CHECK(world_install(world, NULL, world->bin) == 0);
 }
 
-/** Runs the provider's action, expecting it to answer the greeting and, when `limited` is given, that line too. */
-static void expect_action(host_world *world, const char *action, const char *limited, const char *label) {
+/** Runs the provider's fetch-limited, expecting `expected` in what it printed, its answer as JSON text. */
+static void expect_action(host_world *world, const char *expected, const char *label) {
     program run;
-    int code = run_action(world, &run, PROVIDER, action);
+    int code = run_action(world, &run, PROVIDER, "fetch-limited");
     if (code != 0) {
-        fprintf(stderr, "%s: %s answered %d: %s\n%s\n", label, action, code, run.out, run.err);
+        fprintf(stderr, "%s: fetch-limited answered %d: %s\n%s\n", label, code, run.out, run.err);
         check_failures++;
     }
-    expect_contains(run.out, GREETING, label);
-    if (limited != NULL) {
-        expect_contains(run.out, limited, label);
-    }
+    expect_contains(run.out, expected, label);
     program_free(&run);
-}
-
-/** How many requests for the target a proxy's log holds, each a CONNECT or an absolute-form request. */
-static size_t requests_for_target(const char *log) {
-    size_t count = 0;
-    for (const char *at = log == NULL ? NULL : strstr(log, TARGET_HOST); at != NULL; at = strstr(at + 1, TARGET_HOST)) {
-        size_t before = (size_t)(at - log);
-        count += (before >= strlen("CONNECT ") && strncmp(at - strlen("CONNECT "), "CONNECT ", strlen("CONNECT ")) == 0) ||
-                 (before >= strlen(" http://") && strncmp(at - strlen(" http://"), " http://", strlen(" http://")) == 0);
-    }
-    return count;
 }
 
 static size_t occurrences(const char *text, const char *needle) {
@@ -163,20 +132,18 @@ static size_t occurrences(const char *text, const char *needle) {
     return count;
 }
 
-static double stat_of(const cJSON *store, const char *proxy, const char *name) {
-    const cJSON *stats = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(store, "stats"), proxy);
-    const cJSON *value = cJSON_GetObjectItemCaseSensitive(stats, name);
-    return cJSON_IsNumber(value) ? value->valuedouble : -1;
+/** How many requests for the target a proxy's log holds, each a CONNECT or an absolute-form request. */
+static size_t requests_for_target(const char *log) {
+    return occurrences(log, "CONNECT " TARGET_HOST ":") + occurrences(log, " http://" TARGET_HOST ":");
 }
 
 /**
- * (1) proxy-pool activates, reads its settings through the real config and registers through the real routes, and
- * (2) the provider's request is answered through the proxy it chose, the first listed; (3) the provider reports that
- * response limited, and its next request goes through the second; (4) the pool's deactivation ends its route, which
- * the host answers OK: only then does it write what the store does not hold yet, the second proxy's success, heard
- * within ten seconds of the write its assignment made.
+ * (1) The route plugin runs in the provider's action's layer, reads its proxies through the real config and registers
+ * through the real routes; (2) the provider's request succeeds through the first proxy; (3) the provider reports that
+ * response limited, and its next request goes through the second; (4) the route plugin's deactivation ends its route,
+ * which the host answers OK.
  */
-static void requests_leave_through_the_pools_proxies_and_a_limit_moves_the_next(void) {
+static void a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next(void) {
     loopback proxies;
     proxies.server = start_greeting_server();
     proxies.first = http_fixture_start_carrying_proxy(http_fixture_port(proxies.server));
@@ -186,21 +153,16 @@ static void requests_leave_through_the_pools_proxies_and_a_limit_moves_the_next(
     snprintf(url, sizeof url, "http://" TARGET_HOST ":%u/greeting", (unsigned)http_fixture_port(proxies.server));
     snprintf(api, sizeof api, "http://" TARGET_HOST ":%u", (unsigned)http_fixture_port(proxies.server));
     host_world world;
-    install_world(&world, "pooled", "[\"" POOL "\", \"" PROVIDER "\"]", &proxies, api, url);
-    expect_action(&world, "fetch-limited", "limited: OK", "the first request, reported limited");
-    expect_action(&world, "fetch-again", NULL, "the next request");
-    char second[64];
-    origin_of(proxies.second, second, sizeof second);
-    char first[64];
-    origin_of(proxies.first, first, sizeof first);
-    cJSON *store = json_in(world.base.cache, STORE);
-    if (stat_of(store, second, "checks") != 1) {
-        fprintf(stderr, "the store holds %.0f checks for the second proxy, expected the one heard before the route "
-                        "ended\n", stat_of(store, second, "checks"));
+    install_world(&world, "routed", "[\"" ROUTER "\", \"" PROVIDER "\"]", &proxies, api, url);
+    expect_action(&world, GREETING "\\nlimited: OK\\n" GREETING, "both requests, the first reported limited");
+    char *steps = read_text_file(world.activations);
+    expect_contains(steps, ROUTER " registered", "the route registered in the action's layer");
+    expect_contains(steps, ROUTER " unregistered OK", "the route ended with the host's OK");
+    if (strstr(steps, "unregister answered") != NULL) {
+        fprintf(stderr, "the host did not answer OK to the route's end:\n%s\n", steps);
         check_failures++;
     }
-    CHECK(stat_of(store, first, "ipRateLimitHits") == 1);
-    cJSON_Delete(store);
+    spisor_memory_release(steps);
     finish_world(&world);
     char *first_log = http_fixture_stop(proxies.first);
     char *second_log = http_fixture_stop(proxies.second);
@@ -216,8 +178,8 @@ static void requests_leave_through_the_pools_proxies_and_a_limit_moves_the_next(
     spisor_memory_release(server_log);
 }
 
-/** (5) Without proxy-pool the provider makes the same calls unaware: its request goes directly, and limited answers NONE. */
-static void without_the_pool_a_request_goes_directly_and_limited_answers_none(void) {
+/** (5) With no route plugin the provider makes the same calls unaware: its requests go directly, limited answers NONE. */
+static void without_a_route_plugin_requests_go_directly_and_limited_answers_none(void) {
     http_fixture *server = start_greeting_server();
     char url[160];
     char api[160];
@@ -225,18 +187,18 @@ static void without_the_pool_a_request_goes_directly_and_limited_answers_none(vo
     snprintf(api, sizeof api, "http://127.0.0.1:%u", (unsigned)http_fixture_port(server));
     host_world world;
     install_world(&world, "direct", "[\"" PROVIDER "\"]", NULL, api, url);
-    expect_action(&world, "fetch-limited", "limited: NONE", "the request with no pool installed");
+    expect_action(&world, GREETING "\\nlimited: NONE\\n" GREETING, "both requests with no route plugin");
     finish_world(&world);
     char *server_log = http_fixture_stop(server);
-    CHECK(occurrences(server_log, "GET /greeting ") == 1);
+    CHECK(occurrences(server_log, "GET /greeting ") == 2);
     spisor_memory_release(server_log);
 }
 
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
-    requests_leave_through_the_pools_proxies_and_a_limit_moves_the_next();
-    without_the_pool_a_request_goes_directly_and_limited_answers_none();
+    a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next();
+    without_a_route_plugin_requests_go_directly_and_limited_answers_none();
     expect_user_path_unchanged(&guard);
-    return check_summary("proxy_pool_proof_test");
+    return check_summary("route_proof_test");
 }
