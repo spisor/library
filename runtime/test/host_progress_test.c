@@ -949,7 +949,7 @@ static started_run acting_with_result(const char *label) {
     return run;
 }
 
-static void an_action_writes_its_result_as_json_to_the_path_it_was_given(void) {
+static void an_action_writes_its_result_or_why_it_failed_as_json_to_the_path_it_was_given(void) {
     weivel_standard_value hello = {WEIVEL_STANDARD_VALUE_TEXT, 0, 0.0, "hello", 5, NULL, NULL, 0};
     weivel_standard_value nothing = {WEIVEL_STANDARD_VALUE_NONE, 0, 0.0, NULL, 0, NULL, NULL, 0};
     started_run run = acting_with_result("action-result-written");
@@ -970,7 +970,7 @@ static void an_action_writes_its_result_as_json_to_the_path_it_was_given(void) {
     CHECK(tell_finished(NULL, "it threw", NULL) == WEIVEL_STATUS_OK);
     release_run(&run);
     stop_expecting(RUNTIME_HOST_EXIT_FAILED, "an action with a result path that threw");
-    CHECK(!exists_in(state, RESULT_REST));
+    expect_text_in(state, RESULT_REST, "\"it threw\"", "why the action failed, written so the user is told");
     finish_base();
 }
 
@@ -1391,7 +1391,7 @@ int main(void) {
     outcomes_that_are_not_the_plans_are_malformed();
     a_second_started_is_refused_and_fails_the_run();
     an_action_answers_its_exit_code_as_it_ended();
-    an_action_writes_its_result_as_json_to_the_path_it_was_given();
+    an_action_writes_its_result_or_why_it_failed_as_json_to_the_path_it_was_given();
     an_action_writes_no_result_over_anything_already_at_its_path();
     an_action_writes_no_result_through_a_results_folder_that_is_a_link();
     an_action_writes_no_result_through_a_dangling_link_at_its_path();

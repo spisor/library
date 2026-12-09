@@ -4,11 +4,8 @@
  * each activation is appended to the file C_FIXTURE_ACTIVATIONS_VARIABLE names, and every service its manifest provides
  * is registered as methods offering `greet` and `fetch`. `greet` answers "hello, <name>, from <import name>", the name
  * its arguments' `name` gives, or "hello from <import name>" without one. `fetch` GETs its arguments' `url` through the
- * `http` its scope offers it and answers the whole body as text, or "refused: <detail>" when the http refused. The
- * plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
- *
- * @implNote `fetch` answers a refusal as its result rather than as a failure, since a run that tells `finished` of a
- * failure leaves the action nothing to print, and the test reads what the http said.
+ * `http` its scope offers it and answers the whole body as text, or fails with "refused: <detail>" when the http
+ * refused. The plugin whose import name C_FIXTURE_SLOW_VARIABLE names takes SLOW_ACTIVATION_MILLISECONDS to activate.
  */
 
 #if !defined(_WIN32)
@@ -148,12 +145,14 @@ static char *copy_of(const char *text, size_t length) {
     return copy;
 }
 
+#define REFUSED_PREFIX "refused: "
+
 static char *refused_text(const spisor_refusal *refusal) {
     const char *detail = refusal->detail == NULL ? "no detail given" : refusal->detail;
     size_t capacity = strlen(detail) + 16;
     char *text = malloc(capacity);
     if (text != NULL) {
-        snprintf(text, capacity, "refused: %s", detail);
+        snprintf(text, capacity, REFUSED_PREFIX "%s", detail);
     }
     return text;
 }
@@ -222,6 +221,12 @@ static weivel_c_status fetch(void *data, const weivel_standard_value *arguments,
     char *target = copy_of(url->text, url->length);
     char *text = target == NULL ? NULL : fetched(service, target);
     free(target);
+    if (text != NULL && strncmp(text, REFUSED_PREFIX, strlen(REFUSED_PREFIX)) == 0) {
+        answer->reason = text;
+        answer->release = release_text;
+        answer->release_data = text;
+        return WEIVEL_C_STATUS_FAILED;
+    }
     return answer_text(answer, text);
 }
 

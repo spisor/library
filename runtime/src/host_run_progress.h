@@ -63,8 +63,8 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
 
 /**
  * Records how the ACTION run's action ended, `failure` NULL when it answered with `result`: a run given a result path
- * first writes the result there as runtime_write_result does, and the run's exit code becomes 0 when it answered and
- * its result was written, and RUNTIME_HOST_EXIT_FAILED when it threw.
+ * first writes there, as runtime_write_result does, the result, or the failure as a text, so the user is told why, and
+ * the run's exit code becomes 0 when it answered and RUNTIME_HOST_EXIT_FAILED when it threw.
  *
  * @return OK; MALFORMED for a result that is no well-formed value tree; REFUSED for a SERVE run, which runs no action,
  * a run whose started has not answered OK, a second finished, and a result that cannot be written to its path;
