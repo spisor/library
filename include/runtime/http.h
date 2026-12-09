@@ -9,12 +9,19 @@
  *
  * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
  * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
- * `setting:<key>` is the url the plugin's setting `key` holds, read through the plugin's own config at each `open`, so
- * a changed setting is honoured without a restart; any other target is an https url. Such a setting is the user's: the
+ * `setting:<key>` is the url the plugin's setting `key` holds, or each text of the list it holds, read through the
+ * plugin's own config at each `open`, so a changed setting is honoured without a restart; any other target is an https
+ * url. Such a setting is the user's: the
  * plugin's own `config.set` refuses it, so a plugin cannot grant itself a target. A request through a proxy is checked
  * against its url, and the proxy's own origin must be one of those targets too. A redirect is followed only to an
  * origin the same check allows, so every hop is one the plugin's access names. The request is copied before it is
  * checked, and the copy is what is sent.
+ *
+ * Routes. A request naming no proxy of its own leaves the way the route registered through runtime's `routes`
+ * (runtime/routes.h) chooses, when one is: directly, or through a proxy the route plugin's access names, every hop's
+ * destination still checked against this plugin's access. A route that refuses, fails or chooses a proxy its plugin's
+ * access does not name refuses the request, naming the route plugin, so a request meant to leave through a proxy never
+ * goes directly. A request naming its own proxy is never routed, nor is any request of the route plugin itself.
  *
  * Refusals name a url's origin alone, never its path or query, where a key may sit.
  *
@@ -60,8 +67,8 @@ typedef struct runtime_http_cancel runtime_http_cancel;
  * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
  * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; `proxy`, an `http://host:port` the
  * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
- * when given; and `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none. First
- * shape ends at `cancel`.
+ * when given; `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none; and
+ * `route_key`, opaque text the route is asked with, such as an account id, NULL for none. First shape ends at `cancel`.
  */
 typedef struct runtime_http_request {
     uint32_t size;
@@ -85,6 +92,7 @@ typedef struct runtime_http_request {
     const char *proxy_user;
     const char *proxy_password;
     runtime_http_cancel *cancel;
+    const char *route_key;
 } runtime_http_request;
 
 /** One header the request asked for: its `name`, and the `value` the response sent, NULL when it sent none. */
@@ -134,7 +142,8 @@ typedef struct runtime_http {
      * name, for a cancel already cancelled, and for a scope already holding RUNTIME_HTTP_OPEN_RESPONSES open responses
      * or already released; REFUSED once its cancel was cancelled while it waited, its refusal saying so; REFUSED for a
      * redirect to an origin the access does not name, which is never contacted, and for a transfer that ended before
-     * its head; OUT_OF_MEMORY.
+     * its head; REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it was
+     * asked, or chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);
@@ -166,6 +175,14 @@ typedef struct runtime_http {
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);
     void (*release_cancel)(void *context, runtime_http_cancel *cancel);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
+    /**
+     * Reports an open response as limited by the address it came from, as a server answering too many requests from
+     * one address does, so the route that chose its way hears it.
+     *
+     * @return OK, the route told unless it ended meanwhile; MALFORMED for no open response or one no route chose a way
+     * for; REFUSED once the scope was released.
+     */
+    spisor_status (*limited)(void *context, const runtime_http_response *response, spisor_refusal *refusal);
 } runtime_http;
 
 #ifdef __cplusplus

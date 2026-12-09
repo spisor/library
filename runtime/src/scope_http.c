@@ -7,10 +7,13 @@
 #include "http_access.h"
 #include "http_transfer.h"
 #include "plugin_scope.h"
+#include "scope_routes.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
+#include "thread.h"
 
 #define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, cancel)
+#define ROUTE_KEY_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, route_key)
 #define RESPONSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_response, storage)
 #define CHUNK_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_chunk, storage)
 #define REQUEST_HEADER "runtime/http.h's runtime_http_request"
@@ -20,10 +23,11 @@
  * release even after the scope was released, and it is listed in the scope before its transfer starts, so the scope's
  * release ends it even while its `open` still waits. It is freed when its last reference drops: the one its `open`
  * took, which the response's release or a failed `open` gives back, and the one the scope's release holds while it
- * waits for the transfer to end.
+ * waits for the transfer to end. `way` is the way a route chose for it, empty when none did.
  */
 struct runtime_scope_response {
     runtime_http_transfer *transfer;
+    runtime_route_way way;
     runtime_plugin_scope *scope;
     int listed;
     struct runtime_scope_response *previous;
@@ -37,6 +41,7 @@ static void drop_response(runtime_scope_response *response) {
         return;
     }
     runtime_http_transfer_free(response->transfer);
+    runtime_route_way_free(&response->way);
     runtime_plugin_scope_release(response->scope);
     spisor_memory_release(response);
 }
@@ -162,12 +167,13 @@ static runtime_scope_response *new_response(runtime_plugin_scope *scope, runtime
 }
 
 /**
- * Starts a prepared transfer the access check passed, in one of the scope's places, into `*opened`. The response holds
- * the scope and is listed before the transfer starts, since the start waits on the network and the scope may be
- * released meanwhile; the release then ends the transfer and this open answers REFUSED.
+ * Starts a prepared transfer the access check passed, in one of the scope's places, into `*opened`, setting `*failed`
+ * when it failed on the network before its head. The response holds the scope and is listed before the transfer
+ * starts, since the start waits on the network and the scope may be released meanwhile; the release then ends the
+ * transfer and this open answers REFUSED.
  */
 static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_transfer *transfer,
-                                    runtime_scope_response **opened, spisor_refusal *refusal) {
+                                    runtime_scope_response **opened, int *failed, spisor_refusal *refusal) {
     spisor_status status = take_place(&scope->responses, refusal);
     if (status != SPISOR_OK) {
         runtime_http_transfer_free(transfer);
@@ -184,9 +190,64 @@ static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_tr
         status = runtime_http_transfer_start(transfer, may_reach, scope, refusal);
     }
     if (status != SPISOR_OK) {
+        *failed = runtime_http_transfer_failed((*opened)->transfer);
         unlist_response(&scope->responses, *opened);
         drop_response(*opened);
         *opened = NULL;
+    }
+    return status;
+}
+
+/** The request's route key when its `size` reaches it, else NULL. */
+static const char *route_key_of(const runtime_http_request *request) {
+    return spisor_has_shape(request->size, ROUTE_KEY_SHAPE) ? request->route_key : NULL;
+}
+
+/**
+ * Asks the route which way a request naming no proxy of its own leaves, into `way`, and sends the transfer through the
+ * proxy it chose; a request naming its own proxy is never routed.
+ */
+static spisor_status route_transfer(const runtime_plugin_scope *scope, const runtime_http_request *request,
+                                    runtime_http_transfer *transfer, runtime_route_way *way, spisor_refusal *refusal) {
+    spisor_status status;
+    if (runtime_http_transfer_proxy(transfer) != NULL) {
+        return SPISOR_OK;
+    }
+    status = runtime_routes_choose(scope, runtime_http_transfer_url(transfer), route_key_of(request), way, refusal);
+    if (status == SPISOR_NONE) {
+        return SPISOR_OK;
+    }
+    if (status == SPISOR_OK && way->proxy != NULL &&
+        !runtime_http_transfer_route_through(transfer, way->proxy, way->proxy_user, way->proxy_password)) {
+        runtime_route_way_free(way);
+        status = SPISOR_OUT_OF_MEMORY;
+    }
+    return status;
+}
+
+static uint64_t milliseconds_since(double started) {
+    double elapsed = runtime_clock_milliseconds() - started;
+    return elapsed > 0.0 ? (uint64_t)elapsed : 0;
+}
+
+/**
+ * Starts the transfer and tells the route that chose its way, if one did, whether it reached its head, then hands the
+ * way to the response, which keeps it for `limited`.
+ */
+static spisor_status start_routed(runtime_plugin_scope *scope, runtime_http_transfer *transfer, runtime_route_way *way,
+                                  runtime_scope_response **opened, spisor_refusal *refusal) {
+    double sent = runtime_clock_milliseconds();
+    int failed = 0;
+    spisor_status status = start_in_scope(scope, transfer, opened, &failed, refusal);
+    if (status == SPISOR_OK) {
+        runtime_routes_hear(way, RUNTIME_ROUTE_SUCCEEDED, milliseconds_since(sent));
+        (*opened)->way = *way;
+        memset(way, 0, sizeof *way);
+    } else {
+        if (failed) {
+            runtime_routes_hear(way, RUNTIME_ROUTE_FAILED, 0);
+        }
+        runtime_route_way_free(way);
     }
     return status;
 }
@@ -197,7 +258,9 @@ static spisor_status open_response(void *context, const runtime_http_request *re
     runtime_plugin_scope *scope = context;
     runtime_http_transfer *transfer = NULL;
     runtime_scope_response *opened = NULL;
+    runtime_route_way way;
     spisor_status status = check_request(request, response, refusal);
+    memset(&way, 0, sizeof way);
     if (status == SPISOR_OK) {
         transfer = runtime_http_transfer_prepare(request);
         status = transfer == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
@@ -205,12 +268,14 @@ static spisor_status open_response(void *context, const runtime_http_request *re
     if (status == SPISOR_OK) {
         status = runtime_http_check_access(scope, runtime_http_transfer_url(transfer),
                                            runtime_http_transfer_proxy(transfer), refusal);
-        if (status != SPISOR_OK) {
-            runtime_http_transfer_free(transfer);
-        }
     }
     if (status == SPISOR_OK) {
-        status = start_in_scope(scope, transfer, &opened, refusal);
+        status = route_transfer(scope, request, transfer, &way, refusal);
+    }
+    if (status != SPISOR_OK) {
+        runtime_http_transfer_free(transfer);
+    } else {
+        status = start_routed(scope, transfer, &way, &opened, refusal);
     }
     if (status != SPISOR_OK) {
         return status;
@@ -246,6 +311,22 @@ static spisor_status read_chunk(void *context, const runtime_http_response *resp
         runtime_zero_beyond(chunk, sizeof *chunk);
     }
     return status;
+}
+
+/** Tells the route that chose the response's way that the plugin judged it limited by the address it came from. */
+static spisor_status report_limited(const runtime_http_response *response, spisor_refusal *refusal) {
+    const runtime_scope_response *opened;
+    if (!is_open(response)) {
+        return spisor_refuse_shape(refusal, "http's limited");
+    }
+    opened = response->storage;
+    if (opened->way.route == NULL) {
+        return spisor_refuse_as(refusal, SPISOR_MALFORMED,
+                                "http's limited was called on a response no route chose a way for",
+                                "report only a response a route chose a way for as limited");
+    }
+    runtime_routes_hear(&opened->way, RUNTIME_ROUTE_LIMITED, 0);
+    return SPISOR_OK;
 }
 
 static spisor_status open_cancel(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal) {
@@ -320,6 +401,18 @@ static spisor_status entered_read_chunk(void *context, const runtime_http_respon
     return status;
 }
 
+static spisor_status entered_report_limited(void *context, const runtime_http_response *response,
+                                            spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
+        status = report_limited(response, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, NULL, before, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
 static spisor_status entered_open_cancel(void *context, runtime_http_cancel **cancel, spisor_refusal *refusal) {
     spisor_status status = runtime_plugin_scope_enter(context, refusal);
     if (status == SPISOR_OK) {
@@ -360,9 +453,11 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     http->release_chunk = release_chunk;
     http->release_cancel = release_cancel;
     http->release_refusal = runtime_plugin_scope_release_spisor_refusal;
-    scope->service.id = RUNTIME_HTTP_SERVICE;
-    scope->service.definition = http;
-    scope->service.description = runtime_http_description();
+    http->limited = entered_report_limited;
+    scope->services[0].id = RUNTIME_HTTP_SERVICE;
+    scope->services[0].definition = http;
+    scope->services[0].description = runtime_http_description();
+    scope->service_count = 1;
 }
 
 /**

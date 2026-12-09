@@ -544,6 +544,39 @@ runtime_http_transfer *runtime_http_transfer_prepare(const runtime_http_request 
     return new_transfer(request);
 }
 
+int runtime_http_transfer_route_through(runtime_http_transfer *transfer, const char *proxy, const char *proxy_user,
+                                        const char *proxy_password) {
+    char *proxy_copy = copy_text(proxy);
+    char *user_copy = copy_text(proxy_user);
+    char *password_copy = copy_text(proxy_password);
+    if (!copied(proxy, proxy_copy) || !copied(proxy_user, user_copy) || !copied(proxy_password, password_copy)) {
+        spisor_memory_release(proxy_copy);
+        spisor_memory_release(user_copy);
+        free_secret_text(password_copy);
+        return 0;
+    }
+    spisor_memory_release(transfer->owned.proxy);
+    spisor_memory_release(transfer->owned.proxy_user);
+    free_secret_text(transfer->owned.proxy_password);
+    transfer->owned.proxy = proxy_copy;
+    transfer->owned.proxy_user = user_copy;
+    transfer->owned.proxy_password = password_copy;
+    transfer->request.proxy = proxy_copy;
+    transfer->request.proxy_user = user_copy;
+    transfer->request.proxy_password = password_copy;
+    return 1;
+}
+
+int runtime_http_transfer_failed(runtime_http_transfer *transfer) {
+    int failed;
+    runtime_mutex_lock(&transfer->lock);
+    failed = transfer->thread_started && transfer->end.ended && !transfer->head_arrived && !transfer->cancelled &&
+             !transfer->hop.refused && !transfer->out_of_memory && transfer->expired == LIMIT_NONE &&
+             transfer->end.outcome != DOWNLOAD_OUT_OF_MEMORY && transfer->end.outcome != DOWNLOAD_CANCELLED;
+    runtime_mutex_unlock(&transfer->lock);
+    return failed;
+}
+
 const char *runtime_http_transfer_url(const runtime_http_transfer *transfer) {
     return transfer->owned.url;
 }

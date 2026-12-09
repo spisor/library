@@ -10,6 +10,7 @@
 #include "allocation.h"
 #include "check.h"
 #include "hooks.h"
+#include "http_access.h"
 #include "http_fixture.h"
 #include "paths.h"
 #include "pause.h"
@@ -470,6 +471,176 @@ static void a_target_naming_a_secret_setting_is_refused(void) {
     CHECK(holds(refusal.detail, "secret setting api"));
     scopes->release_refusal(scopes->context, &refusal);
     spisor_memory_release(manifest);
+}
+
+/** Writes a plugin `id` whose access is the JSON array `access`, its list setting `servers` defaulting to `servers`. */
+static char *list_manifest(const char *id, const char *access, const char *servers) {
+    char text[2048];
+    char name[96];
+    snprintf(text, sizeof text,
+             "{\"id\": \"%s\", \"config\": {\"name\": \"%s\", \"defaults\": {\"servers\": %s}}, "
+             "\"settings\": {\"servers\": {\"type\": \"list\"}}, \"access\": %s}",
+             id, id, servers, access);
+    snprintf(name, sizeof name, "%s.json", id);
+    return write_manifest(&place, name, text);
+}
+
+#define SERVERS_ACCESS "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:servers\"}]"
+
+/** Sets `servers` of the plugin `name` to the JSON `list` the way the user does, in its access store. */
+static void set_servers_as_the_user(const char *name, const char *list) {
+    char file[128];
+    char text[1024];
+    char *folder = access_store_folder();
+    snprintf(file, sizeof file, "%s.json", name);
+    snprintf(text, sizeof text, "{\"servers\": %s}", list);
+    spisor_memory_release(touch_file(folder, file, text, 0644));
+    spisor_memory_release(folder);
+}
+
+/** A list setting reads each text in it as one target, skipping anything else, and allows nothing it does not name. */
+static void a_list_setting_allows_each_of_its_origins_and_nothing_else(void) {
+    http_route route = small_route();
+    http_fixture *first = http_fixture_start(&route, 1);
+    http_fixture *second = http_fixture_start(&route, 1);
+    http_fixture *other = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char first_url[128];
+    char second_url[128];
+    char other_url[128];
+    char servers[512];
+    url_of(first_url, sizeof first_url, "http", http_fixture_port(first), "/small");
+    url_of(second_url, sizeof second_url, "http", http_fixture_port(second), "/small");
+    url_of(other_url, sizeof other_url, "http", http_fixture_port(other), "/small");
+    snprintf(servers, sizeof servers, "[\"http://127.0.0.1:%u\", \"http://127.0.0.1:%u\"]",
+             (unsigned)http_fixture_port(first), (unsigned)http_fixture_port(second));
+    char *manifest = list_manifest("lister", SERVERS_ACCESS, servers);
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    CHECK(http != NULL);
+    if (http != NULL) {
+        CHECK(access_lets_through(http, first_url));
+        CHECK(access_lets_through(http, second_url));
+        CHECK(!access_lets_through(http, other_url));
+        snprintf(servers, sizeof servers, "[7, null, {\"url\": \"http://127.0.0.1:%u\"}, \"http://127.0.0.1:%u\"]",
+                 (unsigned)http_fixture_port(first), (unsigned)http_fixture_port(other));
+        set_servers_as_the_user("lister", servers);
+        CHECK(access_lets_through(http, other_url));
+        CHECK(!access_lets_through(http, first_url));
+        CHECK(!access_lets_through(http, second_url));
+    }
+    release_scope(&scope);
+    char *other_log = http_fixture_stop(other);
+    CHECK(holds(other_log, "GET /small "));
+    spisor_memory_release(other_log);
+    spisor_memory_release(http_fixture_stop(first));
+    spisor_memory_release(http_fixture_stop(second));
+    spisor_memory_release(manifest);
+}
+
+/** A list the plugin writes into its own settings files moves no target, as a text there moves none (rev 349). */
+static void a_list_in_the_plugins_own_settings_moves_no_target(void) {
+    http_route route = small_route();
+    http_fixture *declared = http_fixture_start(&route, 1);
+    http_fixture *elsewhere = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char declared_url[128];
+    char elsewhere_url[128];
+    char servers[256];
+    char written[512];
+    url_of(declared_url, sizeof declared_url, "http", http_fixture_port(declared), "/small");
+    url_of(elsewhere_url, sizeof elsewhere_url, "http", http_fixture_port(elsewhere), "/small");
+    snprintf(servers, sizeof servers, "[\"http://127.0.0.1:%u\"]", (unsigned)http_fixture_port(declared));
+    snprintf(written, sizeof written, "{\"servers\": [\"http://127.0.0.1:%u\"]}", (unsigned)http_fixture_port(elsewhere));
+    char *manifest = list_manifest("listwriter", SERVERS_ACCESS, servers);
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    if (http != NULL) {
+        write_the_handed_settings_file(&scope, written);
+        write_the_plugin_folder_settings("listwriter", written);
+        CHECK(!access_lets_through(http, elsewhere_url));
+        CHECK(access_lets_through(http, declared_url));
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    char *log = http_fixture_stop(elsewhere);
+    CHECK(log != NULL && log[0] == '\0');
+    spisor_memory_release(log);
+    spisor_memory_release(http_fixture_stop(declared));
+    spisor_memory_release(manifest);
+}
+
+/** Whether the plugin of `scope` may reach `url` and whether it may route through it, as its access reads now. */
+static void judge_origin(const weivel_standard_scope *scope, const char *url, int *reaches, int *routes_through) {
+    *reaches = -1;
+    *routes_through = -1;
+    CHECK(runtime_http_may_reach(scope->storage, url, reaches) == SPISOR_OK);
+    CHECK(runtime_http_may_route_through(scope->storage, url, routes_through) == SPISOR_OK);
+}
+
+/**
+ * A `proxy` entry never lets the plugin reach its origin, and a `connect` entry never lets it route through one. A
+ * proxy target allows an http origin alone, literal or in a setting, since no other proxy can carry a request.
+ */
+static void proxy_and_connect_entries_never_widen_each_other(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    int reaches;
+    int routes_through;
+    char *manifest = list_manifest(
+        "proxies",
+        "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"https://reached.example\"}, "
+        "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"http://relay.example:8080\"}, "
+        "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"https://secure.example:8443\"}, "
+        "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"setting:servers\"}]",
+        "[\"http://pooled.example:3128\", \"https://pooled.example:3129\"]");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    if (scope.storage != NULL) {
+        judge_origin(&scope, "https://reached.example/v1", &reaches, &routes_through);
+        CHECK(reaches == 1 && routes_through == 0);
+        judge_origin(&scope, "http://relay.example:8080", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 1);
+        judge_origin(&scope, "http://pooled.example:3128", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 1);
+        judge_origin(&scope, "https://pooled.example:3129", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 0);
+        judge_origin(&scope, "https://secure.example:8443", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 0);
+        judge_origin(&scope, "http://pooled.example:3130", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 0);
+        CHECK(!runtime_http_may_route(scope.storage));
+    }
+    release_scope(&scope);
+    spisor_memory_release(manifest);
+}
+
+/** A `proxy` target `any` lets the plugin route through any origin, and only a `route` target `any` grants routes. */
+static void a_proxy_target_any_routes_through_every_origin(void) {
+    weivel_standard_scope any_scope = WEIVEL_INIT(weivel_standard_scope);
+    weivel_standard_scope literal_scope = WEIVEL_INIT(weivel_standard_scope);
+    int reaches;
+    int routes_through;
+    char *any = list_manifest("anyproxy",
+                              "[{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"any\"}, "
+                              "{\"kind\": \"network\", \"mode\": \"route\", \"target\": \"any\"}, "
+                              "{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"any\"}]",
+                              "[]");
+    char *literal = list_manifest("literalroute",
+                                  "[{\"kind\": \"network\", \"mode\": \"route\", \"target\": \"https://a.example\"}, "
+                                  "{\"kind\": \"port\", \"mode\": \"route\", \"target\": \"any\"}]",
+                                  "[]");
+    CHECK(open_scope(any, &any_scope) == WEIVEL_STATUS_OK);
+    CHECK(open_scope(literal, &literal_scope) == WEIVEL_STATUS_OK);
+    if (any_scope.storage != NULL && literal_scope.storage != NULL) {
+        judge_origin(&any_scope, "http://anywhere.example:9", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 1);
+        CHECK(runtime_http_may_route(any_scope.storage));
+        CHECK(!runtime_http_may_route(literal_scope.storage));
+    }
+    release_scope(&any_scope);
+    release_scope(&literal_scope);
+    spisor_memory_release(any);
+    spisor_memory_release(literal);
 }
 
 static void a_changed_setting_is_read_again_at_the_next_open(void) {
@@ -1764,6 +1935,10 @@ static const named_test TESTS[] = {
     NAMED(a_target_naming_a_secret_setting_is_refused),
     NAMED(a_target_reaching_into_a_list_is_refused),
     NAMED(a_plugin_naming_itself_after_another_reads_none_of_its_grant),
+    NAMED(a_list_setting_allows_each_of_its_origins_and_nothing_else),
+    NAMED(a_list_in_the_plugins_own_settings_moves_no_target),
+    NAMED(proxy_and_connect_entries_never_widen_each_other),
+    NAMED(a_proxy_target_any_routes_through_every_origin),
     NAMED(a_redirect_reaches_only_a_declared_origin),
     NAMED(a_failed_transfer_names_no_path_or_query),
     NAMED(a_request_short_of_its_cancel_is_malformed),
