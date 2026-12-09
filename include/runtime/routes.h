@@ -38,8 +38,9 @@ extern "C" {
 #define RUNTIME_ROUTES_SERVICE "routes"
 
 /**
- * What became of a routed request: SUCCEEDED once its response's head arrived, FAILED once its transfer failed before
- * that, LIMITED once the requesting plugin judged its response limited by the address it came from. Append-only.
+ * What became of a routed request: SUCCEEDED once its response's head arrived, FAILED once its transfer failed on the
+ * network or at its proxy before that, LIMITED once the requesting plugin judged its response limited by the address
+ * it came from. Append-only.
  */
 typedef enum runtime_route_outcome_kind {
     RUNTIME_ROUTE_SUCCEEDED = 1,
@@ -103,8 +104,11 @@ typedef struct runtime_route {
     spisor_status (*choose)(void *context, const runtime_route_question *question, runtime_route_choice *choice,
                             spisor_refusal *refusal);
     /**
-     * Hears what became of a request it chose a way for, once with SUCCEEDED or FAILED for each request whose transfer
-     * started, on the thread whose `open` sent it, and once with LIMITED for each report of the requesting plugin.
+     * Hears what became of a request it chose a way for, on the thread whose `open` sent it: SUCCEEDED once when its
+     * response's head arrived, or FAILED once when its transfer failed on the network or at its proxy before that. A
+     * request cancelled, ended by its scope's release, stopped at a redirect its plugin's access does not name, or
+     * that ran out of memory before its head is heard of not at all. LIMITED is heard once for each report of the
+     * requesting plugin, through `http`'s `limited`. Nothing is heard once the route ended.
      *
      * @return any answer; it is not read.
      */
