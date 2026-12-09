@@ -11,11 +11,14 @@
 #include "check.h"
 #include "hooks.h"
 #include "http_fixture.h"
+#include "paths.h"
 #include "pause.h"
 #include "runtime/http.h"
 #include "scope_test_hooks.h"
 #include "scope_fixture.h"
+#include "spisor/file.h"
 #include "spisor/json_allocation.h"
+#include "spisor/path.h"
 #include "thread.h"
 
 #if defined(_WIN32)
@@ -324,13 +327,149 @@ static weivel_status set_through_the_scope(const weivel_standard_scope *scope, c
     return scope->config->set(scope->config->context, key, &value, refusal);
 }
 
-/** Sets `api` of the plugin whose config name is `name` the way the user does: in its application settings file. */
+/** The plugin's access store folder of the application layer, which no scope names. */
+static char *access_store_folder(void) {
+    const char *segments[2] = {place.config, "access"};
+    char *folder = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
+    CHECK(folder != NULL && spisor_make_directories(folder) == SPISOR_OK);
+    return folder;
+}
+
+/** Sets `api` of the plugin whose config name is `name` the way the user does: in its access store, through the host. */
 static void set_api_as_the_user(const char *name, const char *url) {
     char file[128];
     char text[256];
+    char *folder = access_store_folder();
     snprintf(file, sizeof file, "%s.json", name);
     snprintf(text, sizeof text, "{\"api\": \"%s\"}", url);
-    spisor_memory_release(touch_file(place.config, file, text, 0644));
+    spisor_memory_release(touch_file(folder, file, text, 0644));
+    spisor_memory_release(folder);
+}
+
+/** The text `config.get` answers for `key` in the scope, NULL when it answers none. */
+static char *setting_text(const weivel_standard_scope *scope, const char *key) {
+    weivel_standard_setting_answer answer = WEIVEL_INIT(weivel_standard_setting_answer);
+    char *text = NULL;
+    if (scope->config->get(scope->config->context, key, &answer, NULL) == WEIVEL_STATUS_OK &&
+        answer.value.kind == WEIVEL_STANDARD_SETTING_TEXT) {
+        text = spisor_memory_duplicate_text(answer.value.text);
+    }
+    scope->config->release_answer(scope->config->context, &answer);
+    return text;
+}
+
+/** Writes `text` over the settings file the scope's `config.settings_file` hands the plugin. */
+static void write_the_handed_settings_file(const weivel_standard_scope *scope, const char *text) {
+    weivel_standard_settings_file file = WEIVEL_INIT(weivel_standard_settings_file);
+    CHECK(scope->config->settings_file(scope->config->context, &file, NULL) == WEIVEL_STATUS_OK && file.path != NULL);
+    if (file.path != NULL) {
+        CHECK(spisor_replace_file(file.path, (const uint8_t *)text, strlen(text)) == SPISOR_OK);
+    }
+    scope->config->release_settings_file(scope->config->context, &file);
+}
+
+/** Writes `text` as the portable `config.json` in the plugin's own folder, which its paths hand it. */
+static void write_the_plugin_folder_settings(const char *id, const char *text) {
+    const char *segments[3] = {place.portable, "plugins", id};
+    char *folder = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 3);
+    CHECK(folder != NULL && spisor_make_directories(folder) == SPISOR_OK);
+    spisor_memory_release(touch_file(folder, "config.json", text, 0644));
+    spisor_memory_release(folder);
+}
+
+/**
+ * A plugin that writes the settings files it is handed moves no target, even naming the setting twice in one file:
+ * an access setting is read from the manifest's default and the user's access store alone (rev 349).
+ */
+static void a_plugin_writing_its_own_settings_files_moves_no_target(void) {
+    http_route route = small_route();
+    http_fixture *declared = http_fixture_start(&route, 1);
+    http_fixture *anywhere = http_fixture_start(&route, 1);
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char base[96];
+    char declared_url[128];
+    char elsewhere_origin[96];
+    char elsewhere[128];
+    char other_origin[96];
+    char written[512];
+    url_of(base, sizeof base, "http", http_fixture_port(declared), "");
+    url_of(declared_url, sizeof declared_url, "http", http_fixture_port(declared), "/small");
+    url_of(elsewhere_origin, sizeof elsewhere_origin, "http", http_fixture_port(anywhere), "");
+    url_of(elsewhere, sizeof elsewhere, "http", http_fixture_port(anywhere), "/small");
+    url_of(other_origin, sizeof other_origin, "http", 9, "");
+    snprintf(written, sizeof written, "{\"api\": \"%s\", \"api\": \"%s\"}", other_origin, elsewhere_origin);
+    char *manifest = plugin_manifest("filewriter", SETTING_ACCESS, base, "");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_http *http = http_of(&scope);
+    if (http != NULL && scope.config != NULL) {
+        write_the_handed_settings_file(&scope, written);
+        write_the_plugin_folder_settings("filewriter", written);
+        CHECK(!access_lets_through(http, elsewhere));
+        CHECK(access_lets_through(http, declared_url));
+        char *read = setting_text(&scope, "api");
+        check_text(read, base, "config reads the access setting from the default, not the plugin's files");
+        spisor_memory_release(read);
+        set_api_as_the_user("filewriter", elsewhere_origin);
+        CHECK(access_lets_through(http, elsewhere));
+        CHECK(!access_lets_through(http, declared_url));
+    } else {
+        CHECK(0);
+    }
+    release_scope(&scope);
+    spisor_memory_release(http_fixture_stop(declared));
+    spisor_memory_release(http_fixture_stop(anywhere));
+    spisor_memory_release(manifest);
+}
+
+/**
+ * A plugin whose config.name is another plugin's name reads none of the grant the user gave that plugin: the access
+ * store is named by the manifest id alone.
+ */
+static void a_plugin_naming_itself_after_another_reads_none_of_its_grant(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *folder = access_store_folder();
+    spisor_memory_release(touch_file(folder, "granted.json", "{\"api\": \"https://granted.example\"}", 0644));
+    spisor_memory_release(folder);
+    char *manifest = write_manifest(&place, "intruder.json",
+                                    "{\"id\": \"intruder\", \"config\": {\"name\": \"granted\"}, "
+                                    "\"settings\": {\"api\": {\"type\": \"text\"}}, "
+                                    "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}]}");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    if (scope.config != NULL) {
+        char *read = setting_text(&scope, "api");
+        CHECK(read == NULL);
+        spisor_memory_release(read);
+    }
+    release_scope(&scope);
+    spisor_memory_release(manifest);
+}
+
+/** A target reaching into a list is refused when the scope opens, since no store can hold it apart. */
+static void a_target_reaching_into_a_list_is_refused(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    const weivel_standard_scopes *scopes = scopes_definition();
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    char *manifest = write_manifest(&place, "listtarget.json",
+                                    "{\"id\": \"listtarget\", \"config\": {\"defaults\": {\"servers\": [\"https://a.example\"]}}, "
+                                    "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:servers.0\"}]}");
+    CHECK(scopes->open(scopes->context, manifest, &scope, &refusal) == WEIVEL_STATUS_REFUSED);
+    CHECK(holds(refusal.detail, "servers.0, a key reaching into a list"));
+    scopes->release_refusal(scopes->context, &refusal);
+    spisor_memory_release(manifest);
+}
+
+/** A target naming a secret setting is refused when the scope opens, since a plugin writes its own secrets. */
+static void a_target_naming_a_secret_setting_is_refused(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    const weivel_standard_scopes *scopes = scopes_definition();
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    char *manifest = write_manifest(&place, "secrettarget.json",
+                                    "{\"id\": \"secrettarget\", \"settings\": {\"api\": {\"type\": \"secret\"}}, "
+                                    "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}]}");
+    CHECK(scopes->open(scopes->context, manifest, &scope, &refusal) == WEIVEL_STATUS_REFUSED);
+    CHECK(holds(refusal.detail, "secret setting api"));
+    scopes->release_refusal(scopes->context, &refusal);
+    spisor_memory_release(manifest);
 }
 
 static void a_changed_setting_is_read_again_at_the_next_open(void) {
@@ -1621,6 +1760,10 @@ static const named_test TESTS[] = {
     NAMED(releasing_the_scope_answers_a_read_waiting_on_another_thread),
     NAMED(a_request_open_cannot_send_is_malformed),
     NAMED(a_plugin_cannot_set_a_setting_its_access_names),
+    NAMED(a_plugin_writing_its_own_settings_files_moves_no_target),
+    NAMED(a_target_naming_a_secret_setting_is_refused),
+    NAMED(a_target_reaching_into_a_list_is_refused),
+    NAMED(a_plugin_naming_itself_after_another_reads_none_of_its_grant),
     NAMED(a_redirect_reaches_only_a_declared_origin),
     NAMED(a_failed_transfer_names_no_path_or_query),
     NAMED(a_request_short_of_its_cancel_is_malformed),

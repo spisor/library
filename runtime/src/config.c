@@ -32,15 +32,23 @@
 
 #define PORTABLE_CONFIG_FILE "config.json"
 #define ECOSYSTEM_SETTINGS_FILE "settings.json"
+#define ACCESS_FOLDER "access"
+#define ACCESS_SETTING_TARGET "setting:"
 
 typedef struct config_target {
     char *directory;
     char *file;
 } config_target;
 
+/**
+ * Where a plugin's settings live: its two settings files, and its access store, the files holding each setting an
+ * access entry names as a `setting:<key>` target, which no scope's paths or settings file names (rev 349).
+ */
 typedef struct config_targets {
     config_target application;
     config_target portable;
+    config_target access_application;
+    config_target access_portable;
 } config_targets;
 
 typedef enum settings_layer { APPLICATION_LAYER, PORTABLE_LAYER } settings_layer;
@@ -74,6 +82,8 @@ static void free_target(config_target *target) {
 static void free_targets(config_targets *targets) {
     free_target(&targets->application);
     free_target(&targets->portable);
+    free_target(&targets->access_application);
+    free_target(&targets->access_portable);
 }
 
 static char *file_name_of(const char *name) {
@@ -139,11 +149,56 @@ static locate_status locate_portable(const runtime_config_request *request, conf
     return status;
 }
 
+static char *access_folder(const char *place) {
+    const char *segments[2] = {place, ACCESS_FOLDER};
+    return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
+}
+
+/**
+ * The store's file in `place`, `<place>/access/<id>.json`, named by the manifest id and never by config.name, which the
+ * plugin chooses and could set to another plugin's name to read the grant the user gave that plugin.
+ */
+static locate_status locate_access_in(const char *place, const runtime_config_request *request,
+                                      config_target *target) {
+    char *id;
+    char *folder;
+    locate_status status;
+    if (runtime_portable_segment(request->plugin, &id) != SPISOR_OK) {
+        return LOCATE_OUT_OF_MEMORY;
+    }
+    folder = access_folder(place);
+    status = folder != NULL ? join_named_target(folder, id, target) : LOCATE_OUT_OF_MEMORY;
+    spisor_memory_release(folder);
+    spisor_memory_release(id);
+    return status;
+}
+
+/** The store's application file, `<config>/access/<id>.json`. */
+static locate_status locate_access_application(const runtime_config_request *request, config_target *target) {
+    runtime_paths paths;
+    locate_status status;
+    if (runtime_resolve_paths(request->home, request->names, &paths) != 0) {
+        return LOCATE_OUT_OF_MEMORY;
+    }
+    status = locate_access_in(paths.config, request, target);
+    runtime_free_paths(&paths);
+    return status;
+}
+
+/** The store's portable file, `<portable>/access/<id>.json`, outside the plugin's own folder `<portable>/plugins/<id>`. */
+static locate_status locate_access_portable(const runtime_config_request *request, config_target *target) {
+    return request->portable == NULL ? LOCATED : locate_access_in(request->portable, request, target);
+}
+
+/**
+ * @implNote The id is checked even without a portable place, since the access store of the application layer is named
+ * by it too.
+ */
 static locate_status unusable_name_or_id(const runtime_config_request *request) {
     if (!runtime_trims_to_portable_segment(declared_or_plugin_name(request->plugin, request->config))) {
         return UNUSABLE_NAME;
     }
-    return request->portable != NULL && !runtime_trims_to_portable_segment(request->plugin) ? UNUSABLE_ID : LOCATED;
+    return !runtime_trims_to_portable_segment(request->plugin) ? UNUSABLE_ID : LOCATED;
 }
 
 static locate_status locate_plugin_targets(const runtime_config_request *request, config_targets *targets) {
@@ -154,6 +209,12 @@ static locate_status locate_plugin_targets(const runtime_config_request *request
     status = locate_application(request, &targets->application);
     if (status == LOCATED) {
         status = locate_portable(request, &targets->portable);
+    }
+    if (status == LOCATED) {
+        status = locate_access_application(request, &targets->access_application);
+    }
+    if (status == LOCATED) {
+        status = locate_access_portable(request, &targets->access_portable);
     }
     return status;
 }
@@ -188,6 +249,8 @@ typedef struct settings_file {
 typedef struct layer_files {
     settings_file portable;
     settings_file application;
+    settings_file access_portable;
+    settings_file access_application;
 } layer_files;
 
 /** Whether a number below node is not finite, as a parsed 1e999 is, which no value tree can carry. */
@@ -226,14 +289,20 @@ static layer_files read_layers(const config_targets *targets) {
     layer_files files;
     files.portable = read_settings_file(targets->portable.file);
     files.application = read_settings_file(targets->application.file);
+    files.access_portable = read_settings_file(targets->access_portable.file);
+    files.access_application = read_settings_file(targets->access_application.file);
     return files;
 }
 
 static void free_layers(layer_files *files) {
     cJSON_Delete(files->portable.tree);
     cJSON_Delete(files->application.tree);
+    cJSON_Delete(files->access_portable.tree);
+    cJSON_Delete(files->access_application.tree);
     files->portable.tree = NULL;
     files->application.tree = NULL;
+    files->access_portable.tree = NULL;
+    files->access_application.tree = NULL;
 }
 
 static const cJSON *object_tree(const settings_file *file) {
@@ -242,7 +311,9 @@ static const cJSON *object_tree(const settings_file *file) {
 
 static int ran_out_reading(const layer_files *files) {
     return files->portable.state == SPISOR_JSON_FILE_OUT_OF_MEMORY ||
-           files->application.state == SPISOR_JSON_FILE_OUT_OF_MEMORY;
+           files->application.state == SPISOR_JSON_FILE_OUT_OF_MEMORY ||
+           files->access_portable.state == SPISOR_JSON_FILE_OUT_OF_MEMORY ||
+           files->access_application.state == SPISOR_JSON_FILE_OUT_OF_MEMORY;
 }
 
 /** OK, or OUT_OF_MEMORY when a layer could not be read for want of it. */
@@ -250,8 +321,81 @@ static spisor_status check_layers(const layer_files *files) {
     return ran_out_reading(files) ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
-/** defaults, then the portable layer, then the application layer, each merged over the last. */
-static cJSON *merged_layers(const cJSON *defaults, const layer_files *files) {
+static const cJSON *defaults_of(const runtime_config_request *request) {
+    return optional_object(request->config, "defaults");
+}
+
+static int has_empty_segment(const char *key) {
+    return key[0] == '\0' || key[0] == '.' || key[strlen(key) - 1] == '.' || strstr(key, "..") != NULL;
+}
+
+/** The key an access entry's `setting:<key>` target names, NULL for any other entry or an unusable key. */
+static const char *access_setting_of(const cJSON *entry) {
+    const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
+    size_t prefix = strlen(ACCESS_SETTING_TARGET);
+    if (target == NULL || strncmp(target, ACCESS_SETTING_TARGET, prefix) != 0 || has_empty_segment(target + prefix)) {
+        return NULL;
+    }
+    return target + prefix;
+}
+
+/**
+ * The value an access setting holds, from the manifest's defaults and the store alone, each layer over the last as
+ * runtime_merge applies a file; NULL when none holds it, with *failed set when memory ran out.
+ */
+static cJSON *trusted_value(const cJSON *defaults, const layer_files *files, const char *key, int *failed) {
+    const cJSON *layers[3];
+    cJSON *value = NULL;
+    layers[0] = runtime_walk(defaults, key);
+    layers[1] = runtime_walk(object_tree(&files->access_portable), key);
+    layers[2] = runtime_walk(object_tree(&files->access_application), key);
+    for (size_t index = 0; index < 3 && !*failed; index++) {
+        cJSON *next;
+        if (layers[index] == NULL) {
+            continue;
+        }
+        next = value == NULL ? cJSON_Duplicate(layers[index], 1) : runtime_merge(value, layers[index]);
+        cJSON_Delete(value);
+        value = next;
+        *failed = value == NULL;
+    }
+    return value;
+}
+
+static int remove_at(cJSON *tree, const char *key);
+static place_status place_value(cJSON *root, const char *key, const cJSON *value);
+
+/**
+ * Replaces the value at every access setting in `merged` with its trusted value, so the plugin's own settings files,
+ * which it can write, never decide one; 0 when memory ran out. A key crossing a value that is not an object is left
+ * absent, which reaches nothing.
+ */
+static int override_access_settings(const runtime_config_request *request, const cJSON *defaults,
+                                    const layer_files *files, cJSON *merged) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, request->access) {
+        const char *key = access_setting_of(entry);
+        int failed = 0;
+        cJSON *value;
+        if (key == NULL) {
+            continue;
+        }
+        value = trusted_value(defaults, files, key, &failed);
+        failed = failed || !remove_at(merged, key) ||
+                 (value != NULL && place_value(merged, key, value) == PLACE_OUT_OF_MEMORY);
+        cJSON_Delete(value);
+        if (failed) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * defaults, then the portable layer, then the application layer, each merged over the last, then each access setting
+ * replaced by what the defaults and the store hold for it.
+ */
+static cJSON *merged_layers(const runtime_config_request *request, const cJSON *defaults, const layer_files *files) {
     if (ran_out_reading(files)) {
         return NULL;
     }
@@ -261,21 +405,26 @@ static cJSON *merged_layers(const cJSON *defaults, const layer_files *files) {
     }
     cJSON *merged = runtime_merge(under_application, object_tree(&files->application));
     cJSON_Delete(under_application);
+    if (merged != NULL && !override_access_settings(request, defaults, files, merged)) {
+        cJSON_Delete(merged);
+        return NULL;
+    }
     return merged;
 }
 
-static cJSON *merged_from_disk(const cJSON *defaults, const config_targets *targets) {
+static cJSON *merged_from_disk(const runtime_config_request *request, const config_targets *targets) {
     layer_files files = read_layers(targets);
-    cJSON *merged = merged_layers(defaults, &files);
+    cJSON *merged = merged_layers(request, defaults_of(request), &files);
     free_layers(&files);
     return merged;
 }
 
 /** The merged settings an operation answers from. */
-static spisor_status merged_checked(const cJSON *defaults, const config_targets *targets, cJSON **merged) {
+static spisor_status merged_checked(const runtime_config_request *request, const config_targets *targets,
+                                    cJSON **merged) {
     layer_files files = read_layers(targets);
     spisor_status status = check_layers(&files);
-    *merged = status == SPISOR_OK ? merged_layers(defaults, &files) : NULL;
+    *merged = status == SPISOR_OK ? merged_layers(request, defaults_of(request), &files) : NULL;
     free_layers(&files);
     return status == SPISOR_OK && *merged == NULL ? SPISOR_OUT_OF_MEMORY : status;
 }
@@ -311,20 +460,17 @@ runtime_config_request runtime_config_request_of(const char *home, const char *p
     return request;
 }
 
-static const cJSON *defaults_of(const runtime_config_request *request) {
-    return optional_object(request->config, "defaults");
-}
-
 cJSON *runtime_read_settings(const char *home, const cJSON *names, const char *portable, const char *plugin,
-                             const cJSON *config, int *failed) {
+                             const cJSON *config, const cJSON *access, int *failed) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     request.plugin = plugin;
     request.names = names;
     request.config = config;
+    request.access = access;
     config_targets targets;
     cJSON *merged = NULL;
     if (locate_targets(&request, &targets) == LOCATED) {
-        merged = merged_from_disk(defaults_of(&request), &targets);
+        merged = merged_from_disk(&request, &targets);
         free_targets(&targets);
     }
     *failed = merged == NULL;
@@ -337,7 +483,7 @@ cJSON *runtime_read_ecosystem_settings(const char *home, const cJSON *names, con
     config_targets targets;
     cJSON *merged = NULL;
     if (locate_targets(&request, &targets) == LOCATED) {
-        merged = merged_from_disk(NULL, &targets);
+        merged = merged_from_disk(&request, &targets);
         free_targets(&targets);
     }
     *failed = merged == NULL;
@@ -366,10 +512,6 @@ static spisor_status locate_or_refuse(const runtime_config_request *request, con
         return refuse_id(refusal);
     }
     return status == LOCATED ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
-}
-
-static int has_empty_segment(const char *key) {
-    return key[0] == '\0' || key[0] == '.' || key[strlen(key) - 1] == '.' || strstr(key, "..") != NULL;
 }
 
 static spisor_status refuse_key(spisor_refusal *refusal) {
@@ -498,7 +640,8 @@ spisor_status runtime_config_check_request(const runtime_config_request *request
 
 spisor_status runtime_config_settings_file(const runtime_config_request *request, char **file,
                                            spisor_refusal *refusal) {
-    config_targets targets = {{NULL, NULL}, {NULL, NULL}};
+    config_targets targets;
+    memset(&targets, 0, sizeof targets);
     spisor_status status = check_places(request, refusal);
     *file = NULL;
     if (status == SPISOR_OK) {
@@ -523,7 +666,7 @@ spisor_status runtime_config_all_values(const runtime_config_request *request, c
         return status;
     }
     cJSON *merged = NULL;
-    status = merged_checked(defaults_of(request), &targets, &merged);
+    status = merged_checked(request, &targets, &merged);
     free_targets(&targets);
     if (status == SPISOR_OK && !remove_secrets_below(request, NULL, merged)) {
         status = SPISOR_OUT_OF_MEMORY;
@@ -555,7 +698,7 @@ static cJSON *copy_at(const runtime_config_request *request, const cJSON *merged
 static spisor_status value_at(const runtime_config_request *request, const config_targets *targets, cJSON **value) {
     cJSON *merged = NULL;
     int failed = 0;
-    spisor_status status = merged_checked(defaults_of(request), targets, &merged);
+    spisor_status status = merged_checked(request, targets, &merged);
     if (status != SPISOR_OK || has_empty_segment(request->key)) {
         cJSON_Delete(merged);
         return status == SPISOR_OK ? SPISOR_NONE : status;
@@ -767,7 +910,7 @@ static spisor_status refuse_missing_value(spisor_refusal *refusal) {
 
 /** The merged value at key before the write, from the same reads the write starts from. */
 static cJSON *previous_value(const runtime_config_request *request, const layer_files *files, const char *key, int *failed) {
-    cJSON *merged = merged_layers(defaults_of(request), files);
+    cJSON *merged = merged_layers(request, defaults_of(request), files);
     if (merged == NULL) {
         *failed = 1;
         return NULL;
@@ -782,9 +925,13 @@ typedef struct layer_write {
     settings_file *file;
 } layer_write;
 
-static layer_write chosen_layer(settings_layer layer, const config_targets *targets, layer_files *files) {
+/** The file a set writes: the layer's settings file, or its access store file for a key inside an access setting. */
+static layer_write chosen_layer(settings_layer layer, int in_store, const config_targets *targets, layer_files *files) {
     layer_write chosen = {&targets->application, &files->application};
-    if (layer == PORTABLE_LAYER) {
+    if (in_store) {
+        chosen.target = layer == PORTABLE_LAYER ? &targets->access_portable : &targets->access_application;
+        chosen.file = layer == PORTABLE_LAYER ? &files->access_portable : &files->access_application;
+    } else if (layer == PORTABLE_LAYER) {
         chosen.target = &targets->portable;
         chosen.file = &files->portable;
     }
@@ -851,11 +998,11 @@ static spisor_status read_previous(const runtime_config_request *request, const 
 }
 
 static spisor_status store_locked(const runtime_config_request *request, const config_targets *targets, settings_layer layer,
-                                  cJSON **previous, spisor_refusal *refusal) {
+                                  int in_store, cJSON **previous, spisor_refusal *refusal) {
     layer_files files = read_layers(targets);
     pause_after_read();
     spisor_status status = read_previous(request, &files, previous, refusal);
-    layer_write chosen = chosen_layer(layer, targets, &files);
+    layer_write chosen = chosen_layer(layer, in_store, targets, &files);
     if (status == SPISOR_OK) {
         status = store_value(chosen.target, chosen.file, request, refusal);
     }
@@ -889,9 +1036,12 @@ static spisor_status lock_layer(const config_target *target, spisor_lock **guard
 }
 
 static spisor_status store_after_previous(const runtime_config_request *request, const config_targets *targets,
-                                          settings_layer layer, cJSON **previous, spisor_refusal *refusal) {
+                                          settings_layer layer, int in_store, cJSON **previous,
+                                          spisor_refusal *refusal) {
     spisor_lock *guard;
-    spisor_status locked = lock_layer(layer == PORTABLE_LAYER ? &targets->portable : &targets->application, &guard);
+    layer_files none;
+    memset(&none, 0, sizeof none);
+    spisor_status locked = lock_layer(chosen_layer(layer, in_store, targets, &none).target, &guard);
     if (locked == SPISOR_OUT_OF_MEMORY) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -899,7 +1049,7 @@ static spisor_status store_after_previous(const runtime_config_request *request,
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the settings folder could not be locked for writing",
                                  "check that the settings folder is writable, then try again");
     }
-    spisor_status status = store_locked(request, targets, layer, previous, refusal);
+    spisor_status status = store_locked(request, targets, layer, in_store, previous, refusal);
     spisor_unlock(guard);
     return status;
 }
@@ -934,6 +1084,41 @@ static spisor_status refuse_reaching_secret(const char *key, const char *secret,
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "set the secret setting by its own key");
 }
 
+/** The access setting key lies at or inside, so a set of key writes the store; NULL when none. */
+static const char *access_setting_holding(const runtime_config_request *request, const char *key) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, request->access) {
+        const char *setting = access_setting_of(entry);
+        if (setting != NULL && (strcmp(key, setting) == 0 || path_below(key, setting) != NULL)) {
+            return setting;
+        }
+    }
+    return NULL;
+}
+
+/** The access setting below key that a set of value at key would write into its settings file, NULL when none. */
+static const char *access_setting_reached_below(const runtime_config_request *request, const char *key,
+                                                const cJSON *value) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, request->access) {
+        const char *setting = access_setting_of(entry);
+        const char *below = setting == NULL ? NULL : path_below(setting, key);
+        if (below != NULL && runtime_walk(value, below) != NULL) {
+            return setting;
+        }
+    }
+    return NULL;
+}
+
+static spisor_status refuse_reaching_access(const char *key, const char *setting, spisor_refusal *refusal) {
+    char detail[4096];
+    snprintf(detail, sizeof detail,
+             "config.set(\"%s\"): %s is a setting the plugin's access names, kept apart from its settings files; set "
+             "it on its own",
+             key, setting);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "set the access setting by its own key");
+}
+
 static spisor_status set_in_targets(const runtime_config_request *request, const config_targets *targets, settings_layer layer,
                                     cJSON **previous, spisor_refusal *refusal) {
     const char *secret;
@@ -947,7 +1132,12 @@ static spisor_status set_in_targets(const runtime_config_request *request, const
     if (secret != NULL) {
         return refuse_reaching_secret(request->key, secret, refusal);
     }
-    return store_after_previous(request, targets, layer, previous, refusal);
+    secret = access_setting_reached_below(request, request->key, request->value);
+    if (secret != NULL) {
+        return refuse_reaching_access(request->key, secret, refusal);
+    }
+    return store_after_previous(request, targets, layer, access_setting_holding(request, request->key) != NULL,
+                                previous, refusal);
 }
 
 static spisor_status refuse_secret_without_store(const char *key, spisor_refusal *refusal) {

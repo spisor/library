@@ -236,7 +236,7 @@ static spisor_status write_entry(const runtime_log_request *entry, const char *n
     int failed;
     console_style style;
     cJSON *merged =
-        runtime_read_settings(entry->home, entry->names, entry->portable, entry->plugin, entry->config, &failed);
+        runtime_read_settings(entry->home, entry->names, entry->portable, entry->plugin, entry->config, NULL, &failed);
     if (failed) {
         return SPISOR_OUT_OF_MEMORY;
     }

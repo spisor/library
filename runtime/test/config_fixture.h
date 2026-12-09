@@ -20,7 +20,8 @@
  * took, and answers their typed answer written back as that JSON, so a case reads as data and checks as text.
  *
  * A request holds `home`, `plugin`, `portable`, `names`, `config`, `settings` (each declaration under its key as
- * {type?, layer?, choices?, shape?}), `places` ({secretsFile, forceFileStore}), `key`, `value` and `layer`. A layer named neither
+ * {type?, layer?, choices?, shape?}), `places` ({secretsFile, forceFileStore}), `access` (the manifest's list), `key`,
+ * `value` and `layer`. A layer named neither
  * "application" nor "portable" crosses as a layer no runtime_settings_layer has. An answer is {"values"} for all,
  * {"value"} or {} (NONE) for get, {"previous"?, "secret"?} for set, and {"message", "fix"} for a refusal.
  */
@@ -45,6 +46,7 @@ typedef struct typed_request {
     spisor_value_tree config;
     spisor_value_tree value;
     spisor_value_tree settings;
+    spisor_value_tree access;
     runtime_setting_declaration *declarations;
     size_t declaration_count;
     runtime_secret_places places;
@@ -104,7 +106,7 @@ static inline void config_fixture_read(const cJSON *request, typed_request *type
     runtime_config_get_argument get = SPISOR_INIT(runtime_config_get_argument);
     typed->places = no_places;
     typed->get = get;
-    typed->names = typed->config = typed->value = typed->settings = empty;
+    typed->names = typed->config = typed->value = typed->settings = typed->access = empty;
     config_fixture_declarations(request, typed);
     plugin.home = scope.home = runtime_json_text(request, "home");
     plugin.portable = scope.portable = runtime_json_text(request, "portable");
@@ -113,6 +115,7 @@ static inline void config_fixture_read(const cJSON *request, typed_request *type
     plugin.config = config_fixture_value(request, "config", &typed->config);
     plugin.settings = typed->declarations;
     plugin.setting_count = typed->declaration_count;
+    plugin.access = config_fixture_value(request, "access", &typed->access);
     if (places != NULL) {
         typed->places.secrets_file = runtime_json_text(places, "secretsFile");
         typed->places.force_file_store = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(places, "forceFileStore"));
@@ -132,6 +135,7 @@ static inline void config_fixture_forget(typed_request *typed) {
     spisor_value_release(&typed->config);
     spisor_value_release(&typed->value);
     spisor_value_release(&typed->settings);
+    spisor_value_release(&typed->access);
     spisor_memory_release(typed->declarations);
 }
 
