@@ -66,6 +66,12 @@ target_link_libraries(scope_http_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_http_test PRIVATE Ws2_32)
 endif()
+runtime_test_with_allocator(scope_routes_test spisor_allocator_counting TEST_HOOKS http_fixture.c
+    $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_secret_store>)
+target_link_libraries(scope_routes_test PRIVATE weivel_standard)
+if(WIN32)
+    target_link_libraries(scope_routes_test PRIVATE Ws2_32)
+endif()
 runtime_test(log_queue_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(log_queue_test PRIVATE weivel_standard)
 runtime_test_with_allocator(out_of_memory_scope_test spisor_allocator_counting TEST_HOOKS http_fixture.c

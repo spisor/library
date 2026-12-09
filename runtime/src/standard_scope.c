@@ -50,8 +50,8 @@ static weivel_status open_scope(void *context, const char *manifest_path, weivel
         scope->log = &opened->log;
         scope->storage = opened;
         if (reaches_services(scope)) {
-            scope->services = &opened->service;
-            scope->service_count = 1;
+            scope->services = opened->services;
+            scope->service_count = opened->service_count;
         }
         runtime_zero_beyond(scope, sizeof *scope);
     }

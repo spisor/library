@@ -3,6 +3,7 @@
 #include "allocation.h"
 #include "spisor/definition.h"
 #include "atomic.h"
+#include "scope_routes.h"
 #include "standard_refusal.h"
 
 #define REFUSAL_SHAPE SPISOR_SHAPE_THROUGH(spisor_refusal, storage)
@@ -235,6 +236,7 @@ void runtime_plugin_scope_close(runtime_plugin_scope *scope) {
         runtime_condition_wait(&scope->calls.idle, &scope->calls.lock);
     }
     runtime_mutex_unlock(&scope->calls.lock);
+    runtime_routes_end_owned_by(scope);
 }
 
 void runtime_plugin_scope_hold(runtime_plugin_scope *scope) {
@@ -269,6 +271,7 @@ static void fill_definitions(runtime_plugin_scope *scope) {
     runtime_scope_paths_fill(scope);
     runtime_scope_log_fill(scope);
     runtime_scope_http_fill(scope);
+    runtime_scope_routes_fill(scope);
 }
 
 spisor_status runtime_plugin_scope_open(const char *manifest_path, runtime_plugin_scope **scope,

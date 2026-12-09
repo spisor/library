@@ -24,6 +24,19 @@ typedef int (*runtime_http_reachable)(void *context, const char *url);
  */
 runtime_http_transfer *runtime_http_transfer_prepare(const runtime_http_request *request);
 
+/**
+ * Sends a prepared transfer through `proxy`, with `proxy_user` and `proxy_password` when given, each copied, as a request
+ * naming them would. Whether it did; 0 when memory ran out, the transfer left as it was.
+ */
+int runtime_http_transfer_route_through(runtime_http_transfer *transfer, const char *proxy, const char *proxy_user,
+                                        const char *proxy_password);
+
+/**
+ * Whether a transfer that ended before its head failed on the network or at its proxy, rather than being cancelled,
+ * ended by its scope, stopped at a redirect, or running out of memory.
+ */
+int runtime_http_transfer_failed(runtime_http_transfer *transfer);
+
 /** The copied url, and the copied proxy or NULL, which the transfer sends exactly as they are. */
 const char *runtime_http_transfer_url(const runtime_http_transfer *transfer);
 const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer);

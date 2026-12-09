@@ -17,6 +17,12 @@
  * origin the same check allows, so every hop is one the plugin's access names. The request is copied before it is
  * checked, and the copy is what is sent.
  *
+ * Routes. A request naming no proxy of its own leaves the way the route registered through runtime's `routes`
+ * (runtime/routes.h) chooses, when one is: directly, or through a proxy the route plugin's access names, every hop's
+ * destination still checked against this plugin's access. A route that refuses, fails or chooses a proxy its plugin's
+ * access does not name refuses the request, naming the route plugin, so a request meant to leave through a proxy never
+ * goes directly. A request naming its own proxy is never routed.
+ *
  * Refusals name a url's origin alone, never its path or query, where a key may sit.
  *
  * A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for
@@ -61,8 +67,8 @@ typedef struct runtime_http_cancel runtime_http_cancel;
  * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
  * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; `proxy`, an `http://host:port` the
  * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
- * when given; and `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none. First
- * shape ends at `cancel`.
+ * when given; `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none; and
+ * `route_key`, opaque text the route is asked with, such as an account id, NULL for none. First shape ends at `cancel`.
  */
 typedef struct runtime_http_request {
     uint32_t size;
@@ -86,6 +92,7 @@ typedef struct runtime_http_request {
     const char *proxy_user;
     const char *proxy_password;
     runtime_http_cancel *cancel;
+    const char *route_key;
 } runtime_http_request;
 
 /** One header the request asked for: its `name`, and the `value` the response sent, NULL when it sent none. */
@@ -135,7 +142,8 @@ typedef struct runtime_http {
      * name, for a cancel already cancelled, and for a scope already holding RUNTIME_HTTP_OPEN_RESPONSES open responses
      * or already released; REFUSED once its cancel was cancelled while it waited, its refusal saying so; REFUSED for a
      * redirect to an origin the access does not name, which is never contacted, and for a transfer that ended before
-     * its head; OUT_OF_MEMORY.
+     * its head; REFUSED, sending nothing, naming the route plugin, for a route that refused, failed, ended while it was
+     * asked, or chose an unusable way or a proxy its plugin's access does not name; OUT_OF_MEMORY.
      */
     spisor_status (*open)(void *context, const runtime_http_request *request, runtime_http_response *response,
                           spisor_refusal *refusal);
@@ -167,6 +175,14 @@ typedef struct runtime_http {
     void (*release_chunk)(void *context, runtime_http_chunk *chunk);
     void (*release_cancel)(void *context, runtime_http_cancel *cancel);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
+    /**
+     * Reports an open response as limited by the address it came from, as a server answering too many requests from
+     * one address does, so the route that chose its way hears it.
+     *
+     * @return OK, the route told unless it ended meanwhile; MALFORMED for no open response or one no route chose a way
+     * for; REFUSED once the scope was released.
+     */
+    spisor_status (*limited)(void *context, const runtime_http_response *response, spisor_refusal *refusal);
 } runtime_http;
 
 #ifdef __cplusplus
