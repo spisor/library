@@ -490,7 +490,7 @@ static char *list_manifest(const char *id, const char *access, const char *serve
 /** Sets `servers` of the plugin `name` to the JSON `list` the way the user does, in its access store. */
 static void set_servers_as_the_user(const char *name, const char *list) {
     char file[128];
-    char text[512];
+    char text[1024];
     char *folder = access_store_folder();
     snprintf(file, sizeof file, "%s.json", name);
     snprintf(text, sizeof text, "{\"servers\": %s}", list);
