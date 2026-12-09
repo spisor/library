@@ -23,7 +23,9 @@ typedef SOCKET fixture_socket;
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 typedef int fixture_socket;
