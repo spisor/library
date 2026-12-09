@@ -22,8 +22,8 @@ spisor_status runtime_http_may_reach(const runtime_plugin_scope *scope, const ch
 
 /**
  * Whether the plugin of `scope` may answer a route with `proxy`, into `*allowed`: its origin must be one of the
- * plugin's `network` access entries of mode `proxy` alone, whose target is `any`, an https or http url, or a
- * `setting:<key>` read as runtime_http_check_access reads one. @return OK; OUT_OF_MEMORY.
+ * plugin's `network` access entries of mode `proxy` alone, whose target is `any`, an http url, or a `setting:<key>` read
+ * as runtime_http_check_access reads one, each text in it allowing only as an http url. @return OK; OUT_OF_MEMORY.
  */
 spisor_status runtime_http_may_route_through(const runtime_plugin_scope *scope, const char *proxy, int *allowed);
 
