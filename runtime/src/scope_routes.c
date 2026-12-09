@@ -38,6 +38,12 @@ struct runtime_route_holder {
     size_t references;
 };
 
+/**
+ * How many calls into a route the current thread is inside, so an unregister from inside one is refused rather than
+ * waiting for itself.
+ */
+static _Thread_local unsigned route_calls_on_this_thread;
+
 /** The one route of the process, NULL for none; `idle` wakes an end waiting for the calls into a route to return. */
 static struct {
     runtime_mutex lock;
@@ -193,7 +199,9 @@ static spisor_status ask_route(const runtime_route_holder *holder, runtime_route
     question.plugin = way->plugin;
     question.origin = way->origin;
     question.route_key = way->route_key;
+    route_calls_on_this_thread++;
     status = route->choose(route->context, &question, &choice, &refused);
+    route_calls_on_this_thread--;
     usable = status == SPISOR_OK && is_usable_choice(&choice);
     whole = !usable || copy_choice(&choice, way);
     route->release_choice(route->context, &choice);
@@ -281,7 +289,9 @@ void runtime_routes_hear(const runtime_route_way *way, uint32_t kind, uint64_t l
     outcome.kind = kind;
     outcome.latency_milliseconds = latency_milliseconds;
     if (runtime_plugin_scope_enter(holder->owner, NULL) == SPISOR_OK) {
+        route_calls_on_this_thread++;
         (void)holder->route.hear(holder->route.context, &outcome);
+        route_calls_on_this_thread--;
         runtime_plugin_scope_leave(holder->owner);
     }
     end_call(holder);
@@ -417,10 +427,22 @@ static spisor_status entered_register_route(void *context, const runtime_route_r
     return status;
 }
 
-static spisor_status entered_unregister_route(void *context) {
-    spisor_status status = runtime_plugin_scope_enter(context, NULL);
+static spisor_status unregister_route(runtime_plugin_scope *scope, spisor_refusal *refusal) {
+    if (route_calls_on_this_thread > 0) {
+        return spisor_refuse_as(refusal, SPISOR_REFUSED,
+                                "a route cannot end itself from inside its own choose or hear, which unregistering "
+                                "would wait for",
+                                "unregister the route after its call returned, from another call");
+    }
+    return end_owned(scope) ? SPISOR_OK : SPISOR_NONE;
+}
+
+static spisor_status entered_unregister_route(void *context, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
     if (status == SPISOR_OK) {
-        status = end_owned(context) ? SPISOR_OK : SPISOR_NONE;
+        void *before = runtime_refusal_storage(refusal);
+        status = unregister_route(context, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, NULL, before, refusal);
         runtime_plugin_scope_leave(context);
     }
     return status;

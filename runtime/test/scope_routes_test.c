@@ -81,6 +81,9 @@ typedef struct test_route {
     const runtime_http *inner_http;
     const char *inner_url;
     spisor_status inner_answer;
+    const runtime_routes *inner_routes;
+    spisor_status unregister_answer;
+    char unregister_detail[TEXT_SIZE];
     int inside;
     int let_go;
     int asked;
@@ -101,16 +104,27 @@ static void copy_into(char *target, const char *text) {
 static runtime_http_request request_of(const char *url);
 static spisor_status open_and_release(const runtime_http *http, const runtime_http_request *request, char *detail);
 
-/** Sends the one request the test asked `choose` to send through the route plugin's own http, the first time only. */
+/**
+ * Sends the one request, and the one unregister, the test asked `choose` to send through the route plugin's own
+ * services, the first time only.
+ */
 static void send_from_inside(test_route *route) {
     char detail[TEXT_SIZE];
     runtime_mutex_lock(&route->lock);
     const runtime_http *http = route->inner_http;
+    const runtime_routes *routes = route->inner_routes;
     route->inner_http = NULL;
+    route->inner_routes = NULL;
     runtime_mutex_unlock(&route->lock);
     if (http != NULL) {
         runtime_http_request request = request_of(route->inner_url);
         route->inner_answer = open_and_release(http, &request, detail);
+    }
+    if (routes != NULL) {
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        route->unregister_answer = routes->unregister_route(routes->context, &refusal);
+        copy_into(route->unregister_detail, refusal.detail);
+        routes->release_refusal(routes->context, &refusal);
     }
 }
 
@@ -450,10 +464,10 @@ static void a_second_route_is_refused_naming_the_first(void) {
         CHECK(register_on(world.routes, &second_route, &refusal) == SPISOR_REFUSED);
         CHECK(holds(refusal.detail, "registered already, by firstrouter"));
         world.routes->release_refusal(world.routes->context, &refusal);
-        CHECK(second_routes->unregister_route(second_routes->context) == SPISOR_NONE);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(second_routes->unregister_route(second_routes->context, NULL) == SPISOR_NONE);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         CHECK(register_on(second_routes, &second_route, NULL) == SPISOR_OK);
-        CHECK(second_routes->unregister_route(second_routes->context) == SPISOR_OK);
+        CHECK(second_routes->unregister_route(second_routes->context, NULL) == SPISOR_OK);
         end_route(&first_route);
         end_route(&second_route);
     }
@@ -480,9 +494,9 @@ static void unregistering_ends_the_route(void) {
         CHECK(register_on(world.routes, &route, NULL) == SPISOR_OK);
         runtime_http_request request = request_of(world.server_url);
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED && asked(&route) == 1);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         expect_the_route_ended(&world, &route);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_NONE);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_NONE);
         end_route(&route);
     }
     close_world(&world, NULL, NULL);
@@ -536,7 +550,7 @@ static void end_on_its_thread(void *argument) {
     ending *end = argument;
     spisor_status answer = SPISOR_OK;
     if (end->unregisters) {
-        answer = end->world->routes->unregister_route(end->world->routes->context);
+        answer = end->world->routes->unregister_route(end->world->routes->context, NULL);
     } else {
         release_scope(&end->world->router);
     }
@@ -612,6 +626,64 @@ static void ending_the_route_waits_for_a_choose_running(int unregisters) {
     close_world(&world, NULL, NULL);
 }
 
+/** An `open` on a thread of its own that says when it returned, so a test waits for it within a bound. */
+typedef struct bounded_opening {
+    opening call;
+    runtime_mutex lock;
+    int returned;
+} bounded_opening;
+
+static void open_and_say_so(void *argument) {
+    bounded_opening *opening_call = argument;
+    open_on_its_thread(&opening_call->call);
+    runtime_mutex_lock(&opening_call->lock);
+    opening_call->returned = 1;
+    runtime_mutex_unlock(&opening_call->lock);
+}
+
+static int returned_within(bounded_opening *opening_call, double milliseconds) {
+    double deadline = runtime_clock_milliseconds() + milliseconds;
+    for (;;) {
+        runtime_mutex_lock(&opening_call->lock);
+        int returned = opening_call->returned;
+        runtime_mutex_unlock(&opening_call->lock);
+        if (returned || runtime_clock_milliseconds() >= deadline) {
+            return returned;
+        }
+        runtime_pause_milliseconds(20);
+    }
+}
+
+/**
+ * A route unregistering itself from inside its own `choose` is refused, rather than waiting for the call it is in.
+ * The request runs on a thread of its own and is waited for within a bound, so a regression fails instead of hanging.
+ */
+static void a_route_cannot_unregister_itself_from_inside_its_call(void) {
+    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    route_world world;
+    if (open_world(&world, "selfender", "selfenderasker")) {
+        static test_route route;
+        static bounded_opening opening_call;
+        runtime_thread thread;
+        start_route(&route, SPISOR_OK, NULL);
+        route.inner_routes = world.routes;
+        route.unregister_answer = SPISOR_MALFORMED;
+        opening_call = (bounded_opening){{world.http, world.server_url, SPISOR_MALFORMED, ""}, unlocked, 0};
+        CHECK(register_on(world.routes, &route, NULL) == SPISOR_OK);
+        CHECK(runtime_thread_start(&thread, open_and_say_so, &opening_call));
+        if (!returned_within(&opening_call, WAIT_MILLISECONDS)) {
+            fprintf(stderr, "a route unregistering itself from inside its choose never returned\n");
+            exit(1);
+        }
+        runtime_thread_join(&thread);
+        CHECK(opening_call.call.answer == SPISOR_OK && route.unregister_answer == SPISOR_REFUSED);
+        CHECK(holds(route.unregister_detail, "cannot end itself from inside its own"));
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
+        end_route(&route);
+    }
+    close_world(&world, NULL, NULL);
+}
+
 static void unregistering_waits_for_a_choose_running(void) {
     ending_the_route_waits_for_a_choose_running(1);
 }
@@ -646,7 +718,7 @@ static void a_request_leaves_through_the_proxy_the_route_chose(void) {
         CHECK(route.heard == 1 && route.outcomes[0].kind == RUNTIME_ROUTE_FAILED);
         check_text(route.outcomes[0].proxy, world.proxy_origin, "the proxy the route heard of");
         check_text(route.outcomes[0].route_key, ROUTE_KEY, "the route key the route heard of");
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
     }
     close_world(&world, &proxy_log, &server_log);
@@ -681,7 +753,7 @@ static void a_route_choosing_no_proxy_sends_directly_and_hears_each_outcome_once
               strcmp(route.outcomes[1].plugin, "directasker") == 0);
         world.http->release_response(world.http->context, &response);
         CHECK(route.heard == 2);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
     }
     close_world(&world, &proxy_log, &server_log);
@@ -709,7 +781,7 @@ static void expect_refused_naming_the_route(route_world *world, test_route *rout
         check_failures++;
     }
     CHECK(asked(route) == 1 && route->heard == 0);
-    CHECK(world->routes->unregister_route(world->routes->context) == SPISOR_OK);
+    CHECK(world->routes->unregister_route(world->routes->context, NULL) == SPISOR_OK);
 }
 
 /**
@@ -725,7 +797,7 @@ static void expect_a_tunnel_through_an_undeclared_proxy_refused(route_world *wor
     CHECK(register_on(world->routes, &route, NULL) == SPISOR_OK);
     CHECK(open_and_release(world->http, &request, detail) == SPISOR_REFUSED &&
           holds(detail, "with a proxy no network access of mode proxy"));
-    CHECK(world->routes->unregister_route(world->routes->context) == SPISOR_OK);
+    CHECK(world->routes->unregister_route(world->routes->context, NULL) == SPISOR_OK);
     end_route(&route);
 }
 
@@ -793,7 +865,7 @@ static void the_choice_is_copied_before_it_is_released(void) {
         runtime_http_request request = request_of(TUNNEL_URL);
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED && !holds(detail, "route of"));
         CHECK(route.choices_held == 0);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
     }
     close_world(&world, &proxy_log, NULL);
@@ -823,7 +895,7 @@ static void a_request_naming_its_own_proxy_or_an_undeclared_origin_is_never_rout
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED &&
               holds(detail, "may not send through the proxy"));
         CHECK(asked(&route) == 0 && route.heard == 0);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
     }
     close_world(&world, &proxy_log, NULL);
@@ -850,7 +922,7 @@ static void the_route_plugins_own_requests_are_never_routed(void) {
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_OK);
         CHECK(route.inner_answer == SPISOR_OK && asked(&route) == 1 && route.heard == 1);
         CHECK(strcmp(route.plugin, "selfasker") == 0);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
     }
     close_world(&world, NULL, &server_log);
@@ -874,7 +946,7 @@ static void a_route_filling_both_answers_has_both_released(void) {
         route.proxy = NULL;
         CHECK(open_and_release(world.http, &request, detail) == SPISOR_OK);
         CHECK(route.choices_held == 0 && route.refusals_held == 0);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
         end_route(&route);
     }
     close_world(&world, NULL, NULL);
@@ -908,7 +980,7 @@ static void a_registration_short_of_its_route_is_malformed(void) {
         route.definition.hear = NULL;
         registration.route = &route.definition;
         CHECK(world.routes->register_route(world.routes->context, &registration, NULL) == SPISOR_MALFORMED);
-        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_NONE);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_NONE);
         end_route(&route);
     }
     close_world(&world, NULL, NULL);
@@ -927,6 +999,7 @@ static const named_test TESTS[] = {
     NAMED(unregistering_ends_the_route),
     NAMED(the_route_plugins_release_ends_the_route),
     NAMED(unregistering_waits_for_a_choose_running),
+    NAMED(a_route_cannot_unregister_itself_from_inside_its_call),
     NAMED(the_route_plugins_release_waits_for_a_choose_running),
     NAMED(a_request_leaves_through_the_proxy_the_route_chose),
     NAMED(a_route_choosing_no_proxy_sends_directly_and_hears_each_outcome_once),
