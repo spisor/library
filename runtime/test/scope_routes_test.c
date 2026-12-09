@@ -658,10 +658,16 @@ static void a_route_choosing_no_proxy_sends_directly_and_hears_each_outcome_once
     spisor_memory_release(server_log);
 }
 
-/** Opens the tunnel target through a route answering as `route` does, expecting it refused naming the route plugin. */
+/**
+ * Opens a url of the server through a route answering as `route` does, expecting it refused naming the route plugin
+ * and the server's origin alone. The server is one the plugin reaches directly, so a request sent directly would show
+ * in its log.
+ */
 static void expect_refused_naming_the_route(route_world *world, test_route *route, const char *reason) {
     char detail[TEXT_SIZE];
-    runtime_http_request request = request_of(TUNNEL_URL);
+    char url[160];
+    snprintf(url, sizeof url, "%s/secret-path?key=hidden-query", world->server_origin);
+    runtime_http_request request = request_of(url);
     CHECK(register_on(world->routes, route, NULL) == SPISOR_OK);
     CHECK(open_and_release(world->http, &request, detail) == SPISOR_REFUSED);
     if (!holds(detail, "the route of refuser") || !holds(detail, reason) || holds(detail, "secret-path") ||
@@ -687,9 +693,11 @@ static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
     origin_of(undeclared_origin, sizeof undeclared_origin, undeclared);
     if (open_world(&world, "refuser", "refusedasker")) {
         test_route route;
+        char reason[TEXT_SIZE];
+        snprintf(reason, sizeof reason, "refused to choose a way for refusedasker's request to %s",
+                 world.server_origin);
         start_route(&route, SPISOR_REFUSED, NULL);
-        expect_refused_naming_the_route(&world, &route, "refused to choose a way for refusedasker's request to "
-                                                         TUNNEL_ORIGIN);
+        expect_refused_naming_the_route(&world, &route, reason);
         end_route(&route);
         start_route(&route, SPISOR_OUT_OF_MEMORY, NULL);
         expect_refused_naming_the_route(&world, &route, "refused to choose");
