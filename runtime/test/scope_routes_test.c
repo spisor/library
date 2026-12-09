@@ -70,7 +70,7 @@ typedef struct heard_outcome {
  */
 typedef struct test_route {
     runtime_route definition;
-    runtime_mutex lock;
+    spisor_mutex lock;
     runtime_condition changed;
     spisor_status answer;
     const char *proxy;
@@ -110,12 +110,12 @@ static spisor_status open_and_release(const runtime_http *http, const runtime_ht
  */
 static void send_from_inside(test_route *route) {
     char detail[TEXT_SIZE];
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     const runtime_http *http = route->inner_http;
     const runtime_routes *routes = route->inner_routes;
     route->inner_http = NULL;
     route->inner_routes = NULL;
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
     if (http != NULL) {
         runtime_http_request request = request_of(route->inner_url);
         route->inner_answer = open_and_release(http, &request, detail);
@@ -130,7 +130,7 @@ static void send_from_inside(test_route *route) {
 
 /** Waits inside `choose` until the test lets it go, saying it is inside first. */
 static void wait_if_asked_to(test_route *route) {
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     if (route->waits) {
         route->inside = 1;
         runtime_condition_wake_all(&route->changed);
@@ -138,7 +138,7 @@ static void wait_if_asked_to(test_route *route) {
             runtime_condition_wait(&route->changed, &route->lock);
         }
     }
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
 }
 
 /** The choice's texts, each copied into one block its storage holds, so the release can overwrite them. */
@@ -172,7 +172,7 @@ static spisor_status choose_way(void *context, const runtime_route_question *que
     spisor_status status;
     send_from_inside(route);
     wait_if_asked_to(route);
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     route->asked++;
     copy_into(route->plugin, question->plugin);
     copy_into(route->origin, question->origin);
@@ -191,13 +191,13 @@ static spisor_status choose_way(void *context, const runtime_route_question *que
             route->refusals_held += refusal->storage != NULL ? 1 : 0;
         }
     }
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
     return status;
 }
 
 static spisor_status hear_outcome(void *context, const runtime_route_outcome *outcome) {
     test_route *route = context;
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     if (route->heard < RECORDED_OUTCOMES) {
         heard_outcome *heard = &route->outcomes[route->heard];
         copy_into(heard->plugin, outcome->plugin);
@@ -210,7 +210,7 @@ static spisor_status hear_outcome(void *context, const runtime_route_outcome *ou
         heard->latency = outcome->latency_milliseconds;
     }
     route->heard++;
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
     return SPISOR_OK;
 }
 
@@ -224,9 +224,9 @@ static void release_choice(void *context, runtime_route_choice *choice) {
         }
     }
     if (choice->storage != NULL) {
-        runtime_mutex_lock(&route->lock);
+        spisor_mutex_lock(&route->lock);
         route->choices_held--;
-        runtime_mutex_unlock(&route->lock);
+        spisor_mutex_unlock(&route->lock);
     }
     spisor_memory_release(choice->storage);
     SPISOR_CLEAR_ANSWER(choice, SPISOR_SHAPE_THROUGH(runtime_route_choice, storage));
@@ -235,15 +235,15 @@ static void release_choice(void *context, runtime_route_choice *choice) {
 static void release_route_refusal(void *context, spisor_refusal *refusal) {
     test_route *route = context;
     if (refusal != NULL && refusal->storage != NULL) {
-        runtime_mutex_lock(&route->lock);
+        spisor_mutex_lock(&route->lock);
         route->refusals_held--;
-        runtime_mutex_unlock(&route->lock);
+        spisor_mutex_unlock(&route->lock);
     }
     spisor_release_refusal(NULL, refusal);
 }
 
 static void start_route(test_route *route, spisor_status answer, const char *proxy) {
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     memset(route, 0, sizeof *route);
     route->lock = unlocked;
     runtime_condition_init(&route->changed);
@@ -264,9 +264,9 @@ static void end_route(test_route *route) {
 }
 
 static int asked(test_route *route) {
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     int count = route->asked;
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
     return count;
 }
 
@@ -541,7 +541,7 @@ static void open_on_its_thread(void *argument) {
 typedef struct ending {
     route_world *world;
     int unregisters;
-    runtime_mutex lock;
+    spisor_mutex lock;
     int returned;
     spisor_status answer;
 } ending;
@@ -554,35 +554,35 @@ static void end_on_its_thread(void *argument) {
     } else {
         release_scope(&end->world->router);
     }
-    runtime_mutex_lock(&end->lock);
+    spisor_mutex_lock(&end->lock);
     end->returned = 1;
     end->answer = answer;
-    runtime_mutex_unlock(&end->lock);
+    spisor_mutex_unlock(&end->lock);
 }
 
 static int has_returned(ending *end) {
-    runtime_mutex_lock(&end->lock);
+    spisor_mutex_lock(&end->lock);
     int returned = end->returned;
-    runtime_mutex_unlock(&end->lock);
+    spisor_mutex_unlock(&end->lock);
     return returned;
 }
 
 static int await_inside(test_route *route) {
     double deadline = runtime_clock_milliseconds() + WAIT_MILLISECONDS;
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     while (!route->inside && runtime_clock_milliseconds() < deadline) {
         runtime_condition_wait_for(&route->changed, &route->lock, deadline - runtime_clock_milliseconds());
     }
     int inside = route->inside;
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
     return inside;
 }
 
 static void let_go(test_route *route) {
-    runtime_mutex_lock(&route->lock);
+    spisor_mutex_lock(&route->lock);
     route->let_go = 1;
     runtime_condition_wake_all(&route->changed);
-    runtime_mutex_unlock(&route->lock);
+    spisor_mutex_unlock(&route->lock);
 }
 
 /**
@@ -591,7 +591,7 @@ static void let_go(test_route *route) {
  * would run on freed memory. A defect returns at once, so the overlap catches it on any machine.
  */
 static void ending_the_route_waits_for_a_choose_running(int unregisters) {
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     route_world world;
     if (open_world(&world, unregisters ? "unregisterwaits" : "releasewaits", unregisters ? "waitasker" : "waitasker2")) {
         test_route route;
@@ -629,24 +629,24 @@ static void ending_the_route_waits_for_a_choose_running(int unregisters) {
 /** An `open` on a thread of its own that says when it returned, so a test waits for it within a bound. */
 typedef struct bounded_opening {
     opening call;
-    runtime_mutex lock;
+    spisor_mutex lock;
     int returned;
 } bounded_opening;
 
 static void open_and_say_so(void *argument) {
     bounded_opening *opening_call = argument;
     open_on_its_thread(&opening_call->call);
-    runtime_mutex_lock(&opening_call->lock);
+    spisor_mutex_lock(&opening_call->lock);
     opening_call->returned = 1;
-    runtime_mutex_unlock(&opening_call->lock);
+    spisor_mutex_unlock(&opening_call->lock);
 }
 
 static int returned_within(bounded_opening *opening_call, double milliseconds) {
     double deadline = runtime_clock_milliseconds() + milliseconds;
     for (;;) {
-        runtime_mutex_lock(&opening_call->lock);
+        spisor_mutex_lock(&opening_call->lock);
         int returned = opening_call->returned;
-        runtime_mutex_unlock(&opening_call->lock);
+        spisor_mutex_unlock(&opening_call->lock);
         if (returned || runtime_clock_milliseconds() >= deadline) {
             return returned;
         }
@@ -659,7 +659,7 @@ static int returned_within(bounded_opening *opening_call, double milliseconds) {
  * The request runs on a thread of its own and is waited for within a bound, so a regression fails instead of hanging.
  */
 static void a_route_cannot_unregister_itself_from_inside_its_call(void) {
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     route_world world;
     if (open_world(&world, "selfender", "selfenderasker")) {
         static test_route route;

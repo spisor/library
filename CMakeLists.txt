@@ -18,7 +18,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/naula.cmake)
 spisor_add_naula()
 
 set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.c
-    src/windows_file.c src/prepared_undo.c src/lock.c src/json_write.c src/json_file.c src/refusal.c
+    src/windows_file.c src/prepared_undo.c src/lock.c src/mutex.c src/json_write.c src/json_file.c src/refusal.c
     src/value.c src/value_block.c src/json_value.c src/entry_order.c src/json_allocation.c src/definition.c
     src/model_map.c src/setting_shape.c)
 add_library(spisor_library STATIC ${spisor_library_sources})
@@ -27,7 +27,8 @@ target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula
 target_link_libraries(spisor_library PUBLIC naula_cjson)
 set_target_properties(spisor_library PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 if(UNIX)
-    target_link_libraries(spisor_library PUBLIC m)
+    find_package(Threads REQUIRED)
+    target_link_libraries(spisor_library PUBLIC m Threads::Threads)
 endif()
 
 function(spisor_strict_warnings target)

@@ -13,16 +13,8 @@
 
 #ifdef _WIN32
 
-void runtime_mutex_lock(runtime_mutex *mutex) {
-    AcquireSRWLockExclusive(&mutex->lock);
-}
-
-void runtime_mutex_unlock(runtime_mutex *mutex) {
-    ReleaseSRWLockExclusive(&mutex->lock);
-}
-
-void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex) {
-    SleepConditionVariableSRW(&condition->condition, &mutex->lock, INFINITE, 0);
+void runtime_condition_wait(runtime_condition *condition, spisor_mutex *mutex) {
+    SleepConditionVariableSRW(&condition->condition, (PSRWLOCK)&mutex->state, INFINITE, 0);
 }
 
 void runtime_condition_wake_all(runtime_condition *condition) {
@@ -37,9 +29,9 @@ void runtime_condition_destroy(runtime_condition *condition) {
     (void)condition;
 }
 
-void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds) {
+void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mutex, double milliseconds) {
     DWORD wait = milliseconds <= 1.0 ? 1 : milliseconds >= 86400000.0 ? 86400000 : (DWORD)milliseconds;
-    SleepConditionVariableSRW(&condition->condition, &mutex->lock, wait, 0);
+    SleepConditionVariableSRW(&condition->condition, (PSRWLOCK)&mutex->state, wait, 0);
 }
 
 double runtime_clock_milliseconds(void) {
@@ -66,16 +58,8 @@ void runtime_thread_join(runtime_thread *thread) {
 
 #else
 
-void runtime_mutex_lock(runtime_mutex *mutex) {
-    pthread_mutex_lock(&mutex->lock);
-}
-
-void runtime_mutex_unlock(runtime_mutex *mutex) {
-    pthread_mutex_unlock(&mutex->lock);
-}
-
-void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex) {
-    pthread_cond_wait(&condition->condition, &mutex->lock);
+void runtime_condition_wait(runtime_condition *condition, spisor_mutex *mutex) {
+    pthread_cond_wait(&condition->condition, &mutex->state);
 }
 
 void runtime_condition_wake_all(runtime_condition *condition) {
@@ -107,10 +91,10 @@ static struct timespec span_of(double milliseconds) {
     return span;
 }
 
-void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds) {
+void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mutex, double milliseconds) {
     struct timespec span = span_of(milliseconds);
 #if defined(__APPLE__)
-    pthread_cond_timedwait_relative_np(&condition->condition, &mutex->lock, &span);
+    pthread_cond_timedwait_relative_np(&condition->condition, &mutex->state, &span);
 #else
     struct timespec until;
     clock_gettime(CLOCK_MONOTONIC, &until);
@@ -120,7 +104,7 @@ void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mut
         until.tv_sec += 1;
         until.tv_nsec -= 1000000000L;
     }
-    pthread_cond_timedwait(&condition->condition, &mutex->lock, &until);
+    pthread_cond_timedwait(&condition->condition, &mutex->state, &until);
 #endif
 }
 

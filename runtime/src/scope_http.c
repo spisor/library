@@ -61,7 +61,7 @@ static spisor_status refuse_released_scope(spisor_refusal *refusal) {
 /** Takes one of the scope's open-response places, refusing when the scope was released or every place is taken. */
 static spisor_status take_place(runtime_scope_responses *responses, spisor_refusal *refusal) {
     spisor_status status = SPISOR_OK;
-    runtime_mutex_lock(&responses->lock);
+    spisor_mutex_lock(&responses->lock);
     if (responses->ended) {
         status = refuse_released_scope(refusal);
     } else if (responses->count >= RUNTIME_HTTP_OPEN_RESPONSES) {
@@ -69,20 +69,20 @@ static spisor_status take_place(runtime_scope_responses *responses, spisor_refus
     } else {
         responses->count++;
     }
-    runtime_mutex_unlock(&responses->lock);
+    spisor_mutex_unlock(&responses->lock);
     return status;
 }
 
 static void give_back_place(runtime_scope_responses *responses) {
-    runtime_mutex_lock(&responses->lock);
+    spisor_mutex_lock(&responses->lock);
     responses->count--;
-    runtime_mutex_unlock(&responses->lock);
+    spisor_mutex_unlock(&responses->lock);
 }
 
 /** Lists a response unless the scope was released meanwhile; whether it was listed. */
 static int list_response(runtime_scope_responses *responses, runtime_scope_response *response) {
     int listed;
-    runtime_mutex_lock(&responses->lock);
+    spisor_mutex_lock(&responses->lock);
     listed = !responses->ended;
     if (listed) {
         response->next = responses->first;
@@ -92,13 +92,13 @@ static int list_response(runtime_scope_responses *responses, runtime_scope_respo
         responses->first = response;
         response->listed = 1;
     }
-    runtime_mutex_unlock(&responses->lock);
+    spisor_mutex_unlock(&responses->lock);
     return listed;
 }
 
 /** Unlists a response and gives its place back. */
 static void unlist_response(runtime_scope_responses *responses, runtime_scope_response *response) {
-    runtime_mutex_lock(&responses->lock);
+    spisor_mutex_lock(&responses->lock);
     if (response->listed) {
         if (response->previous != NULL) {
             response->previous->next = response->next;
@@ -111,7 +111,7 @@ static void unlist_response(runtime_scope_responses *responses, runtime_scope_re
         response->listed = 0;
     }
     responses->count--;
-    runtime_mutex_unlock(&responses->lock);
+    spisor_mutex_unlock(&responses->lock);
 }
 
 /** The member a request carries unusably, or NULL for a request open can send. */
@@ -435,7 +435,7 @@ static spisor_status entered_cancel_request(void *context, runtime_http_cancel *
 }
 
 void runtime_scope_http_fill(runtime_plugin_scope *scope) {
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     runtime_http *http = &scope->http;
     scope->responses.lock = unlocked;
     scope->responses.first = NULL;
@@ -467,7 +467,7 @@ void runtime_scope_http_end(runtime_plugin_scope *scope) {
     if (scope == NULL) {
         return;
     }
-    runtime_mutex_lock(&scope->responses.lock);
+    spisor_mutex_lock(&scope->responses.lock);
     scope->responses.ended = 1;
     for (runtime_scope_response *response = scope->responses.first; response != NULL; response = response->next) {
         runtime_atomic_increment(&response->references);
@@ -475,7 +475,7 @@ void runtime_scope_http_end(runtime_plugin_scope *scope) {
         response->ending_next = ending;
         ending = response;
     }
-    runtime_mutex_unlock(&scope->responses.lock);
+    spisor_mutex_unlock(&scope->responses.lock);
     while (ending != NULL) {
         runtime_scope_response *next = ending->ending_next;
         runtime_http_transfer_wait(ending->transfer);

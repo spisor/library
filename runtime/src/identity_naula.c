@@ -14,7 +14,7 @@
 #define AT_FIX "record each place as <provider>[@host]:<number>, web:<domain> or a git url"
 #define ACCEPT_REWRITE_FIX "accept a rewrite as the whole commit the resolution offered"
 
-static runtime_mutex registry_lock = RUNTIME_MUTEX_INIT;
+static spisor_mutex registry_lock = SPISOR_MUTEX_INIT;
 static naula_providers *registry;
 
 static naula_status open_registry_locked(void) {
@@ -22,20 +22,20 @@ static naula_status open_registry_locked(void) {
 }
 
 naula_status runtime_identity_providers(naula_providers **providers) {
-    runtime_mutex_lock(&registry_lock);
+    spisor_mutex_lock(&registry_lock);
     naula_status status = open_registry_locked();
     *providers = registry;
-    runtime_mutex_unlock(&registry_lock);
+    spisor_mutex_unlock(&registry_lock);
     return status;
 }
 
 naula_status runtime_identity_register_provider(const naula_provider *provider, naula_refusal *refusal) {
-    runtime_mutex_lock(&registry_lock);
+    spisor_mutex_lock(&registry_lock);
     naula_status status = open_registry_locked();
     if (status == NAULA_OK) {
         status = naula_providers_register(registry, provider, refusal);
     }
-    runtime_mutex_unlock(&registry_lock);
+    spisor_mutex_unlock(&registry_lock);
     return status;
 }
 

@@ -46,16 +46,16 @@ static _Thread_local unsigned route_calls_on_this_thread;
 
 /** The one route of the process, NULL for none; `idle` wakes an end waiting for the calls into a route to return. */
 static struct {
-    runtime_mutex lock;
+    spisor_mutex lock;
     runtime_condition idle;
     runtime_route_holder *current;
-} routes = {RUNTIME_MUTEX_INIT, RUNTIME_CONDITION_INIT, NULL};
+} routes = {SPISOR_MUTEX_INIT, RUNTIME_CONDITION_INIT, NULL};
 
 static void drop_holder(runtime_route_holder *holder) {
     size_t left;
-    runtime_mutex_lock(&routes.lock);
+    spisor_mutex_lock(&routes.lock);
     left = --holder->references;
-    runtime_mutex_unlock(&routes.lock);
+    spisor_mutex_unlock(&routes.lock);
     if (left == 0) {
         spisor_memory_release(holder->owner_id);
         spisor_memory_release(holder);
@@ -65,34 +65,34 @@ static void drop_holder(runtime_route_holder *holder) {
 /** Counts a call into the current route, holding it; NULL when none is registered. */
 static runtime_route_holder *call_current(void) {
     runtime_route_holder *holder;
-    runtime_mutex_lock(&routes.lock);
+    spisor_mutex_lock(&routes.lock);
     holder = routes.current;
     if (holder != NULL) {
         holder->references++;
         holder->calls++;
     }
-    runtime_mutex_unlock(&routes.lock);
+    spisor_mutex_unlock(&routes.lock);
     return holder;
 }
 
 /** Counts a call into `holder` unless its route ended; whether it did. */
 static int call_holder(runtime_route_holder *holder) {
     int counted;
-    runtime_mutex_lock(&routes.lock);
+    spisor_mutex_lock(&routes.lock);
     counted = !holder->ended;
     if (counted) {
         holder->calls++;
     }
-    runtime_mutex_unlock(&routes.lock);
+    spisor_mutex_unlock(&routes.lock);
     return counted;
 }
 
 static void end_call(runtime_route_holder *holder) {
-    runtime_mutex_lock(&routes.lock);
+    spisor_mutex_lock(&routes.lock);
     if (--holder->calls == 0) {
         runtime_condition_wake_all(&routes.idle);
     }
-    runtime_mutex_unlock(&routes.lock);
+    spisor_mutex_unlock(&routes.lock);
 }
 
 /**
@@ -313,7 +313,7 @@ void runtime_route_way_free(runtime_route_way *way) {
 /** Takes the route `scope` registered out of the process and waits until no call into it runs; NULL when it has none. */
 static runtime_route_holder *end_route_of(const runtime_plugin_scope *scope) {
     runtime_route_holder *holder;
-    runtime_mutex_lock(&routes.lock);
+    spisor_mutex_lock(&routes.lock);
     holder = routes.current;
     if (holder != NULL && holder->owner == scope) {
         routes.current = NULL;
@@ -324,7 +324,7 @@ static runtime_route_holder *end_route_of(const runtime_plugin_scope *scope) {
     } else {
         holder = NULL;
     }
-    runtime_mutex_unlock(&routes.lock);
+    spisor_mutex_unlock(&routes.lock);
     return holder;
 }
 
@@ -364,14 +364,14 @@ static spisor_status refuse_held(const char *holder_id, spisor_refusal *refusal)
 /** Makes `holder` the process's route, holding its owner's scope, unless one is registered, naming its plugin. */
 static spisor_status install_route(runtime_route_holder *holder, spisor_refusal *refusal) {
     spisor_status status = SPISOR_OK;
-    runtime_mutex_lock(&routes.lock);
+    spisor_mutex_lock(&routes.lock);
     if (routes.current != NULL) {
         status = refuse_held(routes.current->owner_id, refusal);
     } else {
         routes.current = holder;
         runtime_plugin_scope_hold(holder->owner);
     }
-    runtime_mutex_unlock(&routes.lock);
+    spisor_mutex_unlock(&routes.lock);
     return status;
 }
 
