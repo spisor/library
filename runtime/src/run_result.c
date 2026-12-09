@@ -25,6 +25,7 @@
 #include "segment.h"
 #include "spisor/definition.h"
 #include "spisor/file.h"
+#include "spisor/json_file.h"
 #include "spisor/json_value.h"
 #include "spisor/path.h"
 #include "path_separator.h"
@@ -217,6 +218,22 @@ char *runtime_fresh_result_path_drawn(const char *state, runtime_random_draw dra
 
 char *runtime_fresh_result_path(const char *state, int *out_of_memory) {
     return runtime_fresh_result_path_drawn(state, runtime_random_64, out_of_memory);
+}
+
+char *runtime_take_failure(const char *path, int *out_of_memory) {
+    char *written = runtime_take_result(path, 0, out_of_memory);
+    spisor_json_file_state state = SPISOR_JSON_FILE_UNREADABLE;
+    cJSON *parsed = written == NULL ? NULL : spisor_parse_json_text((const uint8_t *)written, strlen(written), &state);
+    char *reason = NULL;
+    if (cJSON_IsString(parsed)) {
+        reason = spisor_memory_duplicate_text(parsed->valuestring);
+        *out_of_memory = *out_of_memory || reason == NULL;
+    } else if (state == SPISOR_JSON_FILE_OUT_OF_MEMORY) {
+        *out_of_memory = 1;
+    }
+    cJSON_Delete(parsed);
+    spisor_memory_release(written);
+    return reason;
 }
 
 char *runtime_take_result(const char *path, int exit_code, int *out_of_memory) {

@@ -61,4 +61,10 @@ char *runtime_fresh_result_path(const char *state, int *out_of_memory);
  */
 char *runtime_take_result(const char *path, int exit_code, int *out_of_memory);
 
+/**
+ * Why the action's run failed, as the text it wrote to path, freed, NULL when it wrote none or anything but a text; the
+ * file is removed either way. *out_of_memory is set as runtime_take_result sets it.
+ */
+char *runtime_take_failure(const char *path, int *out_of_memory);
+
 #endif
