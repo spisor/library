@@ -138,11 +138,13 @@ typedef struct runtime_routes {
                                     spisor_refusal *refusal);
     /**
      * Ends the plugin's route, waiting until every call into it already running returned, so its context may be freed
-     * once this returns; called from inside the route's own `choose` or `hear`, it would wait for itself.
+     * once this returns.
      *
-     * @return OK; NONE when the plugin holds no route; REFUSED once the scope's release began, which ends it as well.
+     * @return OK; NONE when the plugin holds no route; REFUSED, ending nothing, when called on a thread inside the
+     * route's own `choose` or `hear`, which it would wait for; REFUSED once the scope's release began, which ends it as
+     * well.
      */
-    spisor_status (*unregister_route)(void *context);
+    spisor_status (*unregister_route)(void *context, spisor_refusal *refusal);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_routes;
 
