@@ -67,13 +67,17 @@ static int runs_in_session_host(const host_context *context, const char *host_id
     return loader;
 }
 
-/** Prints the result the action's run wrote to result, as runtime_take_result answers it; 0 when memory ran out. */
+/**
+ * Prints what the action's run wrote to result: its result on standard output when it answered, or why it failed on
+ * standard error; 0 when memory ran out.
+ */
 static int answer_result(const char *result, int exit_code) {
     int out_of_memory = 0;
-    char *text = runtime_take_result(result, exit_code, &out_of_memory);
+    int failed = exit_code != 0;
+    char *text = failed ? runtime_take_failure(result, &out_of_memory) : runtime_take_result(result, 0, &out_of_memory);
     if (text != NULL) {
-        host_write(0, text);
-        host_write(0, "\n");
+        host_write(failed, text);
+        host_write(failed, "\n");
     }
     spisor_memory_release(text);
     return !out_of_memory;

@@ -383,12 +383,20 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
     return failed_unless_ok(run, status);
 }
 
-/** Writes an answered action's result to the run's result path, when it has one. */
+/** Writes how the action ended to the run's result path, when it has one: its result, or why it failed as a text. */
 static spisor_status write_result(const runtime_host_run *run, const spisor_value *result, const char *failure,
                                   spisor_refusal *refusal) {
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(run->started, "places");
-    if (failure != NULL || run->result_path == NULL) {
+    spisor_value reason;
+    if (run->result_path == NULL) {
         return SPISOR_OK;
+    }
+    if (failure != NULL) {
+        memset(&reason, 0, sizeof reason);
+        reason.kind = SPISOR_VALUE_TEXT;
+        reason.text = failure;
+        reason.length = strlen(failure);
+        result = &reason;
     }
     return runtime_write_result(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(places, "state")),
                                 run->result_path, result, refusal);
