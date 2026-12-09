@@ -48,6 +48,14 @@ http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t c
  */
 http_fixture *http_fixture_start_proxy(void);
 
+/**
+ * A loopback proxy that records each request head and carries every request to the loopback server on `port`, whatever
+ * host it names, so a request for a name no resolver knows is answered by that server and only through this proxy: a
+ * CONNECT is answered 200 and tunnelled there, and an absolute-form request, as a client sends plain http to a proxy,
+ * is forwarded there in origin form; either way the server's answer is relayed back until one side closes.
+ */
+http_fixture *http_fixture_start_carrying_proxy(unsigned short port);
+
 unsigned short http_fixture_port(const http_fixture *fixture);
 
 /** Stops the thread and answers every request head it received, in order, freed. */

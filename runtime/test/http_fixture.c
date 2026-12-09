@@ -52,6 +52,7 @@ struct http_fixture {
     size_t route_count;
     unsigned served[HTTP_ROUTE_LIMITED_COUNT];
     int is_proxy;
+    unsigned short carried_port;
     fixture_hold hold;
     fixture_socket listener;
     unsigned short port;
@@ -216,6 +217,84 @@ static void answer_route(http_fixture *fixture, fixture_socket connection, const
     send_all(connection, route->body == NULL ? "" : route->body, route->body_length);
 }
 
+static fixture_socket connect_to_carried(const http_fixture *fixture) {
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(fixture->carried_port);
+    fixture_socket target = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (target != INVALID_FIXTURE_SOCKET && connect(target, (struct sockaddr *)&address, sizeof address) != 0) {
+        close_socket(target);
+        target = INVALID_FIXTURE_SOCKET;
+    }
+    return target;
+}
+
+/** Copies one read from one side to the other; 0 once the side read from has closed. */
+static int relay_once(fixture_socket from, fixture_socket to) {
+    char buffer[16384];
+    int received = (int)recv(from, buffer, sizeof buffer, 0);
+    if (received <= 0) {
+        return 0;
+    }
+    send_all(to, buffer, (size_t)received);
+    return 1;
+}
+
+/** Relays both ways until either side closes or the fixture stops. */
+static void relay_between(http_fixture *fixture, fixture_socket client, fixture_socket target) {
+    int open = 1;
+    while (open && !is_stopping(fixture)) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(client, &readable);
+        FD_SET(target, &readable);
+        struct timeval wait = {0, 200000};
+        int highest = (int)(client > target ? client : target);
+        int ready = select(highest + 1, &readable, NULL, NULL, &wait);
+        if (ready < 0) {
+            return;
+        }
+        if (ready > 0 && FD_ISSET(client, &readable)) {
+            open = relay_once(client, target);
+        }
+        if (open && ready > 0 && FD_ISSET(target, &readable)) {
+            open = relay_once(target, client);
+        }
+    }
+}
+
+/**
+ * Carries one request to the loopback server: a CONNECT answered 200 and tunnelled, an absolute-form request forwarded
+ * with its target in origin form, the rest of its head as it came.
+ */
+static void carry(http_fixture *fixture, fixture_socket client, const char *head) {
+    static const char unreachable[] = "HTTP/1.1 502 Fixture Cannot Reach\r\nContent-Length: 0\r\n\r\n";
+    int is_connect = strncmp(head, "CONNECT ", 8) == 0;
+    const char *scheme = strstr(head, " http://");
+    const char *line_end = strstr(head, "\r\n");
+    const char *path = scheme == NULL ? NULL : strchr(scheme + strlen(" http://"), '/');
+    if (!is_connect && (path == NULL || line_end == NULL || path > line_end)) {
+        send_all(client, unreachable, strlen(unreachable));
+        return;
+    }
+    fixture_socket target = connect_to_carried(fixture);
+    if (target == INVALID_FIXTURE_SOCKET) {
+        send_all(client, unreachable, strlen(unreachable));
+        return;
+    }
+    if (is_connect) {
+        static const char established[] = "HTTP/1.1 200 Connection established\r\n\r\n";
+        send_all(client, established, strlen(established));
+    } else {
+        send_all(target, head, (size_t)(scheme + 1 - head));
+        send_all(target, path, strlen(path));
+    }
+    relay_between(fixture, client, target);
+    close_socket(target);
+}
+
 static void serve_connection(http_fixture *fixture, fixture_socket connection) {
     char head[REQUEST_LIMIT];
     size_t length = read_request_head(connection, head, sizeof head);
@@ -223,6 +302,10 @@ static void serve_connection(http_fixture *fixture, fixture_socket connection) {
         return;
     }
     record(fixture, head, length);
+    if (fixture->is_proxy && fixture->carried_port != 0) {
+        carry(fixture, connection, head);
+        return;
+    }
     if (fixture->is_proxy) {
         const char *answer = "HTTP/1.1 502 Fixture Refuses\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         send_all(connection, answer, strlen(answer));
@@ -288,7 +371,8 @@ static int open_listener(http_fixture *fixture) {
 }
 
 /** @implNote A client that gave up closes its end mid-answer, and macOS has no MSG_NOSIGNAL to stop that write raising SIGPIPE. */
-static http_fixture *start(const http_route *routes, size_t count, int is_proxy, fixture_hold hold) {
+static http_fixture *start(const http_route *routes, size_t count, int is_proxy, fixture_hold hold,
+                           unsigned short carried_port) {
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
@@ -306,6 +390,7 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
     fixture->routes = routes;
     fixture->route_count = count;
     fixture->is_proxy = is_proxy;
+    fixture->carried_port = carried_port;
     fixture->hold = hold;
     if (!open_listener(fixture)) {
         spisor_memory_release(fixture);
@@ -326,19 +411,23 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
 }
 
 http_fixture *http_fixture_start(const http_route *routes, size_t count) {
-    return start(routes, count, 0, HOLD_NOTHING);
+    return start(routes, count, 0, HOLD_NOTHING, 0);
 }
 
 http_fixture *http_fixture_start_holding_head(const http_route *routes, size_t count) {
-    return start(routes, count, 0, HOLD_HEAD);
+    return start(routes, count, 0, HOLD_HEAD, 0);
 }
 
 http_fixture *http_fixture_start_holding_body(const http_route *routes, size_t count) {
-    return start(routes, count, 0, HOLD_BODY);
+    return start(routes, count, 0, HOLD_BODY, 0);
 }
 
 http_fixture *http_fixture_start_proxy(void) {
-    return start(NULL, 0, 1, HOLD_NOTHING);
+    return start(NULL, 0, 1, HOLD_NOTHING, 0);
+}
+
+http_fixture *http_fixture_start_carrying_proxy(unsigned short port) {
+    return start(NULL, 0, 1, HOLD_NOTHING, port);
 }
 
 unsigned short http_fixture_port(const http_fixture *fixture) {
