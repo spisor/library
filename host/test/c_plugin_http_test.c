@@ -109,11 +109,15 @@ static void a_c_plugin_is_refused_an_origin_its_access_does_not_name_before_anyt
     char refusal[128];
     snprintf(refusal, sizeof refusal, "refused: " ACCESS_REFUSAL "http://127.0.0.1:%u",
              (unsigned)http_fixture_port(loopback->undeclared));
-    if (code != 0) {
-        fprintf(stderr, "fetch-undeclared answered %d: %s\n%s\n", code, run.out, run.err);
+    if (code == 0) {
+        fprintf(stderr, "fetch-undeclared answered 0: %s\n%s\n", run.out, run.err);
         check_failures++;
     }
-    expect_contains(run.out, refusal, "the scope's http refused the origin the access does not name");
+    expect_contains(run.err, refusal, "the failed action's reason, the http's refusal, printed on standard error");
+    if (run.out != NULL && strstr(run.out, "refused") != NULL) {
+        fprintf(stderr, "the failure was printed as a result: %s\n", run.out);
+        check_failures++;
+    }
     char *heads = http_fixture_stop(loopback->undeclared);
     loopback->undeclared = NULL;
     check_text(heads, "", "nothing sent to the undeclared server");
