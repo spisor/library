@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "runtime/http.h"
+#include "runtime/routes.h"
 #include "runtime/secrets.h"
 #include "scope_host.h"
 #include "scope_manifest.h"
@@ -45,7 +46,8 @@ typedef struct runtime_scope_calls {
 
 /**
  * One plugin's scope, which the scope's `storage` holds: the definitions it answers, each with this scope as its
- * `context`, its `http` the one further service `service` lists, and what they read. Nothing in it but `references`,
+ * `context`, the further services `services` lists, `service_count` of them (its `http`, and its `routes` when the
+ * plugin's access grants routes), and what they read. Nothing in it but `references`,
  * `responses` and `calls`, which their locks guard, changes after the open, so every operation reads it from any
  * thread.
  *
@@ -67,7 +69,9 @@ typedef struct runtime_plugin_scope {
     weivel_standard_paths paths;
     weivel_standard_log log;
     runtime_http http;
-    weivel_standard_scope_service service;
+    runtime_routes routes;
+    weivel_standard_scope_service services[2];
+    size_t service_count;
     runtime_scope_responses responses;
     runtime_scope_calls calls;
     runtime_owned_scope_host host;
@@ -124,7 +128,8 @@ void runtime_plugin_scope_leave(runtime_plugin_scope *scope);
 
 /**
  * Begins the scope's release: from now no call enters, every `http` transfer is ended so a call waiting on one returns,
- * and then it waits, without polling, until every call that entered has left. NULL does nothing.
+ * and then it waits, without polling, until every call that entered has left, a call into the route the plugin
+ * registered included, and ends that route. NULL does nothing.
  */
 void runtime_plugin_scope_close(runtime_plugin_scope *scope);
 
@@ -165,7 +170,7 @@ void runtime_scope_paths_fill(runtime_plugin_scope *scope);
 /** The scope's `log`, handing each entry to the log's writer (log_writer.h). */
 void runtime_scope_log_fill(runtime_plugin_scope *scope);
 
-/** The scope's `http` (runtime/http.h), listed as its `service` under RUNTIME_HTTP_SERVICE. */
+/** The scope's `http` (runtime/http.h), listed as its first further service under RUNTIME_HTTP_SERVICE. */
 void runtime_scope_http_fill(runtime_plugin_scope *scope);
 
 /** Ends every response of the scope's `http` still open, waiting until each stopped; NULL does nothing. */
