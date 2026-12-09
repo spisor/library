@@ -179,8 +179,10 @@ typedef struct runtime_http {
      * Reports an open response as limited by the address it came from, as a server answering too many requests from
      * one address does, so the route that chose its way hears it.
      *
-     * @return OK, the route told unless it ended meanwhile; MALFORMED for no open response or one no route chose a way
-     * for; REFUSED once the scope was released.
+     * @return OK, the route told unless it ended meanwhile; NONE for a response no route chose a way for, which tells
+     * no one; MALFORMED for no open response; REFUSED once the scope was released.
+     * @implNote NONE and not a refusal, so a plugin reports the same way whether or not a route is registered and never
+     * has to know.
      */
     spisor_status (*limited)(void *context, const runtime_http_response *response, spisor_refusal *refusal);
 } runtime_http;
