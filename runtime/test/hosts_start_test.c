@@ -515,17 +515,24 @@ static void a_refused_non_session_start_publishes_nothing(void) {
  * Lists plugin `id` at 1.0.0 written in `language` and installs it with a manifest declaring `capabilities` and,
  * unless NULL, `actions`, both JSON objects; the catalog is written by the caller.
  */
-static void install_layered_plugin(const char *id, const char *language, const char *capabilities, const char *actions) {
+/** A plugin in language installed with capabilities, its actions or NULL, and its access list or NULL. */
+static void install_granted_plugin(const char *id, const char *language, const char *capabilities, const char *actions,
+                                   const char *access) {
     char manifest[1024];
     char rest[512];
     list_plugin(id, "1.0.0", "1.0.0");
     cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog_items, id);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(language));
     mark_installed("bundles", id, "1.0.0");
-    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"1.0.0\",\"capabilities\":%s%s%s}", id,
-             capabilities, actions == NULL ? "" : ",\"actions\":", actions == NULL ? "" : actions);
+    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"1.0.0\",\"capabilities\":%s%s%s%s%s}", id,
+             capabilities, actions == NULL ? "" : ",\"actions\":", actions == NULL ? "" : actions,
+             access == NULL ? "" : ",\"access\":", access == NULL ? "" : access);
     snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", id);
     write_in(cache, rest, manifest);
+}
+
+static void install_layered_plugin(const char *id, const char *language, const char *capabilities, const char *actions) {
+    install_granted_plugin(id, language, capabilities, actions, NULL);
 }
 
 #define NO_CAPABILITIES "{\"provides\":[],\"consumes\":[]}"
@@ -757,6 +764,37 @@ static void an_action_start_plans_the_providers_of_its_providers(void) {
     finish_base();
 }
 
+#define ROUTE_GRANT "[{\"kind\":\"network\",\"mode\":\"route\",\"target\":\"any\"}]"
+
+/**
+ * A route steps between the other plugins' requests, so an action's layer runs every enabled plugin of its language
+ * holding the route grant beside the action's plugin: never one disabled, one of another language, one whose route
+ * grant names another target, or one holding only another network grant.
+ */
+static void an_action_start_plans_the_route_plugins_of_its_layer_too(void) {
+    start_world("start-action-route");
+    register_test_host("1.0.0");
+    require_front_door("plugin-stub");
+    install_layered_plugin("plugin-stub", TYPESCRIPT, NO_CAPABILITIES, GREET_ACTION);
+    install_granted_plugin("router", TYPESCRIPT, NO_CAPABILITIES, NULL, ROUTE_GRANT);
+    install_granted_plugin("sleeping-router", TYPESCRIPT, NO_CAPABILITIES, NULL, ROUTE_GRANT);
+    install_granted_plugin("foreign-router", FIXTURE, NO_CAPABILITIES, NULL, ROUTE_GRANT);
+    install_granted_plugin("narrow-router", TYPESCRIPT, NO_CAPABILITIES, NULL,
+                           "[{\"kind\":\"network\",\"mode\":\"route\",\"target\":\"setting:route\"}]");
+    install_granted_plugin("connector", TYPESCRIPT, NO_CAPABILITIES, NULL,
+                           "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"any\"}]");
+    write_catalog();
+    write_settings(application_home, "{\"plugins\":{\"plugin-stub\":{\"enabled\":true},\"router\":{\"enabled\":true},"
+                                     "\"sleeping-router\":{\"enabled\":false},\"foreign-router\":{\"enabled\":true},"
+                                     "\"narrow-router\":{\"enabled\":true},\"connector\":{\"enabled\":true}}}");
+    catalog_answer started = start_layer_in(environment_json(), 0, TYPESCRIPT, "plugin-stub");
+    expect_success(started, "action beside a route plugin");
+    expect_member_json(started.tree, "plan/plugins", "{\"plugin-stub\":\"1.0.0\",\"router\":\"1.0.0\"}",
+                       "the action's plugin and the layer's enabled route plugin");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
 static cJSON *start_layer_directly(const cJSON *environment, const cJSON *libraries, const char *layer_id,
                                    const char *layer_language) {
     runtime_hosts_start_request request = {environment, TEST_HOST, layer_id, "2.0.0", libraries, 0, 0,
@@ -932,6 +970,7 @@ int main(void) {
     an_action_start_plans_the_actions_plugin_without_a_serve_only_plugin_beside_it();
     an_action_start_of_a_consumer_plans_its_provider_too();
     an_action_start_plans_the_providers_of_its_providers();
+    an_action_start_plans_the_route_plugins_of_its_layer_too();
     the_layer_without_the_front_door_runs_under_its_own_identity();
     a_non_session_start_answers_no_timers();
     a_start_writes_no_hint_for_the_registered_host();
