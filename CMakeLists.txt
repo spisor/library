@@ -79,6 +79,12 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_subdirectory(test)
     add_subdirectory(runtime)
     add_subdirectory(host)
+elseif(SPISOR_HOST_PROOF_KIT)
+    # A plugin repo proving itself through the real host: runtime and the host without their tests, and the kit
+    # host/test/kit builds, which spisor_add_host_proof runs a proof on.
+    spisor_add_weivel()
+    add_subdirectory(runtime)
+    add_subdirectory(host)
 endif()
 
 spisor_refuse_test_only_links("${CMAKE_CURRENT_SOURCE_DIR}")
