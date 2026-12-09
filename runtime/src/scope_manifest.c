@@ -208,15 +208,15 @@ static spisor_status check_access_settings(const runtime_scope_manifest *manifes
         const char *key = target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0 ? target + prefix : NULL;
         const char *secret = key == NULL ? NULL : secret_named(manifest->settings, key);
         if (key != NULL && has_index_segment(key)) {
-            char detail[DETAIL_BYTES];
-            snprintf(detail, sizeof detail, "names %s, a key reaching into a list, as an access target", key);
-            return refuse_manifest(refusal, path, detail,
+            char problem[PROBLEM_BYTES];
+            snprintf(problem, sizeof problem, "names %s, a key reaching into a list, as an access target", key);
+            return refuse_manifest(refusal, path, problem,
                                    "name a setting outside any list, a text holding the url, as the target");
         }
         if (secret != NULL) {
-            char detail[DETAIL_BYTES];
-            snprintf(detail, sizeof detail, "names the secret setting %s as an access target", secret);
-            return refuse_manifest(refusal, path, detail,
+            char problem[PROBLEM_BYTES];
+            snprintf(problem, sizeof problem, "names the secret setting %s as an access target", secret);
+            return refuse_manifest(refusal, path, problem,
                                    "name a setting that is not a secret as the target, since the plugin writes its "
                                    "own secrets");
         }
