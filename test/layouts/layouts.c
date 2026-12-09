@@ -9,6 +9,7 @@
 #include "runtime/detect.h"
 #include "runtime/fetch.h"
 #include "runtime/http.h"
+#include "runtime/routes.h"
 #include "runtime/identity.h"
 #include "runtime/install.h"
 #include "runtime/item_version.h"
@@ -304,6 +305,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http_request, proxy_user);
     FIELD(runtime_http_request, proxy_password);
     FIELD(runtime_http_request, cancel);
+    FIELD(runtime_http_request, route_key);
     SIZE(runtime_http_request);
     FIELD(runtime_http_header, name);
     FIELD(runtime_http_header, value);
@@ -329,7 +331,46 @@ static void print_http_layouts(void) {
     FIELD(runtime_http, release_chunk);
     FIELD(runtime_http, release_cancel);
     FIELD(runtime_http, release_refusal);
+    FIELD(runtime_http, limited);
     SIZE(runtime_http);
+}
+
+static void print_routes_layouts(void) {
+    FIELD(runtime_route_question, size);
+    FIELD(runtime_route_question, plugin);
+    FIELD(runtime_route_question, origin);
+    FIELD(runtime_route_question, route_key);
+    SIZE(runtime_route_question);
+    FIELD(runtime_route_choice, size);
+    FIELD(runtime_route_choice, proxy);
+    FIELD(runtime_route_choice, proxy_user);
+    FIELD(runtime_route_choice, proxy_password);
+    FIELD(runtime_route_choice, storage);
+    SIZE(runtime_route_choice);
+    FIELD(runtime_route_outcome, size);
+    FIELD(runtime_route_outcome, plugin);
+    FIELD(runtime_route_outcome, origin);
+    FIELD(runtime_route_outcome, route_key);
+    FIELD(runtime_route_outcome, proxy);
+    FIELD(runtime_route_outcome, kind);
+    FIELD(runtime_route_outcome, latency_milliseconds);
+    SIZE(runtime_route_outcome);
+    FIELD(runtime_route, size);
+    FIELD(runtime_route, context);
+    FIELD(runtime_route, choose);
+    FIELD(runtime_route, hear);
+    FIELD(runtime_route, release_choice);
+    FIELD(runtime_route, release_refusal);
+    SIZE(runtime_route);
+    FIELD(runtime_route_registration, size);
+    FIELD(runtime_route_registration, route);
+    SIZE(runtime_route_registration);
+    FIELD(runtime_routes, size);
+    FIELD(runtime_routes, context);
+    FIELD(runtime_routes, register_route);
+    FIELD(runtime_routes, unregister_route);
+    FIELD(runtime_routes, release_refusal);
+    SIZE(runtime_routes);
 }
 
 static void print_identity_layouts(void) {
@@ -1901,6 +1942,7 @@ int main(void) {
     print_config_layouts();
     print_log_layouts();
     print_http_layouts();
+    print_routes_layouts();
     print_identity_layouts();
     print_fetch_layouts();
     print_detect_layouts();

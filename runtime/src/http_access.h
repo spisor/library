@@ -7,7 +7,7 @@
 /**
  * Whether the plugin of `scope` may reach `url`, through `proxy` when it is not NULL: each must share its origin with
  * one of the plugin's `network` access entries of mode `connect`, a `setting:<key>` target read through the plugin's
- * config now, any other target taken only as an https url.
+ * config now, as a text or as a list whose texts are each one target, any other target taken only as an https url.
  *
  * @return OK; REFUSED naming the origin it may not reach and the access entry that would allow it; OUT_OF_MEMORY.
  *
@@ -19,5 +19,15 @@ spisor_status runtime_http_check_access(const runtime_plugin_scope *scope, const
 
 /** Whether the plugin of `scope` may reach `url`, as runtime_http_check_access judges a url, into `*allowed`. */
 spisor_status runtime_http_may_reach(const runtime_plugin_scope *scope, const char *url, int *allowed);
+
+/**
+ * Whether the plugin of `scope` may answer a route with `proxy`, into `*allowed`: its origin must be one of the
+ * plugin's `network` access entries of mode `proxy` alone, whose target is `any`, an http url, or a `setting:<key>` read
+ * as runtime_http_check_access reads one, each text in it allowing only as an http url. @return OK; OUT_OF_MEMORY.
+ */
+spisor_status runtime_http_may_route_through(const runtime_plugin_scope *scope, const char *proxy, int *allowed);
+
+/** Whether the plugin of `scope` may register a route: its access holds `network` of mode `route`, target `any`. */
+int runtime_http_may_route(const runtime_plugin_scope *scope);
 
 #endif
