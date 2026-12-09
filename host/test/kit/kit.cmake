@@ -1,0 +1,84 @@
+# The host proof kit: the test host, its bundles, the fake application, the C fixture provider and the runtime that
+# takes plain http, and spisor_add_host_proof, which builds a proof on them. host/test includes it into its own scope,
+# and a consumer with SPISOR_HOST_PROOF_KIT on gets it through host/test/kit. It names no plugin.
+
+set(host_test_directory ${spisor_library_SOURCE_DIR}/host/test)
+
+set(host_test_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>
+    $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:host_ready_timeout_test_hook>
+    $<TARGET_OBJECTS:host_terminal_attached_test_hook>)
+
+host_executable(spisor_host_test spisor-host-test ${spisor_library_SOURCE_DIR}/host/src/main.c
+    $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
+if(WIN32)
+    add_dependencies(spisor_host_test runtime_launcher)
+endif()
+
+set(host_test_bundles $<TARGET_FILE_DIR:spisor_host_test>/test-bundles)
+stage_bundles(spisor_host_test_bundles spisor_host_test ${host_test_bundles})
+
+add_executable(fake_application ${host_test_directory}/fake_application.c)
+target_link_libraries(fake_application PRIVATE naula_cjson spisor_allocator)
+target_include_directories(fake_application PRIVATE ${spisor_library_SOURCE_DIR}/host/src
+    ${spisor_library_SOURCE_DIR}/src ${spisor_library_SOURCE_DIR}/include)
+if(WIN32)
+    target_sources(fake_application PRIVATE ${spisor_library_SOURCE_DIR}/host/src/host_arguments.c)
+endif()
+spisor_strict_warnings(fake_application)
+
+host_executable(layer_fixture layer-fixture ${host_test_directory}/layer_fixture.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+
+# A C plugin links weivel/c's shared layer, which the c-host bundle carries beside weivel-host.
+add_library(c_fixture_plugin SHARED ${host_test_directory}/c_fixture_plugin.c)
+target_link_libraries(c_fixture_plugin PRIVATE weivel_c_shared)
+target_include_directories(c_fixture_plugin PRIVATE ${spisor_library_SOURCE_DIR}/include)
+set_target_properties(c_fixture_plugin PROPERTIES C_VISIBILITY_PRESET hidden)
+spisor_strict_warnings(c_fixture_plugin)
+
+set(plain_http_bundles $<TARGET_FILE_DIR:spisor_host_test>/plain-http-bundles)
+add_custom_target(plain_http_runtime_bundle
+    COMMAND stage_bundle library ${plain_http_bundles}/runtime
+        $<TARGET_PROPERTY:runtime_plain_http,SPISOR_DECLARATION> $<TARGET_FILE:runtime_plain_http>
+    VERBATIM)
+add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
+
+set(host_proof_definitions SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>"
+    SPISOR_BOOT_PATH="$<TARGET_FILE:spisor_boot>" FAKE_APPLICATION_PATH="$<TARGET_FILE:fake_application>"
+    LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>" STAGED_BUNDLES_PATH="${host_test_bundles}"
+    C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>" RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>"
+    STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>" PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}")
+if(WIN32)
+    list(APPEND host_proof_definitions RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
+endif()
+set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS "${host_proof_definitions}")
+set_property(GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS "${host_test_runtime_objects}")
+
+# spisor_add_host_proof(NAME <target> [TEST_NAME <test>] SOURCES <file>...) builds a proof that runs worlds through
+# the kit's host, with the fixtures under host/test and runtime/test, the loopback server and proxies among them, and
+# registers it as TEST_NAME, else NAME.
+function(spisor_add_host_proof)
+    cmake_parse_arguments(PARSE_ARGV 0 PROOF "" "NAME;TEST_NAME" "SOURCES")
+    if(NOT PROOF_NAME OR NOT PROOF_SOURCES)
+        message(FATAL_ERROR "spisor_add_host_proof needs NAME and SOURCES")
+    endif()
+    if(NOT PROOF_TEST_NAME)
+        set(PROOF_TEST_NAME ${PROOF_NAME})
+    endif()
+    get_property(definitions GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS)
+    get_property(runtime_objects GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS)
+    host_executable(${PROOF_NAME} ${PROOF_NAME} ${PROOF_SOURCES} ${spisor_library_SOURCE_DIR}/runtime/test/http_fixture.c
+        ${spisor_library_SOURCE_DIR}/host/test/process_image.c $<TARGET_OBJECTS:host_objects> ${runtime_objects})
+    if(WIN32)
+        target_link_libraries(${PROOF_NAME} PRIVATE Ws2_32)
+    endif()
+    target_include_directories(${PROOF_NAME} PRIVATE ${spisor_library_SOURCE_DIR}/host/test
+        ${spisor_library_SOURCE_DIR}/test ${spisor_library_SOURCE_DIR}/runtime/test ${download_SOURCE_DIR}/src)
+    target_link_libraries(${PROOF_NAME} PRIVATE spisor_vector_reader)
+    target_compile_definitions(${PROOF_NAME} PRIVATE ${definitions}
+        RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    add_dependencies(${PROOF_NAME} spisor_host_test spisor_boot fake_application layer_fixture
+        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle)
+    add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME})
+    set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
+endfunction()

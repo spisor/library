@@ -1,25 +1,5 @@
 spisor_bound_tests()
 
-# runtime for the host tests alone, letting intisy/download take plain http from the moment it loads, so a C plugin's
-# http reaches a loopback server through the staged program, which no shipped binary may. It keeps the name `runtime`
-# in a folder of its own, so a test stages it as the runtime item, and is staged with a declaration whose version says
-# what it is, the property SPISOR_DECLARATION naming that file.
-runtime_shared_library(runtime_plain_http TEST_HOOKS)
-target_compile_definitions(runtime_plain_http PRIVATE RUNTIME_LOAD_ALLOWS_PLAIN_HTTP)
-target_include_directories(runtime_plain_http PRIVATE ${download_SOURCE_DIR}/src)
-set(runtime_plain_http_folder ${CMAKE_BINARY_DIR}/bin/plain-http)
-set(runtime_declaration_path ${PROJECT_SOURCE_DIR}/runtime/library.json)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${runtime_declaration_path})
-file(READ ${runtime_declaration_path} runtime_declaration)
-string(JSON runtime_shipped_version GET "${runtime_declaration}" version)
-string(JSON runtime_declaration SET "${runtime_declaration}" version "\"${runtime_shipped_version}-plain-http\"")
-set(runtime_plain_http_declaration ${CMAKE_CURRENT_BINARY_DIR}/plain-http/library.json)
-file(WRITE ${runtime_plain_http_declaration} "${runtime_declaration}\n")
-set_target_properties(runtime_plain_http PROPERTIES OUTPUT_NAME runtime SPISOR_TEST_ONLY TRUE
-    SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING SPISOR_DECLARATION ${runtime_plain_http_declaration}
-    RUNTIME_OUTPUT_DIRECTORY ${runtime_plain_http_folder} LIBRARY_OUTPUT_DIRECTORY ${runtime_plain_http_folder}
-    ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plain-http)
-
 # download's test hooks, plain http among them, which a test takes for its loopback fixture.
 include_directories(${download_SOURCE_DIR}/src)
 

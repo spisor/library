@@ -159,6 +159,41 @@ static inline void list_c_plugin(host_world *world, const char *id, const char *
 }
 
 /**
+ * A built plugin listed from its own manifest at manifest_path, its id, language, version and entry read from it, and
+ * its entry the file at entry_path: how a plugin repo puts the plugin it builds in a world.
+ */
+static inline void list_built_plugin(host_world *world, const char *manifest_path, const char *entry_path) {
+    char *text = read_text_file(manifest_path);
+    cJSON *manifest = cJSON_Parse(text);
+    const char *id = text_at(manifest, "id");
+    const char *language = text_at(manifest, "language");
+    const char *version = text_at(manifest, "version");
+    const char *entry = text_at(manifest, "entry");
+    CHECK(id != NULL && language != NULL && version != NULL && entry != NULL);
+    if (id != NULL && language != NULL && version != NULL && entry != NULL) {
+        cJSON *item = catalog_item(&world->base, id, "plugin", language, version);
+        list_platform_copy(&world->base, item, id, version, "plugin.json", manifest_path);
+        list_platform_copy(&world->base, item, id, version, entry, entry_path);
+    }
+    cJSON_Delete(manifest);
+    spisor_memory_release(text);
+}
+
+/** The user's access settings of plugin id, the JSON object settings, in the world's portable access store. */
+static inline void write_access_store(host_world *world, const char *id, const char *settings) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "access/%s.json", id);
+    write_in(world->base.portable, rest, settings);
+}
+
+/** The user's portable settings of plugin id, the JSON object settings, in `<portable>/plugins/<id>/config.json`. */
+static inline void write_portable_settings(host_world *world, const char *id, const char *settings) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "plugins/%s/config.json", id);
+    write_in(world->base.portable, rest, settings);
+}
+
+/**
  * Expects the process pid to run the program of the installed bundle of item at version: its image ends
  * `/bundles/<item>/<version>/<platform>/weivel-host`, which no other item's install folder does.
  */

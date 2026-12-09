@@ -51,17 +51,20 @@ set(host_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime
     $<TARGET_OBJECTS:runtime_install> $<TARGET_OBJECTS:host_ready_timeout>
     $<TARGET_OBJECTS:host_terminal_attached>)
 
+# Called from a consumer's folder too, by spisor_add_host_proof, so it names the library's folders and libraries
+# without the caller's scope.
 function(host_executable target output_name)
     cmake_parse_arguments(PARSE_ARGV 2 HOST "TEST_HOOKS" "" "")
     add_executable(${target} ${HOST_UNPARSED_ARGUMENTS})
+    get_property(runtime_executable_libraries GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES)
     target_link_libraries(${target} PRIVATE runtime_objects spisor_allocator ${runtime_executable_libraries})
     if(HOST_TEST_HOOKS)
         runtime_link_naula(${target} TEST_HOOKS)
     else()
         runtime_link_naula(${target})
     endif()
-    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
-        ${PROJECT_SOURCE_DIR}/src)
+    target_include_directories(${target} PRIVATE ${spisor_library_SOURCE_DIR}/host/src
+        ${spisor_library_SOURCE_DIR}/runtime/src ${spisor_library_SOURCE_DIR}/src)
     set_target_properties(${target} PROPERTIES OUTPUT_NAME ${output_name})
     spisor_strict_warnings(${target})
 endfunction()
@@ -143,4 +146,8 @@ add_custom_target(typescript_host_bundle
     VERBATIM)
 add_dependencies(typescript_host_bundle stage_bundle spisor_host weivel_core_shared weivel_standard_shared)
 
-add_subdirectory(test)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_subdirectory(test)
+else()
+    add_subdirectory(test/kit)
+endif()
