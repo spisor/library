@@ -484,6 +484,9 @@ if(WIN32)
 endif()
 
 add_subdirectory(testing)
-add_subdirectory(test)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_subdirectory(test)
+endif()
 
-set(runtime_executable_libraries ${runtime_secret_store_libraries} ${runtime_path_entry_libraries} PARENT_SCOPE)
+set_property(GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES ${runtime_secret_store_libraries}
+    ${runtime_path_entry_libraries})
