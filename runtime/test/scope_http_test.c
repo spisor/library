@@ -579,7 +579,10 @@ static void judge_origin(const weivel_standard_scope *scope, const char *url, in
     CHECK(runtime_http_may_route_through(scope->storage, url, routes_through) == SPISOR_OK);
 }
 
-/** A `proxy` entry never lets the plugin reach its origin, and a `connect` entry never lets it route through one. */
+/**
+ * A `proxy` entry never lets the plugin reach its origin, and a `connect` entry never lets it route through one. A
+ * proxy target allows an http origin alone, literal or in a setting, since no other proxy can carry a request.
+ */
 static void proxy_and_connect_entries_never_widen_each_other(void) {
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     int reaches;
@@ -588,6 +591,7 @@ static void proxy_and_connect_entries_never_widen_each_other(void) {
         "proxies",
         "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"https://reached.example\"}, "
         "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"http://relay.example:8080\"}, "
+        "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"https://secure.example:8443\"}, "
         "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"setting:servers\"}]",
         "[\"http://pooled.example:3128\", \"https://pooled.example:3129\"]");
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
@@ -599,7 +603,9 @@ static void proxy_and_connect_entries_never_widen_each_other(void) {
         judge_origin(&scope, "http://pooled.example:3128", &reaches, &routes_through);
         CHECK(reaches == 0 && routes_through == 1);
         judge_origin(&scope, "https://pooled.example:3129", &reaches, &routes_through);
-        CHECK(reaches == 0 && routes_through == 1);
+        CHECK(reaches == 0 && routes_through == 0);
+        judge_origin(&scope, "https://secure.example:8443", &reaches, &routes_through);
+        CHECK(reaches == 0 && routes_through == 0);
         judge_origin(&scope, "http://pooled.example:3130", &reaches, &routes_through);
         CHECK(reaches == 0 && routes_through == 0);
         CHECK(!runtime_http_may_route(scope.storage));
