@@ -321,9 +321,7 @@ static spisor_status report_limited(const runtime_http_response *response, spiso
     }
     opened = response->storage;
     if (opened->way.route == NULL) {
-        return spisor_refuse_as(refusal, SPISOR_MALFORMED,
-                                "http's limited was called on a response no route chose a way for",
-                                "report only a response a route chose a way for as limited");
+        return SPISOR_NONE;
     }
     runtime_routes_hear(&opened->way, RUNTIME_ROUTE_LIMITED, 0);
     return SPISOR_OK;
