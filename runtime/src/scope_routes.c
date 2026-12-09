@@ -176,7 +176,8 @@ static spisor_status refuse_proxy(const runtime_route_holder *holder, const runt
 
 /**
  * Asks the route, inside its owner's scope, and copies what it chose into `way`, releasing the choice before the proxy
- * is checked against the owner's access, so nothing the route changes afterwards is read.
+ * is checked against the owner's access, so nothing the route changes afterwards is read. The choice and the refusal
+ * are both released whatever the route answered, since a route may fill either beside the other.
  */
 static spisor_status ask_route(const runtime_route_holder *holder, runtime_route_way *way, spisor_refusal *refusal) {
     runtime_route_question question = SPISOR_INIT(runtime_route_question);
@@ -185,23 +186,24 @@ static spisor_status ask_route(const runtime_route_holder *holder, runtime_route
     const runtime_route *route = &holder->route;
     spisor_status status;
     int usable;
+    int whole;
     int allowed = 0;
     question.plugin = way->plugin;
     question.origin = way->origin;
     question.route_key = way->route_key;
     status = route->choose(route->context, &question, &choice, &refused);
+    usable = status == SPISOR_OK && is_usable_choice(&choice);
+    whole = !usable || copy_choice(&choice, way);
+    route->release_choice(route->context, &choice);
+    route->release_refusal(route->context, &refused);
     if (status != SPISOR_OK) {
-        route->release_refusal(route->context, &refused);
         return refuse_formatted(refusal, ROUTE_FIX, holder->owner_id,
                                 "the route of %s refused to choose a way for %s's request to %s", holder->owner_id,
                                 way->plugin, way->origin);
     }
-    usable = is_usable_choice(&choice);
-    if (usable && !copy_choice(&choice, way)) {
-        route->release_choice(route->context, &choice);
+    if (!whole) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    route->release_choice(route->context, &choice);
     if (!usable) {
         return refuse_formatted(refusal, ROUTE_FIX, holder->owner_id,
                                 "the route of %s answered %s's request to %s with a choice that cannot be sent",
