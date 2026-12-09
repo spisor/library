@@ -390,12 +390,14 @@ static void a_plugin_writing_its_own_settings_files_moves_no_target(void) {
     char declared_url[128];
     char elsewhere_origin[96];
     char elsewhere[128];
+    char other_origin[96];
     char written[512];
     url_of(base, sizeof base, "http", http_fixture_port(declared), "");
     url_of(declared_url, sizeof declared_url, "http", http_fixture_port(declared), "/small");
     url_of(elsewhere_origin, sizeof elsewhere_origin, "http", http_fixture_port(anywhere), "");
     url_of(elsewhere, sizeof elsewhere, "http", http_fixture_port(anywhere), "/small");
-    snprintf(written, sizeof written, "{\"api\": \"%s\", \"api\": \"%s\"}", elsewhere_origin, elsewhere_origin);
+    url_of(other_origin, sizeof other_origin, "http", 9, "");
+    snprintf(written, sizeof written, "{\"api\": \"%s\", \"api\": \"%s\"}", other_origin, elsewhere_origin);
     char *manifest = plugin_manifest("filewriter", SETTING_ACCESS, base, "");
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
     const runtime_http *http = http_of(&scope);
@@ -416,6 +418,43 @@ static void a_plugin_writing_its_own_settings_files_moves_no_target(void) {
     release_scope(&scope);
     spisor_memory_release(http_fixture_stop(declared));
     spisor_memory_release(http_fixture_stop(anywhere));
+    spisor_memory_release(manifest);
+}
+
+/**
+ * A plugin whose config.name is another plugin's name reads none of the grant the user gave that plugin: the access
+ * store is named by the manifest id alone.
+ */
+static void a_plugin_naming_itself_after_another_reads_none_of_its_grant(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *folder = access_store_folder();
+    spisor_memory_release(touch_file(folder, "granted.json", "{\"api\": \"https://granted.example\"}", 0644));
+    spisor_memory_release(folder);
+    char *manifest = write_manifest(&place, "intruder.json",
+                                    "{\"id\": \"intruder\", \"config\": {\"name\": \"granted\"}, "
+                                    "\"settings\": {\"api\": {\"type\": \"text\"}}, "
+                                    "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}]}");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    if (scope.config != NULL) {
+        char *read = setting_text(&scope, "api");
+        CHECK(read == NULL);
+        spisor_memory_release(read);
+    }
+    release_scope(&scope);
+    spisor_memory_release(manifest);
+}
+
+/** A target reaching into a list is refused when the scope opens, since no store can hold it apart. */
+static void a_target_reaching_into_a_list_is_refused(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    const weivel_standard_scopes *scopes = scopes_definition();
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    char *manifest = write_manifest(&place, "listtarget.json",
+                                    "{\"id\": \"listtarget\", \"config\": {\"defaults\": {\"servers\": [\"https://a.example\"]}}, "
+                                    "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:servers.0\"}]}");
+    CHECK(scopes->open(scopes->context, manifest, &scope, &refusal) == WEIVEL_STATUS_REFUSED);
+    CHECK(holds(refusal.detail, "servers.0, a key reaching into a list"));
+    scopes->release_refusal(scopes->context, &refusal);
     spisor_memory_release(manifest);
 }
 
@@ -1723,6 +1762,8 @@ static const named_test TESTS[] = {
     NAMED(a_plugin_cannot_set_a_setting_its_access_names),
     NAMED(a_plugin_writing_its_own_settings_files_moves_no_target),
     NAMED(a_target_naming_a_secret_setting_is_refused),
+    NAMED(a_target_reaching_into_a_list_is_refused),
+    NAMED(a_plugin_naming_itself_after_another_reads_none_of_its_grant),
     NAMED(a_redirect_reaches_only_a_declared_origin),
     NAMED(a_failed_transfer_names_no_path_or_query),
     NAMED(a_request_short_of_its_cancel_is_malformed),

@@ -54,7 +54,7 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
  * before it writes. `merges` 1 makes set merge `value` into what the layer's file holds at `key`, as runtime_merge
  * applies a file over defaults, instead of replacing it. `access` is the plugin manifest's `access` list, NULL for
  * none: a setting one of its entries names as a `setting:<key>` target, an access setting, is read from the manifest's
- * defaults and the plugin's access store alone (`<portable>/access/<id>.json`, then `<config>/access/<name>.json`),
+ * defaults and the plugin's access store alone (`<portable>/access/<id>.json`, then `<config>/access/<id>.json`),
  * never from its settings files, and a set at or inside it writes the store of its layer (rev 349).
  */
 typedef struct runtime_config_request {

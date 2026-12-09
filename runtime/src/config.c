@@ -154,50 +154,51 @@ static char *access_folder(const char *place) {
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
 }
 
-/** The store's application file, `<config>/access/<name>.json`, named as the plugin's application settings file is. */
-static locate_status locate_access_application(const runtime_config_request *request, config_target *target) {
-    runtime_paths paths;
-    char *name;
-    char *folder = NULL;
-    locate_status status = LOCATE_OUT_OF_MEMORY;
-    if (runtime_config_name(request->plugin, request->config, &name) != SPISOR_OK) {
-        return LOCATE_OUT_OF_MEMORY;
-    }
-    if (runtime_resolve_paths(request->home, request->names, &paths) == 0) {
-        folder = access_folder(paths.config);
-        runtime_free_paths(&paths);
-    }
-    if (folder != NULL) {
-        status = join_named_target(folder, name, target);
-    }
-    spisor_memory_release(folder);
-    spisor_memory_release(name);
-    return status;
-}
-
-/** The store's portable file, `<portable>/access/<id>.json`, outside the plugin's own folder `<portable>/plugins/<id>`. */
-static locate_status locate_access_portable(const runtime_config_request *request, config_target *target) {
+/**
+ * The store's file in `place`, `<place>/access/<id>.json`, named by the manifest id and never by config.name, which the
+ * plugin chooses and could set to another plugin's name to read the grant the user gave that plugin.
+ */
+static locate_status locate_access_in(const char *place, const runtime_config_request *request,
+                                      config_target *target) {
     char *id;
     char *folder;
     locate_status status;
-    if (request->portable == NULL) {
-        return LOCATED;
-    }
     if (runtime_portable_segment(request->plugin, &id) != SPISOR_OK) {
         return LOCATE_OUT_OF_MEMORY;
     }
-    folder = access_folder(request->portable);
+    folder = access_folder(place);
     status = folder != NULL ? join_named_target(folder, id, target) : LOCATE_OUT_OF_MEMORY;
     spisor_memory_release(folder);
     spisor_memory_release(id);
     return status;
 }
 
+/** The store's application file, `<config>/access/<id>.json`. */
+static locate_status locate_access_application(const runtime_config_request *request, config_target *target) {
+    runtime_paths paths;
+    locate_status status;
+    if (runtime_resolve_paths(request->home, request->names, &paths) != 0) {
+        return LOCATE_OUT_OF_MEMORY;
+    }
+    status = locate_access_in(paths.config, request, target);
+    runtime_free_paths(&paths);
+    return status;
+}
+
+/** The store's portable file, `<portable>/access/<id>.json`, outside the plugin's own folder `<portable>/plugins/<id>`. */
+static locate_status locate_access_portable(const runtime_config_request *request, config_target *target) {
+    return request->portable == NULL ? LOCATED : locate_access_in(request->portable, request, target);
+}
+
+/**
+ * @implNote The id is checked even without a portable place, since the access store of the application layer is named
+ * by it too.
+ */
 static locate_status unusable_name_or_id(const runtime_config_request *request) {
     if (!runtime_trims_to_portable_segment(declared_or_plugin_name(request->plugin, request->config))) {
         return UNUSABLE_NAME;
     }
-    return request->portable != NULL && !runtime_trims_to_portable_segment(request->plugin) ? UNUSABLE_ID : LOCATED;
+    return !runtime_trims_to_portable_segment(request->plugin) ? UNUSABLE_ID : LOCATED;
 }
 
 static locate_status locate_plugin_targets(const runtime_config_request *request, config_targets *targets) {
