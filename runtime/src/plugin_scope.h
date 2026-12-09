@@ -27,7 +27,7 @@ typedef struct runtime_scope_response runtime_scope_response;
  * has, after which no response opens.
  */
 typedef struct runtime_scope_responses {
-    runtime_mutex lock;
+    spisor_mutex lock;
     runtime_scope_response *first;
     size_t count;
     int ended;
@@ -38,7 +38,7 @@ typedef struct runtime_scope_responses {
  * which no call enters. `idle` wakes the release when the last call leaves.
  */
 typedef struct runtime_scope_calls {
-    runtime_mutex lock;
+    spisor_mutex lock;
     runtime_condition idle;
     size_t running;
     int ended;

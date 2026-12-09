@@ -9,8 +9,8 @@
 #include "thread.h"
 
 /** Serialises begin and end, so the writer one end stops is never the one a begin is starting. */
-static runtime_mutex lifecycle_lock = RUNTIME_MUTEX_INIT;
-static runtime_mutex host_lock = RUNTIME_MUTEX_INIT;
+static spisor_mutex lifecycle_lock = SPISOR_MUTEX_INIT;
+static spisor_mutex host_lock = SPISOR_MUTEX_INIT;
 
 /** The started host, guarded by host_lock; `home` NULL while none is started. */
 static runtime_owned_scope_host started;
@@ -72,10 +72,10 @@ static spisor_status replace_started(const runtime_scope_host *host, const char 
     if (!copy_host(host, start, &fresh)) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    runtime_mutex_lock(&host_lock);
+    spisor_mutex_lock(&host_lock);
     replaced = started;
     started = fresh;
-    runtime_mutex_unlock(&host_lock);
+    spisor_mutex_unlock(&host_lock);
     runtime_scope_host_free(&replaced);
     return SPISOR_OK;
 }
@@ -90,7 +90,7 @@ spisor_status runtime_scopes_begin(const runtime_scope_host *host) {
     if (!runtime_catalog_format_time(runtime_now_milliseconds(), start)) {
         return SPISOR_REFUSED;
     }
-    runtime_mutex_lock(&lifecycle_lock);
+    spisor_mutex_lock(&lifecycle_lock);
     status = runtime_log_writer_start(&started_writer);
     if (status == SPISOR_OK) {
         status = replace_started(host, start);
@@ -98,19 +98,19 @@ spisor_status runtime_scopes_begin(const runtime_scope_host *host) {
     if (status != SPISOR_OK && started_writer) {
         runtime_log_writer_stop();
     }
-    runtime_mutex_unlock(&lifecycle_lock);
+    spisor_mutex_unlock(&lifecycle_lock);
     return status;
 }
 
 void runtime_scopes_end(void) {
     runtime_owned_scope_host ended;
-    runtime_mutex_lock(&lifecycle_lock);
-    runtime_mutex_lock(&host_lock);
+    spisor_mutex_lock(&lifecycle_lock);
+    spisor_mutex_lock(&host_lock);
     ended = started;
     memset(&started, 0, sizeof started);
-    runtime_mutex_unlock(&host_lock);
+    spisor_mutex_unlock(&host_lock);
     runtime_log_writer_stop();
-    runtime_mutex_unlock(&lifecycle_lock);
+    spisor_mutex_unlock(&lifecycle_lock);
     runtime_scope_host_free(&ended);
 }
 
@@ -118,11 +118,11 @@ spisor_status runtime_scopes_host(runtime_owned_scope_host *copy) {
     spisor_status status = SPISOR_NONE;
     runtime_scope_host host;
     memset(copy, 0, sizeof *copy);
-    runtime_mutex_lock(&host_lock);
+    spisor_mutex_lock(&host_lock);
     if (started.home != NULL) {
         host = borrowed(&started);
         status = copy_host(&host, started.start, copy) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
     }
-    runtime_mutex_unlock(&host_lock);
+    spisor_mutex_unlock(&host_lock);
     return status;
 }
