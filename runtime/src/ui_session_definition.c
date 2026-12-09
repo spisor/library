@@ -67,6 +67,7 @@ static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor
     config->plugin = value_text(description, "id");
     config->config = spisor_value_member(description, "config", 6);
     config->places = host->places;
+    config->access = spisor_value_member(description, "access", 6);
     plugin->description = description;
     plugin->config = config;
     return SPISOR_OK;

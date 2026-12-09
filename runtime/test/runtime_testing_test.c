@@ -133,7 +133,7 @@ static void expect_held(const runtime_testing_home_answer *answer) {
 static void expect_plugin_settings(const runtime_testing_home_answer *answer) {
     cJSON *config = parsed("{\"name\": \"a\"}");
     int failed = 0;
-    cJSON *settings = runtime_read_settings(answer->home, NULL, variable(answer, "SPISOR_HOME"), "a", config, &failed);
+    cJSON *settings = runtime_read_settings(answer->home, NULL, variable(answer, "SPISOR_HOME"), "a", config, NULL, &failed);
     check_text(text_at(settings, "greeting"), "hi", "the plugin's stored setting");
     CHECK(answer->install_count == 1 && strstr(answer->installs[0].settings_file, "a.json") != NULL);
     cJSON_Delete(settings);

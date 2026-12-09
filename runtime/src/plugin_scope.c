@@ -122,6 +122,7 @@ runtime_config_request runtime_plugin_scope_request(const runtime_plugin_scope *
     request.names = scope->host.names;
     request.config = scope->manifest.config;
     request.settings = scope->manifest.settings;
+    request.access = cJSON_GetObjectItemCaseSensitive(scope->manifest.manifest, "access");
     return request;
 }
 
