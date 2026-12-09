@@ -689,6 +689,23 @@ static void expect_refused_naming_the_route(route_world *world, test_route *rout
 }
 
 /**
+ * A tunnel to a name no resolver knows, through a proxy the route plugin's access does not name, is refused before the
+ * proxy is contacted. The destination is no loopback host, which intisy/download would refuse to send through any
+ * proxy, so only the access check keeps the CONNECT out of the undeclared proxy's log.
+ */
+static void expect_a_tunnel_through_an_undeclared_proxy_refused(route_world *world, const char *undeclared_origin) {
+    test_route route;
+    char detail[TEXT_SIZE];
+    runtime_http_request request = request_of(TUNNEL_URL);
+    start_route(&route, SPISOR_OK, undeclared_origin);
+    CHECK(register_on(world->routes, &route, NULL) == SPISOR_OK);
+    CHECK(open_and_release(world->http, &request, detail) == SPISOR_REFUSED &&
+          holds(detail, "with a proxy no network access of mode proxy"));
+    CHECK(world->routes->unregister_route(world->routes->context) == SPISOR_OK);
+    end_route(&route);
+}
+
+/**
  * A route that refuses, fails, answers a choice that cannot be sent, or chooses a proxy its plugin's access does not
  * name refuses the request, naming the route plugin and the origin alone; nothing is sent, so the request never goes
  * directly, and the route hears nothing.
@@ -723,11 +740,15 @@ static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
         expect_refused_naming_the_route(&world, &route, "with a proxy no network access of mode proxy",
                                         NULL);
         end_route(&route);
+        expect_a_tunnel_through_an_undeclared_proxy_refused(&world, undeclared_origin);
     }
     close_world(&world, &proxy_log, &server_log);
     char *undeclared_log = http_fixture_stop(undeclared);
     CHECK(proxy_log != NULL && proxy_log[0] == '\0' && server_log != NULL && server_log[0] == '\0');
-    CHECK(undeclared_log != NULL && undeclared_log[0] == '\0');
+    if (undeclared_log == NULL || undeclared_log[0] != '\0') {
+        fprintf(stderr, "the undeclared proxy was sent \"%s\"\n", undeclared_log == NULL ? "" : undeclared_log);
+        check_failures++;
+    }
     spisor_memory_release(proxy_log);
     spisor_memory_release(server_log);
     spisor_memory_release(undeclared_log);
