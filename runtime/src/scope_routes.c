@@ -164,14 +164,16 @@ static void origin_of(const char *url, char *origin, size_t capacity) {
     }
 }
 
+/**
+ * Refuses a proxy the route plugin's access does not name, without naming the proxy: the refusal reaches the requesting
+ * plugin, which is not to learn the route plugin's proxies.
+ */
 static spisor_status refuse_proxy(const runtime_route_holder *holder, const runtime_route_way *way,
                                   spisor_refusal *refusal) {
-    char proxy[DOWNLOAD_ORIGIN_TEXT_SIZE];
-    origin_of(way->proxy, proxy, sizeof proxy);
     return refuse_formatted(refusal, PROXY_FIX, holder->owner_id,
-                            "the route of %s chose the proxy %s for %s's request to %s, and no network access of mode "
-                            "proxy in %s's plugin.json names that origin",
-                            holder->owner_id, proxy, way->plugin, way->origin, holder->owner_id);
+                            "the route of %s answered %s's request to %s with a proxy no network access of mode proxy "
+                            "in %s's plugin.json names",
+                            holder->owner_id, way->plugin, way->origin, holder->owner_id);
 }
 
 /**

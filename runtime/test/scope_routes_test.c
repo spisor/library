@@ -671,7 +671,8 @@ static void a_route_choosing_no_proxy_sends_directly_and_hears_each_outcome_once
  * and the server's origin alone. The server is one the plugin reaches directly, so a request sent directly would show
  * in its log.
  */
-static void expect_refused_naming_the_route(route_world *world, test_route *route, const char *reason) {
+static void expect_refused_naming_the_route(route_world *world, test_route *route, const char *reason,
+                                            const char *absent) {
     char detail[TEXT_SIZE];
     char url[160];
     snprintf(url, sizeof url, "%s/secret-path?key=hidden-query", world->server_origin);
@@ -679,7 +680,7 @@ static void expect_refused_naming_the_route(route_world *world, test_route *rout
     CHECK(register_on(world->routes, route, NULL) == SPISOR_OK);
     CHECK(open_and_release(world->http, &request, detail) == SPISOR_REFUSED);
     if (!holds(detail, "the route of refuser") || !holds(detail, reason) || holds(detail, "secret-path") ||
-        holds(detail, "hidden-query")) {
+        holds(detail, "hidden-query") || (absent != NULL && holds(detail, absent))) {
         fprintf(stderr, "expected a refusal naming the route plugin and %s, got \"%s\"\n", reason, detail);
         check_failures++;
     }
@@ -705,20 +706,22 @@ static void a_route_that_refuses_or_chooses_wrongly_refuses_the_request(void) {
         snprintf(reason, sizeof reason, "refused to choose a way for refusedasker's request to %s",
                  world.server_origin);
         start_route(&route, SPISOR_REFUSED, NULL);
-        expect_refused_naming_the_route(&world, &route, reason);
+        expect_refused_naming_the_route(&world, &route, reason, NULL);
         end_route(&route);
         start_route(&route, SPISOR_OUT_OF_MEMORY, NULL);
-        expect_refused_naming_the_route(&world, &route, "refused to choose");
+        expect_refused_naming_the_route(&world, &route, "refused to choose", NULL);
         end_route(&route);
         start_route(&route, SPISOR_OK, NULL);
         route.proxy_user = "lonely";
-        expect_refused_naming_the_route(&world, &route, "a choice that cannot be sent");
+        expect_refused_naming_the_route(&world, &route, "a choice that cannot be sent", NULL);
         end_route(&route);
         start_route(&route, SPISOR_OK, undeclared_origin);
-        expect_refused_naming_the_route(&world, &route, undeclared_origin);
+        expect_refused_naming_the_route(&world, &route, "with a proxy no network access of mode proxy",
+                                        undeclared_origin);
         end_route(&route);
         start_route(&route, SPISOR_OK, world.server_origin);
-        expect_refused_naming_the_route(&world, &route, "no network access of mode proxy");
+        expect_refused_naming_the_route(&world, &route, "with a proxy no network access of mode proxy",
+                                        NULL);
         end_route(&route);
     }
     close_world(&world, &proxy_log, &server_log);
