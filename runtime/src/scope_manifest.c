@@ -179,11 +179,25 @@ static const char *secret_named(const cJSON *settings, const char *key) {
     return NULL;
 }
 
+/** Whether a dotted key has a segment of digits alone, which a settings read takes as an index into a list. */
+static int has_index_segment(const char *key) {
+    const char *segment = key;
+    while (segment != NULL) {
+        size_t length = strcspn(segment, ".");
+        if (length > 0 && strspn(segment, "0123456789") == length) {
+            return 1;
+        }
+        segment = segment[length] == '.' ? segment + length + 1 : NULL;
+    }
+    return 0;
+}
+
 /**
- * Refuses an access target naming a secret setting.
+ * Refuses an access target naming a secret setting, or one reaching into a list.
  *
  * @implNote A secret lives in the secret store, which the plugin writes through weivel.secrets, so a target held there
- * would be the plugin's to move (rev 349).
+ * would be the plugin's to move (rev 349). A list element cannot be read from the access store alone, so such a target
+ * could never be reached.
  */
 static spisor_status check_access_settings(const runtime_scope_manifest *manifest, const char *path,
                                            spisor_refusal *refusal) {
@@ -191,9 +205,14 @@ static spisor_status check_access_settings(const runtime_scope_manifest *manifes
     size_t prefix = strlen(ACCESS_SETTING_TARGET);
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(manifest->manifest, "access")) {
         const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
-        const char *secret = target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0
-                                 ? secret_named(manifest->settings, target + prefix)
-                                 : NULL;
+        const char *key = target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0 ? target + prefix : NULL;
+        const char *secret = key == NULL ? NULL : secret_named(manifest->settings, key);
+        if (key != NULL && has_index_segment(key)) {
+            char detail[DETAIL_BYTES];
+            snprintf(detail, sizeof detail, "names %s, a key reaching into a list, as an access target", key);
+            return refuse_manifest(refusal, path, detail,
+                                   "name a setting outside any list, a text holding the url, as the target");
+        }
         if (secret != NULL) {
             char detail[DETAIL_BYTES];
             snprintf(detail, sizeof detail, "names the secret setting %s as an access target", secret);

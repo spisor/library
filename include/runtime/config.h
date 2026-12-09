@@ -52,7 +52,7 @@ typedef struct runtime_setting_declaration {
  * `places` is where secret settings live, or NULL for a host with no secret store; `access` the manifest's access
  * list, or NULL for none. A setting an access entry names as its `setting:<key>` target is the user's: it is read from
  * the defaults and the plugin's access store alone, never from the settings files the plugin is handed, and a set at or
- * inside it writes that store, `<portable>/access/<id>.json` or `<config>/access/<name>.json` by its layer; a set above
+ * inside it writes that store, `<portable>/access/<id>.json` or `<config>/access/<id>.json` by its layer; a set above
  * one whose value reaches it is REFUSED. First shape ends at `access`.
  */
 typedef struct runtime_config_plugin {

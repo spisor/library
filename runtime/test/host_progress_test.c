@@ -440,16 +440,19 @@ static void a_front_door_whose_planned_version_is_damaged_publishes_a_refusal(vo
                               "a front door whose planned version is damaged");
 }
 
-/** The port is the one the plugin reads: the home's access store over the portable one, over the default. */
-static void a_front_door_port_set_in_the_home_wins_over_the_portable_one(void) {
+/**
+ * The port is the one the user set in the portable access store; the 34000 the plugin wrote into its own settings file
+ * in the home, which would win were it read, is not.
+ */
+static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
     weivel_standard_host_outcome outcome;
     started_run run;
     cJSON *record;
     start_held_host_world("front-door-home-port");
     install_plugin("a", LISTENING_MANIFEST);
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", "{\"proxy\": {\"port\": 34000}}");
-    write_in(application_home, "config/access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(application_home, "config/a.json", "{\"proxy\": {\"port\": 34000}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
@@ -1361,7 +1364,7 @@ int main(void) {
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();
     a_front_door_hands_the_standard_its_start_read();
     a_front_door_whose_planned_version_is_damaged_publishes_a_refusal();
-    a_front_door_port_set_in_the_home_wins_over_the_portable_one();
+    a_front_door_port_is_never_one_its_plugin_wrote();
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
