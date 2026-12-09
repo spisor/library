@@ -27,7 +27,11 @@ typedef struct runtime_route_way {
  * call counts as one on the route plugin's scope; the choice's texts are copied and the choice released before its
  * proxy is checked against the route plugin's access of mode `proxy`.
  *
- * @return OK with `*way` filled; NONE, `*way` left empty, when no route is registered; REFUSED naming the route plugin
+ * @implNote The route plugin's own requests are never routed: a `choose` or a `hear` sending one would otherwise ask
+ * its own route again, without end.
+ *
+ * @return OK with `*way` filled; NONE, `*way` left empty, when no route is registered or `requester` is the route
+ * plugin's own scope; REFUSED naming the route plugin
  * for a route that refused, failed, ended while it was asked, or chose an unusable way or an undeclared proxy;
  * OUT_OF_MEMORY. `*way` is empty unless the answer is OK.
  */

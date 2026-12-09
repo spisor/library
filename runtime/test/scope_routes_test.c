@@ -78,6 +78,9 @@ typedef struct test_route {
     const char *proxy_password;
     int waits;
     int fills_both;
+    const runtime_http *inner_http;
+    const char *inner_url;
+    spisor_status inner_answer;
     int inside;
     int let_go;
     int asked;
@@ -93,6 +96,22 @@ typedef struct test_route {
 
 static void copy_into(char *target, const char *text) {
     snprintf(target, TEXT_SIZE, "%s", text == NULL ? "" : text);
+}
+
+static runtime_http_request request_of(const char *url);
+static spisor_status open_and_release(const runtime_http *http, const runtime_http_request *request, char *detail);
+
+/** Sends the one request the test asked `choose` to send through the route plugin's own http, the first time only. */
+static void send_from_inside(test_route *route) {
+    char detail[TEXT_SIZE];
+    runtime_mutex_lock(&route->lock);
+    const runtime_http *http = route->inner_http;
+    route->inner_http = NULL;
+    runtime_mutex_unlock(&route->lock);
+    if (http != NULL) {
+        runtime_http_request request = request_of(route->inner_url);
+        route->inner_answer = open_and_release(http, &request, detail);
+    }
 }
 
 /** Waits inside `choose` until the test lets it go, saying it is inside first. */
@@ -137,6 +156,7 @@ static spisor_status choose_way(void *context, const runtime_route_question *que
                                 spisor_refusal *refusal) {
     test_route *route = context;
     spisor_status status;
+    send_from_inside(route);
     wait_if_asked_to(route);
     runtime_mutex_lock(&route->lock);
     route->asked++;
@@ -271,16 +291,20 @@ static const runtime_routes *routes_of(const weivel_standard_scope *scope) {
     return service_of(scope, RUNTIME_ROUTES_SERVICE);
 }
 
-/** Writes a route plugin `id`, granted routes, whose proxies are the JSON list `proxies` its setting holds. */
-static char *router_manifest(const char *id, const char *proxies) {
+/**
+ * Writes a route plugin `id`, granted routes, whose proxies are the JSON list `proxies` its setting holds, and which
+ * reaches the origin `api` its own `api` setting holds.
+ */
+static char *router_manifest(const char *id, const char *proxies, const char *api) {
     char text[2048];
     char name[96];
     snprintf(text, sizeof text,
-             "{\"id\": \"%s\", \"config\": {\"name\": \"%s\", \"defaults\": {\"proxies\": %s}}, "
-             "\"settings\": {\"proxies\": {\"type\": \"list\"}}, "
+             "{\"id\": \"%s\", \"config\": {\"name\": \"%s\", \"defaults\": {\"proxies\": %s, \"api\": \"%s\"}}, "
+             "\"settings\": {\"proxies\": {\"type\": \"list\"}, \"api\": {\"type\": \"text\"}}, "
              "\"access\": [{\"kind\": \"network\", \"mode\": \"route\", \"target\": \"any\"}, "
-             "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"setting:proxies\"}]}",
-             id, id, proxies);
+             "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"setting:proxies\"}, "
+             "{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}]}",
+             id, id, proxies, api);
     snprintf(name, sizeof name, "%s.json", id);
     return write_manifest(&place, name, text);
 }
@@ -358,7 +382,7 @@ static int open_world(route_world *world, const char *router_id, const char *ask
     origin_of(world->server_origin, sizeof world->server_origin, world->server);
     snprintf(world->server_url, sizeof world->server_url, "%s/small", world->server_origin);
     snprintf(proxies, sizeof proxies, "[\"%s\"]", world->proxy_origin);
-    world->router_manifest = router_manifest(router_id, proxies);
+    world->router_manifest = router_manifest(router_id, proxies, world->server_origin);
     world->asker_manifest = asker_manifest(asker_id, world->server_origin, world->proxy_origin);
     CHECK(open_scope(world->router_manifest, &world->router) == WEIVEL_STATUS_OK);
     CHECK(open_scope(world->asker_manifest, &world->asker) == WEIVEL_STATUS_OK);
@@ -411,7 +435,7 @@ static void routes_are_offered_only_to_a_plugin_granted_them(void) {
 static void a_second_route_is_refused_naming_the_first(void) {
     route_world world;
     weivel_standard_scope second = WEIVEL_INIT(weivel_standard_scope);
-    char *second_manifest = router_manifest("secondrouter", "[]");
+    char *second_manifest = router_manifest("secondrouter", "[]", "");
     if (open_world(&world, "firstrouter", "secondasker") && open_scope(second_manifest, &second) == WEIVEL_STATUS_OK) {
         test_route first_route;
         test_route second_route;
@@ -807,6 +831,33 @@ static void a_request_naming_its_own_proxy_or_an_undeclared_origin_is_never_rout
     spisor_memory_release(proxy_log);
 }
 
+/**
+ * A route whose `choose` sends a request of its own plugin is not asked again for it: the route plugin's own requests
+ * leave directly, so a route that reaches out to choose ends.
+ */
+static void the_route_plugins_own_requests_are_never_routed(void) {
+    route_world world;
+    char *server_log = NULL;
+    if (open_world(&world, "selfrouter", "selfasker")) {
+        test_route route;
+        char detail[TEXT_SIZE];
+        runtime_http_request request = request_of(world.server_url);
+        start_route(&route, SPISOR_OK, NULL);
+        route.inner_http = http_of(&world.router);
+        route.inner_url = world.server_url;
+        route.inner_answer = SPISOR_MALFORMED;
+        CHECK(route.inner_http != NULL && register_on(world.routes, &route, NULL) == SPISOR_OK);
+        CHECK(open_and_release(world.http, &request, detail) == SPISOR_OK);
+        CHECK(route.inner_answer == SPISOR_OK && asked(&route) == 1 && route.heard == 1);
+        CHECK(strcmp(route.plugin, "selfasker") == 0);
+        CHECK(world.routes->unregister_route(world.routes->context) == SPISOR_OK);
+        end_route(&route);
+    }
+    close_world(&world, NULL, &server_log);
+    CHECK(occurrences(server_log, "GET /small ") == 2);
+    spisor_memory_release(server_log);
+}
+
 /** A route filling its choice beside a refusal, or its refusal beside a choice, has both released either way. */
 static void a_route_filling_both_answers_has_both_released(void) {
     route_world world;
@@ -883,6 +934,7 @@ static const named_test TESTS[] = {
     NAMED(the_choice_is_copied_before_it_is_released),
     NAMED(a_request_naming_its_own_proxy_or_an_undeclared_origin_is_never_routed),
     NAMED(a_route_filling_both_answers_has_both_released),
+    NAMED(the_route_plugins_own_requests_are_never_routed),
     NAMED(limited_refuses_a_response_no_route_chose_a_way_for),
     NAMED(a_registration_short_of_its_route_is_malformed),
 };

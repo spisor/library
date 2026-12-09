@@ -12,7 +12,9 @@
  * requesting plugin's id, the destination's origin and the request's route key, and goes the way it chooses: a proxy
  * it chooses must be one the route plugin's own `network` access entries of mode `proxy` name, and a route that
  * refuses, fails or chooses another refuses the request, naming the route plugin, so a request meant to leave through
- * a proxy never goes directly. `http` then tells the route what became of the request.
+ * a proxy never goes directly. `http` then tells the route what became of the request. The route plugin's own
+ * requests are never routed: they leave as if no route were registered, checked against its own access as every
+ * plugin's are.
  *
  * Every call into the route counts as a call on the route plugin's scope, so that scope's release waits for every one
  * already running, and ends the route. A route is held until `unregister_route` or that release: the registration
