@@ -353,6 +353,21 @@ static const char *located_manifest(const cJSON *located, const char *id) {
  * capabilities its manifest declares, none for a manifest that is not located or cannot be read, which the run refuses
  * by name once it reads it; NULL with *out_of_memory set when memory runs out.
  */
+/** Whether a manifest's access holds a `network` entry of mode `route` with the target `any`, the grant routes asks. */
+static int may_route(const cJSON *manifest) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(manifest, "access")) {
+        const char *kind = runtime_json_text(entry, "kind");
+        const char *mode = runtime_json_text(entry, "mode");
+        const char *target = runtime_json_text(entry, "target");
+        if (kind != NULL && mode != NULL && target != NULL && strcmp(kind, "network") == 0 &&
+            strcmp(mode, "route") == 0 && strcmp(target, "any") == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static cJSON *described_plugin(const cJSON *catalog, const char *id, const char *manifest, int *out_of_memory) {
     cJSON *read = manifest == NULL ? NULL : runtime_read_node_json(manifest, out_of_memory);
     const cJSON *capabilities = cJSON_GetObjectItemCaseSensitive(read, "capabilities");
@@ -361,7 +376,8 @@ static cJSON *described_plugin(const cJSON *catalog, const char *id, const char 
     int built = described != NULL &&
                 (language == NULL || cJSON_AddStringToObject(described, "language", language) != NULL) &&
                 runtime_add_owned(described, "provides", strings_of(capabilities, "provides")) &&
-                runtime_add_owned(described, "consumes", strings_of(capabilities, "consumes"));
+                runtime_add_owned(described, "consumes", strings_of(capabilities, "consumes")) &&
+                cJSON_AddBoolToObject(described, "routes", may_route(read)) != NULL;
     cJSON_Delete(read);
     if (!built) {
         cJSON_Delete(described);
@@ -455,18 +471,35 @@ static int add_providers(cJSON *needed, const cJSON *described, const char *capa
     return 1;
 }
 
+/** Adds to needed every plugin written in language that may route others' requests; 0 when memory runs out. */
+static int add_routes(cJSON *needed, const cJSON *described, const char *language) {
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, described) {
+        int routes =
+            is_written_in(plugin, language) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(plugin, "routes"));
+        if (routes && !cJSON_HasObjectItem(needed, plugin->string) &&
+            cJSON_AddTrueToObject(needed, plugin->string) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /**
- * What an action of action_plugin needs, as an object of id to true: it, when it is written in language, and every
- * plugin written in language that provides, transitively, a capability one of them consumes; NULL when memory runs
- * out.
+ * What an action of action_plugin needs, as an object of id to true: it, when it is written in language, every plugin
+ * written in language whose access lets it route others' requests, and every plugin written in language that
+ * provides, transitively, a capability one of them consumes; NULL when memory runs out.
  *
- * @implNote A provider is appended behind the id being read, so the one walk reaches the providers it adds.
+ * @implNote A route steps between the other plugins' requests, so it runs wherever they do, though nothing consumes
+ * it. A provider is appended behind the id being read, so the one walk reaches the providers it adds.
  */
 static cJSON *action_needs(const cJSON *described, const char *action_plugin, const char *language) {
     const cJSON *action = cJSON_GetObjectItemCaseSensitive(described, action_plugin);
     cJSON *needed = cJSON_CreateObject();
-    int built = needed != NULL && (action == NULL || !is_written_in(action, language) ||
-                                   cJSON_AddTrueToObject(needed, action_plugin) != NULL);
+    int built = needed != NULL &&
+                (action == NULL || !is_written_in(action, language) ||
+                 cJSON_AddTrueToObject(needed, action_plugin) != NULL) &&
+                (action == NULL || !is_written_in(action, language) || add_routes(needed, described, language));
     for (const cJSON *id = built ? needed->child : NULL; built && id != NULL; id = id->next) {
         const cJSON *capability;
         cJSON_ArrayForEach(capability, cJSON_GetObjectItemCaseSensitive(
