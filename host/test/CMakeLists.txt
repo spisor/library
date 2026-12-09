@@ -103,6 +103,26 @@ if(WIN32)
     target_link_libraries(c_plugin_http_test PRIVATE Ws2_32)
 endif()
 add_dependencies(c_plugin_http_test plain_http_runtime_bundle c_fixture_plugin)
+
+# forebay's proxy-pool, from the checkout repo.json pins, as the route plugin of the proof that a provider's requests
+# leave through it; built here from its sources since its own build adds this repository beneath it.
+set(proxy_pool_checkout ${PROJECT_SOURCE_DIR}/siblings/proxy-pool)
+file(GLOB proxy_pool_sources CONFIGURE_DEPENDS ${proxy_pool_checkout}/src/*.c)
+add_library(proxy_pool_plugin SHARED ${proxy_pool_sources})
+target_include_directories(proxy_pool_plugin PRIVATE ${proxy_pool_checkout}/src ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(proxy_pool_plugin PRIVATE spisor_library naula spisor_allocator weivel_c_shared)
+if(NOT WIN32)
+    target_link_libraries(proxy_pool_plugin PRIVATE Threads::Threads)
+endif()
+set_target_properties(proxy_pool_plugin PROPERTIES PREFIX "" OUTPUT_NAME proxy-pool SUFFIX ".plugin"
+    C_VISIBILITY_PRESET hidden)
+host_test(proxy_pool_proof_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c process_image.c)
+target_compile_definitions(proxy_pool_proof_test PRIVATE PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}"
+    PROXY_POOL_PLUGIN_PATH="$<TARGET_FILE:proxy_pool_plugin>" PROXY_POOL_MANIFEST_PATH="${proxy_pool_checkout}/plugin.json")
+if(WIN32)
+    target_link_libraries(proxy_pool_proof_test PRIVATE Ws2_32)
+endif()
+add_dependencies(proxy_pool_proof_test plain_http_runtime_bundle c_fixture_plugin proxy_pool_plugin)
 host_test(ui_command_test)
 host_test(hook_test)
 host_test(install_command_test)
