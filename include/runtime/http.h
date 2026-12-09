@@ -9,8 +9,9 @@
  *
  * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
  * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
- * `setting:<key>` is the url the plugin's setting `key` holds, read through the plugin's own config at each `open`, so
- * a changed setting is honoured without a restart; any other target is an https url. Such a setting is the user's: the
+ * `setting:<key>` is the url the plugin's setting `key` holds, or each text of the list it holds, read through the
+ * plugin's own config at each `open`, so a changed setting is honoured without a restart; any other target is an https
+ * url. Such a setting is the user's: the
  * plugin's own `config.set` refuses it, so a plugin cannot grant itself a target. A request through a proxy is checked
  * against its url, and the proxy's own origin must be one of those targets too. A redirect is followed only to an
  * origin the same check allows, so every hop is one the plugin's access names. The request is copied before it is
