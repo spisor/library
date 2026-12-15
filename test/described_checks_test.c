@@ -668,7 +668,11 @@ static weivel_standard_description described(const weivel_standard_described_ope
                                                0,
                                                NULL,
                                                0,
-                                               NULL};
+                                               NULL,
+                                               NULL,
+                                               0,
+                                               NULL,
+                                               0};
     return description;
 }
 

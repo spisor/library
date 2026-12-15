@@ -20,6 +20,8 @@
 #define NO_RUN_FIX "call host's start, and this operation only once it answered OK and before its stop"
 #define SECOND_START "host's start was called again before its stop"
 #define ACTION_CALL_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, action_method)
+#define EXPORTS_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, export_count)
+#define IMPORTS_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, import_count)
 #define TOO_OLD_DETAIL                                                                                              \
     "host's start was asked for an action run by a program too old for the run: its plan's size holds no "          \
     "action_service and action_method"
@@ -177,6 +179,12 @@ static spisor_status start_run(const char *const *arguments, size_t count, weive
     return status;
 }
 
+/** The exports and imports a caller left counted, 0 for a plan of a program compiled before it could name any. */
+static size_t crossing_count(const weivel_standard_host_plan *plan) {
+    size_t exports = spisor_has_shape(plan->size, EXPORTS_SHAPE) ? plan->export_count : 0;
+    return exports | (spisor_has_shape(plan->size, IMPORTS_SHAPE) ? plan->import_count : 0);
+}
+
 static weivel_status start(void *context, const char *const *arguments, size_t argument_count,
                            weivel_standard_host_plan *plan, weivel_standard_service_refusal *refusal) {
     spisor_refusal filled = SPISOR_INIT(spisor_refusal);
@@ -186,7 +194,8 @@ static weivel_status start(void *context, const char *const *arguments, size_t a
         return WEIVEL_STATUS_MALFORMED;
     }
     if (!SPISOR_IS_EMPTY_COUNTED_ANSWER(plan, PLAN_SHAPE,
-                                        plan->library_count | plan->plugin_count | plan->action_arguments.count)) {
+                                        plan->library_count | plan->plugin_count | plan->action_arguments.count |
+                                            crossing_count(plan))) {
         return runtime_answer_service(spisor_refuse_shape(&filled, "host's start"), &filled, refusal);
     }
     if (!runtime_are_arguments(arguments, argument_count)) {
