@@ -21,6 +21,7 @@ function(spisor_add_weivel_standard)
     spisor_weivel_sibling(core)
     add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/core EXCLUDE_FROM_ALL)
     spisor_weivel_sibling(standard)
+    set(LIBFFI_SOURCE_DIR ${CMAKE_SOURCE_DIR}/siblings/libffi CACHE PATH "The libffi checkout the standard builds from")
     add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/standard EXCLUDE_FROM_ALL)
 endfunction()
 

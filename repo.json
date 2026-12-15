@@ -1,9 +1,35 @@
 {
-  "format": 2,
+  "format": 3,
   "name": "library",
   "description": "The C code every application runs on: the `runtime` services, the installer and the native host program.",
   "topics": [
     "shared"
+  ],
+  "implements": [
+    {
+      "id": "git:db22cf016187d41a7d0d0849c3f029b4f5151700",
+      "at": [
+        "github:1497760831"
+      ],
+      "standards": [
+        {
+          "name": "versions",
+          "version": 1
+        },
+        {
+          "name": "git",
+          "version": 1
+        },
+        {
+          "name": "naming",
+          "version": 1
+        },
+        {
+          "name": "gitignore",
+          "version": 1
+        }
+      ]
+    }
   ],
   "dependencies": [
     {
@@ -11,7 +37,7 @@
       "at": [
         "github:1455223370"
       ],
-      "commit": "a3cc3db20360e1e513f6dd0b8cd77e941fb44883",
+      "commit": "5087502beb0737a5af992551a7ab321c44296b42",
       "path": "siblings/core"
     },
     {
@@ -19,7 +45,7 @@
       "at": [
         "github:1456093642"
       ],
-      "commit": "830c5c2a60dbd0a788b91b06f82faa07de0536f5",
+      "commit": "da204e237526ab9ff0c4b0405bb9825492531cee",
       "path": "siblings/standard"
     },
     {
@@ -27,15 +53,23 @@
       "at": [
         "github:1457141747"
       ],
-      "commit": "b8324330c33ac326db2ad202e6ee9e5f88e747cb",
+      "commit": "a1f0c9cdd077e65787081b09682f312c90a1d8d2",
       "path": "siblings/c"
+    },
+    {
+      "id": "git:c6dddbd02bad9654ed58cdb0feb360934d105dec",
+      "at": [
+        "github:321154"
+      ],
+      "commit": "0051b11c99779f8aa9ea912919c8421dea3e7a24",
+      "path": "siblings/libffi"
     },
     {
       "id": "git:9b4c05d5e822c4d21bbbbad98c6733fdfd1d9036",
       "at": [
         "github:1427561829"
       ],
-      "commit": "5956f3db192094d86c6072ed832ab927efb1278a",
+      "commit": "b2d7455c41e360e3cbcab6d26260a40448cd860c",
       "path": "siblings/typescript"
     },
     {
@@ -44,14 +78,15 @@
         "github:1350572676"
       ],
       "commit": "eaed631ed116261fdf580c8a049f1983390f7aa8",
-      "path": "siblings/java"
+      "path": "siblings/java",
+      "pinned": "S-47"
     },
     {
       "id": "git:63d4352ca9ba392a0f8a7d84608d8d7a986eb1d2",
       "at": [
         "github:1471393328"
       ],
-      "commit": "33380a0c80b509e54cb1b632789e3b29a8cde162",
+      "commit": "5eaa7ae2f4b71aac7a9ba758ee6ca0573c55b0f9",
       "path": "siblings/rust"
     },
     {
@@ -59,7 +94,7 @@
       "at": [
         "github:1472199689"
       ],
-      "commit": "f025a06ca05ecf79bc7922b2e91d5d51ffa48dec",
+      "commit": "eefc970d7687801082359f48c553baf18b1d00bb",
       "path": "siblings/naula"
     },
     {
