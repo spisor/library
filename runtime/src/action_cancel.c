@@ -12,7 +12,7 @@
 #endif
 
 struct runtime_processes_cancel {
-    runtime_mutex lock;
+    spisor_mutex lock;
     int requested;
     int entered;
     int attached;
@@ -38,7 +38,7 @@ static void stop_if_requested(runtime_processes_cancel *cancel) {
 }
 
 runtime_processes_cancel *runtime_cancel_open(void) {
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     runtime_processes_cancel *cancel = spisor_memory_allocate_zeroed(1, sizeof *cancel);
     if (cancel != NULL) {
         cancel->lock = unlocked;
@@ -47,10 +47,10 @@ runtime_processes_cancel *runtime_cancel_open(void) {
 }
 
 void runtime_cancel_request(runtime_processes_cancel *cancel) {
-    runtime_mutex_lock(&cancel->lock);
+    spisor_mutex_lock(&cancel->lock);
     cancel->requested = 1;
     stop_if_requested(cancel);
-    runtime_mutex_unlock(&cancel->lock);
+    spisor_mutex_unlock(&cancel->lock);
 }
 
 void runtime_cancel_free(runtime_processes_cancel *cancel) {
@@ -58,33 +58,33 @@ void runtime_cancel_free(runtime_processes_cancel *cancel) {
 }
 
 int runtime_cancel_enter(runtime_processes_cancel *cancel) {
-    runtime_mutex_lock(&cancel->lock);
+    spisor_mutex_lock(&cancel->lock);
     int entered = !cancel->entered;
     cancel->entered = 1;
     cancel->stopped = entered ? 0 : cancel->stopped;
-    runtime_mutex_unlock(&cancel->lock);
+    spisor_mutex_unlock(&cancel->lock);
     return entered;
 }
 
 void runtime_cancel_attach(runtime_processes_cancel *cancel, runtime_process_group group) {
-    runtime_mutex_lock(&cancel->lock);
+    spisor_mutex_lock(&cancel->lock);
     cancel->group = group;
     cancel->attached = 1;
     stop_if_requested(cancel);
-    runtime_mutex_unlock(&cancel->lock);
+    spisor_mutex_unlock(&cancel->lock);
 }
 
 int runtime_cancel_detach(runtime_processes_cancel *cancel) {
-    runtime_mutex_lock(&cancel->lock);
+    spisor_mutex_lock(&cancel->lock);
     int stopped = cancel->attached && cancel->stopped;
     cancel->attached = 0;
-    runtime_mutex_unlock(&cancel->lock);
+    spisor_mutex_unlock(&cancel->lock);
     return stopped;
 }
 
 void runtime_cancel_leave(runtime_processes_cancel *cancel) {
-    runtime_mutex_lock(&cancel->lock);
+    spisor_mutex_lock(&cancel->lock);
     cancel->entered = 0;
     cancel->attached = 0;
-    runtime_mutex_unlock(&cancel->lock);
+    spisor_mutex_unlock(&cancel->lock);
 }

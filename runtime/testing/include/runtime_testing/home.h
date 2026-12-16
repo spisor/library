@@ -32,7 +32,7 @@ extern "C" {
 /**
  * One plugin installed in the home: `manifest` the plugin.json record, its id, version and entry required;
  * `entry_source` the absolute file copied to the manifest's entry; `settings` its stored settings, a RECORD set key
- * by key through config's set, or NULL for none. An element of an array, so it has no size.
+ * by key as the user's set through the host writes it, an access setting into the access store, or NULL for none. An element of an array, so it has no size.
  */
 typedef struct runtime_testing_install {
     const spisor_value *manifest;

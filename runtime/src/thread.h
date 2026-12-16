@@ -7,27 +7,19 @@
 #include <pthread.h>
 #endif
 
-#ifdef _WIN32
-typedef struct runtime_mutex {
-    SRWLOCK lock;
-} runtime_mutex;
+#include "spisor/mutex.h"
 
+#ifdef _WIN32
 typedef struct runtime_condition {
     CONDITION_VARIABLE condition;
 } runtime_condition;
 
-#define RUNTIME_MUTEX_INIT {SRWLOCK_INIT}
 #define RUNTIME_CONDITION_INIT {CONDITION_VARIABLE_INIT}
 #else
-typedef struct runtime_mutex {
-    pthread_mutex_t lock;
-} runtime_mutex;
-
 typedef struct runtime_condition {
     pthread_cond_t condition;
 } runtime_condition;
 
-#define RUNTIME_MUTEX_INIT {PTHREAD_MUTEX_INITIALIZER}
 #define RUNTIME_CONDITION_INIT {PTHREAD_COND_INITIALIZER}
 #endif
 
@@ -42,11 +34,8 @@ typedef struct runtime_thread {
     void *argument;
 } runtime_thread;
 
-void runtime_mutex_lock(runtime_mutex *mutex);
-void runtime_mutex_unlock(runtime_mutex *mutex);
-
 /** Waits on `condition`, `mutex` held by the caller and held again on return; a wake may be spurious. */
-void runtime_condition_wait(runtime_condition *condition, runtime_mutex *mutex);
+void runtime_condition_wait(runtime_condition *condition, spisor_mutex *mutex);
 void runtime_condition_wake_all(runtime_condition *condition);
 
 /**
@@ -61,7 +50,7 @@ void runtime_condition_destroy(runtime_condition *condition);
  * As runtime_condition_wait, waiting no longer than `milliseconds`, on a condition runtime_condition_init prepared; it
  * may return early, so a caller checks again.
  */
-void runtime_condition_wait_for(runtime_condition *condition, runtime_mutex *mutex, double milliseconds);
+void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mutex, double milliseconds);
 
 /** Milliseconds on a clock no change of the wall clock moves, for measuring how long a wait has left. */
 double runtime_clock_milliseconds(void);

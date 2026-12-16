@@ -58,7 +58,7 @@ struct http_fixture {
     fixture_hold hold;
     fixture_socket listener;
     unsigned short port;
-    runtime_mutex stopping_lock;
+    spisor_mutex stopping_lock;
     int stopping;
     char log[LOG_LIMIT];
     size_t log_length;
@@ -167,9 +167,9 @@ static void answer_not_found(fixture_socket connection) {
 
 /** Holds until stopped, or for HOLD_LIMIT_MILLISECONDS, so a client that never gives up cannot hang its test. */
 static int is_stopping(http_fixture *fixture) {
-    runtime_mutex_lock(&fixture->stopping_lock);
+    spisor_mutex_lock(&fixture->stopping_lock);
     int stopping = fixture->stopping;
-    runtime_mutex_unlock(&fixture->stopping_lock);
+    spisor_mutex_unlock(&fixture->stopping_lock);
     return stopping;
 }
 
@@ -383,7 +383,7 @@ static http_fixture *start(const http_route *routes, size_t count, int is_proxy,
 #else
     signal(SIGPIPE, SIG_IGN);
 #endif
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     http_fixture *fixture = spisor_memory_allocate_zeroed(1, sizeof *fixture);
     if (fixture == NULL) {
         return NULL;
@@ -450,9 +450,9 @@ static void wake_listener(const http_fixture *fixture) {
 }
 
 char *http_fixture_stop(http_fixture *fixture) {
-    runtime_mutex_lock(&fixture->stopping_lock);
+    spisor_mutex_lock(&fixture->stopping_lock);
     fixture->stopping = 1;
-    runtime_mutex_unlock(&fixture->stopping_lock);
+    spisor_mutex_unlock(&fixture->stopping_lock);
     wake_listener(fixture);
 #if defined(_WIN32)
     WaitForSingleObject(fixture->thread, INFINITE);

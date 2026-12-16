@@ -413,6 +413,35 @@ static void a_secret_setting_lands_in_the_secret_store(void) {
     finish_parent();
 }
 
+static void an_access_setting_lands_where_the_plugin_reads_it(void) {
+    start_parent("access");
+    spisor_value_tree manifest = tree_of(parsed(
+        "{\"id\": \"a\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"config\": {\"defaults\": "
+        "{\"proxy\": {\"port\": 1, \"name\": \"default\"}}}, \"access\": [{\"kind\": \"port\", "
+        "\"target\": \"setting:proxy.port\", \"mode\": \"listen\", \"why\": \"it listens\"}]}"));
+    spisor_value_tree settings = tree_of(parsed("{\"proxy\": {\"port\": 4711, \"name\": \"chosen\"}}"));
+    runtime_testing_install install = {&manifest.root, entry_source, &settings.root};
+    laid_out result = lay_out(base, &install, 0);
+    CHECK(result.status == SPISOR_OK);
+    if (result.status == SPISOR_OK) {
+        int failed = 0;
+        cJSON *config = parsed("{\"defaults\": {\"proxy\": {\"port\": 1, \"name\": \"default\"}}}");
+        cJSON *access = parsed("[{\"target\": \"setting:proxy.port\"}]");
+        cJSON *read = runtime_read_settings(result.answer.home, NULL, variable(&result.answer, "SPISOR_HOME"), "a", config,
+                                            access, &failed);
+        const cJSON *port = value_at(read, "proxy/port");
+        CHECK(!failed && cJSON_IsNumber(port) && port->valuedouble == 4711);
+        check_text(text_at(value_at(read, "proxy"), "name"), "chosen", "the setting beside the access setting");
+        cJSON_Delete(read);
+        cJSON_Delete(access);
+        cJSON_Delete(config);
+    }
+    release(&result);
+    spisor_value_release(&settings);
+    spisor_value_release(&manifest);
+    finish_parent();
+}
+
 /** A folder below the parent staged as stage-bundle stages an item: host_json and the one entry file it names. */
 static char *staged_item(const char *name, const char *host_json, const char *entry) {
     char *staged = runtime_joined(parent, "staged");
@@ -649,6 +678,7 @@ int main(void) {
     a_malformed_install_is_refused();
     a_refused_write_leaves_the_base_empty();
     a_secret_setting_lands_in_the_secret_store();
+    an_access_setting_lands_where_the_plugin_reads_it();
     staged_items_are_installed_listed_and_hinted_beside_the_layers();
     a_staged_host_item_is_the_registered_host_at_its_version();
     a_staged_item_out_of_shape_is_refused();

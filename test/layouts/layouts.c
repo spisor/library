@@ -26,6 +26,7 @@
 #include "runtime/settings.h"
 #include "runtime/ui.h"
 #include "runtime/updates.h"
+#include "spisor/mutex.h"
 #include "spisor/setting_shape.h"
 #include "spisor/status.h"
 #include "spisor/value.h"
@@ -91,6 +92,8 @@ static void print_value_layouts(void) {
     FIELD(spisor_entry, key_length);
     FIELD(spisor_entry, value);
     SIZE(spisor_entry);
+    FIELD(spisor_mutex, state);
+    SIZE(spisor_mutex);
     FIELD(spisor_value_tree, size);
     FIELD(spisor_value_tree, root);
     FIELD(spisor_value_tree, storage);

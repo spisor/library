@@ -1,5 +1,6 @@
 #include "home_write.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "boot_hint.h"
@@ -29,6 +30,7 @@
 #define HINTED_HOST_VERSION "2.0.0"
 #define PROVENANCE_METHOD "testing"
 #define INSTALLED_AT_MILLISECONDS 1767225600000.0
+#define ACCESS_SETTING_TARGET "setting:"
 #define WRITE_FIX "check that the base is a folder this process can write"
 
 static spisor_status refuse_write(spisor_refusal *refusal, const char *detail) {
@@ -315,7 +317,55 @@ static spisor_status place_bundle(const runtime_testing_prepared_install *instal
     return status;
 }
 
-/** Sets each of the install's settings through config's set, as the plugin's own set would. */
+/** Whether an access setting the manifest declares lies inside the record at `key`. */
+static int holds_access_setting(const cJSON *access, const char *key) {
+    const cJSON *entry;
+    size_t length = strlen(key);
+    cJSON_ArrayForEach(entry, access) {
+        const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
+        if (target != NULL && strncmp(target, ACCESS_SETTING_TARGET, strlen(ACCESS_SETTING_TARGET)) == 0 &&
+            strncmp(target + strlen(ACCESS_SETTING_TARGET), key, length) == 0 &&
+            target[strlen(ACCESS_SETTING_TARGET) + length] == '.') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static char *inner_key(const char *key, const char *member) {
+    size_t size = strlen(key) + 1 + strlen(member) + 1;
+    char *inner = spisor_memory_allocate(size);
+    if (inner != NULL) {
+        snprintf(inner, size, "%s.%s", key, member);
+    }
+    return inner;
+}
+
+/**
+ * Sets `value` at `key` as the user's set through the host would, so an access setting lands in the access store. A
+ * record holding one inside it is set member by member, since a set of the whole record reaches no store.
+ */
+static spisor_status set_setting(const runtime_config_request *install, const char *key, const cJSON *value,
+                                 spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    if (cJSON_IsObject(value) && holds_access_setting(install->access, key)) {
+        for (const cJSON *member = value->child; status == SPISOR_OK && member != NULL; member = member->next) {
+            char *inner = inner_key(key, member->string);
+            status = inner == NULL ? SPISOR_OUT_OF_MEMORY : set_setting(install, inner, member, refusal);
+            spisor_memory_release(inner);
+        }
+        return status;
+    }
+    runtime_config_request request = *install;
+    cJSON *previous = NULL;
+    int secret = 0;
+    request.key = key;
+    request.value = value;
+    status = runtime_config_set_value(&request, &previous, &secret, refusal);
+    cJSON_Delete(previous);
+    return status;
+}
+
 static spisor_status set_settings(const runtime_testing_layout *layout, const runtime_testing_prepared_install *install,
                                   spisor_refusal *refusal) {
     runtime_secret_places places = {sizeof(runtime_secret_places), layout->secrets_file,
@@ -325,15 +375,11 @@ static spisor_status set_settings(const runtime_testing_layout *layout, const ru
     request.plugin = install->id;
     request.config = cJSON_GetObjectItemCaseSensitive(install->manifest, "config");
     request.settings = cJSON_GetObjectItemCaseSensitive(install->manifest, "settings");
+    request.access = cJSON_GetObjectItemCaseSensitive(install->manifest, "access");
     request.places = &places;
     for (const cJSON *setting = install->settings == NULL ? NULL : install->settings->child;
          status == SPISOR_OK && setting != NULL; setting = setting->next) {
-        cJSON *previous = NULL;
-        int secret = 0;
-        request.key = setting->string;
-        request.value = setting;
-        status = runtime_config_set_value(&request, &previous, &secret, refusal);
-        cJSON_Delete(previous);
+        status = set_setting(&request, setting->string, setting, refusal);
     }
     return status;
 }

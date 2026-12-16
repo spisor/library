@@ -30,7 +30,7 @@ typedef enum runtime_log_hand_off {
  * RUNTIME_LOG_QUEUE_INIT in static storage, and opened before its first entry.
  */
 typedef struct runtime_log_queue {
-    runtime_mutex lock;
+    spisor_mutex lock;
     runtime_condition changed;
     runtime_log_queued *first;
     runtime_log_queued *last;
@@ -39,7 +39,7 @@ typedef struct runtime_log_queue {
     int closed;
 } runtime_log_queue;
 
-#define RUNTIME_LOG_QUEUE_INIT(capacity) {RUNTIME_MUTEX_INIT, RUNTIME_CONDITION_INIT, NULL, NULL, 0, capacity, 1}
+#define RUNTIME_LOG_QUEUE_INIT(capacity) {SPISOR_MUTEX_INIT, RUNTIME_CONDITION_INIT, NULL, NULL, 0, capacity, 1}
 
 /** Opens a closed queue, so it takes entries again. */
 void runtime_log_queue_open(runtime_log_queue *queue);

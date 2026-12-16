@@ -624,8 +624,8 @@ basekit folded in.
 
 ## Using it
 
-Check it out at `siblings/library` beside weivel's `core` and `standard` at `siblings/core` and `siblings/standard`
-and naula at `siblings/naula`, each at the commit your `repo.json` pins, as CI's dependency checkout does, and add it as a subdirectory:
+Check it out at `siblings/library` beside weivel's `core` and `standard` at `siblings/core` and `siblings/standard`,
+libffi at `siblings/libffi`, naula at `siblings/naula` and download at `siblings/download`, each at the commit your `repo.json` pins, as CI's dependency checkout does, and add it as a subdirectory:
 
 ```cmake
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/siblings/library ${PROJECT_BINARY_DIR}/siblings/library)

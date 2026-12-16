@@ -20,13 +20,15 @@
 #define NO_RUN_FIX "call host's start, and this operation only once it answered OK and before its stop"
 #define SECOND_START "host's start was called again before its stop"
 #define ACTION_CALL_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, action_method)
+#define EXPORTS_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, export_count)
+#define IMPORTS_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, import_count)
 #define TOO_OLD_DETAIL                                                                                              \
     "host's start was asked for an action run by a program too old for the run: its plan's size holds no "          \
     "action_service and action_method"
 #define TOO_OLD_FIX "run the action with a host program built against a standard whose plan holds the action's service"
 
 /** The one run a process makes, from host's start answering OK until its stop. */
-static runtime_mutex run_lock = RUNTIME_MUTEX_INIT;
+static spisor_mutex run_lock = SPISOR_MUTEX_INIT;
 static runtime_host_run *current_run;
 
 static spisor_status refuse_malformed(spisor_refusal *refusal, const char *detail, const char *fix) {
@@ -41,11 +43,11 @@ static spisor_status refuse_without_run(spisor_refusal *refusal, const char *ope
 
 /** Fails the run, when one is started, for a call it answers MALFORMED before reading the run. */
 static void fail_current_run(void) {
-    runtime_mutex_lock(&run_lock);
+    spisor_mutex_lock(&run_lock);
     if (current_run != NULL) {
         runtime_host_run_fail(current_run);
     }
-    runtime_mutex_unlock(&run_lock);
+    spisor_mutex_unlock(&run_lock);
 }
 
 static spisor_status refuse_malformed_call(spisor_refusal *refusal, const char *detail, const char *fix) {
@@ -177,6 +179,12 @@ static spisor_status start_run(const char *const *arguments, size_t count, weive
     return status;
 }
 
+/** The exports and imports a caller left counted, 0 for a plan of a program compiled before it could name any. */
+static size_t crossing_count(const weivel_standard_host_plan *plan) {
+    size_t exports = spisor_has_shape(plan->size, EXPORTS_SHAPE) ? plan->export_count : 0;
+    return exports | (spisor_has_shape(plan->size, IMPORTS_SHAPE) ? plan->import_count : 0);
+}
+
 static weivel_status start(void *context, const char *const *arguments, size_t argument_count,
                            weivel_standard_host_plan *plan, weivel_standard_service_refusal *refusal) {
     spisor_refusal filled = SPISOR_INIT(spisor_refusal);
@@ -186,7 +194,8 @@ static weivel_status start(void *context, const char *const *arguments, size_t a
         return WEIVEL_STATUS_MALFORMED;
     }
     if (!SPISOR_IS_EMPTY_COUNTED_ANSWER(plan, PLAN_SHAPE,
-                                        plan->library_count | plan->plugin_count | plan->action_arguments.count)) {
+                                        plan->library_count | plan->plugin_count | plan->action_arguments.count |
+                                            crossing_count(plan))) {
         return runtime_answer_service(spisor_refuse_shape(&filled, "host's start"), &filled, refusal);
     }
     if (!runtime_are_arguments(arguments, argument_count)) {
@@ -194,10 +203,10 @@ static weivel_status start(void *context, const char *const *arguments, size_t a
                                   "pass the program's arguments, each a text, and NULL only for none");
         return runtime_answer_service(status, &filled, refusal);
     }
-    runtime_mutex_lock(&run_lock);
+    spisor_mutex_lock(&run_lock);
     status = current_run != NULL ? spisor_refuse_as(&filled, SPISOR_REFUSED, SECOND_START, "call stop first")
                                  : start_run(arguments, argument_count, plan, &filled);
-    runtime_mutex_unlock(&run_lock);
+    spisor_mutex_unlock(&run_lock);
     return runtime_answer_service(status, &filled, refusal);
 }
 
@@ -215,20 +224,20 @@ static weivel_status started(void *context, const weivel_standard_host_outcome *
                                        "pass one outcome per plugin of the plan, and NULL only for none");
         return runtime_answer_service(status, &filled, refusal);
     }
-    runtime_mutex_lock(&run_lock);
+    spisor_mutex_lock(&run_lock);
     status = current_run == NULL ? refuse_without_run(&filled, "started")
                                  : runtime_host_run_started(current_run, outcomes, outcome_count, &filled);
-    runtime_mutex_unlock(&run_lock);
+    spisor_mutex_unlock(&run_lock);
     return runtime_answer_service(status, &filled, refusal);
 }
 
 static spisor_status tick_run(int64_t now, weivel_standard_host_next *next, spisor_refusal *refusal) {
     runtime_host_next_tick answered = {0, 0};
     spisor_status status;
-    runtime_mutex_lock(&run_lock);
+    spisor_mutex_lock(&run_lock);
     status = current_run == NULL ? refuse_without_run(refusal, "tick")
                                  : runtime_host_run_tick(current_run, now, &answered, refusal);
-    runtime_mutex_unlock(&run_lock);
+    spisor_mutex_unlock(&run_lock);
     if (status == SPISOR_OK) {
         SPISOR_CLEAR_ANSWER(next, NEXT_SHAPE);
         next->has_next = answered.has_next;
@@ -275,11 +284,11 @@ static weivel_status finished(void *context, const weivel_standard_value *result
                                        "pass the action's result, or why it threw, and NULL for the other");
         return runtime_answer_service(status, &filled, refusal);
     }
-    runtime_mutex_lock(&run_lock);
+    spisor_mutex_lock(&run_lock);
     status = current_run == NULL ? refuse_without_run(&filled, "finished")
                                  : runtime_host_run_finished(current_run, (const spisor_value *)result, failure,
                                                              &filled);
-    runtime_mutex_unlock(&run_lock);
+    spisor_mutex_unlock(&run_lock);
     return runtime_answer_service(status, &filled, refusal);
 }
 
@@ -296,7 +305,7 @@ static weivel_status stop(void *context, uint32_t *exit_code, weivel_standard_se
                                   "pass the exit code the program exits with");
         return runtime_answer_service(status, &filled, refusal);
     }
-    runtime_mutex_lock(&run_lock);
+    spisor_mutex_lock(&run_lock);
     run = current_run;
     current_run = NULL;
     if (run == NULL) {
@@ -305,7 +314,7 @@ static weivel_status stop(void *context, uint32_t *exit_code, weivel_standard_se
         *exit_code = run->exit_code;
         runtime_host_run_end(run);
     }
-    runtime_mutex_unlock(&run_lock);
+    spisor_mutex_unlock(&run_lock);
     return runtime_answer_service(status, &filled, refusal);
 }
 

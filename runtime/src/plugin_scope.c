@@ -16,7 +16,7 @@
 
 /** The one call a test holds inside its scope, and what the test reads of it; `lock` guards every member. */
 static struct {
-    runtime_mutex lock;
+    spisor_mutex lock;
     runtime_condition changed;
     int prepared;
     int armed;
@@ -26,10 +26,10 @@ static struct {
     int release_returned;
     int let_go;
     int left;
-} hold = {.lock = RUNTIME_MUTEX_INIT};
+} hold = {.lock = SPISOR_MUTEX_INIT};
 
 void runtime_scope_test_hold_next_call(void) {
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     if (!hold.prepared) {
         runtime_condition_init(&hold.changed);
         hold.prepared = 1;
@@ -41,18 +41,18 @@ void runtime_scope_test_hold_next_call(void) {
     hold.release_returned = 0;
     hold.let_go = 0;
     hold.left = 0;
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
 }
 
 /** Waits up to `milliseconds` until `first` or `second` is set, and answers whether `first` is. */
 static int await_flag(const int *first, const int *second, double milliseconds) {
     double deadline = runtime_clock_milliseconds() + milliseconds;
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     while (!*first && !*second && runtime_clock_milliseconds() < deadline) {
         runtime_condition_wait_for(&hold.changed, &hold.lock, deadline - runtime_clock_milliseconds());
     }
     int set = *first;
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
     return set;
 }
 
@@ -65,28 +65,28 @@ int runtime_scope_test_await_release_waiting(double milliseconds) {
 }
 
 void runtime_scope_test_release_returned(void) {
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     hold.release_returned = 1;
     runtime_condition_wake_all(&hold.changed);
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
 }
 
 void runtime_scope_test_let_held_go(void) {
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     hold.let_go = 1;
     runtime_condition_wake_all(&hold.changed);
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
 }
 
 int runtime_scope_test_held_call_left(void) {
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     int left = hold.left;
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
     return left;
 }
 
 static void hold_if_armed(const runtime_plugin_scope *scope) {
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     if (hold.armed) {
         hold.armed = 0;
         hold.scope = scope;
@@ -96,16 +96,16 @@ static void hold_if_armed(const runtime_plugin_scope *scope) {
             runtime_condition_wait(&hold.changed, &hold.lock);
         }
     }
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
 }
 
 static void mark_if_held(const runtime_plugin_scope *scope, int *flag) {
-    runtime_mutex_lock(&hold.lock);
+    spisor_mutex_lock(&hold.lock);
     if (hold.prepared && hold.scope == scope) {
         *flag = 1;
         runtime_condition_wake_all(&hold.changed);
     }
-    runtime_mutex_unlock(&hold.lock);
+    spisor_mutex_unlock(&hold.lock);
 }
 
 #define HOLD_IF_ARMED(scope) hold_if_armed(scope)
@@ -137,12 +137,12 @@ runtime_secret_places runtime_plugin_scope_secret_places(const runtime_plugin_sc
 
 spisor_status runtime_plugin_scope_enter(runtime_plugin_scope *scope, spisor_refusal *refusal) {
     int ended;
-    runtime_mutex_lock(&scope->calls.lock);
+    spisor_mutex_lock(&scope->calls.lock);
     ended = scope->calls.ended;
     if (!ended) {
         scope->calls.running++;
     }
-    runtime_mutex_unlock(&scope->calls.lock);
+    spisor_mutex_unlock(&scope->calls.lock);
     if (!ended) {
         HOLD_IF_ARMED(scope);
     }
@@ -214,28 +214,28 @@ void runtime_plugin_scope_release_spisor_refusal(void *context, spisor_refusal *
 
 void runtime_plugin_scope_leave(runtime_plugin_scope *scope) {
     MARK_LEFT(scope);
-    runtime_mutex_lock(&scope->calls.lock);
+    spisor_mutex_lock(&scope->calls.lock);
     scope->calls.running--;
     if (scope->calls.running == 0) {
         runtime_condition_wake_all(&scope->calls.idle);
     }
-    runtime_mutex_unlock(&scope->calls.lock);
+    spisor_mutex_unlock(&scope->calls.lock);
 }
 
 void runtime_plugin_scope_close(runtime_plugin_scope *scope) {
     if (scope == NULL) {
         return;
     }
-    runtime_mutex_lock(&scope->calls.lock);
+    spisor_mutex_lock(&scope->calls.lock);
     scope->calls.ended = 1;
-    runtime_mutex_unlock(&scope->calls.lock);
+    spisor_mutex_unlock(&scope->calls.lock);
     runtime_scope_http_end(scope);
-    runtime_mutex_lock(&scope->calls.lock);
+    spisor_mutex_lock(&scope->calls.lock);
     while (scope->calls.running > 0) {
         MARK_RELEASE_WAITING(scope);
         runtime_condition_wait(&scope->calls.idle, &scope->calls.lock);
     }
-    runtime_mutex_unlock(&scope->calls.lock);
+    spisor_mutex_unlock(&scope->calls.lock);
     runtime_routes_end_owned_by(scope);
 }
 
@@ -276,7 +276,7 @@ static void fill_definitions(runtime_plugin_scope *scope) {
 
 spisor_status runtime_plugin_scope_open(const char *manifest_path, runtime_plugin_scope **scope,
                                         spisor_refusal *refusal) {
-    static const runtime_mutex unlocked = RUNTIME_MUTEX_INIT;
+    static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     static const runtime_condition quiet = RUNTIME_CONDITION_INIT;
     runtime_plugin_scope *opened = spisor_memory_allocate_zeroed(1, sizeof *opened);
     spisor_status status = opened == NULL ? SPISOR_OUT_OF_MEMORY : runtime_scopes_host(&opened->host);
