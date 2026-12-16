@@ -238,6 +238,22 @@ static void a_repo_resolves_to_the_homes_admitted_at_its_true_tip(void) {
     release_resolve_call(&call);
 }
 
+/** A plugin whose repo.json names nested dependencies installs: an installer whose naula predates them refuses the file. */
+static void a_repo_naming_nested_dependencies_resolves(void) {
+    start_forge("nested");
+    const char *file = "{\"format\":3,\"name\":\"lib\",\"homes\":[" FAKE_HOME("alpha") "],\"dependencies\":[{\"id\":"
+                       "\"git:1111111111111111111111111111111111111111\",\"at\":[\"forge:30\"],\"commit\":"
+                       "\"2222222222222222222222222222222222222222\",\"nested\":[\"core\"]}]}";
+    fake_forge_add(10, "alpha", "lib", file);
+    const char *at[] = {"forge:10", NULL};
+    resolve_call call = resolve_with(FAKE_ID, at, NULL, NULL);
+    if (resolved(&call, "nested dependencies")) {
+        check_text(call.answer.name, "lib", "name");
+        check_verdict(&call.answer, "forge:10", 1, "admitted");
+    }
+    release_resolve_call(&call);
+}
+
 /** bee extended the true tip while alpha, the place of at, still serves the version before it. */
 static void a_stale_home_stays_admitted_and_is_surfaced_as_its_verdict(void) {
     start_forge("stale-home");
@@ -475,6 +491,7 @@ int main(void) {
     a_folder_swaps_the_colon_for_a_plus_and_the_slash_for_an_equals_sign();
     a_folder_no_portable_name_or_one_id_alone_can_carry_is_refused();
     a_repo_resolves_to_the_homes_admitted_at_its_true_tip();
+    a_repo_naming_nested_dependencies_resolves();
     a_stale_home_stays_admitted_and_is_surfaced_as_its_verdict();
     a_pending_rename_answers_the_name_its_true_tip_states();
     a_fork_is_refused_as_a_copy();
