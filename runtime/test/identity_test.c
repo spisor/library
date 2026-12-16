@@ -238,7 +238,7 @@ static void a_repo_resolves_to_the_homes_admitted_at_its_true_tip(void) {
     release_resolve_call(&call);
 }
 
-/** A plugin whose repo.json names nested dependencies installs: an installer whose naula predates them refuses the file. */
+/** A naula that predates nested cannot read such a file, and answers the repo without the name and homes it states. */
 static void a_repo_naming_nested_dependencies_resolves(void) {
     start_forge("nested");
     const char *file = "{\"format\":3,\"name\":\"lib\",\"homes\":[" FAKE_HOME("alpha") "],\"dependencies\":[{\"id\":"
