@@ -14,6 +14,7 @@
 #include "config.h"
 #include "file_times.h"
 #include "host_references.h"
+#include "hosts_crossings.h"
 #include "json_service.h"
 #include "node_json_file.h"
 #include "paths.h"
@@ -23,6 +24,8 @@
 #include "registry.h"
 #include "required_plugins.h"
 #include "run_records.h"
+#include "session_wire.h"
+#include "text_copy.h"
 #include "cJSON.h"
 #include "updates.h"
 #include "updates_catalog.h"
@@ -35,7 +38,8 @@
 
 /**
  * What a start resolved before it plans: its places, its identity, its settings and what it runs beside its plugins;
- * and once planned, the identity its run publishes and holds under and the loader's standard it read, NULL for none.
+ * and once planned, the identity its run publishes and holds under, the loader's standard it read, NULL for none, and the
+ * language of its front door, NULL for none.
  */
 typedef struct start_context {
     runtime_hosts_start_request argument;
@@ -48,6 +52,7 @@ typedef struct start_context {
     cJSON *running;
     char *run_id;
     cJSON *standard;
+    char *front_door;
 } start_context;
 
 static cJSON *request_refusal(const char *member, const char *shape) {
@@ -329,6 +334,8 @@ static int identified(start_context *context, cJSON **refusal) {
                      add_other_layer_items(context, &layers));
     context->standard = layers.standard;
     layers.standard = NULL;
+    context->front_door = layers.front_door == NULL ? NULL : spisor_copy_text(layers.front_door);
+    completed = completed && (layers.front_door == NULL || context->front_door != NULL);
     runtime_free_loader_layers(&layers);
     return completed;
 }
@@ -429,21 +436,6 @@ static int lists(const cJSON *strings, const char *text) {
     return 0;
 }
 
-/**
- * The first described plugin providing capability written in language when in_language is 1, else in any other
- * language, a plugin the catalog lists in none running in no layer.
- */
-static const cJSON *provider_of(const cJSON *described, const char *capability, const char *language, int in_language) {
-    const cJSON *plugin;
-    cJSON_ArrayForEach(plugin, described) {
-        if (runtime_json_text(plugin, "language") != NULL && is_written_in(plugin, language) == in_language &&
-            lists(cJSON_GetObjectItemCaseSensitive(plugin, "provides"), capability)) {
-            return plugin;
-        }
-    }
-    return NULL;
-}
-
 /** The ids of every described plugin written in language, as an object of id to true; NULL when memory runs out. */
 static cJSON *layer_plugins(const cJSON *described, const char *language) {
     cJSON *needed = cJSON_CreateObject();
@@ -515,25 +507,6 @@ static cJSON *action_needs(const cJSON *described, const char *action_plugin, co
     return needed;
 }
 
-static cJSON *split_refusal(const char *consumer, const char *language, const char *capability, const cJSON *provider) {
-    const char *parts[10] = {consumer,
-                             " (",
-                             language,
-                             ") consumes ",
-                             capability,
-                             ", which only ",
-                             provider->string,
-                             " (",
-                             runtime_json_text(provider, "language"),
-                             ") provides, and a layer runs plugins of one language"};
-    const char *fix_parts[4] = {"enable a provider of ", capability, " written in the consumer's language, or disable ",
-                                consumer};
-    char *fix = runtime_cache_text(fix_parts, 4);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 10, fix);
-    spisor_memory_release(fix);
-    return refusal;
-}
-
 /**
  * 1 with *refusal set, or NULL when memory runs out, when a needed plugin consumes a capability no plugin written in
  * language provides and a plugin written in another language does; 0 otherwise.
@@ -545,11 +518,9 @@ static int is_split(const cJSON *described, const cJSON *needed, const char *lan
         cJSON_ArrayForEach(capability, cJSON_GetObjectItemCaseSensitive(
                                            cJSON_GetObjectItemCaseSensitive(described, id->string), "consumes")) {
             const char *name = cJSON_GetStringValue(capability);
-            const cJSON *elsewhere = name == NULL || provider_of(described, name, language, 1) != NULL
-                                         ? NULL
-                                         : provider_of(described, name, language, 0);
+            const cJSON *elsewhere = name == NULL ? NULL : runtime_provider_elsewhere(described, name, language);
             if (elsewhere != NULL) {
-                *refusal = split_refusal(id->string, language, name, elsewhere);
+                *refusal = runtime_uncrossed_refusal(id->string, language, name, elsewhere);
                 return 1;
             }
         }
@@ -601,6 +572,146 @@ static cJSON *current_catalog(const start_context *context, cJSON **refusal) {
     return runtime_layer_catalog(context->state, context->cache, context->portable, context->settings, refusal);
 }
 
+/** Whether the start may cross into other layers: a SERVE session start beside the others, never in-process. */
+static int may_cross(const start_context *context) {
+    return context->argument.session && !context->argument.in_process && context->argument.action_plugin == NULL;
+}
+
+static int crosses(const cJSON *crossings) {
+    return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(crossings, "imports")) > 0 ||
+           cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(crossings, "exports")) > 0;
+}
+
+/**
+ * The session's wire record as this layer reads it: made by the front door's session start when any layer of the
+ * session exports, before any other layer starts, else read; NULL with *refusal set as those refuse, or with it NULL
+ * when memory runs out or there is none to make.
+ */
+static cJSON *session_wire(const start_context *context, const cJSON *plan, const cJSON *crossings, cJSON **refusal) {
+    const cJSON *exporting = cJSON_GetObjectItemCaseSensitive(crossings, "exporting");
+    const char *run_record = runtime_json_text(plan, "runRecord");
+    if (!is_front_door_session(context)) {
+        return crosses(crossings) ? runtime_read_session_wire(context->state, context->argument.host_id, refusal)
+                                  : NULL;
+    }
+    if (cJSON_GetArraySize(exporting) == 0) {
+        return NULL;
+    }
+    if (run_record == NULL) {
+        *refusal = runtime_refusal("the session's run was not recorded, so its layers have nothing to cross through",
+                                   WRITABLE_STATE_FIX);
+        return NULL;
+    }
+    return runtime_make_session_wire(context->state, context->argument.host_id, run_record, exporting, refusal);
+}
+
+/** The endpoint the wire record names for language's layer; NULL with *refusal set when it names none. */
+static const char *endpoint_of(const cJSON *wire, const char *language, cJSON **refusal) {
+    const char *endpoint = runtime_json_text(cJSON_GetObjectItemCaseSensitive(wire, "endpoints"), language);
+    if (endpoint == NULL) {
+        const char *parts[3] = {"the session's crossings name no endpoint for its ", language, " layer"};
+        *refusal = runtime_cache_refusal(parts, 3, "start the loader again with spisor-host launch");
+    }
+    return endpoint;
+}
+
+/** {capabilities, endpoint}: what this layer serves, where; NULL with *refusal set or out of memory. */
+static cJSON *planned_export(const start_context *context, const cJSON *capabilities, const cJSON *wire,
+                             cJSON **refusal) {
+    const char *endpoint = endpoint_of(wire, context->argument.layer_language, refusal);
+    cJSON *export = endpoint == NULL ? NULL : cJSON_CreateObject();
+    if (export != NULL && (!runtime_add_owned(export, "capabilities", cJSON_Duplicate(capabilities, 1)) ||
+                           cJSON_AddStringToObject(export, "endpoint", endpoint) == NULL)) {
+        cJSON_Delete(export);
+        export = NULL;
+    }
+    return export;
+}
+
+/** {endpoint, layer, identity, capabilities}: where import's layer listens and the identity it publishes under. */
+static cJSON *planned_import(const start_context *context, const cJSON *import, const cJSON *wire, cJSON **refusal) {
+    const char *layer = runtime_json_text(import, "layer");
+    const char *endpoint = endpoint_of(wire, layer, refusal);
+    char *identity = endpoint == NULL ? NULL
+                                      : runtime_run_identity(context->argument.host_id, layer, context->front_door);
+    cJSON *planned = identity == NULL ? NULL : cJSON_CreateObject();
+    int built = planned != NULL && cJSON_AddStringToObject(planned, "endpoint", endpoint) != NULL &&
+                cJSON_AddStringToObject(planned, "layer", layer) != NULL &&
+                cJSON_AddStringToObject(planned, "identity", identity) != NULL &&
+                runtime_add_owned(planned, "capabilities",
+                                  cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(import, "capabilities"), 1));
+    if (!built) {
+        cJSON_Delete(planned);
+        planned = NULL;
+    }
+    spisor_memory_release(identity);
+    return planned;
+}
+
+static int add_planned_imports(const start_context *context, cJSON *planned, const cJSON *crossings, const cJSON *wire,
+                               cJSON **refusal) {
+    cJSON *imports = cJSON_AddArrayToObject(planned, "imports");
+    const cJSON *import;
+    cJSON_ArrayForEach(import, (imports == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(crossings, "imports"))) {
+        cJSON *each = planned_import(context, import, wire, refusal);
+        if (each == NULL || !cJSON_AddItemToArray(imports, each)) {
+            cJSON_Delete(each);
+            return 0;
+        }
+    }
+    return imports != NULL;
+}
+
+static int add_planned_exports(const start_context *context, cJSON *planned, const cJSON *crossings, const cJSON *wire,
+                               cJSON **refusal) {
+    const cJSON *capabilities = cJSON_GetObjectItemCaseSensitive(crossings, "exports");
+    cJSON *exports = cJSON_AddArrayToObject(planned, "exports");
+    cJSON *export = exports == NULL || cJSON_GetArraySize(capabilities) == 0
+                        ? NULL
+                        : planned_export(context, capabilities, wire, refusal);
+    if (export != NULL && !cJSON_AddItemToArray(exports, export)) {
+        cJSON_Delete(export);
+        return 0;
+    }
+    return exports != NULL && (cJSON_GetArraySize(capabilities) == 0 || export != NULL);
+}
+
+/** {secret, since, exports, imports}: the crossings of this layer through the session's wire record. */
+static cJSON *planned_crossings(const start_context *context, const cJSON *crossings, const cJSON *wire,
+                                cJSON **refusal) {
+    cJSON *planned = cJSON_CreateObject();
+    int built = planned != NULL && cJSON_AddStringToObject(planned, "secret", runtime_json_text(wire, "secret")) != NULL &&
+                cJSON_AddNumberToObject(planned, "since",
+                                        cJSON_GetObjectItemCaseSensitive(wire, "madeAt")->valuedouble) != NULL &&
+                add_planned_exports(context, planned, crossings, wire, refusal) &&
+                add_planned_imports(context, planned, crossings, wire, refusal);
+    if (!built) {
+        cJSON_Delete(planned);
+        return NULL;
+    }
+    return planned;
+}
+
+/**
+ * Adds to plan what this layer serves to other layers and uses from them, for a start that may cross; 1 with nothing
+ * added for one that crosses nothing, 0 with *refusal set as runtime_plan_crossings or the session's wire record
+ * refuses, or with it NULL when memory runs out.
+ */
+static int add_crossings(const start_context *context, cJSON *plan, const cJSON *described, cJSON **refusal) {
+    runtime_crossing_session session = {described, context->argument.layer_language, context->cache};
+    cJSON *crossings = runtime_plan_crossings(&session, refusal);
+    cJSON *wire = crossings == NULL ? NULL : session_wire(context, plan, crossings, refusal);
+    int needs_wire = crossings != NULL && (crosses(crossings) ||
+                                           (is_front_door_session(context) &&
+                                            cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(crossings, "exporting")) > 0));
+    cJSON *planned = wire == NULL || !crosses(crossings) ? NULL : planned_crossings(context, crossings, wire, refusal);
+    int added = crossings != NULL && (!needs_wire || wire != NULL) &&
+                (!crosses(crossings) || (planned != NULL && runtime_add_owned(plan, "crossings", planned)));
+    cJSON_Delete(wire);
+    cJSON_Delete(crossings);
+    return added;
+}
+
 /**
  * Narrows plan's plugins to what the start's layer runs and sets the run's identity; 0 with *refusal set as
  * hosts.start says, or with it NULL when memory runs out.
@@ -617,7 +728,8 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
     cJSON *needed = described == NULL || misplaced ? NULL
                     : action_plugin == NULL        ? layer_plugins(described, language)
                                                    : action_needs(described, action_plugin, language);
-    int split = needed != NULL && is_split(described, needed, language, refusal);
+    int split = needed != NULL && (may_cross(context) ? !add_crossings(context, plan, described, refusal)
+                                                      : is_split(described, needed, language, refusal));
     if (catalog != NULL && !hosted && !out_of_memory) {
         *refusal = runtime_unhosted_language_refusal(language);
     }
@@ -702,6 +814,7 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
     cJSON_Delete(context->standard);
+    spisor_memory_release(context->front_door);
 }
 
 /**

@@ -197,6 +197,26 @@ plan to hold the service and method, and a second start before a stop are refuse
 record and no scopes begun; a refused SERVE start that is not in-process publishes its refusal to the ready record of
 its identity. The start begins the scopes last, over the loader's home and the places.
 
+Layers of one session call each other through weivel's wire (`weivel/wire.h`), planned by `hosts.start` for a SERVE
+session start that is not in-process. A capability a plugin consumes is imported from every other layer whose plugins
+provide it, the first such plugin's language each, whether or not a plugin of the consumer's own language provides it
+too, so a consumer of many implementations sees all of them; that layer exports what its own plugins provide, never a
+mirror. A crossing is planned only when a library both layers' boot hints name publishes the capability's contract in
+its `library.json` `contracts`; a consumer whose only providers are in other layers and whose contract no such library
+publishes is refused, naming the consumer, the provider and the contract, and a layer that imports, directly or through
+others, from a layer importing from it is refused, since each would wait for the other to listen. An ACTION run and an
+in-process run run one layer alone, so a consumer whose only providers are in another layer is refused there, as is a
+start that is no session start. The front door's session start makes, once per session, one endpoint per exporting
+layer and one secret of 32 bytes from the operating system's random source, and writes them to
+`<state>/wire/<loader id>.json` beside the run record it wrote, which only the user may read: on Windows each endpoint is
+a pipe `\\.\pipe\spisor-<random>`, elsewhere a socket `<state>/wire/<random>.sock` in a folder made 0700, one that is
+a link, another user's or open to anyone else refused, and a socket path past what the system's socket address holds
+refused naming it. Every later layer of the session reads that record, refused once the run record that made it is gone,
+and the endpoints of a record whose run record is gone are removed when the next session replaces it. The plan's
+`crossings` carry the secret, the record's time, the layer's export and an import per layer it uses with the identity
+that layer publishes under; the plan the standard host answers fills its `exports` and `imports` from them, and refuses
+a program whose plan's size holds neither, so no layer runs without the calls it was planned to carry.
+
 `hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
 for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE
 start answers one layer per language of the plugins a start resolves, the front door's first; an IN_PROCESS start the
