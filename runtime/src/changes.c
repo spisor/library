@@ -32,7 +32,7 @@ typedef enum undo_kind {
 /**
  * What undoing a change about to be performed needs, prepared before it is performed; see prepared_undo.h. A json-key
  * edit is undone by writing back the bytes it replaced, a profile line by cutting its file back to the length it had,
- * a path-entry by putting the user's PATH back; only a change no preparation covers is undone by its reversal.
+ * a path-entry by putting the user's PATH, or its place's Path file, back; only a change no preparation covers is undone by its reversal.
  */
 typedef struct prepared_undo {
     undo_kind kind;
@@ -350,6 +350,21 @@ static spisor_status prepare_file_undo(const char *path, undo_kind kind, prepare
     return spisor_prepare_path(path, &undo->removal);
 }
 
+/** A path-entry kept in a place is undone as its Path file, one kept in the user's own PATH by putting that back. */
+static spisor_status prepare_path_entry_undo(const cJSON *entry, prepared_undo *undo) {
+    char *file = NULL;
+    if (!runtime_path_entry_place_file(entry, &file)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (file != NULL) {
+        spisor_status prepared = prepare_file_undo(file, UNDO_BY_RESTORING_FILE, undo);
+        spisor_memory_release(file);
+        return prepared;
+    }
+    undo->kind = UNDO_BY_RESTORING_PATH;
+    return runtime_path_entry_prepare_undo(&undo->path);
+}
+
 static spisor_status prepare_kind_undo(const cJSON *entry, prepared_undo *undo) {
     const char *kind = runtime_json_text(entry, "kind");
     if (strcmp(kind, "file") == 0 || strcmp(kind, "directory") == 0) {
@@ -365,8 +380,7 @@ static spisor_status prepare_kind_undo(const cJSON *entry, prepared_undo *undo) 
         return prepare_file_undo(runtime_json_text(entry, "file"), edit, undo);
     }
     if (strcmp(kind, "path-entry") == 0) {
-        undo->kind = UNDO_BY_RESTORING_PATH;
-        return runtime_path_entry_prepare_undo(&undo->path);
+        return prepare_path_entry_undo(entry, undo);
     }
     return SPISOR_OK;
 }

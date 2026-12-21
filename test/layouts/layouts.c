@@ -148,6 +148,7 @@ static void print_places_layouts(void) {
     FIELD(runtime_places_answer, cache);
     FIELD(runtime_places_answer, secrets_file);
     FIELD(runtime_places_answer, force_file_store);
+    FIELD(runtime_places_answer, path_entries);
     FIELD(runtime_places_answer, storage);
     SIZE(runtime_places_answer);
     FIELD(runtime_places_definition, size);
@@ -569,6 +570,7 @@ static void print_changes_layouts(void) {
     FIELD(runtime_change, home);
     FIELD(runtime_change, source);
     FIELD(runtime_change, shell);
+    FIELD(runtime_change, place);
     SIZE(runtime_change);
     FIELD(runtime_changes_apply_argument, size);
     FIELD(runtime_changes_apply_argument, state);

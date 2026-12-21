@@ -17,6 +17,7 @@
 #define RUNTIME_STATE_VARIABLE "SPISOR_STATE"
 #define RUNTIME_CACHE_VARIABLE "SPISOR_CACHE"
 #define RUNTIME_SECRETS_VARIABLE "SPISOR_SECRETS"
+#define RUNTIME_PATH_ENTRIES_VARIABLE "SPISOR_PATH_ENTRIES"
 
 #define RUNTIME_PLACES_OK 0
 #define RUNTIME_PLACES_OUT_OF_MEMORY 1
@@ -28,12 +29,20 @@ typedef struct runtime_places {
     char *cache;
     char *secrets_file;
     int force_file_store;
+    char *path_entries;
 } runtime_places;
 
 /**
+ * The folder SPISOR_PATH_ENTRIES in environment names for a host's PATH entries in place of the user's own PATH,
+ * borrowed from environment, or NULL when it names no absolute path for the OS windows names.
+ */
+const char *runtime_path_entries_of(int windows, const cJSON *environment);
+
+/**
  * Fills places with the four spisor places for the OS named by windows and macos (neither means
- * Linux), under user_home. An override in environment (SPISOR_HOME, SPISOR_STATE, SPISOR_CACHE,
- * SPISOR_SECRETS) or, on Linux only, XDG_STATE_HOME and XDG_CACHE_HOME, is used only when it is a
+ * Linux), under user_home, and path_entries with runtime_path_entries_of, NULL for the user's own PATH.
+ * An override in environment (SPISOR_HOME, SPISOR_STATE, SPISOR_CACHE,
+ * SPISOR_SECRETS, SPISOR_PATH_ENTRIES) or, on Linux only, XDG_STATE_HOME and XDG_CACHE_HOME, is used only when it is a
  * non-empty absolute path for that OS and is ignored otherwise. Answers RUNTIME_PLACES_OK,
  * RUNTIME_PLACES_OUT_OF_MEMORY, or RUNTIME_PLACES_NO_LOCAL_APP_DATA, leaving places empty on failure.
  *
@@ -55,7 +64,7 @@ int runtime_resolve_places_answer(const cJSON *environment, runtime_places_answe
 
 /**
  * The places places.resolve answers for environment with no home given, {home, portable, state, cache,
- * secretsFile, forceFileStore}, home being the user's home environment names; NULL with *refusal set
+ * secretsFile, forceFileStore, pathEntries}, pathEntries null for the user's own PATH, home being the user's home environment names; NULL with *refusal set
  * to the {message, fix} places.resolve refuses with, or with *refusal NULL when memory runs out.
  */
 cJSON *runtime_places_of_environment(const cJSON *environment, cJSON **refusal);

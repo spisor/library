@@ -14,9 +14,10 @@
 #define ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_places_answer, storage)
 
 static spisor_status fill_answer(const char *home, const runtime_places *places, runtime_places_answer *answer) {
-    const char *texts[5] = {home, places->portable, places->state, places->cache, places->secrets_file};
-    const char *packed[5];
-    if (!runtime_pack_texts(texts, packed, 5, &answer->storage)) {
+    const char *texts[6] = {home, places->portable, places->state, places->cache, places->secrets_file,
+                            places->path_entries};
+    const char *packed[6];
+    if (!runtime_pack_texts(texts, packed, 6, &answer->storage)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     answer->home = packed[0];
@@ -25,6 +26,7 @@ static spisor_status fill_answer(const char *home, const runtime_places *places,
     answer->cache = packed[3];
     answer->secrets_file = packed[4];
     answer->force_file_store = places->force_file_store ? 1 : 0;
+    answer->path_entries = packed[5];
     return SPISOR_OK;
 }
 

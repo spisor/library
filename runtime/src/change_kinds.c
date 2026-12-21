@@ -104,6 +104,9 @@ static const char *path_entry_defect(const cJSON *change) {
     if (shell != NULL && !cJSON_IsString(shell)) {
         return "a path-entry change's shell is not a string";
     }
+    if (cJSON_GetObjectItemCaseSensitive(change, "place") != NULL && !is_absolute_member(change, "place")) {
+        return "a path-entry change's place is not an absolute folder";
+    }
     return runtime_path_entry_defect(runtime_json_text(change, "directory"));
 }
 
@@ -164,6 +167,14 @@ static int same_path_member(const cJSON *left, const cJSON *right, const char *m
     return runtime_change_paths_equal(runtime_json_text(left, member), runtime_json_text(right, member));
 }
 
+/** Whether both name one place, or neither names any: a path-entry with no place goes to the user's own PATH. */
+static int same_optional_path_member(const cJSON *left, const cJSON *right, const char *member) {
+    const char *left_path = runtime_json_text(left, member);
+    const char *right_path = runtime_json_text(right, member);
+    return left_path == NULL || right_path == NULL ? left_path == right_path
+                                                   : runtime_change_paths_equal(left_path, right_path);
+}
+
 static int normalize_member(cJSON *change, const char *member) {
     const char *path = runtime_json_text(change, member);
     if (path == NULL) {
@@ -183,7 +194,7 @@ cJSON *runtime_change_normalized(const cJSON *change) {
     cJSON *copy = cJSON_Duplicate(change, 1);
     int normal = copy != NULL && normalize_member(copy, "path") && normalize_member(copy, "file") &&
                  normalize_member(copy, "directory") && normalize_member(copy, "home") &&
-                 normalize_member(copy, "source");
+                 normalize_member(copy, "place") && normalize_member(copy, "source");
     if (copy != NULL && !normal) {
         cJSON_Delete(copy);
         copy = NULL;
@@ -202,7 +213,7 @@ int runtime_change_same_target(const cJSON *left, const cJSON *right) {
         return same_path_member(left, right, "file") && same_member(left, right, "line");
     }
     if (is_kind(left, "path-entry")) {
-        return same_path_member(left, right, "directory") &&
+        return same_path_member(left, right, "directory") && same_optional_path_member(left, right, "place") &&
                (RUNTIME_HOST_IS_WINDOWS || same_path_member(left, right, "home"));
     }
     return 0;

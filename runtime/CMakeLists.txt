@@ -58,7 +58,7 @@ spisor_strict_warnings(runtime_commands)
 
 if(WIN32)
     set(runtime_path_entry_source src/path_entry_windows.c)
-    set(runtime_path_entry_test_source src/path_entry_windows.c src/path_entry_test_value_windows.c)
+    set(runtime_path_entry_test_source src/path_entry_windows.c)
     set(runtime_path_entry_libraries Advapi32 User32)
 else()
     set(runtime_path_entry_source src/path_entry_posix.c)

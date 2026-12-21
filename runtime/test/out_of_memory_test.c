@@ -6,7 +6,6 @@
 #ifdef _WIN32
 #include <process.h>
 #include <windows.h>
-#include "path_entry_windows_hooks.h"
 #define CURRENT_PROCESS_ID _getpid()
 #else
 #include <sys/stat.h>
@@ -82,6 +81,7 @@ typedef struct scratch {
     char programs[1200];
     char state[1200];
     char command_state[1200];
+    char entries[1200];
 } scratch;
 
 static scratch place;
@@ -100,28 +100,16 @@ static void write_text(const char *directory, const char *name, const char *text
     CHECK(spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK);
 }
 
+/** Whether the place's Path file stands, on Windows the one PATH entry a command writes outside its profiles. */
+static int path_file_present(void) {
 #ifdef _WIN32
-static void forget_test_path_value(void) {
-    HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Environment", 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-        RegDeleteValueW(key, runtime_path_entry_test_value());
-        RegCloseKey(key);
-    }
-}
-
-static int test_path_value_present(void) {
-    DWORD size = 0;
-    return RegGetValueW(HKEY_CURRENT_USER, L"Environment", runtime_path_entry_test_value(), RRF_RT_ANY, NULL, NULL,
-                        &size) == ERROR_SUCCESS;
-}
+    char file[1300];
+    snprintf(file, sizeof file, "%s/Path", place.entries);
+    return runtime_probe_entry(file) != RUNTIME_ENTRY_MISSING;
 #else
-static void forget_test_path_value(void) {
-}
-
-static int test_path_value_present(void) {
     return 0;
-}
 #endif
+}
 
 /** The files every operation reads, written afresh before each attempt so no attempt sees another's writes. */
 /** A bundle version installed in the cache place, with a marker that records no files. */
@@ -183,7 +171,7 @@ static void fresh_files(void) {
              place.home, place.home);
     write_text(hosts, "namer.json", record);
     installed_bundle();
-    forget_test_path_value();
+    CHECK(spisor_make_directories(place.entries) == SPISOR_OK);
 #ifndef _WIN32
     char probe[1300];
     snprintf(probe, sizeof probe, "%s/probe", place.programs);
@@ -801,13 +789,14 @@ static void command_argument_of(runtime_command_argument *argument, const char *
     argument->name = name;
     argument->target = target;
     argument->environment = environment;
-    argument->environment_count = 2;
+    argument->environment_count = 3;
 }
 
 /** Asks for cc as namer while commander holds an active cc, so the answer falls back to cc2. */
 static spisor_status request_a_command(void) {
     const runtime_commands_definition *commands = runtime_commands_definition_of();
-    runtime_variable environment[] = {{"PATH", place.programs}, {"PATHEXT", ".EXE"}};
+    runtime_variable environment[] = {
+        {"PATH", place.programs}, {"PATHEXT", ".EXE"}, {"SPISOR_PATH_ENTRIES", place.entries}};
     runtime_command_argument argument = SPISOR_INIT(runtime_command_argument);
     runtime_command_answer answer;
     start_empty(&answer, sizeof answer);
@@ -827,7 +816,8 @@ static spisor_status request_a_command(void) {
 
 static spisor_status add_a_command(void) {
     const runtime_commands_definition *commands = runtime_commands_definition_of();
-    runtime_variable environment[] = {{"PATH", place.programs}, {"PATHEXT", ".EXE"}};
+    runtime_variable environment[] = {
+        {"PATH", place.programs}, {"PATHEXT", ".EXE"}, {"SPISOR_PATH_ENTRIES", place.entries}};
     runtime_command_argument argument = SPISOR_INIT(runtime_command_argument);
     runtime_command_answer answer;
     start_empty(&answer, sizeof answer);
@@ -845,7 +835,8 @@ static spisor_status add_a_command(void) {
 /** Gives namer the command zz through add, so its shim and PATH entry carry change records. */
 static void add_zz(void) {
     const runtime_commands_definition *commands = runtime_commands_definition_of();
-    runtime_variable environment[] = {{"PATH", place.programs}, {"PATHEXT", ".EXE"}};
+    runtime_variable environment[] = {
+        {"PATH", place.programs}, {"PATHEXT", ".EXE"}, {"SPISOR_PATH_ENTRIES", place.entries}};
     runtime_command_argument argument = SPISOR_INIT(runtime_command_argument);
     runtime_command_answer answer = SPISOR_INIT(runtime_command_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
@@ -927,7 +918,7 @@ static int recorded(const cJSON *registration, const char *kind, const char *mem
     return 0;
 }
 
-/** Whether each profile under the home that names the shim folder has an unreversed profile-line record. */
+/** Whether each profile in the path entries place that names the shim folder has an unreversed profile-line record. */
 static int every_profile_line_is_recorded(const cJSON *registration) {
     static const char *const profiles[] = {".profile", ".bashrc", ".zshrc", ".zprofile"};
     char shims[1300];
@@ -936,7 +927,7 @@ static int every_profile_line_is_recorded(const cJSON *registration) {
     for (size_t index = 0; all && index < sizeof profiles / sizeof profiles[0]; index++) {
         char profile[1400];
         size_t length = 0;
-        snprintf(profile, sizeof profile, "%s/%s", place.home, profiles[index]);
+        snprintf(profile, sizeof profile, "%s/%s", place.entries, profiles[index]);
         uint8_t *bytes = spisor_read_file_reporting(profile, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
         int names_shims = bytes != NULL && strstr((const char *)bytes, shims) != NULL;
         spisor_memory_release(bytes);
@@ -957,7 +948,7 @@ static int every_change_is_recorded(void) {
         all = recorded(registration, "file", "path", listing.entries[index].name);
     }
     runtime_free_directory_listing(&listing);
-    all = all && (!test_path_value_present() || recorded(registration, "path-entry", NULL, NULL)) &&
+    all = all && (!path_file_present() || recorded(registration, "path-entry", NULL, NULL)) &&
           every_profile_line_is_recorded(registration);
     cJSON_Delete(registration);
     return all;
@@ -1883,7 +1874,7 @@ static void an_unrecorded_profile_line_is_seen(void) {
     char line[1400];
     fresh_files();
     snprintf(line, sizeof line, "export PATH=\"%s/bin:$PATH\"\n", place.command_state);
-    write_text(place.home, ".profile", line);
+    write_text(place.entries, ".profile", line);
     CHECK(!every_change_is_recorded());
 }
 
@@ -1912,6 +1903,7 @@ int main(int argc, char **argv) {
     snprintf(place.programs, sizeof place.programs, "%s/programs", place.base);
     snprintf(place.state, sizeof place.state, "%s/state", place.base);
     snprintf(place.command_state, sizeof place.command_state, "%s/command-state", place.base);
+    snprintf(place.entries, sizeof place.entries, "%s/path-entries", place.base);
     CHECK(value_of_text("{\"cache\":\"c\"}", &names));
     CHECK(value_of_text("{\"defaults\":{\"a\":{\"d\":[1,\"two\"]}}}", &config));
     CHECK(value_of_text("{\"x\":[true,null,3]}", &value));
@@ -1951,7 +1943,6 @@ int main(int argc, char **argv) {
     spisor_value_release(&whole_catalog);
     spisor_value_release(&manifest_packages);
     release_cache_and_catalog_values();
-    forget_test_path_value();
     CHECK(runtime_remove_tree(place.base) == SPISOR_OK);
     return check_summary("out_of_memory_test");
 }

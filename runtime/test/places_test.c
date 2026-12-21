@@ -125,6 +125,28 @@ static void windows_without_local_app_data_is_refused(void) {
     CHECK(runtime_resolve_places(1, 0, "C:\\u", NULL, &places) == RUNTIME_PLACES_NO_LOCAL_APP_DATA);
 }
 
+static void expect_path_entries(int windows, const char *environment_json, const char *expected) {
+    runtime_places places;
+    const char *home = windows ? "C:\\u" : "/u";
+    CHECK(resolve(windows, 0, home, environment_json, &places) == RUNTIME_PLACES_OK);
+    if (expected == NULL) {
+        CHECK(places.path_entries == NULL);
+    } else {
+        check_text(places.path_entries, expected, "path entries");
+    }
+    runtime_free_places(&places);
+}
+
+static void the_path_entries_are_the_user_s_own_unless_moved(void) {
+    expect_path_entries(0, "{}", NULL);
+    expect_path_entries(1, WINDOWS_ENVIRONMENT, NULL);
+    expect_path_entries(0, "{\"SPISOR_PATH_ENTRIES\":\"/e\"}", "/e");
+    expect_path_entries(1, "{\"LOCALAPPDATA\":\"C:\\\\L\",\"SPISOR_PATH_ENTRIES\":\"D:\\\\e\"}", "D:\\e");
+    expect_path_entries(0, "{\"SPISOR_PATH_ENTRIES\":\"\"}", NULL);
+    expect_path_entries(0, "{\"SPISOR_PATH_ENTRIES\":\"relative/e\"}", NULL);
+    expect_path_entries(1, "{\"LOCALAPPDATA\":\"C:\\\\L\",\"SPISOR_PATH_ENTRIES\":\"e\"}", NULL);
+}
+
 static void windows_overrides_cover_every_derived_place(void) {
     const expected_places expected = {"C:\\u\\.spisor", "D:\\s", "D:\\c", "D:\\s\\secrets.json"};
     expect_places(1, 0, "C:\\u", "{\"SPISOR_STATE\":\"D:\\\\s\",\"SPISOR_CACHE\":\"D:\\\\c\"}", &expected, 0);
@@ -187,7 +209,7 @@ static void resolves_every_place(void) {
     CHECK(ends_with(answer.state, "spisor"));
     CHECK(ends_with(answer.cache, "cache") || ends_with(answer.cache, "spisor"));
     CHECK(ends_with(answer.secrets_file, "secrets.json"));
-    CHECK(answer.force_file_store == 0 && answer.storage != NULL);
+    CHECK(answer.force_file_store == 0 && answer.path_entries == NULL && answer.storage != NULL);
     release_both(&answer, &refusal);
     CHECK(answer.storage == NULL && answer.home == NULL && answer.size == sizeof answer);
 }
@@ -205,6 +227,21 @@ static void a_secrets_override_forces_the_file_store(void) {
     check_text(answer.secrets_file, expected, "secrets file");
     CHECK(answer.force_file_store == 1);
     release_both(&answer, NULL);
+}
+
+static void a_path_entries_override_is_answered(void) {
+#if defined(_WIN32)
+    runtime_variable environment[] = {LOCAL_APP_DATA, {"SPISOR_PATH_ENTRIES", "D:\\e"}};
+    const char *expected = "D:\\e";
+#else
+    runtime_variable environment[] = {{"SPISOR_PATH_ENTRIES", "/e"}};
+    const char *expected = "/e";
+#endif
+    runtime_places_answer answer = SPISOR_INIT(runtime_places_answer);
+    CHECK(resolve_with(DEFINITION_HOME, environment, COUNT(environment), &answer, NULL) == SPISOR_OK);
+    check_text(answer.path_entries, expected, "path entries");
+    release_both(&answer, NULL);
+    CHECK(answer.path_entries == NULL);
 }
 
 static void refuses(const char *home, const runtime_variable *environment, size_t count,
@@ -334,9 +371,11 @@ int main(void) {
     spisor_override_beats_xdg();
     windows_without_local_app_data_is_refused();
     windows_overrides_cover_every_derived_place();
+    the_path_entries_are_the_user_s_own_unless_moved();
     the_definition_is_one_static_struct();
     resolves_every_place();
     a_secrets_override_forces_the_file_store();
+    a_path_entries_override_is_answered();
     refuses_a_relative_home();
     refuses_a_variable_without_a_name_or_a_value();
     derives_the_home_from_home_on_posix_shapes();

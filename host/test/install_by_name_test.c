@@ -69,6 +69,7 @@ static void start_world(const char *label) {
     set_variable("SPISOR_STATE", world.base.state);
     set_variable("SPISOR_CACHE", world.base.cache);
     set_variable("SPISOR_SECRETS", world.portable_secrets);
+    set_variable("SPISOR_PATH_ENTRIES", world.base.entries);
     set_variable("HOME", world.base.user);
     set_variable("USERPROFILE", world.base.user);
     set_variable("LOCALAPPDATA", world.base.root);

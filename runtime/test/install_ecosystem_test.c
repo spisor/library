@@ -701,6 +701,7 @@ static void enter_install_base(install_base *base, const char *root) {
     base->cache = runtime_joined(base->root, "cache");
     base->user = runtime_joined(base->root, "user");
     base->path = runtime_joined(base->root, "path");
+    base->entries = runtime_joined(base->root, "path-entries");
     base->catalog = runtime_joined(base->root, "catalog");
     base->items = NULL;
 }
@@ -712,6 +713,7 @@ static void leave_install_base(install_base *base) {
     spisor_memory_release(base->cache);
     spisor_memory_release(base->user);
     spisor_memory_release(base->path);
+    spisor_memory_release(base->entries);
     spisor_memory_release(base->catalog);
 }
 

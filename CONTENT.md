@@ -414,8 +414,8 @@ conformance kit, and a plugin pins the forebay-library its own tests load, none 
 
 ### The places
 
-`places.resolve` answers four places for the OS, from the user's home and an `environment` the host
-passes (it reads no process state). Without a `home` argument the user's home is derived from that
+`places.resolve` answers four places for the OS, and where a host's PATH entries go, from the user's home and an
+`environment` the host passes (it reads no process state). Without a `home` argument the user's home is derived from that
 environment (`USERPROFILE` on Windows, else `HOME`) and answered as `home`. An override is used only when it is a non-empty absolute path
 and is ignored otherwise.
 
@@ -425,10 +425,14 @@ and is ignored otherwise.
 | machine state (`SPISOR_STATE`) | `%LOCALAPPDATA%\spisor` | `~/Library/Application Support/spisor` | `$XDG_STATE_HOME/spisor`, else `~/.local/state/spisor` |
 | cache (`SPISOR_CACHE`) | `%LOCALAPPDATA%\spisor\cache` | `~/Library/Caches/spisor` | `$XDG_CACHE_HOME/spisor`, else `~/.cache/spisor` |
 | secrets file (`SPISOR_SECRETS`, a directory) | `<machine state>/secrets.json` | same | same |
+| PATH entries (`SPISOR_PATH_ENTRIES`, a directory) | the user's `Path` under `HKCU\Environment` | the shell profiles in the home | same as macOS |
 
 Windows has no guessed default: without a usable `LOCALAPPDATA` the machine state and cache cannot
 be placed, so it is refused unless overrides cover the places that need it. `SPISOR_SECRETS` also
-forces the file store (`forceFileStore`).
+forces the file store (`forceFileStore`). `SPISOR_PATH_ENTRIES` names an existing folder that stands in for the
+user's own PATH, so an install with every place given touches nothing of the user's: answered as `path_entries`
+(`pathEntries`), and NULL when it is not set, meaning the user's own PATH. `commands` reads it from the environment
+its call carries and records it on each `path-entry` as its `place`.
 
 ### The host registry
 
@@ -473,7 +477,7 @@ equal so, ignoring ASCII case on Windows:
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
 | `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
 | `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
-| `path-entry` | `directory`, `home`, `shell`? | Windows: `directory`, `home`, `entry`, `separated`, `created`; POSIX: `directory`, `home`, and a `profile-line` child per profile | Windows: removes the exact entry it added to the user's `Path`, and the value when it created it; POSIX: its children do |
+| `path-entry` | `directory`, `home`, `shell`?, `place`? | Windows: `directory`, `home`, `place`?, `entry`, `separated`, `created`; POSIX: `directory`, `home`, `place`?, and a `profile-line` child per profile | Windows: removes the exact entry it added to the `Path` it went to, and the value or file when it created it; POSIX: its children do |
 
 A `json-key` edits its file in place: every byte it does not own is kept, a present key has only
 its value's bytes replaced, and a missing one is added as the last member of its object (inside any
@@ -493,19 +497,22 @@ false`, and nothing is recorded, so a host may apply its changes on every start.
 for again with different content is rewritten in place under the same record (created again if it
 is gone, refused if a directory or link stands there) and answered the same way.
 
-A `path-entry` puts `directory` on the user's PATH. On Windows it is one entry of the `Path` value
-under `HKCU\Environment`, read unexpanded and written back with its type (`REG_EXPAND_SZ` when the
-value is created), followed by a `WM_SETTINGCHANGE` broadcast; a directory already on `Path` and held
-by no host is the user's, is not recorded and is never removed. On POSIX it is recorded with one
-`profile-line` child, `export PATH="<directory>:$PATH"`, for each of `<home>/.profile`, `.bashrc`,
+A `path-entry` puts `directory` on the user's PATH, or, with a `place`, on the PATH that folder stands for. On
+Windows it is one entry of the `Path` value under `HKCU\Environment`, read unexpanded and written back with its type
+(`REG_EXPAND_SZ` when the value is created), followed by a `WM_SETTINGCHANGE` broadcast; with a `place` it is one
+entry of the same text kept as UTF-8 in `<place>/Path`, created when missing and deleted when the entry it added was
+all it held, and nothing is broadcast. A directory already on that `Path` and held by no host is the user's, is not
+recorded and is never removed. On POSIX it is recorded with one
+`profile-line` child, `export PATH="<directory>:$PATH"`, for each of `<place or home>/.profile`, `.bashrc`,
 `.zshrc` and `.zprofile` that exists, and for the login shell's profile, which is created when
 missing: `.zprofile` when `shell` (the caller's `SHELL`) ends in `zsh` or the OS is macOS, otherwise
 `.profile`. A created profile is recorded `created` and deleted on reversal only if nothing but the
 line was in it; a record of a line another host holds inherits that host's `created`. Each child is
 an entry of its own with `parent` set to the `path-entry`'s sequence, so it is reference-counted and
 reversed like any other line. Applying it again adds children only for profiles without this host's
-line, under the first apply's `path-entry`. A `path-entry` is reference-counted by its directory, and on POSIX its
-home too. A directory holding `;`, `%`, `"` (Windows) or `"`, `\`, `$`, `` ` ``, `:` (POSIX) is refused.
+line, under the first apply's `path-entry`. A `path-entry` is reference-counted by its directory and its place, and on
+POSIX its home too. A build with `SPISOR_PATH_ENTRY_TEST_HOOKS`, which every test links and the library never does,
+refuses a Windows `path-entry` with no place, so no test can write the PATH of whoever runs it. A directory holding `;`, `%`, `"` (Windows) or `"`, `\`, `$`, `` ` ``, `:` (POSIX) is refused.
 
 The entry is stored with `state: "pending"` before the disk is touched and marked `"applied"`
 after; a pending entry found by the next call is completed when its effect is on the disk and
@@ -535,7 +542,7 @@ command always passes before the caller's, so a target can be an interpreter and
 batch file in the console's code page, which garbles a non-ASCII target. The launcher is built with
 the library and found beside the module that holds it, so it ships beside `runtime.dll`. The first
 command also records `<state>/bin` as a `directory` and a `path-entry` in the user's home, with the
-call's `SHELL`, so removing the last host that has one takes the directory off PATH. Each command
+call's `SHELL` and, when the call's environment sets it, `SPISOR_PATH_ENTRIES` as its `place`, so removing the last host that has one takes the directory off PATH. Each command
 is an entry `{ name, requested, owner: "host" | "user", state: "active" | "deleted" }` in the
 registration's `commands`; `requested` is `null` for a command the user added, which no host asked
 for.

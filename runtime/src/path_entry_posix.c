@@ -70,13 +70,19 @@ static int add_child(cJSON *children, const char *home, const char *name, const 
     return added;
 }
 
+/** The folder change's profiles stand in: its place, or with none the user's home. */
+static const char *profile_folder(const cJSON *change) {
+    const char *place = runtime_json_text(change, "place");
+    return place != NULL ? place : runtime_json_text(change, "home");
+}
+
 /** The profile-line children of change; login names the profile to create when missing, or NULL for none. */
 static cJSON *profile_lines(const cJSON *change, const char *login) {
     cJSON *children = cJSON_CreateArray();
     char *line = export_line(runtime_json_text(change, "directory"));
     int complete = children != NULL && line != NULL;
     for (size_t index = 0; complete && index < sizeof profile_names / sizeof profile_names[0]; index++) {
-        complete = add_child(children, runtime_json_text(change, "home"), profile_names[index], line, login);
+        complete = add_child(children, profile_folder(change), profile_names[index], line, login);
     }
     spisor_memory_release(line);
     if (!complete) {
@@ -100,10 +106,12 @@ runtime_change_step runtime_path_entry_children(const cJSON *change, cJSON **chi
 runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON *holder, cJSON **record,
                                                runtime_change_note *note) {
     (void)holder;
+    const char *place = runtime_json_text(change, "place");
     *record = cJSON_CreateObject();
     int complete = *record != NULL &&
                    cJSON_AddStringToObject(*record, "directory", runtime_json_text(change, "directory")) &&
-                   cJSON_AddStringToObject(*record, "home", runtime_json_text(change, "home"));
+                   cJSON_AddStringToObject(*record, "home", runtime_json_text(change, "home")) &&
+                   (place == NULL || cJSON_AddStringToObject(*record, "place", place) != NULL);
     if (!complete) {
         cJSON_Delete(*record);
         *record = NULL;
@@ -130,6 +138,12 @@ runtime_change_presence runtime_path_entry_is_on_disk(const cJSON *record) {
     }
     cJSON_Delete(children);
     return presence;
+}
+
+int runtime_path_entry_place_file(const cJSON *record, char **file) {
+    (void)record;
+    *file = NULL;
+    return 1;
 }
 
 spisor_status runtime_path_entry_prepare_undo(runtime_path_entry_undo *undo) {

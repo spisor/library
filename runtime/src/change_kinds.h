@@ -70,7 +70,7 @@ int runtime_change_is_shared(const char *kind);
 
 /**
  * Whether two records of a shared kind name one target: the same kind, path by
- * runtime_change_paths_equal, and line; a path-entry's directory, and on POSIX also its home.
+ * runtime_change_paths_equal, and line; a path-entry's directory and place, and on POSIX also its home.
  */
 int runtime_change_same_target(const cJSON *left, const cJSON *right);
 

@@ -21,6 +21,7 @@
 #include "hosts_lock.h"
 #include "json_service.h"
 #include "paths.h"
+#include "places.h"
 #include "registry.h"
 #include "shim_format.h"
 #include "spisor/file.h"
@@ -639,8 +640,10 @@ static int apply_change(command_call *call, cJSON *change) {
 static cJSON *path_entry_change(const command_call *call, const char *home) {
     cJSON *change = change_of("path-entry", "directory", call->shims);
     const char *shell = environment_value(call->request->environment, "SHELL");
+    const char *place = runtime_path_entries_of(RUNTIME_HOST_IS_WINDOWS, call->request->environment);
     if (change != NULL && (cJSON_AddStringToObject(change, "home", home) == NULL ||
-                           (shell != NULL && cJSON_AddStringToObject(change, "shell", shell) == NULL))) {
+                           (shell != NULL && cJSON_AddStringToObject(change, "shell", shell) == NULL) ||
+                           (place != NULL && cJSON_AddStringToObject(change, "place", place) == NULL))) {
         cJSON_Delete(change);
         return NULL;
     }

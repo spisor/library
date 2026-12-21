@@ -9,8 +9,6 @@
 #ifdef _WIN32
 #include <wchar.h>
 #include <windows.h>
-
-#include "path_entry_windows_hooks.h"
 #endif
 
 #include "boot_hint.h"
@@ -46,6 +44,7 @@ typedef struct hosts_scratch {
     char *cache;
     char *user;
     char *path;
+    char *entries;
 } hosts_scratch;
 
 static int record_out_of_memory;
@@ -65,8 +64,10 @@ static void fresh(hosts_scratch *place, const char *label) {
     place->cache = joined_path(place->base, "cache");
     place->user = joined_path(place->base, "user");
     place->path = joined_path(place->base, "path");
+    place->entries = joined_path(place->base, "path-entries");
     CHECK(spisor_make_directories(place->state) == SPISOR_OK && spisor_make_directories(place->cache) == SPISOR_OK);
     CHECK(spisor_make_directories(place->user) == SPISOR_OK && spisor_make_directories(place->path) == SPISOR_OK);
+    CHECK(spisor_make_directories(place->entries) == SPISOR_OK);
     spisor_memory_release(touch_file(place->user, ".profile", "# profile\n", 0644));
 }
 
@@ -76,6 +77,7 @@ static cJSON *environment_of(const hosts_scratch *place) {
     cJSON_AddStringToObject(environment, "HOME", place->user);
     cJSON_AddStringToObject(environment, "USERPROFILE", place->user);
     cJSON_AddStringToObject(environment, "SHELL", "/bin/sh");
+    cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", place->entries);
     return environment;
 }
 
@@ -158,6 +160,7 @@ static void discard(hosts_scratch *place) {
     spisor_memory_release(place->cache);
     spisor_memory_release(place->user);
     spisor_memory_release(place->path);
+    spisor_memory_release(place->entries);
 }
 
 static void check_same(const cJSON *actual, const cJSON *expected, const char *label) {
@@ -729,27 +732,12 @@ static void read_value(const wchar_t *name, registry_text *value) {
         ERROR_SUCCESS;
 }
 
-static void delete_test_value(void) {
-    HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-        RegDeleteValueW(key, runtime_path_entry_test_value());
-        RegCloseKey(key);
-    }
-}
-
-/** Whether the redirected test value names nothing under this run's scratch place. */
-static int test_value_names_no_scratch(void) {
-    registry_text value;
-    read_value(runtime_path_entry_test_value(), &value);
-    return !value.present || wcsstr(value.text, L"hosts-") == NULL;
-}
 #endif
 
 int main(void) {
 #ifdef _WIN32
     registry_text real_before;
     read_value(L"Path", &real_before);
-    delete_test_value();
 #endif
     refuses_an_environment_with_no_user_home_before_registering_anything();
     refuses_an_identity_with_no_home_before_registering_anything();
@@ -772,8 +760,6 @@ int main(void) {
     locates_an_application_at_its_binary_on_path();
     locates_an_application_off_path_at_its_home_and_leaves_out_what_its_origin_lacks();
 #ifdef _WIN32
-    CHECK(test_value_names_no_scratch());
-    delete_test_value();
     registry_text real_after;
     read_value(L"Path", &real_after);
     CHECK(real_before.present == real_after.present && real_before.type == real_after.type &&

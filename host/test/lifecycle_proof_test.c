@@ -39,16 +39,6 @@ static void append_tree(char **tree, size_t *length, const char *label, const ch
     spisor_memory_release(part);
 }
 
-#if defined(_WIN32)
-static void append_user_path(char **tree, size_t *length) {
-    registry_text value;
-    read_registry_value(runtime_path_entry_test_value(), &value);
-    char line[16600];
-    snprintf(line, sizeof line, "== user path %s %ls\n", value.present ? "present" : "absent", value.text);
-    snapshot_append(tree, length, line, strlen(line));
-}
-#endif
-
 static int matches_shape(const char *text, size_t length, const char *shape) {
     size_t at = 0;
     for (; shape[at] != 0; at++) {
@@ -78,7 +68,17 @@ static void mask_times(char *tree, size_t length) {
     }
 }
 
-/** Every byte the places, the user's home and the user's PATH hold, as one comparable snapshot, times masked. */
+/** The user's home and the place standing in for the user's PATH, which a lifecycle must leave as it found them. */
+static char *user_side(const host_world *world) {
+    size_t length = 0;
+    char *side = NULL;
+    snapshot_append(&side, &length, "", 0);
+    append_tree(&side, &length, "user", world->base.user);
+    append_tree(&side, &length, "path entries", world->base.entries);
+    return side;
+}
+
+/** Every byte the places, the user's home and the user's PATH place hold, as one comparable snapshot, times masked. */
 static char *world_tree(const host_world *world, size_t *length) {
     char *tree = NULL;
     *length = 0;
@@ -87,9 +87,7 @@ static char *world_tree(const host_world *world, size_t *length) {
     append_tree(&tree, length, "portable", world->base.portable);
     append_tree(&tree, length, "state", world->base.state);
     append_tree(&tree, length, "cache", world->base.cache);
-#if defined(_WIN32)
-    append_user_path(&tree, length);
-#endif
+    append_tree(&tree, length, "path entries", world->base.entries);
     mask_times(tree, *length);
     return tree;
 }
@@ -99,9 +97,8 @@ static void reset_world(host_world *world) {
     CHECK(runtime_remove_tree(world->base.portable) == SPISOR_OK);
     CHECK(runtime_remove_tree(world->base.state) == SPISOR_OK);
     CHECK(runtime_remove_tree(world->base.cache) == SPISOR_OK && runtime_remove_tree(world->base.user) == SPISOR_OK);
-#if defined(_WIN32)
-    delete_test_path_value();
-#endif
+    CHECK(runtime_remove_tree(world->base.entries) == SPISOR_OK);
+    CHECK(spisor_make_directories(world->base.entries) == SPISOR_OK);
     prepare_user(world);
     build_proof_catalog(world, FIRST_LOADER);
 }
@@ -139,7 +136,7 @@ static void expect_installed_without_javascript(const host_world *world, const c
 /** Runs install, status, update and both removes through host, recording the tree each one leaves. */
 static void run_lifecycle(host_world *world, const host_under_proof *host, lifecycle_trees *trees) {
     reset_world(world);
-    trees->user_before = tree_snapshot(world->base.user, NULL);
+    trees->user_before = user_side(world);
     for (int step = 0; step < STEP_COUNT; step++) {
         program run;
         if (run_step(world, host, &run, step) != 0) {
@@ -160,7 +157,7 @@ static void run_lifecycle(host_world *world, const host_under_proof *host, lifec
         program_free(&run);
         trees->tree[step] = world_tree(world, &trees->length[step]);
     }
-    trees->user_after = tree_snapshot(world->base.user, NULL);
+    trees->user_after = user_side(world);
 }
 
 static void free_trees(lifecycle_trees *trees) {
@@ -204,7 +201,7 @@ static void expect_same_trees(const lifecycle_trees *proof_host, const lifecycle
 
 static void expect_home_restored(const lifecycle_trees *trees, const char *name) {
     if (trees->user_before == NULL || trees->user_after == NULL || strcmp(trees->user_before, trees->user_after) != 0) {
-        fprintf(stderr, "%s left the user's home changed:\nbefore:\n%s\nafter:\n%s\n", name, trees->user_before, trees->user_after);
+        fprintf(stderr, "%s left the user's home or PATH changed:\nbefore:\n%s\nafter:\n%s\n", name, trees->user_before, trees->user_after);
         check_failures++;
     }
 }
