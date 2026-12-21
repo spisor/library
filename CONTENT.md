@@ -431,7 +431,8 @@ Windows has no guessed default: without a usable `LOCALAPPDATA` the machine stat
 be placed, so it is refused unless overrides cover the places that need it. `SPISOR_SECRETS` also
 forces the file store (`forceFileStore`). `SPISOR_PATH_ENTRIES` names an existing folder that stands in for the
 user's own PATH, so an install with every place given touches nothing of the user's: answered as `path_entries`
-(`pathEntries`), and NULL when it is not set, meaning the user's own PATH. `commands` reads it from the environment
+(`pathEntries`) by `places.resolve` and in `hosts.start`'s places, and NULL when it is not set, meaning the user's
+own PATH. `commands` reads it from the environment
 its call carries and records it on each `path-entry` as its `place`. Unlike the other overrides, `commands` never
 passes over one that is set but unusable: an empty or relative value, a missing folder or something that is not a
 folder is refused, the message naming the variable and its value, since passing it over would write the user's own
