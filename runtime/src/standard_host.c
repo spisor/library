@@ -26,6 +26,13 @@
     "host's start was asked for an action run by a program too old for the run: its plan's size holds no "          \
     "action_service and action_method"
 #define TOO_OLD_FIX "run the action with a host program built against a standard whose plan holds the action's service"
+#define TOO_OLD_TO_CROSS_DETAIL                                                                                     \
+    "host's start was asked for a run that crosses into other layers by a program too old for it: its plan's size " \
+    "holds no exports and imports"
+#define TOO_OLD_TO_CROSS_FIX                                                                                        \
+    "run the layer with a host program built against a standard whose plan holds exports and imports, or disable " \
+    "the plugins whose calls cross between layers"
+#define SECRET_BYTES 32
 
 /** The one run a process makes, from host's start answering OK until its stop. */
 static spisor_mutex run_lock = SPISOR_MUTEX_INIT;
@@ -93,12 +100,33 @@ static spisor_status fill_plugins(void **storage, const cJSON *located, weivel_s
     return SPISOR_OK;
 }
 
-/** Frees what a plan holds and empties it, the action's service and method too when its `size` holds them. */
+/** The secret the plan's crossings share, NULL for a plan whose size or crossings hold none. */
+static const uint8_t *held_secret(const weivel_standard_host_plan *plan) {
+    if (!spisor_has_shape(plan->size, IMPORTS_SHAPE)) {
+        return NULL;
+    }
+    return plan->export_count > 0 ? plan->exports[0].secret : plan->import_count > 0 ? plan->imports[0].secret : NULL;
+}
+
+/**
+ * Frees what a plan holds and empties it, the action's service and method and its crossings too when its `size` holds
+ * them, the crossings' secret overwritten first.
+ */
 static void release_held_plan(weivel_standard_host_plan *plan) {
+    const uint8_t *secret = plan == NULL || plan->storage == NULL ? NULL : held_secret(plan);
+    if (secret != NULL) {
+        spisor_overwrite((void *)secret, SECRET_BYTES);
+    }
     runtime_release_stored_answer(plan, PLAN_SHAPE);
     if (plan != NULL && spisor_has_shape(plan->size, ACTION_CALL_SHAPE)) {
         plan->action_service = NULL;
         plan->action_method = NULL;
+    }
+    if (plan != NULL && spisor_has_shape(plan->size, IMPORTS_SHAPE)) {
+        plan->exports = NULL;
+        plan->export_count = 0;
+        plan->imports = NULL;
+        plan->import_count = 0;
     }
 }
 
@@ -122,6 +150,93 @@ static spisor_status fill_action(void **storage, const cJSON *action, weivel_sta
     return status;
 }
 
+static const cJSON *crossings_of(const runtime_host_run *run) {
+    return cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run->started, "plan"), "crossings");
+}
+
+static int hex_digit(char digit) {
+    return digit >= '0' && digit <= '9' ? digit - '0' : digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1;
+}
+
+/** The session's secret from its hexadecimal in the storage; MALFORMED for one of another length or digit. */
+static spisor_status stored_secret(void **storage, const char *hex, const uint8_t **secret) {
+    uint8_t *bytes;
+    if (hex == NULL || strlen(hex) != SECRET_BYTES * 2) {
+        return SPISOR_MALFORMED;
+    }
+    bytes = runtime_storage_take(storage, SECRET_BYTES);
+    if (bytes == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    for (size_t at = 0; at < SECRET_BYTES; at++) {
+        int high = hex_digit(hex[2 * at]);
+        int low = hex_digit(hex[2 * at + 1]);
+        if (high < 0 || low < 0) {
+            return SPISOR_MALFORMED;
+        }
+        bytes[at] = (uint8_t)(high * 16 + low);
+    }
+    *secret = bytes;
+    return SPISOR_OK;
+}
+
+static spisor_status fill_exports(void **storage, const cJSON *exports, const uint8_t *secret,
+                                  weivel_standard_host_plan *plan) {
+    weivel_standard_host_export *filled;
+    const cJSON *export;
+    if (!runtime_storage_take_array(storage, (size_t)cJSON_GetArraySize(exports), sizeof *filled, (void **)&filled)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    plan->exports = filled;
+    cJSON_ArrayForEach(export, exports) {
+        weivel_standard_host_export *each = &filled[plan->export_count++];
+        each->secret = secret;
+        each->secret_length = SECRET_BYTES;
+        if (!runtime_storage_texts(storage, cJSON_GetObjectItemCaseSensitive(export, "capabilities"),
+                                   &each->capabilities, &each->capability_count) ||
+            !runtime_storage_copy(storage, runtime_json_text(export, "endpoint"), &each->endpoint)) {
+            return SPISOR_OUT_OF_MEMORY;
+        }
+    }
+    return SPISOR_OK;
+}
+
+static spisor_status fill_imports(void **storage, const cJSON *imports, const uint8_t *secret,
+                                  weivel_standard_host_plan *plan) {
+    weivel_standard_host_import *filled;
+    const cJSON *import;
+    if (!runtime_storage_take_array(storage, (size_t)cJSON_GetArraySize(imports), sizeof *filled, (void **)&filled)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    plan->imports = filled;
+    cJSON_ArrayForEach(import, imports) {
+        weivel_standard_host_import *each = &filled[plan->import_count++];
+        each->secret = secret;
+        each->secret_length = SECRET_BYTES;
+        if (!runtime_storage_copy(storage, runtime_json_text(import, "endpoint"), &each->endpoint)) {
+            return SPISOR_OUT_OF_MEMORY;
+        }
+    }
+    return SPISOR_OK;
+}
+
+/** Fills the plan's exports and imports, which only a plan holding them reaches here; none for a run crossing none. */
+static spisor_status fill_crossings(void **storage, const cJSON *crossings, weivel_standard_host_plan *plan) {
+    const uint8_t *secret = NULL;
+    spisor_status status;
+    if (crossings == NULL) {
+        return SPISOR_OK;
+    }
+    status = stored_secret(storage, runtime_json_text(crossings, "secret"), &secret);
+    if (status == SPISOR_OK) {
+        status = fill_exports(storage, cJSON_GetObjectItemCaseSensitive(crossings, "exports"), secret, plan);
+    }
+    if (status == SPISOR_OK) {
+        status = fill_imports(storage, cJSON_GetObjectItemCaseSensitive(crossings, "imports"), secret, plan);
+    }
+    return status;
+}
+
 /**
  * Fills an empty plan with what `run` plans.
  *
@@ -140,6 +255,9 @@ static spisor_status fill_plan(const runtime_host_run *run, weivel_standard_host
     if (status == SPISOR_OK) {
         status = fill_action(&storage, run->action, plan);
     }
+    if (status == SPISOR_OK) {
+        status = fill_crossings(&storage, crossings_of(run), plan);
+    }
     plan->storage = storage;
     if (status != SPISOR_OK) {
         release_held_plan(plan);
@@ -150,14 +268,22 @@ static spisor_status fill_plan(const runtime_host_run *run, weivel_standard_host
     return SPISOR_OK;
 }
 
-/** Whether the consumer's plan reaches every member the run fills: an ACTION run's service and method among them. */
-static int can_carry_run(const runtime_host_run *run, const weivel_standard_host_plan *plan) {
+/** Whether the consumer's plan reaches an ACTION run's service and method. */
+static int can_carry_action(const runtime_host_run *run, const weivel_standard_host_plan *plan) {
     return run->mode != WEIVEL_STANDARD_HOST_ACTION || spisor_has_shape(plan->size, ACTION_CALL_SHAPE);
 }
 
+/** Whether the consumer's plan reaches the exports and imports of a run that crosses into other layers. */
+static int can_carry_crossings(const runtime_host_run *run, const weivel_standard_host_plan *plan) {
+    return crossings_of(run) == NULL || spisor_has_shape(plan->size, IMPORTS_SHAPE);
+}
+
 static spisor_status plan_run(const runtime_host_run *run, weivel_standard_host_plan *plan, spisor_refusal *refusal) {
-    if (!can_carry_run(run, plan)) {
+    if (!can_carry_action(run, plan)) {
         return spisor_refuse_as(refusal, SPISOR_REFUSED, TOO_OLD_DETAIL, TOO_OLD_FIX);
+    }
+    if (!can_carry_crossings(run, plan)) {
+        return spisor_refuse_as(refusal, SPISOR_REFUSED, TOO_OLD_TO_CROSS_DETAIL, TOO_OLD_TO_CROSS_FIX);
     }
     return fill_plan(run, plan);
 }
