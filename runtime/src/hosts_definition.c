@@ -389,7 +389,8 @@ static spisor_status fill_places(void **storage, const cJSON *json, const runtim
         !runtime_storage_copy(storage, runtime_json_text(json, "portable"), &places->portable) ||
         !runtime_storage_copy(storage, runtime_json_text(json, "state"), &places->state) ||
         !runtime_storage_copy(storage, runtime_json_text(json, "cache"), &places->cache) ||
-        !runtime_storage_copy(storage, runtime_json_text(json, "secretsFile"), &places->secrets_file)) {
+        !runtime_storage_copy(storage, runtime_json_text(json, "secretsFile"), &places->secrets_file) ||
+        !runtime_storage_copy(storage, runtime_json_text(json, "pathEntries"), &places->path_entries)) {
         return SPISOR_OUT_OF_MEMORY;
     }
     places->size = sizeof *places;

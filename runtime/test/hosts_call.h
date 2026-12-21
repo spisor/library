@@ -196,6 +196,7 @@ static inline cJSON *hosts_places_json(const runtime_places_answer *places) {
     cache_add_text(json, "cache", places->cache);
     cache_add_text(json, "secretsFile", places->secrets_file);
     CHECK(cJSON_AddBoolToObject(json, "forceFileStore", places->force_file_store != 0) != NULL);
+    cache_add_text(json, "pathEntries", places->path_entries);
     return json;
 }
 

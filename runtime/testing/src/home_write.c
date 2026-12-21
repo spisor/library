@@ -443,8 +443,16 @@ static spisor_status record_catalog_source(const runtime_testing_prepared_home *
     return recorded ? SPISOR_OK : runtime_refuse_json(refusal, operation_refusal);
 }
 
+/** The folder standing in for the user's PATH, which a command a host requests must find standing. */
+static spisor_status make_path_entries(const runtime_testing_layout *layout, spisor_refusal *refusal) {
+    return written(spisor_make_directories(layout->path_entries), "the path entries folder", refusal);
+}
+
 spisor_status runtime_testing_write_home(const runtime_testing_prepared_home *home, spisor_refusal *refusal) {
-    spisor_status status = write_catalog(home, refusal);
+    spisor_status status = make_path_entries(&home->layout, refusal);
+    if (status == SPISOR_OK) {
+        status = write_catalog(home, refusal);
+    }
     if (status == SPISOR_OK) {
         status = register_host(home, refusal);
     }

@@ -151,7 +151,8 @@ static void a_laid_out_home_is_read_by_runtime(void) {
     CHECK(result.status == SPISOR_OK);
     check_text(after, before, "the parent outside the base");
     if (result.status == SPISOR_OK) {
-        CHECK(result.answer.variable_count == 6);
+        CHECK(result.answer.variable_count == 7);
+        CHECK(is_empty_folder(variable(&result.answer, "SPISOR_PATH_ENTRIES")));
         expect_registered(variable(&result.answer, "SPISOR_STATE"));
         expect_hinted(variable(&result.answer, "SPISOR_CACHE"));
         expect_installed(variable(&result.answer, "SPISOR_CACHE"), &result.answer.installs[0]);

@@ -71,6 +71,12 @@ static int resolve_defaults(int windows, int macos, const char *user_home, const
     return RUNTIME_PLACES_OK;
 }
 
+static int place_path_entries(int windows, const cJSON *environment, runtime_places *places) {
+    const char *path_entries = usable_override(environment, RUNTIME_PATH_ENTRIES_VARIABLE, windows);
+    places->path_entries = path_entries == NULL ? NULL : spisor_copy_text(path_entries);
+    return path_entries == NULL || places->path_entries != NULL;
+}
+
 static void apply_overrides(int windows, const cJSON *environment, runtime_places *places) {
     places->portable = override_or(usable_override(environment, RUNTIME_PORTABLE_VARIABLE, windows), places->portable);
     places->state = override_or(usable_override(environment, RUNTIME_STATE_VARIABLE, windows), places->state);
@@ -90,6 +96,7 @@ void runtime_free_places(runtime_places *places) {
     spisor_memory_release(places->state);
     spisor_memory_release(places->cache);
     spisor_memory_release(places->secrets_file);
+    spisor_memory_release(places->path_entries);
     memset(places, 0, sizeof(*places));
 }
 
@@ -100,7 +107,8 @@ int runtime_resolve_places(int windows, int macos, const char *user_home, const 
     if (status == RUNTIME_PLACES_OK) {
         apply_overrides(windows, environment, places);
         int complete = places->portable && places->state && places->cache &&
-                       place_secrets_file(windows, environment, places);
+                       place_secrets_file(windows, environment, places) &&
+                       place_path_entries(windows, environment, places);
         status = complete ? RUNTIME_PLACES_OK : RUNTIME_PLACES_OUT_OF_MEMORY;
     }
     if (status != RUNTIME_PLACES_OK) {
@@ -118,7 +126,9 @@ static cJSON *places_to_json(const char *home, const runtime_places *places) {
     int complete = result != NULL && add_place(result, "home", home) && add_place(result, "portable", places->portable) &&
                    add_place(result, "state", places->state) && add_place(result, "cache", places->cache) &&
                    add_place(result, "secretsFile", places->secrets_file) &&
-                   cJSON_AddBoolToObject(result, "forceFileStore", places->force_file_store) != NULL;
+                   cJSON_AddBoolToObject(result, "forceFileStore", places->force_file_store) != NULL &&
+                   (places->path_entries == NULL ? cJSON_AddNullToObject(result, "pathEntries") != NULL
+                                                 : add_place(result, "pathEntries", places->path_entries));
     if (!complete) {
         cJSON_Delete(result);
         return NULL;

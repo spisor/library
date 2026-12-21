@@ -11,15 +11,16 @@
 
 /**
  * Why directory cannot be put on PATH on this OS, or NULL when it can. A path-entry change is
- * { kind: "path-entry", directory, home, shell? }: path_entry_windows.c keeps it as one entry of the
- * user's Path value, path_entry_posix.c applies it as profile-line children.
+ * { kind: "path-entry", directory, home, shell?, place? }: path_entry_windows.c keeps it as one entry of the
+ * user's Path value, or of the Path text in place's file Path, path_entry_posix.c applies it as profile-line children
+ * in home, or in place. A place is an existing folder standing in for the user's PATH, as SPISOR_PATH_ENTRIES names it.
  */
 const char *runtime_path_entry_defect(const char *directory);
 
 /**
  * The changes a path-entry is applied as, recorded as its children: on POSIX an array of profile-line
- * changes adding export PATH="<directory>:$PATH" to each of home's .profile, .bashrc, .zshrc and
- * .zprofile that exists, and to the login shell's profile (runtime_path_entry_login_profile), which is
+ * changes adding export PATH="<directory>:$PATH" to each of .profile, .bashrc, .zshrc and
+ * .zprofile that exists in place, or with no place in home, and to the login shell's profile (runtime_path_entry_login_profile), which is
  * created when missing; on Windows NULL, as the entry needs none. Freed with cJSON_Delete.
  */
 runtime_change_step runtime_path_entry_children(const cJSON *change, cJSON **children, runtime_change_note *note);
@@ -52,7 +53,17 @@ typedef struct runtime_path_entry_undo {
     int present;
 } runtime_path_entry_undo;
 
-/** Prepares undoing a path-entry change: SPISOR_OK, or SPISOR_OUT_OF_MEMORY or SPISOR_REFUSED holding nothing. */
+/**
+ * The file a path-entry record keeps its Path text in, so its undo is a file's: on Windows its place's file Path, freed
+ * by the caller, and NULL for the user's own Path; on POSIX always NULL, as the profile lines are its children. 0 when
+ * memory ran out.
+ */
+int runtime_path_entry_place_file(const cJSON *record, char **file);
+
+/**
+ * Prepares undoing a path-entry change that keeps its entry in the user's own PATH: SPISOR_OK, or SPISOR_OUT_OF_MEMORY
+ * or SPISOR_REFUSED holding nothing.
+ */
 spisor_status runtime_path_entry_prepare_undo(runtime_path_entry_undo *undo);
 /** Puts the user's PATH back as it was prepared, allocating nothing: whether it was. */
 int runtime_path_entry_restore(const runtime_path_entry_undo *undo);

@@ -91,8 +91,9 @@ typedef struct runtime_testing_placed {
 } runtime_testing_placed;
 
 /**
- * The `variables` to set while the home lives (SPISOR_HOME, SPISOR_STATE, SPISOR_CACHE, SPISOR_SECRETS, HOME and
- * USERPROFILE), the host's application `home`, the `processes` folder, and where each install landed, in the order
+ * The `variables` to set while the home lives (SPISOR_HOME, SPISOR_STATE, SPISOR_CACHE, SPISOR_SECRETS,
+ * SPISOR_PATH_ENTRIES, naming a folder made in the base so a command a host requests leaves the user's PATH alone, HOME
+ * and USERPROFILE), the host's application `home`, the `processes` folder, and where each install landed, in the order
  * given. First shape ends at `storage`.
  */
 typedef struct runtime_testing_home_answer {

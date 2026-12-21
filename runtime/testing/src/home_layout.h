@@ -7,7 +7,7 @@
 #include "runtime/environment.h"
 
 /** How many variables point a process at a laid-out home. */
-#define RUNTIME_TESTING_VARIABLE_COUNT 6
+#define RUNTIME_TESTING_VARIABLE_COUNT 7
 
 /**
  * Where each place of a laid-out home lies below its base, every path absolute, with the secrets file the places
@@ -19,6 +19,7 @@ typedef struct runtime_testing_layout {
     char *state;
     char *cache;
     char *secrets;
+    char *path_entries;
     char *application;
     char *catalog;
     char *secrets_file;

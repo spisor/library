@@ -185,6 +185,25 @@ static void a_session_start_applies_updates(void) {
     finish_base();
 }
 
+static void a_start_answers_the_path_entries_place_its_environment_names(void) {
+    start_world("start-path-entries");
+    register_test_host("1.0.0");
+    enable_plugin_a();
+    char entries[1500];
+    snprintf(entries, sizeof entries, "%s/path-entries", user_home);
+    cJSON *environment = environment_json();
+    cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", entries);
+    catalog_answer placed = start_host_in(environment, 0);
+    expect_success(placed, "placed start");
+    check_text(text_at(value_at(placed.tree, "places"), "pathEntries"), entries, "places pathEntries");
+    cJSON_Delete(placed.tree);
+    catalog_answer unplaced = start_host(0);
+    expect_success(unplaced, "unplaced start");
+    CHECK(value_at(unplaced.tree, "places/pathEntries") == NULL);
+    cJSON_Delete(unplaced.tree);
+    finish_base();
+}
+
 static void a_non_session_start_reuses_a_live_recorded_run(void) {
     start_world("start-reuse");
     register_test_host("1.0.0");
@@ -979,6 +998,7 @@ int main(void) {
     a_refused_session_start_publishes_its_refusal();
     a_refused_non_session_start_publishes_nothing();
     a_session_start_applies_updates();
+    a_start_answers_the_path_entries_place_its_environment_names();
     a_non_session_start_reuses_a_live_recorded_run();
     a_non_session_start_plans_afresh_when_the_recorded_run_is_dead();
     a_live_recorded_run_with_a_version_that_is_no_text_is_refused_as_unreadable();

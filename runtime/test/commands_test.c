@@ -39,10 +39,7 @@
 #include "spisor/file.h"
 #include "tree_snapshot.h"
 #include "cJSON.h"
-
-#ifdef _WIN32
-#include "path_entry_windows_hooks.h"
-#endif
+#include "path_entries_place.h"
 
 typedef struct scratch {
     char directory[1024];
@@ -51,6 +48,7 @@ typedef struct scratch {
     char shims[1200];
     char programs[1100];
     char targets[1100];
+    char entries[1100];
 } scratch;
 
 typedef commands_result answer;
@@ -69,6 +67,7 @@ static void fresh_scratch(scratch *place, const char *label) {
     CHECK(spisor_make_directories(place->state) == SPISOR_OK);
     CHECK(spisor_make_directories(place->programs) == SPISOR_OK);
     CHECK(spisor_make_directories(place->targets) == SPISOR_OK);
+    make_path_entries_place(place->directory, place->entries, sizeof place->entries);
     char profile[1200];
     snprintf(profile, sizeof profile, "%s/.profile", place->home);
     CHECK(spisor_replace_file(profile, (const uint8_t *)"# profile\n", 10) == SPISOR_OK);
@@ -105,9 +104,10 @@ static void register_host(const scratch *place, const char *id, int requires_com
     cJSON_Delete(result.tree);
 }
 
-static void add_environment(cJSON *request, const char *search) {
+static void add_environment(cJSON *request, const scratch *place, const char *search) {
     cJSON *environment = cJSON_AddObjectToObject(request, "environment");
     cJSON_AddStringToObject(environment, "PATH", search);
+    cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", place->entries);
 #ifdef _WIN32
     cJSON_AddStringToObject(environment, "PATHEXT", ".COM;.EXE");
 #endif
@@ -124,7 +124,7 @@ static void target_path(const scratch *place, const char *program, char *path, s
 static cJSON *targeted_request(const scratch *place, const char *host, const char *search, const char *name,
                                const char *target) {
     cJSON *request = host_request(place, host);
-    add_environment(request, search);
+    add_environment(request, place, search);
     cJSON_AddStringToObject(request, "home", place->home);
     cJSON_AddStringToObject(request, "name", name);
     cJSON_AddStringToObject(request, "target", target);
@@ -173,7 +173,7 @@ static answer rename_command(const scratch *place, const char *host, const char 
     char search[2500];
     default_search(place, search, sizeof search);
     cJSON *request = host_request(place, host);
-    add_environment(request, search);
+    add_environment(request, place, search);
     cJSON_AddStringToObject(request, "from", from);
     cJSON_AddStringToObject(request, "to", to);
     return call(COMMANDS_RENAME, request);
@@ -854,12 +854,14 @@ static int file_record_count(const scratch *place, const char *host) {
 static char *machine_snapshot(const scratch *place) {
     char *state = tree_snapshot(place->state, "/hosts");
     char *home = tree_snapshot(place->home, NULL);
-    size_t size = strlen(state) + strlen(home) + 16;
-    char *both = spisor_memory_allocate(size);
-    snprintf(both, size, "%s\n--\n%s", state, home);
+    char *entries = tree_snapshot(place->entries, NULL);
+    size_t size = strlen(state) + strlen(home) + strlen(entries) + 16;
+    char *all = spisor_memory_allocate(size);
+    snprintf(all, size, "%s\n--\n%s\n--\n%s", state, home, entries);
     spisor_memory_release(state);
     spisor_memory_release(home);
-    return both;
+    spisor_memory_release(entries);
+    return all;
 }
 
 static void a_rerequest_rewrites_the_held_command_and_reversal_restores_the_machine(void) {
@@ -930,48 +932,19 @@ typedef struct registry_text {
     int present;
 } registry_text;
 
-static void read_value(const wchar_t *name, registry_text *value) {
+static void read_user_path(registry_text *value) {
     DWORD size = sizeof value->text;
     value->type = 0;
     value->text[0] = L'\0';
     LSTATUS status =
-        RegGetValueW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, name, READ_FLAGS, &value->type, value->text, &size);
+        RegGetValueW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, L"Path", READ_FLAGS, &value->type, value->text, &size);
     value->present = status == ERROR_SUCCESS;
 }
-
-static void delete_test_value(void) {
-    HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-        RegDeleteValueW(key, runtime_path_entry_test_value());
-        RegCloseKey(key);
-    }
-}
-
-static int shims_on_path(const scratch *place) {
-    wchar_t wide[1400];
-    char backslashed[1400];
-    snprintf(backslashed, sizeof backslashed, "%s", place->shims);
-    for (char *cursor = backslashed; *cursor != '\0'; cursor++) {
-        *cursor = *cursor == '/' ? '\\' : *cursor;
-    }
-    MultiByteToWideChar(CP_UTF8, 0, backslashed, -1, wide, 1400);
-    registry_text value;
-    read_value(runtime_path_entry_test_value(), &value);
-    return value.present && wcsstr(value.text, wide) != NULL;
-}
-#else
-static int shims_on_path(const scratch *place) {
-    char profile[1200];
-    char line[1400];
-    snprintf(profile, sizeof profile, "%s/.profile", place->home);
-    snprintf(line, sizeof line, "export PATH=\"%s:$PATH\"", place->shims);
-    size_t length = 0;
-    char *text = (char *)spisor_read_file_reporting(profile, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-    int found = text != NULL && strstr(text, line) != NULL;
-    spisor_memory_release(text);
-    return found;
-}
 #endif
+
+static int shims_on_path(const scratch *place) {
+    return path_entries_hold(place->entries, place->shims);
+}
 
 static void the_first_command_puts_the_shims_on_path_until_the_last_host_goes(void) {
     scratch place;
@@ -992,6 +965,104 @@ static void the_first_command_puts_the_shims_on_path_until_the_last_host_goes(vo
     CHECK(reverse_host(&place, "beta"));
     CHECK(!shims_on_path(&place));
     CHECK(runtime_probe_entry(place.shims) == RUNTIME_ENTRY_MISSING);
+}
+
+/** A request of name for host whose environment sets SPISOR_PATH_ENTRIES to entries, or leaves it unset for NULL. */
+static cJSON *request_placed_at(const scratch *place, const char *host, const char *name, const char *entries) {
+    char search[2500];
+    default_search(place, search, sizeof search);
+    cJSON *request = naming_request(place, host, search, name, "tool");
+    cJSON *environment = cJSON_GetObjectItemCaseSensitive(request, "environment");
+    cJSON_DeleteItemFromObjectCaseSensitive(environment, "SPISOR_PATH_ENTRIES");
+    if (entries != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", entries);
+    }
+    return request;
+}
+
+static int is_refused_for_the_place(answer result, spisor_status expected, const char *value, const char *what) {
+    char named[1400];
+    snprintf(named, sizeof named, "SPISOR_PATH_ENTRIES is \"%s\"", value);
+    int said = strstr(result.detail, named) != NULL && strstr(result.fix, "an absolute existing folder") != NULL &&
+               strstr(result.fix, "unset it") != NULL;
+    if (!said) {
+        fprintf(stderr, "%s: detail %s | fix %s\n", what, result.detail, result.fix);
+    }
+    return is_refused_as(result, expected, what) && said;
+}
+
+typedef struct unusable_place {
+    const char *value;
+    spisor_status refused_as;
+} unusable_place;
+
+static void a_place_variable_naming_no_usable_folder_is_refused_and_changes_nothing(void) {
+    scratch place;
+    fresh_scratch(&place, "unusable-place");
+    register_host(&place, "alpha", 0);
+    char missing[1300];
+    char file[1300];
+    snprintf(missing, sizeof missing, "%s/not-made", place.directory);
+    snprintf(file, sizeof file, "%s/a-file", place.directory);
+    CHECK(spisor_replace_file(file, (const uint8_t *)"x", 1) == SPISOR_OK);
+    const unusable_place cases[] = {{"", SPISOR_MALFORMED},
+                                     {"relative/entries", SPISOR_MALFORMED},
+                                     {missing, SPISOR_REFUSED},
+                                     {file, SPISOR_REFUSED}};
+    char *before = machine_snapshot(&place);
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        const unusable_place *unusable = &cases[index];
+        answer requested = call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "oc", unusable->value));
+        CHECK(is_refused_for_the_place(requested, unusable->refused_as, unusable->value, "request"));
+        answer added = call(COMMANDS_ADD, request_placed_at(&place, "alpha", "ad", unusable->value));
+        CHECK(is_refused_for_the_place(added, unusable->refused_as, unusable->value, "add"));
+    }
+    char *after = machine_snapshot(&place);
+    CHECK(check_text(after, before, "the machine after requests naming no usable place"));
+    spisor_memory_release(before);
+    spisor_memory_release(after);
+    CHECK(runtime_probe_entry(place.shims) == RUNTIME_ENTRY_MISSING);
+    CHECK(runtime_probe_entry(missing) == RUNTIME_ENTRY_MISSING);
+    CHECK(path_entry_count(&place, "alpha") == 0);
+    CHECK(reverse_host(&place, "alpha"));
+}
+
+static int placed_entry_count(const scratch *place, const char *host) {
+    cJSON *registration = loaded(place, host);
+    int count = 0;
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(registration, "changes")) {
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "kind"));
+        count += kind != NULL && strcmp(kind, "path-entry") == 0 &&
+                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "place")) != NULL;
+    }
+    cJSON_Delete(registration);
+    return count;
+}
+
+static void a_state_kept_in_a_place_stays_there_when_a_call_does_not_name_it(void) {
+    scratch place;
+    fresh_scratch(&place, "kept-place");
+    register_host(&place, "alpha", 0);
+    register_host(&place, "beta", 0);
+    char *home_before = tree_snapshot(place.home, NULL);
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "oc", place.entries)), "placed request"));
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "oc", NULL)), "the same, unplaced"));
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "od", NULL)), "another name, unplaced"));
+    CHECK(succeeds(call(COMMANDS_ADD, request_placed_at(&place, "alpha", "ad", NULL)), "an add, unplaced"));
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "beta", "bc", NULL)), "another host, unplaced"));
+    CHECK(has_shim(&place, "oc") && has_shim(&place, "od") && has_shim(&place, "ad") && has_shim(&place, "bc"));
+    CHECK(path_entry_count(&place, "alpha") == 1 && placed_entry_count(&place, "alpha") == 1);
+    CHECK(path_entry_count(&place, "beta") == 1 && placed_entry_count(&place, "beta") == 1);
+    CHECK(shims_on_path(&place));
+    char *home_after = tree_snapshot(place.home, NULL);
+    CHECK(check_text(home_after, home_before, "the home after unplaced calls in a placed state"));
+    spisor_memory_release(home_before);
+    spisor_memory_release(home_after);
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(shims_on_path(&place));
+    CHECK(reverse_host(&place, "beta"));
+    CHECK(!shims_on_path(&place));
 }
 
 #ifdef _WIN32
@@ -1098,8 +1169,7 @@ static void a_rerequest_never_touches_a_user_s_old_copy_of_a_file_that_is_no_exe
 int main(void) {
 #ifdef _WIN32
     registry_text real_before;
-    read_value(L"Path", &real_before);
-    delete_test_value();
+    read_user_path(&real_before);
 #endif
     first_request_gets_its_name_and_later_hosts_fall_back();
     a_program_on_path_is_never_shadowed();
@@ -1118,15 +1188,16 @@ int main(void) {
     a_defective_argument_is_refused_and_changes_nothing();
     a_rerequest_rewrites_the_held_command_and_reversal_restores_the_machine();
     the_first_command_puts_the_shims_on_path_until_the_last_host_goes();
+    a_place_variable_naming_no_usable_folder_is_refused_and_changes_nothing();
+    a_state_kept_in_a_place_stays_there_when_a_call_does_not_name_it();
     a_rerequest_never_touches_a_user_s_old_copy_of_a_file_that_is_no_executable();
 #ifdef _WIN32
     a_rerequest_removes_what_a_replace_set_aside_for_a_running_image();
     a_removal_takes_what_a_replace_set_aside_and_leaves_no_shims_folder();
     a_rerequest_reports_a_shim_source_that_is_gone();
     a_rerequest_keeps_the_held_shim_while_its_source_cannot_be_read();
-    delete_test_value();
     registry_text real_after;
-    read_value(L"Path", &real_after);
+    read_user_path(&real_after);
     CHECK(real_before.present == real_after.present && real_before.type == real_after.type &&
           wcscmp(real_before.text, real_after.text) == 0);
 #endif

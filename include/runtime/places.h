@@ -4,7 +4,7 @@
 /**
  * @file
  * runtime's `places` service: the four places spisor keeps its files in on this machine, portable, state, cache and
- * secrets. A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8
+ * secrets, and the place a host's PATH entries go, the user's own PATH unless moved. A size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8
  * borrowed for the call; what an answer or a refusal points at is the provider's until the release for its kind.
  */
 
@@ -22,7 +22,7 @@ extern "C" {
 /**
  * `home` is the user's home, or NULL for the one the environment names (USERPROFILE, else HOME, on Windows; HOME
  * elsewhere). `environment` holds `environment_count` variables; an override (SPISOR_HOME, SPISOR_STATE, SPISOR_CACHE,
- * SPISOR_SECRETS, and on Linux XDG_STATE_HOME and XDG_CACHE_HOME) counts only when it is an absolute path, and
+ * SPISOR_SECRETS, SPISOR_PATH_ENTRIES, and on Linux XDG_STATE_HOME and XDG_CACHE_HOME) counts only when it is an absolute path, and
  * Windows needs LOCALAPPDATA for its defaults. First shape ends at `environment_count`.
  */
 typedef struct runtime_places_resolve_argument {
@@ -34,7 +34,11 @@ typedef struct runtime_places_resolve_argument {
 
 /**
  * Every place as an absolute path, with the home they were resolved from. `force_file_store` is 1 when SPISOR_SECRETS
- * chose the secrets folder, so secrets skip the OS credential store. First shape ends at `storage`.
+ * chose the secrets folder, so secrets skip the OS credential store. `path_entries` is the existing folder
+ * SPISOR_PATH_ENTRIES names, where `commands` keeps a host's PATH entries in place of the user's own PATH: on Windows
+ * as the text of a Path value in its file `Path`, elsewhere as lines of the shell profiles in it, as they would stand in
+ * the home. It is NULL when nothing moves it, and the entries then go to the user's own PATH: on Windows the Path
+ * value under HKCU\Environment, elsewhere the shell profiles in the home. First shape ends at `storage`.
  */
 typedef struct runtime_places_answer {
     uint32_t size;
@@ -44,6 +48,7 @@ typedef struct runtime_places_answer {
     const char *cache;
     const char *secrets_file;
     uint32_t force_file_store;
+    const char *path_entries;
     void *storage;
 } runtime_places_answer;
 

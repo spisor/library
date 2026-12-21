@@ -69,6 +69,10 @@ static spisor_status add_value(cJSON *object, const spisor_value *value) {
     return status;
 }
 
+static const char *place_of(const runtime_change *change) {
+    return spisor_has_shape(change->size, SPISOR_SHAPE_THROUGH(runtime_change, place)) ? change->place : NULL;
+}
+
 static int add_texts(cJSON *json, const runtime_change *change) {
     return runtime_json_add_text(json, "kind", KIND_NAMES[change->kind]) &&
            runtime_json_add_text(json, "path", change->path) &&
@@ -77,7 +81,7 @@ static int add_texts(cJSON *json, const runtime_change *change) {
            add_flag(json, "create", change->create) && runtime_json_add_text(json, "line", change->line) &&
            runtime_json_add_text(json, "directory", change->directory) &&
            runtime_json_add_text(json, "home", change->home) && runtime_json_add_text(json, "source", change->source) &&
-           runtime_json_add_text(json, "shell", change->shell);
+           runtime_json_add_text(json, "shell", change->shell) && runtime_json_add_text(json, "place", place_of(change));
 }
 
 /** The change as the JSON record the change kinds read; NULL unless the answer is OK. */

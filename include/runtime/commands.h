@@ -26,8 +26,11 @@ extern "C" {
  * A command for the host `host` recorded in the `state` place: `name` the name it asks for, `target` the absolute path
  * of the program the shim runs, and `arguments` the `argument_count` arguments the shim always passes before the
  * caller's, each without a line break. `home` is the user's home, absolute, where the shim folder's PATH entry goes,
- * and `environment` the user's environment, whose PATH says which names are taken and whose SHELL names the login
- * shell. First shape ends at `environment_count`.
+ * and `environment` the user's environment, whose PATH says which names are taken, whose SHELL names the login
+ * shell, and whose SPISOR_PATH_ENTRIES, when set, names the absolute existing folder that takes the PATH entry in place
+ * of the user's own PATH; a request or add setting it to anything else is refused, never sent to the user's own PATH.
+ * Unset, the entry goes where a host of the state already keeps the shim folder's entry, else to the user's own PATH.
+ * First shape ends at `environment_count`.
  */
 typedef struct runtime_command_argument {
     uint32_t size;

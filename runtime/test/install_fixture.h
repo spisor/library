@@ -15,7 +15,6 @@
 #include <windows.h>
 
 #include "spisor/allocation.h"
-#include "path_entry_windows_hooks.h"
 #define fixture_process_id() _getpid()
 #else
 #include <unistd.h>
@@ -50,6 +49,7 @@ typedef struct install_base {
     char *cache;
     char *user;
     char *path;
+    char *entries;
     char *catalog;
     cJSON *items;
 } install_base;
@@ -114,8 +114,10 @@ static inline void start_install_base(install_base *base, const char *suite, con
     base->cache = runtime_joined(base->root, "cache");
     base->user = runtime_joined(base->root, "user");
     base->path = runtime_joined(base->root, "path");
+    base->entries = runtime_joined(base->root, "path-entries");
     base->catalog = runtime_joined(base->root, "catalog");
     CHECK(spisor_make_directories(base->user) == SPISOR_OK && spisor_make_directories(base->path) == SPISOR_OK);
+    CHECK(spisor_make_directories(base->entries) == SPISOR_OK);
     write_in(base->user, ".profile", "# profile\n");
     base->items = cJSON_CreateObject();
 }
@@ -128,6 +130,7 @@ static inline void finish_install_base(install_base *base) {
     spisor_memory_release(base->cache);
     spisor_memory_release(base->user);
     spisor_memory_release(base->path);
+    spisor_memory_release(base->entries);
     spisor_memory_release(base->catalog);
 }
 
@@ -145,6 +148,7 @@ static inline cJSON *environment_with_path(const install_base *base, const char 
     cJSON_AddStringToObject(environment, "HOME", base->user);
     cJSON_AddStringToObject(environment, "USERPROFILE", base->user);
     cJSON_AddStringToObject(environment, "SHELL", "/bin/sh");
+    cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", base->entries);
     return environment;
 }
 
@@ -473,17 +477,9 @@ static inline void read_registry_value(const wchar_t *name, registry_text *value
     value->present = RegGetValueW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, name, READ_FLAGS, &value->type, value->text, &size) ==
                      ERROR_SUCCESS;
 }
-
-static inline void delete_test_path_value(void) {
-    HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-        RegDeleteValueW(key, runtime_path_entry_test_value());
-        RegCloseKey(key);
-    }
-}
 #endif
 
-/** Keeps the real user Path as it was before the suite, which the commands' redirect hook must never touch. */
+/** The real user Path as it was before the suite, which no test may touch. */
 typedef struct user_path_guard {
 #if defined(_WIN32)
     registry_text before;
@@ -495,7 +491,6 @@ typedef struct user_path_guard {
 static inline void guard_user_path(user_path_guard *guard) {
 #if defined(_WIN32)
     read_registry_value(L"Path", &guard->before);
-    delete_test_path_value();
 #else
     guard->unused = 0;
 #endif
@@ -503,7 +498,6 @@ static inline void guard_user_path(user_path_guard *guard) {
 
 static inline void expect_user_path_unchanged(const user_path_guard *guard) {
 #if defined(_WIN32)
-    delete_test_path_value();
     registry_text after;
     read_registry_value(L"Path", &after);
     CHECK(guard->before.present == after.present && guard->before.type == after.type &&

@@ -75,6 +75,7 @@ static inline changes_result changes_apply_call(const char *state, const char *h
     change.home = runtime_json_text(json, "home");
     change.source = runtime_json_text(json, "source");
     change.shell = runtime_json_text(json, "shell");
+    change.place = runtime_json_text(json, "place");
     argument.state = state;
     argument.host = host;
     argument.change = &change;

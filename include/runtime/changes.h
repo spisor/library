@@ -35,14 +35,17 @@ typedef enum runtime_change_kind {
     RUNTIME_CHANGE_KIND_PROFILE_LINE = 4,
     /**
      * The directory `directory` on the user's PATH: on Windows in the user's Path value, elsewhere as a line in each
-     * profile under `home`, with `shell` naming the login shell or NULL.
+     * profile under `home`, with `shell` naming the login shell or NULL. A `place`, an existing folder, stands in for
+     * the user's PATH: on Windows the entry goes into the Path text of its file `Path`, elsewhere into the profiles in
+     * it, and nothing of the user's is touched.
      */
     RUNTIME_CHANGE_KIND_PATH_ENTRY = 5
 } runtime_change_kind;
 
 /**
  * One change: `kind` a runtime_change_kind, and the fields that kind names, every other one NULL or 0. Paths are
- * absolute. `value` is data whose shape belongs to the file's owner. First shape ends at `shell`.
+ * absolute. `value` is data whose shape belongs to the file's owner. First shape ends at `shell`; `place` is read when
+ * the size reaches it, and is NULL otherwise.
  */
 typedef struct runtime_change {
     uint32_t size;
@@ -60,6 +63,7 @@ typedef struct runtime_change {
     const char *home;
     const char *source;
     const char *shell;
+    const char *place;
 } runtime_change;
 
 /** A change for the registered host `host`, recorded in the `state` place. First shape ends at `change`. */

@@ -21,12 +21,14 @@
 #include "hosts_lock.h"
 #include "json_service.h"
 #include "paths.h"
+#include "places.h"
 #include "registry.h"
 #include "shim_format.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
 #include "json_members.h"
 #include "host_path.h"
+#include "text_copy.h"
 #include "user_home.h"
 
 #define COMMAND_NAME_LIMIT 64
@@ -522,16 +524,22 @@ static int is_registration_file(const runtime_directory_entry *entry) {
 
 typedef enum name_hold { NAME_FREE, NAME_HELD, NAME_HOLD_OUT_OF_MEMORY } name_hold;
 
-static name_hold registration_holds(const char *state, const char *file_name, const char *name) {
+/** Loads the registration file_name in state/hosts holds; ABSENT for a name no host id can have. */
+static runtime_registry_answer load_listed(const char *state, const char *file_name, cJSON **registration) {
     char id[512];
     size_t id_length = strlen(file_name) - REGISTRATION_SUFFIX_LENGTH;
+    *registration = NULL;
     if (id_length >= sizeof id) {
-        return NAME_FREE;
+        return RUNTIME_REGISTRY_ABSENT;
     }
     memcpy(id, file_name, id_length);
     id[id_length] = '\0';
+    return runtime_registry_load(state, id, registration);
+}
+
+static name_hold registration_holds(const char *state, const char *file_name, const char *name) {
     cJSON *registration = NULL;
-    runtime_registry_answer loaded = runtime_registry_load(state, id, &registration);
+    runtime_registry_answer loaded = load_listed(state, file_name, &registration);
     name_hold hold = loaded == RUNTIME_REGISTRY_OUT_OF_MEMORY ? NAME_HOLD_OUT_OF_MEMORY
                      : loaded == RUNTIME_REGISTRY_OK && active_named(registration, name) != NULL ? NAME_HELD
                                                                                                   : NAME_FREE;
@@ -636,11 +644,124 @@ static int apply_change(command_call *call, cJSON *change) {
     return refuse(call, "fix the cause and ask for the command again", "%s", outcome.reason);
 }
 
-static cJSON *path_entry_change(const command_call *call, const char *home) {
+#define PLACE_FIX \
+    "set " RUNTIME_PATH_ENTRIES_VARIABLE " to an absolute existing folder, or unset it for the user's own PATH"
+
+static int refuse_place(command_call *call, spisor_status failure, const char *value, const char *defect) {
+    snprintf(call->reason, sizeof call->reason, RUNTIME_PATH_ENTRIES_VARIABLE " is \"%s\", %s", value, defect);
+    call->fix = PLACE_FIX;
+    call->failure = failure;
+    return 0;
+}
+
+static const char *folder_defect(runtime_entry_kind found) {
+    if (found == RUNTIME_ENTRY_MISSING) {
+        return "which names no existing folder";
+    }
+    return found == RUNTIME_ENTRY_OTHER ? "which names something that is not a folder"
+                                        : "which names a folder that could not be checked";
+}
+
+/** Whether value, as SPISOR_PATH_ENTRIES gives it, names an absolute existing folder; refused otherwise. */
+static int is_usable_place(command_call *call, const char *value) {
+    if (value[0] == '\0' || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, value)) {
+        return refuse_place(call, SPISOR_MALFORMED, value, "which is not an absolute path");
+    }
+    runtime_entry_kind found = runtime_probe_followed(value);
+    if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+        return out_of_memory(call);
+    }
+    return found == RUNTIME_ENTRY_DIRECTORY || refuse_place(call, SPISOR_REFUSED, value, folder_defect(found));
+}
+
+static int is_placed_entry_of(const cJSON *entry, const char *shims) {
+    const char *kind = runtime_json_text(entry, "kind");
+    return kind != NULL && strcmp(kind, "path-entry") == 0 &&
+           !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "reversed")) &&
+           runtime_json_text(entry, "place") != NULL &&
+           runtime_change_paths_equal(runtime_json_text(entry, "directory"), shims);
+}
+
+/** The place of the newest unreversed path-entry of shims in registration that names one, or NULL. */
+static const char *place_recorded_in(const cJSON *registration, const char *shims) {
+    const char *place = NULL;
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(registration, "changes")) {
+        if (is_placed_entry_of(entry, shims)) {
+            place = runtime_json_text(entry, "place");
+        }
+    }
+    return place;
+}
+
+static int copy_place(command_call *call, const char *place, char **copy) {
+    *copy = spisor_copy_text(place);
+    return *copy != NULL || out_of_memory(call);
+}
+
+/** Copies the place a registration listed in state/hosts records for shims into *place; 0 when memory ran out. */
+static int copy_listed_place(const command_call *call, const char *file_name, char **place) {
+    cJSON *registration = NULL;
+    runtime_registry_answer loaded = load_listed(call->state, file_name, &registration);
+    const char *recorded = loaded == RUNTIME_REGISTRY_OK ? place_recorded_in(registration, call->shims) : NULL;
+    *place = recorded == NULL ? NULL : spisor_copy_text(recorded);
+    int copied = loaded != RUNTIME_REGISTRY_OUT_OF_MEMORY && (recorded == NULL || *place != NULL);
+    cJSON_Delete(registration);
+    return copied;
+}
+
+/**
+ * The place any host of the state recorded the shims folder's PATH entry in, this host's own first, NULL in *place
+ * when none did.
+ *
+ * @implNote A registration that cannot be read is passed over, as it is for the names a command holds.
+ */
+static int place_recorded_in_state(command_call *call, char **place) {
+    *place = NULL;
+    const char *own = place_recorded_in(call->registration, call->shims);
+    if (own != NULL) {
+        return copy_place(call, own, place);
+    }
+    char *directory = runtime_joined(call->state, "hosts");
+    runtime_directory_listing listing = {NULL, 0};
+    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(directory, &listing);
+    spisor_memory_release(directory);
+    int copied = listed != SPISOR_OUT_OF_MEMORY;
+    for (size_t index = 0; listed == SPISOR_OK && index < listing.count && copied && *place == NULL; index++) {
+        if (is_registration_file(&listing.entries[index])) {
+            copied = copy_listed_place(call, listing.entries[index].name, place);
+        }
+    }
+    if (listed == SPISOR_OK) {
+        runtime_free_directory_listing(&listing);
+    }
+    return copied || out_of_memory(call);
+}
+
+/**
+ * The place the call's PATH entry goes to, owned by the caller, NULL in *place for the user's own PATH: the one the
+ * call's SPISOR_PATH_ENTRIES names, else the one a host of the state already recorded the shims folder's entry in.
+ *
+ * @implNote A set but unusable variable is refused rather than read as unset, as the other places' overrides are:
+ * here the fallback is the user's own PATH, the one thing a caller setting it means to keep untouched. A state kept
+ * in a place stays there, so a later start or session-start hook not given the install's environment never adds the
+ * folder to the user's own PATH beside it.
+ */
+static int chosen_place(command_call *call, char **place) {
+    const char *given = environment_value(call->request->environment, RUNTIME_PATH_ENTRIES_VARIABLE);
+    if (given == NULL) {
+        return place_recorded_in_state(call, place);
+    }
+    *place = NULL;
+    return is_usable_place(call, given) && copy_place(call, given, place);
+}
+
+static cJSON *path_entry_change(const command_call *call, const char *home, const char *place) {
     cJSON *change = change_of("path-entry", "directory", call->shims);
     const char *shell = environment_value(call->request->environment, "SHELL");
     if (change != NULL && (cJSON_AddStringToObject(change, "home", home) == NULL ||
-                           (shell != NULL && cJSON_AddStringToObject(change, "shell", shell) == NULL))) {
+                           (shell != NULL && cJSON_AddStringToObject(change, "shell", shell) == NULL) ||
+                           (place != NULL && cJSON_AddStringToObject(change, "place", place) == NULL))) {
         cJSON_Delete(change);
         return NULL;
     }
@@ -666,8 +787,11 @@ static int make_shim(command_call *call, const char *name) {
         return refuse_malformed(call, "send the user's home as an absolute path", "%s",
                                 "the call carries no usable home");
     }
-    return apply_change(call, change_of("directory", "path", call->shims)) &&
-           apply_change(call, path_entry_change(call, home)) && write_shim(call, name);
+    char *place = NULL;
+    int made = chosen_place(call, &place) && apply_change(call, change_of("directory", "path", call->shims)) &&
+               apply_change(call, path_entry_change(call, home, place)) && write_shim(call, name);
+    spisor_memory_release(place);
+    return made;
 }
 
 static int load_registration(command_call *call) {

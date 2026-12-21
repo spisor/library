@@ -262,13 +262,17 @@ static spisor_status run_update(void) {
 }
 
 /** PATH as path_directory and the user's home under both names, so either platform's rule finds it. */
-static void environment_of_path(runtime_variable environment[3]) {
+#define PATH_ENVIRONMENT_COUNT 4
+
+static void environment_of_path(runtime_variable environment[PATH_ENVIRONMENT_COUNT]) {
     environment[0].name = "PATH";
     environment[0].value = path_directory;
     environment[1].name = "HOME";
     environment[1].value = base.user;
     environment[2].name = "USERPROFILE";
     environment[2].value = base.user;
+    environment[3].name = "SPISOR_PATH_ENTRIES";
+    environment[3].value = base.entries;
 }
 
 static spisor_status run_register_loader(void) {
@@ -276,13 +280,13 @@ static spisor_status run_register_loader(void) {
     runtime_install_register_loader_answer answer;
     start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    runtime_variable environment[3];
+    runtime_variable environment[PATH_ENVIRONMENT_COUNT];
     environment_of_path(environment);
     argument.portable = base.portable;
     argument.state = base.state;
     argument.cache = base.cache;
     argument.environment = environment;
-    argument.environment_count = 3;
+    argument.environment_count = PATH_ENVIRONMENT_COUNT;
     argument.id = CLAUDE_LOADER;
     argument.version = "1.0.0";
     spisor_status status = install->register_loader(install->context, &argument, &answer, &refusal);
@@ -332,11 +336,11 @@ static spisor_status run_runtime(void) {
     runtime_install_runtime_answer answer;
     start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    runtime_variable environment[3];
+    runtime_variable environment[PATH_ENVIRONMENT_COUNT];
     environment_of_path(environment);
     argument.cache = base.cache;
     argument.environment = environment;
-    argument.environment_count = 3;
+    argument.environment_count = PATH_ENVIRONMENT_COUNT;
     spisor_status status = install->runtime(install->context, &argument, &answer, &refusal);
     status = empty_unless_answered(status, &answer, sizeof answer);
     install->release_runtime_answer(install->context, &answer);
@@ -1143,11 +1147,8 @@ static const runtime_hosts_definition *hosts_service(void) {
     return runtime_hosts_definition_of();
 }
 
-/** A binary on a PATH of its own for a command's shim to run, and no user Path entry an earlier attempt left. */
+/** A binary on a PATH of its own for a command's shim to run. */
 static void prepare_register(void) {
-#if defined(_WIN32)
-    delete_test_path_value();
-#endif
     start_install_base(&base, "operations", "hosts-register");
     path_directory = place_binary(base.path);
     snprintf(register_home, sizeof register_home, "%s/homes/oom", base.user);
@@ -1168,7 +1169,7 @@ static spisor_status run_register(void) {
     runtime_install_register_loader_answer answer;
     start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    runtime_variable environment[3];
+    runtime_variable environment[PATH_ENVIRONMENT_COUNT];
     environment_of_path(environment);
     provenance.method = "catalog";
     provenance.version = "1.0.0";
@@ -1185,7 +1186,7 @@ static spisor_status run_register(void) {
     argument.commands = &command;
     argument.command_count = 1;
     argument.environment = environment;
-    argument.environment_count = 3;
+    argument.environment_count = PATH_ENVIRONMENT_COUNT;
     last_status = hosts->register_host(hosts->context, &argument, &answer, &refusal);
     if (last_status == SPISOR_OK && (answer.command_count != 1 || answer.provenance == NULL)) {
         last_status = WRONG_RUN;
@@ -1264,13 +1265,13 @@ static spisor_status run_provenance(void) {
     runtime_hosts_provenance_answer answer;
     start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    runtime_variable environment[3];
+    runtime_variable environment[PATH_ENVIRONMENT_COUNT];
     environment_of_path(environment);
     argument.origin = &origin;
     argument.binary = BINARY;
     argument.home = base.user;
     argument.environment = environment;
-    argument.environment_count = 3;
+    argument.environment_count = PATH_ENVIRONMENT_COUNT;
     argument.now = PROVENANCE_NOW;
     last_status = hosts->provenance(hosts->context, &argument, &answer, &refusal);
     if (last_status == SPISOR_OK && (answer.provenance == NULL || answer.provenance->location == NULL)) {

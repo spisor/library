@@ -253,6 +253,33 @@ runtime_entry_kind runtime_probe_entry(const char *path) {
     return kind_of(attributes, error);
 }
 
+static runtime_entry_kind kind_followed(HANDLE opened) {
+    BY_HANDLE_FILE_INFORMATION information;
+    if (!GetFileInformationByHandle(opened, &information)) {
+        return RUNTIME_ENTRY_UNKNOWN;
+    }
+    return (information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? RUNTIME_ENTRY_DIRECTORY
+                                                                          : RUNTIME_ENTRY_OTHER;
+}
+
+runtime_entry_kind runtime_probe_followed(const char *path) {
+    int out_of_memory;
+    wchar_t *wide = wide_of(path, &out_of_memory);
+    if (wide == NULL) {
+        return out_of_memory ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : RUNTIME_ENTRY_UNKNOWN;
+    }
+    HANDLE opened = CreateFileW(wide, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    DWORD error = GetLastError();
+    spisor_memory_release(wide);
+    if (opened == INVALID_HANDLE_VALUE) {
+        return is_missing_error(error) ? RUNTIME_ENTRY_MISSING : RUNTIME_ENTRY_UNKNOWN;
+    }
+    runtime_entry_kind kind = kind_followed(opened);
+    CloseHandle(opened);
+    return kind;
+}
+
 int runtime_is_real_file(const char *path) {
     int out_of_memory;
     wchar_t *wide = wide_of(path, &out_of_memory);
@@ -438,6 +465,14 @@ static int is_missing_errno(int error) {
 runtime_entry_kind runtime_probe_entry(const char *path) {
     struct stat status;
     if (lstat(path, &status) != 0) {
+        return is_missing_errno(errno) ? RUNTIME_ENTRY_MISSING : RUNTIME_ENTRY_UNKNOWN;
+    }
+    return S_ISDIR(status.st_mode) ? RUNTIME_ENTRY_DIRECTORY : RUNTIME_ENTRY_OTHER;
+}
+
+runtime_entry_kind runtime_probe_followed(const char *path) {
+    struct stat status;
+    if (stat(path, &status) != 0) {
         return is_missing_errno(errno) ? RUNTIME_ENTRY_MISSING : RUNTIME_ENTRY_UNKNOWN;
     }
     return S_ISDIR(status.st_mode) ? RUNTIME_ENTRY_DIRECTORY : RUNTIME_ENTRY_OTHER;

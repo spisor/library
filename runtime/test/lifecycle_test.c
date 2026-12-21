@@ -36,9 +36,7 @@
 #include "cJSON.h"
 #include "tree_snapshot.h"
 
-#ifdef _WIN32
-#include "path_entry_windows_hooks.h"
-#endif
+#include "path_entries_place.h"
 
 
 typedef struct scratch {
@@ -53,6 +51,7 @@ typedef struct scratch {
     char config[1200];
     char target[1200];
     char search[2500];
+    char entries[1100];
 } scratch;
 
 typedef commands_result answer;
@@ -86,6 +85,7 @@ static void fresh_scratch(scratch *place) {
     CHECK(spisor_make_directories(place->cache) == SPISOR_OK);
     CHECK(spisor_make_directories(place->programs) == SPISOR_OK);
     CHECK(spisor_make_directories(place->portable) == SPISOR_OK);
+    make_path_entries_place(place->directory, place->entries, sizeof place->entries);
 }
 
 static void seed_scratch(const scratch *place) {
@@ -127,6 +127,7 @@ static cJSON *environment_request(const scratch *place, const char *host) {
     cJSON *request = host_request(place, host);
     cJSON *environment = cJSON_AddObjectToObject(request, "environment");
     cJSON_AddStringToObject(environment, "PATH", place->search);
+    cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", place->entries);
     cJSON_AddStringToObject(environment, "SHELL", "/bin/sh");
 #ifdef _WIN32
     cJSON_AddStringToObject(environment, "PATHEXT", ".COM;.EXE");
@@ -245,40 +246,11 @@ static void read_value(const wchar_t *name, registry_text *value) {
     value->present = RegGetValueW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, name, READ_FLAGS, &value->type, value->text,
                                   &size) == ERROR_SUCCESS;
 }
-
-static void delete_test_value(void) {
-    HKEY key = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, ENVIRONMENT_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
-        RegDeleteValueW(key, runtime_path_entry_test_value());
-        RegCloseKey(key);
-    }
-}
-
-static int shims_on_path(const scratch *place) {
-    char backslashed[1400];
-    wchar_t wide[1400];
-    snprintf(backslashed, sizeof backslashed, "%s", place->shims);
-    for (char *cursor = backslashed; *cursor != '\0'; cursor++) {
-        *cursor = *cursor == '/' ? '\\' : *cursor;
-    }
-    MultiByteToWideChar(CP_UTF8, 0, backslashed, -1, wide, 1400);
-    registry_text value;
-    read_value(runtime_path_entry_test_value(), &value);
-    return value.present && wcsstr(value.text, wide) != NULL;
-}
-#else
-static int shims_on_path(const scratch *place) {
-    char profile[1200];
-    char line[1400];
-    snprintf(profile, sizeof profile, "%s/.profile", place->home);
-    snprintf(line, sizeof line, "export PATH=\"%s:$PATH\"", place->shims);
-    size_t length = 0;
-    char *text = (char *)spisor_read_file_reporting(profile, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-    int found = text != NULL && strstr(text, line) != NULL;
-    spisor_memory_release(text);
-    return found;
-}
 #endif
+
+static int shims_on_path(const scratch *place) {
+    return path_entries_hold(place->entries, place->shims);
+}
 
 static void install_both_hosts(const scratch *place) {
     CHECK(registers(place, "alpha"));
@@ -352,11 +324,9 @@ int main(void) {
 #ifdef _WIN32
     registry_text real_before;
     read_value(L"Path", &real_before);
-    delete_test_value();
 #endif
     two_hosts_installed_and_removed_leave_the_tree_as_it_was();
 #ifdef _WIN32
-    delete_test_value();
     registry_text real_after;
     read_value(L"Path", &real_after);
     CHECK(real_before.present == real_after.present && real_before.type == real_after.type &&

@@ -1,11 +1,11 @@
 /**
- * The path-entry kind on Windows: the directory kept as one entry of the user's Path value under
- * HKCU\Environment, which is where Windows keeps a user's PATH for every process started afterwards.
+ * The path-entry kind on Windows: the directory kept as one entry of a Path value, the user's under
+ * HKCU\Environment, which is where Windows keeps a user's PATH for every process started afterwards, or, for a change
+ * naming a place, the text of one kept in the place's file Path.
  *
- * @implNote This file writes the user's environment, the one state runtime changes that no argument
- * names, and broadcasts WM_SETTINGCHANGE after each write so running shells read it again. A build
- * with SPISOR_PATH_ENTRY_TEST_HOOKS, which every test links and the library never does, writes
- * the value runtime_path_entry_test_value names instead of Path.
+ * @implNote The user's Path is the one state runtime changes that no argument names, and each write of it broadcasts
+ * WM_SETTINGCHANGE so running shells read it again. A build with SPISOR_PATH_ENTRY_TEST_HOOKS, which every test links
+ * and the library never does, never opens it, so a test keeps its entries in a place or fails.
  */
 #include "path_entry.h"
 #include "allocation.h"
@@ -16,21 +16,14 @@
 #include <wchar.h>
 #include <windows.h>
 
+#include "directory_tree.h"
+#include "spisor/file.h"
+#include "spisor/path.h"
 #include "spisor/status.h"
 #include "wide_path.h"
 #include "json_members.h"
 
-#ifdef SPISOR_PATH_ENTRY_TEST_HOOKS
-#include "path_entry_windows_hooks.h"
-static const wchar_t *path_value_name(void) {
-    return runtime_path_entry_test_value();
-}
-#else
-static const wchar_t *path_value_name(void) {
-    return L"Path";
-}
-#endif
-
+#define PATH_VALUE_NAME L"Path"
 #define READABLE_TYPES (RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND)
 #define BROADCAST_TIMEOUT_MILLISECONDS 5000
 
@@ -39,6 +32,12 @@ typedef struct path_value {
     DWORD type;
     int present;
 } path_value;
+
+/** Where a Path value is kept: the user's Environment key, or, for a place, the file Path in it. */
+typedef struct path_store {
+    HKEY key;
+    char *file;
+} path_store;
 
 typedef struct entry_span {
     size_t start;
@@ -99,11 +98,48 @@ runtime_change_step runtime_path_entry_children(const cJSON *change, cJSON **chi
     return RUNTIME_CHANGE_DONE;
 }
 
+#ifdef SPISOR_PATH_ENTRY_TEST_HOOKS
+#define USER_PATH_UNREADABLE                                                                                    \
+    "a test build never reaches the user's Path; give the change a place, as SPISOR_PATH_ENTRIES does for a " \
+    "command"
+static HKEY open_environment(void) {
+    return NULL;
+}
+#else
+#define USER_PATH_UNREADABLE "the user's Path could not be read as a string value"
 static HKEY open_environment(void) {
     HKEY key = NULL;
     LSTATUS status = RegCreateKeyExW(HKEY_CURRENT_USER, L"Environment", 0, NULL, 0, KEY_QUERY_VALUE | KEY_SET_VALUE,
                                      NULL, &key, NULL);
     return status == ERROR_SUCCESS ? key : NULL;
+}
+#endif
+#define PLACE_PATH_UNREADABLE "the place's Path file could not be read as UTF-8 text"
+
+static char *place_file(const char *place) {
+    const char *segments[2] = {place, "Path"};
+    return spisor_path_join(1, segments, 2);
+}
+
+/** Opens where place, or the user's Path for NULL, is kept: SPISOR_OK, SPISOR_REFUSED or SPISOR_OUT_OF_MEMORY. */
+static spisor_status open_store(const char *place, path_store *store) {
+    store->key = NULL;
+    store->file = NULL;
+    if (place != NULL) {
+        store->file = place_file(place);
+        return store->file == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    }
+    store->key = open_environment();
+    return store->key == NULL ? SPISOR_REFUSED : SPISOR_OK;
+}
+
+static void close_store(path_store *store) {
+    if (store->key != NULL) {
+        RegCloseKey(store->key);
+    }
+    spisor_memory_release(store->file);
+    store->key = NULL;
+    store->file = NULL;
 }
 
 static spisor_status read_absent(path_value *value) {
@@ -120,11 +156,11 @@ static spisor_status read_absent(path_value *value) {
  *
  * @implNote The size is asked first and the read retried, since the value can grow between the two calls.
  */
-static spisor_status read_path_value(HKEY key, path_value *value) {
+static spisor_status read_registry_value(HKEY key, path_value *value) {
     value->text = NULL;
     for (int attempt = 0; attempt < 4; attempt++) {
         DWORD size = 0;
-        LSTATUS status = RegGetValueW(key, NULL, path_value_name(), READABLE_TYPES, &value->type, NULL, &size);
+        LSTATUS status = RegGetValueW(key, NULL, PATH_VALUE_NAME, READABLE_TYPES, &value->type, NULL, &size);
         if (status == ERROR_FILE_NOT_FOUND) {
             return read_absent(value);
         }
@@ -135,7 +171,7 @@ static spisor_status read_path_value(HKEY key, path_value *value) {
         if (text == NULL) {
             return SPISOR_OUT_OF_MEMORY;
         }
-        status = RegGetValueW(key, NULL, path_value_name(), READABLE_TYPES, &value->type, text, &size);
+        status = RegGetValueW(key, NULL, PATH_VALUE_NAME, READABLE_TYPES, &value->type, text, &size);
         if (status == ERROR_SUCCESS) {
             value->text = text;
             value->present = 1;
@@ -149,33 +185,77 @@ static spisor_status read_path_value(HKEY key, path_value *value) {
     return SPISOR_REFUSED;
 }
 
-#ifdef SPISOR_PATH_ENTRY_TEST_HOOKS
-/** The test value is read by no program, so nothing is told it changed, which keeps a test from waiting on windows. */
-static void announce_environment_change(void) {
+/** A place's Path file read as the value it stands for: absent reads as absent, its UTF-8 text as the value's text. */
+static spisor_status read_file_value(const char *file, path_value *value) {
+    spisor_file_presence presence = spisor_probe_file(file);
+    if (presence == SPISOR_FILE_OUT_OF_MEMORY) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (presence == SPISOR_FILE_MISSING) {
+        return read_absent(value);
+    }
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = spisor_read_file_reporting(file, &length, &outcome);
+    if (bytes == NULL) {
+        return outcome == SPISOR_READ_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
+    }
+    int is_text = strlen((const char *)bytes) == length && spisor_is_convertible_path((const char *)bytes);
+    value->text = is_text ? to_wide((const char *)bytes) : NULL;
+    spisor_status read = !is_text ? SPISOR_REFUSED : value->text == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    spisor_memory_release(bytes);
+    value->type = REG_EXPAND_SZ;
+    value->present = 1;
+    return read;
 }
-#else
+
+static spisor_status read_path_value(const path_store *store, path_value *value) {
+    value->text = NULL;
+    return store->file != NULL ? read_file_value(store->file, value) : read_registry_value(store->key, value);
+}
+
 static void announce_environment_change(void) {
     DWORD_PTR result = 0;
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"Environment", SMTO_ABORTIFHUNG,
                         BROADCAST_TIMEOUT_MILLISECONDS, &result);
 }
-#endif
 
-static int store_path_text(HKEY key, DWORD type, const wchar_t *text) {
-    DWORD size = (DWORD)((wcslen(text) + 1) * sizeof(wchar_t));
-    int stored = RegSetValueExW(key, path_value_name(), 0, type, (const BYTE *)text, size) == ERROR_SUCCESS;
-    if (stored) {
-        announce_environment_change();
+static spisor_status store_file_text(const char *file, const wchar_t *text) {
+    if (text[0] == L'\0') {
+        return spisor_replace_file(file, (const uint8_t *)"", 0);
     }
+    char *narrow = to_narrow(text, wcslen(text));
+    spisor_status stored =
+        narrow == NULL ? SPISOR_OUT_OF_MEMORY : spisor_replace_file(file, (const uint8_t *)narrow, strlen(narrow));
+    spisor_memory_release(narrow);
     return stored;
 }
 
-static int delete_path_value(HKEY key) {
-    LSTATUS status = RegDeleteValueW(key, path_value_name());
+/** Stores text as the Path value: SPISOR_OK, SPISOR_REFUSED, or for a place's file SPISOR_OUT_OF_MEMORY. */
+static spisor_status store_path_text(const path_store *store, DWORD type, const wchar_t *text) {
+    if (store->file != NULL) {
+        return store_file_text(store->file, text);
+    }
+    DWORD size = (DWORD)((wcslen(text) + 1) * sizeof(wchar_t));
+    int stored = RegSetValueExW(store->key, PATH_VALUE_NAME, 0, type, (const BYTE *)text, size) == ERROR_SUCCESS;
+    if (stored) {
+        announce_environment_change();
+    }
+    return stored ? SPISOR_OK : SPISOR_REFUSED;
+}
+
+static spisor_status delete_path_value(const path_store *store) {
+    if (store->file != NULL) {
+        runtime_entry_outcome removed = runtime_remove_file_entry(store->file);
+        return removed == RUNTIME_ENTRY_DONE            ? SPISOR_OK
+               : removed == RUNTIME_ENTRY_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY
+                                                        : SPISOR_REFUSED;
+    }
+    LSTATUS status = RegDeleteValueW(store->key, PATH_VALUE_NAME);
     if (status == ERROR_SUCCESS) {
         announce_environment_change();
     }
-    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND ? SPISOR_OK : SPISOR_REFUSED;
 }
 
 typedef struct directory_match {
@@ -300,11 +380,17 @@ static int inherit_placement(cJSON *record, const cJSON *holder) {
            set_flag(record, "created", is_flag_set(holder, "created"));
 }
 
+static int add_place(cJSON *record, const cJSON *change) {
+    const char *place = runtime_json_text(change, "place");
+    return place == NULL || cJSON_AddStringToObject(record, "place", place) != NULL;
+}
+
 static cJSON *new_record(const cJSON *change, const cJSON *holder, const path_value *value, int present) {
     cJSON *record = cJSON_CreateObject();
     int complete = record != NULL &&
                    cJSON_AddStringToObject(record, "directory", runtime_json_text(change, "directory")) &&
-                   cJSON_AddStringToObject(record, "home", runtime_json_text(change, "home"));
+                   cJSON_AddStringToObject(record, "home", runtime_json_text(change, "home")) &&
+                   add_place(record, change);
     if (complete && present) {
         complete = inherit_placement(record, holder);
     } else if (complete) {
@@ -318,33 +404,41 @@ static cJSON *new_record(const cJSON *change, const cJSON *holder, const path_va
     return record;
 }
 
-static spisor_status read_environment(HKEY *key, path_value *value) {
-    *key = open_environment();
-    spisor_status read = *key == NULL ? SPISOR_REFUSED : read_path_value(*key, value);
-    if (read != SPISOR_OK && *key != NULL) {
-        RegCloseKey(*key);
+/** Opens and reads where the change or record keeps its Path, its place or the user's own; closed on failure. */
+static spisor_status read_environment(const cJSON *change, path_store *store, path_value *value) {
+    spisor_status read = open_store(runtime_json_text(change, "place"), store);
+    if (read == SPISOR_OK) {
+        read = read_path_value(store, value);
+    }
+    if (read != SPISOR_OK) {
+        close_store(store);
     }
     return read;
 }
 
-static runtime_change_step unread_environment(spisor_status read, runtime_change_note *note, const char *directory) {
-    return read == SPISOR_OUT_OF_MEMORY ? run_out_of_memory(note, directory)
-                                        : fail(note, "the user's Path could not be read as a string value", directory);
+static const char *unreadable_reason(const cJSON *change) {
+    return runtime_json_text(change, "place") == NULL ? USER_PATH_UNREADABLE : PLACE_PATH_UNREADABLE;
 }
 
-static void close_environment(HKEY key, path_value *value) {
+static runtime_change_step unread_environment(spisor_status read, const cJSON *change, runtime_change_note *note,
+                                              const char *directory) {
+    return read == SPISOR_OUT_OF_MEMORY ? run_out_of_memory(note, directory)
+                                        : fail(note, unreadable_reason(change), directory);
+}
+
+static void close_environment(path_store *store, path_value *value) {
     spisor_memory_release(value->text);
-    RegCloseKey(key);
+    close_store(store);
 }
 
 runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON *holder, cJSON **record,
                                                runtime_change_note *note) {
     const char *directory = runtime_json_text(change, "directory");
-    HKEY key;
+    path_store store;
     path_value value;
-    spisor_status read = read_environment(&key, &value);
+    spisor_status read = read_environment(change, &store, &value);
     if (read != SPISOR_OK) {
-        return unread_environment(read, note, directory);
+        return unread_environment(read, change, note, directory);
     }
     runtime_change_presence presence = holds_directory(&value, directory);
     int present = presence == RUNTIME_CHANGE_PRESENT;
@@ -357,12 +451,12 @@ runtime_change_step runtime_path_entry_prepare(const cJSON *change, const cJSON 
         *record = new_record(change, holder, &value, present);
         step = *record != NULL ? RUNTIME_CHANGE_DONE : run_out_of_memory(note, directory);
     }
-    close_environment(key, &value);
+    close_environment(&store, &value);
     return step;
 }
 
 /** Appends the record's entry to the value: SPISOR_REFUSED when it cannot be stored, or SPISOR_OUT_OF_MEMORY. */
-static spisor_status append_entry(HKEY key, const path_value *value, cJSON *record) {
+static spisor_status append_entry(const path_store *store, const path_value *value, cJSON *record) {
     const char *text = runtime_json_text(record, "entry");
     wchar_t *entry = to_wide(text);
     int separated = needs_separator(value->text);
@@ -371,8 +465,7 @@ static spisor_status append_entry(HKEY key, const path_value *value, cJSON *reco
     if (entry == NULL && !spisor_is_convertible_path(text)) {
         stored = SPISOR_REFUSED;
     } else if (joined != NULL && note_placement(record, value)) {
-        stored = store_path_text(key, value->present ? value->type : REG_EXPAND_SZ, joined) ? SPISOR_OK
-                                                                                            : SPISOR_REFUSED;
+        stored = store_path_text(store, value->present ? value->type : REG_EXPAND_SZ, joined);
     }
     spisor_memory_release(joined);
     spisor_memory_release(entry);
@@ -381,80 +474,91 @@ static spisor_status append_entry(HKEY key, const path_value *value, cJSON *reco
 
 runtime_change_step runtime_path_entry_perform(const cJSON *change, cJSON *record, runtime_change_note *note) {
     const char *directory = runtime_json_text(change, "directory");
-    HKEY key;
+    path_store store;
     path_value value;
-    spisor_status read = read_environment(&key, &value);
+    spisor_status read = read_environment(change, &store, &value);
     if (read != SPISOR_OK) {
-        return unread_environment(read, note, directory);
+        return unread_environment(read, change, note, directory);
     }
     runtime_change_presence presence = holds_directory(&value, directory);
     spisor_status done = SPISOR_OUT_OF_MEMORY;
     if (presence != RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY) {
-        done = presence == RUNTIME_CHANGE_PRESENT ? SPISOR_OK : append_entry(key, &value, record);
+        done = presence == RUNTIME_CHANGE_PRESENT ? SPISOR_OK : append_entry(&store, &value, record);
     }
-    close_environment(key, &value);
+    close_environment(&store, &value);
     if (done == SPISOR_OUT_OF_MEMORY) {
         return run_out_of_memory(note, directory);
     }
-    return done == SPISOR_OK ? RUNTIME_CHANGE_DONE
-                             : fail(note, "the directory could not be added to the user's Path", directory);
+    return done == SPISOR_OK ? RUNTIME_CHANGE_DONE : fail(note, "the directory could not be added to the Path", directory);
 }
 
 runtime_change_presence runtime_path_entry_is_on_disk(const cJSON *record) {
-    HKEY key;
+    path_store store;
     path_value value;
-    spisor_status read = read_environment(&key, &value);
+    spisor_status read = read_environment(record, &store, &value);
     if (read != SPISOR_OK) {
         return read == SPISOR_OUT_OF_MEMORY ? RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY : RUNTIME_CHANGE_ABSENT;
     }
     runtime_change_presence on_disk = holds_directory(&value, runtime_json_text(record, "directory"));
-    close_environment(key, &value);
+    close_environment(&store, &value);
     return on_disk;
 }
 
-static int remove_entry(HKEY key, const path_value *value, const cJSON *record) {
-    wchar_t *entry = to_wide(runtime_json_text(record, "entry"));
+/** Takes the record's entry off the value: SPISOR_OK, also when it is gone already, SPISOR_REFUSED or OUT_OF_MEMORY. */
+static spisor_status remove_entry(const path_store *store, const path_value *value, const cJSON *record) {
+    const char *text = runtime_json_text(record, "entry");
+    wchar_t *entry = to_wide(text);
     if (entry == NULL) {
-        return 0;
+        return spisor_is_convertible_path(text) ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
     }
     entry_span span = last_entry(value->text, is_exact_entry, entry);
     spisor_memory_release(entry);
     if (!span.found) {
-        return 1;
+        return SPISOR_OK;
     }
     wchar_t *remaining = without_entry(value->text, span, is_flag_set(record, "separated"));
-    int removed = remaining != NULL && (remaining[0] == L'\0' && is_flag_set(record, "created")
-                                            ? delete_path_value(key)
-                                            : store_path_text(key, value->type, remaining));
+    spisor_status removed = SPISOR_OUT_OF_MEMORY;
+    if (remaining != NULL) {
+        removed = remaining[0] == L'\0' && is_flag_set(record, "created")
+                      ? delete_path_value(store)
+                      : store_path_text(store, value->type, remaining);
+    }
     spisor_memory_release(remaining);
     return removed;
 }
 
+int runtime_path_entry_place_file(const cJSON *record, char **file) {
+    const char *place = runtime_json_text(record, "place");
+    *file = place == NULL ? NULL : place_file(place);
+    return place == NULL || *file != NULL;
+}
+
 spisor_status runtime_path_entry_prepare_undo(runtime_path_entry_undo *undo) {
-    HKEY key;
+    path_store store;
     path_value value;
     undo->text = NULL;
     undo->type = REG_EXPAND_SZ;
     undo->present = 0;
-    spisor_status read = read_environment(&key, &value);
+    spisor_status read = read_environment(NULL, &store, &value);
     if (read != SPISOR_OK) {
         return read;
     }
     undo->text = value.text;
     undo->type = value.type;
     undo->present = value.present;
-    RegCloseKey(key);
+    close_store(&store);
     return SPISOR_OK;
 }
 
 int runtime_path_entry_restore(const runtime_path_entry_undo *undo) {
-    HKEY key = open_environment();
-    if (key == NULL) {
+    path_store store = {open_environment(), NULL};
+    if (store.key == NULL) {
         return 0;
     }
-    int restored = undo->present ? store_path_text(key, undo->type, undo->text) : delete_path_value(key);
-    RegCloseKey(key);
-    return restored;
+    spisor_status restored =
+        undo->present ? store_path_text(&store, undo->type, undo->text) : delete_path_value(&store);
+    close_store(&store);
+    return restored == SPISOR_OK;
 }
 
 void runtime_path_entry_release_undo(runtime_path_entry_undo *undo) {
@@ -467,21 +571,25 @@ runtime_change_reversal runtime_path_entry_reverse(const cJSON *record, int held
         return RUNTIME_CHANGE_REVERSED;
     }
     const char *directory = runtime_json_text(record, "directory");
-    HKEY key;
+    path_store store;
     path_value value;
-    spisor_status read = read_environment(&key, &value);
+    spisor_status read = read_environment(record, &store, &value);
     if (read == SPISOR_OUT_OF_MEMORY) {
         write_note(note, "memory ran out", directory);
         return RUNTIME_CHANGE_REVERSAL_OUT_OF_MEMORY;
     }
     if (read != SPISOR_OK) {
-        write_note(note, "the user's Path could not be read as a string value", directory);
+        write_note(note, unreadable_reason(record), directory);
         return RUNTIME_CHANGE_NOT_REVERSED;
     }
-    int removed = remove_entry(key, &value, record);
-    close_environment(key, &value);
-    if (!removed) {
-        write_note(note, "the directory could not be taken off the user's Path", directory);
+    spisor_status removed = remove_entry(&store, &value, record);
+    close_environment(&store, &value);
+    if (removed == SPISOR_OUT_OF_MEMORY) {
+        write_note(note, "memory ran out", directory);
+        return RUNTIME_CHANGE_REVERSAL_OUT_OF_MEMORY;
+    }
+    if (removed != SPISOR_OK) {
+        write_note(note, "the directory could not be taken off the Path", directory);
         return RUNTIME_CHANGE_NOT_REVERSED;
     }
     return RUNTIME_CHANGE_REVERSED;
