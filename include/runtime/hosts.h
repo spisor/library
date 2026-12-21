@@ -264,7 +264,10 @@ typedef struct runtime_hosts_definition {
      * @return OK; MALFORMED, also for a `layer_language` that is no language name: a lowercase letter, then lowercase
      * letters and digits in words joined by single hyphens, and never `spisor`; REFUSED when the host is not registered
      * or its registration carries no version or home, the settings cannot be read, the catalog lists no language-host
-     * item `<layer language>-host`, a planned plugin consumes a capability only a plugin of another layer provides, an
+     * item `<layer language>-host`, a planned plugin consumes a capability only plugins of other layers provide and the
+     * start runs one layer alone (an ACTION, in-process or non-session start) or no library both layers load publishes
+     * its contract, the layer imports from a layer that imports from it, the session's wire record cannot be made or
+     * read, an
      * ACTION's plugin runs in another layer, the loader's front door has no language, as hosts' layer_start refuses
      * one, or as updates' apply refuses;
      * OUT_OF_MEMORY, removing the run record this start wrote, and publishing no refusal. A refused or OUT_OF_MEMORY

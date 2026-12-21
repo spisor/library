@@ -598,31 +598,6 @@ static void each_layer_plans_only_the_plugins_of_its_language(void) {
     finish_base();
 }
 
-static void a_consumer_whose_only_provider_runs_in_the_other_layer_is_refused(void) {
-    start_world("start-split");
-    register_test_host("1.0.0");
-    require_front_door("consumer");
-    install_layered_plugin("consumer", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"forebay.provider\"]}", NULL);
-    install_layered_plugin("compiled-provider", FIXTURE, "{\"provides\":[\"forebay.provider\"],\"consumes\":[]}", NULL);
-    write_catalog();
-    write_settings(application_home,
-                   "{\"plugins\":{\"consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true}}}");
-    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
-    CHECK(started.status == SPISOR_REFUSED);
-    const char *message = text_at(started.tree, "message");
-    CHECK(message != NULL && strstr(message, "consumer (typescript)") != NULL);
-    CHECK(message != NULL && strstr(message, "compiled-provider (fixture-one)") != NULL);
-    expect_fix(started, "enable a provider of forebay.provider written in the consumer's language, or disable consumer",
-               "the split fix");
-    char *path = runtime_joined(state, "processes/" TEST_HOST ".ready.json");
-    cJSON *record = read_json_file(path);
-    check_text(text_at(record, "refused"), message, "the split refusal published");
-    cJSON_Delete(record);
-    spisor_memory_release(path);
-    cJSON_Delete(started.tree);
-    finish_base();
-}
-
 static void expect_refused_with(catalog_answer started, const char *message_part, const char *fix, const char *label) {
     const char *message = text_at(started.tree, "message");
     if (started.status != SPISOR_REFUSED || message == NULL || strstr(message, message_part) == NULL) {
@@ -970,6 +945,292 @@ static void each_layer_publishes_its_refusal_to_its_own_record_in_either_order(v
     }
 }
 
+#define PROVIDER_CAPABILITY "forebay.provider"
+#define PROVIDER_CONTRACT "[{\"capability\":\"" PROVIDER_CAPABILITY "\",\"description\":\"provider_description\"}]"
+#define FIXTURE_IDENTITY TEST_HOST "." FIXTURE
+
+/** A library declaring `contracts`, a JSON array, which the boot hints of both layers name. */
+static void load_contract_library_in_both_layers(const char *contracts) {
+    char directory[1500];
+    char declaration[1024];
+    char hint[2048];
+    snprintf(directory, sizeof directory, "%s/libraries/contract-library", scratch);
+    snprintf(declaration, sizeof declaration, "{\"id\":\"contract-library\",\"version\":\"1.0.0\",\"contracts\":%s}",
+             contracts);
+    write_in(directory, "library.json", declaration);
+    snprintf(hint, sizeof hint,
+             "{\"libraries\":{\"contract-library\":{\"version\":\"1.0.0\",\"directory\":\"%s\"}},\"host\":\"2.0.0\"}",
+             directory);
+    write_hint(LAYER, hint);
+    write_hint("fixture-one-host", hint);
+}
+
+/** The TypeScript front door consuming forebay.provider, which only a fixture-one plugin provides. */
+static void lay_out_crossing_world(const char *label, const char *contracts) {
+    start_world(label);
+    register_test_host("1.0.0");
+    require_front_door("consumer");
+    install_layered_plugin("consumer", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"" PROVIDER_CAPABILITY "\"]}",
+                           GREET_ACTION);
+    install_layered_plugin("compiled-provider", FIXTURE,
+                           "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
+    write_catalog();
+    write_settings(application_home,
+                   "{\"plugins\":{\"consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true}}}");
+    if (contracts != NULL) {
+        load_contract_library_in_both_layers(contracts);
+    }
+}
+
+/**
+ * The session start of TEST_HOST's layer of language, called directly, since the plan's crossings are runtime's own
+ * and never cross the hosts definition; its answer or NULL.
+ */
+static cJSON *start_session_layer(const char *layer_id, const char *language, cJSON **refusal) {
+    cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
+    cJSON *environment = environment_json();
+    runtime_hosts_start_request request = {environment, TEST_HOST, layer_id, "2.0.0", libraries, 1, 0, language,
+                                           NULL};
+    cJSON *started = runtime_hosts_start(&request, refusal);
+    cJSON_Delete(environment);
+    cJSON_Delete(libraries);
+    return started;
+}
+
+static cJSON *start_fixture_layer(cJSON **refusal) {
+    return start_session_layer("fixture-one-host", FIXTURE, refusal);
+}
+
+/** The front door's session start as a catalog answer, called directly as start_session_layer says. */
+static catalog_answer start_front_door(void) {
+    cJSON *refusal = NULL;
+    cJSON *started = start_session_layer(LAYER, TYPESCRIPT, &refusal);
+    catalog_answer answer = {started != NULL ? SPISOR_OK : refusal != NULL ? SPISOR_REFUSED : SPISOR_OUT_OF_MEMORY,
+                             started != NULL ? started : refusal};
+    if (started != NULL) {
+        cJSON_Delete(refusal);
+    }
+    return answer;
+}
+
+static int is_lowercase_hex(const char *text, size_t length) {
+    if (text == NULL || strlen(text) != length) {
+        return 0;
+    }
+    for (const char *at = text; *at != 0; at++) {
+        if (!((*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'f'))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static const char *first_text(const cJSON *tree, const char *array_path, const char *member) {
+    return text_at(cJSON_GetArrayItem(value_at(tree, array_path), 0), member);
+}
+
+static void the_front_door_imports_a_provider_of_another_layer_whose_contract_both_layers_load(void) {
+    lay_out_crossing_world("start-crossing", PROVIDER_CONTRACT);
+    catalog_answer front = start_front_door();
+    expect_success(front, "the importing front door's session start");
+    expect_member_json(front.tree, "plan/plugins", "{\"consumer\":\"1.0.0\"}", "the front door's own plugins");
+    CHECK(cJSON_GetArraySize(value_at(front.tree, "plan/crossings/imports")) == 1);
+    CHECK(cJSON_GetArraySize(value_at(front.tree, "plan/crossings/exports")) == 0);
+    const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
+    CHECK(endpoint != NULL && endpoint[0] != 0);
+    check_text(first_text(front.tree, "plan/crossings/imports", "identity"), FIXTURE_IDENTITY, "the exporter's identity");
+    const char *secret = text_at(value_at(front.tree, "plan/crossings"), "secret");
+    CHECK(is_lowercase_hex(secret, 64));
+
+    cJSON *refusal = NULL;
+    cJSON *other = start_fixture_layer(&refusal);
+    CHECK(other != NULL && refusal == NULL);
+    CHECK(cJSON_GetArraySize(value_at(other, "plan/crossings/exports")) == 1);
+    CHECK(cJSON_GetArraySize(value_at(other, "plan/crossings/imports")) == 0);
+    expect_json(value_at(cJSON_GetArrayItem(value_at(other, "plan/crossings/exports"), 0), "capabilities"),
+                "[\"" PROVIDER_CAPABILITY "\"]", "what the exporter serves");
+    check_text(first_text(other, "plan/crossings/exports", "endpoint"), endpoint == NULL ? "" : endpoint,
+               "the exporter listens where the importer connects");
+    check_text(text_at(value_at(other, "plan/crossings"), "secret"), secret == NULL ? "" : secret,
+               "one secret for the session");
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(other, "plan"));
+    cJSON_Delete(refusal);
+    cJSON_Delete(other);
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
+    cJSON_Delete(front.tree);
+    finish_base();
+}
+/**
+ * A consumer taking every implementation of a capability sees each layer's: a provider in its own language hides none
+ * of another's.
+ */
+static void a_consumer_imports_another_layer_s_provider_beside_one_of_its_own_language(void) {
+    lay_out_crossing_world("start-crossing-both", PROVIDER_CONTRACT);
+    install_layered_plugin("scripted-provider", TYPESCRIPT,
+                           "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
+    write_catalog();
+    write_settings(application_home,
+                   "{\"plugins\":{\"consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true},"
+                   "\"scripted-provider\":{\"enabled\":true}}}");
+    catalog_answer front = start_front_door();
+    expect_success(front, "the front door's session start");
+    expect_member_json(front.tree, "plan/plugins", "{\"consumer\":\"1.0.0\",\"scripted-provider\":\"1.0.0\"}",
+                       "its own provider beside the consumer");
+    CHECK(cJSON_GetArraySize(value_at(front.tree, "plan/crossings/imports")) == 1);
+    check_text(first_text(front.tree, "plan/crossings/imports", "identity"), FIXTURE_IDENTITY,
+               "the other layer's provider imported too");
+    cJSON *refusal = NULL;
+    cJSON *other = start_fixture_layer(&refusal);
+    CHECK(other != NULL && cJSON_GetArraySize(value_at(other, "plan/crossings/exports")) == 1);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(other, "plan"));
+    cJSON_Delete(refusal);
+    cJSON_Delete(other);
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
+    cJSON_Delete(front.tree);
+    finish_base();
+}
+
+static void expect_refusal_containing(const cJSON *refusal, const char *part, const char *label) {
+    const char *message = text_at(refusal, "message");
+    if (message == NULL || strstr(message, part) == NULL) {
+        fprintf(stderr, "%s: expected a refusal naming \"%s\", got \"%s\"\n", label, part,
+                message == NULL ? "(none)" : message);
+        check_failures++;
+    }
+}
+
+/** The front door's crossings as {endpoint, secret}, its start's plan undone so the session ends; freed. */
+static cJSON *one_session_s_crossing(void) {
+    catalog_answer front = start_front_door();
+    expect_success(front, "a session start");
+    cJSON *crossing = cJSON_CreateObject();
+    cJSON_AddStringToObject(crossing, "endpoint", first_text(front.tree, "plan/crossings/imports", "endpoint") == NULL
+                                                      ? ""
+                                                      : first_text(front.tree, "plan/crossings/imports", "endpoint"));
+    cJSON_AddStringToObject(crossing, "secret", text_at(value_at(front.tree, "plan/crossings"), "secret") == NULL
+                                                    ? ""
+                                                    : text_at(value_at(front.tree, "plan/crossings"), "secret"));
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
+    cJSON_Delete(front.tree);
+    return crossing;
+}
+
+static void each_session_crosses_through_an_endpoint_and_a_secret_of_its_own(void) {
+    lay_out_crossing_world("start-crossing-sessions", PROVIDER_CONTRACT);
+    cJSON *first = one_session_s_crossing();
+    cJSON *second = one_session_s_crossing();
+    CHECK(strcmp(text_at(first, "endpoint"), text_at(second, "endpoint")) != 0);
+    CHECK(strcmp(text_at(first, "secret"), text_at(second, "secret")) != 0);
+    cJSON *refusal = NULL;
+    cJSON *late = start_fixture_layer(&refusal);
+    CHECK(late == NULL);
+    expect_refusal_containing(refusal, "no longer runs", "an exporter starting after its session ended");
+    cJSON_Delete(refusal);
+    cJSON_Delete(late);
+    cJSON_Delete(first);
+    cJSON_Delete(second);
+    finish_base();
+}
+
+#if !defined(_WIN32)
+static int mode_of(const char *path) {
+    struct stat found;
+    return lstat(path, &found) == 0 ? (int)(found.st_mode & 0777) : -1;
+}
+#endif
+
+static void the_session_s_wire_record_and_folder_are_the_user_s_alone(void) {
+    lay_out_crossing_world("start-crossing-private", PROVIDER_CONTRACT);
+    catalog_answer front = start_front_door();
+    expect_success(front, "the front door's session start");
+    char *folder = runtime_joined(state, "wire");
+    char *record = runtime_joined(state, "wire/" TEST_HOST ".json");
+    cJSON *recorded = read_json_file(record);
+    check_text(text_at(recorded, "secret"), text_at(value_at(front.tree, "plan/crossings"), "secret"),
+               "the secret recorded with the run");
+    check_text(text_at(recorded, "runRecord"), text_at(value_at(front.tree, "plan"), "runRecord"),
+               "the run the record belongs to");
+#if !defined(_WIN32)
+    CHECK(mode_of(folder) == 0700);
+    CHECK(mode_of(record) == 0600);
+    const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
+    CHECK(endpoint != NULL && strncmp(endpoint, folder, strlen(folder)) == 0);
+#else
+    const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
+    CHECK(endpoint != NULL && strncmp(endpoint, "\\\\.\\pipe\\spisor-", 16) == 0);
+#endif
+    cJSON_Delete(recorded);
+    spisor_memory_release(record);
+    spisor_memory_release(folder);
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
+    cJSON_Delete(front.tree);
+    finish_base();
+}
+
+/** A socket path the kernel would truncate names another socket than the one the exporter listens at. */
+static void a_socket_path_past_the_platform_s_limit_is_refused_naming_it(void) {
+#if defined(_WIN32)
+    fputs("a_socket_path_past_the_platform_s_limit_is_refused_naming_it: a pipe name has no such limit\n", stderr);
+#else
+    lay_out_crossing_world("start-crossing-long", PROVIDER_CONTRACT);
+    char longer[sizeof state];
+    snprintf(longer, sizeof longer, "%s/%0120d", state, 0);
+    snprintf(state, sizeof state, "%s", longer);
+    register_test_host("1.0.0");
+    catalog_answer front = start_front_door();
+    expect_refused_with(front, "longer than the", "set SPISOR_STATE to a shorter folder, then try again",
+                        "a socket path past the limit");
+    const char *message = text_at(front.tree, "message");
+    CHECK(message != NULL && strstr(message, longer) != NULL);
+    cJSON_Delete(front.tree);
+    finish_base();
+#endif
+}
+
+static void a_consumer_whose_provider_s_contract_no_library_of_both_layers_publishes_is_refused(void) {
+    lay_out_crossing_world("start-split", NULL);
+    catalog_answer started = start_front_door();
+    CHECK(started.status == SPISOR_REFUSED);
+    const char *message = text_at(started.tree, "message");
+    CHECK(message != NULL && strstr(message, "consumer (typescript)") != NULL);
+    CHECK(message != NULL && strstr(message, "compiled-provider (fixture-one)") != NULL);
+    CHECK(message != NULL && strstr(message, "publishes the contract of " PROVIDER_CAPABILITY) != NULL);
+    expect_fix(started,
+               "load a library declaring " PROVIDER_CAPABILITY " among its contracts in both layers, enable a provider "
+               "written in the consumer's language, or disable consumer",
+               "the missing contract's fix");
+    char *path = runtime_joined(state, "processes/" TEST_HOST ".ready.json");
+    cJSON *record = read_json_file(path);
+    check_text(text_at(record, "refused"), message, "the refusal published");
+    cJSON_Delete(record);
+    spisor_memory_release(path);
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+static void layers_importing_from_each_other_are_refused(void) {
+    lay_out_two_split_layers("start-crossing-cycle");
+    load_contract_library_in_both_layers("[{\"capability\":\"x\",\"description\":\"x_description\"},"
+                                         "{\"capability\":\"y\",\"description\":\"y_description\"}]");
+    catalog_answer started = start_front_door();
+    expect_refused_with(started, "the typescript layer imports x from the fixture-one layer, which imports from it in turn",
+                        "enable providers so the calls cross one way between the layers, or disable scripted-consumer",
+                        "a cycle of imports");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+static void an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refused(void) {
+    lay_out_crossing_world("start-crossing-action", PROVIDER_CONTRACT);
+    catalog_answer started = start_layer_in(environment_json(), 0, TYPESCRIPT, "consumer");
+    expect_refused_with(started, "a start that runs one layer alone carries no call between layers",
+                        "enable a provider of " PROVIDER_CAPABILITY
+                        " written in the consumer's language, or disable consumer",
+                        "an action that would cross");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
 int main(void) {
     one_session_applies_once_and_the_other_layer_reuses_its_run();
     the_front_door_s_session_start_records_the_other_layer_s_item_at_its_hinted_version();
@@ -978,7 +1239,14 @@ int main(void) {
     an_action_of_a_plugin_in_the_other_layer_is_refused_naming_its_layer();
     a_run_identity_may_carry_its_layer_after_a_dot();
     each_layer_plans_only_the_plugins_of_its_language();
-    a_consumer_whose_only_provider_runs_in_the_other_layer_is_refused();
+    the_front_door_imports_a_provider_of_another_layer_whose_contract_both_layers_load();
+    each_session_crosses_through_an_endpoint_and_a_secret_of_its_own();
+    a_consumer_imports_another_layer_s_provider_beside_one_of_its_own_language();
+    the_session_s_wire_record_and_folder_are_the_user_s_alone();
+    a_socket_path_past_the_platform_s_limit_is_refused_naming_it();
+    a_consumer_whose_provider_s_contract_no_library_of_both_layers_publishes_is_refused();
+    layers_importing_from_each_other_are_refused();
+    an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refused();
     an_unknown_layer_language_is_malformed();
     a_start_no_language_can_hold_the_front_door_of_is_refused();
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
