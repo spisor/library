@@ -503,6 +503,95 @@ static void every_later_operation_refuses_with_no_run(void) {
     CHECK(host->stop(host->context, NULL, NULL) == WEIVEL_STATUS_MALFORMED);
 }
 
+#define CROSSING_CAPABILITY "x"
+#define PROVIDER_MANIFEST                                                                                          \
+    "{\"id\": \"provider\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", \"entry\": \"index.js\", "      \
+    "\"capabilities\": {\"provides\": [\"" CROSSING_CAPABILITY "\"], \"consumes\": []}}"
+#define CONSUMER_MANIFEST                                                                                          \
+    "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
+    "\"capabilities\": {\"provides\": [], \"consumes\": [\"" CROSSING_CAPABILITY "\"]}}"
+
+/** Adds to `<language>-host`'s hint, made at 2.0.0 when it has none, a library declaring the crossing's contract. */
+static void hint_contract_library(const char *language) {
+    char rest[256];
+    char directory[1600];
+    snprintf(rest, sizeof rest, "hosts/%s-host.json", language);
+    char *path = runtime_joined(cache, rest);
+    cJSON *hint = spisor_probe_file(path) == SPISOR_FILE_PRESENT ? read_json_file(path) : NULL;
+    if (hint == NULL) {
+        hint = parsed("{\"host\": \"2.0.0\", \"libraries\": {}}");
+    }
+    snprintf(directory, sizeof directory, "%s/contract-library", scratch);
+    write_in(directory, "library.json",
+             "{\"id\": \"contract-library\", \"version\": \"1.0.0\", \"contracts\": [{\"capability\": \""
+             CROSSING_CAPABILITY "\", \"description\": \"x_description\"}]}");
+    cJSON *library = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(hint, "libraries"), "contract-library");
+    cJSON_AddStringToObject(library, "version", "1.0.0");
+    cJSON_AddStringToObject(library, "directory", directory);
+    char *text = cJSON_PrintUnformatted(hint);
+    write_in(cache, rest, text);
+    cJSON_free(text);
+    cJSON_Delete(hint);
+    spisor_memory_release(path);
+}
+
+/** A loader whose fixture-one front door provides x, which its TypeScript plugin `a` consumes, the contract in both. */
+static void lay_out_exporting_front_door(const char *label) {
+    start_host_world(label);
+    list_language_host_item("fixture-one", "native");
+    install_plugin("provider", PROVIDER_MANIFEST);
+    install_plugin("a", CONSUMER_MANIFEST);
+    hint_contract_library(LAYER_LANGUAGE);
+    hint_contract_library("fixture-one");
+    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", "{\"plugins\": [\"provider\"]}");
+    cJSON *settings = settings_with("{\"plugins\": {\"a\": {\"enabled\": true}, \"provider\": {\"enabled\": true}}}");
+    char *text = cJSON_PrintUnformatted(settings);
+    write_in(application_home, "config/settings.json", text);
+    cJSON_free(text);
+    cJSON_Delete(settings);
+}
+
+static void an_exporting_layer_s_plan_carries_its_export_and_the_session_s_secret(void) {
+    const char *arguments[2] = {"fixture-one", LOADER};
+    lay_out_exporting_front_door("exporting");
+    started_run run = start_with(arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_OK);
+    CHECK(run.plan.export_count == 1 && run.plan.import_count == 0 && run.plan.imports == NULL);
+    if (run.plan.export_count == 1) {
+        const weivel_standard_host_export *export = &run.plan.exports[0];
+        CHECK(export->capability_count == 1 && strcmp(export->capabilities[0], CROSSING_CAPABILITY) == 0);
+        CHECK(export->endpoint != NULL && export->endpoint[0] != 0);
+        CHECK(export->secret != NULL && export->secret_length == 32);
+    }
+    release_run(&run);
+    CHECK(run.plan.exports == NULL && run.plan.export_count == 0);
+    if (run.status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    finish_base();
+}
+
+/** A plan ending before export_count, as a program compiled before crossings, would run without them. */
+static void a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_imports(void) {
+    const char *arguments[2] = {"fixture-one", LOADER};
+    const weivel_standard_host *host = host_definition();
+    weivel_standard_service_refusal refusal;
+    older_plan older;
+    lay_out_exporting_front_door("exporting-older");
+    weivel_status status = start_older(arguments, 2, &older, &refusal);
+    CHECK(status == WEIVEL_STATUS_REFUSED);
+    CHECK(refusal.detail != NULL && strstr(refusal.detail, "holds no exports and imports") != NULL);
+    CHECK(older.plan.storage == NULL && older.plan.mode == 0);
+    CHECK(is_untouched_past_its_size(&older));
+    host->release_plan(host->context, &older.plan);
+    host->release_refusal(host->context, &refusal);
+    CHECK(run_record_count() == 0);
+    if (status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    finish_base();
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     a_serve_start_plans_the_hinted_libraries_and_the_installed_plugin();
@@ -522,5 +611,7 @@ int main(void) {
     an_unregistered_loader_is_refused();
     a_second_start_before_its_stop_is_refused();
     every_later_operation_refuses_with_no_run();
+    an_exporting_layer_s_plan_carries_its_export_and_the_session_s_secret();
+    a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_imports();
     return check_summary("standard_host_test");
 }
