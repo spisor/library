@@ -33,14 +33,8 @@ typedef struct runtime_places {
 } runtime_places;
 
 /**
- * The folder SPISOR_PATH_ENTRIES in environment names for a host's PATH entries in place of the user's own PATH,
- * borrowed from environment, or NULL when it names no absolute path for the OS windows names.
- */
-const char *runtime_path_entries_of(int windows, const cJSON *environment);
-
-/**
  * Fills places with the four spisor places for the OS named by windows and macos (neither means
- * Linux), under user_home, and path_entries with runtime_path_entries_of, NULL for the user's own PATH.
+ * Linux), under user_home, and path_entries with SPISOR_PATH_ENTRIES, NULL for the user's own PATH.
  * An override in environment (SPISOR_HOME, SPISOR_STATE, SPISOR_CACHE,
  * SPISOR_SECRETS, SPISOR_PATH_ENTRIES) or, on Linux only, XDG_STATE_HOME and XDG_CACHE_HOME, is used only when it is a
  * non-empty absolute path for that OS and is ignored otherwise. Answers RUNTIME_PLACES_OK,

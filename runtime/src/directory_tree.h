@@ -53,6 +53,12 @@ typedef enum runtime_entry_kind {
 runtime_entry_kind runtime_probe_entry(const char *path);
 
 /**
+ * As runtime_probe_entry, but of what a link at path leads to: a link to a folder is DIRECTORY, a dangling one
+ * MISSING.
+ */
+runtime_entry_kind runtime_probe_followed(const char *path);
+
+/**
  * Whether a real file stands at path itself, never following a link: a symbolic link, or on Windows any reparse
  * point, is no real file whatever it points at.
  */

@@ -967,6 +967,66 @@ static void the_first_command_puts_the_shims_on_path_until_the_last_host_goes(vo
     CHECK(runtime_probe_entry(place.shims) == RUNTIME_ENTRY_MISSING);
 }
 
+/** A request of name for host whose environment sets SPISOR_PATH_ENTRIES to entries, or leaves it unset for NULL. */
+static cJSON *request_placed_at(const scratch *place, const char *host, const char *name, const char *entries) {
+    char search[2500];
+    default_search(place, search, sizeof search);
+    cJSON *request = naming_request(place, host, search, name, "tool");
+    cJSON *environment = cJSON_GetObjectItemCaseSensitive(request, "environment");
+    cJSON_DeleteItemFromObjectCaseSensitive(environment, "SPISOR_PATH_ENTRIES");
+    if (entries != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_PATH_ENTRIES", entries);
+    }
+    return request;
+}
+
+static int is_refused_for_the_place(answer result, spisor_status expected, const char *value, const char *what) {
+    char named[1400];
+    snprintf(named, sizeof named, "SPISOR_PATH_ENTRIES is \"%s\"", value);
+    int said = strstr(result.detail, named) != NULL && strstr(result.fix, "an absolute existing folder") != NULL &&
+               strstr(result.fix, "unset it") != NULL;
+    if (!said) {
+        fprintf(stderr, "%s: detail %s | fix %s\n", what, result.detail, result.fix);
+    }
+    return is_refused_as(result, expected, what) && said;
+}
+
+typedef struct unusable_place {
+    const char *value;
+    spisor_status refused_as;
+} unusable_place;
+
+static void a_place_variable_naming_no_usable_folder_is_refused_and_changes_nothing(void) {
+    scratch place;
+    fresh_scratch(&place, "unusable-place");
+    register_host(&place, "alpha", 0);
+    char missing[1300];
+    char file[1300];
+    snprintf(missing, sizeof missing, "%s/not-made", place.directory);
+    snprintf(file, sizeof file, "%s/a-file", place.directory);
+    CHECK(spisor_replace_file(file, (const uint8_t *)"x", 1) == SPISOR_OK);
+    const unusable_place cases[] = {{"", SPISOR_MALFORMED},
+                                     {"relative/entries", SPISOR_MALFORMED},
+                                     {missing, SPISOR_REFUSED},
+                                     {file, SPISOR_REFUSED}};
+    char *before = machine_snapshot(&place);
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        const unusable_place *unusable = &cases[index];
+        answer requested = call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "oc", unusable->value));
+        CHECK(is_refused_for_the_place(requested, unusable->refused_as, unusable->value, "request"));
+        answer added = call(COMMANDS_ADD, request_placed_at(&place, "alpha", "ad", unusable->value));
+        CHECK(is_refused_for_the_place(added, unusable->refused_as, unusable->value, "add"));
+    }
+    char *after = machine_snapshot(&place);
+    CHECK(check_text(after, before, "the machine after requests naming no usable place"));
+    spisor_memory_release(before);
+    spisor_memory_release(after);
+    CHECK(runtime_probe_entry(place.shims) == RUNTIME_ENTRY_MISSING);
+    CHECK(runtime_probe_entry(missing) == RUNTIME_ENTRY_MISSING);
+    CHECK(path_entry_count(&place, "alpha") == 0);
+    CHECK(reverse_host(&place, "alpha"));
+}
+
 #ifdef _WIN32
 /** The runtime-launcher.exe beside this test, the source every Windows shim is copied from. */
 static void launcher_beside_test(wchar_t *path, DWORD size) {
@@ -1090,6 +1150,7 @@ int main(void) {
     a_defective_argument_is_refused_and_changes_nothing();
     a_rerequest_rewrites_the_held_command_and_reversal_restores_the_machine();
     the_first_command_puts_the_shims_on_path_until_the_last_host_goes();
+    a_place_variable_naming_no_usable_folder_is_refused_and_changes_nothing();
     a_rerequest_never_touches_a_user_s_old_copy_of_a_file_that_is_no_executable();
 #ifdef _WIN32
     a_rerequest_removes_what_a_replace_set_aside_for_a_running_image();

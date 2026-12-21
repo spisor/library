@@ -71,12 +71,8 @@ static int resolve_defaults(int windows, int macos, const char *user_home, const
     return RUNTIME_PLACES_OK;
 }
 
-const char *runtime_path_entries_of(int windows, const cJSON *environment) {
-    return usable_override(environment, RUNTIME_PATH_ENTRIES_VARIABLE, windows);
-}
-
 static int place_path_entries(int windows, const cJSON *environment, runtime_places *places) {
-    const char *path_entries = runtime_path_entries_of(windows, environment);
+    const char *path_entries = usable_override(environment, RUNTIME_PATH_ENTRIES_VARIABLE, windows);
     places->path_entries = path_entries == NULL ? NULL : spisor_copy_text(path_entries);
     return path_entries == NULL || places->path_entries != NULL;
 }

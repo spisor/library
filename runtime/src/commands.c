@@ -637,10 +637,50 @@ static int apply_change(command_call *call, cJSON *change) {
     return refuse(call, "fix the cause and ask for the command again", "%s", outcome.reason);
 }
 
-static cJSON *path_entry_change(const command_call *call, const char *home) {
+#define PLACE_FIX \
+    "set " RUNTIME_PATH_ENTRIES_VARIABLE " to an absolute existing folder, or unset it for the user's own PATH"
+
+static int refuse_place(command_call *call, spisor_status failure, const char *value, const char *defect) {
+    snprintf(call->reason, sizeof call->reason, RUNTIME_PATH_ENTRIES_VARIABLE " is \"%s\", %s", value, defect);
+    call->fix = PLACE_FIX;
+    call->failure = failure;
+    return 0;
+}
+
+static const char *folder_defect(runtime_entry_kind found) {
+    if (found == RUNTIME_ENTRY_MISSING) {
+        return "which names no existing folder";
+    }
+    return found == RUNTIME_ENTRY_OTHER ? "which names something that is not a folder"
+                                        : "which names a folder that could not be checked";
+}
+
+/** Whether value, as SPISOR_PATH_ENTRIES gives it, names an absolute existing folder; refused otherwise. */
+static int is_usable_place(command_call *call, const char *value) {
+    if (value[0] == '\0' || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, value)) {
+        return refuse_place(call, SPISOR_MALFORMED, value, "which is not an absolute path");
+    }
+    runtime_entry_kind found = runtime_probe_followed(value);
+    if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+        return out_of_memory(call);
+    }
+    return found == RUNTIME_ENTRY_DIRECTORY || refuse_place(call, SPISOR_REFUSED, value, folder_defect(found));
+}
+
+/**
+ * The place the call's SPISOR_PATH_ENTRIES names, NULL in *place when it is unset, meaning the user's own PATH.
+ *
+ * @implNote Refused rather than read as unset when it is set but unusable, as the other places' overrides are: here
+ * the fallback is the user's own PATH, the one thing a caller setting it means to keep untouched.
+ */
+static int chosen_place(command_call *call, const char **place) {
+    *place = environment_value(call->request->environment, RUNTIME_PATH_ENTRIES_VARIABLE);
+    return *place == NULL || is_usable_place(call, *place);
+}
+
+static cJSON *path_entry_change(const command_call *call, const char *home, const char *place) {
     cJSON *change = change_of("path-entry", "directory", call->shims);
     const char *shell = environment_value(call->request->environment, "SHELL");
-    const char *place = runtime_path_entries_of(RUNTIME_HOST_IS_WINDOWS, call->request->environment);
     if (change != NULL && (cJSON_AddStringToObject(change, "home", home) == NULL ||
                            (shell != NULL && cJSON_AddStringToObject(change, "shell", shell) == NULL) ||
                            (place != NULL && cJSON_AddStringToObject(change, "place", place) == NULL))) {
@@ -669,8 +709,9 @@ static int make_shim(command_call *call, const char *name) {
         return refuse_malformed(call, "send the user's home as an absolute path", "%s",
                                 "the call carries no usable home");
     }
-    return apply_change(call, change_of("directory", "path", call->shims)) &&
-           apply_change(call, path_entry_change(call, home)) && write_shim(call, name);
+    const char *place;
+    return chosen_place(call, &place) && apply_change(call, change_of("directory", "path", call->shims)) &&
+           apply_change(call, path_entry_change(call, home, place)) && write_shim(call, name);
 }
 
 static int load_registration(command_call *call) {
