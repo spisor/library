@@ -298,10 +298,10 @@ static void lists_each_staged_kind_per_platform_and_spisor_host_as_a_host(void) 
 
 /**
  * A weivel/typescript checkout as the typescript-host script reads one: its package.json naming the Node it needs, a
- * bundler whose program word writes the two program files and prints their paths, and koffi with this platform's
- * prebuilt and another's.
+ * bundler whose program word writes the two program files and prints their paths, koffi with this platform's
+ * prebuilt and another's, and the wire's addon its build left in native/ unless without_addon.
  */
-static char *fake_checkout(const char *engine) {
+static char *fake_checkout_built(const char *engine, int without_addon) {
     char *checkout = in_base("typescript");
     char package[256];
     snprintf(package, sizeof package, "{\"type\": \"module\", \"engines\": {\"node\": \"%s\"}}", engine);
@@ -326,7 +326,14 @@ static char *fake_checkout(const char *engine) {
     snprintf(rest, sizeof rest, "node_modules/koffi/build/koffi/%s/koffi.node", triplet);
     write_in(checkout, rest, "this platform's koffi");
     write_in(checkout, "node_modules/koffi/build/koffi/" OTHER_TRIPLET "/koffi.node", "another platform's koffi");
+    if (!without_addon) {
+        write_in(checkout, "native/weivel_addon.node", "this platform's addon");
+    }
     return checkout;
+}
+
+static char *fake_checkout(const char *engine) {
+    return fake_checkout_built(engine, 0);
 }
 
 /** The builds of a pin: platform's one, its archive at url with sha256. */
@@ -422,6 +429,7 @@ static void expect_typescript_bundle_files(const char *directory) {
     expect_file(directory, "node_modules/koffi/package.json", "{\"name\": \"koffi\", \"version\": \"2.16.3\"}");
     expect_file(directory, "node_modules/koffi/index.js", "module.exports = {};\n");
     expect_file(directory, "node_modules/koffi/LICENSE.txt", "MIT");
+    expect_file(directory, "weivel_addon.node", "this platform's addon");
     CHECK(!exists_in(directory, "node_modules/koffi/build/koffi/" OTHER_TRIPLET));
     CHECK(!exists_in(directory, "node_modules/koffi/src"));
 }
@@ -458,7 +466,7 @@ static void expect_catalog_of_one_typescript_host(const char *directory) {
     const cJSON *files = platform_files(catalog, "typescript-host", "9.8.7");
     snprintf(rest, sizeof rest, "node_modules/koffi/build/koffi/%s/koffi.node", triplet);
     CHECK(cJSON_HasObjectItem(files, "host.json") && cJSON_HasObjectItem(files, "weivel-host.mjs") &&
-          cJSON_HasObjectItem(files, rest));
+          cJSON_HasObjectItem(files, "weivel_addon.node") && cJSON_HasObjectItem(files, rest));
     cJSON_Delete(catalog);
 }
 
@@ -530,6 +538,22 @@ static void the_target_refuses_a_build_that_is_not_an_https_archive_with_a_sha25
     expect_typescript_host_refused("short-sha", ">=22.18.0",
                                    builds_of(runtime_platform_key(), "https://nodejs.org/node.zip", "aa"),
                                    "not a sha256");
+}
+
+/** A checkout whose build left no addon would stage a program that refuses every crossing its plan names. */
+static void the_target_refuses_a_checkout_whose_build_left_no_wire_addon(void) {
+    start_case("no-addon");
+    char *checkout = fake_checkout_built(">=22.18.0", 1);
+    program run;
+    CHECK(stage_typescript_host(checkout, &run) != 0);
+    char *message = unwrapped(run.err);
+    expect_contains(message, "native/weivel_addon.node does not exist", "names the missing addon");
+    expect_contains(message, "npm run build", "names how to build it");
+    spisor_memory_release(message);
+    CHECK(!exists_in(base_folder, "bundle"));
+    program_free(&run);
+    spisor_memory_release(checkout);
+    finish_case();
 }
 
 static void the_target_refuses_a_pin_with_no_build_for_this_platform(void) {
@@ -1322,6 +1346,7 @@ int main(int count, char **arguments) {
     the_target_refuses_an_engine_that_names_no_lower_bound();
     the_target_refuses_a_build_that_is_not_an_https_archive_with_a_sha256();
     the_target_refuses_a_pin_with_no_build_for_this_platform();
+    the_target_refuses_a_checkout_whose_build_left_no_wire_addon();
     the_c_host_target_stages_weivel_host_beside_the_libraries_it_links_as_the_host_of_c();
     the_c_host_target_refuses_a_library_that_is_no_file_staging_nothing();
     return summary_with_links("stage_bundle_test");
