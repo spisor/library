@@ -728,8 +728,10 @@ is weivel/typescript's program bundle, staged by the build target `typescript_ho
 `bundles/typescript-host` beside `spisor-host`'s bundles. The target runs `host/bundle/typescript_host_bundle.cmake`,
 which runs `node <checkout>/dist/bundle/bin.js program` on the `node` on the `PATH`, so it is not built by default and
 needs `siblings/typescript` (or `SPISOR_WEIVEL_TYPESCRIPT_DIR`) installed and built with `npm ci` and `npm run build`.
-It copies koffi's package with this platform's prebuilt only, writes the host data, and calls `stage-bundle
-language-host` with `weivel-host.mjs` as the entry and `weivel-host-in-process.mjs` and `node_modules/koffi` as its
+It copies koffi's package with this platform's prebuilt only and the wire's addon `native/weivel_addon.node` the
+checkout's build left, where the bundled program looks for it beside itself to carry a plan's exports and imports,
+refusing a checkout whose build left none, writes the host data, and calls `stage-bundle language-host` with
+`weivel-host.mjs` as the entry and `weivel-host-in-process.mjs`, `node_modules/koffi` and `weivel_addon.node` as its
 files. The host data carries `inProcessEntry` and the Node every JavaScript host runs on, `node {pinned, minimum,
 builds}`: the pin and each platform's archive with its SHA-256 come from `host/bundle/node.json`, copied from
 nodejs.org's `SHASUMS256.txt` and never computed from a download, and the minimum, the lowest Node a `PATH` may offer

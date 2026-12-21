@@ -1,6 +1,7 @@
 # Prepares typescript-host's inputs and stages it through stage-bundle's language-host mode, which names no language:
 # weivel/typescript's program bundled by its own weivel-bundle, koffi's package with this platform's prebuilt alone,
-# and host data carrying the in-process entry and the Node pin checked against the checkout's engines.node.
+# the wire's addon the checkout's build left in native/, where the bundled program looks beside itself, and host data
+# carrying the in-process entry and the Node pin checked against the checkout's engines.node.
 #
 # cmake -DSTAGE_BUNDLE=<stage-bundle> -DDIRECTORY=<bundle> -DVERSION=<version> -DCHECKOUT=<weivel/typescript>
 #       -DNODE_PIN=<node.json> -DCORE=<weivel_core> -DSTANDARD=<weivel_standard> -DSCRATCH=<inputs folder>
@@ -138,6 +139,13 @@ function(copy_koffi platform)
     endforeach()
 endfunction()
 
+function(check_addon)
+    if(NOT EXISTS "${CHECKOUT}/native/weivel_addon.node")
+        message(FATAL_ERROR "typescript-host: ${CHECKOUT}/native/weivel_addon.node does not exist: build the checkout "
+            "with npm run build, which builds the wire's addon for this platform")
+    endif()
+endfunction()
+
 function(write_host_data path pin minimum)
     json_text("${pin}" pinned pinned)
     json_text("${pin}" builds builds)
@@ -155,15 +163,17 @@ platform_key(platform)
 read_minimum(minimum)
 read_json("${NODE_PIN}" pin)
 check_pin("${pin}" "${minimum}" "${platform}")
+check_addon()
 file(REMOVE_RECURSE "${SCRATCH}")
 file(MAKE_DIRECTORY "${SCRATCH}")
 run_bundler()
 copy_koffi("${platform}")
+file(COPY "${CHECKOUT}/native/weivel_addon.node" DESTINATION "${SCRATCH}")
 set(host_data "${SCRATCH}.host-data.json")
 write_host_data("${host_data}" "${pin}" "${minimum}")
 execute_process(COMMAND "${STAGE_BUNDLE}" language-host "${DIRECTORY}" "${VERSION}" typescript javascript
     weivel-host.mjs "${host_data}" "${CORE}" "${STANDARD}" weivel-host-in-process.mjs node_modules/koffi
-    WORKING_DIRECTORY "${SCRATCH}" RESULT_VARIABLE staged)
+    weivel_addon.node WORKING_DIRECTORY "${SCRATCH}" RESULT_VARIABLE staged)
 if(NOT staged EQUAL 0)
     message(FATAL_ERROR "typescript-host: stage-bundle language-host answered ${staged}")
 endif()
