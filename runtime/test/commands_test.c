@@ -1027,6 +1027,44 @@ static void a_place_variable_naming_no_usable_folder_is_refused_and_changes_noth
     CHECK(reverse_host(&place, "alpha"));
 }
 
+static int placed_entry_count(const scratch *place, const char *host) {
+    cJSON *registration = loaded(place, host);
+    int count = 0;
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(registration, "changes")) {
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "kind"));
+        count += kind != NULL && strcmp(kind, "path-entry") == 0 &&
+                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "place")) != NULL;
+    }
+    cJSON_Delete(registration);
+    return count;
+}
+
+static void a_state_kept_in_a_place_stays_there_when_a_call_does_not_name_it(void) {
+    scratch place;
+    fresh_scratch(&place, "kept-place");
+    register_host(&place, "alpha", 0);
+    register_host(&place, "beta", 0);
+    char *home_before = tree_snapshot(place.home, NULL);
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "oc", place.entries)), "placed request"));
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "oc", NULL)), "the same, unplaced"));
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "alpha", "od", NULL)), "another name, unplaced"));
+    CHECK(succeeds(call(COMMANDS_ADD, request_placed_at(&place, "alpha", "ad", NULL)), "an add, unplaced"));
+    CHECK(succeeds(call(COMMANDS_REQUEST, request_placed_at(&place, "beta", "bc", NULL)), "another host, unplaced"));
+    CHECK(has_shim(&place, "oc") && has_shim(&place, "od") && has_shim(&place, "ad") && has_shim(&place, "bc"));
+    CHECK(path_entry_count(&place, "alpha") == 1 && placed_entry_count(&place, "alpha") == 1);
+    CHECK(path_entry_count(&place, "beta") == 1 && placed_entry_count(&place, "beta") == 1);
+    CHECK(shims_on_path(&place));
+    char *home_after = tree_snapshot(place.home, NULL);
+    CHECK(check_text(home_after, home_before, "the home after unplaced calls in a placed state"));
+    spisor_memory_release(home_before);
+    spisor_memory_release(home_after);
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(shims_on_path(&place));
+    CHECK(reverse_host(&place, "beta"));
+    CHECK(!shims_on_path(&place));
+}
+
 #ifdef _WIN32
 /** The runtime-launcher.exe beside this test, the source every Windows shim is copied from. */
 static void launcher_beside_test(wchar_t *path, DWORD size) {
@@ -1151,6 +1189,7 @@ int main(void) {
     a_rerequest_rewrites_the_held_command_and_reversal_restores_the_machine();
     the_first_command_puts_the_shims_on_path_until_the_last_host_goes();
     a_place_variable_naming_no_usable_folder_is_refused_and_changes_nothing();
+    a_state_kept_in_a_place_stays_there_when_a_call_does_not_name_it();
     a_rerequest_never_touches_a_user_s_old_copy_of_a_file_that_is_no_executable();
 #ifdef _WIN32
     a_rerequest_removes_what_a_replace_set_aside_for_a_running_image();

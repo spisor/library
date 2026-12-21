@@ -435,7 +435,11 @@ user's own PATH, so an install with every place given touches nothing of the use
 its call carries and records it on each `path-entry` as its `place`. Unlike the other overrides, `commands` never
 passes over one that is set but unusable: an empty or relative value, a missing folder or something that is not a
 folder is refused, the message naming the variable and its value, since passing it over would write the user's own
-PATH, the one thing a caller setting it means to keep untouched.
+PATH, the one thing a caller setting it means to keep untouched. A call that does not set it uses the place a host
+of the same state already recorded the shims folder's `path-entry` in, the call's own host first, and the user's own
+PATH only when no host did: a state installed into a place stays there, so a later start or session-start hook
+started without the install's environment never writes the user's PATH. Moving such a state to the user's own PATH
+means removing its hosts and installing again without the variable.
 
 ### The host registry
 
@@ -545,8 +549,8 @@ command always passes before the caller's, so a target can be an interpreter and
 batch file in the console's code page, which garbles a non-ASCII target. The launcher is built with
 the library and found beside the module that holds it, so it ships beside `runtime.dll`. The first
 command also records `<state>/bin` as a `directory` and a `path-entry` in the user's home, with the
-call's `SHELL` and, when the call's environment sets it, `SPISOR_PATH_ENTRIES` as its `place`, so removing the last host that has one takes the directory off PATH. Each command
-is an entry `{ name, requested, owner: "host" | "user", state: "active" | "deleted" }` in the
+call's `SHELL` and its place (`SPISOR_PATH_ENTRIES`, else the one the state already keeps `<state>/bin` in), so
+removing the last host that has one takes the directory off PATH. Each command is an entry `{ name, requested, owner: "host" | "user", state: "active" | "deleted" }` in the
 registration's `commands`; `requested` is `null` for a command the user added, which no host asked
 for.
 
