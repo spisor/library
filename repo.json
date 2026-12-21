@@ -37,7 +37,7 @@
       "at": [
         "github:1455223370"
       ],
-      "commit": "5087502beb0737a5af992551a7ab321c44296b42",
+      "commit": "978889f7c84df35f9847f0aee5387eaae6e61c61",
       "path": "siblings/core"
     },
     {
@@ -45,7 +45,7 @@
       "at": [
         "github:1456093642"
       ],
-      "commit": "da204e237526ab9ff0c4b0405bb9825492531cee",
+      "commit": "5b7c7456d459ff9dd18617a91db79cb79277c06e",
       "path": "siblings/standard"
     },
     {
@@ -53,7 +53,7 @@
       "at": [
         "github:1457141747"
       ],
-      "commit": "a1f0c9cdd077e65787081b09682f312c90a1d8d2",
+      "commit": "a9b8060950247792d785cd182fa3d9250fa15f49",
       "path": "siblings/c"
     },
     {
@@ -69,7 +69,7 @@
       "at": [
         "github:1427561829"
       ],
-      "commit": "3d0f344a8882e9b5964587ff7bb4f8a651d3202f",
+      "commit": "709484ec264321abc164efdbfe04988b7b149a70",
       "path": "siblings/typescript"
     },
     {
@@ -86,7 +86,7 @@
       "at": [
         "github:1471393328"
       ],
-      "commit": "5eaa7ae2f4b71aac7a9ba758ee6ca0573c55b0f9",
+      "commit": "25cb70d8bcf16ed1f3db7f80b4179ffef5ad7bad",
       "path": "siblings/rust"
     },
     {
@@ -94,7 +94,7 @@
       "at": [
         "github:1472199689"
       ],
-      "commit": "f21c2f2fbfa652e708fdca389a953c091f42e8b4",
+      "commit": "7215b6d43f6c3bf734d55e7cbf51c63bd6c5c209",
       "path": "siblings/naula"
     },
     {
