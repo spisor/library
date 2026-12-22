@@ -38,6 +38,9 @@ int host_form_layers(launch_session *session, double deadline, cJSON **refusal);
 /** Waits for every layer not left out to be ready: the front door's environment; NULL as host_form_layers. */
 cJSON *host_await_session(launch_session *session, int warns, double deadline, cJSON **refusal);
 
+/** Whether a layer but the front door ended by a run whose end wire has not noted; -1 when memory runs out. */
+int host_has_new_end(const launch_session *session, const cJSON *wire);
+
 /** Forms the session as a launch does, waiting for it whole; the front door's environment, NULL as host_form_layers. */
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal);
 

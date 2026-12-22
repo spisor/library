@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cache_refusal.h"
+#include "file_times.h"
 #include "host_path.h"
 #include "host_references.h"
 #include "hosts_layers.h"
@@ -201,22 +202,21 @@ int runtime_settle_session_wire(const runtime_session_place *place, const cJSON 
 
 int runtime_forget_session_wire(const runtime_session_place *place, cJSON **refusal) {
     int out_of_memory = 0;
-    cJSON *record = runtime_session_wire(place, &out_of_memory);
-    cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(record, "endpoints");
-    const cJSON *left;
     *refusal = NULL;
-    cJSON_ArrayForEach(left, endpoints) {
+    cJSON *record = runtime_session_wire(place, &out_of_memory);
+    if (record == NULL) {
+        return !out_of_memory;
+    }
+    const cJSON *left;
+    cJSON_ArrayForEach(left, cJSON_GetObjectItemCaseSensitive(record, "endpoints")) {
         runtime_remove_endpoint(left->valuestring);
     }
-    cJSON_ArrayForEach(left, cJSON_GetObjectItemCaseSensitive(record, "repairs")) {
-        const char *endpoint = runtime_layer_endpoint(record, left->string);
-        if (endpoint != NULL) {
-            runtime_remove_endpoint(endpoint);
-        }
-    }
-    cJSON_DeleteItemFromObjectCaseSensitive(record, "endpoints");
-    cJSON_DeleteItemFromObjectCaseSensitive(record, "repairs");
-    int forgotten = !out_of_memory && (record == NULL || runtime_write_session_wire(place, record, refusal));
+    cJSON *next = runtime_new_session_wire(refusal);
+    int forgotten = next != NULL && runtime_keep_only_ends(record, runtime_now_milliseconds());
+    cJSON *repairs = forgotten ? cJSON_DetachItemFromObjectCaseSensitive(record, "repairs") : NULL;
+    forgotten = forgotten && (repairs == NULL || runtime_add_owned(next, "repairs", repairs)) &&
+                runtime_write_session_wire(place, next, refusal);
+    cJSON_Delete(next);
     cJSON_Delete(record);
     return forgotten;
 }

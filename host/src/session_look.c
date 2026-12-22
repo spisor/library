@@ -7,6 +7,7 @@
 #include "alive_stamp.h"
 #include "allocation.h"
 #include "cache_refusal.h"
+#include "file_times.h"
 #include "host_output.h"
 #include "json_members.h"
 #include "process_alive.h"
@@ -139,11 +140,11 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = runtime_repair_probation(runtime_layer_ends(wire, language, now));
+    double trial = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
     double left = isnan(ready) ? trial : ready + trial - now;
     if (due > now) {
-        snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g", whole_seconds(due - now),
-                 whole_seconds(trial));
+        snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g seconds",
+                 whole_seconds(due - now), whole_seconds(trial));
     } else {
         snprintf(text, capacity, "; it was started again and is used once it ran for %g seconds more",
                  whole_seconds(left > 0 ? left : 0));

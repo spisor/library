@@ -6,10 +6,11 @@
 /**
  * @file
  * What the session's wire record (session_wire.h) keeps of its layers that ended or came too late, `repairs`:
- * {<language>: {state, ends, text?, endpoint?, due?, started?, ready?, until?}}, for every launch of the loader to go on
- * where another stopped. Whoever changes it holds the loader's launch lock. Its times are those of
- * runtime_clock_milliseconds, which every process of the machine reads alike; none of them outlives the session. What
- * an ended run left at an endpoint is removed as the record lets go of it.
+ * {<language>: {state, ends, noted?, build?, text?, endpoint?, due?, started?, ready?, until?}}, for every launch of the
+ * loader to go on where another stopped. Whoever changes it holds the loader's launch lock. Its ends are times of
+ * runtime_now_milliseconds and outlive the session; its other times are those of runtime_clock_milliseconds, which every
+ * process of the machine reads alike, and go with it. What an ended run left at an endpoint is removed as the record lets
+ * go of it.
  */
 
 typedef enum runtime_repair_state {
@@ -48,6 +49,18 @@ int runtime_note_layer_end(cJSON *wire, const char *language, double now);
 
 /** Forgets that language's layer ever ended, as once it ran well for long. */
 void runtime_forget_layer_ends(cJSON *wire, const char *language);
+
+/** Has every layer belong to a session yet to be formed, its ends within the span before now kept; 0 out of memory. */
+int runtime_keep_only_ends(cJSON *wire, double now);
+
+/** The run of language's layer whose end was noted last, 0 for none. */
+double runtime_noted_run(const cJSON *wire, const char *language);
+
+/** Notes run as the one whose end was noted last, 0 to have the end of any run noted; 0 when memory runs out. */
+int runtime_set_noted_run(cJSON *wire, const char *language, double run);
+
+/** Keeps build, what the ended run was made of: 1 when the one before was made of something else, 0, or -1 out of memory. */
+int runtime_is_other_build(cJSON *wire, const char *language, const char *build);
 
 /** How often the layer ended within the span before now. */
 int runtime_layer_ends(const cJSON *wire, const char *language, double now);

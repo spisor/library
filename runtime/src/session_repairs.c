@@ -12,6 +12,8 @@
 #define ENDS "ends"
 #define TEXT "text"
 #define ENDPOINT "endpoint"
+#define NOTED "noted"
+#define BUILD "build"
 #define AGAIN_STATE "again"
 #define AWAY_STATE "away"
 #define NO_STATE "none"
@@ -170,6 +172,36 @@ int runtime_set_layer_back(cJSON *wire, const char *language, int keeps_endpoint
 
 void runtime_forget_layer_ends(cJSON *wire, const char *language) {
     cJSON_DeleteItemFromObjectCaseSensitive(member(member(wire, REPAIRS), language), ENDS);
+}
+
+int runtime_keep_only_ends(cJSON *wire, double now) {
+    cJSON *entry = member(wire, REPAIRS) == NULL ? NULL : member(wire, REPAIRS)->child;
+    int kept = 1;
+    while (kept && entry != NULL) {
+        cJSON *next = entry->next;
+        kept = enter(wire, entry->string, NO_STATE, NULL, NULL);
+        if (kept && runtime_layer_ends(wire, entry->string, now) == 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(member(wire, REPAIRS), entry));
+        }
+        entry = next;
+    }
+    return kept;
+}
+
+double runtime_noted_run(const cJSON *wire, const char *language) {
+    double noted = runtime_repair_time(wire, language, NOTED);
+    return isnan(noted) ? 0 : noted;
+}
+
+int runtime_set_noted_run(cJSON *wire, const char *language, double run) {
+    return runtime_set_repair_time(wire, language, NOTED, run);
+}
+
+int runtime_is_other_build(cJSON *wire, const char *language, const char *build) {
+    cJSON *entry = entry_for(wire, language);
+    const char *before = runtime_json_text(entry, BUILD);
+    int other = before != NULL && build != NULL && strcmp(before, build) != 0;
+    return entry != NULL && (build == NULL || set_text(entry, BUILD, build)) ? other : -1;
 }
 
 int runtime_set_repair_time(cJSON *wire, const char *language, const char *name, double time) {
