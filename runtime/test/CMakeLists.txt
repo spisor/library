@@ -226,6 +226,7 @@ runtime_test(processes_test ${known_process_sources} ${runtime_install_test_obje
 target_compile_definitions(processes_test PRIVATE RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(processes_test background_fixture)
 if(NOT WIN32)
+    runtime_test(reaped_child_test ${runtime_install_test_objects})
     target_link_libraries(processes_test PRIVATE Threads::Threads)
 endif()
 
