@@ -18,11 +18,12 @@
 #define HINTED_LIBRARY "forebay-library"
 /** Beside the activations file, what the consumer is asked for: `calls`, `wait`, or a name to greet. */
 #define REQUEST "activations.txt.request"
-/** Short, since the session's socket lies below the world and macOS holds 103 bytes of its path. */
 #define SUITE "wire"
-/** runtime's own interval between a run's prunes, after which a layer that lost its holders ends. */
+/** runtime's own interval between a run's prunes: an importer leaves within two, its exporter within one more. */
 #define RUNTIME_PRUNE_MILLISECONDS 5000
-#define LAYER_STOP_MILLISECONDS (RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE)
+#define LAYER_STOP_MILLISECONDS (RUNTIME_PRUNE_MILLISECONDS * 3 + STOP_ALLOWANCE)
+/** How often a session being repaired is asked again, whose consumer may take a request and end before it calls. */
+#define ASK_AGAIN_MILLISECONDS 1000
 
 /**
  * One launch of the loader: its launcher, its application's tag, the processes of its two layers and the endpoint
@@ -209,12 +210,36 @@ static inline void await_report(const host_world *world, const char *line) {
     spisor_memory_release(text);
 }
 
-/** Asks the consumer of the running session to greet name, and expects the C provider's answer. */
+static inline void greeting_of(const char *name, char *greeting, size_t capacity) {
+    snprintf(greeting, capacity, "consumer was told hello, %s, from C\n", name);
+}
+
+/** Asks the consumer of the running session, once, to greet name, and expects the C provider's answer. */
 static inline void expect_greeted(const host_world *world, const char *name) {
     char greeting[128];
-    snprintf(greeting, sizeof greeting, "consumer was told hello, %s, from C\n", name);
+    greeting_of(name, greeting, sizeof greeting);
     write_in(world->base.root, REQUEST, name);
     await_report(world, greeting);
+}
+
+/** Asks as an application would that goes on after an error, until the C provider answers. */
+static inline void expect_greeted_again(const host_world *world, const char *name) {
+    char greeting[128];
+    double started = runtime_now_milliseconds();
+    double asked = 0;
+    char *text = NULL;
+    greeting_of(name, greeting, sizeof greeting);
+    while ((text == NULL || strstr(text, greeting) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
+        if (runtime_now_milliseconds() - asked > ASK_AGAIN_MILLISECONDS) {
+            write_in(world->base.root, REQUEST, name);
+            asked = runtime_now_milliseconds();
+        }
+        spisor_memory_release(text);
+        runtime_pause_milliseconds(25);
+        text = text_in(world->activations, "");
+    }
+    expect_contains(text, greeting, "a window going on after its provider was killed");
+    spisor_memory_release(text);
 }
 
 #endif
