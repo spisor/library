@@ -96,7 +96,8 @@ static char *endpoint_in(const char *folder, const char *hex, cJSON **refusal) {
     return endpoint;
 }
 
-static void remove_endpoint(const char *endpoint) {
+static void remove_endpoint(const char *folder, const char *endpoint) {
+    (void)folder;
     (void)endpoint;
 }
 
@@ -140,9 +141,14 @@ static char *endpoint_in(const char *folder, const char *hex, cJSON **refusal) {
     return endpoint;
 }
 
-static void remove_endpoint(const char *endpoint) {
+/** Removes the socket at endpoint and its lock, only ever a socket this file names directly inside folder. */
+static void remove_endpoint(const char *folder, const char *endpoint) {
     char lock[4096];
-    if (endpoint == NULL || strlen(endpoint) + sizeof LOCK_SUFFIX > sizeof lock) {
+    size_t length = strlen(folder);
+    int inside = endpoint != NULL && strncmp(endpoint, folder, length) == 0 && endpoint[length] == '/' &&
+                 strchr(endpoint + length + 1, '/') == NULL && strlen(endpoint) > sizeof SOCKET_SUFFIX &&
+                 strcmp(endpoint + strlen(endpoint) - (sizeof SOCKET_SUFFIX - 1), SOCKET_SUFFIX) == 0;
+    if (!inside || strlen(endpoint) + sizeof LOCK_SUFFIX > sizeof lock) {
         return;
     }
     unlink(endpoint);
@@ -152,15 +158,15 @@ static void remove_endpoint(const char *endpoint) {
 
 #endif
 
-/** Removes the endpoints of the record at path once the run record that made it is gone. */
-static void remove_stale_endpoints(const char *path) {
+/** Removes the endpoints in folder of the record at path once the run record that made it is gone. */
+static void remove_stale_endpoints(const char *folder, const char *path) {
     int out_of_memory = 0;
     cJSON *record = runtime_read_node_json(path, &out_of_memory);
     const char *run_record = runtime_json_text(record, "runRecord");
     const cJSON *endpoint;
     if (run_record != NULL && spisor_probe_file(run_record) == SPISOR_FILE_MISSING) {
         cJSON_ArrayForEach(endpoint, cJSON_GetObjectItemCaseSensitive(record, "endpoints")) {
-            remove_endpoint(cJSON_GetStringValue(endpoint));
+            remove_endpoint(folder, cJSON_GetStringValue(endpoint));
         }
     }
     cJSON_Delete(record);
@@ -244,7 +250,7 @@ cJSON *runtime_make_session_wire(const char *state, const char *host_id, const c
     cJSON *record = NULL;
     *refusal = NULL;
     if (path != NULL && is_users_folder(folder, refusal)) {
-        remove_stale_endpoints(path);
+        remove_stale_endpoints(folder, path);
         record = record_of(folder, run_record, exporting, refusal);
     }
     if (record != NULL && !written(path, record, refusal)) {
