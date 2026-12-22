@@ -28,6 +28,8 @@
 
 #define MET_PROCESSES 1024
 #define END_MILLISECONDS 10000
+/** How long a process that cannot be proven is given to turn out to be ending. */
+#define ENDING_MILLISECONDS 1000
 
 typedef struct met_process {
     long pid;
@@ -120,12 +122,24 @@ static int end_and_await(long pid, double started) {
 
 #endif
 
+/** @implNote A program that ends lets go of its image, by which it is proven, a moment before it is gone. */
+static int is_proven_or_gone(long pid, double started) {
+    double since = runtime_now_milliseconds();
+    while (is_met_running(pid) && !is_proven(pid, started)) {
+        if (runtime_now_milliseconds() - since > ENDING_MILLISECONDS) {
+            return 0;
+        }
+        runtime_pause_milliseconds(1);
+    }
+    return 1;
+}
+
 known_end end_met_process(long pid) {
     const met_process *known = met_under(pid);
     if (pid <= 0 || !is_met_running(pid)) {
         return KNOWN_GONE;
     }
-    if (known == NULL || !is_proven(pid, known->started)) {
+    if (known == NULL || !is_proven_or_gone(pid, known->started)) {
         return KNOWN_NOT_PROVEN;
     }
     return end_and_await(pid, known->started) ? KNOWN_ENDED : KNOWN_GONE;

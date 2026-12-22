@@ -17,8 +17,10 @@
 #include "known_process.h"
 #include "pause.h"
 #include "process_alive.h"
+#include "process_image.h"
 
 #define APART_MILLISECONDS 50
+#define ENDING_ROUNDS 50
 #define NEVER_AN_ID 4294967295.0
 
 /** A program of this build that runs on for a minute unless ended. */
@@ -106,6 +108,20 @@ static void a_test_ends_the_process_it_met(void) {
     finish_child(&own);
 }
 
+/** Linux has a program that ends run on for a moment without its image, in which its test takes it for no stranger. */
+static void a_test_knows_its_process_while_that_ends(void) {
+    static const char *const ends_at_once[] = {"background"};
+    char image[4096];
+    for (int round = 0; round < ENDING_ROUNDS; round++) {
+        child_process brief = start_child(RUNTIME_BACKGROUND_FIXTURE_PATH, ends_at_once, 1, 0, NULL);
+        meet_process(brief.pid);
+        while (is_met_running(brief.pid) && read_process_image(brief.pid, image, sizeof image)) {
+        }
+        CHECK(end_met_process(brief.pid) != KNOWN_NOT_PROVEN);
+        finish_child(&brief);
+    }
+}
+
 static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
     child_process never_met = start_own();
     child_process stranger = start_stranger();
@@ -125,6 +141,7 @@ int main(void) {
     what_has_no_start_is_no_process();
     a_reused_id_is_never_ended();
     a_test_ends_the_process_it_met();
+    a_test_knows_its_process_while_that_ends();
     a_test_leaves_what_it_cannot_prove_to_be_its_own();
     return check_summary("process_identity_test");
 }
