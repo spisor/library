@@ -12,55 +12,59 @@
  * model of a session, and a larger one would overflow the smallest.
  */
 
-#define DECLARED "{\"variable\": \"ACME_WINDOW\", \"listing\": \"/models\", \"member\": \"size\"}"
+#define DECLARED "{\"variable\": \"ACME_WINDOW\", \"listing\": \"/models\", \"member\": \"size\", \"output\": {\"member\": \"reply\"}}"
 #define LISTING                                                                                                \
-    "{\"data\": [{\"id\": \"big\", \"size\": 1000000}, {\"id\": \"small\", \"size\": 32000}, "                 \
+    "{\"data\": [{\"id\": \"big\", \"size\": 1000000}, {\"id\": \"small\", \"size\": 32000, \"reply\": 4096}, "                 \
     "{\"id\": \"middle\", \"size\": 128000}, {\"id\": \"silent\"}, {\"id\": \"zero\", \"size\": 0}]}"
 
-/** The window a front door answering `status` and `body` to its listing is found to hold for `mapped`. */
-static double window_of(int status, const char *body, const char *mapped_json, cJSON *warnings) {
+/** The smallest model a front door answering `status` and `body` to its listing is found to hold among `mapped`. */
+static runtime_smallest_model smallest_of(int status, const char *body, const cJSON *mapped, cJSON *warnings) {
     http_route route = {"/models", status, "", body, strlen(body), HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
     http_fixture *front_door = http_fixture_start(&route, 1);
     cJSON *declared = cJSON_Parse(DECLARED);
-    cJSON *mapped = cJSON_Parse(mapped_json);
-    double window = -1;
+    runtime_smallest_model smallest = {"unset", -1, -1};
     char base_url[64];
     snprintf(base_url, sizeof base_url, "http://127.0.0.1:%u", (unsigned)http_fixture_port(front_door));
-    CHECK(runtime_front_door_window(base_url, declared, mapped, &window, warnings));
+    CHECK(runtime_front_door_window(base_url, declared, mapped, &smallest, warnings));
     spisor_memory_release(http_fixture_stop(front_door));
-    cJSON_Delete(mapped);
     cJSON_Delete(declared);
-    return window;
+    return smallest;
 }
 
-static void expect_window(int status, const char *body, const char *mapped, double expected, const char *warned) {
+static void expect_smallest(int status, const char *body, const char *mapped_json, runtime_smallest_model expected,
+                            const char *warned) {
     cJSON *warnings = cJSON_CreateArray();
-    double window = window_of(status, body, mapped, warnings);
+    cJSON *mapped = cJSON_Parse(mapped_json);
+    runtime_smallest_model found = smallest_of(status, body, mapped, warnings);
     const char *warning = cJSON_GetStringValue(cJSON_GetArrayItem(warnings, 0));
-    if (window != expected) {
-        fprintf(stderr, "%s: expected a window of %.0f, got %.0f\n", mapped, expected, window);
+    if (found.window != expected.window || found.output != expected.output) {
+        fprintf(stderr, "%s: expected %.0f and %.0f, got %.0f and %.0f\n", mapped_json, expected.window, expected.output,
+                found.window, found.output);
         check_failures++;
     }
+    CHECK((expected.id == NULL) == (found.id == NULL));
+    CHECK(expected.id == NULL || found.id == NULL || check_text(found.id, expected.id, mapped_json));
     CHECK(cJSON_GetArraySize(warnings) == (warned == NULL ? 0 : 1));
     CHECK(warned == NULL || (warning != NULL && strstr(warning, warned) != NULL && strstr(warning, "set ACME_WINDOW") != NULL));
+    cJSON_Delete(mapped);
     cJSON_Delete(warnings);
 }
 
 static void the_smallest_window_of_the_mapped_models_is_found(void) {
-    expect_window(200, LISTING, "[\"big\", \"middle\"]", 128000, NULL);
-    expect_window(200, LISTING, "[\"small\", \"big\", \"middle\"]", 32000, NULL);
-    expect_window(200, LISTING, "[\"big\"]", 1000000, NULL);
+    expect_smallest(200, LISTING, "[\"big\", \"middle\"]", (runtime_smallest_model){"middle", 128000, 0}, NULL);
+    expect_smallest(200, LISTING, "[\"small\", \"big\", \"middle\"]", (runtime_smallest_model){"small", 32000, 4096}, NULL);
+    expect_smallest(200, LISTING, "[\"big\"]", (runtime_smallest_model){"big", 1000000, 0}, NULL);
 }
 
 static void a_model_whose_window_is_not_listed_is_named_and_the_others_still_count(void) {
-    expect_window(200, LISTING, "[\"silent\", \"middle\"]", 128000, "silent is mapped");
-    expect_window(200, LISTING, "[\"zero\"]", 0, "zero is mapped");
-    expect_window(200, LISTING, "[\"gone\"]", 0, "gone is mapped");
+    expect_smallest(200, LISTING, "[\"silent\", \"middle\"]", (runtime_smallest_model){"middle", 128000, 0}, "silent is mapped");
+    expect_smallest(200, LISTING, "[\"zero\"]", (runtime_smallest_model){NULL, 0, 0}, "zero is mapped");
+    expect_smallest(200, LISTING, "[\"gone\"]", (runtime_smallest_model){NULL, 0, 0}, "gone is mapped");
 }
 
 static void a_listing_that_cannot_be_read_finds_no_window(void) {
-    expect_window(503, LISTING, "[\"big\"]", 0, "/models did not list the models");
-    expect_window(200, "no json", "[\"big\"]", 0, "/models did not list the models");
+    expect_smallest(503, LISTING, "[\"big\"]", (runtime_smallest_model){NULL, 0, 0}, "/models did not list the models");
+    expect_smallest(200, "no json", "[\"big\"]", (runtime_smallest_model){NULL, 0, 0}, "/models did not list the models");
 }
 
 int main(void) {
