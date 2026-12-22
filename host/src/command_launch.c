@@ -202,9 +202,11 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     launch_models models = {{NULL, NULL, NULL}, NULL, NULL, 1};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? host_refuse(refusal) : run_application(&session, binary, arguments, environment);
+    host_take_stops();
     host_learn_sizes(&session, loader, &models);
     host_end_launch_models(&models);
     host_close_session(&session);
+    host_give_stops_back();
     cJSON_Delete(environment);
     return code;
 }
