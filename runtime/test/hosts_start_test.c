@@ -1738,11 +1738,15 @@ static void an_in_process_start_goes_on_without_a_layer_that_is_away(void) {
     finish_base();
 }
 
+/** The loader's standard, whose front door, the layer of the plugin `required`, runs inside its application. */
+#define INSIDE_STANDARD(required) \
+    "{\"plugins\":[\"" required "\"],\"application\":{\"entry\":{\"runsInProcess\":true}}}"
+
 /** `provided`'s capability is provided inside the application alone, or, with a second provider, beside it too. */
 static void lay_out_provider_inside(const char *label, int provided_beside) {
     start_world(label);
     register_test_host("1.0.0");
-    require_front_door("inner-provider");
+    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", INSIDE_STANDARD("inner-provider"));
     install_layered_plugin("inner-provider", TYPESCRIPT,
                            "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
     install_layered_plugin("outer-consumer", FIXTURE,
@@ -1760,11 +1764,14 @@ static void lay_out_provider_inside(const char *label, int provided_beside) {
     load_contract_library_in_both_layers(PROVIDER_CONTRACT);
 }
 
-static void a_session_whose_layer_needs_a_plugin_inside_the_application_is_refused_naming_both(void) {
+/** The other layers of the session go on, so its anchor starts, and the layer alone says why it is left out. */
+static void a_layer_that_needs_a_plugin_inside_the_application_is_left_out_naming_both(void) {
     cJSON *refusal = NULL;
     lay_out_provider_inside("start-crossing-inside", 0);
     cJSON *anchor = start_session_part(LAYER, TYPESCRIPT, 0, 1, &refusal);
-    CHECK(anchor == NULL);
+    CHECK(anchor != NULL && refusal == NULL && value_at(anchor, "plan/crossings") == NULL);
+    cJSON *consumer = start_fixture_layer(&refusal);
+    CHECK(consumer == NULL);
     expect_refusal_containing(refusal,
                               "outer-consumer (fixture-one) consumes " PROVIDER_CAPABILITY
                               ", which only inner-provider (typescript) provides, and that runs inside the application",
@@ -1773,8 +1780,35 @@ static void a_session_whose_layer_needs_a_plugin_inside_the_application_is_refus
                "enable a provider of " PROVIDER_CAPABILITY
                " written in another language than typescript, or disable outer-consumer",
                "its fix");
+    char *path = runtime_joined(state, "processes/" FIXTURE_IDENTITY ".ready.json");
+    cJSON *record = read_json_file(path);
+    CHECK(cJSON_IsTrue(value_at(record, "waits")) && cJSON_IsTrue(value_at(record, "stays")));
+    spisor_memory_release(path);
+    cJSON_Delete(record);
     cJSON_Delete(refusal);
+    cJSON_Delete(consumer);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
     cJSON_Delete(anchor);
+    finish_base();
+}
+
+/** A provider that needs a plugin inside is left out, so the anchor waits for no layer of its. */
+static void a_provider_that_needs_a_plugin_inside_the_application_is_waited_for_by_none(void) {
+    cJSON *refusal = NULL;
+    lay_out_crossing_world("start-crossing-inside-provider", PROVIDER_CONTRACT);
+    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", INSIDE_STANDARD("consumer"));
+    install_layered_plugin("inner", TYPESCRIPT, "{\"provides\":[\"inner.capability\"],\"consumes\":[]}", NULL);
+    install_layered_plugin("compiled-provider", FIXTURE,
+                           "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[\"inner.capability\"]}", NULL);
+    write_catalog();
+    write_settings(application_home,
+                   "{\"plugins\":{\"consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true},"
+                   "\"inner\":{\"enabled\":true}}}");
+    cJSON *anchor = start_session_part(LAYER, TYPESCRIPT, 0, 1, &refusal);
+    CHECK(anchor != NULL && refusal == NULL && value_at(anchor, "plan/crossings") == NULL);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
+    cJSON_Delete(anchor);
+    cJSON_Delete(refusal);
     finish_base();
 }
 
@@ -1800,7 +1834,8 @@ static void a_front_door_inside_its_application_serves_no_other_layer(void) {
 int main(void) {
     an_in_process_start_imports_from_the_session_formed_around_its_anchor();
     an_in_process_start_goes_on_without_a_layer_that_is_away();
-    a_session_whose_layer_needs_a_plugin_inside_the_application_is_refused_naming_both();
+    a_layer_that_needs_a_plugin_inside_the_application_is_left_out_naming_both();
+    a_provider_that_needs_a_plugin_inside_the_application_is_waited_for_by_none();
     a_front_door_inside_its_application_serves_no_other_layer();
     one_session_applies_once_and_the_other_layer_reuses_its_run();
     the_front_door_s_session_start_records_the_other_layer_s_item_at_its_hinted_version();

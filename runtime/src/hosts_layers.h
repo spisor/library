@@ -104,6 +104,9 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
  */
 int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal);
 
+/** Whether a loader of standard, NULL for none, runs its front door inside its application, through its entry. */
+int runtime_runs_inside_application(const cJSON *standard);
+
 /**
  * The identity a run of host_id's language layer runs as, read as runtime_read_front_door reads the front door; NULL
  * when that read refuses or memory runs out.

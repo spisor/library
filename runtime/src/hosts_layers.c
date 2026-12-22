@@ -226,3 +226,9 @@ void runtime_free_loader_layers(runtime_loader_layers *layers) {
     cJSON_Delete(layers->standard);
     memset(layers, 0, sizeof *layers);
 }
+
+int runtime_runs_inside_application(const cJSON *standard) {
+    const cJSON *application = cJSON_GetObjectItemCaseSensitive(standard, "application");
+    const cJSON *entry = cJSON_GetObjectItemCaseSensitive(application, "entry");
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "runsInProcess"));
+}

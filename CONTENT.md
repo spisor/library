@@ -326,8 +326,10 @@ brings. The in-process run reads the session's wire record and only imports: fro
 serves any number of such runs at once. It publishes nothing, is refused when a layer it imports from does not run, and
 looks every second at the record: once a layer its plugins would import from listens where it did not connect, as after
 a repair, it ends, for the application's entry to start it again. While a layer is away it goes on, and calls to that
-layer fail. No layer can import from the front door inside the application, so a consumer in another layer that has no
-other provider is refused at the anchor's start, naming both plugins.
+layer fail. No layer can import from the front door inside the application, so a layer with a plugin that has no other
+provider refuses to start, naming both plugins, and the session goes on without it: the anchor never waits for it,
+launch and the keeper say on stderr what to change, and as only that can bring it back it is not started again as one
+that ended is.
 
 `hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
 for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE

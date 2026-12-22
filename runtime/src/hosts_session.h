@@ -11,6 +11,8 @@ typedef enum runtime_session_part {
     /** The process that stands for a front door running inside its application, whom no layer can import from. */
     RUNTIME_SESSION_ANCHOR,
     RUNTIME_SESSION_LATER_LAYER,
+    /** A later layer of a session formed around an anchor. */
+    RUNTIME_SESSION_LAYER_BESIDE_ANCHOR,
     /** The front door inside its application, which joins a session formed around its anchor. */
     RUNTIME_SESSION_IN_PROCESS
 } runtime_session_part;
@@ -31,11 +33,12 @@ typedef enum runtime_session_part {
  * layer later. An in-process start takes the record as it is too, and is never refused for coming late, as it is
  * started again once the session has a layer it did not connect to: its plan then also carries `joined`, {<language>:
  * <endpoint>} of every layer its plugins would import from, the endpoint empty for one that does not run. Neither it
- * nor its anchor serves another layer, so an anchor is refused, naming both, when a plugin of another layer has no
- * provider but the front door's.
+ * nor its anchor serves another layer, so a layer with a plugin that has no provider but the front door's is refused,
+ * naming both, and the anchor waits for none such.
  *
  * @return 1; 0 with *refusal set as runtime_plan_crossings or the session's wire record refuses, or for a layer that
- * came too late, then with `waits` true beside its message and fix, or with it NULL when memory runs out.
+ * came too late, then with `waits` true beside its message and fix, and `stays` too when no later session would have
+ * it, or with it NULL when memory runs out.
  */
 int runtime_add_session_crossings(const runtime_session_place *place, const runtime_crossing_session *session,
                                   runtime_session_part part, cJSON *plan, cJSON **refusal);

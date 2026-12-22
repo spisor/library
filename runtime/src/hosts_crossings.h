@@ -54,11 +54,14 @@ cJSON *runtime_uncrossed_refusal(const char *consumer, const char *language, con
                                  const cJSON *provider, int in_process);
 
 /**
- * 1 with *refusal set, or NULL when memory runs out, when a plugin written in another language than language consumes a
- * capability that only a plugin written in language provides, language's layer running inside its application, where no
- * other layer can import from it; 0 otherwise.
+ * 1 with *refusal set, or NULL when memory runs out, when a plugin written in language consumes a capability that only
+ * a plugin written in inside provides, whose layer runs inside its application, where no other can import from it; 0
+ * otherwise.
  */
-int runtime_needs_plugin_inside(const cJSON *described, const char *language, cJSON **refusal);
+int runtime_needs_plugin_inside(const cJSON *described, const char *language, const char *inside, cJSON **refusal);
+
+/** {<language>: true} of each layer runtime_needs_plugin_inside finds one for; NULL when memory runs out. */
+cJSON *runtime_layers_needing_inside(const cJSON *described, const char *inside);
 
 /**
  * The first plugin of described other than in language that provides capability, consumed by a plugin of language

@@ -476,8 +476,9 @@ static void every_importer_progress_failure(const start_case *each) {
 
 /**
  * Every failure of a crossing layer's start: the fixture-one front door's, which makes the session's crossings and
- * exports, or as an anchor is refused, since the TypeScript layer needs its plugin, then the TypeScript layer's beside
- * it, which imports once the front door's ready record is published, as a process of the session and in-process.
+ * exports, or as an anchor leaves out the TypeScript layer that needs its plugin, then the TypeScript layer's beside
+ * it, which imports once the front door's ready record is published, as a process of the session and in-process, and is
+ * refused once the front door runs inside its application.
  */
 static void every_crossing_failure(void) {
     static const char *const exporting[2] = {"fixture-one", LOADER};
@@ -485,7 +486,8 @@ static void every_crossing_failure(void) {
     static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const joining[3] = {LAYER_LANGUAGE, LOADER, "in-process"};
     const start_case exporters[] = {{"an exporting front door's start", exporting, 2, WEIVEL_STATUS_OK},
-                                    {"a needed front door's anchor", anchoring, 3, WEIVEL_STATUS_REFUSED}};
+                                    {"a needed front door's anchor", anchoring, 3, WEIVEL_STATUS_OK}};
+    const start_case apart = {"a layer that needs a plugin inside", importing, 2, WEIVEL_STATUS_REFUSED};
     const start_case importers[] = {{"an importing layer's start", importing, 2, WEIVEL_STATUS_OK},
                                     {"an importing in-process start", joining, 3, WEIVEL_STATUS_OK}};
     lay_out_exporting_front_door("out-of-memory-crossing");
@@ -502,6 +504,11 @@ static void every_crossing_failure(void) {
             every_failure_in_mode(&importers[index]);
             every_importer_progress_failure(&importers[index]);
         }
+    }
+    write_in(cache, "bundles/" LOADER "/1.0.0/host.json",
+             "{\"plugins\": [\"provider\"], \"application\": {\"entry\": {\"runsInProcess\": true}}}");
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        every_failure_in_mode(&apart);
     }
     runtime_hosts_start_undo(value_at(front, "plan"));
     cJSON_Delete(front);

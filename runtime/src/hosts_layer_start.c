@@ -318,13 +318,6 @@ static int named_before(const layer_context *context, const cJSON *plugin, const
     return 0;
 }
 
-/** Whether the loader's front door runs inside its application, through the entry its standard declares. */
-static int runs_inside_application(const layer_context *context) {
-    const cJSON *application = cJSON_GetObjectItemCaseSensitive(context->layers.standard, "application");
-    const cJSON *entry = cJSON_GetObjectItemCaseSensitive(application, "entry");
-    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "runsInProcess"));
-}
-
 static int is_hosted_natively(const layer_context *context, const char *language) {
     cJSON *refusal = NULL;
     const char *runtime = host_runtime(context, language, &refusal);
@@ -363,7 +356,7 @@ static int add_front_door(const layer_context *context, cJSON *layers, const cha
     if (door == NULL || !serves_in(context, door)) {
         return 1;
     }
-    if (!runs_inside_application(context)) {
+    if (!runtime_runs_inside_application(context->layers.standard)) {
         return add_layer(context, layers, door, refusal);
     }
     const char *anchoring = anchoring_language(context, door);

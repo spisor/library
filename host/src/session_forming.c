@@ -266,6 +266,17 @@ static layer_arrival arrival_too_late(launch_session *session, const cJSON *laye
     return open == 1 && leave_out(session, layer, text, refusal) ? ARRIVAL_DONE : ARRIVAL_FAILED;
 }
 
+/** Leaves out a layer no session can have until the plugins change, telling the user how. */
+static layer_arrival arrival_apart(launch_session *session, const cJSON *layer, const cJSON *record, cJSON **refusal) {
+    const char *fix = runtime_json_text(record, "fix");
+    const char *parts[7] = {session->loader_id, " goes on without its ", language_of(layer), " layer: ",
+                            runtime_json_text(record, "refused"), "; to have it, ", fix == NULL ? NOT_READY_FIX : fix};
+    char *text = runtime_cache_text(parts, 7);
+    int left = text != NULL && leave_out(session, layer, text, refusal);
+    spisor_memory_release(text);
+    return left ? ARRIVAL_DONE : ARRIVAL_FAILED;
+}
+
 /**
  * Looks at a layer the session waits for, leaving out one that came too late for the session that runs.
  *
@@ -279,7 +290,9 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
     const cJSON *own = is_written_by(record, pid) ? record : NULL;
     const char *refused = runtime_json_text(own, "refused");
     layer_arrival arrival = out_of_memory ? ARRIVAL_FAILED : is_at(own, goal) ? ARRIVAL_DONE : ARRIVAL_AWAITED;
-    if (refused != NULL && cJSON_IsTrue(member(own, "waits"))) {
+    if (refused != NULL && cJSON_IsTrue(member(own, "stays"))) {
+        arrival = arrival_apart(session, layer, own, refusal);
+    } else if (refused != NULL && cJSON_IsTrue(member(own, "waits"))) {
         arrival = arrival_too_late(session, layer, refused, refusal);
     } else if (refused != NULL) {
         *refusal = published_refusal(own);

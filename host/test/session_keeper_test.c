@@ -10,6 +10,10 @@
 
 #define KEEPER_WORD "session"
 #define RESTARTS 40
+#define THIRD_LANGUAGE "fixture-three"
+/** A plugin of a third layer that consumes what only the front door inside the application provides. */
+#define OUTER_CONSUMER "numbers-outer"
+#define OUTER_IDENTITY LOADER_ID "." THIRD_LANGUAGE
 #define ENTRY_JSON                                                                                                   \
     "{\"runsInProcess\": true, \"directories\": [\"{{home}}/plugins\"], \"files\": [{\"path\": "                      \
     "\"{{home}}/plugins/{{loaderId}}.json\", \"json\": {\"hint\": \"{{hint}}\"}}], \"settings\": []}"
@@ -21,7 +25,7 @@ typedef struct server {
     char control[1152];
 } server;
 
-static void install_keeper_world(host_world *world, const char *label) {
+static void install_keeper_world_requiring(host_world *world, const char *label, const char *plugins) {
     start_world_at(world, "keeper", label);
     install_fake_application(world);
     install_base *base = &world->base;
@@ -32,13 +36,20 @@ static void install_keeper_world(host_world *world, const char *label) {
     list_numbers_library(base);
     cJSON *application = application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}");
     cJSON_AddItemToObject(application, "entry", parsed(ENTRY_JSON));
-    list_loader_requiring(base, LOADER_ID, "1.0.0", application, "[]", 0, "[]", "[\"" CONSUMER "\", \"" PROVIDER "\"]");
-    list_numbers_plugin(world, CONSUMER, "1.0.0", "c", "{\"consumes\": [\"session.numbers\"]}");
+    list_loader_requiring(base, LOADER_ID, "1.0.0", application, "[]", 0, "[]", plugins);
+    list_numbers_plugin(world, CONSUMER, "1.0.0", "c",
+                        "{\"consumes\": [\"session.numbers\"], \"provides\": [\"session.inner\"]}");
+    list_numbers_plugin(world, OUTER_CONSUMER, "1.0.0", THIRD_LANGUAGE, "{\"consumes\": [\"session.inner\"]}");
     list_numbers_plugin(world, PROVIDER, "1.0.0", SECOND_LANGUAGE, PROVIDES_NUMBERS);
     list_staged_c_host(base);
     list_c_host_program_as(world, SECOND_LANGUAGE);
+    list_c_host_program_as(world, THIRD_LANGUAGE);
     write_catalog(base);
     CHECK(world_install(world, NULL, world->bin) == 0);
+}
+
+static void install_keeper_world(host_world *world, const char *label) {
+    install_keeper_world_requiring(world, label, "[\"" CONSUMER "\", \"" PROVIDER "\"]");
 }
 
 static void tell(const server *opened, const char *name) {
@@ -271,6 +282,32 @@ static void a_killed_provider_is_served_again_by_another(void) {
     end_world(&world);
 }
 
+/** What the server's keeper said, which writes to the server's own error stream. */
+static void expect_said(const server *opened, const char *part, const char *label) {
+    char *said = read_text_file(opened->process.err_path);
+    expect_contains(said, part, label);
+    spisor_memory_release(said);
+}
+
+static void a_layer_that_needs_a_plugin_inside_is_left_out_and_the_rest_serves(void) {
+    host_world world;
+    server first;
+    server second;
+    install_keeper_world_requiring(&world, "inside",
+                                   "[\"" CONSUMER "\", \"" PROVIDER "\", \"" OUTER_CONSUMER "\"]");
+    long provider = open_server(&world, &first, "one");
+    CHECK(gone_within(layer_pid(&world, OUTER_IDENTITY), STOP_ALLOWANCE));
+    expect_said(&first,
+                OUTER_CONSUMER " (" THIRD_LANGUAGE ") consumes session.inner, which only " CONSUMER " (c) provides",
+                "both plugins named");
+    expect_said(&first, "or disable " OUTER_CONSUMER, "what to do");
+    CHECK(open_server(&world, &second, "two") == provider);
+    expect_said(&second, "or disable " OUTER_CONSUMER, "what to do, said to the second server");
+    close_server(&first);
+    close_server(&second);
+    end_world(&world);
+}
+
 static void a_session_for_a_process_that_does_not_run_ends(void) {
     host_world world;
     program run;
@@ -317,6 +354,9 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "provider")) {
         a_killed_provider_is_served_again_by_another();
+    }
+    if (is_asked(only, "inside")) {
+        a_layer_that_needs_a_plugin_inside_is_left_out_and_the_rest_serves();
     }
     if (is_asked(only, "nobody")) {
         a_session_for_a_process_that_does_not_run_ends();

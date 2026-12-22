@@ -86,23 +86,51 @@ static const cJSON *only_provider_in(const cJSON *described, const char *capabil
     return only;
 }
 
-int runtime_needs_plugin_inside(const cJSON *described, const char *language, cJSON **refusal) {
-    const cJSON *consumer;
-    cJSON_ArrayForEach(consumer, described) {
-        const cJSON *capability;
-        if (runtime_json_text(consumer, "language") == NULL || is_written_in(consumer, language)) {
-            continue;
-        }
-        cJSON_ArrayForEach(capability, cJSON_GetObjectItemCaseSensitive(consumer, "consumes")) {
-            const char *name = cJSON_GetStringValue(capability);
-            const cJSON *only = name == NULL ? NULL : only_provider_in(described, name, language);
-            if (only != NULL) {
-                *refusal = inside_refusal(consumer, name, only);
-                return 1;
-            }
+/** Whether consumer needs a plugin written in inside, *capability and *provider then what it needs of which. */
+static int needs_inside(const cJSON *described, const cJSON *consumer, const char *inside, const char **capability,
+                        const cJSON **provider) {
+    const cJSON *consumed;
+    if (runtime_json_text(consumer, "language") == NULL || is_written_in(consumer, inside)) {
+        return 0;
+    }
+    cJSON_ArrayForEach(consumed, cJSON_GetObjectItemCaseSensitive(consumer, "consumes")) {
+        *capability = cJSON_GetStringValue(consumed);
+        *provider = *capability == NULL ? NULL : only_provider_in(described, *capability, inside);
+        if (*provider != NULL) {
+            return 1;
         }
     }
     return 0;
+}
+
+int runtime_needs_plugin_inside(const cJSON *described, const char *language, const char *inside, cJSON **refusal) {
+    const cJSON *consumer;
+    cJSON_ArrayForEach(consumer, described) {
+        const char *capability = NULL;
+        const cJSON *provider = NULL;
+        if (is_written_in(consumer, language) && needs_inside(described, consumer, inside, &capability, &provider)) {
+            *refusal = inside_refusal(consumer, capability, provider);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+cJSON *runtime_layers_needing_inside(const cJSON *described, const char *inside) {
+    cJSON *layers = cJSON_CreateObject();
+    const cJSON *consumer;
+    cJSON_ArrayForEach(consumer, described) {
+        const char *language = runtime_json_text(consumer, "language");
+        const char *capability = NULL;
+        const cJSON *provider = NULL;
+        if (layers != NULL && needs_inside(described, consumer, inside, &capability, &provider) &&
+            cJSON_GetObjectItemCaseSensitive(layers, language) == NULL &&
+            cJSON_AddTrueToObject(layers, language) == NULL) {
+            cJSON_Delete(layers);
+            layers = NULL;
+        }
+    }
+    return layers;
 }
 
 static const char *edge_text(const cJSON *edge, const char *member) {

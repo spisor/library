@@ -300,14 +300,27 @@ static cJSON *serving_none(cJSON *left_out, const char *language) {
     return left_out;
 }
 
+/** left_out with every layer an anchor can import nothing from: its own, and each that cannot start beside it. */
+static cJSON *serving_none_beside_anchor(cJSON *left_out, const runtime_crossing_session *session) {
+    cJSON *needing = runtime_layers_needing_inside(session->described, session->language);
+    const cJSON *layer;
+    left_out = serving_none(left_out, session->language);
+    cJSON_ArrayForEach(layer, needing) {
+        left_out = serving_none(left_out, layer->string);
+    }
+    if (needing == NULL) {
+        cJSON_Delete(left_out);
+        return NULL;
+    }
+    cJSON_Delete(needing);
+    return left_out;
+}
+
 static int add_front_door_crossings(const runtime_session_place *place, const runtime_crossing_session *session,
                                     int anchors, cJSON *plan, const cJSON *found, cJSON **refusal) {
     runtime_crossing_session formed = *session;
-    if (anchors && runtime_needs_plugin_inside(session->described, session->language, refusal)) {
-        return 0;
-    }
     cJSON *left_out = runtime_left_out_layers(found);
-    left_out = anchors ? serving_none(left_out, session->language) : left_out;
+    left_out = anchors ? serving_none_beside_anchor(left_out, session) : left_out;
     formed.left_out = left_out;
     cJSON *crossings = left_out == NULL ? NULL : runtime_plan_crossings(&formed, refusal);
     int settled = crossings != NULL && is_settled(place, &formed, plan, crossings, refusal);
@@ -319,6 +332,20 @@ static int add_front_door_crossings(const runtime_session_place *place, const ru
     cJSON_Delete(crossings);
     cJSON_Delete(left_out);
     return added;
+}
+
+/** 1 with *refusal set, marked to have the layer left out, when it needs a plugin inside the application. */
+static int is_apart_from_front_door(const runtime_session_place *place, const runtime_crossing_session *session,
+                                    cJSON **refusal) {
+    if (!runtime_needs_plugin_inside(session->described, session->language, place->front_door, refusal)) {
+        return 0;
+    }
+    if (*refusal != NULL && (cJSON_AddTrueToObject(*refusal, "waits") == NULL ||
+                             cJSON_AddTrueToObject(*refusal, "stays") == NULL)) {
+        cJSON_Delete(*refusal);
+        *refusal = NULL;
+    }
+    return 1;
 }
 
 /** Whether the layer could cross as its plugins ask, no matter which layers run; 0 as runtime_plan_crossings refuses. */
@@ -411,6 +438,9 @@ int runtime_add_session_crossings(const runtime_session_place *place, const runt
     cJSON *found = runtime_session_wire(place, &out_of_memory);
     if (!out_of_memory && part == RUNTIME_SESSION_IN_PROCESS) {
         added = add_in_process_crossings(place, session, plan, found, refusal);
+    } else if (!out_of_memory && part == RUNTIME_SESSION_LAYER_BESIDE_ANCHOR) {
+        added = !is_apart_from_front_door(place, session, refusal) &&
+                add_later_crossings(place, session, plan, found, refusal);
     } else if (!out_of_memory && part == RUNTIME_SESSION_LATER_LAYER) {
         added = add_later_crossings(place, session, plan, found, refusal);
     } else if (!out_of_memory) {

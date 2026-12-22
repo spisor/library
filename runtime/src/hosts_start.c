@@ -639,10 +639,14 @@ static int may_cross(const start_context *context) {
 }
 
 static runtime_session_part session_part(const start_context *context) {
-    return context->argument.in_process       ? RUNTIME_SESSION_IN_PROCESS
-           : !is_front_door_session(context) ? RUNTIME_SESSION_LATER_LAYER
-           : context->argument.anchored      ? RUNTIME_SESSION_ANCHOR
-                                             : RUNTIME_SESSION_FRONT_DOOR;
+    if (context->argument.in_process) {
+        return RUNTIME_SESSION_IN_PROCESS;
+    }
+    if (is_front_door_session(context)) {
+        return context->argument.anchored ? RUNTIME_SESSION_ANCHOR : RUNTIME_SESSION_FRONT_DOOR;
+    }
+    return runtime_runs_inside_application(context->standard) ? RUNTIME_SESSION_LAYER_BESIDE_ANCHOR
+                                                              : RUNTIME_SESSION_LATER_LAYER;
 }
 
 /**
