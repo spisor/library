@@ -511,7 +511,8 @@ static cJSON *action_needs(const cJSON *described, const char *action_plugin, co
  * 1 with *refusal set, or NULL when memory runs out, when a needed plugin consumes a capability no plugin written in
  * language provides and a plugin written in another language does; 0 otherwise.
  */
-static int is_split(const cJSON *described, const cJSON *needed, const char *language, cJSON **refusal) {
+static int is_split(const cJSON *described, const cJSON *needed, const char *language, int in_process,
+                    cJSON **refusal) {
     const cJSON *id;
     cJSON_ArrayForEach(id, needed) {
         const cJSON *capability;
@@ -520,7 +521,7 @@ static int is_split(const cJSON *described, const cJSON *needed, const char *lan
             const char *name = cJSON_GetStringValue(capability);
             const cJSON *elsewhere = name == NULL ? NULL : runtime_provider_elsewhere(described, name, language);
             if (elsewhere != NULL) {
-                *refusal = runtime_uncrossed_refusal(id->string, language, name, elsewhere);
+                *refusal = runtime_uncrossed_refusal(id->string, language, name, elsewhere, in_process);
                 return 1;
             }
         }
@@ -729,7 +730,8 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
                     : action_plugin == NULL        ? layer_plugins(described, language)
                                                    : action_needs(described, action_plugin, language);
     int split = needed != NULL && (may_cross(context) ? !add_crossings(context, plan, described, refusal)
-                                                      : is_split(described, needed, language, refusal));
+                                                      : is_split(described, needed, language,
+                                                                 context->argument.in_process, refusal));
     if (catalog != NULL && !hosted && !out_of_memory) {
         *refusal = runtime_unhosted_language_refusal(language);
     }
