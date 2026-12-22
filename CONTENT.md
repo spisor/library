@@ -295,6 +295,17 @@ under `model`. A stored model the catalog no longer holds is handed as stored, a
 serves it. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
 with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
 on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
+
+Launch adds what else the standard's proxy declares for a session (`host/src/session_variables.h`), each only when the
+environment holds no variable of that name, an empty one included, so the user's own always stands. With a model mapped
+it adds the variables of `modelVariables.beside` as they stand. When a provider serves the session too, it asks the
+front door for the models it lists, a GET of `modelVariables.window`'s `listing` path answering `{data: [{id, ...}]}`,
+and sets `variable` to the smallest number the listing holds under `member` for the mapped models, fallbacks included;
+a model it holds none for is named on stderr. A provider serves the session when an enabled plugin's manifest provides
+`providerCapability`. Such a session also gets each variable of `sessionVariables.variables`, which the loader's setting
+`variables.<name>`, true or false, switches, and `sessionVariables.default` decides for a user who set none. A session
+with no provider and nothing mapped gets none of these.
+
 `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.

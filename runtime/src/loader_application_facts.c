@@ -82,6 +82,28 @@ static void check_model_variable(issue_list *list, const cJSON *variables, const
     }
 }
 
+static void check_fixed_variables(issue_list *list, const cJSON *variables, const char *path) {
+    int valid = cJSON_IsObject(variables);
+    const cJSON *named = valid ? variables : NULL;
+    const cJSON *variable;
+    cJSON_ArrayForEach(variable, named) {
+        valid = valid && variable->string[0] != '\0' && cJSON_IsString(variable);
+    }
+    if (!valid) {
+        runtime_loader_add_issue(list, path, "this is not an object of variable names to texts", "give each variable the text it is set to");
+    }
+}
+
+static void check_window(issue_list *list, const cJSON *window) {
+    const char *path = "/application/proxy/modelVariables/window";
+    const char *listing = cJSON_GetStringValue(member(window, "listing"));
+    require_text(list, window, "variable", path);
+    require_text(list, window, "member", path);
+    if (listing == NULL || listing[0] != '/') {
+        runtime_loader_add_issue(list, "/application/proxy/modelVariables/window/listing", "listing is not a path", "name the path the front door lists its models at, starting with /");
+    }
+}
+
 static void check_model_variables(issue_list *list, const cJSON *variables) {
     if (variables == NULL) {
         return;
@@ -93,6 +115,35 @@ static void check_model_variables(issue_list *list, const cJSON *variables) {
     check_model_variable(list, variables, "tierModel", 1);
     check_model_variable(list, variables, "tierModelName", 1);
     check_model_variable(list, variables, "model", 0);
+    if (member(variables, "beside") != NULL) {
+        check_fixed_variables(list, member(variables, "beside"), "/application/proxy/modelVariables/beside");
+    }
+    if (member(variables, "window") != NULL) {
+        check_window(list, member(variables, "window"));
+    }
+}
+
+/** What asks whether a provider serves the session needs the capability a provider is known by. */
+static void check_provider_capability(issue_list *list, const cJSON *proxy) {
+    int is_needed = member(proxy, "sessionVariables") != NULL || member(member(proxy, "modelVariables"), "window") != NULL;
+    if (is_needed || member(proxy, "providerCapability") != NULL) {
+        require_text(list, proxy, "providerCapability", "/application/proxy");
+    }
+}
+
+static void check_session_variables(issue_list *list, const cJSON *declared) {
+    const char *path = "/application/proxy/sessionVariables";
+    if (declared == NULL) {
+        return;
+    }
+    if (!cJSON_IsObject(declared)) {
+        runtime_loader_add_issue(list, path, "sessionVariables is not an object", "declare {default, variables}, or leave sessionVariables out");
+        return;
+    }
+    if (!cJSON_IsBool(member(declared, "default"))) {
+        runtime_loader_add_issue(list, "/application/proxy/sessionVariables/default", "default is not a boolean", "say whether the variables are set for a user who chose nothing");
+    }
+    check_fixed_variables(list, member(declared, "variables"), "/application/proxy/sessionVariables/variables");
 }
 
 static void check_proxy(issue_list *list, const cJSON *proxy) {
@@ -118,6 +169,8 @@ static void check_proxy(issue_list *list, const cJSON *proxy) {
     }
     check_own_login(list, member(proxy, "ownLogin"));
     check_model_variables(list, member(proxy, "modelVariables"));
+    check_provider_capability(list, proxy);
+    check_session_variables(list, member(proxy, "sessionVariables"));
 }
 
 static int starts_at_a_root(const char *text) {
