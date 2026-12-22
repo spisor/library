@@ -12,10 +12,12 @@ typedef struct runtime_smallest_model {
 
 /**
  * Sets *smallest to the model with the smallest context window, in tokens, the front door serving at base_url lists
- * among the ids of `mapped`, or empties it when it lists none. `declared` is the standard's
+ * among the ids of `mapped`, empty only when none is mapped. `declared` is the standard's
  * `application.proxy.modelVariables.window`: the front door answers a GET of its `listing` path with
- * {data: [{id, <member>}]}, `member` naming the window of each model and `output.member` its output limit. A listing that cannot be read adds one line to `warnings`, and so does each model it holds no window for,
- * naming the declared `variable` the user can set instead.
+ * {data: [{id, <member>}]}, `member` naming the window of each model and `output.member` its output limit. A model it
+ * holds no window for, or 0, counts with the declared `assumed` one and adds one line to `warnings`, which names it, that
+ * number and where to state the real one, in the words of `stateAs`, or the declared `variable`. When the listing cannot
+ * be read every model counts so, with one line for all.
  *
  * @implNote The front door is asked, never a catalog or the stored map: only the providers it holds know their models'
  * windows. It waits for a provider still listing its models as long as it does for any request.

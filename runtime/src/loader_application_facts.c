@@ -120,6 +120,8 @@ static void check_window(issue_list *list, const cJSON *window) {
     const char *listing = cJSON_GetStringValue(member(window, "listing"));
     require_text(list, window, "variable", path);
     require_text(list, window, "member", path);
+    require_text(list, window, "stateAs", path);
+    check_positive_number(list, window, "assumed", path);
     if (listing == NULL || listing[0] != '/') {
         runtime_loader_add_issue(list, "/application/proxy/modelVariables/window/listing", "listing is not a path", "name the path the front door lists its models at, starting with /");
     }
