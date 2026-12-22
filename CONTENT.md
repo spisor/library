@@ -238,8 +238,12 @@ start with `waits` beside its refusal, since the front door connects to no layer
 endpoint is removed as its end is noted, though the front door still names it. While any launch or application still
 running holds the session, all of it lasts, even in a moment in which no layer runs. The first launch after that forms a
 new session, which keeps only the ends, so a layer that was given up is started once more, and given up again at its next
-end without the launch being refused for it. Each run's end is counted once, by its start time, and what a layer
-publishes as its `session`'s `build` (what it runs and when that was installed) starts the count anew once it differs.
+end. A launch whose layer beside the front door ends before it is ready opens without it and says so, and the layer is
+started again while the application runs as after any end, or stays away once given up or when the front door has another
+provider for all it offers. So does one that refuses to serve, and so do several at once, each leaving the next attempt
+of that launch without it; only what the front door itself refuses, a contract that does not match included, refuses the
+launch. Each run's end is counted once, by its start time, and what a layer publishes as its `session`'s
+`build` (what it runs and when that was installed) starts the count anew once it differs.
 
 A host program connects to each import once and tells its provider nothing of a connection, so the run looks after
 the session itself (`runtime/src/host_run_session.h`). Before it publishes that it is ready, an importing run connects to

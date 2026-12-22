@@ -141,7 +141,7 @@ int runtime_write_session_wire(const runtime_session_place *place, const cJSON *
 /** Whether the layer runs what needs names for language, which any does when needs names nothing for it. */
 static int runs_what_is_needed(const runtime_session_layer *layer, const cJSON *needs, const char *language) {
     const cJSON *needed = cJSON_GetObjectItemCaseSensitive(needs, language);
-    return needed == NULL ||
+    return needed == NULL || layer->record == NULL ||
            cJSON_Compare(needed, cJSON_GetObjectItemCaseSensitive(runtime_layer_session(layer), "run"), 1);
 }
 

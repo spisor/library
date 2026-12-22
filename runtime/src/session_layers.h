@@ -25,6 +25,9 @@ typedef struct runtime_session_layer {
  */
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer);
 
+/** Whether a process still running, other than holder, holds the layer of identity; -1 when memory runs out. */
+int runtime_is_held_by_others(const char *state, const char *identity, double holder);
+
 void runtime_free_session_layer(runtime_session_layer *layer);
 
 /**
@@ -42,11 +45,15 @@ int runtime_is_layer_refused(const runtime_session_layer *layer);
 /** Whether the layer published that it is ready. */
 int runtime_is_layer_ready(const runtime_session_layer *layer);
 
+/** Whether the layer's socket or pipe still stands once it is ready; a process that ends lets go of it before it is gone. */
+int runtime_is_layer_listening(const runtime_session_layer *layer);
+
 /**
  * Whether the layer runs, was not refused, and listens and connects where endpoints, the wire record's {language:
  * endpoint}, NULL for none, says the session's layers do, language being its own, its socket or pipe still standing
  * once it is ready. So one that lost a layer it imports from, whose endpoint the next run of it names anew, is not
- * whole.
+ * whole. One that runs and wrote no record yet is: it takes its endpoint from that same record. Whether a layer belongs
+ * to a session is asked here alone, since two judges would have one layer wait where another does not listen.
  */
 int runtime_is_layer_whole(const runtime_session_layer *layer, const char *language, const cJSON *endpoints);
 

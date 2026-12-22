@@ -81,6 +81,18 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
     return !out_of_memory;
 }
 
+int runtime_is_held_by_others(const char *state, const char *identity, double holder) {
+    int out_of_memory = 0;
+    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
+    const cJSON *each;
+    int held = 0;
+    cJSON_ArrayForEach(each, cJSON_GetObjectItemCaseSensitive(holders, "holders")) {
+        held = held || (cJSON_IsNumber(each) && each->valuedouble != holder && runtime_process_is_alive(each->valuedouble));
+    }
+    cJSON_Delete(holders);
+    return out_of_memory ? -1 : held;
+}
+
 void runtime_free_session_layer(runtime_session_layer *layer) {
     cJSON_Delete(layer->record);
     layer->record = NULL;
@@ -115,12 +127,21 @@ static int is_same_or_none(const char *left, const char *right) {
     return left == NULL || right == NULL ? left == right : strcmp(left, right) == 0;
 }
 
+int runtime_is_layer_listening(const runtime_session_layer *layer) {
+    const cJSON *session = runtime_layer_session(layer);
+    const char *listens = runtime_json_text(session, "listens");
+    return listens == NULL || !runtime_is_layer_ready(layer) ||
+           cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(session, "uncrossed")) || runtime_is_endpoint_open(listens);
+}
+
 int runtime_is_layer_whole(const runtime_session_layer *layer, const char *language, const cJSON *endpoints) {
     const cJSON *session = runtime_layer_session(layer);
     const char *listens = runtime_json_text(session, "listens");
     const cJSON *import;
-    if (layer->record == NULL || runtime_is_layer_refused(layer) ||
-        !is_same_or_none(listens, runtime_json_text(endpoints, language))) {
+    if (layer->record == NULL) {
+        return layer->pid > 0;
+    }
+    if (runtime_is_layer_refused(layer) || !is_same_or_none(listens, runtime_json_text(endpoints, language))) {
         return 0;
     }
     cJSON_ArrayForEach(import, cJSON_GetObjectItemCaseSensitive(session, "imports")) {
@@ -128,8 +149,7 @@ int runtime_is_layer_whole(const runtime_session_layer *layer, const char *langu
             return 0;
         }
     }
-    return listens == NULL || !runtime_is_layer_ready(layer) ||
-           cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(session, "uncrossed")) || runtime_is_endpoint_open(listens);
+    return runtime_is_layer_listening(layer);
 }
 
 int runtime_is_writer_running(const cJSON *record) {

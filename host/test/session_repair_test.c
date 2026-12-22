@@ -25,6 +25,14 @@
 /** The most starts of a crashing layer: the session's own and the repairs a layer gets. */
 #define MOST_STARTS 4
 #define CRASHING_MILLISECONDS 45000
+#define NEW_SESSIONS 3
+#define EARLY_ENDS 3
+/** Within it a window is open, whatever ends meanwhile; well below the 10 seconds each layer may take. */
+#define OPENING_MILLISECONDS 9000
+/** The same right after the last window closed, whose front door first finds out that nobody holds it, every 5 seconds. */
+#define REOPENING_MILLISECONDS (OPENING_MILLISECONDS + 5000)
+/** What a window is told of a layer that stays away. */
+#define GIVEN_UP "until every window"
 #define HANGING_MILLISECONDS 45000
 #define SLEEP_MILLISECONDS 22000
 /** Within it an open window notes that a layer ended, whose second pause is longer. */
@@ -426,6 +434,189 @@ static void a_new_session_tries_a_given_up_layer_once(void) {
     end_world(&world);
 }
 
+static int awaits_told(const window *opened, const char *part, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    int told = 0;
+    while (!told && runtime_now_milliseconds() - since < milliseconds) {
+        char *text = read_text_file(opened->launcher.err_path);
+        told = times_in(text, part) > 0;
+        spisor_memory_release(text);
+        runtime_pause_milliseconds(50);
+    }
+    return told;
+}
+
+/** A provider that ends so early at every start: each window opens without it and says so, and it is given up once. */
+static void a_window_opens_though_a_provider_ends_early(const char *kind, const char *milliseconds, const char *label) {
+    host_world world;
+    window only;
+    install_session_world(&world, label);
+    tell_plugin(&world, PROVIDER, kind, milliseconds);
+    open_reachable(&world, &only, "first");
+    CHECK(awaits_told(&only, GIVEN_UP, CRASHING_MILLISECONDS));
+    size_t starts = starts_of(&world, PROVIDER);
+    CHECK(starts <= MOST_STARTS);
+    CHECK(is_reachable());
+    close_window(&world, &only);
+    expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    for (int session = 0; session < NEW_SESSIONS; session++) {
+        char tag[32];
+        snprintf(tag, sizeof tag, "again-%d", session);
+        open_reachable(&world, &only, tag);
+        CHECK(awaits_told(&only, GIVEN_UP, REPAIR_MILLISECONDS));
+        expect_told(&only, PROVIDER, 1, "a new session says once what it goes on without");
+        CHECK(is_reachable());
+        close_window(&world, &only);
+        expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    }
+    printf("%s: %u starts, then %u in %d new sessions\n", label, (unsigned)starts,
+           (unsigned)(starts_of(&world, PROVIDER) - starts), NEW_SESSIONS);
+    CHECK(starts_of(&world, PROVIDER) - starts == NEW_SESSIONS);
+    expect_no_socket_left(&world);
+    finish_world(&world);
+}
+
+/** One provider beside the front door, in a layer of its own. */
+typedef struct beside {
+    const char *plugin;
+    const char *language;
+} beside;
+
+static const beside providers[] = {
+    {PROVIDER, SECOND_LANGUAGE}, {THIRD_PROVIDER, THIRD_LANGUAGE}, {"numbers-fourth", "fixture-four"}};
+
+/** How a provider ends its process: as it starts, as it is ready and just after. */
+static const char *const early_ends[][2] = {{"die", "0"}, {"crash", "0"}, {"crash", "300"}};
+
+/** How many providers end early, whether one beside them works and whether the front door has one of its own. */
+typedef struct session_shape {
+    const char *label;
+    int broken;
+    int healthy;
+    int optional;
+} session_shape;
+
+static int beside_count(const session_shape *shape) {
+    return shape->broken + shape->healthy;
+}
+
+static long pid_beside(const host_world *world, int index) {
+    char identity[128];
+    snprintf(identity, sizeof identity, LOADER_ID ".%s", providers[index].language);
+    return layer_pid(world, identity);
+}
+
+static void install_shape(host_world *world, const session_shape *shape, int turn) {
+    char label[64];
+    char plugins[256];
+    snprintf(label, sizeof label, "%s-%d", shape->label, turn);
+    int used = snprintf(plugins, sizeof plugins, "[\"" CONSUMER "\"%s", shape->optional ? ", \"" OWN_PROVIDER "\"" : "");
+    install_session_world_requiring(world, label, ONLY_CONSUMER);
+    for (int index = 0; index < beside_count(shape); index++) {
+        used += snprintf(plugins + used, sizeof plugins - (size_t)used, ", \"%s\"", providers[index].plugin);
+        if (index > 0) {
+            list_numbers_plugin(world, providers[index].plugin, "1.0.0", providers[index].language, PROVIDES_NUMBERS);
+            list_c_host_program_as(world, providers[index].language);
+        }
+    }
+    snprintf(plugins + used, sizeof plugins - (size_t)used, "]");
+    list_loader_requiring(&world->base, LOADER_ID, "1.0.1",
+                          application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}"), "[]", 0, "[]",
+                          plugins);
+    write_catalog(&world->base);
+    CHECK(world_install(world, NULL, world->bin) == 0);
+}
+
+static void break_providers(const host_world *world, const session_shape *shape, int turn) {
+    for (int index = 0; index < shape->broken; index++) {
+        const char *const *end = early_ends[(turn + index) % EARLY_ENDS];
+        tell_plugin(world, providers[index].plugin, end[0], end[1]);
+    }
+}
+
+static void mend_providers(const host_world *world, const session_shape *shape, int turn) {
+    for (int index = 0; index < shape->broken; index++) {
+        stop_telling(world, providers[index].plugin, early_ends[(turn + index) % EARLY_ENDS][0]);
+    }
+}
+
+/** Opens a window, within its time, that names every broken provider and reaches the one that works. */
+static void open_shape(host_world *world, const session_shape *shape, window *opened, const char *tag, double most) {
+    long process = 0;
+    open_reachable(world, opened, tag);
+    if (opened->started_after > most) {
+        fprintf(stderr, "%s, %s: open only after %.0f ms\n", shape->label, tag, opened->started_after);
+        check_failures++;
+    }
+    for (int index = 0; index < shape->broken; index++) {
+        if (!awaits_told(opened, providers[index].plugin, CRASHING_MILLISECONDS)) {
+            fprintf(stderr, "%s, %s: %s is not named\n", shape->label, tag, providers[index].plugin);
+            check_failures++;
+        }
+    }
+    CHECK(is_reachable());
+    CHECK(!shape->optional || is_doubled("21 own\n", &process));
+    if (shape->healthy) {
+        CHECK(repaired_after() >= 0);
+        expect_told(opened, providers[shape->broken].plugin, 0, "the provider that works is not named");
+    }
+}
+
+static void end_shape(const host_world *world, const session_shape *shape) {
+    long front = layer_pid(world, LOADER_ID);
+    CHECK(gone_within(front, END_MILLISECONDS));
+    stop_if_alive(front);
+    for (int index = 0; index < beside_count(shape); index++) {
+        long layer = pid_beside(world, index);
+        CHECK(gone_within(layer, END_MILLISECONDS));
+        stop_if_alive(layer);
+    }
+}
+
+/** A first launch, one right after its window closed, one of a new session, and one while every layer is repaired. */
+static void a_window_opens_whatever_ends_beside_the_front_door(const session_shape *shape, int turn) {
+    host_world world;
+    window windows[5];
+    install_shape(&world, shape, turn);
+    break_providers(&world, shape, turn);
+    open_shape(&world, shape, &windows[0], "first", OPENING_MILLISECONDS);
+    close_window(&world, &windows[0]);
+    open_shape(&world, shape, &windows[1], "at-once", REOPENING_MILLISECONDS);
+    close_window(&world, &windows[1]);
+    end_shape(&world, shape);
+    open_shape(&world, shape, &windows[2], "new-session", OPENING_MILLISECONDS);
+    close_window(&world, &windows[2]);
+    end_shape(&world, shape);
+    mend_providers(&world, shape, turn);
+    open_reachable(&world, &windows[3], "mended");
+    break_providers(&world, shape, turn);
+    for (int index = 0; index < beside_count(shape); index++) {
+        kill_pid(pid_beside(&world, index));
+    }
+    kill_pid(layer_pid(&world, LOADER_ID));
+    start_window(&world, &windows[4], "repair");
+    CHECK(has_application(&world, &windows[4], runtime_now_milliseconds()));
+    CHECK(windows[4].started_after < OPENING_MILLISECONDS);
+    CHECK(is_reachable());
+    printf("%s-%d: open after %.0f, %.0f, %.0f, %.0f and %.0f ms\n", shape->label, turn, windows[0].started_after,
+           windows[1].started_after, windows[2].started_after, windows[3].started_after, windows[4].started_after);
+    close_window(&world, &windows[4]);
+    close_window(&world, &windows[3]);
+    end_shape(&world, shape);
+    expect_no_socket_left(&world);
+    finish_world(&world);
+}
+
+static void every_shape_opens(void) {
+    static const session_shape shapes[] = {{"two", 2, 0, 0},     {"three", 3, 0, 0},        {"one-healthy", 1, 1, 0},
+                                           {"two-healthy", 2, 1, 0}, {"one-optional", 1, 0, 1}, {"two-optional", 2, 0, 1}};
+    for (size_t index = 0; index < sizeof shapes / sizeof *shapes; index++) {
+        for (int turn = 0; turn < EARLY_ENDS; turn++) {
+            a_window_opens_whatever_ends_beside_the_front_door(&shapes[index], turn);
+        }
+    }
+}
+
 /** Its consumer has another provider: calls to it fail at once, the others' go on, and no layer starts anew. */
 static void a_layer_nobody_has_to_have_ends_alone(void) {
     host_world world;
@@ -690,7 +881,7 @@ static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
 
-/** Each case, or with a word that one alone. */
+/** Each case but `shapes`, or with a word that one alone. */
 int main(int count, char **arguments) {
     const char *only = count > 1 ? arguments[1] : NULL;
     user_path_guard guard;
@@ -712,6 +903,14 @@ int main(int count, char **arguments) {
         a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
         a_layer_that_crashes_for_ever_is_given_up("0", "crashing-at-once");
         a_front_door_that_crashes_for_ever_is_given_up();
+    }
+    if (is_asked(only, "early")) {
+        a_window_opens_though_a_provider_ends_early("die", "0", "ends-before-ready");
+        a_window_opens_though_a_provider_ends_early("crash", "0", "ends-at-ready");
+        a_window_opens_though_a_provider_ends_early("crash", "300", "ends-after-ready");
+    }
+    if (only != NULL && strcmp(only, "shapes") == 0) {
+        every_shape_opens();
     }
     if (is_asked(only, "counting")) {
         ends_are_counted_though_no_layer_lives();

@@ -41,6 +41,12 @@ cJSON *host_await_session(launch_session *session, int warns, double deadline, c
 /** Whether a layer but the front door ended by a run whose end wire has not noted; -1 when memory runs out. */
 int host_has_new_end(const launch_session *session, const cJSON *wire);
 
+/**
+ * Whether the front door last seen as look is still starting and waits for a layer that ended, so it will refuse to
+ * serve; -1 when memory runs out.
+ */
+int host_starts_in_vain(const launch_session *session, const cJSON *wire, const layer_look *look);
+
 /** Forms the session as a launch does, waiting for it whole; the front door's environment, NULL as host_form_layers. */
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal);
 

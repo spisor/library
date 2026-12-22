@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "alive_stamp.h"
 #include "allocation.h"
@@ -178,18 +179,50 @@ int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer
     return noted;
 }
 
-int host_note_failed_launch(launch_session *session, cJSON *wire) {
-    int given_up = 0;
+int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look) {
+    const char *endpoint = session_endpoint(wire, language_of(layer));
+    const char *listens = runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "listens");
+    int is_of_session = endpoint != NULL && listens != NULL && strcmp(endpoint, listens) == 0;
+    runtime_session_layer read = {look->pid, look->record};
+    int is_lost = look->life == LAYER_NONE
+                      ? cJSON_GetObjectItemCaseSensitive(session->started, host_layer_identity(layer)) != NULL
+                      : look->life == LAYER_READY && is_of_session && !runtime_is_layer_listening(&read);
+    return host_is_end_new(wire, layer, look) ||
+           (is_lost && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE);
+}
+
+/** Whether the front door, by the last record it wrote, needs what layer provides; taken to when it wrote none. */
+static int is_needed_by_front(const launch_session *session, const cJSON *wire, const cJSON *layer) {
+    const char *endpoint = session_endpoint(wire, language_of(layer));
+    layer_look look;
+    int looked = host_look_at_layer(session, host_layer_identity(session->layers->child), &look);
+    runtime_session_layer read = {look.pid, look.record};
+    int needed = !looked || endpoint == NULL || look.record == NULL || runtime_requires_endpoint(&read, endpoint);
+    host_end_look(&look);
+    return needed;
+}
+
+/** Has the session go on without layer, whose run failed at a launch; 0 as start_again. */
+static int go_on_without(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
+                         cJSON **refusal) {
+    int needed = is_needed_by_front(session, wire, layer);
+    int ends = host_note_end(wire, layer, look);
+    host_end_looked_at(look);
+    return ends == 0                         ? 0
+           : ends > RUNTIME_REPAIR_MOST_ENDS ? give_layer_up(session, wire, layer, look, ends)
+           : needed                          ? start_again(session, wire, layer, look, ends, refusal)
+                                             : set_away(session, wire, layer, look, NOT_NEEDED);
+}
+
+int host_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal) {
     int noted = 1;
     for (const cJSON *layer = session->layers->child->next; noted && layer != NULL; layer = layer->next) {
         layer_look look;
         noted = host_look_at_layer(session, host_layer_identity(layer), &look);
-        if (noted && host_is_end_new(wire, layer, &look)) {
-            int ends = host_note_end(wire, layer, &look);
-            noted = ends > 0 && (ends <= RUNTIME_REPAIR_MOST_ENDS || give_layer_up(session, wire, layer, &look, ends));
-            given_up = given_up || ends > RUNTIME_REPAIR_MOST_ENDS;
+        if (noted && host_has_run_failed(session, wire, layer, &look)) {
+            noted = go_on_without(session, wire, layer, &look, refusal);
         }
         host_end_look(&look);
     }
-    return noted ? given_up : -1;
+    return noted;
 }

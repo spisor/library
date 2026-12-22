@@ -91,6 +91,10 @@ foreach(name session_life_test session_repair_test)
     endif()
 endforeach()
 
+# Every shape of providers that end early, one install each, is a run of its own.
+add_test(NAME host_session_shapes_test COMMAND session_repair_test shapes)
+set_tests_properties(host_session_shapes_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
+
 host_test(c_plugin_http_test)
 
 # A route plugin written in C, built as the C fixture plugin is, for the proof that a provider's requests leave the way

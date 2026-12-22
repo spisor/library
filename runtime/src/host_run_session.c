@@ -94,6 +94,11 @@ static int is_another_running(const cJSON *record) {
     return !isnan(pid) && pid != (double)current_process_id() && runtime_is_writer_running(record);
 }
 
+/** Whether the run before this one still runs, where either crosses into other layers, as only those are replaced. */
+static int is_predecessor_running(const runtime_host_run *run, const cJSON *record) {
+    return is_another_running(record) && (runtime_run_crossings(run) != NULL || member(record, "session") != NULL);
+}
+
 /**
  * Waits milliseconds for the run before this one to end: 1 once it did, 0 while it runs, the process that wrote its
  * record then ended when ends is set, -1 when memory runs out.
@@ -107,7 +112,7 @@ static int is_predecessor_gone(const runtime_host_run *run, double milliseconds,
     int waits = 1;
     while (waits) {
         cJSON *record = runtime_read_ready_record(state_of(run), run->run_id, &out_of_memory);
-        runs = is_another_running(record);
+        runs = is_predecessor_running(run, record);
         waits = runs && !out_of_memory && runtime_clock_milliseconds() < until;
         if (runs && !waits && ends) {
             runtime_end_process(runtime_number_or_nan(record, "pid"), runtime_number_or_nan(record, "started"));
@@ -208,7 +213,7 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
 int runtime_run_meets_session(runtime_host_run *run, const char *language, cJSON **refusal) {
     const cJSON *crossings = runtime_run_crossings(run);
     cJSON *import;
-    int met = (crossings == NULL || awaits_predecessor(run)) && published_planned(run, refusal);
+    int met = awaits_predecessor(run) && published_planned(run, refusal);
     cJSON_ArrayForEach(import, member(crossings, "imports")) {
         met = met && is_exporter_ready(run, language, import, refusal);
     }
