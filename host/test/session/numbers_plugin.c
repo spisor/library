@@ -9,8 +9,8 @@
  * its activation.
  *
  * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
- * `<activations>.<plugin id>.slow` holds to start, and ends its process the milliseconds `<activations>.<plugin
- * id>.crash` holds after that, when those files are there.
+ * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
+ * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started.
  */
 
 #if !defined(_WIN32)
@@ -276,6 +276,9 @@ static void misbehave(const char *plugin) {
     static runtime_thread crashing;
     note_start(plugin);
     runtime_pause_milliseconds(number_of(plugin, "slow"));
+    if (number_of(plugin, "die") != NO_NUMBER) {
+        _exit(CRASHED_EXIT_CODE);
+    }
     crashes_after = number_of(plugin, "crash");
     if (crashes_after != NO_NUMBER) {
         runtime_thread_start(&crashing, crash, &crashes_after);

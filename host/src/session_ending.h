@@ -32,10 +32,17 @@ int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *loo
 int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look);
 
 /**
- * Notes the layers that ended as a launch failed: 1 when one of them ended too often, which the launch can then go on
- * without, 0 when none did, -1 when memory runs out.
+ * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, or is about to
+ * end, as it listens no more where the session has it.
  */
-int host_note_failed_launch(launch_session *session, cJSON *wire);
+int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
+
+/**
+ * Has the session go on without every layer beside the front door that ended or refused to serve as a launch failed: one
+ * the front door needs is started again while the application runs, unless it ended too often; 0 with *refusal set or
+ * out of memory.
+ */
+int host_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal);
 
 /** Why a layer that ended ends times is given up, as host_absence_text takes it, into text. */
 void host_describe_ends(int ends, char *text, size_t capacity);

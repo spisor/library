@@ -13,6 +13,7 @@
 
 #include "check.h"
 #include "scratch_directory.h"
+#include "session_layers.h"
 #include "session_repairs.h"
 #include "spisor/file.h"
 
@@ -107,6 +108,17 @@ static void another_build_is_told_from_the_one_before(void) {
     cJSON_Delete(wire);
 }
 
+/** Taken for a stranger, it would be left listening where nobody connects. */
+static void a_layer_that_wrote_no_record_yet_belongs_while_it_runs(void) {
+    cJSON *wire = wire_naming("one");
+    const cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(wire, "endpoints");
+    runtime_session_layer starting = {42, NULL};
+    runtime_session_layer gone = {NAN, NULL};
+    CHECK(runtime_is_layer_whole(&starting, LANGUAGE, endpoints));
+    CHECK(!runtime_is_layer_whole(&gone, LANGUAGE, endpoints));
+    cJSON_Delete(wire);
+}
+
 #if defined(_WIN32)
 
 static void what_an_ended_run_left_goes_with_its_endpoint(void) {
@@ -169,6 +181,7 @@ int main(void) {
     a_layer_that_stays_away_says_why();
     a_new_session_knows_the_ends_of_the_one_before();
     another_build_is_told_from_the_one_before();
+    a_layer_that_wrote_no_record_yet_belongs_while_it_runs();
     what_an_ended_run_left_goes_with_its_endpoint();
     return check_summary("session_repairs_test");
 }

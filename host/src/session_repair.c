@@ -388,7 +388,7 @@ static void repair_session(launch_session *session, cJSON *wire, int settled, sp
             host_end_looked_at(&look);
         }
         repair_front_door(session, wire, &look, crashed, lock);
-    } else if (look.life == LAYER_STARTING && host_has_new_end(session, wire) == 1) {
+    } else if (host_starts_in_vain(session, wire, &look) == 1) {
         replace_front_door(session, wire, &look, lock);
     } else if (look.life == LAYER_STARTING) {
         cJSON *refusal = NULL;

@@ -11,16 +11,20 @@
  * session holds the loader's launch lock while it changes it (session_forming.h, session_repair.h).
  */
 
+/** Whether a launch met a layer that came too late for a session only it is in, and formed that anew for it, once. */
+typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } session_lateness;
+
 /**
  * One launch's part in the session of loader_id: the context it reads, `starts`, {host id: start} of the background
  * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before. The rest is the session's own, empty to begin with: `renewed`, the layers as a
- * repair read them again, NULL before; `pids`, the process of each layer it holds; `left_out`, {host id: true} of the
+ * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id:
+ * pid} of those it started itself; `left_out`, {host id: true} of the
  * layers the session goes on without; `published`, the environment the front door published; `said`, {language: text} of
  * what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front door that a layer
- * started since has to be connected to, 0 for none; `came_late`, whether a layer came too late for a front door nobody
- * else holds; `told_before`, what the user was told before the
- * application runs, and `told`, what since, NULL before; whether there is anything to
+ * started since has to be connected to, 0 for none; `lateness`, whether a layer came too late for a front door nobody else
+ * holds; `told_before`, what the user was told before the application runs, and `told`, what since, NULL before; whether
+ * there is anything to
  * watch; and how its watch stands.
  */
 typedef struct launch_session {
@@ -32,12 +36,13 @@ typedef struct launch_session {
     double application;
     cJSON *renewed;
     cJSON *pids;
+    cJSON *started;
     cJSON *left_out;
     cJSON *published;
     cJSON *said;
     cJSON *refusal;
     double outdated;
-    int came_late;
+    session_lateness lateness;
     cJSON *told_before;
     cJSON *told;
     int watched;

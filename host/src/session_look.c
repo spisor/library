@@ -76,7 +76,7 @@ void host_end_look(layer_look *look) {
 int host_is_look_whole(const layer_look *look, const char *language, const cJSON *wire) {
     runtime_session_layer read = {look->pid, look->record};
     int runs = look->life == LAYER_STARTING || look->life == LAYER_READY;
-    return runs && (look->record == NULL || runtime_is_layer_whole(&read, language, member(wire, "endpoints")));
+    return runs && runtime_is_layer_whole(&read, language, member(wire, "endpoints"));
 }
 
 void host_end_looked_at(const layer_look *look) {
@@ -163,9 +163,11 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     if (due > now) {
         snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g seconds",
                  whole_seconds(due - now), whole_seconds(trial));
+    } else if (left <= 0) {
+        snprintf(text, capacity, "; it is started again now and used once it is ready");
     } else {
         snprintf(text, capacity, "; it was started again and is used once it ran for %g seconds more",
-                 whole_seconds(left > 0 ? left : 0));
+                 whole_seconds(left));
     }
 }
 
