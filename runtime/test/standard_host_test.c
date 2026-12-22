@@ -4,9 +4,6 @@
 
 #include "host_fixture.h"
 
-#include "hosts_start.h"
-#include "process_environment.h"
-#include "processes_ready.h"
 #include "spisor/definition.h"
 #include "spisor/json_allocation.h"
 
@@ -506,54 +503,6 @@ static void every_later_operation_refuses_with_no_run(void) {
     CHECK(host->stop(host->context, NULL, NULL) == WEIVEL_STATUS_MALFORMED);
 }
 
-#define CROSSING_CAPABILITY "x"
-#define PROVIDER_MANIFEST                                                                                          \
-    "{\"id\": \"provider\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", \"entry\": \"index.js\", "      \
-    "\"capabilities\": {\"provides\": [\"" CROSSING_CAPABILITY "\"], \"consumes\": []}}"
-#define CONSUMER_MANIFEST                                                                                          \
-    "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
-    "\"capabilities\": {\"provides\": [], \"consumes\": [\"" CROSSING_CAPABILITY "\"]}}"
-
-/** Adds to `<language>-host`'s hint, made at 2.0.0 when it has none, a library declaring the crossing's contract. */
-static void hint_contract_library(const char *language) {
-    char rest[256];
-    char directory[1600];
-    snprintf(rest, sizeof rest, "hosts/%s-host.json", language);
-    char *path = runtime_joined(cache, rest);
-    cJSON *hint = spisor_probe_file(path) == SPISOR_FILE_PRESENT ? read_json_file(path) : NULL;
-    if (hint == NULL) {
-        hint = parsed("{\"host\": \"2.0.0\", \"libraries\": {}}");
-    }
-    snprintf(directory, sizeof directory, "%s/contract-library", scratch);
-    write_in(directory, "library.json",
-             "{\"id\": \"contract-library\", \"version\": \"1.0.0\", \"contracts\": [{\"capability\": \""
-             CROSSING_CAPABILITY "\", \"description\": \"x_description\"}]}");
-    cJSON *library = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(hint, "libraries"), "contract-library");
-    cJSON_AddStringToObject(library, "version", "1.0.0");
-    cJSON_AddStringToObject(library, "directory", directory);
-    char *text = cJSON_PrintUnformatted(hint);
-    write_in(cache, rest, text);
-    cJSON_free(text);
-    cJSON_Delete(hint);
-    spisor_memory_release(path);
-}
-
-/** A loader whose fixture-one front door provides x, which its TypeScript plugin `a` consumes, the contract in both. */
-static void lay_out_exporting_front_door(const char *label) {
-    start_host_world(label);
-    list_language_host_item("fixture-one", "native");
-    install_plugin("provider", PROVIDER_MANIFEST);
-    install_plugin("a", CONSUMER_MANIFEST);
-    hint_contract_library(LAYER_LANGUAGE);
-    hint_contract_library("fixture-one");
-    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", "{\"plugins\": [\"provider\"]}");
-    cJSON *settings = settings_with("{\"plugins\": {\"a\": {\"enabled\": true}, \"provider\": {\"enabled\": true}}}");
-    char *text = cJSON_PrintUnformatted(settings);
-    write_in(application_home, "config/settings.json", text);
-    cJSON_free(text);
-    cJSON_Delete(settings);
-}
-
 static void an_exporting_layer_s_plan_carries_its_export_and_the_session_s_secret(void) {
     const char *arguments[2] = {"fixture-one", LOADER};
     lay_out_exporting_front_door("exporting");
@@ -593,32 +542,6 @@ static void a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_import
         stop_run();
     }
     finish_base();
-}
-
-/** The fixture-one front door's session start, run directly so its run record and the session's crossings stay. */
-static cJSON *front_door_started(void) {
-    cJSON *environment = runtime_process_environment();
-    cJSON *libraries = parsed("{\"runtime\": \"0.2.0\"}");
-    runtime_hosts_start_request request = {environment, LOADER, "fixture-one-host", "2.0.0", libraries, 1, 0,
-                                           "fixture-one", NULL};
-    cJSON *refusal = NULL;
-    cJSON *started = runtime_hosts_start(&request, &refusal);
-    CHECK(started != NULL && refusal == NULL);
-    cJSON_Delete(refusal);
-    cJSON_Delete(libraries);
-    cJSON_Delete(environment);
-    return started;
-}
-
-/** Publishes the front door's ready record as another process, refused with refused unless it is NULL. */
-static void publish_front_door(const char *refused) {
-    cJSON *environment = cJSON_CreateObject();
-    runtime_processes_publication publication = {state, LOADER, 424242, refused == NULL ? environment : NULL,
-                                                 refused, refused == NULL ? NULL : "mend it", 0};
-    cJSON *refusal = NULL;
-    CHECK(runtime_processes_ready(&publication, &refusal));
-    cJSON_Delete(refusal);
-    cJSON_Delete(environment);
 }
 
 static cJSON *importer_record(void) {
