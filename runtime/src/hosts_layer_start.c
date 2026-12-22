@@ -224,8 +224,54 @@ static cJSON *layer_of(const layer_context *context, const char *language, cJSON
     return layer;
 }
 
-static int add_layer(const layer_context *context, cJSON *layers, const char *language, cJSON **refusal) {
+/** {language, hostId, refused, fix} of a layer whose start was refused with refusal; NULL when memory runs out. */
+static cJSON *unstartable_layer(const layer_context *context, const char *language, const cJSON *refusal) {
+    char *identity = runtime_run_identity(context->request->loader_id, language, context->layers.front_door);
+    cJSON *layer = identity == NULL ? NULL : cJSON_CreateObject();
+    int built = layer != NULL && cJSON_AddStringToObject(layer, "language", language) != NULL &&
+                cJSON_AddStringToObject(layer, "hostId", identity) != NULL &&
+                cJSON_AddStringToObject(layer, "refused", runtime_json_text(refusal, "message")) != NULL &&
+                cJSON_AddStringToObject(layer, "fix", runtime_json_text(refusal, "fix")) != NULL;
+    if (!built) {
+        cJSON_Delete(layer);
+        layer = NULL;
+    }
+    spisor_memory_release(identity);
+    return layer;
+}
+
+/** Adds to layer the ids of the loader's plugins written in language; 0 when memory runs out. */
+static int add_plugins(const layer_context *context, cJSON *layer, const char *language) {
+    cJSON *plugins = cJSON_AddObjectToObject(layer, "plugins");
+    int added = plugins != NULL;
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, context->layers.plugins) {
+        const char *written = runtime_plugin_language(context->layers.catalog, plugin->string);
+        if (added && written != NULL && strcmp(written, language) == 0) {
+            added = cJSON_AddTrueToObject(plugins, plugin->string) != NULL;
+        }
+    }
+    return added;
+}
+
+/** layer_of for a caller that goes on without a layer beside the front door, the first added, which cannot start. */
+static cJSON *named_layer(const layer_context *context, const cJSON *layers, const char *language, cJSON **refusal) {
     cJSON *layer = layer_of(context, language, refusal);
+    if (layer == NULL && *refusal != NULL && cJSON_GetArraySize(layers) > 0) {
+        layer = unstartable_layer(context, language, *refusal);
+        cJSON_Delete(*refusal);
+        *refusal = NULL;
+    }
+    if (layer != NULL && !add_plugins(context, layer, language)) {
+        cJSON_Delete(layer);
+        layer = NULL;
+    }
+    return layer;
+}
+
+static int add_layer(const layer_context *context, cJSON *layers, const char *language, cJSON **refusal) {
+    cJSON *layer = context->request->names_unstartable ? named_layer(context, layers, language, refusal)
+                                                       : layer_of(context, language, refusal);
     if (layer == NULL || !cJSON_AddItemToArray(layers, layer)) {
         cJSON_Delete(layer);
         return 0;

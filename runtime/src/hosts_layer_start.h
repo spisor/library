@@ -39,7 +39,9 @@ const char *runtime_hinted_binary(const cJSON *hint, const char *id, cJSON **ref
 
 /**
  * What hosts.layer_start starts: `loader_id`'s layers in `environment`, an object of variable names to values, in
- * `mode`, a runtime_hosts_layer_mode, and for an ACTION the `plugin`, `action` and `input` text it runs.
+ * `mode`, a runtime_hosts_layer_mode, and for an ACTION the `plugin`, `action` and `input` text it runs. With
+ * `names_unstartable` a SERVE start beside the front door that is refused is answered too, for a caller that goes on
+ * without it.
  */
 typedef struct runtime_hosts_layer_start_request {
     const cJSON *environment;
@@ -49,11 +51,14 @@ typedef struct runtime_hosts_layer_start_request {
     const char *action;
     const char *input;
     const char *result;
+    int names_unstartable;
 } runtime_hosts_layer_start_request;
 
 /**
  * hosts.layer_start: {layers: [{runtime, hostId, executable, arguments, environment}]}, as hosts.h says, each start as
- * runtime_entry_start answers it; NULL with *refusal set, or with it NULL when memory runs out.
+ * runtime_entry_start answers it; NULL with *refusal set, or with it NULL when memory runs out. With names_unstartable
+ * each layer also names its `plugins`, {id: true}, and one that cannot be started is {language, hostId, plugins,
+ * refused, fix}.
  */
 cJSON *runtime_hosts_layer_start(const runtime_hosts_layer_start_request *request, cJSON **refusal);
 

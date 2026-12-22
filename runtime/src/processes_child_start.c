@@ -98,7 +98,7 @@ static cJSON *action_layer(const runtime_child_action_request *request, const ch
                            cJSON **refusal) {
     runtime_hosts_layer_start_request start = {request->environment, request->loader_id, RUNTIME_HOSTS_LAYER_ACTION,
                                                request->plugin,      request->action,    input,
-                                               result};
+                                               result,              0};
     cJSON *answer = runtime_hosts_layer_start(&start, refusal);
     cJSON *layer = cJSON_DetachItemFromArray(cJSON_GetObjectItemCaseSensitive(answer, "layers"), 0);
     cJSON_Delete(answer);

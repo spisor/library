@@ -651,19 +651,18 @@ static void expect_no_hung_process(const host_world *world, const char *plugin, 
     }
 }
 
-static long await_hung_process(const host_world *world, const char *plugin) {
+/** Waits until plugin hung for that many times. */
+static void await_hung_processes(const host_world *world, const char *plugin, int times) {
     long pids[MOST_HUNG];
     double since = runtime_now_milliseconds();
-    while (runtime_now_milliseconds() - since < START_TIMEOUT) {
-        int count = hung_processes(world, plugin, pids, MOST_HUNG);
-        if (count > 0) {
-            return pids[count - 1];
+    while (hung_processes(world, plugin, pids, MOST_HUNG) < times) {
+        if (runtime_now_milliseconds() - since > START_TIMEOUT) {
+            fprintf(stderr, "%s did not hang %d times\n", plugin, times);
+            check_failures++;
+            return;
         }
         runtime_pause_milliseconds(20);
     }
-    fprintf(stderr, "%s never hung\n", plugin);
-    check_failures++;
-    return 0;
 }
 
 /** Has the broken providers of shape hang, each other one in its load, the rest as they start. */
@@ -673,8 +672,12 @@ static void hang_providers(const host_world *world, const session_shape *shape, 
     }
 }
 
-/** Opens a window beside hanging providers: all of them are waited for at once, named, and none is left at the close. */
-static void open_beside_hanging(host_world *world, const session_shape *shape, window *opened, const char *tag) {
+/**
+ * Opens a window beside hanging providers: all of them are waited for at once, named, and none is left at the close, with
+ * hangs_again while each hangs in its new start.
+ */
+static void open_beside_hanging(host_world *world, const session_shape *shape, window *opened, const char *tag,
+                                int hangs_again) {
     open_reachable(world, opened, tag);
     if (opened->started_after > HANGING_OPEN_MILLISECONDS) {
         fprintf(stderr, "%s, %s: open only after %.0f ms\n", shape->label, tag, opened->started_after);
@@ -688,6 +691,9 @@ static void open_beside_hanging(host_world *world, const session_shape *shape, w
         expect_told(opened, providers[shape->broken].plugin, 0, "the provider that works is not named");
         CHECK(repaired_after() >= 0);
     }
+    for (int index = 0; hangs_again && index < shape->broken; index++) {
+        await_hung_processes(world, providers[index].plugin, 2);
+    }
     close_window(world, opened);
     for (int index = 0; index < shape->broken; index++) {
         expect_no_hung_process(world, providers[index].plugin, tag);
@@ -699,10 +705,11 @@ static void a_window_opens_beside_providers_that_hang(const session_shape *shape
     window only;
     install_shape(&world, shape, turn);
     hang_providers(&world, shape, turn);
-    open_beside_hanging(&world, shape, &only, "first");
+    open_beside_hanging(&world, shape, &only, "first", !shape->optional);
     printf("%s-%d hanging: open after %.0f ms", shape->label, turn, only.started_after);
     end_shape(&world, shape);
-    open_beside_hanging(&world, shape, &only, "new-session");
+    expect_no_socket_left(&world);
+    open_beside_hanging(&world, shape, &only, "new-session", 0);
     printf(" and %.0f ms\n", only.started_after);
     end_shape(&world, shape);
     expect_no_socket_left(&world);
@@ -755,7 +762,7 @@ static void an_interrupted_launch_leaves_no_hanging_layer(const char *kind, cons
     tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
     let_programs_be_interrupted();
     start_window(&world, &only, "interrupted");
-    await_hung_process(&world, PROVIDER);
+    await_hung_processes(&world, PROVIDER, 1);
     double since = runtime_now_milliseconds();
     interrupt_launcher(&only);
     CHECK(program_finish(&only.launcher, START_TIMEOUT) == INTERRUPTED_CODE);
@@ -772,7 +779,7 @@ static void the_next_launch_ends_a_hanging_layer_left_behind(const char *kind, c
     install_session_world(&world, label);
     tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
     start_window(&world, &windows[0], "killed");
-    await_hung_process(&world, PROVIDER);
+    await_hung_processes(&world, PROVIDER, 1);
     kill_child(&windows[0].launcher.child);
     release_child(&windows[0].launcher.child);
     stop_telling(&world, PROVIDER, kind);
@@ -823,6 +830,150 @@ static void no_hanging_provider_keeps_a_window_shut(void) {
         the_next_launch_ends_a_hanging_layer_left_behind(kinds[index], label);
     }
     a_slow_provider_comes_in_later();
+}
+
+/** What takes a layer's program away: it is gone, it is no program any more, or nobody may run it. */
+typedef enum taken_program { PROGRAM_MISSING, PROGRAM_BROKEN, PROGRAM_FORBIDDEN, TAKEN_PROGRAMS } taken_program;
+
+static const char *const taken_names[TAKEN_PROGRAMS] = {"missing", "broken", "forbidden"};
+
+/** The installed program of the provider beside the front door at index, freed. */
+static char *program_beside(const host_world *world, int index) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "bundles/%s-host/1.1.0/%s/" WEIVEL_HOST_FILE, providers[index].language,
+             runtime_platform_key());
+    return runtime_joined(world->base.cache, rest);
+}
+
+/** Forbids everyone to run or read the file, as a virus scanner does, or allows it again. */
+static void forbid(const char *path, int forbidden) {
+#if defined(_WIN32)
+    char command[2048];
+    snprintf(command, sizeof command, "icacls \"%s\" %s >NUL", path, forbidden ? "/deny *S-1-1-0:(RX)" : "/remove:d *S-1-1-0");
+    CHECK(system(command) == 0);
+#else
+    char folder[2048];
+    snprintf(folder, sizeof folder, "%s", path);
+    *strrchr(folder, '/') = 0;
+    CHECK(chmod(folder, forbidden ? 0 : 0700) == 0);
+#endif
+}
+
+/** Same size as the program, so the check of the installed files passes and the system is what refuses it. */
+static void break_program(const char *path) {
+    FILE *file = fopen(path, "r+b");
+    CHECK(file != NULL && fwrite("no program here", 1, 15, file) == 15);
+    if (file != NULL) {
+        fclose(file);
+    }
+}
+
+static void take_program(const host_world *world, int index, taken_program how) {
+    char *path = program_beside(world, index);
+    char *kept = runtime_joined(world->base.root, "kept-program");
+    copy_file(path, kept);
+    if (how == PROGRAM_MISSING) {
+        CHECK(remove(path) == 0);
+    } else if (how == PROGRAM_BROKEN) {
+        break_program(path);
+    } else {
+        forbid(path, 1);
+    }
+    spisor_memory_release(kept);
+    spisor_memory_release(path);
+}
+
+static void give_program_back(const host_world *world, int index, taken_program how) {
+    char *path = program_beside(world, index);
+    char *kept = runtime_joined(world->base.root, "kept-program");
+    if (how == PROGRAM_FORBIDDEN) {
+        forbid(path, 0);
+    } else {
+        copy_file(kept, path);
+    }
+    spisor_memory_release(kept);
+    spisor_memory_release(path);
+}
+
+static void expect_unstartable_named(const window *opened, const char *plugin) {
+    CHECK(awaits_told(opened, plugin, REPAIR_MILLISECONDS));
+    CHECK(awaits_told(opened, "did not start: ", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(opened, "run spisor-host install", REPAIR_MILLISECONDS));
+}
+
+/** A first launch, one of a new session, and one once the program is back. */
+static void a_window_opens_though_a_program_cannot_be_started(const session_shape *shape, taken_program how) {
+    host_world world;
+    window windows[3];
+    install_shape(&world, shape, (int)how);
+    take_program(&world, 0, how);
+    for (int index = 0; index < 2; index++) {
+        open_reachable(&world, &windows[index], index == 0 ? "first" : "new-session");
+        CHECK(windows[index].started_after < OPENING_MILLISECONDS);
+        expect_unstartable_named(&windows[index], providers[0].plugin);
+        if (shape->healthy) {
+            CHECK(repaired_after() >= 0);
+            expect_told(&windows[index], providers[1].plugin, 0, "the provider that works is not named");
+        }
+        close_window(&world, &windows[index]);
+        end_shape(&world, shape);
+    }
+    CHECK(starts_of(&world, providers[0].plugin) == 0);
+    give_program_back(&world, 0, how);
+    open_reachable(&world, &windows[2], "back");
+    long process = 0;
+    CHECK(is_doubled("21 other\n", &process));
+    expect_told(&windows[2], providers[0].plugin, 0, "it is there again");
+    printf("%s, program %s: open after %.0f, %.0f and %.0f ms\n", shape->label, taken_names[how],
+           windows[0].started_after, windows[1].started_after, windows[2].started_after);
+    close_window(&world, &windows[2]);
+    end_shape(&world, shape);
+    expect_no_socket_left(&world);
+    finish_world(&world);
+}
+
+/** Its program is taken away while a window is open: the window says so once the layer ends, and it is given up. */
+static void a_program_taken_away_while_a_window_is_open_is_named(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "taken-meanwhile");
+    open_window(&world, &only, "one");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    take_program(&world, 0, PROGRAM_FORBIDDEN);
+    CHECK(awaits_told(&only, GIVEN_UP, CRASHING_MILLISECONDS));
+    expect_unstartable_named(&only, PROVIDER);
+    CHECK(is_reachable());
+    give_program_back(&world, 0, PROGRAM_FORBIDDEN);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** Nothing opens without the front door's own program, and the refusal says what to do. */
+static void a_front_door_without_its_program_refuses_the_launch(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "front-taken");
+    char folder[256];
+    snprintf(folder, sizeof folder, "bundles/c-host");
+    char *bundles = runtime_joined(world.base.cache, folder);
+    CHECK(runtime_remove_tree(bundles) == SPISOR_OK);
+    spisor_memory_release(bundles);
+    start_window(&world, &only, "refused");
+    CHECK(program_finish(&only.launcher, START_TIMEOUT) == 1);
+    expect_contains(only.launcher.err, "run spisor-host install", "what to do");
+    program_free(&only.launcher);
+    finish_world(&world);
+}
+
+static void no_program_that_cannot_start_keeps_a_window_shut(void) {
+    static const session_shape shapes[] = {{"taken", 1, 0, 0}, {"taken-optional", 1, 0, 1}, {"taken-healthy", 1, 1, 0}};
+    for (size_t index = 0; index < sizeof shapes / sizeof *shapes; index++) {
+        for (int how = 0; how < TAKEN_PROGRAMS; how++) {
+            a_window_opens_though_a_program_cannot_be_started(&shapes[index], (taken_program)how);
+        }
+    }
+    a_program_taken_away_while_a_window_is_open_is_named();
+    a_front_door_without_its_program_refuses_the_launch();
 }
 
 static void every_shape_opens(void) {
@@ -1226,6 +1377,9 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
+    }
+    if (is_asked(only, "unstartable")) {
+        no_program_that_cannot_start_keeps_a_window_shut();
     }
     if (is_asked(only, "counting")) {
         ends_are_counted_though_no_layer_lives();

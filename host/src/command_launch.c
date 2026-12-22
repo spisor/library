@@ -48,10 +48,6 @@ static char *application_binary(const host_context *context, const cJSON *standa
     return found;
 }
 
-static cJSON *serving_layers(const host_context *context, const char *loader_id, cJSON **refusal) {
-    return host_layer_starts(context, loader_id, RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL, NULL, refusal);
-}
-
 /**
  * The starts of the loader's layers, or an empty array after writing to stderr why they cannot be started; NULL when
  * memory runs out.
@@ -61,7 +57,7 @@ static cJSON *serving_layers(const host_context *context, const char *loader_id,
  */
 static cJSON *layers_or_report(const host_context *context, const char *loader_id) {
     cJSON *refusal = NULL;
-    cJSON *layers = serving_layers(context, loader_id, &refusal);
+    cJSON *layers = host_session_layers(context, loader_id, &refusal);
     if (layers == NULL && refusal != NULL) {
         host_write(1, "spisor could not start the session host of ");
         host_write(1, loader_id);
@@ -75,7 +71,7 @@ static cJSON *layers_or_report(const host_context *context, const char *loader_i
 
 /** The starts of the layers of a loader that requires plugins, which cannot run without them; NULL with *refusal set. */
 static cJSON *layers_or_refuse(const host_context *context, const char *loader_id, cJSON **refusal) {
-    cJSON *layers = serving_layers(context, loader_id, refusal);
+    cJSON *layers = host_session_layers(context, loader_id, refusal);
     if (layers == NULL && *refusal != NULL) {
         const char *message = host_text(*refusal, "message");
         const char *fix = host_text(*refusal, "fix");

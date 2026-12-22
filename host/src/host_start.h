@@ -26,4 +26,10 @@ cJSON *host_start_of(const host_context *context, const char *id, const char *co
 cJSON *host_layer_starts(const host_context *context, const char *loader_id, uint32_t mode, const char *plugin,
                          const char *action, const char *input, const char *result, cJSON **refusal);
 
+/**
+ * The layers of a session of loader_id, as host_layer_starts answers them for a SERVE start but each with its plugins,
+ * {id: true}, and one beside the front door that cannot be started as {language, hostId, plugins, refused, fix}.
+ */
+cJSON *host_session_layers(const host_context *context, const char *loader_id, cJSON **refusal);
+
 #endif

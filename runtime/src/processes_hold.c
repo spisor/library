@@ -14,7 +14,8 @@
 #include "processes_holders.h"
 #include "spisor/path.h"
 
-#define START_FIX "check the start the host's registration records names an executable that exists, then try again"
+#define START_FIX                                                                                                     \
+    "run spisor-host install --catalog <path or url> again, and allow the program if a virus scanner took it away"
 
 /** The start the request names, its directory defaulted to state; NULL directory when the request's is not absolute. */
 static runtime_detached_start start_of(const runtime_processes_hold_request *request) {

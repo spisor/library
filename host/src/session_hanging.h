@@ -20,14 +20,14 @@ double host_restart_allowance(int ends);
 
 /**
  * Ends the process of the layer last seen as look and waits until it is gone, proven by when it started: as its ready
- * record names it, or as this launch noted when it started it.
+ * record names it, or as this launch noted when it started it; 1 once that process is gone.
  */
-void host_end_layer(const launch_session *session, const cJSON *layer, const layer_look *look);
+int host_end_layer(const launch_session *session, const cJSON *layer, const layer_look *look);
 
 /** Ends every hanging layer beside the front door, but one that another window is starting again; 0 out of memory. */
 int host_end_hanging(const launch_session *session, const cJSON *wire);
 
-/** Ends every layer that is still starting and that nobody holds, once this launch released its own. */
+/** Ends every layer that is still starting and that nobody holds, and what it listened at, once this launch released its own. */
 void host_end_unready(launch_session *session);
 
 #endif

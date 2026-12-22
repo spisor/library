@@ -157,8 +157,7 @@ static void keep_refusal(launch_session *session, cJSON *refusal) {
  */
 static void renew_layers(launch_session *session) {
     cJSON *refusal = NULL;
-    cJSON *layers = host_layer_starts(session->context, session->loader_id, RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL,
-                                      NULL, &refusal);
+    cJSON *layers = host_session_layers(session->context, session->loader_id, &refusal);
     if (cJSON_GetArraySize(layers) > 0) {
         cJSON_Delete(session->renewed);
         session->renewed = layers;
@@ -280,10 +279,11 @@ static int start_beside(launch_session *session, cJSON *wire, const cJSON *layer
         !runtime_write_session_wire(&place, wire, refusal)) {
         return 0;
     }
-    cJSON *refused = NULL;
-    host_hold_layer(session, layer, runs(look) ? look->pid : 0, &refused);
-    keep_refusal(session, refused);
-    return join_for_application(session, refusal);
+    cJSON *problem = NULL;
+    int held = host_hold_layer(session, layer, runs(look) ? look->pid : 0, &problem);
+    int noted = held || problem == NULL || host_note_unstartable(session, wire, layer, problem, refusal);
+    cJSON_Delete(problem);
+    return noted && join_for_application(session, refusal);
 }
 
 /** Lets a ready layer serve the session once it lasted long enough, *joined then set. */

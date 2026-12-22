@@ -84,6 +84,21 @@ void host_end_looked_at(const layer_look *look) {
     runtime_end_process(runtime_number_or_nan(look->record, "pid"), runtime_number_or_nan(look->record, "started"));
 }
 
+/** The plugins the layer of language runs, as its last run recorded them, else as the loader's settings choose them. */
+static const cJSON *plugins_of(const launch_session *session, const char *language, const cJSON *record) {
+    const cJSON *ran = member(member(member(record, "session"), "run"), "plugins");
+    const cJSON *layer;
+    if (cJSON_GetArraySize(ran) > 0) {
+        return ran;
+    }
+    cJSON_ArrayForEach(layer, session->layers) {
+        if (strcmp(runtime_json_text(layer, "language"), language) == 0) {
+            return member(layer, "plugins");
+        }
+    }
+    return NULL;
+}
+
 /** The names of plugins' members joined, freed; the text without for none, NULL when memory runs out. */
 static char *joined_names(const cJSON *plugins, const char *without) {
     char *joined = runtime_cache_text(&without, 1);
@@ -100,9 +115,8 @@ static char *joined_names(const cJSON *plugins, const char *without) {
 
 char *host_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
                         const char *why) {
-    const cJSON *plugins = member(member(member(record, "session"), "run"), "plugins");
     const char *refused = runtime_json_text(record, "refused");
-    char *names = joined_names(plugins, "some of its plugins");
+    char *names = joined_names(plugins_of(session, language, record), "some of its plugins");
     int stays = absence == ABSENT_FOR_GOOD;
     const char *parts[10] = {stays ? "until every window of " : "", session->loader_id,
                              stays ? " is closed, its session goes on without " : " goes on for now without ",

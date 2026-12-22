@@ -622,7 +622,7 @@ static spisor_status layer_start(void *context, const runtime_hosts_layer_start_
     }
     runtime_hosts_layer_start_request request = {environment,      argument->loader_id, argument->mode,
                                                  argument->plugin, argument->action,    argument->input,
-                                                 result_of(argument)};
+                                                 result_of(argument), 0};
     answered = runtime_hosts_layer_start(&request, &operation_refusal);
     cJSON_Delete(environment);
     return runtime_serve_answered(answered, operation_refusal, fill_layer_start, answer, LAYER_START_ANSWER_SHAPE,

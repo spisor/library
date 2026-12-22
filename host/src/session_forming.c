@@ -174,6 +174,11 @@ static int find_replaced(const launch_session *session, const cJSON *layer, doub
 }
 
 int host_hold_layer(launch_session *session, const cJSON *layer, double replaced, cJSON **refusal) {
+    const char *refused[1] = {runtime_json_text(layer, "refused")};
+    if (refused[0] != NULL) {
+        *refusal = runtime_cache_refusal(refused, 1, runtime_json_text(layer, "fix"));
+        return 0;
+    }
     runtime_processes_hold_request request = {
         session->context->state,
         host_layer_identity(layer),
@@ -353,6 +358,25 @@ static int expect_new_run(launch_session *session, const cJSON *layer, cJSON **r
     return expected;
 }
 
+/**
+ * Has the next attempt go on without layer, whose program could not be started for *refusal; always 0, for the attempt
+ * that met it, with *refusal then NULL when memory runs out.
+ */
+static int leave_out_unstartable(launch_session *session, const cJSON *layer, cJSON **refusal) {
+    runtime_session_place place = host_session_place(session);
+    int out_of_memory = 0;
+    cJSON *unnoted = NULL;
+    cJSON *wire = layer == session->layers->child || *refusal == NULL ? NULL
+                                                                     : runtime_session_wire(&place, &out_of_memory);
+    if (out_of_memory || (wire != NULL && (!host_note_unstartable(session, wire, layer, *refusal, &unnoted) ||
+                                           !runtime_write_session_wire(&place, wire, &unnoted)))) {
+        cJSON_Delete(*refusal);
+        *refusal = unnoted;
+    }
+    cJSON_Delete(wire);
+    return 0;
+}
+
 /** Holds every layer not left out, each once the one before has planned its run. */
 static int hold_layers(launch_session *session, double deadline, cJSON **refusal) {
     int count = cJSON_GetArraySize(session->layers);
@@ -362,7 +386,8 @@ static int hold_layers(launch_session *session, double deadline, cJSON **refusal
         double replaced = 0;
         held = is_left_out(session, layer) ||
                (find_replaced(session, layer, &replaced) && expect_new_run(session, layer, refusal) &&
-                host_hold_layer(session, layer, replaced, refusal) &&
+                (host_hold_layer(session, layer, replaced, refusal) ||
+                 leave_out_unstartable(session, layer, refusal)) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));
     }
     return held;

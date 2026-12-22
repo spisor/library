@@ -44,6 +44,13 @@ int host_has_run_failed(const launch_session *session, const cJSON *wire, const 
  */
 int host_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal);
 
+/**
+ * Notes, like an end, that layer's program could not be started for problem, a {message, fix}, which the user is told:
+ * one the front door needs is tried again, unless it ended too often; 0 as host_note_beside_front.
+ */
+int host_note_unstartable(launch_session *session, cJSON *wire, const cJSON *layer, const cJSON *problem,
+                          cJSON **refusal);
+
 /** Why a layer that ended ends times is given up, as host_absence_text takes it, into text. */
 void host_describe_ends(int ends, char *text, size_t capacity);
 

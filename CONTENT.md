@@ -278,10 +278,12 @@ so a layer that came too late for the front door that runs is left out, and laun
 they run once every window of the loader is closed. Layers run on for a few seconds after the last window, so a launch
 that finds the session held by no other forms it anew when a layer came too late for it or is away. A layer that runs but has not said so lately, as after the machine
 slept, is given 3 seconds to say it. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
-before that is left out as above, and so is one that hangs (`host/src/session_hanging.h`): 10 seconds after its own
+before that is left out as above, so is one whose program cannot be started, named with why and what to do, and so is
+one that hangs (`host/src/session_hanging.h`): 10 seconds after its own
 start, so several that hang are waited for at once, it is ended and counted like an end. Started again it may take 10
 seconds more for each end, so a healthy layer that needs 12 seconds is missing when the window opens and comes in about
-15 seconds later. Each launch that has to start it counts one such end, so after the fourth within 15 minutes it stays
+15 seconds later. A window opened right after the last one closed takes up to 5 seconds more, until the front door that
+still runs has left. Each launch that has to start it counts one such end, so after the fourth within 15 minutes it stays
 away until every window is closed, and the next session gives it one more try. The front door has 10 seconds
 for each layer, and a launch refused for it names the folder of the plugins' logs. A layer that hangs cannot notice that
 nobody holds it, so a launch that fails, is interrupted or closes ends what is still starting and held by nobody, and
