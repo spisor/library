@@ -313,14 +313,20 @@ user's environment holds no variable of that name, an empty one included, so the
 - **The tiers left out of the map.** An application keeps the sizes of its own models for a name it knows, whatever
   answers it. So when a provider serves the session, launch asks the front door for each of `modelVariables.tiers` the map
   gave no model, a GET of `listing`, `/` and the tier answering the `{id, ...}` its own routing would serve, and hands
-  that. A tier nothing answers, or a model whose id begins with `ownModels`, is left to the application.
+  that. Where the user mapped anything, only the mapped models set the session's limits below, and what answers a tier
+  left out is handed only when its window and output limit are known to reach them; else the tier gets the model mapped
+  for the default slot, or that of the first mapped of `tiers`. Where nothing is mapped, the models handed set the limits,
+  and one that holds back what else answers is named, with the setting to map a tier in. A tier is handed at the start
+  alone, so a model a slow provider lists later answers under its name only from the next start. A tier nothing answers, or a model whose id begins with `ownModels`, is left to the application.
 - **`modelVariables.beside`**, as it stands, once a model is mapped or handed.
 - **The window.** A GET of `listing` answers `{data: [{id, ...}]}`, and `window.variable` is set to the smallest number
   it holds under `window.member` for the models that can answer, fallbacks included. A model listed with none, or 0,
   counts with the declared `assumed` one, and the line naming it says, in the words of `stateAs`, where to state the
   real one. A model not listed at all belongs to a provider that is slow or to none: it counts as it did at an earlier
   start, else with the assumed one, and its line says that instead. The sizes met are kept in
-  `<cache>/hosts/<loader id>/sizes.json`, asked for once more when the application ends if one was missing.
+  `<cache>/hosts/<loader id>/sizes.json`, asked for once more when the application ends if one was missing, so the
+  first starts beside a slow provider assume a size until one session outlives its answer. A kept size no model can have,
+  from a damaged file, is ignored.
 - **The reply limit.** A window under `window.output.below`, the user's own included (`64k` and `1m` are numbers), also
   gets `window.output.variable`: `share` of the window, never over what the listing holds for that model under
   `output.member` nor `most`, since an application keeps room for a whole reply free. A model whose window is under
@@ -333,8 +339,8 @@ and nothing mapped gets none of these. A member the standard's `modelVariables` 
 refused, as is one naming `PATH` or a variable the proxy declares elsewhere.
 
 The application's environment carries `SPISOR_LAUNCH`, the launch's note (`host/src/launch_note.h`): the variables it set
-and what it told the user. A launch inside the application drops each variable that still holds the value noted, so only
-what the user set counts as the user's. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
+and the first 4096 bytes of what it told the user, with how many lines more. A launch inside the application drops each variable that still holds the value noted, so only
+what the user set counts as the user's; a value of the user's that the launch around it replaced from the map is lost to it. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
 user shows the lines its own screen drew over.
 

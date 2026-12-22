@@ -1,5 +1,6 @@
 #include "front_door_window.h"
 
+#include <math.h>
 #include <stdio.h>
 
 #include "allocation.h"
@@ -9,6 +10,8 @@
 
 #define WINDOW "window"
 #define OUTPUT "output"
+#define SMALLEST_KNOWN_WINDOW 1000
+#define LARGEST_KNOWN_SIZE 1e9
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -27,6 +30,18 @@ static double listed_output(const cJSON *model, const cJSON *declared) {
     return count_of(model, runtime_json_text(member(declared, OUTPUT), "member"));
 }
 
+static int is_whole_within(const cJSON *count, double smallest) {
+    return cJSON_IsNumber(count) && floor(count->valuedouble) == count->valuedouble && count->valuedouble >= smallest &&
+           count->valuedouble <= LARGEST_KNOWN_SIZE;
+}
+
+/** The size known of model id, NULL for none or one no model can have. */
+static const cJSON *known_size(const cJSON *known, const char *id) {
+    const cJSON *size = member(known, id);
+    return is_whole_within(member(size, WINDOW), SMALLEST_KNOWN_WINDOW) && is_whole_within(member(size, OUTPUT), 0) ? size
+                                                                                                                   : NULL;
+}
+
 static int warn(cJSON *warnings, const char *const *parts, size_t count) {
     char *warning = runtime_cache_text(parts, count);
     int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
@@ -35,34 +50,39 @@ static int warn(cJSON *warnings, const char *const *parts, size_t count) {
 }
 
 static int warn_of_unstated(cJSON *warnings, const cJSON *declared, const char *id, const char *tokens) {
-    const char *parts[7] = {id, " is mapped, but its provider does not say how large its context is, so ", tokens,
+    const char *parts[8] = {"the provider of ", id, " does not say how large its context is, so ", tokens,
                             " tokens are assumed: state the real size ", runtime_json_text(declared, "stateAs"),
                             ", or set ", runtime_json_text(declared, "variable")};
-    return warn(warnings, parts, 7);
+    return warn(warnings, parts, 8);
 }
 
 static int warn_of_unlisted(cJSON *warnings, const cJSON *declared, const char *id, const char *tokens) {
-    const char *parts[5] = {id, " is mapped, but no provider has listed it so far, because one is slow or none offers it, so a "
+    const char *parts[6] = {"no provider has listed ", id, " so far, because one is slow or none offers it, so a "
                                 "context of ", tokens, " tokens is assumed until a start finds it listed: check the model map, "
                                 "start again, or set ", runtime_json_text(declared, "variable")};
-    return warn(warnings, parts, 5);
+    return warn(warnings, parts, 6);
 }
 
 static int warn_of_known(cJSON *warnings, const char *id, const char *tokens) {
-    const char *parts[4] = {id, " is mapped, but no provider has listed it so far, so its context counts as the ", tokens,
+    const char *parts[5] = {"no provider has listed ", id, " so far, so its context counts as the ", tokens,
                             " tokens it had at an earlier start"};
-    return warn(warnings, parts, 4);
+    return warn(warnings, parts, 5);
+}
+
+runtime_smallest_model runtime_told_size(const runtime_model_sizes *sizes, const cJSON *declared, const char *id) {
+    const cJSON *listed = runtime_listed_model(sizes->listing, id);
+    const cJSON *known = listed == NULL ? known_size(sizes->known, id) : NULL;
+    return known == NULL ? (runtime_smallest_model){id, listed_window(listed, declared), listed_output(listed, declared)}
+                         : (runtime_smallest_model){id, count_of(known, WINDOW), count_of(known, OUTPUT)};
 }
 
 /** The size model `id` counts with, a line added for each that is not listed with one; 0 when memory runs out. */
 static int size_of(const runtime_model_sizes *sizes, const cJSON *declared, const char *id,
                    runtime_smallest_model *size, cJSON *warnings) {
     const cJSON *listed = runtime_listed_model(sizes->listing, id);
-    const cJSON *known = listed == NULL ? member(sizes->known, id) : NULL;
-    int is_known = known != NULL && count_of(known, WINDOW) > 0;
     char tokens[32];
-    *size = (runtime_smallest_model){id, is_known ? count_of(known, WINDOW) : listed_window(listed, declared),
-                                     is_known ? count_of(known, OUTPUT) : listed_output(listed, declared)};
+    *size = runtime_told_size(sizes, declared, id);
+    int is_known = listed == NULL && size->window > 0;
     if (size->window > 0 && !is_known) {
         return 1;
     }

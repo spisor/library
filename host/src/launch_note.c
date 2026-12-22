@@ -1,5 +1,6 @@
 #include "launch_note.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "cache_refusal.h"
@@ -7,6 +8,8 @@
 #include "paths.h"
 #include "spisor/allocation.h"
 #include "user_home.h"
+
+#define TOLD_BYTE_LIMIT 4096
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -64,9 +67,36 @@ static cJSON *set_since(const cJSON *environment, const cJSON *before) {
     return set;
 }
 
+/** The first of the lines that fit TOLD_BYTE_LIMIT, with how many more there are; NULL when memory runs out. */
+static cJSON *noted_lines(const cJSON *told) {
+    cJSON *lines = cJSON_CreateArray();
+    size_t bytes = 0;
+    int left = cJSON_GetArraySize(told);
+    const cJSON *line;
+    int added = lines != NULL;
+    cJSON_ArrayForEach(line, told) {
+        bytes += strlen(line->valuestring);
+        if (!added || bytes > TOLD_BYTE_LIMIT) {
+            break;
+        }
+        added = cJSON_AddItemToArray(lines, cJSON_CreateString(line->valuestring));
+        left--;
+    }
+    if (added && left > 0) {
+        char more[48];
+        snprintf(more, sizeof more, "spisor: and %d more\n", left);
+        added = cJSON_AddItemToArray(lines, cJSON_CreateString(more));
+    }
+    if (!added) {
+        cJSON_Delete(lines);
+        return NULL;
+    }
+    return lines;
+}
+
 int host_add_launch_note(cJSON *environment, const cJSON *before, const char *loader_id, const cJSON *told) {
     cJSON *set = set_since(environment, before);
-    cJSON *lines = told == NULL ? cJSON_CreateArray() : cJSON_Duplicate(told, 1);
+    cJSON *lines = noted_lines(told);
     cJSON *note = cJSON_CreateObject();
     int has_set = set != NULL && cJSON_AddItemToObject(note, "set", set);
     int has_told = lines != NULL && cJSON_AddItemToObject(note, "told", lines);

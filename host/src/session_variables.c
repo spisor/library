@@ -59,6 +59,14 @@ static int warn(cJSON *warnings, const char *const *parts, size_t count) {
     return added;
 }
 
+/** Adds the line before the others, since what is noted of them all is cut at the end (launch_note.h). */
+static int warn_first(cJSON *warnings, const char *const *parts, size_t count) {
+    char *warning = runtime_cache_text(parts, count);
+    int added = warning != NULL && cJSON_InsertItemInArray(warnings, 0, cJSON_CreateString(warning));
+    spisor_memory_release(warning);
+    return added;
+}
+
 static int is_set(const cJSON *environment, const char *name) {
     return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
 }
@@ -77,13 +85,15 @@ static int add_beside_models(cJSON *environment, const cJSON *variables) {
     return 1;
 }
 
-/** The count of tokens the user set under name, in thousands with a k and in millions with an m; 0 for no such count. */
-static double own_count(const cJSON *environment, const char *name) {
+double host_token_count(const cJSON *environment, const char *name) {
     const char *value = runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
-    size_t digits = strspn(value, "0123456789");
+    size_t digits = value == NULL ? 0 : strspn(value, "0123456789");
+    if (digits == 0) {
+        return 0;
+    }
     const char *suffix = value + digits;
     double unit = *suffix == 'k' || *suffix == 'K' ? 1000 : *suffix == 'm' || *suffix == 'M' ? 1000000 : 1;
-    return digits > 0 && suffix[unit > 1] == '\0' ? strtod(value, NULL) * unit : 0;
+    return suffix[unit > 1] == '\0' ? strtod(value, NULL) * unit : 0;
 }
 
 static double number(const cJSON *object, const char *name) {
@@ -117,7 +127,40 @@ static int warn_of_unusable(cJSON *warnings, const cJSON *standard, const cJSON 
         return 1;
     }
     snprintf(window, sizeof window, "%.0f", smallest->window);
-    return warn(warnings, parts, 6);
+    return warn_first(warnings, parts, 6);
+}
+
+static int is_reply_limited(const cJSON *declared, const runtime_smallest_model *smallest) {
+    return smallest->window < number(member(declared, "output"), "below");
+}
+
+/**
+ * Whether the smallest model holds back something else that answers: a larger one, or one of the application's own, which
+ * keeps its own context and is held by the reply limit alone.
+ */
+static int is_shrinking(const session_facts *facts, const cJSON *declared, const runtime_smallest_model *smallest) {
+    const cJSON *id;
+    cJSON_ArrayForEach(id, facts->models->ids) {
+        double window = runtime_told_size(&facts->sizes, declared, id->valuestring).window;
+        if ((window > 0 ? window : number(declared, "assumed")) > smallest->window) {
+            return 1;
+        }
+    }
+    return facts->models->has_own && is_reply_limited(declared, smallest);
+}
+
+/** Names a model the user never chose that limits what else answers, and where to choose. */
+static int warn_of_unchosen(cJSON *warnings, const session_facts *facts, const cJSON *declared,
+                            const runtime_smallest_model *smallest, const char *tokens) {
+    const char *parts[6] = {smallest->id, " sets the limits of this whole session, a context of ", tokens,
+                            is_reply_limited(declared, smallest) ? " tokens and shorter replies" : " tokens",
+                            ", though nobody mapped it, because nothing is mapped and it is the smallest model that "
+                            "answers: to choose, map a tier in ",
+                            facts->map_setting};
+    if (facts->models->fallback != NULL || facts->map_setting == NULL || !is_shrinking(facts, declared, smallest)) {
+        return 1;
+    }
+    return warn_first(warnings, parts, 6);
 }
 
 static int warn_of_silence(cJSON *warnings, const char *base_url, const cJSON *variables, const char *tokens) {
@@ -133,7 +176,7 @@ static int add_found_window(cJSON *environment, const cJSON *standard, const ses
     const cJSON *variables = member(proxy_of(standard), "modelVariables");
     const cJSON *declared = member(variables, "window");
     char tokens[32];
-    if (!runtime_smallest_window(&facts->sizes, declared, facts->mapped, smallest, warnings)) {
+    if (!runtime_smallest_window(&facts->sizes, declared, facts->models->ids, smallest, warnings)) {
         return 0;
     }
     if (smallest->id == NULL) {
@@ -142,6 +185,7 @@ static int add_found_window(cJSON *environment, const cJSON *standard, const ses
     snprintf(tokens, sizeof tokens, "%.0f", smallest->window);
     return (facts->sizes.listing != NULL || warn_of_silence(warnings, facts->base_url, variables, tokens)) &&
            add_unless_set(environment, runtime_json_text(declared, "variable"), tokens) &&
+           warn_of_unchosen(warnings, facts, declared, smallest, tokens) &&
            warn_of_unusable(warnings, standard, declared, smallest);
 }
 
@@ -153,7 +197,7 @@ static int add_limits(cJSON *environment, const cJSON *standard, const session_f
         return 1;
     }
     if (is_set(environment, name)) {
-        smallest.window = own_count(environment, name);
+        smallest.window = host_token_count(environment, name);
     } else if (!add_found_window(environment, standard, facts, &smallest, warnings)) {
         return 0;
     }
@@ -182,7 +226,7 @@ static int add_switched(cJSON *environment, const cJSON *declared, const cJSON *
 
 int host_add_session_variables(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *proxy = proxy_of(standard);
-    int is_mapped = cJSON_GetArraySize(facts->mapped) > 0;
+    int is_mapped = cJSON_GetArraySize(facts->models->ids) > 0;
     if (is_mapped && !add_beside_models(environment, member(proxy, "modelVariables"))) {
         return 0;
     }

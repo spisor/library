@@ -12,12 +12,16 @@ typedef struct runtime_smallest_model {
 
 /**
  * The sizes of a session's models: the `listing` the front door answered, NULL for none, and `known`, {id: {window,
- * output}} of the models of an earlier start, which counts only for a model the listing does not hold.
+ * output}} of the models of an earlier start, which counts only for a model the listing does not hold and where both are
+ * whole numbers a model can have, since the file it is kept in may be damaged.
  */
 typedef struct runtime_model_sizes {
     const cJSON *listing;
     const cJSON *known;
 } runtime_model_sizes;
+
+/** The size model `id` is listed with, else, when it is not listed, the one known of it; 0 for each nobody told. */
+runtime_smallest_model runtime_told_size(const runtime_model_sizes *sizes, const cJSON *declared, const char *id);
 
 /**
  * Sets *smallest to the model with the smallest context window, in tokens, among the ids of `mapped`, empty only when

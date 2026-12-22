@@ -187,7 +187,7 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     if (!host_open_session(&session, &refusal)) {
         return host_refuse(refusal);
     }
-    launch_models models = {NULL, NULL, NULL, 1};
+    launch_models models = {{NULL, NULL, NULL}, NULL, NULL, 1};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? host_refuse(refusal) : run_application(&session, binary, arguments, environment);
     host_learn_sizes(&session, loader, &models);

@@ -2,15 +2,17 @@
 #define HOST_LAUNCH_ENVIRONMENT_H
 
 #include "cJSON.h"
+#include "front_door_models.h"
 #include "launch_session.h"
 #include "loader_start.h"
 
 /**
- * The models that can answer the application of a launch: the ids of `mapped`, the sizes `known` of them, the front
+ * The models that can answer the application of a launch: those of `mapped`, whose ids hold the ones that answer the
+ * tiers when the user mapped none, the sizes `known` of them, the front
  * door's `base_url`, freed, NULL when it was not asked, and whether it had listed every one of them.
  */
 typedef struct launch_models {
-    cJSON *mapped;
+    runtime_mapped_models mapped;
     cJSON *known;
     char *base_url;
     int is_whole;

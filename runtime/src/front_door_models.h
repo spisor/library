@@ -11,6 +11,28 @@ typedef struct runtime_front_door_places {
     const char *loader_home;
 } runtime_front_door_places;
 
+/**
+ * What a launch learns of the user's model map: every model id of it that can be sent, each once, {slot: the model its
+ * first entry names} for each slot handed, and where the map is kept, as the user is told it, freed, NULL when no map
+ * was looked for. Made with runtime_mapped_models_init, ended with runtime_mapped_models_end.
+ */
+typedef struct runtime_mapped_models {
+    cJSON *ids;
+    cJSON *primaries;
+    char *setting;
+} runtime_mapped_models;
+
+/** 1, or 0 when memory runs out, *mapped to be ended either way. */
+int runtime_mapped_models_init(runtime_mapped_models *mapped);
+
+void runtime_mapped_models_end(runtime_mapped_models *mapped);
+
+/**
+ * The mapped model a request no slot was mapped for is meant for: the default slot's, else that of the first mapped one
+ * of `tiers`, else of the first mapped slot of any name, borrowed; NULL when nothing is mapped.
+ */
+const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers);
+
 /** name_template with every {{TIER}} replaced by tier in upper case, freed; NULL when memory runs out. */
 char *runtime_tier_variable(const char *name_template, const char *tier);
 
@@ -21,8 +43,8 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
  * of loader_id runs, declares as `frontDoor.modelMap`, `setting:<key>`, merged from the loader's home over the
  * portable place over the plugin's defaults. Each tier's primary entry hands its model and, as the name, its stored
  * `name`, else the model id; the `default` slot's primary hands its model under `model`. A setting holding nothing
- * hands nothing. The model id of every entry of every chain, a fallback's included, goes into the array `mapped`,
- * each once, unless a fault below keeps it from being sent.
+ * hands nothing. *mapped, made by the caller, is filled, a fallback's model included, unless a fault below keeps it from
+ * being sent.
  *
  * A fault in the map never stops the application starting: a map that is no object, a tier that is not letters,
  * digits and _ alone, a chain of any other shape, a model or name with a control character or a space at either end,
@@ -37,6 +59,6 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
  * memory runs out.
  */
 int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,
-                              cJSON *models, cJSON *mapped, cJSON *warnings, cJSON **refusal);
+                              cJSON *models, runtime_mapped_models *mapped, cJSON *warnings, cJSON **refusal);
 
 #endif
