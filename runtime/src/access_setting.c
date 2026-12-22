@@ -11,6 +11,8 @@
 /** Room for a `, and <count> more` after the places named, whatever the count. */
 #define COUNT_SIZE 32
 
+#define DEFAULT_FAULT "a default, which does not count as listed: only the user lists an address of the private network"
+
 /**
  * What the setting holds now, in `*value`, freed: OK, NONE when it holds nothing, or why it cannot be read. Without the
  * `defaults` of the manifest it is what the user set alone.
@@ -86,11 +88,21 @@ static void name_fault(runtime_left_out *left_out, const char *format, ...) {
     left_out->length += lead_length + (size_t)written;
 }
 
-static void name_item_fault(runtime_left_out *left_out, const runtime_access_setting *setting, size_t index,
-                            const char *text) {
+/** What keeps a text of the setting from being a target, NULL for one that is; `own` is what the user set alone. */
+static const char *fault_in(const runtime_access_setting *setting, const cJSON *own, const char *text) {
+    const char *fault = setting->fault_of(text);
+    if (fault != NULL) {
+        return fault;
+    }
+    int needs_user = setting->is_reached && download_travels_in_clear(text);
+    return needs_user && !value_names_origin(setting, own, text) ? DEFAULT_FAULT : NULL;
+}
+
+static void name_item_fault(runtime_left_out *left_out, const runtime_access_setting *setting, const cJSON *own,
+                            size_t index, const char *text) {
     const char *dot = setting->member == NULL ? "" : ".";
     const char *member = setting->member == NULL ? "" : setting->member;
-    const char *fault = text == NULL ? NULL : setting->fault_of(text);
+    const char *fault = text == NULL ? NULL : fault_in(setting, own, text);
     if (text == NULL) {
         name_fault(left_out, "%s[%zu] holds no text%s%s", setting->key, index, setting->member == NULL ? "" : " ", member);
     } else if (fault != NULL) {
@@ -98,11 +110,12 @@ static void name_item_fault(runtime_left_out *left_out, const runtime_access_set
     }
 }
 
-static void name_faults(runtime_left_out *left_out, const runtime_access_setting *setting, const cJSON *value) {
+static void name_faults(runtime_left_out *left_out, const runtime_access_setting *setting, const cJSON *own,
+                        const cJSON *value) {
     const cJSON *item;
     size_t index = 0;
     if (setting->member == NULL && cJSON_IsString(value)) {
-        const char *fault = setting->fault_of(value->valuestring);
+        const char *fault = fault_in(setting, own, value->valuestring);
         if (fault != NULL) {
             name_fault(left_out, "the setting %s is %s", setting->key, fault);
         }
@@ -113,21 +126,26 @@ static void name_faults(runtime_left_out *left_out, const runtime_access_setting
         return;
     }
     cJSON_ArrayForEach(item, value) {
-        name_item_fault(left_out, setting, index++, item_text(item, setting->member));
+        name_item_fault(left_out, setting, own, index++, item_text(item, setting->member));
     }
 }
 
 spisor_status runtime_left_out_add(runtime_left_out *left_out, const runtime_plugin_scope *scope,
                                    const runtime_access_setting *setting) {
+    cJSON *own = NULL;
     cJSON *value = NULL;
-    spisor_status status = read_setting(scope, setting->key, 1, &value);
+    spisor_status status = setting->is_reached ? read_setting(scope, setting->key, 0, &own) : SPISOR_OK;
+    if (status != SPISOR_OUT_OF_MEMORY) {
+        status = read_setting(scope, setting->key, 1, &value);
+    }
     if (status == SPISOR_OK) {
-        name_faults(left_out, setting, value);
+        name_faults(left_out, setting, own, value);
     } else if (status == SPISOR_NONE) {
         name_fault(left_out, "the setting %s holds nothing", setting->key);
     } else if (status != SPISOR_OUT_OF_MEMORY) {
         name_fault(left_out, "the setting %s cannot be read", setting->key);
     }
+    cJSON_Delete(own);
     cJSON_Delete(value);
     return status == SPISOR_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }

@@ -206,6 +206,14 @@ typedef struct runtime_http {
      * @return OK; MALFORMED for no url or no place for the answer; REFUSED once the scope was released.
      */
     spisor_status (*travels_in_clear)(void *context, const char *url, uint32_t *in_clear, spisor_refusal *refusal);
+    /**
+     * What the user is told of a url that travels in clear, as config's `note` words it, so a plugin showing its
+     * endpoints and the host showing its settings say one text. It lives as long as the library.
+     *
+     * @return OK with the text in `*note`; NONE, `*note` NULL, for a url that does not; MALFORMED for no url or no place
+     * for the answer; REFUSED once the scope was released.
+     */
+    spisor_status (*clear_note)(void *context, const char *url, const char **note, spisor_refusal *refusal);
 } runtime_http;
 
 #ifdef __cplusplus

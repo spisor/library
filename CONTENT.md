@@ -133,7 +133,7 @@ off the include path.
 | `identity` | `include/runtime/identity.h` | `parse`, `folder`, `resolve` |
 | `marketplace` | `include/runtime/marketplace.h` | `build`, `sources`, `read`, `lookup`, `remember` |
 | `places` | `include/runtime/places.h` | `resolve` |
-| `config` | `include/runtime/config.h` | `all`, `get`, `set` |
+| `config` | `include/runtime/config.h` | `all`, `get`, `set`, `note` |
 | `settings` | `include/runtime/settings.h` | `all`, `set` |
 | `log` | `include/runtime/log.h` | `write` |
 | `secrets` | `include/runtime/secrets.h` | `get`, `set`, `remove`, `clear`, `reconcile` |
@@ -153,9 +153,9 @@ off the include path.
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
-| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note` |
 
-25 services, 119 operations.
+25 services, 121 operations.
 
 A `places` argument is what `places.resolve` answers.
 
@@ -326,47 +326,60 @@ url itself. An entry whose setting is a list of records names the `member` each 
 user listed there and nothing else. A target counts only as an https url, as plain http to `localhost`, `127.0.0.1` or
 `[::1]`, spelled so, or, in a setting alone, as plain http to an address of the private network (IPv4 10/8, 172.16/12,
 192.168/16 and 169.254/16, IPv6 `fc00::/7` and `fe80::/10`) that the user set there themselves: neither a literal
-target nor a default names one, and a name such as `nas.local` is https only, since it can lead elsewhere. An item
-that names no such url, holds no text there or is no record is left out and the rest count; a refusal then names its
-place, such as `endpoints[2].baseUrl`, and never its value, which may hold a key. A member that is no text, on an
-entry that is no `network` one of mode `connect` or `proxy`, or beside a target that is no setting, is refused when
-the scope opens, as is a default that holds anything in a setting a member is named of, since such an entry reaches
-what the user listed and nothing more. A setting an access entry of any kind names as its `setting:<key>` target is
-the user's: the scope's `config.set` refuses it, and a record holding it or a key inside it, naming the key, and its
-value is never read from the settings files the plugin can write, so a plugin cannot grant itself a target; the user
-sets it through the host, which keeps it in the plugin's access store. A request through a proxy is checked against
-its url, and the proxy's own origin must be declared too, in a setting as an http url wherever it stands. A redirect
-is followed only to an origin the same check allows, through intisy/download's hop check, so a target that redirects
-elsewhere is refused without that hop being contacted; none leads from https to plain http. The request is copied
-before it is checked, and the copy is what is sent, so a caller rewriting its own text while `open` runs changes
-nothing. Origins are read and compared by intisy/download's own reader, so the check reads a url exactly as the
-transfer that sends it does. `open` answers once the response's head arrived, with its status and the headers the
-request asked for by name; behind it one thread per response runs `download_fetch_streamed`, handing each chunk over
-and waiting until `read` took it, so no more than one chunk is held, and `read` answers NONE at the body's end. A
-request names a cancel `open_cancel` made, and `cancel` on it stops that request from any thread at any point: an
-`open` waiting for its head, a `read` waiting on the body and every later one answer REFUSED saying it was cancelled,
-and a later `open` naming it is refused unsent. A cancel serves one request at a time, from its `open` until its
-response is released. Releasing a response still running stops its transfer and waits for its thread. A scope holds at
-most `RUNTIME_HTTP_OPEN_RESPONSES` (32) open responses, and a chunk left untaken holds its transfer no longer than the
-request's deadline or idle limit, after which the transfer is cut off, so a plugin cannot keep threads and connections
-past its own limits. The scope's release ends every transfer still running; a response the plugin still holds keeps a
-reference to the scope, answers every read REFUSED, and is freed whole at its own release. Every operation of every
-service a scope answers, config, secrets, paths, log and `http` alike, counts itself into the scope and out again, and
-the scope's release, once it has ended every transfer, waits until every call already running has left before it frees
-anything; a call started after the release began answers REFUSED. Every answer and refusal such an operation fills
-with storage holds a reference on the scope, and its release drops it, so the scope and the definitions its answers
-are released through live until the last answer is released; the scope's release waits for running calls, never for
-answers. A refusal names a url's origin alone: runtime words every transfer refusal itself from intisy/download's
-outcome, since download's own text names the url's path too. `scope_http_test` holds it against
-loopback servers over the download library's plain-http test hook, never the internet, `scope_endpoints_test` holds
-the member and plain http rules against the download library as it ships, and `out_of_memory_scope_test` fails every
-allocation of a refused `open` and of a scope opened, read through and released.
+target nor a default names one, and a name such as `nas.local` is https only, since it can lead elsewhere. A refusal
+over a private address says that a default does not count. The four addresses where a cloud machine hands out its own
+credentials (169.254.169.254, 169.254.170.2, `fd00:ec2::254` and `fd20:ce::254`) are refused by any scheme, listed or
+not, and the refusal says why. An item that names no such url, holds no text there or is no record is left out and the
+rest count; a refusal then names its place, such as `endpoints[2].baseUrl`, and never its value, which may hold a key.
+A member that is no text, on an entry that is no `network` one of mode `connect` or `proxy`, or beside a target that
+is no setting, is refused when the scope opens, as is a default that holds anything in a setting a member is named of,
+since such an entry reaches what the user listed and nothing more. A setting an access entry of any kind names as its
+`setting:<key>` target is the user's: the scope's `config.set` refuses it, and a record holding it or a key inside it,
+naming the key, and its value is never read from the settings files the plugin can write, so a plugin cannot grant
+itself a target; the user sets it through the host, which keeps it in the plugin's access store. A request through a
+proxy is checked against its url, and the proxy's own origin must be declared too, in a setting as an http url
+wherever it stands. A redirect is followed only to an origin the same check allows, through intisy/download's hop
+check, so a target that redirects elsewhere is refused without that hop being contacted; none leads from https to
+plain http. The request is copied before it is checked, and the copy is what is sent, so a caller rewriting its own
+text while `open` runs changes nothing. Origins are read and compared by intisy/download's own reader, so the check
+reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived, with its
+status and the headers the request asked for by name; behind it one thread per response runs
+`download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is
+held, and `read` answers NONE at the body's end. A request names a cancel `open_cancel` made, and `cancel` on it stops
+that request from any thread at any point: an `open` waiting for its head, a `read` waiting on the body and every
+later one answer REFUSED saying it was cancelled, and a later `open` naming it is refused unsent. A cancel serves one
+request at a time, from its `open` until its response is released. Releasing a response still running stops its
+transfer and waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES` (32) open responses, and a
+chunk left untaken holds its transfer no longer than the request's deadline or idle limit, after which the transfer is
+cut off, so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer
+still running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is
+freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log and
+`http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
+waits until every call already running has left before it frees anything; a call started after the release began
+answers REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
+release drops it, so the scope and the definitions its answers are released through live until the last answer is
+released; the scope's release waits for running calls, never for answers. A refusal names a url's origin alone:
+runtime words every transfer refusal itself from intisy/download's outcome, since download's own text names the url's
+path too. `scope_http_test` holds it against loopback servers over the download library's plain-http test hook, never
+the internet, `scope_endpoints_test` holds the member and plain http rules against the download library as it ships,
+and `out_of_memory_scope_test` fails every allocation of a refused `open` and of a scope opened, read through and
+released.
 
 Three things a plugin says where its user lists a url, and `http` answers what it needs for the second. **Every origin
 listed receives the key the plugin has for it, and every request.** **`travels_in_clear`** answers for one url whether
 other devices in the user's network can read what is sent there, key included, which holds for plain http to a private
-address alone. **A server on this machine is written `127.0.0.1`, not `localhost`**: that name leads to `[::1]` first,
-where another program can hold the same port and be handed the key.
+address alone, and `clear_note` answers what the user is told of such a url. **A server on this machine is written
+`127.0.0.1`, not `localhost`**: that name leads to `[::1]` first, where another program can hold the same port and be
+handed the key.
+
+**A saved url that travels in clear is told of wherever it is saved or shown, in one wording**
+(`runtime/src/access_note.c`): others in this network can read the prompts and the key, and in another network the
+same address is another machine, which then receives them. A set through `config` answers it as its `note`, and
+`config.note` answers it for a setting as it stands, so the interface shows it beside the field and after a save, a
+command line prints it, and a plugin's `clear_note` answers the same text for one url. It names each url by its place,
+such as `endpoints[1].baseUrl`, never by its text, and tells only of what the user saved in a setting a `network`
+entry of mode `connect` names. The interface has no part of this yet: it has to ask `config.note` for each field and
+show a set's `note`.
 
 A request to this machine, whatever its scheme, is never handed to a route plugin, nor is one in clear to the private
 network: a proxy could only carry it elsewhere, and it goes straight to its address. An https one still leaves through

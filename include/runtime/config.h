@@ -76,15 +76,24 @@ typedef struct runtime_config_get_argument {
 
 /**
  * What a set answers: for a secret setting `secret` 1 and no previous value, so a secret never leaves through it;
- * otherwise the merged value the key held before the write, of kind NONE when it held none. First shape ends at
- * `storage`.
+ * otherwise the merged value the key held before the write, of kind NONE when it held none; and when its size reaches
+ * it the `note` the user is told of what was saved, NULL for none, as config's `note` words it, of the value the
+ * layer written now holds. First shape ends at `storage`.
  */
 typedef struct runtime_config_set_answer {
     uint32_t size;
     uint32_t secret;
     spisor_value previous;
     void *storage;
+    const char *note;
 } runtime_config_set_answer;
+
+/** What the user is told of a saved setting, a text for every interface to show as it is. First shape ends at `storage`. */
+typedef struct runtime_config_note_answer {
+    uint32_t size;
+    const char *note;
+    void *storage;
+} runtime_config_note_answer;
 
 /**
  * The config service. Every operation answers MALFORMED for a home or portable place that is not absolute, no plugin,
@@ -131,6 +140,20 @@ typedef struct runtime_config_definition {
     void (*release_tree)(void *context, spisor_value_tree *tree);
     void (*release_set_answer)(void *context, runtime_config_set_answer *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
+    /**
+     * What the user is told of the setting at `key` as it stands: that a url they saved in it, in a setting a `network`
+     * access entry of mode `connect` names, goes over plain http to an address of their private network, so other
+     * devices there read what is sent to it, and that the address is another machine in another network. It names each
+     * such url by its place in the setting, never by its text, which may hold a key. A setting inside `key`, or one
+     * `key` lies inside, counts. Whoever shows a setting asks it of the setting's key; whoever saves one is answered the
+     * same text as the set's `note`.
+     *
+     * @param answer the consumer's empty answer. Required.
+     * @return OK with the note; NONE when there is nothing to tell; MALFORMED for no key; REFUSED as `get`.
+     */
+    spisor_status (*note)(void *context, const runtime_config_plugin *plugin, const runtime_config_get_argument *argument,
+                          runtime_config_note_answer *answer, spisor_refusal *refusal);
+    void (*release_note_answer)(void *context, runtime_config_note_answer *answer);
 } runtime_config_definition;
 
 /** The static runtime_config_definition, living until the library is unloaded. */

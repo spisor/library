@@ -480,7 +480,9 @@ typedef struct runtime_ui_definition {
                                 runtime_ui_navigation_answer *answer, spisor_refusal *refusal);
     /**
      * The view that edits a plugin's settings, one form holding one field per setting in key order, each field's type
-     * from its declaration's `type` and `choices` and its default from the manifest's `config.defaults`.
+     * from its declaration's `type` and `choices` and its default from the manifest's `config.defaults`. It holds no
+     * value, so whoever shows a field reads its value and what the user is told of it through config's `get` and `note`,
+     * and shows the `note` a set answers when the field is saved.
      *
      * @return OK; MALFORMED, also for a declaration that is not a record, whose type names no runtime_ui_field_kind or
      * whose choices are not a list of texts; OUT_OF_MEMORY.

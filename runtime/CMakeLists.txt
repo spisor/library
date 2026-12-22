@@ -6,7 +6,8 @@ set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c s
     src/definition_support.c src/answer_storage.c src/paths_definition.c src/places_definition.c
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
     src/log_definition.c src/registry_definition.c src/catalog_time.c src/file_times.c src/thread.c src/atomic.c
-    src/process_environment.c src/scope_manifest.c src/random_value.c)
+    src/process_environment.c src/scope_manifest.c src/random_value.c
+    src/network_entry.c src/access_note.c src/text_append.c)
 if(WIN32)
     set(runtime_random_libraries Bcrypt)
 else()

@@ -14,6 +14,7 @@
 #include "pause.h"
 #include "runtime/http.h"
 #include "spisor/definition.h"
+#include "text_append.h"
 #include "scope_fixture.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
@@ -71,9 +72,10 @@ static void store_as_the_user(const char *id, const char *text) {
 }
 
 static void list_endpoints(const char *id, const char *list) {
-    char text[TEXT_SIZE];
-    snprintf(text, sizeof text, "{\"endpoints\": %s}", list);
+    char *text = NULL;
+    CHECK(runtime_append_text(&text, "{\"endpoints\": %s}", list));
     store_as_the_user(id, text);
+    spisor_memory_release(text);
 }
 
 typedef struct opened_plugin {
@@ -439,6 +441,32 @@ static void expect_in_clear(const opened_plugin *plugin, const char *url, uint32
     }
 }
 
+static void expect_note(const opened_plugin *plugin, const char *url, int expected) {
+    const char *note = "unset";
+    spisor_status status = plugin->http->clear_note(plugin->http->context, url, &note, NULL);
+    CHECK(status == (expected ? SPISOR_OK : SPISOR_NONE) && (note != NULL) == expected);
+    CHECK(!expected || (holds(note, "other devices in this network") && holds(note, "is another machine")));
+}
+
+static void a_metadata_address_is_refused_though_listed_and_told_why(void) {
+    static const char *const urls[] = {"http://169.254.169.254", "https://169.254.169.254", "http://169.254.170.2",
+                                       "http://[fd00:ec2::254]", "http://[fd20:ce::254]"};
+    char list[TEXT_SIZE];
+    opened_plugin plugin;
+    open_plugin(&plugin, "metadata", CONNECT_MEMBER);
+    for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
+        snprintf(list, sizeof list, "[{\"baseUrl\": \"%s\"}, {\"baseUrl\": \"http://169.254.7.7\"}]", urls[index]);
+        list_endpoints("metadata", list);
+        expect_reach(&plugin, urls[index], 0);
+        expect_refused(&plugin, urls[index], "hands out its own credentials, so no request goes there, listed or not");
+        expect_refused(&plugin, "https://unlisted.example", "endpoints[0].baseUrl is an address where a cloud machine");
+        expect_reach(&plugin, "http://169.254.7.7/", 1);
+        CHECK(runtime_http_check_access(plugin.scope.storage, "http://169.254.7.7/", urls[index], NULL) == SPISOR_REFUSED);
+        expect_note(&plugin, urls[index], 0);
+    }
+    close_plugin(&plugin);
+}
+
 static void the_private_network_is_reached_in_clear_where_the_user_listed_the_address(void) {
     opened_plugin plugin;
     open_plugin(&plugin, "private", CONNECT_MEMBER);
@@ -460,6 +488,9 @@ static void the_private_network_is_reached_in_clear_where_the_user_listed_the_ad
     expect_in_clear(&plugin, "https://192.168.1.5:11434/v1", 0);
     expect_in_clear(&plugin, "http://127.0.0.1:11434", 0);
     expect_in_clear(&plugin, "http://nas.local", 0);
+    expect_note(&plugin, "http://10.0.0.1", 1);
+    expect_note(&plugin, "https://10.0.0.1", 0);
+    CHECK(plugin.http->clear_note(plugin.http->context, NULL, NULL, NULL) == SPISOR_MALFORMED);
     CHECK(plugin.http->travels_in_clear(plugin.http->context, NULL, NULL, NULL) == SPISOR_MALFORMED);
     close_plugin(&plugin);
 }
@@ -469,14 +500,19 @@ static void the_private_network_is_never_reached_in_clear_on_the_manifests_word(
     opened_plugin plugin;
     open_plugin(&plugin, "literalnet", "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"http://192.168.1.5\"}]");
     expect_reach(&plugin, "http://192.168.1.5/", 0);
+    expect_refused(&plugin, "http://192.168.1.5/", "a default or a target the plugin.json gives does not count");
     close_plugin(&plugin);
     open_defaulting(&plugin, "defaultnet", CONNECT_SETTING, "\"http://192.168.1.5\"");
     expect_reach(&plugin, "http://192.168.1.5/", 0);
+    expect_refused(&plugin, "http://192.168.1.5/", "the setting endpoints is a default, which does not count as listed");
+    expect_refused(&plugin, "http://192.168.1.5/", "a default or a target the plugin.json gives does not count");
     list_endpoints("defaultnet", "[\"http://192.168.1.6\", \"http://127.0.0.1:81\"]");
     expect_reach(&plugin, "http://192.168.1.5/", 0);
     expect_reach(&plugin, "http://192.168.1.6/", 1);
     list_endpoints("defaultnet", "\"http://192.168.1.5\"");
     expect_reach(&plugin, "http://192.168.1.5/", 1);
+    char told[TEXT_SIZE];
+    CHECK(try_url(&plugin, "http://192.168.1.8/", told) == SPISOR_REFUSED && !holds(told, "is a default"));
     write_own_settings_files(&plugin, "defaultnet", "{\"endpoints\": \"http://192.168.1.7\"}");
     expect_reach(&plugin, "http://192.168.1.7/", 0);
     close_plugin(&plugin);
@@ -692,6 +728,7 @@ int main(void) {
     a_target_with_an_empty_name_in_its_key_grants_nothing();
     a_default_that_lists_an_endpoint_is_refused_at_open();
     the_private_network_is_reached_in_clear_where_the_user_listed_the_address();
+    a_metadata_address_is_refused_though_listed_and_told_why();
     the_private_network_is_never_reached_in_clear_on_the_manifests_word();
     a_requests_own_proxy_may_stand_on_another_machine();
     an_endpoint_removed_while_a_request_runs_is_not_redirected_to();

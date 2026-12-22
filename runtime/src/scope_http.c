@@ -3,6 +3,7 @@
 
 #include "allocation.h"
 #include "atomic.h"
+#include "access_note.h"
 #include "definition_support.h"
 #include "download/origin.h"
 #include "http_access.h"
@@ -469,6 +470,26 @@ static spisor_status entered_travels_in_clear(void *context, const char *url, ui
     return status;
 }
 
+static spisor_status judge_note(const char *url, const char **note, spisor_refusal *refusal) {
+    if (url == NULL || note == NULL) {
+        return spisor_refuse_as(refusal, SPISOR_MALFORMED, "http's clear_note was called without a url or an answer",
+                                "pass the url, and where to put what the user is told");
+    }
+    *note = download_travels_in_clear(url) ? runtime_in_clear_note : NULL;
+    return *note == NULL ? SPISOR_NONE : SPISOR_OK;
+}
+
+static spisor_status entered_clear_note(void *context, const char *url, const char **note, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
+        status = judge_note(url, note, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, NULL, before, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
 void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     static const spisor_mutex unlocked = SPISOR_MUTEX_INIT;
     runtime_http *http = &scope->http;
@@ -488,6 +509,7 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope) {
     http->release_refusal = runtime_plugin_scope_release_spisor_refusal;
     http->limited = entered_report_limited;
     http->travels_in_clear = entered_travels_in_clear;
+    http->clear_note = entered_clear_note;
     scope->services[0].id = RUNTIME_HTTP_SERVICE;
     scope->services[0].definition = http;
     scope->services[0].description = runtime_http_description();

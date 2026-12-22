@@ -3,6 +3,7 @@
 #endif
 
 #include "config.h"
+#include "access_note.h"
 #include "allocation.h"
 
 #include <math.h>
@@ -882,6 +883,23 @@ static spisor_status check_reached_settings(const runtime_config_request *reques
     return SPISOR_OK;
 }
 
+/** The value the tree given as context holds at the setting. */
+static spisor_status read_from_tree(const void *context, const char *key, cJSON **value) {
+    const cJSON *held = runtime_walk(context, key);
+    *value = held == NULL ? NULL : cJSON_Duplicate(held, 1);
+    if (held == NULL) {
+        return SPISOR_NONE;
+    }
+    return *value == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+/** What the user is told of `root`, the layer's tree as it is about to be written. */
+static spisor_status note_written(const runtime_config_request *request, const cJSON *root) {
+    return request->note == NULL
+               ? SPISOR_OK
+               : runtime_access_note(request->access, request->key, read_from_tree, root, request->note);
+}
+
 static spisor_status store_value(const config_target *target, settings_file *file,
                                  const runtime_config_request *request, spisor_refusal *refusal) {
     int refused;
@@ -895,7 +913,8 @@ static spisor_status store_value(const config_target *target, settings_file *fil
         status = refuse_path(target->file, request->key, refusal);
     } else if (placed == PLACE_OUT_OF_MEMORY) {
         status = SPISOR_OUT_OF_MEMORY;
-    } else if ((status = check_reached_settings(request, root, refusal)) == SPISOR_OK) {
+    } else if ((status = check_reached_settings(request, root, refusal)) == SPISOR_OK &&
+               (status = note_written(request, root)) == SPISOR_OK) {
         status = write_settings(target, root);
         status = status == SPISOR_REFUSED ? refuse_write(target->file, refusal) : status;
     }
@@ -997,6 +1016,13 @@ static spisor_status read_previous(const runtime_config_request *request, const 
     return status;
 }
 
+static void drop_note(const runtime_config_request *request) {
+    if (request->note != NULL) {
+        spisor_memory_release(*request->note);
+        *request->note = NULL;
+    }
+}
+
 static spisor_status store_locked(const runtime_config_request *request, const config_targets *targets, settings_layer layer,
                                   int in_store, cJSON **previous, spisor_refusal *refusal) {
     layer_files files = read_layers(targets);
@@ -1011,6 +1037,7 @@ static spisor_status store_locked(const runtime_config_request *request, const c
         cJSON_Delete(*previous);
         *previous = NULL;
         spisor_value_release(request->previous_tree);
+        drop_note(request);
     }
     return status;
 }
@@ -1177,6 +1204,32 @@ static spisor_status set_secret_setting(const runtime_config_request *request, i
     }
     *secret = status == SPISOR_OK;
     return status;
+}
+
+static spisor_status read_as_set(const void *context, const char *key, cJSON **value) {
+    runtime_config_request request = *(const runtime_config_request *)context;
+    request.key = key;
+    return runtime_config_get_value(&request, value, NULL);
+}
+
+/** @implNote Read without the manifest's defaults: a url in clear counts only where the user saved it. */
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal) {
+    runtime_config_request asked = *request;
+    spisor_status status = runtime_config_check_request(request, refusal);
+    *note = NULL;
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    if (request->key == NULL) {
+        return refuse_key(refusal);
+    }
+    asked.config = NULL;
+    status = runtime_access_note(request->access, request->key, read_as_set, &asked, note);
+    if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
+        return spisor_refuse_as(refusal, status, "a setting the plugin's access names could not be read",
+                                "read the setting itself, which says why");
+    }
+    return status == SPISOR_OK && *note == NULL ? SPISOR_NONE : status;
 }
 
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,

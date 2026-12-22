@@ -250,7 +250,12 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_set_answer, secret);
     FIELD(runtime_config_set_answer, previous);
     FIELD(runtime_config_set_answer, storage);
+    FIELD(runtime_config_set_answer, note);
     SIZE(runtime_config_set_answer);
+    FIELD(runtime_config_note_answer, size);
+    FIELD(runtime_config_note_answer, note);
+    FIELD(runtime_config_note_answer, storage);
+    SIZE(runtime_config_note_answer);
     FIELD(runtime_config_definition, size);
     FIELD(runtime_config_definition, context);
     FIELD(runtime_config_definition, all);
@@ -259,6 +264,8 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_definition, release_tree);
     FIELD(runtime_config_definition, release_set_answer);
     FIELD(runtime_config_definition, release_refusal);
+    FIELD(runtime_config_definition, note);
+    FIELD(runtime_config_definition, release_note_answer);
     SIZE(runtime_config_definition);
 }
 
@@ -337,6 +344,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http, release_refusal);
     FIELD(runtime_http, limited);
     FIELD(runtime_http, travels_in_clear);
+    FIELD(runtime_http, clear_note);
     SIZE(runtime_http);
 }
 

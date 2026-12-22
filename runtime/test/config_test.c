@@ -1279,6 +1279,84 @@ static void a_twice_named_access_setting_with_no_default_is_ignored(void) {
     finish(&all);
 }
 
+#define NOTING_LIST                                                                                                     \
+    "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:endpoints\",\"member\":\"baseUrl\"},"        \
+    "{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:endpoints\",\"member\":\"baseUrl\"},"          \
+    "{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:net.api\"},"                                     \
+    "{\"kind\":\"network\",\"mode\":\"proxy\",\"target\":\"setting:proxies\"},"                                       \
+    "{\"kind\":\"port\",\"mode\":\"listen\",\"target\":\"setting:port\"}]"
+
+#define IN_CLEAR_NOTE                                                                                                   \
+    "plain http to an address in your network is not encrypted, so other devices in this network can read the "          \
+    "prompts and the key; in another network the same address is another machine, which then receives them"
+
+static cJSON *noting_request(const scratch_home *home, const char *config_json) {
+    cJSON *request = portable_request(home, "p", config_json);
+    cJSON_AddItemToObject(request, "access", cJSON_Parse(NOTING_LIST));
+    return request;
+}
+
+/** Expects `places`, NULL for no note at all, before the one wording. */
+static void expect_note(answer *result, const char *places, const char *label) {
+    char expected[1024];
+    snprintf(expected, sizeof expected, "\"%s: %s\"", places == NULL ? "" : places, IN_CLEAR_NOTE);
+    expect_member(result, "note", places == NULL ? NULL : expected, label);
+    finish(result);
+}
+
+static void expect_saved_note(const scratch_home *home, const char *key, const char *value_json, const char *places) {
+    answer result = layered_set(noting_request(home, NULL), NULL, key, value_json);
+    CHECK(result.status == SPISOR_OK);
+    expect_note(&result, places, value_json);
+}
+
+static void expect_shown_note(const scratch_home *home, const char *config_json, const char *key, const char *places) {
+    cJSON *request = noting_request(home, config_json);
+    cJSON_AddStringToObject(request, "key", key);
+    answer result = call_with(CONFIG_NOTE, request);
+    CHECK(result.status == (places == NULL ? SPISOR_NONE : SPISOR_OK));
+    expect_note(&result, places, key);
+}
+
+static void whoever_saves_or_shows_a_url_in_clear_is_told(void) {
+    scratch_home home;
+    fresh_home(&home, "access-note");
+    expect_shown_note(&home, NULL, "endpoints", NULL);
+    expect_saved_note(&home, "endpoints",
+                      "[{\"baseUrl\":\"https://a.example\"},{\"baseUrl\":\"http://192.168.1.5:11434/v1?key=SECRET\"},"
+                      "{\"label\":\"http://10.0.0.1\"},7,{\"baseUrl\":\"http://[fd00::5]\"}]",
+                      "endpoints[1].baseUrl, endpoints[4].baseUrl");
+    expect_shown_note(&home, NULL, "endpoints", "endpoints[1].baseUrl, endpoints[4].baseUrl");
+    expect_shown_note(&home, NULL, "endpoints.1", "endpoints[1].baseUrl, endpoints[4].baseUrl");
+    expect_shown_note(&home, NULL, "endpointsother", NULL);
+    expect_saved_note(&home, "endpoints",
+                      "[{\"baseUrl\":\"http://127.0.0.1:11434\"},{\"baseUrl\":\"http://nas.local\"},"
+                      "{\"baseUrl\":\"https://192.168.1.5\"},{\"baseUrl\":\"http://169.254.169.254\"}]",
+                      NULL);
+    expect_shown_note(&home, NULL, "endpoints", NULL);
+    expect_saved_note(&home, "net.api", "\"http://192.168.1.5\"", "net.api");
+    expect_shown_note(&home, NULL, "net", "net.api");
+    expect_saved_note(&home, "net.api", "[\"https://a.example\",\"http://10.0.0.1\"]", "net.api[1]");
+    expect_saved_note(&home, "net.api", "null", NULL);
+    expect_saved_note(&home, "proxies", "[\"http://192.168.1.9:3128\"]", NULL);
+    expect_saved_note(&home, "port", "\"http://192.168.1.9:3128\"", NULL);
+    expect_saved_note(&home, "other", "\"http://192.168.1.9:3128\"", NULL);
+}
+
+/** What the manifest gives, or the plugin wrote into its own files, is no url the user saved. */
+static void only_what_the_user_saved_is_told_of(void) {
+    scratch_home home;
+    const char *config = "{\"defaults\":{\"net\":{\"api\":\"http://192.168.1.5\"}}}";
+    fresh_home(&home, "access-note-default");
+    write_settings_file(&home, "p", "{\"net\":{\"api\":\"http://192.168.1.6\"}}");
+    expect_shown_note(&home, config, "net.api", NULL);
+    write_access_store(&home, 1, "{\"net\":{\"api\":\"http://192.168.1.7\"}}");
+    expect_shown_note(&home, config, "net.api", "net.api");
+    answer unkeyed = call_with(CONFIG_NOTE, noting_request(&home, NULL));
+    CHECK(unkeyed.status == SPISOR_MALFORMED);
+    finish(&unkeyed);
+}
+
 /** A set above an access setting whose value reaches it is refused; one whose value does not reach it is written. */
 static void a_set_above_an_access_setting_reaching_it_is_refused(void) {
     scratch_home home;
@@ -1360,5 +1438,7 @@ int main(void) {
     a_settings_file_value_at_an_access_setting_is_ignored();
     a_set_above_an_access_setting_reaching_it_is_refused();
     a_twice_named_access_setting_with_no_default_is_ignored();
+    whoever_saves_or_shows_a_url_in_clear_is_told();
+    only_what_the_user_saved_is_told_of();
     return summary_with_links("config_test");
 }
