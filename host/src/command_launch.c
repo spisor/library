@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "host_child.h"
 #include "allocation.h"
+#include "application_run.h"
 #include "host_commands.h"
 #include "front_door_models.h"
 #include "host_context.h"
@@ -175,7 +175,7 @@ static int run_application(launch_session *session, const char *binary, const cJ
     host_child_watch watch = {hold_for_application, watched.run.record != NULL ? stamp_run : NULL,
                               HOST_OWN_RUN_INTERVAL_MILLISECONDS, &watched};
     int exit_code = 1;
-    int ran = host_run_child(binary, arguments, environment, &watch, &exit_code, &refusal);
+    int ran = host_run_application(binary, arguments, environment, &watch, &exit_code, &refusal);
     host_finish_own_run(&watched.run);
     return ran ? exit_code : host_refuse(refusal);
 }

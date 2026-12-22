@@ -295,7 +295,12 @@ under `model`. A stored model the catalog no longer holds is handed as stored, a
 serves it. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
 with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
 on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
-`spisor-host action` runs the one layer
+On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a command
+at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
+(`host/src/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
+writes and the program is an `.exe` or `.com`. Any other batch file still runs in the command shell, and a command with a
+line break or a longer line is refused with its reason rather than cut, as is a line past the 32,766 characters Windows
+hands any program. `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.
 
@@ -896,6 +901,11 @@ not found or lost to the network) is refused with the reasons seen and writes no
 copy. Gitea, Forgejo and Codeberg answer 401 to a lookup by number without a token. A refusal writes nothing, leaves an existing
 copy as it was and exits 1; a name in a message is printed with its control characters escaped, and the JSON the commands
 print has 0x7F and U+0080 to U+009F escaped as well.
+
+`spisor-host install --catalog <path or url>` prints its report on standard output and exits 1 when something stayed
+undone, each on standard error with its fix: a plugin or host it could not install, and an application that is not
+installed and was not found, that nothing here can install, or whose install failed. An application left out with
+`--application <id>=skip`, or by choosing skip on the terminal, counts as done.
 
 `spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>]
 [--accept-number <account>=<number>,...] [--accept-at <place>,...]` installs one

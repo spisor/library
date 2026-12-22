@@ -15,6 +15,13 @@
 
 #define START_FIX "install the application again, or run spisor-host install --catalog <path or url>"
 #define DEFAULT_COMMAND_SHELL L"cmd.exe"
+#define BATCH_FIX                                                                                                     \
+    "install the application as npm, winget or its own installer does, so its program is started without a batch "    \
+    "file, or hand it the text another way, such as a file"
+#define LONG_LINE_FIX "hand the application the long text another way, such as a file or its standard input"
+/** The longest command line cmd.exe runs, and the longest Windows hands a program, each without its ending NUL. */
+#define LONGEST_SHELL_LINE 8191
+#define LONGEST_LINE 32766
 
 /** The command shell environment names under ComSpec, matched ignoring case, else this process's own, else cmd.exe. */
 static wchar_t *command_shell_of(const cJSON *environment) {
@@ -90,6 +97,35 @@ static BOOL WINAPI outlive_stop(DWORD event) {
     return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
 }
 
+static cJSON *line_break_refusal(const char *batch, int position) {
+    char place[64];
+    snprintf(place, sizeof place, "argument %d holds a line break", position);
+    const char *parts[4] = {batch, " is a batch file, and ", place, ", at which the command shell would cut the command"};
+    return host_refusal_of(parts, 4, BATCH_FIX);
+}
+
+static cJSON *long_line_refusal(const char *executable, size_t length, int through_shell) {
+    char lengths[128];
+    snprintf(lengths, sizeof lengths, " could not be started: its command line is %llu characters long, and %s takes %d",
+             (unsigned long long)length, through_shell ? "the command shell a batch file runs in" : "Windows",
+             through_shell ? LONGEST_SHELL_LINE : LONGEST_LINE);
+    const char *parts[2] = {executable, lengths};
+    return host_refusal_of(parts, 2, through_shell ? BATCH_FIX : LONG_LINE_FIX);
+}
+
+/** Why the command could not reach executable whole; NULL when it can, or with *out_of_memory set. */
+static cJSON *cut_refusal(const char *executable, const cJSON *arguments, const wchar_t *line, int through_shell,
+                          int *out_of_memory) {
+    int position = through_shell ? host_line_break_position(arguments) : 0;
+    size_t length = wcslen(line);
+    int too_long = length > (through_shell ? LONGEST_SHELL_LINE : LONGEST_LINE);
+    cJSON *refusal = position > 0 ? line_break_refusal(executable, position)
+                     : too_long   ? long_line_refusal(executable, length, through_shell)
+                                  : NULL;
+    *out_of_memory = refusal == NULL && (position > 0 || too_long);
+    return refusal;
+}
+
 static cJSON *start_refusal(const char *executable, DWORD error) {
     char reason[64];
     snprintf(reason, sizeof reason, "Windows error %lu", (unsigned long)error);
@@ -125,7 +161,6 @@ static cJSON *wait_refusal(const char *executable, DWORD error) {
 
 static int run_child(const char *executable, const cJSON *arguments, const cJSON *environment, const host_child_watch *watch,
                      DWORD extra_flags, int *exit_code, cJSON **refusal) {
-    *refusal = NULL;
     int through_shell = host_needs_command_shell(executable);
     wchar_t *application = through_shell ? NULL : spisor_wide_path(executable);
     wchar_t *line = through_shell ? shell_line(executable, arguments, environment)
@@ -133,6 +168,9 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
     wchar_t *block = environment == NULL ? NULL : runtime_windows_environment_block(environment);
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
     int prepared = line != NULL && (through_shell || application != NULL) && (environment == NULL || block != NULL);
+    int out_of_memory = 0;
+    *refusal = prepared ? cut_refusal(executable, arguments, line, through_shell, &out_of_memory) : NULL;
+    prepared = prepared && *refusal == NULL && !out_of_memory;
     SetConsoleCtrlHandler(outlive_stop, TRUE);
     int created = prepared && create(application, line, block, extra_flags, &information);
     DWORD error = created ? ERROR_SUCCESS : GetLastError();

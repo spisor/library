@@ -22,8 +22,9 @@ typedef struct host_child_watch {
  *
  * @implNote While the child runs this process outlives every stop the terminal sends: SIGINT and SIGHUP
  * reach the child from the terminal itself, so only a SIGTERM, which is sent to this process alone, is
- * passed on; on Windows the console delivers Ctrl+C to the child too. A .cmd or .bat file runs through the
- * command shell, which Windows needs to start one.
+ * passed on; on Windows the console delivers Ctrl+C to the child too. There a .cmd or .bat file runs through
+ * the command shell, which Windows needs to start one and which cuts a command at a line break and takes 8,191
+ * characters, so a command it would not pass on whole is refused.
  */
 int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment, const host_child_watch *watch,
                    int *exit_code, cJSON **refusal);
