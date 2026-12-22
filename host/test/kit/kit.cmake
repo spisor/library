@@ -68,7 +68,8 @@ function(spisor_add_host_proof)
     get_property(definitions GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS)
     get_property(runtime_objects GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS)
     host_executable(${PROOF_NAME} ${PROOF_NAME} ${PROOF_SOURCES} ${spisor_library_SOURCE_DIR}/runtime/test/http_fixture.c
-        ${spisor_library_SOURCE_DIR}/host/test/process_image.c $<TARGET_OBJECTS:host_objects> ${runtime_objects})
+        ${spisor_library_SOURCE_DIR}/runtime/test/process_image.c
+        ${spisor_library_SOURCE_DIR}/runtime/test/known_process.c $<TARGET_OBJECTS:host_objects> ${runtime_objects})
     if(WIN32)
         target_link_libraries(${PROOF_NAME} PRIVATE Ws2_32)
     endif()
@@ -76,7 +77,7 @@ function(spisor_add_host_proof)
         ${spisor_library_SOURCE_DIR}/test ${spisor_library_SOURCE_DIR}/runtime/test ${download_SOURCE_DIR}/src)
     target_link_libraries(${PROOF_NAME} PRIVATE spisor_vector_reader)
     target_compile_definitions(${PROOF_NAME} PRIVATE ${definitions}
-        RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+        RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}" TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_dependencies(${PROOF_NAME} spisor_host_test spisor_boot fake_application layer_fixture
         spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle)
     add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME})

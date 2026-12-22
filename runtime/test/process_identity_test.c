@@ -1,0 +1,130 @@
+/**
+ * @file
+ * Who a process is beyond its id, and that nothing is ended by an id alone: neither the product nor a test ends a
+ * program that got the id of one that ended.
+ */
+
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "check.h"
+#include "child_process.h"
+#include "known_process.h"
+#include "pause.h"
+#include "process_alive.h"
+
+#define APART_MILLISECONDS 50
+#define NEVER_AN_ID 4294967295.0
+
+/** A program of this build that runs on for a minute unless ended. */
+static child_process start_own(void) {
+    static const char *const arguments[] = {"sleep", "60000"};
+    child_process child = start_child(RUNTIME_BACKGROUND_FIXTURE_PATH, arguments, 2, 0, NULL);
+    CHECK(child.pid > 0);
+    runtime_pause_milliseconds(APART_MILLISECONDS);
+    return child;
+}
+
+/** A program that is none of this build's, as one of the user's would be. */
+static child_process start_stranger(void) {
+#if defined(_WIN32)
+    static const char *const arguments[] = {"-n", "60", "127.0.0.1"};
+    char executable[MAX_PATH + 32];
+    snprintf(executable, sizeof executable, "%s\\System32\\ping.exe", getenv("SystemRoot"));
+    child_process child = start_child(executable, arguments, 3, 0, NULL);
+#else
+    static const char *const arguments[] = {"60"};
+    child_process child = start_child("/bin/sleep", arguments, 1, 0, NULL);
+#endif
+    CHECK(child.pid > 0);
+    runtime_pause_milliseconds(APART_MILLISECONDS);
+    return child;
+}
+
+static void finish_child(child_process *child) {
+    kill_child(child);
+    release_child(child);
+}
+
+static void a_process_keeps_its_start_and_no_other_has_it(void) {
+    child_process first = start_own();
+    child_process second = start_own();
+    double started = runtime_process_start((double)first.pid);
+    CHECK(started > 0);
+    CHECK(runtime_process_start((double)first.pid) == started);
+    CHECK(runtime_process_start((double)second.pid) > started);
+    CHECK(runtime_is_process((double)first.pid, started));
+    CHECK(!runtime_is_process((double)second.pid, started));
+    kill_child(&first);
+    CHECK(!runtime_is_process((double)first.pid, started));
+    CHECK(runtime_process_start((double)first.pid) == 0);
+    release_child(&first);
+    finish_child(&second);
+}
+
+static void what_has_no_start_is_no_process(void) {
+    child_process running = start_own();
+    CHECK(!runtime_is_process((double)running.pid, 0));
+    CHECK(!runtime_is_process((double)running.pid, NAN));
+    CHECK(!runtime_end_process((double)running.pid, 0));
+    CHECK(!runtime_end_process((double)running.pid, NAN));
+    CHECK(runtime_process_is_alive((double)running.pid));
+    CHECK(runtime_process_start(0) == 0);
+    CHECK(runtime_process_start(-1) == 0);
+    CHECK(runtime_process_start(NAN) == 0);
+    CHECK(runtime_process_start(NEVER_AN_ID) == 0);
+    finish_child(&running);
+}
+
+/** The id of one that ended, now another's: the start recorded with it is not the start of who has it now. */
+static void a_reused_id_is_never_ended(void) {
+    child_process ended = start_own();
+    double recorded = runtime_process_start((double)ended.pid);
+    child_process reused = start_own();
+    CHECK(!runtime_end_process((double)reused.pid, recorded));
+    runtime_pause_milliseconds(APART_MILLISECONDS);
+    CHECK(runtime_process_is_alive((double)reused.pid));
+    CHECK(runtime_end_process((double)ended.pid, recorded));
+    double pid = (double)ended.pid;
+    CHECK(wait_until(is_gone, &pid, 10000));
+    finish_child(&reused);
+    finish_child(&ended);
+}
+
+static void a_test_ends_the_process_it_met(void) {
+    child_process own = start_own();
+    meet_process(own.pid);
+    CHECK(is_met_running(own.pid));
+    CHECK(end_met_process(own.pid) == KNOWN_ENDED);
+    CHECK(!is_met_running(own.pid));
+    CHECK(end_met_process(own.pid) == KNOWN_GONE);
+    finish_child(&own);
+}
+
+static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
+    child_process never_met = start_own();
+    child_process stranger = start_stranger();
+    CHECK(end_met_process(never_met.pid) == KNOWN_NOT_PROVEN);
+    meet_process(stranger.pid);
+    CHECK(end_met_process(stranger.pid) == KNOWN_NOT_PROVEN);
+    runtime_pause_milliseconds(APART_MILLISECONDS);
+    CHECK(runtime_process_is_alive((double)never_met.pid));
+    CHECK(runtime_process_is_alive((double)stranger.pid));
+    CHECK(end_met_process(0) == KNOWN_GONE);
+    finish_child(&stranger);
+    finish_child(&never_met);
+}
+
+int main(void) {
+    a_process_keeps_its_start_and_no_other_has_it();
+    what_has_no_start_is_no_process();
+    a_reused_id_is_never_ended();
+    a_test_ends_the_process_it_met();
+    a_test_leaves_what_it_cannot_prove_to_be_its_own();
+    return check_summary("process_identity_test");
+}

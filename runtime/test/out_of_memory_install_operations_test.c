@@ -11,6 +11,7 @@
 #include "cache_marker.h"
 #include "catalog_text.h"
 #include "child_process.h"
+#include "known_process.h"
 #include "definition_fixture.h"
 #include "directory_tree.h"
 #include "hosts.h"
@@ -1101,6 +1102,7 @@ static spisor_status run_hold_start(void) {
     last_status = processes->hold(processes->context, &argument, &answer, &refusal);
     if (last_status == SPISOR_OK) {
         started_pid = answer.pid;
+        meet_process((long)started_pid);
         started_host_ran = marker_written();
         kill_pid((long)started_pid);
         last_status = answer.started ? SPISOR_OK : WRONG_RUN;

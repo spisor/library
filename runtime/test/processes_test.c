@@ -15,6 +15,7 @@
 #include "file_times.h"
 #include "holders.h"
 #include "holders_lock.h"
+#include "known_process.h"
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_call.h"
@@ -87,8 +88,9 @@ static double self_pid(void) {
 }
 
 static void remember_detached(double pid) {
-    if (detached_count < 64) {
+    if (detached_count < 64 && pid > 0) {
         detached[detached_count++] = pid;
+        meet_process((long)pid);
     }
 }
 

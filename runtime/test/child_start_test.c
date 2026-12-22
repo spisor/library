@@ -6,6 +6,7 @@
 
 #include "atomic.h"
 #include "child_process.h"
+#include "known_process.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
 #include "process_run.h"
@@ -269,6 +270,7 @@ static double pid_written(const char *name) {
     char *text = exists_in(pids, name) ? text_in(pids, name) : NULL;
     double pid = text == NULL ? 0 : strtod(text, NULL);
     spisor_memory_release(text);
+    meet_process((long)pid);
     return pid;
 }
 
