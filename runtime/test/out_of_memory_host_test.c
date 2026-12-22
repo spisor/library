@@ -491,7 +491,7 @@ static void every_crossing_failure(void) {
     finish_base();
 }
 
-int main(void) {
+static void every_failure_of_one_layer(void) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
     char result_path[2048];
@@ -509,7 +509,6 @@ int main(void) {
          PROXY_STANDARD},
         {"a front door on a port the system picks", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, ANY_PORT_MANIFEST,
          PROXY_STANDARD}};
-    spisor_json_use_library_allocator();
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
     write_in(portable, "plugins/a/config.json", "{\"proxy\": {\"port\": 43123}}");
@@ -526,6 +525,15 @@ int main(void) {
         }
     }
     finish_base();
-    every_crossing_failure();
+}
+
+/** The runs of one layer, or with the word crossing those of layers that cross into each other. */
+int main(int count, char **arguments) {
+    spisor_json_use_library_allocator();
+    if (count > 1 && strcmp(arguments[1], "crossing") == 0) {
+        every_crossing_failure();
+    } else {
+        every_failure_of_one_layer();
+    }
     return check_summary("out_of_memory_host_test");
 }
