@@ -1118,7 +1118,17 @@ static cJSON *one_session_s_crossing(void) {
 static void each_session_crosses_through_an_endpoint_and_a_secret_of_its_own(void) {
     lay_out_crossing_world("start-crossing-sessions", PROVIDER_CONTRACT);
     cJSON *first = one_session_s_crossing();
+#if !defined(_WIN32)
+    char lock[1600];
+    snprintf(lock, sizeof lock, "%s.lock", text_at(first, "endpoint"));
+    write_file(text_at(first, "endpoint"), "a socket the ended session's exporter left");
+    write_file(lock, "its lock");
+#endif
     cJSON *second = one_session_s_crossing();
+#if !defined(_WIN32)
+    CHECK(spisor_probe_file(text_at(first, "endpoint")) == SPISOR_FILE_MISSING);
+    CHECK(spisor_probe_file(lock) == SPISOR_FILE_MISSING);
+#endif
     CHECK(strcmp(text_at(first, "endpoint"), text_at(second, "endpoint")) != 0);
     CHECK(strcmp(text_at(first, "secret"), text_at(second, "secret")) != 0);
     cJSON *refusal = NULL;
