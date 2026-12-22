@@ -16,7 +16,7 @@
     "{\"application\": {\"label\": \"Acme\", \"proxy\": {\"baseUrlVariable\": \"ACME_URL\", \"providerCapability\": \"acme.provider\", " \
     "\"modelVariables\": {\"beside\": {\"ACME_START\": \"big\"}, "                                                 \
     "\"window\": {\"variable\": \"ACME_WINDOW\", \"listing\": \"/models\", \"member\": \"size\", "                 \
-    "\"usableFrom\": 45000, \"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", \"below\": 100000, "           \
+    "\"assumed\": 60000, \"stateAs\": \"at its provider\", \"usableFrom\": 45000, \"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", \"below\": 100000, "           \
     "\"share\": 0.25, \"most\": 20000}}}, "               \
     "\"sessionVariables\": {\"default\": %s, \"variables\": {\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}}}}}"
 #define NO_FRONT_DOOR "\"ACME_URL\": \"http://127.0.0.1:9\""
@@ -90,9 +90,10 @@ static void a_variable_the_user_set_stands_even_when_it_is_empty(void) {
     expect_started((launch_case){own, MAPPED, 1, "{}", "true"}, own, 0, "the user's own values");
 }
 
-static void a_front_door_that_lists_nothing_sets_no_window(void) {
+static void a_front_door_that_lists_nothing_leaves_the_assumed_window(void) {
     expect_started((launch_case){"{" NO_FRONT_DOOR "}", MAPPED, 1, "{}", "false"},
-                   "{" NO_FRONT_DOOR ", \"ACME_START\": \"big\"}", 1, "no listing");
+                   "{" NO_FRONT_DOOR ", \"ACME_START\": \"big\", \"ACME_WINDOW\": \"60000\", \"ACME_REPLY\": \"15000\"}", 1,
+                   "no listing");
 }
 
 /** What is added when a front door lists the mapped model `m` as `model_json` says, over what the user set in `own`. */
@@ -137,6 +138,14 @@ static void a_small_window_leaves_room_by_a_shorter_reply(void) {
     expect_limits("{\"id\": \"m\", \"size\": 100000, \"reply\": 8192}", "", "100000 none", NULL);
 }
 
+static void a_window_nobody_states_is_assumed_and_the_reply_follows_it(void) {
+    const char *warning = "m is mapped, but no provider says how large its context is, so a context of 60000 tokens is "
+                          "assumed: state the real one at its provider, or set ACME_WINDOW";
+    expect_limits("{\"id\": \"m\"}", "", "60000 15000", warning);
+    expect_limits("{\"id\": \"m\", \"size\": 0, \"reply\": 0}", "", "60000 15000", warning);
+    expect_limits("{\"id\": \"m\"}", ", \"ACME_WINDOW\": \"32000\"", "32000 8000", NULL);
+}
+
 static void the_users_own_limits_stand_and_their_window_still_shortens_the_reply(void) {
     const char *large = "{\"id\": \"m\", \"size\": 200000}";
     expect_limits("{\"id\": \"m\", \"size\": 64000}", ", \"ACME_REPLY\": \"5\"", "64000 5", NULL);
@@ -152,6 +161,7 @@ static void a_model_too_small_to_use_is_named(void) {
 }
 
 int main(void) {
+    a_window_nobody_states_is_assumed_and_the_reply_follows_it();
     a_small_window_leaves_room_by_a_shorter_reply();
     the_users_own_limits_stand_and_their_window_still_shortens_the_reply();
     a_model_too_small_to_use_is_named();
@@ -160,6 +170,6 @@ int main(void) {
     a_provider_adds_the_session_variables_as_their_default_says();
     each_session_variable_has_a_setting_of_its_own();
     a_variable_the_user_set_stands_even_when_it_is_empty();
-    a_front_door_that_lists_nothing_sets_no_window();
+    a_front_door_that_lists_nothing_leaves_the_assumed_window();
     return check_summary("session_variables_test");
 }

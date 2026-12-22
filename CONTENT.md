@@ -307,7 +307,8 @@ environment holds no variable of that name, an empty one included, so the user's
 it adds the variables of `modelVariables.beside` as they stand. When a provider serves the session too, it asks the
 front door for the models it lists, a GET of `modelVariables.window`'s `listing` path answering `{data: [{id, ...}]}`,
 and sets `variable` to the smallest number the listing holds under `member` for the mapped models, fallbacks included;
-a model it holds none for is named on stderr. A window under `output.below`, the user's own included, also gets
+a model it holds none for, or 0, counts with the declared `assumed` one, and stderr names it, that number and, in the
+words of `stateAs`, where to state the real one, so a guess is made here alone and always said. A window under `output.below`, the user's own included, also gets
 `output.variable`, a limit on each reply: `output.share` of the window, never over what the listing holds for that
 model under `output.member` nor `output.most`, since an application keeps room for a whole reply free. A model whose
 window is under `usableFrom` is named on stderr as too small for the application. A provider serves the session when an enabled plugin's manifest provides
