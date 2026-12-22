@@ -135,6 +135,11 @@ foreach(scenario
         install_pins_check_refuses_a_language_host_on_another_standard
         install_pins_check_passes_one_commit_of_each_repository_named_by_its_git_id
         install_pins_check_refuses_a_language_host_named_by_its_git_id_on_another_standard
+        install_pins_check_passes_one_library_named_in_a_nested
+        install_pins_check_refuses_a_second_library_named_in_a_nested
+        install_pins_check_refuses_a_nested_name_its_dependency_does_not_pin
+        install_pins_check_refuses_a_second_core_named_through_a_nested
+        install_pins_check_refuses_a_nested_name_through_a_repository_not_checked_out
         install_pins_check_refuses_a_git_id_without_an_address
         install_pins_check_passes_a_language_host_test_kit_the_install_does_not_ship
         install_pins_check_refuses_a_language_host_not_checked_out

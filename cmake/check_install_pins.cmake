@@ -7,7 +7,8 @@
 #   siblings/library) equals the pin the dependency's own repo.json, read from its checkout, has at that path, to any
 #   depth, so a dependency is built against what it was tested with;
 # - every repository the install ships is at one commit: each checkout REPO's repo.json pins, at any path, and the core
-#   and standard each weivel language host it pins names in its own repo.json, which is what that host carries;
+#   and standard each weivel language host it pins names in its own repo.json, which is what that host carries, and
+#   each repository a pin's `nested` names, at the commit the dependency's own repo.json has for it;
 # - every pinned checkout that is a git checkout has its pin checked out and no uncommitted change to a tracked file.
 #   A checkout that is not one is judged by its repo file alone.
 #
@@ -111,6 +112,56 @@ function(collect_pins text file pins_variable)
         dependency_path("${text}" ${index} path)
         list(APPEND collected "${id}|${import_name}|${commit}|${path}|${file}")
     endforeach()
+    set(${pins_variable} ${collected} PARENT_SCOPE)
+endfunction()
+
+# The pin the `nested` name `name` of the checkout `dependency` stands for, its path from REPO: the one the dependency's
+# own repo file has at that folder, and for each further segment the one of the checkout so far, which nested names too.
+function(nested_pin file dependency name result)
+    string(REPLACE "/" ";" folders "${name}")
+    set(checkout "${dependency}")
+    foreach(folder IN LISTS folders)
+        if(NOT EXISTS "${REPO}/${checkout}/repo.json")
+            message(FATAL_ERROR "${file} names ${name} in the nested of ${dependency}, but ${checkout}/repo.json is "
+                "missing: name what is checked out at ${checkout} in that nested too")
+        endif()
+        read_repo_file("${checkout}/repo.json" text)
+        pin_at("${text}" "${checkout}/repo.json" "siblings/${folder}" own)
+        if(own STREQUAL "")
+            message(FATAL_ERROR "${file} names ${name} in the nested of ${dependency}, but ${checkout}/repo.json pins "
+                "nothing at siblings/${folder}")
+        endif()
+        unpack_pin("${own}")
+        set(checkout "${checkout}/${pin_path}")
+    endforeach()
+    set(${result} "${pin_id}|${pin_name}|${pin_commit}|${checkout}|${pin_file}" PARENT_SCOPE)
+endfunction()
+
+# Appends the pin of each repository the `nested` of dependency `index` names, which is what a build of it takes.
+function(collect_nested_pins text index file pins_variable)
+    string(JSON count ERROR_VARIABLE unnamed LENGTH "${text}" dependencies ${index} nested)
+    if(unnamed OR count EQUAL 0)
+        return()
+    endif()
+    set(collected ${${pins_variable}})
+    dependency_path("${text}" ${index} dependency)
+    math(EXPR last "${count} - 1")
+    foreach(position RANGE 0 ${last})
+        string(JSON name GET "${text}" dependencies ${index} nested ${position})
+        nested_pin("${file}" "${dependency}" "${name}" pin)
+        list(APPEND collected "${pin}")
+    endforeach()
+    set(${pins_variable} ${collected} PARENT_SCOPE)
+endfunction()
+
+function(collect_every_nested_pin text file pins_variable)
+    set(collected ${${pins_variable}})
+    last_dependency_index("${text}" last)
+    if(last GREATER_EQUAL 0)
+        foreach(index RANGE 0 ${last})
+            collect_nested_pins("${text}" ${index} "${file}" collected)
+        endforeach()
+    endif()
     set(${pins_variable} ${collected} PARENT_SCOPE)
 endfunction()
 
@@ -266,6 +317,7 @@ set(install_pins "")
 collect_pins("${repo_text}" repo.json install_pins)
 set(pins ${install_pins})
 collect_language_host_pins("${install_pins}" pins)
+collect_every_nested_pin("${repo_text}" repo.json pins)
 
 set(nested_differences "")
 set(checkout_differences "")

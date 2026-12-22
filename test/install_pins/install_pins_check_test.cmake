@@ -38,11 +38,31 @@ function(dependency id import_name commit path result)
     set(${result} "${entry}}" PARENT_SCOPE)
 endfunction()
 
-# A dependency as format 3 writes it: the repository's permanent git: id, its addresses, no import name.
+# A dependency as format 3 writes it: the repository's permanent git: id, its addresses, no import name, and the
+# folders beneath it, given after the result, that a build of it takes too.
 function(dependency_by_git_id id commit path result)
     string(SHA1 permanent "${id}")
-    set(${result} "{\"id\": \"git:${permanent}\", \"at\": [\"${id}\"], \"commit\": \"${commit}\", \"path\": \"${path}\"}"
+    set(nested "")
+    if(ARGN)
+        list(JOIN ARGN "\", \"" folders)
+        set(nested ", \"nested\": [\"${folders}\"]")
+    endif()
+    set(${result} "{\"id\": \"git:${permanent}\", \"at\": [\"${id}\"], \"commit\": \"${commit}\", \"path\": \"${path}\"${nested}}"
         PARENT_SCOPE)
+endfunction()
+
+# An install of the library and of forebay-library, which builds its own library, named in its nested as `library` or as
+# the arguments after the commit.
+function(write_nesting_install forebay_library_library)
+    set(named ${ARGN})
+    if(NOT named)
+        set(named library)
+    endif()
+    dependency_by_git_id(${library_id} ${library_commit} siblings/library library)
+    dependency_by_git_id(${forebay_library_id} ${sibling_commit} siblings/forebay-library forebay_library ${named})
+    write_repo_file(. "${library}" "${forebay_library}")
+    dependency_by_git_id(${library_id} ${forebay_library_library} siblings/library nested_library)
+    write_repo_file(siblings/forebay-library "${nested_library}")
 endfunction()
 
 # An install of the core, the standard and a language host, every dependency named by its git: id.
@@ -180,6 +200,29 @@ elseif(SCENARIO STREQUAL "install_pins_check_passes_one_commit_of_each_repositor
 elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_language_host_named_by_its_git_id_on_another_standard")
     write_install_by_git_id(${other_commit})
     expect(1 "standard .${standard_id}.: ${standard_commit} at siblings/standard, pinned by repo.json ${other_commit} at siblings/standard, pinned by siblings/typescript/repo.json")
+elseif(SCENARIO STREQUAL "install_pins_check_passes_one_library_named_in_a_nested")
+    write_nesting_install(${library_commit})
+    expect(0 "")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_second_library_named_in_a_nested")
+    write_nesting_install(${other_commit})
+    expect(1 "library .${library_id}.: ${library_commit} at siblings/library, pinned by repo.json ${other_commit} at siblings/forebay-library/siblings/library, pinned by siblings/forebay-library/repo.json")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_nested_name_its_dependency_does_not_pin")
+    write_nesting_install(${library_commit})
+    write_repo_file(siblings/forebay-library)
+    expect(1 "repo.json names library in the nested of siblings/forebay-library, but siblings/forebay-library/repo.json pins nothing at siblings/library")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_second_core_named_through_a_nested")
+    write_nesting_install(${library_commit})
+    dependency_by_git_id(${core_id} ${core_commit} siblings/core core)
+    write_repo_file(siblings/library "${core}")
+    dependency_by_git_id(${library_id} ${library_commit} siblings/library library core)
+    dependency_by_git_id(${forebay_library_id} ${sibling_commit} siblings/forebay-library forebay_library library library/core)
+    write_repo_file(. "${library}" "${forebay_library}")
+    dependency_by_git_id(${core_id} ${other_commit} siblings/core other_core)
+    write_repo_file(siblings/forebay-library/siblings/library "${other_core}")
+    expect(1 "core .${core_id}.: ${core_commit} at siblings/library/siblings/core, pinned by siblings/library/repo.json ${other_commit} at siblings/forebay-library/siblings/library/siblings/core, pinned by siblings/forebay-library/siblings/library/repo.json")
+elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_nested_name_through_a_repository_not_checked_out")
+    write_nesting_install(${library_commit} library/core)
+    expect(1 "repo.json names library/core in the nested of siblings/forebay-library, but siblings/forebay-library/siblings/library/repo.json is missing: name what is checked out")
 elseif(SCENARIO STREQUAL "install_pins_check_refuses_a_git_id_without_an_address")
     write_consistent_install("{\"id\": \"git:${other_commit}\", \"commit\": \"${other_commit}\", \"path\": \"siblings/typescript\"}")
     expect(1 "repo.json pins dependency [0-9]+ .'typescript'. by the id git:${other_commit} without a github: address")

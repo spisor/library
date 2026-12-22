@@ -532,7 +532,9 @@ into, staged beside or installed with any shipped artifact.
 one commit, so every binary an install carries builds from one commit of each: one library, one forebay-library, one
 weivel core and standard. The rule is scoped to what an install ships: every checkout `repo.json` pins, at any path,
 and the `core` and `standard` each weivel language host it pins (`siblings/typescript`, `siblings/rust`) names in its
-own `repo.json`, which is what that host carries. A sibling's other pins are its own tests' checkouts and are not
+own `repo.json`, which is what that host carries, and what a pin's `nested` names, at the commit that dependency's own
+`repo.json` has for it. A `nested` name through a second repository (`forebay-library/library`) needs that one named
+there too, so its `repo.json` is on disk. A sibling's other pins are its own tests' checkouts and are not
 read: weivel/c, weivel/java and weivel/standard each pin a core their own tests run against, naula pins its own
 conformance kit, and a plugin pins the forebay-library its own tests load, none of which an install builds.
 `cmake/check_install_pins.cmake` is the check; any repository that assembles an install runs it over its own root:
