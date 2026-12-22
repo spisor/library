@@ -7,6 +7,7 @@
 #include "json_members.h"
 #include "paths.h"
 #include "sendable_text.h"
+#include "session_variables.h"
 #include "spisor/allocation.h"
 #include "user_home.h"
 
@@ -20,20 +21,61 @@ static int is_set(const cJSON *environment, const char *name) {
     return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
 }
 
-/** Whether model can be handed: an id that can be sent and is none of the application's own. */
-static int is_handed(const char *model, const char *own_models) {
-    return model != NULL && runtime_is_sendable_text(model) &&
-           (own_models == NULL || strncmp(model, own_models, strlen(own_models)) != 0);
+/** What a tier left out is asked and weighed with. */
+typedef struct tier_question {
+    const cJSON *variables;
+    const char *base_url;
+    const runtime_model_sizes *sizes;
+    session_models *models;
+} tier_question;
+
+static int is_own(const char *model, const char *own_models) {
+    return own_models != NULL && strncmp(model, own_models, strlen(own_models)) == 0;
 }
 
-static int note_mapped(cJSON *mapped, const char *model) {
+static int holds(const cJSON *ids, const char *model) {
     const cJSON *held;
-    cJSON_ArrayForEach(held, mapped) {
+    cJSON_ArrayForEach(held, ids) {
         if (strcmp(held->valuestring, model) == 0) {
             return 1;
         }
     }
-    return cJSON_AddItemToArray(mapped, cJSON_CreateString(model));
+    return 0;
+}
+
+/** The longest reply a request of the session may ask for: the limit set for it, else the smallest a mapped model states. */
+static double reply_limit(const cJSON *environment, const cJSON *declared, const tier_question *question) {
+    const char *name = runtime_json_text(member(declared, "output"), "variable");
+    double limit = name == NULL ? 0 : host_token_count(environment, name);
+    const cJSON *id;
+    if (limit > 0) {
+        return limit;
+    }
+    cJSON_ArrayForEach(id, question->models->ids) {
+        double output = runtime_told_size(question->sizes, declared, id->valuestring).output;
+        limit = output > 0 && (limit == 0 || output < limit) ? output : limit;
+    }
+    return limit;
+}
+
+/** Whether a model the user did not map is known to take every request the session's limits allow. */
+static int reaches_limits(const cJSON *environment, const tier_question *question, const char *model) {
+    const cJSON *declared = member(question->variables, "window");
+    if (declared == NULL) {
+        return 1;
+    }
+    runtime_smallest_model size = runtime_told_size(question->sizes, declared, model);
+    double window = host_token_count(environment, runtime_json_text(declared, "variable"));
+    return window > 0 && size.window >= window &&
+           (size.output == 0 || size.output >= reply_limit(environment, declared, question));
+}
+
+/** The model to hand a tier that `answering` would answer: itself, or the fallback for one too small and not mapped. */
+static const char *model_to_hand(const cJSON *environment, const tier_question *question, const char *answering) {
+    const session_models *models = question->models;
+    return models->fallback == NULL || holds(models->ids, answering) || reaches_limits(environment, question, answering)
+               ? answering
+               : models->fallback;
 }
 
 /** Sets the variable name_template names for tier to model unless it is set; 0 when memory runs out. */
@@ -45,27 +87,39 @@ static int add_tier_variable(cJSON *environment, const char *name_template, cons
     return added;
 }
 
-static int add_answering_model(cJSON *environment, const cJSON *variables, const char *base_url, const char *tier,
-                               cJSON *mapped) {
-    cJSON *answering = runtime_front_door_model(base_url, runtime_json_text(variables, "listing"), tier,
-                                                ANSWER_DEADLINE_MILLISECONDS);
-    const char *model = runtime_json_text(answering, "id");
-    int added = !is_handed(model, runtime_json_text(variables, "ownModels")) ||
-                (add_tier_variable(environment, runtime_json_text(variables, "tierModel"), tier, model) &&
-                 add_tier_variable(environment, runtime_json_text(variables, "tierModelName"), tier, model) &&
-                 note_mapped(mapped, model));
-    cJSON_Delete(answering);
+/** Hands tier one model, which joins those that answer when the user mapped none; 0 when memory runs out. */
+static int hand_tier(cJSON *environment, const tier_question *question, const char *tier, const char *model) {
+    session_models *models = question->models;
+    return add_tier_variable(environment, runtime_json_text(question->variables, "tierModel"), tier, model) &&
+           add_tier_variable(environment, runtime_json_text(question->variables, "tierModelName"), tier, model) &&
+           (holds(models->ids, model) || models->fallback != NULL ||
+            cJSON_AddItemToArray(models->ids, cJSON_CreateString(model)));
+}
+
+static int add_answering_model(cJSON *environment, const tier_question *question, const char *tier) {
+    cJSON *answer = runtime_front_door_model(question->base_url, runtime_json_text(question->variables, "listing"), tier,
+                                             ANSWER_DEADLINE_MILLISECONDS);
+    const char *model = runtime_json_text(answer, "id");
+    int added = 1;
+    if (model != NULL && is_own(model, runtime_json_text(question->variables, "ownModels"))) {
+        question->models->has_own = 1;
+    } else if (model != NULL && runtime_is_sendable_text(model)) {
+        added = hand_tier(environment, question, tier, model_to_hand(environment, question, model));
+    }
+    cJSON_Delete(answer);
     return added;
 }
 
-int host_add_unmapped_tiers(cJSON *environment, const cJSON *standard, const char *base_url, cJSON *mapped) {
+int host_add_unmapped_tiers(cJSON *environment, const cJSON *standard, const char *base_url,
+                            const runtime_model_sizes *sizes, session_models *models) {
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
+    tier_question question = {variables, base_url, sizes, models};
     const cJSON *tier;
     cJSON_ArrayForEach(tier, member(variables, "tiers")) {
         char *name = runtime_tier_variable(runtime_json_text(variables, "tierModel"), tier->valuestring);
         int is_left_out = name != NULL && !is_set(environment, name);
         int failed = name == NULL ||
-                     (is_left_out && !add_answering_model(environment, variables, base_url, tier->valuestring, mapped));
+                     (is_left_out && !add_answering_model(environment, &question, tier->valuestring));
         spisor_memory_release(name);
         if (failed) {
             return 0;

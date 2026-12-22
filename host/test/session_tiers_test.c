@@ -10,12 +10,15 @@
 /**
  * @file
  * A tier the user mapped nothing to is handed the model the front door says it answers it with, so the application knows
- * whom it talks to; what the user set, and what the application's own models answer, stays the application's.
+ * whom it talks to, unless that is smaller than what the user mapped; what the user set, and what the application's own
+ * models answer, stays as it is.
  */
 
 #define STANDARD                                                                                                  \
     "{\"application\": {\"proxy\": {\"modelVariables\": {\"tierModel\": \"ACME_{{TIER}}_MODEL\", "              \
     "\"tierModelName\": \"ACME_{{TIER}}_NAME\", \"listing\": \"/models\", \"ownModels\": \"acme-\", "           \
+    "\"window\": {\"variable\": \"ACME_WINDOW\", \"member\": \"size\", \"output\": {\"variable\": \"ACME_REPLY\", "     \
+    "\"member\": \"reply\"}}, "                                                                                  \
     "\"tiers\": [\"big\", \"middle\", \"small\", \"tiny\", \"odd\", \"set\"]}}}}"
 
 static http_route answering(const char *path, int status, const char *body) {
@@ -45,7 +48,10 @@ static void each_tier_left_out_is_handed_the_model_that_answers_it(void) {
     cJSON *mapped = cJSON_Parse("[\"mapped\"]");
     char base_url[64];
     snprintf(base_url, sizeof base_url, "http://127.0.0.1:%u", (unsigned)http_fixture_port(front_door));
-    CHECK(host_add_unmapped_tiers(environment, standard, base_url, mapped));
+    runtime_model_sizes sizes = {NULL, NULL};
+    session_models models = {mapped, NULL, 0};
+    CHECK(host_add_unmapped_tiers(environment, standard, base_url, &sizes, &models));
+    CHECK(models.has_own);
     expect_json_equal(environment, "{\"ACME_BIG_MODEL\": \"mapped\", \"ACME_SET_MODEL\": \"mine\", "
                                    "\"ACME_MIDDLE_MODEL\": \"local\", \"ACME_MIDDLE_NAME\": \"local\"}",
                       "the tiers' variables");
@@ -56,6 +62,50 @@ static void each_tier_left_out_is_handed_the_model_that_answers_it(void) {
     cJSON_Delete(mapped);
     cJSON_Delete(environment);
     cJSON_Delete(standard);
+}
+
+/** The model the tier `middle` is handed where the front door answers it with `model` and `limits` hold the session's. */
+static void expect_handed(const char *limits, const char *model, const char *expected) {
+    char answer[64];
+    char base_url[64];
+    snprintf(answer, sizeof answer, "{\"id\": \"%s\"}", model);
+    http_route routes[1] = {answering("/models/middle", 200, answer)};
+    http_fixture *front_door = http_fixture_start(routes, 1);
+    snprintf(base_url, sizeof base_url, "http://127.0.0.1:%u", (unsigned)http_fixture_port(front_door));
+    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *environment = cJSON_Parse(limits);
+    cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"chosen\", \"size\": 200000, \"reply\": 8192}, "
+                                 "{\"id\": \"larger\", \"size\": 200000, \"reply\": 8192}, {\"id\": \"narrow\", \"size\": 199999}, "
+                                 "{\"id\": \"terse\", \"size\": 1000000, \"reply\": 8191}, {\"id\": \"open\", \"size\": 1000000}, "
+                                 "{\"id\": \"silent\"}, {\"id\": \"spare\", \"size\": 1000}]}");
+    runtime_model_sizes sizes = {listing, NULL};
+    session_models models = {cJSON_Parse("[\"chosen\", \"spare\"]"), "chosen", 0};
+    CHECK(host_add_unmapped_tiers(environment, standard, base_url, &sizes, &models));
+    const char *handed = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_MIDDLE_MODEL"));
+    const char *named = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_MIDDLE_NAME"));
+    check_text(handed == NULL ? "none" : handed, expected, model);
+    check_text(named == NULL ? "none" : named, expected, model);
+    expect_json_equal(models.ids, "[\"chosen\", \"spare\"]", "only what the user mapped");
+    cJSON_Delete(models.ids);
+    cJSON_Delete(listing);
+    cJSON_Delete(environment);
+    cJSON_Delete(standard);
+    spisor_memory_release(http_fixture_stop(front_door));
+}
+
+static void a_model_nobody_mapped_answers_only_when_it_reaches_the_limits_of_the_session(void) {
+    const char *window = "{\"ACME_WINDOW\": \"200000\"}";
+    expect_handed(window, "larger", "larger");
+    expect_handed(window, "open", "open");
+    expect_handed(window, "narrow", "chosen");
+    expect_handed(window, "terse", "chosen");
+    expect_handed(window, "silent", "chosen");
+    expect_handed(window, "unlisted", "chosen");
+    expect_handed(window, "spare", "spare");
+    expect_handed(window, "acme-own", "none");
+    expect_handed("{\"ACME_WINDOW\": \"64k\", \"ACME_REPLY\": \"4000\"}", "terse", "terse");
+    expect_handed("{\"ACME_WINDOW\": \"64k\", \"ACME_REPLY\": \"8192\"}", "terse", "chosen");
+    expect_handed("{\"ACME_WINDOW\": \"64kb\"}", "larger", "chosen");
 }
 
 static void a_listing_is_read_only_from_a_success_holding_json(void) {
@@ -73,6 +123,7 @@ static void a_listing_is_read_only_from_a_success_holding_json(void) {
 }
 
 int main(void) {
+    a_model_nobody_mapped_answers_only_when_it_reaches_the_limits_of_the_session();
     each_tier_left_out_is_handed_the_model_that_answers_it();
     a_listing_is_read_only_from_a_success_holding_json();
     return check_summary("session_tiers_test");

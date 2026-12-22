@@ -37,7 +37,8 @@ static void expect_started(launch_case given, const char *expected_json, int exp
     cJSON *standard = cJSON_Parse(standard_json);
     cJSON *warnings = cJSON_CreateArray();
     cJSON *expected = cJSON_Parse(expected_json);
-    session_facts facts = {mapped, {NULL, NULL}, given.has_provider ? FRONT_DOOR : NULL, given.has_provider, settings};
+    session_models models = {mapped, "m", 0};
+    session_facts facts = {&models, NULL, {NULL, NULL}, given.has_provider ? FRONT_DOOR : NULL, given.has_provider, settings};
     CHECK(standard != NULL && expected != NULL);
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     if (!cJSON_Compare(environment, expected, 1) || cJSON_GetArraySize(warnings) != expected_warnings) {
@@ -106,7 +107,8 @@ static void expect_limits(const char *model_json, const char *own, const char *e
     cJSON *standard = cJSON_Parse(standard_json);
     cJSON *mapped = cJSON_Parse(MAPPED);
     cJSON *warnings = cJSON_CreateArray();
-    session_facts facts = {mapped, {listing, known}, FRONT_DOOR, 1, NULL};
+    session_models models = {mapped, "m", 0};
+    session_facts facts = {&models, "the map", {listing, known}, FRONT_DOOR, 1, NULL};
     char added[128];
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *window = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW"));
@@ -133,7 +135,7 @@ static void a_small_window_leaves_room_by_a_shorter_reply(void) {
 }
 
 static void a_window_nobody_states_is_assumed_and_the_reply_follows_it(void) {
-    const char *warning = "m is mapped, but its provider does not say how large its context is, so 60000 tokens are "
+    const char *warning = "the provider of m does not say how large its context is, so 60000 tokens are "
                           "assumed: state the real size at its provider, or set ACME_WINDOW";
     expect_limits("{\"id\": \"m\"}", "", "60000 15000", warning);
     expect_limits("{\"id\": \"m\", \"size\": 0, \"reply\": 0}", "", "60000 15000", warning);
@@ -161,11 +163,58 @@ static void a_model_too_small_to_use_is_named(void) {
 /** A slow provider's model keeps the size it had, and says that rather than that nobody states one. */
 static void a_model_not_listed_yet_counts_as_at_an_earlier_start(void) {
     expect_limits("", "", "80000 9000",
-                  "m is mapped, but no provider has listed it so far, so its context counts as the 80000 tokens it had at an "
+                  "no provider has listed m so far, so its context counts as the 80000 tokens it had at an "
                   "earlier start");
 }
 
+/** What is said where nobody mapped anything and the models `ids` answer the tiers, the application's own too with has_own. */
+static void expect_unmapped(const char *ids, int has_own, const char *expected, const char *const *warned, size_t count) {
+    char standard_json[1024];
+    char added[128];
+    snprintf(standard_json, sizeof standard_json, STANDARD, "false");
+    cJSON *standard = cJSON_Parse(standard_json);
+    cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"large\", \"size\": 1000000}, {\"id\": \"twin\", \"size\": 1000000}, {\"id\": \"middle\", \"size\": 200000}, "
+                                 "{\"id\": \"little\", \"size\": 32000, \"reply\": 2048}]}");
+    cJSON *environment = cJSON_CreateObject();
+    cJSON *warnings = cJSON_CreateArray();
+    session_models models = {cJSON_Parse(ids), NULL, has_own};
+    session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL};
+    CHECK(host_add_session_variables(environment, standard, &facts, warnings));
+    const char *reply = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_REPLY"));
+    snprintf(added, sizeof added, "%s %s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW")),
+             reply == NULL ? "none" : reply);
+    check_text(added, expected, ids);
+    CHECK(cJSON_GetArraySize(warnings) == (int)count);
+    for (size_t index = 0; index < count; index++) {
+        check_text(cJSON_GetStringValue(cJSON_GetArrayItem(warnings, (int)index)), warned[index], ids);
+    }
+    cJSON_Delete(models.ids);
+    cJSON_Delete(warnings);
+    cJSON_Delete(environment);
+    cJSON_Delete(listing);
+    cJSON_Delete(standard);
+}
+
+/** With one size there is nothing to choose between, so nothing is said. */
+static void a_model_nobody_mapped_that_shrinks_the_session_is_named_with_where_to_choose(void) {
+    const char *warned[2] = {"little has a context of 32000 tokens, too small for Acme, which will drop most of the "
+                             "conversation at nearly every turn",
+                             "little sets the limits of this whole session, a context of 32000 tokens and shorter replies, "
+                             "though nobody mapped it, because nothing is mapped and it is the smallest model that answers: to choose, map a tier in the setting "
+                             "map of door"};
+    expect_unmapped("[\"large\", \"little\"]", 0, "32000 2048", warned, 2);
+    expect_unmapped("[\"little\"]", 1, "32000 2048", warned, 2);
+    expect_unmapped("[\"little\"]", 0, "32000 2048", warned, 1);
+    expect_unmapped("[\"large\", \"twin\"]", 0, "1000000 none", NULL, 0);
+    expect_unmapped("[\"large\"]", 1, "1000000 none", NULL, 0);
+    const char *context[1] = {"middle sets the limits of this whole session, a context of 200000 tokens, though nobody mapped "
+                              "it, because nothing is mapped and it is the smallest model that answers: to choose, map a tier "
+                              "in the setting map of door"};
+    expect_unmapped("[\"large\", \"middle\"]", 0, "200000 none", context, 1);
+}
+
 int main(void) {
+    a_model_nobody_mapped_that_shrinks_the_session_is_named_with_where_to_choose();
     a_model_not_listed_yet_counts_as_at_an_earlier_start();
     a_window_nobody_states_is_assumed_and_the_reply_follows_it();
     a_small_window_leaves_room_by_a_shorter_reply();

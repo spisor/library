@@ -7,7 +7,8 @@
  * @file
  * What a launch leaves in its application's environment, in the one variable HOST_LAUNCH_NOTE, for the programs started
  * inside it: {loader, set: {name: value}, told: [line]}, the variables it set over the user's own and what it told the
- * user before the application drew over it.
+ * user before the application drew over it, the first few thousand bytes of it, since a system refuses to start a
+ * program with a variable too long.
  */
 
 #define HOST_LAUNCH_NOTE "SPISOR_LAUNCH"

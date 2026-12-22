@@ -569,7 +569,7 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
 typedef struct handed_models {
     int handed;
     cJSON *models;
-    cJSON *mapped;
+    runtime_mapped_models mapped;
     cJSON *warnings;
     cJSON *refusal;
 } handed_models;
@@ -577,15 +577,16 @@ typedef struct handed_models {
 static handed_models read_models(const char *standard_json) {
     runtime_front_door_places places = {cache, state, portable, application_home};
     cJSON *standard = parsed(standard_json);
-    handed_models read = {0, cJSON_CreateObject(), cJSON_CreateArray(), cJSON_CreateArray(), NULL};
-    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, read.mapped, read.warnings, &read.refusal);
+    handed_models read = {0, cJSON_CreateObject(), {NULL, NULL, NULL}, cJSON_CreateArray(), NULL};
+    CHECK(runtime_mapped_models_init(&read.mapped));
+    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, &read.mapped, read.warnings, &read.refusal);
     cJSON_Delete(standard);
     return read;
 }
 
 static void release_models(handed_models *read) {
     cJSON_Delete(read->models);
-    cJSON_Delete(read->mapped);
+    runtime_mapped_models_end(&read->mapped);
     cJSON_Delete(read->warnings);
     cJSON_Delete(read->refusal);
 }
@@ -659,7 +660,30 @@ static void a_launch_answers_every_model_of_the_stored_map_once(void) {
                     "{\"provider\": \"q\", \"model\": \"m-later\"}], \"fable\": [{\"provider\": \"p\", \"model\": \"m \"}], "
                     "\"default\": " OPUS_ENTRY "}"),
         MODELS_STANDARD);
-    expect_json(read.mapped, "[\"m-opus\", \"m-haiku\", \"m-later\"]", "every mapped model");
+    expect_json(read.mapped.ids, "[\"m-opus\", \"m-haiku\", \"m-later\"]", "every mapped model");
+    check_text(read.mapped.setting, "the setting routing.modelMap of a", "where the map is");
+    release_models(&read);
+}
+
+static void expect_fallback(const char *map, const char *expected) {
+    char settings[512];
+    snprintf(settings, sizeof settings, MAP_SETTING("%s"), map);
+    handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, settings, MODELS_STANDARD);
+    cJSON *tiers = parsed("[\"opus\", \"sonnet\", \"haiku\"]");
+    check_text(runtime_fallback_model(&read.mapped, tiers), expected, map);
+    cJSON_Delete(tiers);
+    release_models(&read);
+}
+
+/** What the user did not map is meant for the default, else for the first tier mapped, whatever order the map is in. */
+static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers(void) {
+    expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"opus\": " OPUS_ENTRY
+                    ", \"default\": [{\"provider\": \"p\", \"model\": \"d\"}, {\"provider\": \"q\", \"model\": \"e\"}]}", "d");
+    expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"mythos\": " OPUS_ENTRY
+                    ", \"opus\": [], \"sonnet\": [{\"provider\": \"p\", \"model\": \"s\"}]}", "s");
+    expect_fallback("{\"mythos\": " OPUS_ENTRY "}", "m-opus");
+    handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, "{}", MODELS_STANDARD);
+    CHECK(runtime_fallback_model(&read.mapped, NULL) == NULL);
     release_models(&read);
 }
 
@@ -1388,6 +1412,7 @@ int main(void) {
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
     a_launch_answers_every_model_of_the_stored_map_once();
+    the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();

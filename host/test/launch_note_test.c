@@ -61,7 +61,35 @@ static void what_a_launch_told_is_read_by_its_own_loader_alone(void) {
     cJSON_Delete(inside);
 }
 
+/** One variable too long keeps the application from starting at all. */
+static void what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_counted(void) {
+    cJSON *before = cJSON_CreateObject();
+    cJSON *environment = cJSON_CreateObject();
+    cJSON *told = cJSON_CreateArray();
+    for (int index = 0; index < 500; index++) {
+        char line[128];
+        snprintf(line, sizeof line, "spisor: line %03d %080d\n", index, 0);
+        cJSON_AddItemToArray(told, cJSON_CreateString(line));
+    }
+    CHECK(host_add_launch_note(environment, before, "acme-loader", told));
+    CHECK(strlen(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, HOST_LAUNCH_NOTE))) < 5000);
+    char *noted = host_told_at_launch(environment, "acme-loader");
+    size_t lines = 0;
+    for (const char *at = noted; *at != '\0'; at++) {
+        lines += *at == '\n';
+    }
+    char expected[64];
+    snprintf(expected, sizeof expected, "\nspisor: and %u more\n", (unsigned)(500 - (lines - 1)));
+    CHECK(strncmp(noted, "spisor: line 000 ", 17) == 0);
+    CHECK(strlen(noted) > strlen(expected) && check_text(noted + strlen(noted) - strlen(expected), expected, "the last line"));
+    spisor_memory_release(noted);
+    cJSON_Delete(told);
+    cJSON_Delete(environment);
+    cJSON_Delete(before);
+}
+
 int main(void) {
+    what_was_told_is_noted_up_to_a_few_thousand_bytes_and_the_rest_counted();
     what_a_launch_set_is_not_the_users_own_inside_it();
     an_environment_without_a_note_or_with_a_broken_one_is_the_users();
     what_a_launch_told_is_read_by_its_own_loader_alone();
