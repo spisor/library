@@ -944,7 +944,8 @@ static void each_layer_publishes_its_refusal_to_its_own_record_in_either_order(v
             cJSON_Delete(started.tree);
         }
         expect_published_refusal(TEST_HOST, "scripted-consumer (typescript)", "the front door's own refusal");
-        expect_published_refusal(TEST_HOST "." FIXTURE, "compiled-consumer (fixture-one)", "the other layer's own refusal");
+        expect_published_refusal(TEST_HOST "." FIXTURE, "compiled-consumer (fixture-one)",
+                                 "the other layer's own refusal");
         finish_base();
     }
 }
@@ -1042,7 +1043,8 @@ static void the_front_door_imports_a_provider_of_another_layer_whose_contract_bo
     CHECK(cJSON_GetArraySize(value_at(front.tree, "plan/crossings/exports")) == 0);
     const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
     CHECK(endpoint != NULL && endpoint[0] != 0);
-    check_text(first_text(front.tree, "plan/crossings/imports", "identity"), FIXTURE_IDENTITY, "the exporter's identity");
+    check_text(first_text(front.tree, "plan/crossings/imports", "identity"), FIXTURE_IDENTITY,
+               "the exporter's identity");
     const char *secret = text_at(value_at(front.tree, "plan/crossings"), "secret");
     CHECK(is_lowercase_hex(secret, 64));
 
@@ -1227,7 +1229,8 @@ static void layers_importing_from_each_other_are_refused(void) {
     load_contract_library_in_both_layers("[{\"capability\":\"x\",\"description\":\"x_description\"},"
                                          "{\"capability\":\"y\",\"description\":\"y_description\"}]");
     catalog_answer started = start_front_door();
-    expect_refused_with(started, "the typescript layer imports x from the fixture-one layer, which imports from it in turn",
+    expect_refused_with(started,
+                        "the typescript layer imports x from the fixture-one layer, which imports from it in turn",
                         "enable providers so the calls cross one way between the layers, or disable scripted-consumer",
                         "a cycle of imports");
     cJSON_Delete(started.tree);
@@ -1245,7 +1248,7 @@ static void an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refu
     finish_base();
 }
 
-/** OpenCode runs the front door's layer inside its own process, with no launch starting the layers it would import from. */
+/** OpenCode runs the front door's layer inside its own process, with no launch starting the layers to import from. */
 static void an_in_process_start_of_a_consumer_whose_provider_runs_in_another_layer_is_refused(void) {
     lay_out_crossing_world("start-crossing-in-process", PROVIDER_CONTRACT);
     cJSON *refusal = NULL;
