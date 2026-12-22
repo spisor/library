@@ -233,7 +233,7 @@ static cJSON *cycle_refusal(const cJSON *edge) {
 }
 
 cJSON *runtime_uncrossed_refusal(const char *consumer, const char *language, const char *capability,
-                                 const cJSON *provider) {
+                                 const cJSON *provider, int in_process) {
     const char *parts[10] = {consumer,
                              " (",
                              language,
@@ -243,10 +243,15 @@ cJSON *runtime_uncrossed_refusal(const char *consumer, const char *language, con
                              provider->string,
                              " (",
                              runtime_json_text(provider, "language"),
-                             ") provides, and a start that runs one layer alone carries no call between layers"};
-    const char *fix_parts[4] = {"enable a provider of ", capability,
-                                " written in the consumer's language, or disable ", consumer};
-    char *fix = runtime_cache_text(fix_parts, 4);
+                             in_process ? ") provides, and an in-process start runs the front door's layer alone inside "
+                                          "its application, with no other layer of the session started for it to "
+                                          "import from"
+                                        : ") provides, and a start that runs one layer alone carries no call between "
+                                          "layers"};
+    const char *fix_parts[5] = {"enable a provider of ", capability,
+                                " written in the consumer's language, or disable ", consumer,
+                                in_process ? ", or start the loader with spisor-host launch, whose layers cross" : ""};
+    char *fix = runtime_cache_text(fix_parts, 5);
     cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 10, fix);
     spisor_memory_release(fix);
     return refusal;

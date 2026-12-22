@@ -1231,6 +1231,25 @@ static void an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refu
     finish_base();
 }
 
+/** OpenCode runs the front door's layer inside its own process, with no launch starting the layers it would import from. */
+static void an_in_process_start_of_a_consumer_whose_provider_runs_in_another_layer_is_refused(void) {
+    lay_out_crossing_world("start-crossing-in-process", PROVIDER_CONTRACT);
+    cJSON *refusal = NULL;
+    cJSON *started = started_in_process(&refusal);
+    CHECK(started == NULL);
+    expect_refusal_containing(refusal,
+                              "an in-process start runs the front door's layer alone inside its application, with no "
+                              "other layer of the session started for it to import from",
+                              "an in-process start that would cross");
+    check_text(text_at(refusal, "fix"),
+               "enable a provider of " PROVIDER_CAPABILITY " written in the consumer's language, or disable consumer, "
+               "or start the loader with spisor-host launch, whose layers cross",
+               "the in-process fix");
+    cJSON_Delete(refusal);
+    cJSON_Delete(started);
+    finish_base();
+}
+
 int main(void) {
     one_session_applies_once_and_the_other_layer_reuses_its_run();
     the_front_door_s_session_start_records_the_other_layer_s_item_at_its_hinted_version();
@@ -1247,6 +1266,7 @@ int main(void) {
     a_consumer_whose_provider_s_contract_no_library_of_both_layers_publishes_is_refused();
     layers_importing_from_each_other_are_refused();
     an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refused();
+    an_in_process_start_of_a_consumer_whose_provider_runs_in_another_layer_is_refused();
     an_unknown_layer_language_is_malformed();
     a_start_no_language_can_hold_the_front_door_of_is_refused();
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
