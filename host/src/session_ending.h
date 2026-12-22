@@ -22,11 +22,20 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
  */
 int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 
+/** Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end. */
+int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *look);
+
 /**
- * Notes that layer, last seen as look has it, ended: its ends, forgotten before when it had run well for long; 0 when
- * memory runs out.
+ * Notes that layer, last seen as look has it, ended: its ends, those before forgotten when it had run well for long or
+ * was made of something else; 0 when memory runs out.
  */
 int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look);
+
+/**
+ * Notes the layers that ended as a launch failed: 1 when one of them ended too often, which the launch can then go on
+ * without, 0 when none did, -1 when memory runs out.
+ */
+int host_note_failed_launch(launch_session *session, cJSON *wire);
 
 /** Why a layer that ended ends times is given up, as host_absence_text takes it, into text. */
 void host_describe_ends(int ends, char *text, size_t capacity);

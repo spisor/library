@@ -36,7 +36,10 @@ cJSON *runtime_session_wire(const runtime_session_place *place, int *out_of_memo
 /** Writes the session's wire record, or removes it once it names nothing; 0 with *refusal set or out of memory. */
 int runtime_write_session_wire(const runtime_session_place *place, const cJSON *record, cJSON **refusal);
 
-/** Removes the wire record of a session none of whose layers runs, and what they left at its endpoints; 0 as above. */
+/**
+ * Forgets the session, whose layers left nothing or are to be replaced, and removes what they left at its endpoints: its
+ * record goes on, of a new secret, only with how often its layers ended lately; 0 as above.
+ */
 int runtime_forget_session_wire(const runtime_session_place *place, cJSON **refusal);
 
 /** A record of a new secret naming nothing yet, not written; NULL with *refusal set or out of memory. */

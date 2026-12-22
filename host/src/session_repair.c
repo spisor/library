@@ -5,6 +5,7 @@
 
 #include "allocation.h"
 #include "cache_refusal.h"
+#include "file_times.h"
 #include "host_holds.h"
 #include "host_output.h"
 #include "host_start.h"
@@ -219,19 +220,6 @@ static int is_front_door_due(cJSON *wire, const cJSON *front, const layer_look *
     return isnan(due) || now >= due;
 }
 
-/** Whether another layer ended since the last look, as the front door may have for want of it; -1 out of memory. */
-static int has_another_ended(const launch_session *session, const cJSON *wire) {
-    int ended = 0;
-    int looked = 1;
-    for (const cJSON *layer = front_of(session)->next; looked && layer != NULL; layer = layer->next) {
-        layer_look look;
-        looked = host_look_at_layer(session, host_layer_identity(layer), &look);
-        ended = ended || (runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE && look.life == LAYER_ENDED);
-        host_end_look(&look);
-    }
-    return looked ? ended : -1;
-}
-
 /** Notes what became of the other layers and writes it, for the front door about to start; 0 as host_note_with_front. */
 static int note_others(launch_session *session, cJSON *wire, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
@@ -248,7 +236,7 @@ static void repair_front_door(launch_session *session, cJSON *wire, const layer_
     runtime_session_place place = host_session_place(session);
     cJSON *refusal = NULL;
     int ends = 0;
-    int another = crashed ? has_another_ended(session, wire) : 0;
+    int another = crashed ? host_has_new_end(session, wire) : 0;
     int due = another < 0 ? -1 : is_front_door_due(wire, front_of(session), look, crashed && !another, &ends);
     if (due == 1 && note_others(session, wire, &refusal)) {
         session->repairing = !start_front_door(session, lock, &refusal);
@@ -276,6 +264,7 @@ static int start_beside(launch_session *session, cJSON *wire, const cJSON *layer
                         cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     if (!runtime_set_repair_time(wire, language_of(layer), "started", runtime_clock_milliseconds()) ||
+        !runtime_set_noted_run(wire, language_of(layer), 0) ||
         !runtime_write_session_wire(&place, wire, refusal)) {
         return 0;
     }
@@ -296,7 +285,7 @@ static int prove(cJSON *wire, const cJSON *layer, int *joined) {
             return 0;
         }
     }
-    *joined = now - ready >= runtime_repair_probation(runtime_layer_ends(wire, language, now));
+    *joined = now - ready >= runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
     return !*joined || runtime_set_layer_back(wire, language, 1);
 }
 
@@ -369,6 +358,13 @@ static int repair_others(launch_session *session, cJSON *wire, int settled) {
     return done && replaces;
 }
 
+/** Has a front door that runs give way to one that is connected to what the session has now; takes lock. */
+static void replace_front_door(launch_session *session, cJSON *wire, const layer_look *look, spisor_lock *lock) {
+    session->outdated = look->pid;
+    repair_front_door(session, wire, look, 0, lock);
+    session->outdated = 0;
+}
+
 /** Does with the lock held what is due, giving it up. */
 static void repair_session(launch_session *session, cJSON *wire, int settled, spisor_lock *lock) {
     const cJSON *front = front_of(session);
@@ -383,15 +379,15 @@ static void repair_session(launch_session *session, cJSON *wire, int settled, sp
             host_end_looked_at(&look);
         }
         repair_front_door(session, wire, &look, crashed, lock);
+    } else if (look.life == LAYER_STARTING && host_has_new_end(session, wire) == 1) {
+        replace_front_door(session, wire, &look, lock);
     } else if (look.life == LAYER_STARTING) {
         cJSON *refusal = NULL;
         complete_session(session, &refusal);
         spisor_unlock(lock);
         keep_refusal(session, refusal);
     } else if (repair_others(session, wire, settled)) {
-        session->outdated = look.pid;
-        repair_front_door(session, wire, &look, 0, lock);
-        session->outdated = 0;
+        replace_front_door(session, wire, &look, lock);
     } else {
         spisor_unlock(lock);
     }

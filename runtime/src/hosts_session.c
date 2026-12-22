@@ -6,7 +6,11 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "cache_locate.h"
+#include "cache_marker.h"
 #include "cache_refusal.h"
+#include "file_times.h"
+#include "host_path.h"
 #include "session_repairs.h"
 
 #define WAITING_FIX "close every window of the loader, then start it again"
@@ -191,6 +195,51 @@ static int add_importers(const runtime_session_place *place, cJSON *planned, con
     return added;
 }
 
+/** Adds to build when each located plugin finished installing, 0 where that cannot be read; 0 when memory runs out. */
+static int add_installs(cJSON *build, const cJSON *located) {
+    const cJSON *found;
+    cJSON_ArrayForEach(found, member(located, "located")) {
+        const char *directory = runtime_json_text(found, "directory");
+        char *marker = directory == NULL ? NULL : runtime_joined(directory, RUNTIME_INSTALL_MARKER);
+        double installed = 0;
+        int out_of_memory = directory != NULL && marker == NULL;
+        if (marker != NULL && !runtime_own_change(marker, &installed, &out_of_memory)) {
+            installed = 0;
+        }
+        spisor_memory_release(marker);
+        if (out_of_memory || cJSON_AddNumberToObject(build, runtime_json_text(found, "id"), installed) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** A text of what run runs and when its plugins were installed, freed with cJSON_free; NULL when memory runs out. */
+static char *build_of(const runtime_crossing_session *session, const cJSON *run) {
+    cJSON *located = runtime_cache_locate_plugins(session->cache, member(run, "plugins"));
+    cJSON *build = located == NULL ? NULL : cJSON_CreateObject();
+    int built = build != NULL && add_installs(build, located) &&
+                runtime_add_owned(build, "host", cJSON_Duplicate(member(run, "host"), 1)) &&
+                runtime_add_owned(build, "libraries", cJSON_Duplicate(member(run, "libraries"), 1)) &&
+                runtime_add_owned(build, "plugins", cJSON_Duplicate(member(run, "plugins"), 1));
+    char *text = built ? cJSON_PrintUnformatted(build) : NULL;
+    cJSON_Delete(build);
+    cJSON_Delete(located);
+    return text;
+}
+
+static int add_run(cJSON *published, const runtime_crossing_session *session, const cJSON *plan, const cJSON *exports) {
+    cJSON *run = runtime_layer_run(session, session->language, member(plan, "plugins"), exports);
+    char *build = run == NULL ? NULL : build_of(session, run);
+    int added = build != NULL && cJSON_AddStringToObject(published, "build", build) != NULL;
+    cJSON_free(build);
+    if (!added) {
+        cJSON_Delete(run);
+        return 0;
+    }
+    return runtime_add_owned(published, "run", run);
+}
+
 /** What the layer publishes of itself, as session_layers.h reads it; NULL when memory runs out. */
 static cJSON *published_session(const runtime_crossing_session *session, const cJSON *plan, const cJSON *crossings,
                                 const cJSON *wire) {
@@ -203,8 +252,7 @@ static cJSON *published_session(const runtime_crossing_session *session, const c
     int built = required != NULL &&
                 (exports == NULL ||
                  cJSON_AddStringToObject(published, "listens", runtime_layer_endpoint(wire, language)) != NULL) &&
-                runtime_add_owned(published, "run",
-                                  runtime_layer_run(session, language, member(plan, "plugins"), exports));
+                add_run(published, session, plan, exports);
     cJSON_ArrayForEach(import, member(crossings, "imports")) {
         const char *endpoint = endpoint_of(wire, runtime_json_text(import, "layer"));
         built = built && add_text(imports, endpoint) &&

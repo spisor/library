@@ -235,8 +235,11 @@ each such layer is *away*, with the text the user is told, or *started again* be
 own, and how often it ended is remembered for 15 minutes. A front door's start imports from none of them. A layer whose
 session's front door was started without it, as when its first plugin was installed while a window was open, refuses to
 start with `waits` beside its refusal, since the front door connects to no layer later. What an ended run left at its
-endpoint is removed as its end is noted, though the front door still names it. All of it lasts as long as any
-layer of the session runs.
+endpoint is removed as its end is noted, though the front door still names it. While any launch or application still
+running holds the session, all of it lasts, even in a moment in which no layer runs. The first launch after that forms a
+new session, which keeps only the ends, so a layer that was given up is started once more, and given up again at its next
+end without the launch being refused for it. Each run's end is counted once, by its start time, and what a layer
+publishes as its `session`'s `build` (what it runs and when that was installed) starts the count anew once it differs.
 
 A host program connects to each import once and tells its provider nothing of a connection, so the run looks after
 the session itself (`runtime/src/host_run_session.h`). Before it publishes that it is ready, an importing run connects to

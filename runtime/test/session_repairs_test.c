@@ -83,6 +83,30 @@ static void a_layer_that_stays_away_says_why(void) {
     cJSON_Delete(wire);
 }
 
+/** Only the count outlives a session, and that no longer than its span. */
+static void a_new_session_knows_the_ends_of_the_one_before(void) {
+    cJSON *wire = wire_naming("one");
+    CHECK(runtime_note_layer_end(wire, LANGUAGE, NOW) == 1);
+    CHECK(runtime_set_noted_run(wire, LANGUAGE, 7));
+    CHECK(runtime_set_layer_away(wire, LANGUAGE, "because"));
+    CHECK(runtime_note_layer_end(wire, "long-ago", NOW - RUNTIME_REPAIR_SPAN_MILLISECONDS) == 1);
+    CHECK(runtime_keep_only_ends(wire, NOW + 1));
+    CHECK(!is_left_out(wire) && runtime_layer_ends(wire, LANGUAGE, NOW + 1) == 1);
+    CHECK(runtime_noted_run(wire, LANGUAGE) == 7);
+    CHECK(runtime_repair_entry(wire, "long-ago") == NULL);
+    cJSON_Delete(wire);
+}
+
+static void another_build_is_told_from_the_one_before(void) {
+    cJSON *wire = wire_naming("one");
+    CHECK(runtime_is_other_build(wire, LANGUAGE, "first") == 0);
+    CHECK(runtime_is_other_build(wire, LANGUAGE, "first") == 0);
+    CHECK(runtime_is_other_build(wire, LANGUAGE, NULL) == 0);
+    CHECK(runtime_is_other_build(wire, LANGUAGE, "second") == 1);
+    CHECK(runtime_is_other_build(wire, LANGUAGE, "second") == 0);
+    cJSON_Delete(wire);
+}
+
 #if defined(_WIN32)
 
 static void what_an_ended_run_left_goes_with_its_endpoint(void) {
@@ -143,6 +167,8 @@ int main(void) {
     each_further_end_waits_longer();
     a_layer_started_again_joins_with_its_endpoint();
     a_layer_that_stays_away_says_why();
+    a_new_session_knows_the_ends_of_the_one_before();
+    another_build_is_told_from_the_one_before();
     what_an_ended_run_left_goes_with_its_endpoint();
     return check_summary("session_repairs_test");
 }

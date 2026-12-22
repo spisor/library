@@ -260,6 +260,7 @@ static void a_window_opened_while_a_layer_is_paused_is_told(void) {
     expect_told(&windows[1], PROVIDER, 1, "the window names the plugin that is paused");
     expect_told(&windows[1], "started again", 1, "and when it is tried again");
     expect_told(&windows[1], "ended 2 times", 1, "and why");
+    expect_told(&windows[1], "used once it ran for 5 seconds", 1, "and when it is relied on");
     expect_told(&windows[0], PROVIDER, 0, "a window that only waits is told nothing");
     CHECK(repaired_after() >= 0);
     cJSON *record = json_in(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
@@ -280,6 +281,109 @@ static void a_window_opened_while_a_layer_is_paused_is_told(void) {
     expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
     expect_no_socket_left(&world);
     finish_world(&world);
+}
+
+/** No layer lives for a moment, a window opens in it, and that again and again: the provider's ends are counted on. */
+static void ends_are_counted_though_no_layer_lives(void) {
+    host_world world;
+    window first;
+    window others[MOST_STARTS + 2];
+    char tag[32];
+    install_session_world(&world, "empty");
+    open_window(&world, &first, "one");
+    for (int index = 0; index < MOST_STARTS + 2; index++) {
+        long front = layer_pid(&world, LOADER_ID);
+        long provider = layer_pid(&world, PROVIDER_IDENTITY);
+        kill_pid(front);
+        kill_pid(provider);
+        snprintf(tag, sizeof tag, "other-%d", index);
+        open_reachable(&world, &others[index], tag);
+    }
+    size_t starts = starts_of(&world, PROVIDER);
+    printf("a provider ended %d times with no layer left: %u starts\n", MOST_STARTS + 2, (unsigned)starts);
+    CHECK(starts <= MOST_STARTS);
+    for (int index = 0; index < MOST_STARTS + 2; index++) {
+        close_window(&world, &others[index]);
+    }
+    close_window(&world, &first);
+    end_world(&world);
+}
+
+/** The provider once it started more often than starts; 0 when none does for as long as a pause may take. */
+static long await_provider_after(const host_world *world, size_t starts) {
+    double since = runtime_now_milliseconds();
+    while (runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        if (starts_of(world, PROVIDER) > starts) {
+            return layer_pid(world, PROVIDER_IDENTITY);
+        }
+        runtime_pause_milliseconds(5);
+    }
+    return 0;
+}
+
+/** The front door takes its time to start, so the provider ends, and a window opens, while none is connected to it. */
+static void ends_are_counted_while_the_front_door_starts(void) {
+    host_world world;
+    window first;
+    window others[MOST_STARTS + 2];
+    char tag[32];
+    install_session_world(&world, "starting");
+    open_window(&world, &first, "one");
+    tell_plugin(&world, CONSUMER, "slow", "2000");
+    size_t starts = starts_of(&world, PROVIDER);
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    kill_pid(provider);
+    int opened = 0;
+    while (opened < MOST_STARTS + 2 && (provider = await_provider_after(&world, starts)) != 0) {
+        starts = starts_of(&world, PROVIDER);
+        kill_pid(provider);
+        snprintf(tag, sizeof tag, "other-%d", opened);
+        start_window(&world, &others[opened++], tag);
+    }
+    for (int index = 0; index < opened; index++) {
+        CHECK(has_application(&world, &others[index], runtime_now_milliseconds()));
+    }
+    starts = starts_of(&world, PROVIDER);
+    printf("a provider ending while its front door starts: %u starts, %d windows\n", (unsigned)starts, opened);
+    CHECK(starts <= MOST_STARTS);
+    CHECK(is_reachable());
+    for (int index = 0; index < opened; index++) {
+        close_window(&world, &others[index]);
+    }
+    close_window(&world, &first);
+    end_world(&world);
+}
+
+/** All windows closed on a crashing provider: the next session tries it once more, says so and opens all the same. */
+static void a_new_session_tries_a_given_up_layer_once(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "reopened");
+    open_window(&world, &windows[0], "one");
+    tell_plugin(&world, PROVIDER, "crash", "0");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    double since = runtime_now_milliseconds();
+    while (starts_of(&world, PROVIDER) < MOST_STARTS && runtime_now_milliseconds() - since < CRASHING_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+    }
+    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    size_t before = starts_of(&world, PROVIDER);
+    CHECK(before == MOST_STARTS);
+    close_window(&world, &windows[0]);
+    expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    open_reachable(&world, &windows[0], "two");
+    open_reachable(&world, &windows[1], "three");
+    runtime_pause_milliseconds(4 * NOTED_MILLISECONDS);
+    size_t after = starts_of(&world, PROVIDER);
+    printf("a provider given up, then a new session: %u more starts\n", (unsigned)(after - before));
+    CHECK(after - before == 1);
+    expect_told(&windows[0], PROVIDER, 1, "the first window of the new session names it");
+    expect_told(&windows[1], PROVIDER, 1, "the second too");
+    CHECK(is_reachable());
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    end_world(&world);
 }
 
 /** Its consumer has another provider: calls to it fail at once, the others' go on, and no layer starts anew. */
@@ -534,6 +638,11 @@ int main(int count, char **arguments) {
         a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
         a_layer_that_crashes_for_ever_is_given_up("0", "crashing-at-once");
         a_front_door_that_crashes_for_ever_is_given_up();
+    }
+    if (is_asked(only, "counting")) {
+        ends_are_counted_though_no_layer_lives();
+        ends_are_counted_while_the_front_door_starts();
+        a_new_session_tries_a_given_up_layer_once();
     }
     if (is_asked(only, "paused")) {
         a_window_opened_while_a_layer_is_paused_is_told();
