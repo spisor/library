@@ -6,6 +6,7 @@
 #include "allocation_failure.h"
 #include "host_fixture.h"
 #include "json_of.h"
+#include "run_records.h"
 #include "spisor/json_allocation.h"
 
 /**
@@ -107,6 +108,20 @@ static int a_run_is_left(void) {
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
 /** The run records another run of the loader left beside the case's, such as an exporting front door's. */
 static size_t records_beside = 0;
+/** The plan of a front door started beside the case's runs, whose run record a start prunes once it is stale. */
+static const cJSON *front_door_plan = NULL;
+
+/** Stamps the front door's run record alive, as its ticks would, so the case's start keeps it however long it runs. */
+static void keep_front_door_alive(void) {
+    const char *record = front_door_plan == NULL ? NULL : runtime_json_text(front_door_plan, "runRecord");
+    cJSON *recorded = record == NULL ? NULL : read_json_file(record);
+    if (record != NULL) {
+        const cJSON *check = cJSON_GetObjectItemCaseSensitive(recorded, "checkMilliseconds");
+        CHECK(runtime_stamp_run(state, LOADER, record, cJSON_GetObjectItemCaseSensitive(recorded, "run"),
+                                cJSON_IsNumber(check) ? check->valuedouble : 0, NULL) == RUNTIME_RUN_STAMPED);
+    }
+    cJSON_Delete(recorded);
+}
 
 static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseline) {
     if (spisor_memory_live_blocks() != baseline) {
@@ -124,7 +139,9 @@ static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseli
 
 /** Fails allocation `attempt`; 1 to go on, 0 after an answer the case does not allow, *ran_whole when none failed. */
 static int fail_once(const start_case *each, const clean_run *clean, uint64_t attempt, int *ran_whole) {
-    int64_t baseline = spisor_memory_live_blocks();
+    int64_t baseline;
+    keep_front_door_alive();
+    baseline = spisor_memory_live_blocks();
     spisor_status status;
     int kept;
     printed[0] = '\0';
@@ -148,6 +165,7 @@ static void every_failure_in_mode(const start_case *each) {
     int ran_whole = 0;
     printed[0] = '\0';
     spisor_memory_fail_at(0);
+    keep_front_door_alive();
     clean.status = run_start(each);
     clean.allocations = spisor_memory_attempts();
     snprintf(clean.printed, sizeof clean.printed, "%s", printed);
@@ -383,12 +401,14 @@ static void every_crossing_failure(void) {
     cJSON *front = front_door_started();
     publish_front_door(NULL);
     records_beside = run_record_count();
+    front_door_plan = value_at(front, "plan");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
         every_failure_in_mode(&cases[1]);
     }
     runtime_hosts_start_undo(value_at(front, "plan"));
     cJSON_Delete(front);
     records_beside = 0;
+    front_door_plan = NULL;
     finish_base();
 }
 
