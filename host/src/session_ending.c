@@ -78,14 +78,18 @@ static int names(const cJSON *endpoints, const char *endpoint) {
 /** What became of the layers that one imports from: each it named stands, some still start, or some is gone. */
 typedef enum import_state { IMPORTS_STAND, IMPORTS_START, IMPORTS_GONE } import_state;
 
-/** Whether other runs where the session had it as layers connected to it, and not at an endpoint of a new start. */
+/** Whether other runs where the session had it as layers connected to it; taken to stand when memory runs out. */
 static import_state state_of_import(const launch_session *session, const cJSON *wire, const cJSON *other) {
     const char *endpoint = session_endpoint(wire, language_of(other));
     const char *now = runtime_layer_endpoint(wire, language_of(other));
     layer_look look;
-    int runs = host_look_at_layer(session, host_layer_identity(other), &look) && look.life != LAYER_NONE &&
-               look.life != LAYER_ENDED && endpoint != NULL && now != NULL && strcmp(endpoint, now) == 0;
-    import_state state = !runs ? IMPORTS_GONE : look.life == LAYER_STARTING ? IMPORTS_START : IMPORTS_STAND;
+    int looked = host_look_at_layer(session, host_layer_identity(other), &look);
+    int runs = look.life != LAYER_NONE && look.life != LAYER_ENDED && endpoint != NULL && now != NULL &&
+               strcmp(endpoint, now) == 0;
+    import_state state = !looked                       ? IMPORTS_STAND
+                         : !runs                       ? IMPORTS_GONE
+                         : look.life == LAYER_STARTING ? IMPORTS_START
+                                                       : IMPORTS_STAND;
     host_end_look(&look);
     return state;
 }
