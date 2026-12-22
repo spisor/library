@@ -301,25 +301,28 @@ static int await_layers(launch_session *session, int count, layer_goal goal, dou
 
 /**
  * Notes the end of the run before, unless that was done, and has the one of the run about to start noted whatever record
- * it leaves; 0 when memory runs out.
+ * it leaves; 0 with *refusal set when layer has to pause or was given up for that end, or out of memory.
  *
  * @implNote A layer can end between the last look at it and its new start, which writes over the one record of that. A
  * run that ends before it wrote its first record leaves that of the run before, whose end was noted.
  */
-static int expect_new_run(const launch_session *session, const cJSON *layer) {
+static int expect_new_run(launch_session *session, const cJSON *layer, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
-    cJSON *refusal = NULL;
     int out_of_memory = 0;
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
     layer_look look;
     int expected = host_look_at_layer(session, host_layer_identity(layer), &look) && !out_of_memory;
     if (expected && wire != NULL && layer != session->layers->child && look.life == LAYER_ENDED) {
-        expected = (!host_is_end_new(wire, layer, &look) || host_note_end(wire, layer, &look) > 0) &&
-                   runtime_set_noted_run(wire, language_of(layer), 0) &&
-                   runtime_write_session_wire(&place, wire, &refusal);
+        expected = host_note_with_front(session, wire, layer, refusal);
+        int starts = runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE;
+        expected = expected && (!starts || runtime_set_noted_run(wire, language_of(layer), 0)) &&
+                   runtime_write_session_wire(&place, wire, refusal);
+        if (expected && !starts) {
+            *refusal = ended_refusal(session, layer);
+            expected = 0;
+        }
     }
     host_end_look(&look);
-    cJSON_Delete(refusal);
     cJSON_Delete(wire);
     return expected;
 }
@@ -332,7 +335,7 @@ static int hold_layers(launch_session *session, double deadline, cJSON **refusal
         const cJSON *layer = cJSON_GetArrayItem(session->layers, index);
         double replaced = 0;
         held = is_left_out(session, layer) ||
-               (find_replaced(session, layer, &replaced) && expect_new_run(session, layer) &&
+               (find_replaced(session, layer, &replaced) && expect_new_run(session, layer, refusal) &&
                 host_hold_layer(session, layer, replaced, refusal) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));
     }
