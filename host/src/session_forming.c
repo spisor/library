@@ -231,6 +231,13 @@ static int is_held_by_others(const launch_session *session) {
     return held;
 }
 
+/** Leaves out a layer that came too late, or has the launch form the session anew when no other window is in it. */
+static layer_arrival arrival_too_late(launch_session *session, const cJSON *layer, const char *text, cJSON **refusal) {
+    int held = session->came_late ? 1 : is_held_by_others(session);
+    session->came_late = session->came_late || held == 0;
+    return held == 1 && leave_out(session, layer, text, refusal) ? ARRIVAL_DONE : ARRIVAL_FAILED;
+}
+
 /**
  * Looks at a layer the session waits for, leaving out one that came too late for the session that runs.
  *
@@ -245,7 +252,7 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
     const char *refused = runtime_json_text(own, "refused");
     layer_arrival arrival = out_of_memory ? ARRIVAL_FAILED : is_at(own, goal) ? ARRIVAL_DONE : ARRIVAL_AWAITED;
     if (refused != NULL && cJSON_IsTrue(member(own, "waits"))) {
-        arrival = leave_out(session, layer, refused, refusal) ? ARRIVAL_DONE : ARRIVAL_FAILED;
+        arrival = arrival_too_late(session, layer, refused, refusal);
     } else if (refused != NULL) {
         *refusal = published_refusal(own);
         arrival = ARRIVAL_FAILED;
@@ -439,30 +446,43 @@ static int note_what_ended(launch_session *session, cJSON *wire, cJSON **refusal
     return noted;
 }
 
+/** Whether the session goes on without any of its layers, which one formed anew would have. */
+static int is_anything_away(const launch_session *session, const cJSON *wire) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        if (runtime_repair_of(wire, language_of(layer)) != RUNTIME_REPAIR_NONE) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * Notes what ended of a session no window is in, then forgets it but for how often its layers ended, so each is started
- * once more. 0 as note_what_ended.
+ * once more; what still runs of it is replaced. 0 as note_what_ended.
  */
 static int begin_anew(launch_session *session, cJSON *wire, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     if (wire != NULL && (host_note_failed_launch(session, wire) < 0 || !runtime_write_session_wire(&place, wire, refusal))) {
         return 0;
     }
+    session->outdated = pid_of(session, session->layers->child);
     return runtime_forget_session_wire(&place, refusal);
 }
 
 /**
  * Brings the wire record up to what a launch finds; 0 as note_what_ended.
  *
- * @implNote Between two runs no layer lives though windows are open, so who holds them tells whether this window is the
- * first of a session. A launch tried again goes on with its own.
+ * @implNote Layers stay for a moment after the last window closed, and between two runs none does though windows are
+ * open, so who holds them tells whether this window is the first of a session. A launch tried again goes on with its own.
  */
 static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     int out_of_memory = 0;
     int held = is_held_by_others(session);
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
-    int anew = held == 0 && !is_again && !runs_any(session);
+    int is_over = !runs_any(session) || is_anything_away(session, wire);
+    int anew = held == 0 && (session->came_late || (!is_again && is_over));
     int taken = held >= 0 && !out_of_memory;
     if (taken && anew) {
         taken = begin_anew(session, wire, refusal);
@@ -571,7 +591,7 @@ static int can_do_without(launch_session *session) {
 
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal) {
     cJSON *published = launched(session, 0, refusal);
-    if (published == NULL && *refusal != NULL && can_do_without(session)) {
+    if (published == NULL && (session->came_late || (*refusal != NULL && can_do_without(session)))) {
         cJSON_Delete(*refusal);
         *refusal = NULL;
         published = launched(session, 1, refusal);

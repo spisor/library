@@ -18,7 +18,8 @@
  * repair read them again, NULL before; `pids`, the process of each layer it holds; `left_out`, {host id: true} of the
  * layers the session goes on without; `published`, the environment the front door published; `said`, {language: text} of
  * what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front door that a layer
- * started since has to be connected to, 0 for none; whether there is anything to watch; and how its watch stands.
+ * started since has to be connected to, 0 for none; `came_late`, whether a layer came too late for a front door nobody
+ * else holds; whether there is anything to watch; and how its watch stands.
  */
 typedef struct launch_session {
     const host_context *context;
@@ -34,6 +35,7 @@ typedef struct launch_session {
     cJSON *said;
     cJSON *refusal;
     double outdated;
+    int came_late;
     int watched;
     int gave_up;
     int repairing;

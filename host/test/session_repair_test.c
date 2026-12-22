@@ -179,6 +179,46 @@ static void a_layer_installed_while_a_window_is_open_waits_until_all_are_closed(
     end_world(&world);
 }
 
+/** The last window is closed and one opened at once, which joins what still runs: what was installed is there. */
+static void a_layer_installed_comes_in_though_the_session_still_runs(void) {
+    host_world world;
+    window windows[2];
+    long process = 0;
+    const char *extra[] = {"--plugin", PROVIDER, NULL};
+    install_session_world_requiring(&world, "installed-soon", WITH_OWN);
+    open_reachable(&world, &windows[0], "one");
+    long front = layer_pid(&world, LOADER_ID);
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    close_window(&world, &windows[0]);
+    CHECK(is_met_running(front));
+    open_reachable(&world, &windows[1], "two");
+    CHECK(is_doubled("21 other\n", &process));
+    expect_told(&windows[1], PROVIDER, 0, "nothing waits any more");
+    CHECK(gone_within(front, STOP_ALLOWANCE));
+    close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
+/** A provider given up and mended, with the last window closed and one opened at once. */
+static void a_mended_layer_comes_in_though_the_session_still_runs(void) {
+    host_world world;
+    window windows[2];
+    long process = 0;
+    install_session_world_requiring(&world, "mended-soon", EVERY_PLUGIN);
+    open_reachable(&world, &windows[0], "one");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    expect_told(&windows[0], PROVIDER, 1, "the window names what ended");
+    long front = layer_pid(&world, LOADER_ID);
+    close_window(&world, &windows[0]);
+    CHECK(is_met_running(front));
+    open_reachable(&world, &windows[1], "two");
+    CHECK(is_doubled("21 other\n", &process));
+    expect_told(&windows[1], PROVIDER, 0, "it is back");
+    close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
 static void a_new_front_door_brings_in_what_was_installed_while_windows_are_open(void) {
     host_world world;
     window windows[2];
@@ -633,6 +673,10 @@ int main(int count, char **arguments) {
         a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
         a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
         a_repair_brings_in_a_layer_no_window_knew();
+    }
+    if (is_asked(only, "reopening")) {
+        a_layer_installed_comes_in_though_the_session_still_runs();
+        a_mended_layer_comes_in_though_the_session_still_runs();
     }
     if (is_asked(only, "crashing")) {
         a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
