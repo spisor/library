@@ -333,14 +333,14 @@ what the user set counts as the user's. `spisor-host hook <loader id> told-at-la
 `{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
 user shows the lines its own screen drew over.
 
-On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a command
-at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
+On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a
+command at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
 (`host/src/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
 writes, the program is an `.exe` or `.com` and the interpreter is not `cmd`. Any other batch file still runs in the
-command shell, and an argument holding a line break, `"`, `%` or `!` is refused with its reason: a batch file that starts
-another one, calls it or sets a variable to its arguments has them read once more than they can be escaped for, which
-would run what follows an `&` or replace a name by a variable's value. A longer line is refused too, as is one past the
-32,766 characters Windows hands any program. `spisor-host action` runs the one layer
+command shell, and an argument holding a line break or one of `" % ! & | < > ^` is refused with its reason: a batch file
+that starts another one, calls it or sets a variable to its arguments has them read once more than they can be escaped
+for, which would run what follows an `&` or replace a name by a variable's value. A longer line is refused too, as is
+one past the 32,766 characters Windows hands any program. `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.
 
@@ -526,22 +526,22 @@ A host opens a screen by calling `ui.plan` in rounds, answering the calls each n
 than 16 is never rendered. `ui.action` answers the call a declared action makes, its arguments the declared
 argument, then the input, then the row's `item` and `items`, and refuses an action the manifest does not declare.
 
-An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"type": "text"}, "key": {"type": "secret",
-"label": "API key"}}`, each of the type `text` or `secret`. Any other type is refused, so a misspelt `secret` is never
-read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
-`"optional": true` or the action's own `call.argument` holds it, and a run that lacks one is refused naming it. A
-**secret** never stands on a command line, which
-every program of the same user can read:
+An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"type": "text"}, "key": {"type":
+"secret", "label": "API key"}}`, each of the type `text` or `secret`. Any other type is refused, so a misspelt `secret`
+is never read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
+`"optional": true` or the action's own `call.argument` holds it, and a run that lacks one is refused naming it; an empty
+text and a blank secret count as lacking. A **secret** never stands on a command line, which every program of the same
+user can read:
 
 - `spisor-host action ... --input key=...` is refused without repeating the value, and `hosts.layer_start` refuses an
   ACTION input that holds a secret, so no caller puts one on a layer's command line.
 - `spisor-host action` checks the texts of `--input` before it asks for a secret or reads one.
-- In a terminal it asks for each secret by its label and shows nothing of what is typed. Line breaks before the secret are
-  passed over, and an empty answer is asked for again unless the secret is optional. What still arrives until nothing came
-  for 300 ms is read and dropped, so no part of a paste reaches the shell, and when that was more than line ends and
-  blanks, nothing is taken and the command says so. Nor is anything taken when the question ends early, by a signal or
-  the terminal's end, or for a NUL or what is no UTF-8. After an end no program can act on, such as SIGKILL, `stty sane`
-  has a POSIX terminal show typing again.
+- In a terminal it asks for each secret by its label and shows nothing of what is typed. Line breaks before the secret
+  are passed over, and a blank answer is asked for again unless the secret is optional. What still arrives until nothing
+  came for 300 ms is read and dropped, so no part of a paste reaches the shell, and when that was more than line ends
+  and blanks, nothing is taken and the command says so. Nor is anything taken when the question ends early, by a signal
+  or the terminal's end, or for a NUL, an escape character or what is no UTF-8. After an end no program can act on, such
+  as SIGKILL, `stty sane` has a POSIX terminal show typing again.
 - Otherwise it reads standard input to its end, a line for each secret in the order declared, the last one taking
   everything left, so one of several lines stands last. The line end after each is dropped, a byte order mark at the
   start too, and an empty one is refused unless it is optional. The terminal of MSYS or Cygwin that hands Windows

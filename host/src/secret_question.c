@@ -8,13 +8,13 @@
 
 #include <string.h>
 
+#include "action_inputs.h"
 #include "allocation.h"
 #include "spisor/definition.h"
 #include "write_all.h"
 
-/** How long what is pasted may pause and still belong to one paste, and the longest one is read for after its line. */
+/** How long what is pasted may pause and still belong to one paste. */
 #define PASTE_PAUSE_MILLISECONDS 300
-#define LONGEST_PASTE_MILLISECONDS 5000
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -108,10 +108,9 @@ static wchar_t character_waiting(HANDLE input) {
 
 /** Drops what is still pasted after the line; whether it was more than line ends and blanks. */
 static int drops_more(HANDLE input) {
-    ULONGLONG started = GetTickCount64();
     int more = 0;
     wchar_t typed;
-    while (GetTickCount64() - started < LONGEST_PASTE_MILLISECONDS && (typed = character_waiting(input)) != 0) {
+    while ((typed = character_waiting(input)) != 0) {
         INPUT_RECORD record;
         DWORD count = 0;
         ReadConsoleInputW(input, &record, 1, &count);
@@ -130,14 +129,19 @@ static host_secret_outcome read_line(HANDLE input, wchar_t *line, DWORD *length)
     if (!read || count == 0 || (*length == 0 && line[0] == 0x1A)) {
         return HOST_SECRET_ENDED;
     }
-    return *length < LONGEST_READ ? HOST_SECRET_GIVEN : HOST_SECRET_TOO_LONG;
+    if (*length == LONGEST_READ) {
+        return HOST_SECRET_TOO_LONG;
+    }
+    line[*length] = 0;
+    return HOST_SECRET_GIVEN;
 }
 
 /** Reads the line that answers question, which stands on output, into line as read_line does. */
 static host_secret_outcome read_answer(HANDLE input, HANDLE output, const char *question, int optional, wchar_t *line,
                                        DWORD *length) {
     host_secret_outcome outcome;
-    while ((outcome = read_line(input, line, length)) == HOST_SECRET_GIVEN && *length == 0) {
+    while ((outcome = read_line(input, line, length)) == HOST_SECRET_GIVEN &&
+           wcsspn(line, L" \t") == *length) {
         if (character_waiting(input) != 0) {
             continue;
         }
@@ -203,8 +207,6 @@ host_secret_outcome host_ask_secret(const char *question, const host_terminal *t
 #include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
-
-#include "monotonic_clock.h"
 
 #define ENDING_SIGNALS 8
 #define BACKSPACE 8
@@ -283,11 +285,9 @@ static const struct timespec paste_pause = {PASTE_PAUSE_MILLISECONDS / 1000,
 
 /** Drops what is still pasted after the line; whether it was more than line ends and blanks. */
 static int drops_more(int terminal, const sigset_t *mask) {
-    double started = runtime_monotonic_milliseconds();
     int more = 0;
     char byte = 0;
-    while (runtime_monotonic_milliseconds() - started < LONGEST_PASTE_MILLISECONDS &&
-           read_key(terminal, mask, &paste_pause, &byte) == KEY_WAITS) {
+    while (read_key(terminal, mask, &paste_pause, &byte) == KEY_WAITS) {
         more = more || (byte != ' ' && byte != '\t' && byte != '\r' && byte != '\n');
     }
     return more;
@@ -346,7 +346,7 @@ typedef struct asked_question {
 static host_secret_outcome read_answer(const asked_question *asked, char *line) {
     host_secret_outcome outcome;
     while ((outcome = read_line(asked->input, asked->mask, asked->settings, line)) == HOST_SECRET_GIVEN &&
-           line[0] == 0) {
+           runtime_is_blank(line)) {
         if (await_key(asked->input, asked->mask, &paste_pause) == KEY_WAITS) {
             continue;
         }

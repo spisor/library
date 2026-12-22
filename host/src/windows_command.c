@@ -24,6 +24,10 @@ static const char *hazard_in(const char *argument) {
            : strchr(argument, '"') != NULL   ? "a quote"
            : strchr(argument, '%') != NULL   ? "a percent sign"
            : strchr(argument, '!') != NULL   ? "an exclamation mark"
+           : strchr(argument, '&') != NULL   ? "an ampersand"
+           : strchr(argument, '|') != NULL   ? "a pipe character"
+           : strpbrk(argument, "<>") != NULL ? "an angle bracket"
+           : strchr(argument, '^') != NULL   ? "a caret"
                                              : NULL;
 }
 
