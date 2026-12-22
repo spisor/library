@@ -282,7 +282,7 @@ replaced for it. A window opened meanwhile says on stderr which plugins are paus
 again. After the fourth end within 15 minutes it stays away, but ends before a run of 10 minutes or more count no more. One whose consumers all have other providers
 stays away at the first, so no running answer of those is cut, and joins the next front door that is started. Launch
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
-environment. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
+environment, and says it once more after the application ended, which may have drawn over it. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
 only ever ended when its start is the one its ready record names (`runtime/src/process_alive.h`), never by its id alone.
 Launch
 starts the application with the front door's environment, but for the placeholder when the

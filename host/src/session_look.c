@@ -117,17 +117,34 @@ static int is_told(const launch_session *session, const char *language, const ch
     return said != NULL && strcmp(said, text) == 0;
 }
 
-static void write_line(const char *text, const char *more) {
-    host_write(1, "spisor: ");
-    host_write(1, text);
-    host_write(1, more);
-    host_write(1, "\n");
+void host_tell(const launch_session *session, const char *const *parts, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        host_write(1, parts[index]);
+    }
+    char *text = session->told == NULL ? NULL : runtime_cache_text(parts, count);
+    cJSON *kept = text == NULL ? NULL : cJSON_CreateString(text);
+    if (kept != NULL && !cJSON_AddItemToArray(session->told, kept)) {
+        cJSON_Delete(kept);
+    }
+    spisor_memory_release(text);
+}
+
+void host_tell_again(const launch_session *session) {
+    const cJSON *text;
+    cJSON_ArrayForEach(text, session->told) {
+        host_write(1, text->valuestring);
+    }
+}
+
+static void tell_line(const launch_session *session, const char *text, const char *more) {
+    const char *parts[4] = {"spisor: ", text, more, "\n"};
+    host_tell(session, parts, 4);
 }
 
 static void say(launch_session *session, const char *language, const char *text) {
     cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
     if (cJSON_AddStringToObject(session->said, language, text) != NULL) {
-        write_line(text, "");
+        tell_line(session, text, "");
     }
 }
 
@@ -159,7 +176,7 @@ void host_say_what_is_paused(const launch_session *session, const cJSON *wire) {
         char returns[160];
         if (runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN && text != NULL) {
             describe_return(wire, language, returns, sizeof returns);
-            write_line(text, returns);
+            tell_line(session, text, returns);
         }
     }
 }

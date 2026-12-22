@@ -7,7 +7,6 @@
 #include "cache_refusal.h"
 #include "file_times.h"
 #include "host_holds.h"
-#include "host_output.h"
 #include "host_start.h"
 #include "json_members.h"
 #include "processes.h"
@@ -99,15 +98,25 @@ static void release_layers(const launch_session *session, double holder) {
     }
 }
 
-static void write_about_layer(const launch_session *session, const char *what) {
-    host_write(1, "spisor: a layer of ");
-    host_write(1, session->loader_id);
-    host_write(1, what);
+/** Tells the user of a layer that what, and the fix for it. */
+static void tell_about_layer(const launch_session *session, const char *what, const char *fix) {
+    const char *parts[6] = {"spisor: a layer of ", session->loader_id, what, "\nfix: ", fix, "\n"};
+    host_tell(session, parts, 6);
+}
+
+static void tell_of_giving_up(const launch_session *session, const cJSON *refusal) {
+    const char *message = runtime_json_text(refusal, "message");
+    const char *fix = runtime_json_text(refusal, "fix");
+    const char *parts[2] = {" ended and could not be started again, so this application lost its plugins: ",
+                            message == NULL ? "spisor-host ran out of memory" : message};
+    char *what = runtime_cache_text(parts, 2);
+    tell_about_layer(session, what == NULL ? parts[0] : what,
+                     fix == NULL ? "close other programs, then run the command again" : fix);
+    spisor_memory_release(what);
 }
 
 static void give_up(launch_session *session, const cJSON *refusal) {
-    write_about_layer(session, " ended and could not be started again, so this application lost its plugins: ");
-    host_print_refusal(session->refusal == NULL ? refusal : session->refusal);
+    tell_of_giving_up(session, session->refusal == NULL ? refusal : session->refusal);
     release_layers(session, session->holder);
     if (session->application != 0) {
         release_layers(session, session->application);
@@ -175,8 +184,8 @@ static void compare_published(launch_session *session, cJSON *published) {
         cJSON_Delete(published);
         return;
     }
-    write_about_layer(session, " was started again with other settings than this application was handed\n"
-                               "fix: close the application and start it again\n");
+    tell_about_layer(session, " was started again with other settings than this application was handed",
+                     "close the application and start it again");
     cJSON_Delete(session->published);
     session->published = published;
 }
