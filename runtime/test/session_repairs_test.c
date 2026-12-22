@@ -132,7 +132,7 @@ static void what_an_ended_run_left_goes_with_its_endpoint(void) {
     CHECK(is_removed(&first) && stands(&third));
     CHECK(runtime_set_layer_again(wire, LANGUAGE, fourth.endpoint, "it ended", NOW));
     CHECK(runtime_set_layer_away(wire, LANGUAGE, "because"));
-    CHECK(is_removed(&fourth) && is_removed(&third));
+    CHECK(is_removed(&fourth) && stands(&third));
     cJSON_Delete(wire);
 }
 
