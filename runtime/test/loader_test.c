@@ -648,7 +648,8 @@ static void refuses_a_blank_model_variable(void) {
 
 #define SESSION_FACTS                                                                                               \
     "{\"beside\": {\"ACME_START\": \"big\"}, \"window\": {\"variable\": \"ACME_WINDOW\", \"listing\": \"/models\", "  \
-    "\"member\": \"size\"}, \"sessionVariables\": {\"default\": true, \"variables\": {\"ACME_QUIET\": \"1\"}}}"
+    "\"member\": \"size\", \"usableFrom\": 9, \"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", "        \
+    "\"below\": 100, \"share\": 0.25, \"most\": 20}}, \"sessionVariables\": {\"default\": true, \"variables\": {\"ACME_QUIET\": \"1\"}}}"
 
 /** A standard declaring what a launch adds to a session as SESSION_FACTS does, a provider known by acme.provider. */
 static cJSON *standard_with_session_facts(void) {
@@ -687,6 +688,14 @@ static void refuses_session_variables_no_launch_could_set(void) {
     check_session_fact("modelVariables", "window", "{\"variable\": \"\", \"listing\": \"models\"}",
                        "/application/proxy/modelVariables/window/variable,/application/proxy/modelVariables/window/member,"
                        "/application/proxy/modelVariables/window/listing");
+    check_session_fact("modelVariables", "window", "{\"variable\": \"W\", \"listing\": \"/m\", \"member\": \"size\", "
+                       "\"usableFrom\": \"9\", \"output\": {\"variable\": \"\", \"below\": 0}}",
+                       "/application/proxy/modelVariables/window/usableFrom,"
+                       "/application/proxy/modelVariables/window/output/variable,"
+                       "/application/proxy/modelVariables/window/output/member,"
+                       "/application/proxy/modelVariables/window/output/below,"
+                       "/application/proxy/modelVariables/window/output/share,"
+                       "/application/proxy/modelVariables/window/output/most");
 }
 
 int main(void) {

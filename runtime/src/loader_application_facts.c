@@ -94,6 +94,27 @@ static void check_fixed_variables(issue_list *list, const cJSON *variables, cons
     }
 }
 
+static void check_positive_number(issue_list *list, const cJSON *owner, const char *name, const char *owner_path) {
+    const cJSON *value = member(owner, name);
+    char path[PATH_LIMIT];
+    char detail[PATH_LIMIT];
+    if (cJSON_IsNumber(value) && value->valuedouble > 0) {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/%s", owner_path, name);
+    snprintf(detail, sizeof detail, "%s is not a number above 0", name);
+    runtime_loader_add_issue(list, path, detail, "declare it as a number above 0");
+}
+
+static void check_output(issue_list *list, const cJSON *output) {
+    const char *path = "/application/proxy/modelVariables/window/output";
+    require_text(list, output, "variable", path);
+    require_text(list, output, "member", path);
+    check_positive_number(list, output, "below", path);
+    check_positive_number(list, output, "share", path);
+    check_positive_number(list, output, "most", path);
+}
+
 static void check_window(issue_list *list, const cJSON *window) {
     const char *path = "/application/proxy/modelVariables/window";
     const char *listing = cJSON_GetStringValue(member(window, "listing"));
@@ -101,6 +122,12 @@ static void check_window(issue_list *list, const cJSON *window) {
     require_text(list, window, "member", path);
     if (listing == NULL || listing[0] != '/') {
         runtime_loader_add_issue(list, "/application/proxy/modelVariables/window/listing", "listing is not a path", "name the path the front door lists its models at, starting with /");
+    }
+    if (member(window, "usableFrom") != NULL) {
+        check_positive_number(list, window, "usableFrom", path);
+    }
+    if (member(window, "output") != NULL) {
+        check_output(list, member(window, "output"));
     }
 }
 

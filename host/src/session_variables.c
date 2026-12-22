@@ -1,6 +1,8 @@
 #include "session_variables.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cache_locate.h"
@@ -50,6 +52,13 @@ int host_session_has_provider(const char *cache, const cJSON *plugins, const cJS
     return !failed;
 }
 
+static int warn(cJSON *warnings, const char *const *parts, size_t count) {
+    char *warning = runtime_cache_text(parts, count);
+    int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
+    spisor_memory_release(warning);
+    return added;
+}
+
 static int is_set(const cJSON *environment, const char *name) {
     return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
 }
@@ -68,28 +77,84 @@ static int add_beside_models(cJSON *environment, const cJSON *variables) {
     return 1;
 }
 
-static int add_window(cJSON *environment, const cJSON *proxy, const cJSON *mapped, cJSON *warnings) {
-    const cJSON *declared = member(member(proxy, "modelVariables"), "window");
-    const char *name = runtime_json_text(declared, "variable");
-    const char *base_url = runtime_json_text(environment, runtime_json_text(proxy, "baseUrlVariable"));
-    double window = 0;
+static int add_count_unless_set(cJSON *environment, const char *name, double count) {
     char text[32];
-    if (name == NULL || base_url == NULL || is_set(environment, name)) {
+    snprintf(text, sizeof text, "%.0f", count);
+    return add_unless_set(environment, name, text);
+}
+
+/** The whole count of tokens the user set under name, 0 for a value that is none. */
+static double own_count(const cJSON *environment, const char *name) {
+    const char *value = runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    size_t digits = strspn(value, "0123456789");
+    return digits > 0 && value[digits] == '\0' ? strtod(value, NULL) : 0;
+}
+
+static double number(const cJSON *object, const char *name) {
+    const cJSON *value = member(object, name);
+    return cJSON_IsNumber(value) ? value->valuedouble : 0;
+}
+
+static int add_output(cJSON *environment, const cJSON *declared, const runtime_smallest_model *smallest) {
+    double output = floor(smallest->window * number(declared, "share"));
+    if (output < 1 || smallest->window >= number(declared, "below")) {
         return 1;
     }
-    if (!runtime_front_door_window(base_url, declared, mapped, &window, warnings)) {
+    if (smallest->output > 0 && smallest->output < output) {
+        output = smallest->output;
+    }
+    if (output > number(declared, "most")) {
+        output = number(declared, "most");
+    }
+    return add_count_unless_set(environment, runtime_json_text(declared, "variable"), output);
+}
+
+static int warn_of_unusable(cJSON *warnings, const cJSON *standard, const cJSON *declared,
+                            const runtime_smallest_model *smallest) {
+    char window[32];
+    const char *parts[6] = {smallest->id, " has a context of ", window, " tokens, too small for ",
+                            runtime_json_text(member(standard, "application"), "label"),
+                            ", which will drop most of the conversation at nearly every turn"};
+    if (smallest->window >= number(declared, "usableFrom")) {
+        return 1;
+    }
+    snprintf(window, sizeof window, "%.0f", smallest->window);
+    return warn(warnings, parts, 6);
+}
+
+/** Asks the front door for the smallest mapped model, hands its window and says when it cannot be used. */
+static int add_asked_window(cJSON *environment, const cJSON *standard, const cJSON *declared, const cJSON *mapped,
+                            runtime_smallest_model *smallest, cJSON *warnings) {
+    const char *base_url = runtime_json_text(environment, runtime_json_text(proxy_of(standard), "baseUrlVariable"));
+    if (base_url == NULL) {
+        return 1;
+    }
+    if (!runtime_front_door_window(base_url, declared, mapped, smallest, warnings)) {
         return 0;
     }
-    snprintf(text, sizeof text, "%.0f", window);
-    return window == 0 || cJSON_AddStringToObject(environment, name, text) != NULL;
+    return smallest->id == NULL ||
+           (add_count_unless_set(environment, runtime_json_text(declared, "variable"), smallest->window) &&
+            warn_of_unusable(warnings, standard, declared, smallest));
+}
+
+static int add_limits(cJSON *environment, const cJSON *standard, const cJSON *mapped, cJSON *warnings) {
+    const cJSON *declared = member(member(proxy_of(standard), "modelVariables"), "window");
+    const char *name = runtime_json_text(declared, "variable");
+    runtime_smallest_model smallest = {NULL, 0, 0};
+    if (name == NULL) {
+        return 1;
+    }
+    if (is_set(environment, name)) {
+        smallest.window = own_count(environment, name);
+    } else if (!add_asked_window(environment, standard, declared, mapped, &smallest, warnings)) {
+        return 0;
+    }
+    return add_output(environment, member(declared, "output"), &smallest);
 }
 
 static int warn_of_setting(cJSON *warnings, const char *name) {
     const char *parts[3] = {"the setting " SETTING_RECORD ".", name, " is neither true nor false, so its default holds"};
-    char *warning = runtime_cache_text(parts, 3);
-    int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
-    spisor_memory_release(warning);
-    return added;
+    return warn(warnings, parts, 3);
 }
 
 static int add_switched(cJSON *environment, const cJSON *declared, const cJSON *settings, cJSON *warnings) {
@@ -116,6 +181,6 @@ int host_add_session_variables(cJSON *environment, const cJSON *standard, const 
     if (!facts->has_provider) {
         return 1;
     }
-    return (!is_mapped || add_window(environment, proxy, facts->mapped, warnings)) &&
+    return (!is_mapped || add_limits(environment, standard, facts->mapped, warnings)) &&
            add_switched(environment, member(proxy, "sessionVariables"), facts->settings, warnings);
 }

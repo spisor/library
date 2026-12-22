@@ -45,47 +45,52 @@ static cJSON *answered_json(const char *url) {
     return json;
 }
 
-/** The window the listing holds for the model id, 0 for none. */
-static double listed_window(const cJSON *listing, const char *id, const char *window_member) {
+static double listed_count(const cJSON *model, const cJSON *declared) {
+    const cJSON *count = member(model, runtime_json_text(declared, "member"));
+    return cJSON_IsNumber(count) && count->valuedouble >= 1 ? count->valuedouble : 0;
+}
+
+/** The entry the listing holds for the model id, NULL for none. */
+static const cJSON *listed_model(const cJSON *listing, const char *id) {
     const cJSON *model;
     cJSON_ArrayForEach(model, member(listing, "data")) {
         const char *listed = runtime_json_text(model, "id");
         if (listed != NULL && strcmp(listed, id) == 0) {
-            const cJSON *window = member(model, window_member);
-            return cJSON_IsNumber(window) && window->valuedouble >= 1 ? window->valuedouble : 0;
+            return model;
         }
     }
-    return 0;
+    return NULL;
 }
 
-static int smallest_listed(const cJSON *listing, const cJSON *declared, const cJSON *mapped, double *window,
-                           cJSON *warnings) {
+static int smallest_listed(const cJSON *listing, const cJSON *declared, const cJSON *mapped,
+                           runtime_smallest_model *smallest, cJSON *warnings) {
     const cJSON *id;
     cJSON_ArrayForEach(id, mapped) {
-        double listed = listed_window(listing, id->valuestring, runtime_json_text(declared, "member"));
-        if (listed == 0) {
+        const cJSON *model = listed_model(listing, id->valuestring);
+        double window = listed_count(model, declared);
+        if (window == 0) {
             if (!warn(warnings, declared, id->valuestring, " is mapped, but no provider says how large its context is")) {
                 return 0;
             }
-        } else if (*window == 0 || listed < *window) {
-            *window = listed;
+        } else if (smallest->id == NULL || window < smallest->window) {
+            *smallest = (runtime_smallest_model){id->valuestring, window, listed_count(model, member(declared, "output"))};
         }
     }
     return 1;
 }
 
-int runtime_front_door_window(const char *base_url, const cJSON *declared, const cJSON *mapped, double *window,
-                              cJSON *warnings) {
+int runtime_front_door_window(const char *base_url, const cJSON *declared, const cJSON *mapped,
+                              runtime_smallest_model *smallest, cJSON *warnings) {
     const char *parts[2] = {base_url, runtime_json_text(declared, "listing")};
     char *url = runtime_cache_text(parts, 2);
     cJSON *listing = url == NULL ? NULL : answered_json(url);
     int answered;
-    *window = 0;
+    *smallest = (runtime_smallest_model){NULL, 0, 0};
     if (url == NULL) {
         return 0;
     }
     answered = listing == NULL ? warn(warnings, declared, url, " did not list the models")
-                               : smallest_listed(listing, declared, mapped, window, warnings);
+                               : smallest_listed(listing, declared, mapped, smallest, warnings);
     cJSON_Delete(listing);
     spisor_memory_release(url);
     return answered;
