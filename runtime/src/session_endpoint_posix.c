@@ -21,6 +21,9 @@
 #define LOCK_SUFFIX ".lock"
 #define TEMPORARY_FOLDER "/tmp"
 #define FOLDER_FIX "remove that folder, or make it one only you can open, then try again"
+/** @implNote In a temporary folder everyone may write to, only the owner of a folder may remove it. */
+#define SHORT_FOLDER_FIX                                                                                        \
+    "set XDG_RUNTIME_DIR to a folder only you can open, or, when that folder is yours, remove it, then try again"
 
 static int is_private_folder(const char *folder) {
     struct stat found;
@@ -28,9 +31,9 @@ static int is_private_folder(const char *folder) {
            (found.st_mode & 077) == 0;
 }
 
-static cJSON *folder_refusal(const char *folder) {
+static cJSON *folder_refusal(const char *folder, const char *fix) {
     const char *parts[2] = {"the folder the session's layers meet in is not one only you can open: ", folder};
-    return runtime_cache_refusal(parts, 2, FOLDER_FIX);
+    return runtime_cache_refusal(parts, 2, fix);
 }
 
 /** Takes from everyone else what the user's own folder grants them; one that is a link or another's is left. */
@@ -47,7 +50,7 @@ int runtime_make_users_folder(const char *folder, cJSON **refusal) {
         close_to_others(folder);
     }
     if (made != SPISOR_OUT_OF_MEMORY && !is_private_folder(folder)) {
-        *refusal = folder_refusal(folder);
+        *refusal = folder_refusal(folder, FOLDER_FIX);
         return 0;
     }
     return made != SPISOR_OUT_OF_MEMORY;
@@ -62,7 +65,7 @@ int runtime_make_users_folder(const char *folder, cJSON **refusal) {
 static int make_short_folder(const char *folder, cJSON **refusal) {
     (void)mkdir(folder, 0700);
     if (!is_private_folder(folder)) {
-        *refusal = folder_refusal(folder);
+        *refusal = folder_refusal(folder, SHORT_FOLDER_FIX);
         return 0;
     }
     return 1;
