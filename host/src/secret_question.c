@@ -322,6 +322,8 @@ static host_secret_outcome read_line(int terminal, const sigset_t *mask, const s
             length = without_last(line, length);
         } else if (byte == (char)settings->c_cc[VKILL]) {
             length = 0;
+        } else if ((unsigned char)byte < ' ' && byte != '\t') {
+            outcome = HOST_SECRET_NOT_TEXT;
         } else if (length < HOST_LONGEST_SECRET) {
             line[length++] = byte;
         } else {
@@ -385,6 +387,22 @@ static host_secret_outcome ask_hidden(const asked_question *asked, char **answer
     return outcome;
 }
 
+/**
+ * Gives the terminal settings and drops what was typed and not read; 0 when it takes none.
+ *
+ * @implNote Not TCSAFLUSH, which waits until all output was shown: on macOS for as long as nobody reads it (`ttywait`
+ * in xnu's bsd/kern/tty.c), and with the ending signals blocked nothing would end that.
+ */
+static int set_terminal(int terminal, const struct termios *settings) {
+    return tcsetattr(terminal, TCSANOW, settings) == 0 && tcflush(terminal, TCIFLUSH) == 0;
+}
+
+/**
+ * Asks with the terminal's settings changed for the question alone.
+ *
+ * @implNote Without IXON, since a Ctrl+S would stop the output this writes and waits for, with the ending signals
+ * blocked.
+ */
 static host_secret_outcome ask_on(int input, int output, const char *question, int optional, char **answer) {
     struct termios settings;
     held_signals held;
@@ -393,14 +411,13 @@ static host_secret_outcome ask_on(int input, int output, const char *question, i
     }
     struct termios hidden = settings;
     hidden.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON);
+    hidden.c_iflag &= ~(tcflag_t)IXON;
     hidden.c_cc[VMIN] = 1;
     hidden.c_cc[VTIME] = 0;
     hold_signals(&held);
     asked_question asked = {input, output, question, optional, &settings, &held.mask};
-    host_secret_outcome outcome = tcsetattr(input, TCSAFLUSH, &hidden) != 0
-                                      ? HOST_SECRET_NO_TERMINAL
-                                      : ask_hidden(&asked, answer);
-    tcsetattr(input, TCSAFLUSH, &settings);
+    host_secret_outcome outcome = set_terminal(input, &hidden) ? ask_hidden(&asked, answer) : HOST_SECRET_NO_TERMINAL;
+    set_terminal(input, &settings);
     release_signals(&held);
     if (ended_by != 0) {
         raise(ended_by);
