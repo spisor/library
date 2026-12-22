@@ -24,6 +24,8 @@ extern char **environ;
 
 #define START_FIX "install the application again, or run spisor-host install --catalog <path or url>"
 
+#define TAKEN_SIGNALS 4
+
 static volatile sig_atomic_t running_child = 0;
 static volatile sig_atomic_t terminate_pending = 0;
 
@@ -40,22 +42,23 @@ static void hold_on(int signal_number) {
     (void)signal_number;
 }
 
+/** @implNote SIGCHLD is among them only so that a child's end wakes the wait for it. */
+static const int taken_signals[TAKEN_SIGNALS] = {SIGINT, SIGHUP, SIGTERM, SIGCHLD};
+
 /** The handlers this process runs while its child does; the ones it had are kept in previous. */
-static void take_stop_signals(struct sigaction previous[3]) {
-    const int signals[3] = {SIGINT, SIGHUP, SIGTERM};
-    for (int index = 0; index < 3; index++) {
+static void take_signals(struct sigaction previous[TAKEN_SIGNALS]) {
+    for (int index = 0; index < TAKEN_SIGNALS; index++) {
         struct sigaction action;
         memset(&action, 0, sizeof action);
-        action.sa_handler = signals[index] == SIGTERM ? pass_terminate_on : hold_on;
+        action.sa_handler = taken_signals[index] == SIGTERM ? pass_terminate_on : hold_on;
         sigemptyset(&action.sa_mask);
-        sigaction(signals[index], &action, &previous[index]);
+        sigaction(taken_signals[index], &action, &previous[index]);
     }
 }
 
-static void restore_stop_signals(const struct sigaction previous[3]) {
-    const int signals[3] = {SIGINT, SIGHUP, SIGTERM};
-    for (int index = 0; index < 3; index++) {
-        sigaction(signals[index], &previous[index], NULL);
+static void restore_signals(const struct sigaction previous[TAKEN_SIGNALS]) {
+    for (int index = 0; index < TAKEN_SIGNALS; index++) {
+        sigaction(taken_signals[index], &previous[index], NULL);
     }
 }
 
@@ -113,13 +116,38 @@ static void pause_briefly(void) {
     nanosleep(&pause, NULL);
 }
 
+/**
+ * Looks once whether child ended, answering as waitpid does, and when it has not and waits is set, awaits a signal.
+ *
+ * @implNote Once reaped, child's id is any process's, so a SIGTERM is passed on to it only while it is not: held back
+ * from before the look until running_child is cleared.
+ */
+static pid_t reap(pid_t child, int waits, int *status) {
+    sigset_t held;
+    sigset_t before;
+    sigemptyset(&held);
+    sigaddset(&held, SIGTERM);
+    sigaddset(&held, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &held, &before);
+    pid_t waited = waitpid(child, status, WNOHANG);
+    if (waited == 0 && waits) {
+        sigsuspend(&before);
+    } else if (waited != 0 && (waited > 0 || errno != EINTR)) {
+        running_child = 0;
+    }
+    int error = errno;
+    sigprocmask(SIG_SETMASK, &before, NULL);
+    errno = error;
+    return waited;
+}
+
 /** Waits for child, ticking watch every interval while it runs; its exit code. */
 static int wait_for(pid_t child, const host_child_watch *watch) {
     int ticking = watch != NULL && watch->tick != NULL;
     double ticked = runtime_monotonic_milliseconds();
     int status = 0;
     for (;;) {
-        pid_t waited = waitpid(child, &status, ticking ? WNOHANG : 0);
+        pid_t waited = reap(child, !ticking, &status);
         if (waited == child) {
             return exit_code_of(status);
         }
@@ -146,9 +174,9 @@ int host_run_child(const char *executable, const cJSON *arguments, const cJSON *
         free_environment_list(variables);
         return 0;
     }
-    struct sigaction previous[3];
+    struct sigaction previous[TAKEN_SIGNALS];
     terminate_pending = 0;
-    take_stop_signals(previous);
+    take_signals(previous);
     pid_t child = 0;
     int error = posix_spawn(&child, executable, NULL, NULL, list, variables == NULL ? environ : variables);
     spisor_memory_release(list);
@@ -165,9 +193,8 @@ int host_run_child(const char *executable, const cJSON *arguments, const cJSON *
             watch->started((double)child, watch->context);
         }
         *exit_code = wait_for(child, watch);
-        running_child = 0;
     }
-    restore_stop_signals(previous);
+    restore_signals(previous);
     return ran;
 }
 
