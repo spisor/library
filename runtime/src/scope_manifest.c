@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "action_inputs.h"
 #include "config.h"
 #include "config_conversion.h"
 #include "merge.h"
@@ -272,6 +273,18 @@ static spisor_status check_access_settings(const runtime_scope_manifest *manifes
     return SPISOR_OK;
 }
 
+static spisor_status check_actions(const cJSON *description, const char *path, spisor_refusal *refusal) {
+    runtime_action_input_fault fault;
+    char problem[PROBLEM_BYTES];
+    if (runtime_are_action_inputs(description, &fault)) {
+        return SPISOR_OK;
+    }
+    snprintf(problem, sizeof problem, "declares the action \"%s\"%s%s%s %s", fault.action,
+             fault.input == NULL ? "" : "'s input \"", fault.input == NULL ? "" : fault.input,
+             fault.input == NULL ? "" : "\"", fault.problem);
+    return refuse_manifest(refusal, path, problem, fault.fix);
+}
+
 static spisor_status check_manifest(const runtime_scope_manifest *manifest, const char *path,
                                     spisor_refusal *refusal) {
     if (!cJSON_IsObject(manifest->manifest)) {
@@ -284,7 +297,10 @@ static spisor_status check_manifest(const runtime_scope_manifest *manifest, cons
         return refuse_manifest(refusal, path, "declares a config that is not a record",
                                "declare config as a record, its defaults and name inside it, or leave it out");
     }
-    spisor_status status = check_settings(manifest->settings, path, refusal);
+    spisor_status status = check_actions(manifest->manifest, path, refusal);
+    if (status == SPISOR_OK) {
+        status = check_settings(manifest->settings, path, refusal);
+    }
     if (status == SPISOR_OK) {
         status = check_access_settings(manifest, path, refusal);
     }

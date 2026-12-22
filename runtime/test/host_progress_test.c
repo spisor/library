@@ -4,6 +4,7 @@
 
 #include "json_of.h"
 #include "host_fixture.h"
+#include "standard_input.h"
 #include "front_door_models.h"
 
 #include "child_process.h"
@@ -992,6 +993,56 @@ static void an_action_writes_its_result_or_why_it_failed_as_json_to_the_path_it_
     finish_base();
 }
 
+#define SECRET "sk-not-a-real-key-0123456789"
+
+/** An ACTION run of `a`'s unlock with input, its result at RESULT_REST. */
+static started_run unlocking(const char *input) {
+    const char *arguments[7] = {LAYER_LANGUAGE, LOADER, "action", "a", "unlock", input, NULL};
+    char *path = runtime_joined(state, RESULT_REST);
+    arguments[6] = path;
+    started_run run = start_with(arguments, 7);
+    spisor_memory_release(path);
+    return run;
+}
+
+static void an_action_takes_its_secret_from_standard_input_and_tells_its_name_alone(void) {
+    weivel_standard_host_outcome outcome;
+    start_host_world("action-secret");
+    hand_over("{\"key\":\"" SECRET "\"}");
+    started_run run = unlocking("{\"at\":\"home\"}");
+    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.action_arguments.count == 2);
+    if (run.status == WEIVEL_STATUS_OK && run.plan.action_arguments.count == 2) {
+        check_text(run.plan.action_arguments.entries[0].value.text, "home", "the text input");
+        check_text(run.plan.action_arguments.entries[1].value.text, SECRET, "the secret input");
+        outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+        CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+        CHECK(tell_finished(NULL, "401 for " SECRET, NULL) == WEIVEL_STATUS_OK);
+    }
+    release_run(&run);
+    stop_expecting(RUNTIME_HOST_EXIT_FAILED, "an action that failed over its secret");
+    expect_text_in(state, RESULT_REST, "\"401 for <key>\"", "why it failed");
+    hand_over_nothing();
+    finish_base();
+}
+
+static void expect_unlock_refused(const char *input, const char *part, const char *label) {
+    started_run run = unlocking(input);
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    expect_detail(&run.refusal, part, label);
+    CHECK(run.refusal.detail == NULL || strstr(run.refusal.detail, SECRET) == NULL);
+    release_run(&run);
+}
+
+static void an_action_starts_with_no_secret_from_its_command_line_or_from_nowhere(void) {
+    start_host_world("action-secret-refused");
+    hand_over_nothing();
+    expect_unlock_refused("{}", "none was handed to it", "a run started with no secret");
+    hand_over("{\"key\":\"" SECRET "\"}");
+    expect_unlock_refused("{\"key\":\"" SECRET "\"}", "the input key of a's unlock is a secret", "a secret on the command line");
+    hand_over_nothing();
+    finish_base();
+}
+
 static void expect_result_refused(started_run *run, const char *part, const char *label) {
     weivel_standard_value hello = {WEIVEL_STANDARD_VALUE_TEXT, 0, 0.0, "hello", 5, NULL, NULL, 0};
     weivel_standard_service_refusal refusal;
@@ -1411,6 +1462,8 @@ int main(void) {
     a_second_started_is_refused_and_fails_the_run();
     an_action_answers_its_exit_code_as_it_ended();
     an_action_writes_its_result_or_why_it_failed_as_json_to_the_path_it_was_given();
+    an_action_takes_its_secret_from_standard_input_and_tells_its_name_alone();
+    an_action_starts_with_no_secret_from_its_command_line_or_from_nowhere();
     an_action_writes_no_result_over_anything_already_at_its_path();
     an_action_writes_no_result_through_a_results_folder_that_is_a_link();
     an_action_writes_no_result_through_a_dangling_link_at_its_path();

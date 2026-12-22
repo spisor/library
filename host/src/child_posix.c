@@ -164,8 +164,25 @@ static int wait_for(pid_t child, const host_child_watch *watch) {
     }
 }
 
-int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment, const host_child_watch *watch,
-                   int *exit_code, cJSON **refusal) {
+/** posix_spawn of executable, its standard input secrets when they are not NULL; 0 or the errno. */
+static int spawn(pid_t *child, const char *executable, char **list, char **variables, const runtime_secret_pipe *secrets) {
+    posix_spawn_file_actions_t actions;
+    char **environment = variables == NULL ? environ : variables;
+    if (secrets == NULL) {
+        return posix_spawn(child, executable, NULL, NULL, list, environment);
+    }
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error != 0) {
+        return error;
+    }
+    error = posix_spawn_file_actions_adddup2(&actions, secrets->read_end, STDIN_FILENO);
+    error = error != 0 ? error : posix_spawn(child, executable, &actions, NULL, list, environment);
+    posix_spawn_file_actions_destroy(&actions);
+    return error;
+}
+
+int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment,
+                   const runtime_secret_pipe *secrets, const host_child_watch *watch, int *exit_code, cJSON **refusal) {
     *refusal = NULL;
     char **list = argument_list(executable, arguments);
     char **variables = environment == NULL ? NULL : environment_list(environment);
@@ -178,7 +195,7 @@ int host_run_child(const char *executable, const cJSON *arguments, const cJSON *
     terminate_pending = 0;
     take_signals(previous);
     pid_t child = 0;
-    int error = posix_spawn(&child, executable, NULL, NULL, list, variables == NULL ? environ : variables);
+    int error = spawn(&child, executable, list, variables, secrets);
     spisor_memory_release(list);
     free_environment_list(variables);
     int ran = error == 0;

@@ -3,9 +3,11 @@
 
 #include <string.h>
 
+#include "action_manifest.h"
 #include "cache_marker.h"
 #include "cache_place.h"
 #include "cache_refusal.h"
+#include "exposed_input.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
 #include "install_runtime.h"
@@ -323,6 +325,29 @@ static int add_in_process_layer(const layer_context *context, cJSON *layers, cJS
     return runs_in_process(context, door, refusal) && add_layer(context, layers, door, refusal);
 }
 
+/**
+ * Whether the input of an ACTION may stand on its layer's command line, which every program of the user can read; 0
+ * with *refusal set, or with it NULL when memory runs out. An empty one needs no manifest to tell.
+ */
+static int may_show_input(const layer_context *context, cJSON **refusal) {
+    const runtime_hosts_layer_start_request *request = context->request;
+    cJSON *input = runtime_input_object(request->input, refusal);
+    int out_of_memory = 0;
+    if (input == NULL || input->child == NULL) {
+        cJSON_Delete(input);
+        return input != NULL;
+    }
+    cJSON *description = runtime_manifest_among(context->cache, context->layers.plugins, request->loader_id,
+                                                request->plugin, refusal);
+    if (description != NULL) {
+        *refusal = runtime_exposed_input_refusal(description, request->action, input, &out_of_memory);
+    }
+    int may_show = description != NULL && *refusal == NULL && !out_of_memory;
+    cJSON_Delete(description);
+    cJSON_Delete(input);
+    return may_show;
+}
+
 /** The one layer an ACTION runs in, the plugin's language, refused when the catalog lists the plugin in none. */
 static int add_action_layer(const layer_context *context, cJSON *layers, cJSON **refusal) {
     const char *plugin = context->request->plugin;
@@ -335,7 +360,7 @@ static int add_action_layer(const layer_context *context, cJSON *layers, cJSON *
         spisor_memory_release(fix);
         return 0;
     }
-    return add_layer(context, layers, language, refusal);
+    return may_show_input(context, refusal) && add_layer(context, layers, language, refusal);
 }
 
 static int add_mode_layers(const layer_context *context, cJSON *layers, cJSON **refusal) {

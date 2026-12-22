@@ -8,6 +8,7 @@
 
 #include "check.h"
 #include "directory_tree.h"
+#include "held_secrets.h"
 #include "scope_fixture.h"
 #include "spisor/json_allocation.h"
 
@@ -230,6 +231,13 @@ static void log_writes_every_entry_by_the_hosts_end(void) {
     }
     CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_INFO, "with fields", &fields, NULL) == WEIVEL_STATUS_OK);
     CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_TRACE, "never kept", NULL, NULL) == WEIVEL_STATUS_OK);
+    cJSON *secrets = cJSON_CreateObject();
+    cJSON_AddStringToObject(secrets, "key", "sk-not-a-real-key");
+    runtime_hold_secrets(secrets);
+    weivel_standard_entry told = {"at", 2, {WEIVEL_STANDARD_VALUE_TEXT, 0, 0.0, "sk-not-a-real-key", 17, NULL, NULL, 0}};
+    weivel_standard_value telling = {WEIVEL_STANDARD_VALUE_RECORD, 0, 0.0, NULL, 0, NULL, &told, 1};
+    CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_INFO, "asked with sk-not-a-real-key", &telling, NULL) == WEIVEL_STATUS_OK);
+    runtime_forget_held_secrets();
     for (int index = 0; index < 200; index++) {
         snprintf(message, sizeof message, "entry %d", index);
         CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_DEBUG, message, NULL, NULL) == WEIVEL_STATUS_OK);
@@ -238,6 +246,7 @@ static void log_writes_every_entry_by_the_hosts_end(void) {
     runtime_scopes_end();
     text = read_only_log();
     CHECK(holds(text, "[INFO] with fields {\"count\":2}\n") && holds(text, "[DEBUG] entry 0\n") &&
+          holds(text, "[INFO] asked with <key> {\"at\":\"<key>\"}\n") &&
           holds(text, "[DEBUG] entry 199\n") && !holds(text, "never kept"));
     spisor_memory_release(text);
     CHECK(runtime_scopes_begin(&host) == SPISOR_OK);

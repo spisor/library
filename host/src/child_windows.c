@@ -54,12 +54,11 @@ static wchar_t *shell_line(const char *batch, const cJSON *arguments, const cJSO
     return full;
 }
 
-/** The standard handles this process has, made inheritable, each once; how many. */
-static DWORD standard_handles(HANDLE handles[3]) {
-    const DWORD names[3] = {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+/** Which of streams, a child's standard ones, are handles, made inheritable, each once; how many. */
+static DWORD inheritable_streams(const HANDLE streams[3], HANDLE handles[3]) {
     DWORD count = 0;
     for (int index = 0; index < 3; index++) {
-        HANDLE handle = GetStdHandle(names[index]);
+        HANDLE handle = streams[index];
         int known = 0;
         for (DWORD seen = 0; seen < count; seen++) {
             known = known || handles[seen] == handle;
@@ -72,18 +71,24 @@ static DWORD standard_handles(HANDLE handles[3]) {
     return count;
 }
 
-/** Starts the child with the console and standard streams of this process and only those, and flags; 1 on success. */
-static int create(const wchar_t *application, wchar_t *line, wchar_t *block, DWORD extra_flags, PROCESS_INFORMATION *information) {
+/**
+ * Starts the child with flags, the console of this process and only its standard streams, its input secrets when they are
+ * not NULL; 1 on success.
+ */
+static int create(const wchar_t *application, wchar_t *line, wchar_t *block, const runtime_secret_pipe *secrets,
+                  DWORD extra_flags, PROCESS_INFORMATION *information) {
+    HANDLE streams[3] = {secrets == NULL ? GetStdHandle(STD_INPUT_HANDLE) : secrets->read_end,
+                         GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE)};
     HANDLE handles[3];
-    DWORD count = standard_handles(handles);
+    DWORD count = inheritable_streams(streams, handles);
     LPPROC_THREAD_ATTRIBUTE_LIST attributes = runtime_windows_handle_list(handles, count);
     STARTUPINFOEXW startup;
     memset(&startup, 0, sizeof startup);
     startup.StartupInfo.cb = sizeof startup;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    startup.StartupInfo.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-    startup.StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    startup.StartupInfo.hStdInput = streams[0];
+    startup.StartupInfo.hStdOutput = streams[1];
+    startup.StartupInfo.hStdError = streams[2];
     startup.lpAttributeList = attributes;
     DWORD flags = EXTENDED_STARTUPINFO_PRESENT | (block != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) | extra_flags;
     int created = attributes != NULL &&
@@ -159,8 +164,9 @@ static cJSON *wait_refusal(const char *executable, DWORD error) {
     return host_refusal_of(parts, 3, fix);
 }
 
-static int run_child(const char *executable, const cJSON *arguments, const cJSON *environment, const host_child_watch *watch,
-                     DWORD extra_flags, int *exit_code, cJSON **refusal) {
+static int run_child(const char *executable, const cJSON *arguments, const cJSON *environment,
+                     const runtime_secret_pipe *secrets, const host_child_watch *watch, DWORD extra_flags,
+                     int *exit_code, cJSON **refusal) {
     int through_shell = host_needs_command_shell(executable);
     wchar_t *application = through_shell ? NULL : spisor_wide_path(executable);
     wchar_t *line = through_shell ? shell_line(executable, arguments, environment)
@@ -172,7 +178,7 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
     *refusal = prepared ? cut_refusal(executable, arguments, line, through_shell, &out_of_memory) : NULL;
     prepared = prepared && *refusal == NULL && !out_of_memory;
     SetConsoleCtrlHandler(outlive_stop, TRUE);
-    int created = prepared && create(application, line, block, extra_flags, &information);
+    int created = prepared && create(application, line, block, secrets, extra_flags, &information);
     DWORD error = created ? ERROR_SUCCESS : GetLastError();
     spisor_memory_release(block);
     spisor_memory_release(line);
@@ -209,15 +215,15 @@ static DWORD console_flags(void) {
     return GetConsoleProcessList(attached, 1) == 0 ? CREATE_NO_WINDOW : 0;
 }
 
-int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment, const host_child_watch *watch,
-                   int *exit_code, cJSON **refusal) {
-    return run_child(executable, arguments, environment, watch, console_flags(), exit_code, refusal);
+int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment,
+                   const runtime_secret_pipe *secrets, const host_child_watch *watch, int *exit_code, cJSON **refusal) {
+    return run_child(executable, arguments, environment, secrets, watch, console_flags(), exit_code, refusal);
 }
 
 cJSON *host_replace_process(const char *executable, const cJSON *arguments, const host_child_watch *watch) {
     cJSON *refusal = NULL;
     int code = 1;
-    if (run_child(executable, arguments, NULL, watch, console_flags(), &code, &refusal)) {
+    if (run_child(executable, arguments, NULL, NULL, watch, console_flags(), &code, &refusal)) {
         exit(code);
     }
     return refusal;

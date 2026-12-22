@@ -1,0 +1,101 @@
+#include "exposed_input.h"
+
+#include <stdint.h>
+#include <string.h>
+
+#include "action_inputs.h"
+#include "allocation.h"
+#include "cache_refusal.h"
+#include "json_members.h"
+#include "json_service.h"
+#include "naula/json.h"
+
+#define EXPOSED_FIX                                                                                                \
+    "leave it out: spisor-host action asks for it on the terminal without showing it, or reads it from its standard " \
+    "input when that is no terminal. If it was typed as part of a command, the shell's history may hold it, so replace it"
+
+cJSON *runtime_input_object(const char *text, cJSON **refusal) {
+    cJSON *input = NULL;
+    int out_of_memory = naula_json_parse_keeping_last_value((const uint8_t *)text, strlen(text), &input,
+                                                            &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
+    if (!cJSON_IsObject(input)) {
+        cJSON_Delete(input);
+        *refusal = out_of_memory ? NULL
+                                 : runtime_refusal("the action's input is no JSON object",
+                                                   "give the action's inputs as one JSON object, each input's name to "
+                                                   "its value");
+        return NULL;
+    }
+    return input;
+}
+
+static int declares(const cJSON *description, const char *action) {
+    const cJSON *actions = cJSON_GetObjectItemCaseSensitive(description, "actions");
+    return cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(actions, action));
+}
+
+static const char *plugin_of(const cJSON *description) {
+    const char *id = runtime_json_text(description, "id");
+    return id == NULL ? "the plugin" : id;
+}
+
+static cJSON *fault_refusal(const cJSON *description, const runtime_action_input_fault *fault) {
+    const char *parts[7] = {plugin_of(description), " declares the action ", fault->action,
+                            fault->input == NULL ? "" : "'s input ", fault->input == NULL ? "" : fault->input, " ",
+                            fault->problem};
+    return runtime_cache_refusal(parts, 7, fault->fix);
+}
+
+static cJSON *undeclared_action_refusal(const cJSON *description, const char *action) {
+    const char *parts[3] = {plugin_of(description), " declares no action ", action};
+    return runtime_cache_refusal(parts, 3, "run an action the plugin lists under actions");
+}
+
+static cJSON *secret_refusal(const cJSON *description, const char *action, const char *input) {
+    const char *parts[6] = {"the input ", input, " of ", plugin_of(description), "'s ", action};
+    char *named = runtime_cache_text(parts, 6);
+    const char *message[2] = {named, " is a secret, which a command line would show to every program of this user"};
+    cJSON *refusal = named == NULL ? NULL : runtime_cache_refusal(message, 2, EXPOSED_FIX);
+    spisor_memory_release(named);
+    return refusal;
+}
+
+static cJSON *undeclared_input_refusal(const cJSON *description, const char *action, const char *input) {
+    const char *parts[5] = {plugin_of(description), "'s ", action, " declares no input ", input};
+    return runtime_cache_refusal(parts, 5, "give only the inputs the action declares in the plugin's manifest");
+}
+
+/** Why member, one of the inputs given, cannot be on a command line; NULL when it can, or with *out_of_memory set. */
+static cJSON *member_refusal(const cJSON *description, const char *action, const cJSON *member, int *out_of_memory) {
+    const cJSON *inputs = runtime_action_inputs(description, action);
+    const cJSON *declaration = cJSON_GetObjectItemCaseSensitive(inputs, member->string);
+    int secret = runtime_is_secret_input(declaration);
+    int undeclared = inputs != NULL && declaration == NULL;
+    cJSON *refusal = secret       ? secret_refusal(description, action, member->string)
+                     : undeclared ? undeclared_input_refusal(description, action, member->string)
+                                  : NULL;
+    *out_of_memory = refusal == NULL && (secret || undeclared);
+    return refusal;
+}
+
+cJSON *runtime_exposed_input_refusal(const cJSON *description, const char *action, const cJSON *input,
+                                     int *out_of_memory) {
+    runtime_action_input_fault fault;
+    int readable = runtime_are_action_inputs(description, &fault);
+    int declared = declares(description, action);
+    cJSON *refusal = NULL;
+    *out_of_memory = 0;
+    if (!readable || !declared) {
+        refusal = readable ? undeclared_action_refusal(description, action) : fault_refusal(description, &fault);
+        *out_of_memory = refusal == NULL;
+        return refusal;
+    }
+    const cJSON *member;
+    cJSON_ArrayForEach(member, input) {
+        refusal = member_refusal(description, action, member, out_of_memory);
+        if (refusal != NULL || *out_of_memory) {
+            return refusal;
+        }
+    }
+    return NULL;
+}

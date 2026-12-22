@@ -85,6 +85,27 @@ static void is_misused_by_a_repeated_input_name_a_missing_name_or_missing_argume
     finish_world(&world);
 }
 
+static void repeats_no_value_of_a_command_it_cannot_read(void) {
+    host_world world;
+    install_launch_world(&world, "action", "unrepeated", 0);
+    const char *const lines[][7] = {
+        {"action", BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "sk-not-a-real-key", NULL},
+        {"action", BACKGROUND_ID, SESSION_PLUGIN, "render", "--key=sk-not-a-real-key", NULL},
+        {"acton", BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "key=sk-not-a-real-key", NULL},
+    };
+    for (size_t index = 0; index < sizeof lines / sizeof *lines; index++) {
+        program run;
+        CHECK(world_run(&world, &run, lines[index], NULL) == 2);
+        CHECK(run.err != NULL && strlen(run.err) > 0);
+        if (run.err != NULL && strstr(run.err, "sk-not-a-real-key") != NULL) {
+            fprintf(stderr, "line %zu repeats its value: %s\n", index, run.err);
+            check_failures++;
+        }
+        program_free(&run);
+    }
+    finish_world(&world);
+}
+
 static void runs_the_session_host_of_a_loader_that_records_no_start(void) {
     host_world world;
     install_launch_world_requiring_session_plugin(&world, "action", "session");
@@ -265,6 +286,7 @@ int main(void) {
     keeps_an_equals_sign_inside_an_input_value();
     answers_the_exit_code_of_the_action();
     is_misused_by_a_repeated_input_name_a_missing_name_or_missing_arguments();
+    repeats_no_value_of_a_command_it_cannot_read();
     runs_the_session_host_of_a_loader_that_records_no_start();
     prints_the_result_the_session_host_wrote_and_leaves_no_file();
     prints_nothing_and_leaves_no_file_when_the_action_fails();

@@ -277,3 +277,8 @@ foreach(name launch_note_test session_tiers_test session_variables_test)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
     add_test(NAME host_${name} COMMAND ${name})
 endforeach()
+
+host_executable(secret_answers_test secret_answers_test secret_answers_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+target_include_directories(secret_answers_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+add_test(NAME host_secret_answers_test COMMAND secret_answers_test)

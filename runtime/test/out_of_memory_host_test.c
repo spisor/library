@@ -8,6 +8,7 @@
 #include "json_of.h"
 #include "run_records.h"
 #include "spisor/json_allocation.h"
+#include "standard_input.h"
 
 /**
  * @file
@@ -123,6 +124,13 @@ static void keep_front_door_alive(void) {
     cJSON_Delete(recorded);
 }
 
+/** Has the case's start find what a user hands it: the secret unlock takes, again for each start. */
+static void hand_over_for(const start_case *each) {
+    if (each->argument_count > 4 && strcmp(each->arguments[4], "unlock") == 0) {
+        hand_over("{\"key\":\"sk-not-a-real-key\"}");
+    }
+}
+
 static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseline) {
     if (spisor_memory_live_blocks() != baseline) {
         fprintf(stderr, "%s: failing allocation %llu left %lld blocks live\n", each->label,
@@ -141,6 +149,7 @@ static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseli
 static int fail_once(const start_case *each, const clean_run *clean, uint64_t attempt, int *ran_whole) {
     int64_t baseline;
     keep_front_door_alive();
+    hand_over_for(each);
     baseline = spisor_memory_live_blocks();
     spisor_status status;
     int kept;
@@ -166,6 +175,8 @@ static void every_failure_in_mode(const start_case *each) {
     printed[0] = '\0';
     spisor_memory_fail_at(0);
     keep_front_door_alive();
+    hand_over_for(each);
+    spisor_memory_fail_at(0);
     clean.status = run_start(each);
     clean.allocations = spisor_memory_attempts();
     snprintf(clean.printed, sizeof clean.printed, "%s", printed);
@@ -491,6 +502,20 @@ static void every_crossing_failure(void) {
     finish_base();
 }
 
+static void every_failure_of_a_secret_action(void) {
+    static const char *const unlock[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "unlock", "{\"at\": \"home\"}"};
+    static const char *const exposed[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "unlock", "{\"key\": \"typed\"}"};
+    const start_case cases[] = {{"an action start taking a secret", unlock, 6, WEIVEL_STATUS_OK},
+                                {"an action start shown its secret", exposed, 6, WEIVEL_STATUS_REFUSED}};
+    start_host_world("out-of-memory-secret");
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+            every_failure_in_mode(&cases[index]);
+        }
+    }
+    finish_base();
+}
+
 static void every_failure_of_one_layer(void) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
@@ -532,6 +557,8 @@ int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
     if (count > 1 && strcmp(arguments[1], "crossing") == 0) {
         every_crossing_failure();
+    } else if (count > 1 && strcmp(arguments[1], "secret") == 0) {
+        every_failure_of_a_secret_action();
     } else {
         every_failure_of_one_layer();
     }

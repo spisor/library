@@ -345,8 +345,8 @@ answers that decision as `no_color`, so the interface draws without colour exact
 `processes.run_action` is how an interface runs a declared action, so the program starts no process itself: it asks
 `hosts.layer_start` for the ACTION start with a result path under `<state>/results/` named by its pid, a counter and 64
 bits from the OS's random source, so two processes sharing a pid and a state place never share a name, and never one
-something already stands at; it starts the child with its standard input and output on the null device, the
-environment given and, on Windows, `CREATE_NO_WINDOW`, waits for it, then reads the result file and deletes it,
+something already stands at; it starts the child with its standard output on the null device, and its standard input too unless the action takes a
+secret, the environment given and, on Windows, `CREATE_NO_WINDOW`, waits for it, then reads the result file and deletes it,
 whatever happened once the child ran. A failed run's `failure` is the last 4096 bytes of its standard error, where its
 error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exitCode` is never negative, a Windows code
 being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
@@ -523,6 +523,31 @@ A host opens a screen by calling `ui.plan` in rounds, answering the calls each n
 `ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper
 than 16 is never rendered. `ui.action` answers the call a declared action makes, its arguments the declared
 argument, then the input, then the row's `item` and `items`, and refuses an action the manifest does not declare.
+
+An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"type": "text"}, "key": {"type": "secret",
+"label": "API key"}}`, each of the type `text` or `secret`. Any other type is refused, so a misspelt `secret` is never
+read as text, and an action that declares its inputs is given no other. A **secret** never stands on a command line, which
+every program of the same user can read:
+
+- `spisor-host action ... --input key=...` is refused without repeating the value, and `hosts.layer_start` refuses an
+  ACTION input that holds a secret, so no caller puts one on a layer's command line.
+- In a terminal, `spisor-host action` asks for each secret by its label and shows nothing of what is typed. Otherwise it
+  reads standard input to its end, a line for each secret in the order declared, the last one taking everything left, so
+  one of several lines stands last. The line end after each is dropped, a byte order mark at the start too, and an empty
+  one is left out, for the action to refuse. The terminal of MSYS or Cygwin that hands Windows programs a pipe shows what
+  is typed whatever a program asks, so it is refused with the terminals that work.
+- `processes.run_action` takes the whole input in memory, as an interface has it, and splits the secrets off itself.
+- The run is handed its secrets as its standard input, already filled and ended when it starts (`runtime/src/secret_pipe.h`):
+  an anonymous pipe on Windows and a pair of sockets elsewhere, since Linux lets a user's every process open a pipe
+  through `/proc` and never a socket. All of them take at most 64 KiB. `weivel.host`'s `start` reads them there and
+  refuses a run of such an action that was handed none. No file and no environment variable holds one.
+- A secret of 8 characters or more is replaced by `<name>` in what the run writes through `weivel.log`, in why its action
+  failed, and in the `failure` `run_action` answers. What a plugin prints itself, or answers as its result, is its own.
+
+An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
+runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.
+A background host whose registration records its own start takes every input on its command line, so an action that takes
+a secret is refused there.
 `ui.session` answers everything an interface draws a host's home from, so the interface reads no manifest and no
 settings file: given the places and a loader id, or none for spisor-host's own, the plugins that host's settings
 enable with a version the cache holds, each with its manifest checked as its scope checks it and the

@@ -12,6 +12,7 @@
 #include "cache_refusal.h"
 #include "catalog_time.h"
 #include "definition_support.h"
+#include "held_secrets.h"
 #include "host_front_door.h"
 #include "host_run_session.h"
 #include "log.h"
@@ -466,6 +467,13 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
     return failed_unless_ok(run, status);
 }
 
+/** failure without the secrets the run was handed, freed; NULL when there is none, or with *out_of_memory set. */
+static char *failure_without_secrets(const char *failure, int *out_of_memory) {
+    char *hidden = failure == NULL ? NULL : runtime_text_without_held_secrets(failure);
+    *out_of_memory = failure != NULL && hidden == NULL;
+    return hidden;
+}
+
 /** Writes how the action ended to the run's result path, when it has one: its result, or why it failed as a text. */
 static spisor_status write_result(const runtime_host_run *run, const spisor_value *result, const char *failure,
                                   spisor_refusal *refusal) {
@@ -496,7 +504,10 @@ spisor_status runtime_host_run_finished(runtime_host_run *run, const spisor_valu
         return failed_unless_ok(run, refuse_out_of_order(refusal, "host's finished was called before started "
                                                                   "answered OK, or a second time"));
     }
-    status = write_result(run, result, failure, refusal);
+    int out_of_memory = 0;
+    char *told = failure_without_secrets(failure, &out_of_memory);
+    status = out_of_memory ? SPISOR_OUT_OF_MEMORY : write_result(run, result, told, refusal);
+    spisor_memory_release(told);
     if (status != SPISOR_OK) {
         return failed_unless_ok(run, status);
     }

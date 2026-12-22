@@ -467,6 +467,40 @@ static void an_action_of_a_fixture_plugin_answers_its_layer_alone(void) {
     finish_world();
 }
 
+#define KEYED_ACTION                                                                                     \
+    "{\"set-key\":{\"call\":{\"service\":\"compiled\",\"method\":\"set\"},"                                \
+    "\"inputs\":{\"endpoint\":{\"type\":\"text\"},\"key\":{\"type\":\"secret\"}}}}"
+#define MISSPELT_ACTION                                                                                  \
+    "{\"set-key\":{\"call\":{\"service\":\"compiled\",\"method\":\"set\"},\"inputs\":{\"key\":{\"type\":\"Secret\"}}}}"
+#define SECRET "sk-not-a-real-key-0123456789"
+
+static void expect_refused_input(const char *input, const char *part, const char *label) {
+    layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_ACTION, "compiled", "set-key", input);
+    const char *message = text_at(answer.refusal, "message");
+    CHECK(answer.status == SPISOR_REFUSED);
+    if (message == NULL || strstr(message, part) == NULL || strstr(message, SECRET) != NULL) {
+        fprintf(stderr, "%s: refused with \"%s\", which should say \"%s\" and never the value\n", label,
+                message == NULL ? "(none)" : message, part);
+        check_failures++;
+    }
+    release_answer(&answer);
+}
+
+static void an_action_start_takes_no_secret_and_no_undeclared_input_onto_its_command_line(void) {
+    start_world("layer-action-secret", "{\"compiled\":{\"enabled\":true}}");
+    install_plugin_in("compiled", FIXTURE_ONE, KEYED_ACTION);
+    expect_refused_input("{\"endpoint\":\"mine\",\"key\":\"" SECRET "\"}", "the input key of compiled's set-key is a secret",
+                         "a secret");
+    expect_refused_input("{\"kee\":\"" SECRET "\"}", "compiled's set-key declares no input kee", "a misspelt name");
+    expect_refused_input("{\"key\":\"" SECRET, "the action's input is no JSON object", "a broken input");
+    layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_ACTION, "compiled", "set-key", "{\"endpoint\":\"mine\"}");
+    CHECK(answer.status == SPISOR_OK);
+    release_answer(&answer);
+    install_plugin_in("compiled", FIXTURE_ONE, MISSPELT_ACTION);
+    expect_refused_input("{\"key\":\"" SECRET "\"}", "type that is neither text nor secret", "a misspelt type");
+    finish_world();
+}
+
 static void an_action_of_a_plugin_listed_in_no_language_is_refused_naming_it(void) {
     start_world("layer-action-unlisted", "{\"compiled\":{\"enabled\":true}}");
     install_plugin_in("compiled", FIXTURE_ONE, GREET_ACTION);
@@ -593,6 +627,7 @@ int main(void) {
     an_in_process_start_whose_front_doors_host_has_no_in_process_entry_is_refused();
     a_first_required_plugin_listed_in_no_language_is_refused_naming_it();
     an_action_of_a_fixture_plugin_answers_its_layer_alone();
+    an_action_start_takes_no_secret_and_no_undeclared_input_onto_its_command_line();
     an_action_of_a_plugin_listed_in_no_language_is_refused_naming_it();
     a_loader_naming_no_catalog_reads_languages_from_spisor_hosts();
     a_loader_enabling_no_plugin_answers_no_layer();

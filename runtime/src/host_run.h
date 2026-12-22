@@ -86,7 +86,8 @@ typedef struct runtime_host_run {
  * a SERVE run as the loader's session start; the plan's libraries are the hinted ones with a binary but runtime
  * itself, which the program was started with, and its plugins are those cache.locate finds of the plan's. An ACTION
  * run's plugin must be one of them, and ui.action merges the action's arguments from its manifest. The scopes begin
- * last, over the loader's home and the places.
+ * last, over the loader's home and the places. The secrets an action declares are read from this process's standard
+ * input, as runtime_open_secret_pipe fills it, and never from `arguments`.
  *
  * @return the run, freed with runtime_host_run_end; NULL with `*refusal` set to {message, fix} for arguments that name
  * no run, a result path outside the results folder, a layer with no hinted version, a refused hosts.start, a located

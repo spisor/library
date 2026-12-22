@@ -120,6 +120,7 @@ endif()
 
 runtime_test(sha256_file_test $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(pause_test $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(secret_input_test $<TARGET_OBJECTS:runtime_secret_store>)
 set_tests_properties(pause_test PROPERTIES TIMEOUT 30)
 runtime_test(identity_test fake_forge.c $<TARGET_OBJECTS:runtime_identity>
     $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_secret_store>)
@@ -287,7 +288,8 @@ target_link_libraries(standard_host_test PRIVATE weivel_standard runtime_testing
 runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(out_of_memory_host_test PRIVATE weivel_standard runtime_testing_objects)
 add_test(NAME out_of_memory_host_crossing_test COMMAND out_of_memory_host_test crossing)
-set_tests_properties(out_of_memory_host_test out_of_memory_host_crossing_test PROPERTIES TIMEOUT 1800)
+add_test(NAME out_of_memory_host_secret_test COMMAND out_of_memory_host_test secret)
+set_tests_properties(out_of_memory_host_test out_of_memory_host_crossing_test out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
 runtime_test(host_progress_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(host_progress_test PRIVATE weivel_standard runtime_testing_objects)
 target_compile_definitions(host_progress_test PRIVATE

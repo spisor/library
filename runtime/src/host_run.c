@@ -5,10 +5,14 @@
 
 #include <weivel/host.h>
 
+#include "action_inputs.h"
 #include "boot.h"
 #include "boot_hint.h"
 #include "cache_locate.h"
 #include "cache_refusal.h"
+#include "exposed_input.h"
+#include "held_secrets.h"
+#include "secret_pipe.h"
 #include "catalog_patterns.h"
 #include "host_references.h"
 #include "host_run_session.h"
@@ -178,13 +182,43 @@ static cJSON *action_of(const char *manifest, const cJSON *call, const char *nam
     return action;
 }
 
+/** Lays copies of secrets over input; 0 when memory runs out. */
+static int add_secrets(cJSON *input, const cJSON *secrets) {
+    const cJSON *secret;
+    cJSON_ArrayForEach(secret, secrets) {
+        cJSON_DeleteItemFromObjectCaseSensitive(input, secret->string);
+        if (cJSON_AddStringToObject(input, secret->string, secret->valuestring) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * Adds the secrets description's action declares to the request's input, read from this process's standard input, and
+ * keeps them out of its log and its failure; 0 with *refusal set when the input's text held one or none was handed over,
+ * or with it NULL when memory runs out.
+ */
+static int took_secrets(const host_request *request, const cJSON *description, cJSON **refusal) {
+    int out_of_memory = 0;
+    if (!runtime_takes_secrets(description, request->action)) {
+        return 1;
+    }
+    *refusal = runtime_exposed_input_refusal(description, request->action, request->input, &out_of_memory);
+    cJSON *secrets = *refusal != NULL || out_of_memory ? NULL : runtime_read_secret_pipe(refusal);
+    int added = secrets != NULL && add_secrets(request->input, secrets);
+    runtime_hold_secrets(secrets);
+    return added;
+}
+
 /** The action to run: the manifest of the plan's plugin of that id, the action, and its merged arguments. */
 static cJSON *planned_action(const host_request *request, const cJSON *located, cJSON **refusal) {
     const char *manifest = located_manifest(located, request->plugin);
     int out_of_memory = 0;
     cJSON *description = manifest == NULL ? NULL : runtime_read_node_json(manifest, &out_of_memory);
-    cJSON *call = description == NULL ? NULL : runtime_ui_action(description, request->action, request->input, NULL,
-                                                                 refusal);
+    cJSON *call = description != NULL && took_secrets(request, description, refusal)
+                      ? runtime_ui_action(description, request->action, request->input, NULL, refusal)
+                      : NULL;
     cJSON *action = call == NULL ? NULL : action_of(manifest, call, request->action);
     if (manifest == NULL) {
         const char *parts[4] = {request->plugin, " is not among the plugins ", request->host_id, " runs"};
@@ -360,6 +394,7 @@ static runtime_host_run *run_of(const host_request *request, const cJSON *enviro
                         runtime_run_session(run), *refusal);
         runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
         free_run(run);
+        runtime_forget_held_secrets();
         run = NULL;
     } else if (run != NULL && run->started == NULL) {
         free_run(run);
@@ -421,6 +456,7 @@ void runtime_host_run_end(runtime_host_run *run) {
         runtime_thread_join(&run->update_check.thread);
     }
     runtime_scopes_end();
+    runtime_forget_held_secrets();
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
     free_run(run);
 }

@@ -13,7 +13,7 @@ int host_run_application(const char *binary, const cJSON *arguments, const cJSON
     const char *program = start == NULL ? binary : host_text(start, "executable");
     const cJSON *passed = start == NULL ? arguments : cJSON_GetObjectItemCaseSensitive(start, "arguments");
     *refusal = NULL;
-    int ran = !out_of_memory && host_run_child(program, passed, environment, watch, exit_code, refusal);
+    int ran = !out_of_memory && host_run_child(program, passed, environment, NULL, watch, exit_code, refusal);
     cJSON_Delete(start);
     return ran;
 }

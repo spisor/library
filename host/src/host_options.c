@@ -3,11 +3,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "allocation.h"
 #include "cache_refusal.h"
+#include "catalog_text.h"
 
 static char *problem_of(const char *first, const char *second) {
     const char *parts[2] = {first, second};
     return runtime_cache_text(parts, 2);
+}
+
+/** The problem of an option not taken, argument's first name_length bytes, without the value after them. */
+static char *problem_naming(const char *argument, size_t name_length) {
+    char *name = runtime_catalog_copy_bytes(argument, name_length);
+    char *problem = name == NULL ? NULL : problem_of("unknown option ", name);
+    spisor_memory_release(name);
+    return problem;
 }
 
 /** The option arguments names, ignoring an =value part; NULL for an option this command does not take. */
@@ -52,7 +62,7 @@ int host_parse_options(int count, char **arguments, host_option *options, size_t
         size_t name_length = 0;
         host_option *option = option_named(argument + 2, options, option_count, &name_length);
         if (option == NULL) {
-            *problem = problem_of("unknown option ", argument);
+            *problem = problem_naming(argument, 2 + name_length);
             return 0;
         }
         const char *value = argument[2 + name_length] == '=' ? argument + 3 + name_length : NULL;
