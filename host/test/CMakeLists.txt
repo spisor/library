@@ -156,7 +156,7 @@ if(typescript_unavailable STREQUAL "")
     spisor_strict_warnings(crossing_provider)
 
     get_filename_component(crossing_node_directory ${SPISOR_BINDINGS_NODE} DIRECTORY)
-    foreach(name crossing_proof_test)
+    foreach(name crossing_proof_test crossing_reopen_test)
         host_test(${name})
         target_compile_definitions(${name} PRIVATE
             CROSSING_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/crossing/library.json"
@@ -168,7 +168,7 @@ if(typescript_unavailable STREQUAL "")
         add_dependencies(${name} crossing_contract crossing_provider crossing_typescript_host_bundle)
     endforeach()
 else()
-    foreach(name crossing_proof_test)
+    foreach(name crossing_proof_test crossing_reopen_test)
         add_test(NAME host_${name} COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: ${typescript_unavailable}")
         set_tests_properties(host_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
     endforeach()
