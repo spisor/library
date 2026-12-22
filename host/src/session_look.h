@@ -1,0 +1,51 @@
+#ifndef HOST_SESSION_LOOK_H
+#define HOST_SESSION_LOOK_H
+
+#include "launch_session.h"
+#include "session_layers.h"
+#include "session_wire.h"
+
+/** @file How a launch finds the layers of its session, and what it tells the user of those that stay away. */
+
+const char *host_layer_identity(const cJSON *layer);
+runtime_session_place host_session_place(const launch_session *session);
+
+/** How a look found a layer. */
+typedef enum layer_life {
+    /** None runs, and the last that did left no word of having failed. */
+    LAYER_NONE,
+    LAYER_STARTING,
+    LAYER_READY,
+    /** The last run refused to serve, or its process is gone though it never said it was leaving. */
+    LAYER_ENDED,
+    /** Its process runs but has not said so for longer than one that works would take. */
+    LAYER_SILENT
+} layer_life;
+
+/** A layer as one look finds it: `pid`, the process running it, 0 for none, and `record`, its last ready record. */
+typedef struct layer_look {
+    layer_life life;
+    double pid;
+    cJSON *record;
+} layer_look;
+
+/** Looks at the layer of identity; 0 when memory runs out. Freed with host_end_look either way. */
+int host_look_at_layer(const launch_session *session, const char *identity, layer_look *look);
+void host_end_look(layer_look *look);
+
+/** Whether a layer that was looked at runs, and listens and connects where wire has the session's layers. */
+int host_is_look_whole(const layer_look *look, const char *language, const cJSON *wire);
+
+/** Ends the process that wrote look's record, proven by when it started; a process given its id since is let be. */
+void host_end_looked_at(const layer_look *look);
+
+/**
+ * What the user is told of a session that goes on without language's layer, whose last record is record, NULL for none:
+ * its plugins, and why, with the reason record names when it refused to serve; freed, NULL when memory runs out.
+ */
+char *host_absence_text(const launch_session *session, const char *language, const cJSON *record, const char *why);
+
+/** Writes to stderr what the user was not yet told of the layers wire says the session goes on without. */
+void host_say_what_is_away(launch_session *session, const cJSON *wire);
+
+#endif

@@ -2,9 +2,15 @@
  * @file
  * One C plugin on both sides of `session.numbers`: with the capability among its manifest's provides it serves it, and
  * with it among its consumes it is a front door as forebay's proxy is, listening on 127.0.0.1 at the port the file
- * `<activations>.port` holds. Each connection sends a number on a line and is answered `<twice it> <the provider's
- * process>`, or `no provider` once no provider serves the capability. A front door that cannot have its port fails its
- * activation.
+ * `<activations>.port` holds. Each connection sends `<number> [own|other]` on a line, for any provider, one beside the
+ * front door or one in another process, and is answered `<twice it> <the provider's process>`, `failed <status>` when
+ * the call did, or `no provider`; a number from 1000 on takes as many milliseconds to double. Connections are answered
+ * beside each other, and a front door that is deactivated finishes those it began. One that cannot have its port fails
+ * its activation.
+ *
+ * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
+ * `<activations>.<plugin id>.slow` holds to start, and ends its process the milliseconds `<activations>.<plugin
+ * id>.crash` holds after that, when those files are there.
  */
 
 #if !defined(_WIN32)
@@ -43,24 +49,42 @@ typedef int socket_handle;
 #include <weivel/c/host/entry.h>
 
 #include "numbers.h"
+#include "pause.h"
 #include "thread.h"
 
 #define ACTIVATIONS_VARIABLE "SPISOR_FIXTURE_ACTIVATIONS"
 #define CAPABILITY "session.numbers"
 #define POLL_MICROSECONDS 50000
+#define LEAST_SLOW_NUMBER 1000
+#define MOST_CONNECTIONS 64
+#define CRASHED_EXIT_CODE 3
+#define NO_NUMBER (-1)
 
-typedef struct front_door {
+typedef struct front_door front_door;
+
+/** One connection being answered on a thread of its own. */
+typedef struct served_connection {
+    front_door *door;
+    socket_handle client;
+    runtime_thread thread;
+    int started;
+    volatile int finished;
+} served_connection;
+
+struct front_door {
     weivel_c_context *context;
     socket_handle listener;
     runtime_thread thread;
     volatile int stopping;
     int listening;
-} front_door;
+    served_connection connections[MOST_CONNECTIONS];
+};
 
 static front_door door;
 
 static spisor_status double_number(void *context, uint32_t number, uint32_t *doubled, uint32_t *process) {
     (void)context;
+    runtime_pause_milliseconds(number < LEAST_SLOW_NUMBER ? 0 : (long)number);
     *doubled = number * 2;
     *process = (uint32_t)process_id();
     return SPISOR_OK;
@@ -80,30 +104,54 @@ static int lists(const weivel_strings *strings, const char *text) {
     return 0;
 }
 
-static unsigned short port_of(const char *activations) {
+static FILE *open_beside_activations(const char *name, const char *mode) {
+    const char *activations = getenv(ACTIVATIONS_VARIABLE);
     char path[2048];
-    unsigned port = 0;
-    snprintf(path, sizeof path, "%s.port", activations == NULL ? "" : activations);
-    FILE *file = fopen(path, "rb");
-    if (file != NULL) {
-        if (fscanf(file, "%u", &port) != 1) {
-            port = 0;
-        }
-        fclose(file);
-    }
-    return (unsigned short)port;
+    snprintf(path, sizeof path, "%s.%s", activations == NULL ? "" : activations, name);
+    return fopen(path, mode);
 }
 
-/** Answers number through the first provider the layer resolves, into text. */
-static void answer(weivel_c_context *context, uint32_t number, char *text, size_t capacity) {
+/** The number the file of name beside the activations holds, NO_NUMBER without one. */
+static long number_in(const char *name) {
+    long number = NO_NUMBER;
+    FILE *file = open_beside_activations(name, "rb");
+    if (file != NULL) {
+        number = fscanf(file, "%ld", &number) == 1 ? number : NO_NUMBER;
+        fclose(file);
+    }
+    return number;
+}
+
+static long number_of(const char *plugin, const char *kind) {
+    char name[256];
+    snprintf(name, sizeof name, "%s.%s", plugin, kind);
+    return number_in(name);
+}
+
+/** Whether provider is where asked for, NULL for anywhere; one that cannot say is taken to be elsewhere. */
+static int is_asked_for(const session_numbers_definition *provider, const char *where) {
+    uint32_t doubled = 0;
+    uint32_t process = 0;
+    int own = provider->double_number(provider->context, 0, &doubled, &process) == SPISOR_OK &&
+              process == (uint32_t)process_id();
+    return where == NULL || own == (strcmp(where, "own") == 0);
+}
+
+/** Answers number through the first provider where asked for, into text. */
+static void answer(weivel_c_context *context, uint32_t number, const char *where, char *text, size_t capacity) {
     weivel_c_implementations found = WEIVEL_INIT(weivel_c_implementations);
     uint32_t doubled = 0;
     uint32_t process = 0;
+    int answered = 0;
     snprintf(text, capacity, "no provider\n");
-    if (weivel_c_context_all_capabilities(context, CAPABILITY, &found, NULL) == WEIVEL_C_STATUS_OK && found.count > 0) {
-        const session_numbers_definition *provider = found.items[0];
-        if (provider->double_number(provider->context, number, &doubled, &process) == SPISOR_OK) {
-            snprintf(text, capacity, "%u %u\n", (unsigned)doubled, (unsigned)process);
+    (void)weivel_c_context_all_capabilities(context, CAPABILITY, &found, NULL);
+    for (uint32_t index = 0; !answered && index < found.count; index++) {
+        const session_numbers_definition *provider = found.items[index];
+        if (is_asked_for(provider, where)) {
+            spisor_status status = provider->double_number(provider->context, number, &doubled, &process);
+            answered = status == SPISOR_OK;
+            snprintf(text, capacity, answered ? "%u %u\n" : "failed %u\n", answered ? (unsigned)doubled : (unsigned)status,
+                     (unsigned)process);
         }
     }
     weivel_c_implementations_release(&found);
@@ -117,13 +165,45 @@ static int is_waiting(socket_handle handle) {
     return select((int)handle + 1, &reading, NULL, NULL, &wait) > 0;
 }
 
-static void serve_one(front_door *self, socket_handle client) {
+static void serve_one(void *argument) {
+    served_connection *served = argument;
     char asked[32] = "";
+    char where[16] = "";
     char text[64];
-    if (recv(client, asked, sizeof asked - 1, 0) > 0) {
-        answer(self->context, (uint32_t)strtoul(asked, NULL, 10), text, sizeof text);
-        send(client, text, (int)strlen(text), 0);
+    unsigned number = 0;
+    if (recv(served->client, asked, sizeof asked - 1, 0) > 0 && sscanf(asked, "%u %15s", &number, where) > 0) {
+        answer(served->door->context, number, where[0] == 0 ? NULL : where, text, sizeof text);
+        send(served->client, text, (int)strlen(text), 0);
     }
+    close_socket(served->client);
+    served->finished = 1;
+}
+
+static void finish_connection(served_connection *served) {
+    if (served->started) {
+        runtime_thread_join(&served->thread);
+        served->started = 0;
+    }
+}
+
+/** Answers client on a thread of its own, or hangs up when as many as fit are being answered. */
+static void take_connection(front_door *self, socket_handle client) {
+    for (size_t index = 0; index < MOST_CONNECTIONS; index++) {
+        served_connection *served = &self->connections[index];
+        if (served->started && served->finished) {
+            finish_connection(served);
+        }
+        if (!served->started) {
+            served->door = self;
+            served->client = client;
+            served->finished = 0;
+            served->started = runtime_thread_start(&served->thread, serve_one, served);
+            if (served->started) {
+                return;
+            }
+        }
+    }
+    close_socket(client);
 }
 
 static void serve(void *argument) {
@@ -132,8 +212,7 @@ static void serve(void *argument) {
         if (is_waiting(self->listener)) {
             socket_handle client = accept(self->listener, NULL, NULL);
             if (client != NO_SOCKET) {
-                serve_one(self, client);
-                close_socket(client);
+                take_connection(self, client);
             }
         }
     }
@@ -171,9 +250,36 @@ static int opens_front_door(weivel_c_context *context) {
 #endif
     door.context = context;
     door.stopping = 0;
-    door.listener = listen_at(port_of(getenv(ACTIVATIONS_VARIABLE)));
+    door.listener = listen_at((unsigned short)number_in("port"));
     door.listening = door.listener != NO_SOCKET && runtime_thread_start(&door.thread, serve, &door);
     return door.listening;
+}
+
+static void crash(void *argument) {
+    runtime_pause_milliseconds(*(const long *)argument);
+    _exit(CRASHED_EXIT_CODE);
+}
+
+static void note_start(const char *plugin) {
+    char name[256];
+    snprintf(name, sizeof name, "%s.count", plugin);
+    FILE *file = open_beside_activations(name, "ab");
+    if (file != NULL) {
+        fputc('x', file);
+        fclose(file);
+    }
+}
+
+/** Starts as the files beside the activations have plugin start: slowly, or to end its process a while after. */
+static void misbehave(const char *plugin) {
+    static long crashes_after;
+    static runtime_thread crashing;
+    note_start(plugin);
+    runtime_pause_milliseconds(number_of(plugin, "slow"));
+    crashes_after = number_of(plugin, "crash");
+    if (crashes_after != NO_NUMBER) {
+        runtime_thread_start(&crashing, crash, &crashes_after);
+    }
 }
 
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
@@ -184,6 +290,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         *reason = "the plugin's manifest cannot be read from its context";
         return WEIVEL_C_ENTRY_FAILED;
     }
+    misbehave(manifest->import_name);
     if (lists(&manifest->capabilities.provides, CAPABILITY) &&
         weivel_c_context_provide_capability(context, CAPABILITY, &numbers, NULL, NULL) != WEIVEL_C_STATUS_OK) {
         *reason = CAPABILITY " could not be provided";
@@ -205,6 +312,9 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
         door.stopping = 1;
         runtime_thread_join(&door.thread);
         close_socket(door.listener);
+        for (size_t index = 0; index < MOST_CONNECTIONS; index++) {
+            finish_connection(&door.connections[index]);
+        }
         door.listening = 0;
     }
     return WEIVEL_C_ENTRY_DONE;

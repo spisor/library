@@ -6,6 +6,10 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "cache_refusal.h"
+#include "session_repairs.h"
+
+#define WAITING_FIX "close every window of the loader, then start it again"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -38,18 +42,15 @@ static int add_text(cJSON *texts, const char *text) {
     return 1;
 }
 
-/** The languages whose endpoint this start plans with, the front door's every exporting one; NULL out of memory. */
-static cJSON *named_languages(const char *language, const cJSON *crossings, int front) {
+/** Every exporting language of the session, whose endpoints the front door's start names; NULL out of memory. */
+static cJSON *exporting_languages(const cJSON *crossings) {
     cJSON *languages = cJSON_CreateArray();
-    int built = languages != NULL && (front || cJSON_GetArraySize(member(crossings, "exports")) == 0 ||
-                                      add_text(languages, language));
     const cJSON *each;
-    cJSON_ArrayForEach(each, (front ? member(crossings, "exporting") : member(crossings, "imports"))) {
-        built = built && add_text(languages, front ? each->string : runtime_json_text(each, "layer"));
-    }
-    if (!built) {
-        cJSON_Delete(languages);
-        return NULL;
+    cJSON_ArrayForEach(each, member(crossings, "exporting")) {
+        if (languages != NULL && !add_text(languages, each->string)) {
+            cJSON_Delete(languages);
+            languages = NULL;
+        }
     }
     return languages;
 }
@@ -63,15 +64,58 @@ static int is_settled(const runtime_session_place *place, const runtime_crossing
     return settled;
 }
 
-/** The session's wire record naming every endpoint this start plans with; NULL with *refusal set or out of memory. */
-static cJSON *session_wire(const runtime_session_place *place, const runtime_crossing_session *session, int front,
-                           const cJSON *crossings, cJSON **refusal) {
-    cJSON *languages = named_languages(session->language, crossings, front);
-    cJSON *wire = languages == NULL ? NULL
-                  : front           ? runtime_make_session_wire(place, languages, refusal)
-                                    : runtime_read_session_wire(place, languages, refusal);
+/** The wire record naming every endpoint the front door plans with; NULL with *refusal set or out of memory. */
+static cJSON *made_wire(const runtime_session_place *place, const cJSON *crossings, cJSON **refusal) {
+    cJSON *languages = exporting_languages(crossings);
+    cJSON *wire = languages == NULL ? NULL : runtime_make_session_wire(place, languages, refusal);
     cJSON_Delete(languages);
     return wire;
+}
+
+/** {<language>: true} of each other layer wire names no endpoint of, so that this one cannot import from it. */
+static cJSON *unnamed_layers(const runtime_crossing_session *session, const cJSON *wire) {
+    cJSON *unnamed = cJSON_CreateObject();
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, session->described) {
+        const char *language = runtime_json_text(plugin, "language");
+        int added = language == NULL || strcmp(language, session->language) == 0 || member(unnamed, language) != NULL ||
+                    member(member(wire, "endpoints"), language) != NULL;
+        if (unnamed != NULL && !added && cJSON_AddTrueToObject(unnamed, language) == NULL) {
+            cJSON_Delete(unnamed);
+            unnamed = NULL;
+        }
+    }
+    return unnamed;
+}
+
+/** The ids of the plugins written in language, joined, freed; NULL when memory runs out. */
+static char *joined_plugins(const cJSON *described, const char *language) {
+    char *joined = runtime_cache_text(&(const char *){""}, 1);
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, described) {
+        const char *written = runtime_json_text(plugin, "language");
+        if (joined != NULL && written != NULL && strcmp(written, language) == 0) {
+            const char *parts[3] = {joined, joined[0] == 0 ? "" : ", ", plugin->string};
+            char *longer = runtime_cache_text(parts, 3);
+            spisor_memory_release(joined);
+            joined = longer;
+        }
+    }
+    return joined;
+}
+
+/** The refusal of a layer other layers would call, whose session was formed without it, marked `waits`. */
+static cJSON *waiting_refusal(const runtime_session_place *place, const runtime_crossing_session *session) {
+    char *plugins = joined_plugins(session->described, session->language);
+    const char *parts[7] = {"until every window of ", place->host_id, " is closed, its session goes on without ", plugins,
+                            ": it was started when there was no ", session->language, " layer"};
+    cJSON *refusal = plugins == NULL ? NULL : runtime_cache_refusal(parts, 7, WAITING_FIX);
+    if (refusal != NULL && cJSON_AddTrueToObject(refusal, "waits") == NULL) {
+        cJSON_Delete(refusal);
+        refusal = NULL;
+    }
+    spisor_memory_release(plugins);
+    return refusal;
 }
 
 static const char *endpoint_of(const cJSON *wire, const char *language) {
@@ -132,7 +176,7 @@ static int add_exports(cJSON *planned, const char *language, const cJSON *crossi
     const cJSON *capabilities = member(crossings, "exports");
     cJSON *exports = cJSON_AddArrayToObject(planned, "exports");
     return exports != NULL && (cJSON_GetArraySize(capabilities) == 0 ||
-                               add_item(exports, planned_export(capabilities, endpoint_of(wire, language))));
+                               add_item(exports, planned_export(capabilities, runtime_layer_endpoint(wire, language))));
 }
 
 static int add_importers(const runtime_session_place *place, cJSON *planned, const cJSON *crossings) {
@@ -154,13 +198,17 @@ static cJSON *published_session(const runtime_crossing_session *session, const c
     const cJSON *exports = member(member(crossings, "exporting"), language);
     cJSON *published = cJSON_CreateObject();
     cJSON *imports = published == NULL ? NULL : cJSON_AddArrayToObject(published, "imports");
+    cJSON *required = imports == NULL ? NULL : cJSON_AddArrayToObject(published, "required");
     const cJSON *import;
-    int built = imports != NULL &&
-                (exports == NULL || cJSON_AddStringToObject(published, "listens", endpoint_of(wire, language)) != NULL) &&
+    int built = required != NULL &&
+                (exports == NULL ||
+                 cJSON_AddStringToObject(published, "listens", runtime_layer_endpoint(wire, language)) != NULL) &&
                 runtime_add_owned(published, "run",
                                   runtime_layer_run(session, language, member(plan, "plugins"), exports));
     cJSON_ArrayForEach(import, member(crossings, "imports")) {
-        built = built && add_text(imports, endpoint_of(wire, runtime_json_text(import, "layer")));
+        const char *endpoint = endpoint_of(wire, runtime_json_text(import, "layer"));
+        built = built && add_text(imports, endpoint) &&
+                (cJSON_GetArraySize(member(import, "required")) == 0 || add_text(required, endpoint));
     }
     if (!built) {
         cJSON_Delete(published);
@@ -184,18 +232,59 @@ static cJSON *planned_crossings(const runtime_session_place *place, const runtim
     return planned;
 }
 
-int runtime_add_session_crossings(const runtime_session_place *place, const runtime_crossing_session *session, int front,
-                                  cJSON *plan, cJSON **refusal) {
-    cJSON *crossings = runtime_plan_crossings(session, refusal);
-    int settled = crossings != NULL && (!front || is_settled(place, session, plan, crossings, refusal));
-    int needs_wire = settled && (crosses(crossings) ||
-                                 (front && cJSON_GetArraySize(member(crossings, "exporting")) > 0));
-    cJSON *wire = needs_wire ? session_wire(place, session, front, crossings, refusal) : NULL;
-    int added = settled && (!needs_wire || wire != NULL);
-    if (added && crosses(crossings)) {
-        added = runtime_add_owned(plan, "crossings", planned_crossings(place, session, plan, crossings, wire));
-    }
+/** Adds to plan what crossings, planned over wire, mean for the layer, unless it crosses into no other; 0 out of memory. */
+static int add_planned(const runtime_session_place *place, const runtime_crossing_session *session, cJSON *plan,
+                       const cJSON *crossings, const cJSON *wire) {
+    return !crosses(crossings) ||
+           runtime_add_owned(plan, "crossings", planned_crossings(place, session, plan, crossings, wire));
+}
+
+static int add_front_door_crossings(const runtime_session_place *place, const runtime_crossing_session *session,
+                                    cJSON *plan, const cJSON *found, cJSON **refusal) {
+    runtime_crossing_session formed = *session;
+    cJSON *left_out = runtime_left_out_layers(found);
+    formed.left_out = left_out;
+    cJSON *crossings = left_out == NULL ? NULL : runtime_plan_crossings(&formed, refusal);
+    int settled = crossings != NULL && is_settled(place, &formed, plan, crossings, refusal);
+    int exports = settled && cJSON_GetArraySize(member(crossings, "exporting")) > 0;
+    cJSON *wire = exports ? made_wire(place, crossings, refusal) : NULL;
+    int added = settled && (!exports || wire != NULL) && add_planned(place, &formed, plan, crossings, wire);
     cJSON_Delete(wire);
     cJSON_Delete(crossings);
+    cJSON_Delete(left_out);
+    return added;
+}
+
+/** Whether the layer could cross as its plugins ask, no matter which layers run; 0 as runtime_plan_crossings refuses. */
+static int can_cross(const runtime_crossing_session *session, cJSON **refusal) {
+    cJSON *crossings = runtime_plan_crossings(session, refusal);
+    cJSON_Delete(crossings);
+    return crossings != NULL;
+}
+
+static int add_later_crossings(const runtime_session_place *place, const runtime_crossing_session *session, cJSON *plan,
+                               const cJSON *wire, cJSON **refusal) {
+    runtime_crossing_session joined = *session;
+    cJSON *left_out = can_cross(session, refusal) ? unnamed_layers(session, wire) : NULL;
+    joined.left_out = left_out;
+    cJSON *crossings = left_out == NULL ? NULL : runtime_plan_crossings(&joined, refusal);
+    int waits = cJSON_GetArraySize(member(crossings, "exports")) > 0 &&
+                runtime_layer_endpoint(wire, session->language) == NULL;
+    if (waits) {
+        *refusal = waiting_refusal(place, session);
+    }
+    int added = crossings != NULL && !waits && add_planned(place, &joined, plan, crossings, wire);
+    cJSON_Delete(crossings);
+    cJSON_Delete(left_out);
+    return added;
+}
+
+int runtime_add_session_crossings(const runtime_session_place *place, const runtime_crossing_session *session, int front,
+                                  cJSON *plan, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *found = runtime_session_wire(place, &out_of_memory);
+    int added = !out_of_memory && (front ? add_front_door_crossings(place, session, plan, found, refusal)
+                                         : add_later_crossings(place, session, plan, found, refusal));
+    cJSON_Delete(found);
     return added;
 }

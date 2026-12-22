@@ -346,7 +346,7 @@ static inline void publish_front_door(const cJSON *front, double pid, const char
     cJSON *environment = cJSON_CreateObject();
     runtime_processes_publication publication = {state, LOADER, pid, refused == NULL ? environment : NULL, refused,
                                                  refused == NULL ? NULL : "mend it", 0,
-                                                 value_at(front, "plan/crossings/session"), NULL};
+                                                 value_at(front, "plan/crossings/session"), NULL, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
     cJSON_Delete(refusal);

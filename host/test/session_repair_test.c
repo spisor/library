@@ -1,0 +1,496 @@
+/**
+ * @file
+ * What a session of two layers does while its windows stay open: a layer that crashes for ever, one nobody has to have,
+ * one that hangs, a machine that slept, a plugin installed or updated meanwhile, and an application closed during a
+ * repair. Each is judged by what the application is answered through the front door, long answers included, and by what
+ * its window is told.
+ */
+
+#include "session/session_world.h"
+
+#if defined(_WIN32)
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <signal.h>
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
+
+#define THIRD_PROVIDER "numbers-third"
+#define THIRD_LANGUAGE "fixture-three"
+#define ONLY_CONSUMER "[\"" CONSUMER "\"]"
+#define WITH_OWN "[\"" CONSUMER "\", \"" OWN_PROVIDER "\"]"
+#define EVERY_PLUGIN "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\"]"
+/** The most starts of a crashing layer: the session's own and the repairs a layer gets. */
+#define MOST_STARTS 4
+#define CRASHING_MILLISECONDS 45000
+#define HANGING_MILLISECONDS 45000
+#define SLEEP_MILLISECONDS 22000
+#define FAILURE_MILLISECONDS 3000
+#define CLOSE_MILLISECONDS 2000
+
+static void tell_plugin(const host_world *world, const char *plugin, const char *kind, const char *value) {
+    char name[256];
+    snprintf(name, sizeof name, "activations.txt.%s.%s", plugin, kind);
+    write_in(world->base.root, name, value);
+}
+
+static void stop_telling(const host_world *world, const char *plugin, const char *kind) {
+    char name[256];
+    snprintf(name, sizeof name, "activations.txt.%s.%s", plugin, kind);
+    char *path = runtime_joined(world->base.root, name);
+    CHECK(remove(path) == 0);
+    spisor_memory_release(path);
+}
+
+static size_t starts_of(const host_world *world, const char *plugin) {
+    char name[256];
+    snprintf(name, sizeof name, "activations.txt.%s.count", plugin);
+    char *path = runtime_joined(world->base.root, name);
+    char *text = read_text_file(path);
+    size_t starts = strlen(text);
+    spisor_memory_release(text);
+    spisor_memory_release(path);
+    return starts;
+}
+
+static size_t times_in(const char *text, const char *part) {
+    size_t times = 0;
+    for (const char *at = strstr(text, part); at != NULL; at = strstr(at + 1, part)) {
+        times++;
+    }
+    return times;
+}
+
+/** Expects what the window was told so far to name part exactly as often as said. */
+static void expect_told(const window *opened, const char *part, size_t times, const char *label) {
+    char *told = read_text_file(opened->launcher.err_path);
+    if (times_in(told, part) != times) {
+        fprintf(stderr, "%s: expected \"%s\" %u times in \"%s\"\n", label, part, (unsigned)times, told);
+        check_failures++;
+    }
+    spisor_memory_release(told);
+}
+
+static int is_reachable(void) {
+    char text[64];
+    return is_answered(text, sizeof text);
+}
+
+/** Opens a window, which its front door has to answer whatever it answers. */
+static void open_reachable(host_world *world, window *opened, const char *tag) {
+    double since = runtime_now_milliseconds();
+    start_window(world, opened, tag);
+    CHECK(has_application(world, opened, since));
+    CHECK(is_reachable());
+}
+
+static int awaits(int (*condition)(const host_world *), const host_world *world, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (!condition(world)) {
+        if (runtime_now_milliseconds() - since > milliseconds) {
+            return 0;
+        }
+        runtime_pause_milliseconds(50);
+    }
+    return 1;
+}
+
+/** The version of plugin the layer of identity runs, freed. */
+static char *version_run(const host_world *world, const char *identity, const char *plugin) {
+    char name[256];
+    snprintf(name, sizeof name, "processes/%s.ready.json", identity);
+    cJSON *record = json_in(world->base.state, name);
+    const cJSON *session = cJSON_GetObjectItemCaseSensitive(record, "session");
+    const cJSON *plugins = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(session, "run"), "plugins");
+    char *version = copy_text(text_at(plugins, plugin) == NULL ? "" : text_at(plugins, plugin));
+    cJSON_Delete(record);
+    return version;
+}
+
+static void expect_version(const host_world *world, const char *identity, const char *plugin, const char *version) {
+    char *run = version_run(world, identity, plugin);
+    check_text(run, version, plugin);
+    spisor_memory_release(run);
+}
+
+/** Has the process met under pid stand still or go on, as a hanging program or a sleeping machine's does. */
+static void hold_still(long pid, int still) {
+    CHECK(is_met_running(pid));
+#if defined(_WIN32)
+    typedef LONG(NTAPI * whole_process)(HANDLE);
+    HANDLE process = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, (DWORD)pid);
+    whole_process change = (whole_process)(void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll"),
+                                                                        still ? "NtSuspendProcess" : "NtResumeProcess");
+    CHECK(process != NULL && change != NULL && change(process) >= 0);
+    CloseHandle(process);
+#else
+    CHECK(kill((pid_t)pid, still ? SIGSTOP : SIGCONT) == 0);
+#endif
+}
+
+/** A provider in a language the session has no layer of is installed: windows go on opening, and it comes in later. */
+static void a_layer_installed_while_a_window_is_open_waits_until_all_are_closed(void) {
+    host_world world;
+    window windows[4];
+    long process = 0;
+    char text[64];
+    const char *extra[] = {"--plugin", PROVIDER, NULL};
+    install_session_world_requiring(&world, "installed", WITH_OWN);
+    open_reachable(&world, &windows[0], "one");
+    long front = layer_pid(&world, LOADER_ID);
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    socket_handle running = asks("6000 own\n");
+    open_reachable(&world, &windows[1], "two");
+    open_reachable(&world, &windows[2], "three");
+    CHECK(hears(running, text, sizeof text) && strncmp(text, "12000 ", 6) == 0);
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    CHECK(!is_doubled("21 other\n", &process));
+    expect_told(&windows[1], PROVIDER, 1, "the second window names the plugin that waits");
+    expect_told(&windows[1], "every window", 1, "and what brings it in");
+    expect_told(&windows[2], PROVIDER, 1, "the third window too");
+    for (size_t index = 0; index < 3; index++) {
+        close_window(&world, &windows[index]);
+    }
+    expect_session_ended(&world, front, layer_pid(&world, PROVIDER_IDENTITY));
+    open_reachable(&world, &windows[3], "four");
+    CHECK(is_doubled("21 other\n", &process));
+    expect_told(&windows[3], PROVIDER, 0, "nothing waits any more");
+    close_window(&world, &windows[3]);
+    end_world(&world);
+}
+
+static void a_new_front_door_brings_in_what_was_installed_while_windows_are_open(void) {
+    host_world world;
+    window windows[2];
+    const char *extra[] = {"--plugin", PROVIDER, NULL};
+    install_session_world_requiring(&world, "installed-front", ONLY_CONSUMER);
+    open_reachable(&world, &windows[0], "one");
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    open_reachable(&world, &windows[1], "two");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(repaired_after() >= 0);
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
+/** The provider ends its process after milliseconds, each time: it is given up, once said, and the rest goes on. */
+static void a_layer_that_crashes_for_ever_is_given_up(const char *milliseconds, const char *label) {
+    host_world world;
+    window windows[3];
+    long process = 0;
+    int asked = 0;
+    int unanswered = 0;
+    int unanswered_late = 0;
+    install_session_world(&world, label);
+    open_window(&world, &windows[0], "one");
+    open_window(&world, &windows[1], "two");
+    tell_plugin(&world, PROVIDER, "crash", milliseconds);
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    double since = runtime_now_milliseconds();
+    while (runtime_now_milliseconds() - since < CRASHING_MILLISECONDS) {
+        int missed = !is_reachable();
+        asked++;
+        unanswered += missed;
+        unanswered_late += missed && runtime_now_milliseconds() - since > CRASHING_MILLISECONDS / 2;
+        runtime_pause_milliseconds(50);
+    }
+    size_t starts = starts_of(&world, PROVIDER);
+    printf("a provider crashing %s ms after each start: %u starts, %d of %d asks not answered\n", milliseconds,
+           (unsigned)starts, unanswered, asked);
+    CHECK(starts <= MOST_STARTS);
+    CHECK(unanswered * 10 < asked);
+    CHECK(unanswered_late == 0);
+    expect_told(&windows[0], PROVIDER, 1, "the first window names what stays away");
+    expect_told(&windows[1], PROVIDER, 1, "the second window too");
+    open_reachable(&world, &windows[2], "three");
+    expect_told(&windows[2], PROVIDER, 1, "a window opened later too");
+    CHECK(starts_of(&world, PROVIDER) == starts);
+    stop_telling(&world, PROVIDER, "crash");
+    long front = layer_pid(&world, LOADER_ID);
+    for (size_t index = 0; index < 3; index++) {
+        close_window(&world, &windows[index]);
+    }
+    expect_session_ended(&world, front, layer_pid(&world, PROVIDER_IDENTITY));
+    open_window(&world, &windows[0], "again");
+    CHECK(reaches_the_provider(&process));
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
+/** Its consumer has another provider: calls to it fail at once, the others' go on, and no layer starts anew. */
+static void a_layer_nobody_has_to_have_ends_alone(void) {
+    host_world world;
+    window windows[2];
+    char text[64];
+    long process = 0;
+    install_session_world_requiring(&world, "optional", EVERY_PLUGIN);
+    open_reachable(&world, &windows[0], "one");
+    CHECK(is_doubled("21 other\n", &process));
+    long front = layer_pid(&world, LOADER_ID);
+    long exporter = layer_pid(&world, PROVIDER_IDENTITY);
+    socket_handle own = asks("8000 own\n");
+    socket_handle other = asks("9000 other\n");
+    runtime_pause_milliseconds(500);
+    double since = runtime_now_milliseconds();
+    kill_pid(exporter);
+    CHECK(hears(other, text, sizeof text));
+    CHECK(strncmp(text, "failed ", 7) == 0 && runtime_now_milliseconds() - since < FAILURE_MILLISECONDS);
+    CHECK(hears(own, text, sizeof text) && strncmp(text, "16000 ", 6) == 0);
+    CHECK(is_doubled("21\n", &process) && process == front);
+    CHECK(!is_doubled("21 other\n", &process));
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    expect_told(&windows[0], PROVIDER, 1, "the window names what ended");
+    open_reachable(&world, &windows[1], "two");
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    expect_told(&windows[1], PROVIDER, 1, "a window opened later too");
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    expect_session_ended(&world, front, exporter);
+    open_reachable(&world, &windows[0], "again");
+    CHECK(is_doubled("21 other\n", &process));
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
+static void a_layer_that_hangs_is_replaced_and_ended(const char *identity, const char *label) {
+    host_world world;
+    window only;
+    long process = 0;
+    install_session_world(&world, label);
+    open_window(&world, &only, "one");
+    long hanging = layer_pid(&world, identity);
+    double since = runtime_now_milliseconds();
+    hold_still(hanging, 1);
+    CHECK(gone_within(hanging, HANGING_MILLISECONDS));
+    while (!is_met_running(hanging) && !reaches_the_provider(&process) &&
+           runtime_now_milliseconds() - since < HANGING_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+    }
+    CHECK(reaches_the_provider(&process));
+    printf("%s hung: the window was answered again after %.0f ms\n", identity, runtime_now_milliseconds() - since);
+    stop_if_alive(hanging);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+static void closing_the_application_ends_a_repair(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "closing");
+    open_window(&world, &only, "one");
+    long front = layer_pid(&world, LOADER_ID);
+    tell_plugin(&world, PROVIDER, "slow", "8000");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    runtime_pause_milliseconds(3000);
+    double since = runtime_now_milliseconds();
+    close_window(&world, &only);
+    double took = runtime_now_milliseconds() - since;
+    printf("closed during a repair, the launch answered after %.0f ms\n", took);
+    CHECK(took < CLOSE_MILLISECONDS);
+    expect_session_ended(&world, front, layer_pid(&world, PROVIDER_IDENTITY));
+    expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    finish_world(&world);
+}
+
+/** The front door was ended hard, so its record stays, and its id is this test's now. */
+static void a_reused_id_is_no_importer(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "reused");
+    open_window(&world, &only, "one");
+    long front = layer_pid(&world, LOADER_ID);
+    long exporter = layer_pid(&world, PROVIDER_IDENTITY);
+    kill_child(&only.launcher.child);
+    release_child(&only.launcher.child);
+    kill_pid(front);
+    release_application(&world, "one");
+    cJSON *record = json_in(world.base.state, "processes/" LOADER_ID ".ready.json");
+    cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "pid"), (double)current_process_id());
+    char *text = cJSON_PrintUnformatted(record);
+    write_in(world.base.state, "processes/" LOADER_ID ".ready.json", text);
+    CHECK(gone_within(exporter, END_MILLISECONDS));
+    stop_if_alive(exporter);
+    cJSON_free(text);
+    cJSON_Delete(record);
+    finish_world(&world);
+}
+
+/** Every process of the session stood still for longer than a stamp is good for, then a window opens at once. */
+static void a_window_opened_as_the_machine_wakes_keeps_the_session(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "sleeping");
+    open_window(&world, &windows[0], "one");
+    long front = layer_pid(&world, LOADER_ID);
+    long exporter = layer_pid(&world, PROVIDER_IDENTITY);
+    long launcher = windows[0].launcher.child.pid;
+    meet_process(launcher);
+    hold_still(launcher, 1);
+    hold_still(front, 1);
+    hold_still(exporter, 1);
+    runtime_pause_milliseconds(SLEEP_MILLISECONDS);
+    start_window(&world, &windows[1], "two");
+    hold_still(launcher, 0);
+    runtime_pause_milliseconds(500);
+    hold_still(exporter, 0);
+    hold_still(front, 0);
+    CHECK(has_application(&world, &windows[1], runtime_now_milliseconds()));
+    runtime_pause_milliseconds(3000);
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    CHECK(layer_pid(&world, PROVIDER_IDENTITY) == exporter);
+    CHECK(is_met_running(front) && is_met_running(exporter));
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
+static void publish_second_versions(host_world *world) {
+    list_numbers_plugin(world, CONSUMER, "2.0.0", "c", "{\"consumes\": [\"session.numbers\"]}");
+    list_numbers_plugin(world, PROVIDER, "2.0.0", SECOND_LANGUAGE, PROVIDES_NUMBERS);
+    write_catalog(&world->base);
+}
+
+static int runs_second_versions(const host_world *world) {
+    char *consumer = version_run(world, LOADER_ID, CONSUMER);
+    char *provider = version_run(world, PROVIDER_IDENTITY, PROVIDER);
+    long process = 0;
+    int both = strcmp(consumer, "2.0.0") == 0 && strcmp(provider, "2.0.0") == 0 && reaches_the_provider(&process);
+    spisor_memory_release(provider);
+    spisor_memory_release(consumer);
+    return both;
+}
+
+/** Plugins updated while windows are open: those go on at the version they run, and the next session runs the new. */
+static void an_update_while_windows_are_open_comes_with_the_next_session(void) {
+    host_world world;
+    window windows[3];
+    install_session_world(&world, "updating");
+    open_window(&world, &windows[0], "one");
+    long front = layer_pid(&world, LOADER_ID);
+    long exporter = layer_pid(&world, PROVIDER_IDENTITY);
+    publish_second_versions(&world);
+    CHECK(world_install(&world, NULL, world.bin) == 0);
+    open_window(&world, &windows[1], "two");
+    CHECK(layer_pid(&world, LOADER_ID) == front && layer_pid(&world, PROVIDER_IDENTITY) == exporter);
+    expect_version(&world, LOADER_ID, CONSUMER, "1.0.0");
+    expect_version(&world, PROVIDER_IDENTITY, PROVIDER, "1.0.0");
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    expect_session_ended(&world, front, exporter);
+    open_window(&world, &windows[2], "three");
+    CHECK(runs_second_versions(&world));
+    close_window(&world, &windows[2]);
+    end_world(&world);
+}
+
+/** Repaired after an update, the session runs one version of each plugin in both layers, never a mixture. */
+static void a_session_repaired_after_an_update_is_whole(const char *identity, const char *label) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, label);
+    open_window(&world, &windows[0], "one");
+    publish_second_versions(&world);
+    CHECK(world_install(&world, NULL, world.bin) == 0);
+    kill_pid(layer_pid(&world, identity));
+    CHECK(repaired_after() >= 0);
+    CHECK(awaits(runs_second_versions, &world, REPAIR_MILLISECONDS));
+    open_window(&world, &windows[1], "two");
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
+/** A front door that ends for ever leaves its windows without plugins, said once, and is not started again and again. */
+static void a_front_door_that_crashes_for_ever_is_given_up(void) {
+    host_world world;
+    window only;
+    char text[64];
+    install_session_world(&world, "crashing-front");
+    open_window(&world, &only, "one");
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    runtime_pause_milliseconds(CRASHING_MILLISECONDS);
+    size_t starts = starts_of(&world, CONSUMER);
+    CHECK(starts <= MOST_STARTS);
+    CHECK(!is_answered(text, sizeof text));
+    expect_told(&only, "lost its plugins", 1, "the window is told");
+    stop_telling(&world, CONSUMER, "crash");
+    close_window(&world, &only);
+    open_window(&world, &only, "again");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** A repair reads the layers again, so a plugin installed since, in a language this window knows no layer of, runs. */
+static void a_repair_brings_in_a_layer_no_window_knew(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    const char *extra[] = {"--plugin", THIRD_PROVIDER, NULL};
+    install_session_world(&world, "enabled");
+    list_numbers_plugin(&world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
+    list_c_host_program_as(&world, THIRD_LANGUAGE);
+    write_catalog(&world.base);
+    open_window(&world, &only, "one");
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(repaired_after() >= 0);
+    long third = layer_pid(&world, LOADER_ID "." THIRD_LANGUAGE);
+    CHECK(third != 0 && is_met_running(third));
+    CHECK(reaches_the_provider(&process));
+    close_window(&world, &only);
+    CHECK(gone_within(third, END_MILLISECONDS));
+    stop_if_alive(third);
+    end_world(&world);
+}
+
+static int is_asked(const char *only, const char *name) {
+    return only == NULL || strcmp(only, name) == 0;
+}
+
+/** Each case, or with a word that one alone. */
+int main(int count, char **arguments) {
+    const char *only = count > 1 ? arguments[1] : NULL;
+    user_path_guard guard;
+#if defined(_WIN32)
+    WSADATA data;
+    WSAStartup(MAKEWORD(2, 2), &data);
+#endif
+    guard_user_path(&guard);
+    if (is_asked(only, "installed")) {
+        a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
+        a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
+        a_repair_brings_in_a_layer_no_window_knew();
+    }
+    if (is_asked(only, "crashing")) {
+        a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
+        a_layer_that_crashes_for_ever_is_given_up("0", "crashing-at-once");
+        a_front_door_that_crashes_for_ever_is_given_up();
+    }
+    if (is_asked(only, "optional")) {
+        a_layer_nobody_has_to_have_ends_alone();
+    }
+    if (is_asked(only, "hanging")) {
+        a_layer_that_hangs_is_replaced_and_ended(PROVIDER_IDENTITY, "hanging-exporter");
+        a_layer_that_hangs_is_replaced_and_ended(LOADER_ID, "hanging-front");
+    }
+    if (is_asked(only, "closing")) {
+        closing_the_application_ends_a_repair();
+    }
+    if (is_asked(only, "reused")) {
+        a_reused_id_is_no_importer();
+    }
+    if (is_asked(only, "sleeping")) {
+        a_window_opened_as_the_machine_wakes_keeps_the_session();
+    }
+    if (is_asked(only, "updating")) {
+        an_update_while_windows_are_open_comes_with_the_next_session();
+        a_session_repaired_after_an_update_is_whole(PROVIDER_IDENTITY, "updated-exporter");
+        a_session_repaired_after_an_update_is_whole(LOADER_ID, "updated-front");
+    }
+    expect_user_path_unchanged(&guard);
+    return check_summary("session_repair_test");
+}

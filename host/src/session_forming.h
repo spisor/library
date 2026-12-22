@@ -1,0 +1,44 @@
+#ifndef HOST_SESSION_FORMING_H
+#define HOST_SESSION_FORMING_H
+
+#include "launch_session.h"
+#include "session_look.h"
+#include "session_wire.h"
+#include "spisor/lock.h"
+
+/**
+ * @file
+ * Making a session whole: a launch joins every layer that runs, so none leaves for want of a holder, then keeps each
+ * that still belongs to the session and starts the others, the front door first and each once the one before has planned
+ * its run. A living front door is never replaced for a layer it was started without: that one is left out.
+ */
+
+/** Whether the session is being closed, which ends every wait of its watch. */
+int host_is_stopping(launch_session *session);
+
+/** What a launch or a repair may take in all: what one layer may take to be ready, for each of its layers. */
+double host_forming_milliseconds(const launch_session *session);
+
+/** Takes the loader's launch lock before deadline; NULL with *refusal set, or stopped or out of memory. */
+spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal);
+
+/** Makes holder a holder of each layer that runs, starting none; 0 with *refusal set or out of memory. */
+int host_join_layers(launch_session *session, double holder, cJSON **refusal);
+
+/** Holds layer, a new process taking the place of the one replaced, 0 for none; 0 as a hold refuses. */
+int host_hold_layer(launch_session *session, const cJSON *layer, double replaced, cJSON **refusal);
+
+/**
+ * With the launch lock held and every layer that runs joined: takes what ended from the wire record, leaves out what the
+ * session goes on without, and starts the rest, each once the one before has planned; 0 with *refusal set, or stopped or
+ * out of memory.
+ */
+int host_form_layers(launch_session *session, double deadline, cJSON **refusal);
+
+/** Waits for every layer not left out to be ready: the front door's environment; NULL as host_form_layers. */
+cJSON *host_await_session(launch_session *session, int warns, double deadline, cJSON **refusal);
+
+/** Forms the session as a launch does, waiting for it whole; the front door's environment, NULL as host_form_layers. */
+cJSON *host_launch_layers(launch_session *session, cJSON **refusal);
+
+#endif

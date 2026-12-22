@@ -6,8 +6,9 @@
 /**
  * @file
  * What the layers of one session tell each other: a layer that crosses into others publishes, in every ready record of
- * its run, `session`: {listens?, imports, run, uncrossed?}, the endpoint it listens at, absent for one that serves
- * nothing, the endpoints it connected to, what it runs, and true for one whose program is too old to do either. An
+ * its run, `session`: {listens?, imports, required, run, uncrossed?}, the endpoint it listens at, absent for one that
+ * serves nothing, the endpoints it connected to, those of them its plugins cannot do without, what it runs, and true for
+ * one whose program is too old to do either. An
  * endpoint is named anew for every run that listens, so it names that run, and a layer belongs to a session when the
  * endpoints it names are those the session's wire record holds.
  */
@@ -25,6 +26,12 @@ typedef struct runtime_session_layer {
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer);
 
 void runtime_free_session_layer(runtime_session_layer *layer);
+
+/**
+ * Whether the process that wrote the ready record record still runs, no matter whether it says so lately: judged by its
+ * start too, so not by another process given its id since.
+ */
+int runtime_is_writer_running(const cJSON *record);
 
 /** The `session` the layer published, NULL when it crosses into no other or published none yet. */
 const cJSON *runtime_layer_session(const runtime_session_layer *layer);
@@ -45,6 +52,9 @@ int runtime_is_layer_whole(const runtime_session_layer *layer, const char *langu
 
 /** The process that wrote the ready record of identity as {pid, session}, whichever runs now; NULL for none. */
 cJSON *runtime_read_ready_record(const char *state, const char *identity, int *out_of_memory);
+
+/** Whether the layer, running, cannot do without what it imports from endpoint. */
+int runtime_requires_endpoint(const runtime_session_layer *layer, const char *endpoint);
 
 /**
  * Whether a process still running, held or not, wrote identity's ready record and imports from endpoint; taken to when

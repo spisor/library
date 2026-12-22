@@ -214,7 +214,7 @@ set_target_properties(runtime_updates PROPERTIES POSITION_INDEPENDENT_CODE ON C_
 spisor_strict_warnings(runtime_updates)
 
 set(runtime_processes_sources src/holders.c src/holders_lock.c src/process_start.c src/processes.c
-    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/session_layers.c)
+    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/session_layers.c src/session_repairs.c)
 if(WIN32)
     list(APPEND runtime_processes_sources src/command_line_windows.c src/session_endpoint_windows.c
         src/windows_process.c)

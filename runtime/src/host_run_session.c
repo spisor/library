@@ -20,6 +20,8 @@
 #include "processes.h"
 #include "processes_ready.h"
 #include "session_layers.h"
+#include "session_repairs.h"
+#include "session_wire.h"
 #include "thread.h"
 
 #if defined(_WIN32)
@@ -31,8 +33,12 @@
 #endif
 
 #define POLL_MILLISECONDS 20
-/** How long a run waits for the one before it to give up its port and files, past which it takes its chance. */
-#define PREDECESSOR_MILLISECONDS 5000.0
+/** How long a run waits for the one before it to finish and give up its port and files, past which it ends it. */
+#define PREDECESSOR_MILLISECONDS 10000.0
+/** How long an ended process may take to be gone. */
+#define ENDING_MILLISECONDS 2000.0
+/** How many looks in a row a run that cannot do without a lost layer waits to hear that a launch repairs it. */
+#define LOOKS_BEFORE_UNREPAIRED 3
 /** How many looks in a row must find an exporter's process unstamped before its process id counts as another's. */
 #define LOOKS_BEFORE_LOST 20
 /** What a look counts for that finds the exporter's record gone, so two of them settle it. */
@@ -42,8 +48,12 @@
     "update or reinstall the plugins and the libraries they share, so both layers hold the same versions, then " \
     "start the loader again with spisor-host launch"
 
-static const cJSON *member(const cJSON *object, const char *name) {
+static cJSON *member_of(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
+}
+
+static const cJSON *member(const cJSON *object, const char *name) {
+    return member_of(object, name);
 }
 
 static const char *state_of(const runtime_host_run *run) {
@@ -70,7 +80,7 @@ int runtime_run_uncrossed(runtime_host_run *run) {
 
 void runtime_publish_run_refusal(const runtime_host_run *run, const char *message, const char *fix) {
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(), NULL, message,
-                                                 fix, 0, runtime_run_session(run), NULL};
+                                                 fix, 0, runtime_run_session(run), NULL, 0};
     cJSON *unpublished = NULL;
     if (run->mode == WEIVEL_STANDARD_HOST_SERVE && !run->in_process) {
         runtime_processes_ready(&publication, &unpublished);
@@ -81,28 +91,44 @@ void runtime_publish_run_refusal(const runtime_host_run *run, const char *messag
 /** Whether the process that wrote record still runs and is another than this one. */
 static int is_another_running(const cJSON *record) {
     double pid = runtime_number_or_nan(record, "pid");
-    return !isnan(pid) && pid != (double)current_process_id() && runtime_process_is_alive(pid);
+    return !isnan(pid) && pid != (double)current_process_id() && runtime_is_writer_running(record);
 }
 
-/** @implNote A run that ends takes its ready record away once its plugins gave up what they held, before it exits. */
-static int awaits_predecessor(const runtime_host_run *run) {
-    double until = runtime_clock_milliseconds() + PREDECESSOR_MILLISECONDS;
+/**
+ * Waits milliseconds for the run before this one to end: 1 once it did, 0 while it runs, the process that wrote its
+ * record then ended when ends is set, -1 when memory runs out.
+ *
+ * @implNote A run that ends takes its ready record away once its plugins gave up what they held, before it exits.
+ */
+static int is_predecessor_gone(const runtime_host_run *run, double milliseconds, int ends) {
+    double until = runtime_clock_milliseconds() + milliseconds;
     int out_of_memory = 0;
+    int runs = 1;
     int waits = 1;
-    while (waits && !out_of_memory) {
+    while (waits) {
         cJSON *record = runtime_read_ready_record(state_of(run), run->run_id, &out_of_memory);
-        waits = is_another_running(record) && runtime_clock_milliseconds() < until;
+        runs = is_another_running(record);
+        waits = runs && !out_of_memory && runtime_clock_milliseconds() < until;
+        if (runs && !waits && ends) {
+            runtime_end_process(runtime_number_or_nan(record, "pid"), runtime_number_or_nan(record, "started"));
+        }
         cJSON_Delete(record);
         if (waits) {
             runtime_pause_milliseconds(POLL_MILLISECONDS);
         }
     }
-    return !out_of_memory;
+    return out_of_memory ? -1 : !runs;
+}
+
+/** Waits for the run before this one to end, ending one that does not; 0 when memory runs out. */
+static int awaits_predecessor(const runtime_host_run *run) {
+    int gone = is_predecessor_gone(run, PREDECESSOR_MILLISECONDS, 1);
+    return gone == 0 ? is_predecessor_gone(run, ENDING_MILLISECONDS, 0) >= 0 : gone > 0;
 }
 
 static int published_planned(const runtime_host_run *run, cJSON **refusal) {
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(), NULL, NULL,
-                                                 NULL, 1, runtime_run_session(run), NULL};
+                                                 NULL, 1, runtime_run_session(run), NULL, 0};
     return runtime_processes_ready(&publication, refusal);
 }
 
@@ -133,7 +159,7 @@ static exporter_state exporter_of(const runtime_host_run *run, const char *langu
         *refusal = exporter_refusal(run, language, import, refused, runtime_json_text(record, "fix"));
         return EXPORTER_FAILED;
     }
-    if (!runtime_process_is_alive(runtime_number_or_nan(record, "pid"))) {
+    if (!runtime_is_writer_running(record)) {
         *refusal = exporter_refusal(run, language, import, "it ended before it was ready", NULL);
         return EXPORTER_FAILED;
     }
@@ -157,10 +183,12 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
     exporter_state found = EXPORTER_STARTING;
     int out_of_memory = 0;
     double pid = NAN;
+    double started = NAN;
     while (found == EXPORTER_STARTING && !out_of_memory) {
         cJSON *record = runtime_read_ready_record(state_of(run), runtime_json_text(import, "identity"), &out_of_memory);
         found = out_of_memory ? EXPORTER_FAILED : exporter_of(run, language, import, record, refusal);
         pid = runtime_number_or_nan(record, "pid");
+        started = runtime_number_or_nan(record, "started");
         cJSON_Delete(record);
         if (found == EXPORTER_STARTING && runtime_clock_milliseconds() - looked >= RUNTIME_SESSION_WATCH_MILLISECONDS) {
             looked = runtime_clock_milliseconds();
@@ -173,7 +201,8 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
             runtime_pause_milliseconds(POLL_MILLISECONDS);
         }
     }
-    return found == EXPORTER_READY && cJSON_AddNumberToObject(import, "pid", pid) != NULL;
+    return found == EXPORTER_READY && cJSON_AddNumberToObject(import, "pid", pid) != NULL &&
+           (isnan(started) || cJSON_AddNumberToObject(import, "started", started) != NULL);
 }
 
 int runtime_run_meets_session(runtime_host_run *run, const char *language, cJSON **refusal) {
@@ -263,7 +292,7 @@ static unsigned missing_looks(const runtime_host_run *run, const cJSON *import) 
     const char *identity = runtime_json_text(import, "identity");
     int out_of_memory = 0;
     runtime_session_layer layer;
-    if (!runtime_process_is_alive(runtime_number_or_nan(import, "pid"))) {
+    if (!runtime_is_writer_running(import)) {
         return LOOKS_BEFORE_LOST;
     }
     cJSON *record = runtime_read_ready_record(state_of(run), identity, &out_of_memory);
@@ -290,25 +319,61 @@ static int is_replaced(const runtime_host_run *run) {
     return replaced;
 }
 
+/** The number of import's name counted up by more, from 0 again once more is 0; the old one out of memory. */
+static unsigned counted(cJSON *import, const char *name, unsigned more) {
+    double before = runtime_number_or_nan(import, name);
+    unsigned count = more == 0 ? 0 : (isnan(before) ? 0 : (unsigned)before) + more;
+    cJSON *kept = member_of(import, name);
+    if (kept != NULL) {
+        (void)cJSON_SetNumberValue(kept, count);
+    } else if (count > 0) {
+        (void)cJSON_AddNumberToObject(import, name, count);
+    }
+    return count;
+}
+
 /**
+ * Whether the layer import names is gone.
+ *
  * @implNote A process id outlives its process when another takes it, and a machine that slept finds every stamp old
  * for a moment, so an exporter whose process runs is lost only after LOOKS_BEFORE_LOST looks without a stamp of it.
  */
+static int is_lost(const runtime_host_run *run, cJSON *import) {
+    return cJSON_IsTrue(member(import, "lost")) ||
+           counted(import, "missing", missing_looks(run, import)) >= LOOKS_BEFORE_LOST;
+}
+
+/** Whether the run can go on without the lost import: nothing needs it, or the launch repairs it or told the user. */
+static int goes_on_without(const runtime_host_run *run, cJSON *import) {
+    runtime_session_place place = {state_of(run), run->host_id, NULL, NULL};
+    int out_of_memory = 0;
+    if (cJSON_GetArraySize(member(import, "required")) == 0) {
+        return 1;
+    }
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    int kept = out_of_memory ||
+               runtime_is_repair_kept(wire, runtime_json_text(import, "layer"), runtime_clock_milliseconds());
+    cJSON_Delete(wire);
+    return counted(import, "unrepaired", kept ? 0 : 1) < LOOKS_BEFORE_UNREPAIRED;
+}
+
 runtime_session_change runtime_run_watches_session(runtime_host_run *run, const char **lost) {
-    const cJSON *import;
-    unsigned most = 0;
+    runtime_session_change change = RUNTIME_SESSION_KEPT;
+    cJSON *import;
     cJSON_ArrayForEach(import, member(runtime_run_crossings(run), "imports")) {
-        unsigned looks = missing_looks(run, import);
-        if (looks > most) {
-            most = looks;
+        if (!is_lost(run, import)) {
+            continue;
+        }
+        if (!goes_on_without(run, import)) {
             *lost = runtime_json_text(import, "layer");
+            return RUNTIME_SESSION_LOST;
+        }
+        if (member(import, "lost") == NULL && change == RUNTIME_SESSION_KEPT && cJSON_AddTrueToObject(import, "lost") != NULL) {
+            *lost = runtime_json_text(import, "layer");
+            change = RUNTIME_SESSION_LESS;
         }
     }
-    run->missing_looks = most == 0 ? 0 : run->missing_looks + most;
-    if (run->missing_looks >= LOOKS_BEFORE_LOST) {
-        return RUNTIME_SESSION_LOST;
-    }
-    return is_replaced(run) ? RUNTIME_SESSION_REPLACED : RUNTIME_SESSION_KEPT;
+    return is_replaced(run) ? RUNTIME_SESSION_REPLACED : change;
 }
 
 int runtime_is_run_needed(const runtime_host_run *run) {

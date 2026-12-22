@@ -1,0 +1,449 @@
+#include "session_repair.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "allocation.h"
+#include "cache_refusal.h"
+#include "host_holds.h"
+#include "host_output.h"
+#include "host_start.h"
+#include "json_members.h"
+#include "processes.h"
+#include "ready_timeout.h"
+#include "runtime/hosts.h"
+#include "session_ending.h"
+#include "session_forming.h"
+#include "session_repairs.h"
+
+#define WATCH_MILLISECONDS 1000.0
+#define REPAIR_MILLISECONDS 100.0
+/** How long a watch waits for the launch lock; past it, whoever holds it is at work on the session. */
+#define LOCK_MILLISECONDS 2000.0
+/** How many looks, WATCH_MILLISECONDS apart, find a layer that runs silent or apart before it counts as ended. */
+#define LOOKS_BEFORE_ENDED 3
+#define GIVEN_UP_FIX "close the application and start it again"
+
+static const char *language_of(const cJSON *layer) {
+    return runtime_json_text(layer, "language");
+}
+
+static const cJSON *front_of(const launch_session *session) {
+    return cJSON_GetArrayItem(session->layers, 0);
+}
+
+static int runs(const layer_look *look) {
+    return look->life == LAYER_STARTING || look->life == LAYER_READY;
+}
+
+double host_watch_milliseconds(const launch_session *session) {
+    return session->repairing ? REPAIR_MILLISECONDS : WATCH_MILLISECONDS;
+}
+
+/** What one look at the whole session found: a layer to repair, or one that runs but silent or apart from the rest. */
+typedef struct session_state {
+    int broken;
+    int doubtful;
+} session_state;
+
+/** Adds to found how layer stands; 0 when memory runs out. */
+static int judge_layer(const launch_session *session, const cJSON *layer, const cJSON *wire, session_state *found) {
+    runtime_repair_state state = runtime_repair_of(wire, language_of(layer));
+    layer_look look;
+    if (state != RUNTIME_REPAIR_NONE) {
+        found->broken = found->broken || state == RUNTIME_REPAIR_AGAIN;
+        return 1;
+    }
+    int looked = host_look_at_layer(session, host_layer_identity(layer), &look);
+    if (looked && !host_is_look_whole(&look, language_of(layer), wire)) {
+        found->doubtful = found->doubtful || runs(&look) || look.life == LAYER_SILENT;
+        found->broken = found->broken || look.life == LAYER_NONE || look.life == LAYER_ENDED;
+    }
+    host_end_look(&look);
+    return looked;
+}
+
+static int judge_session(const launch_session *session, const cJSON *wire, session_state *found) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        if (!judge_layer(session, layer, wire, found)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Counts looks that find a doubtful layer, one per WATCH_MILLISECONDS; whether there were enough in a row. */
+static int is_doubt_settled(launch_session *session, int doubtful) {
+    double now = runtime_clock_milliseconds();
+    if (!doubtful) {
+        session->doubtful_looks = 0;
+    } else if (session->doubtful_looks == 0 || now - session->doubted >= WATCH_MILLISECONDS) {
+        session->doubtful_looks++;
+        session->doubted = now;
+    }
+    return session->doubtful_looks >= LOOKS_BEFORE_ENDED;
+}
+
+static int join_for_application(launch_session *session, cJSON **refusal) {
+    return session->application == 0 || host_join_layers(session, session->application, refusal);
+}
+
+static void release_layers(const launch_session *session, double holder) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        cJSON *refusal = NULL;
+        cJSON_Delete(runtime_processes_release(session->context->state, host_layer_identity(layer), holder, &refusal));
+        cJSON_Delete(refusal);
+    }
+}
+
+static void write_about_layer(const launch_session *session, const char *what) {
+    host_write(1, "spisor: a layer of ");
+    host_write(1, session->loader_id);
+    host_write(1, what);
+}
+
+static void give_up(launch_session *session, const cJSON *refusal) {
+    write_about_layer(session, " ended and could not be started again, so this application lost its plugins: ");
+    host_print_refusal(session->refusal == NULL ? refusal : session->refusal);
+    release_layers(session, session->holder);
+    if (session->application != 0) {
+        release_layers(session, session->application);
+    }
+    session->gave_up = 1;
+}
+
+static void give_front_door_up(launch_session *session, int ends) {
+    char why[96];
+    host_describe_ends(ends, why, sizeof why);
+    const char *parts[4] = {"the ", language_of(front_of(session)), " layer ", why};
+    cJSON *refusal = runtime_cache_refusal(parts, 4, GIVEN_UP_FIX);
+    give_up(session, refusal);
+    cJSON_Delete(refusal);
+}
+
+/** Holds again the layers another launch repaired after this one had given up. */
+static void take_up_again(launch_session *session) {
+    cJSON *refusal = NULL;
+    session->gave_up =
+        !(host_join_layers(session, session->holder, &refusal) && join_for_application(session, &refusal));
+    cJSON_Delete(refusal);
+}
+
+static void keep_refusal(launch_session *session, cJSON *refusal) {
+    if (refusal != NULL) {
+        cJSON_Delete(session->refusal);
+        session->refusal = refusal;
+    }
+}
+
+/**
+ * Reads the session's layers again, so one enabled or updated since the window opened starts as it is now; what this
+ * launch knew stays when they cannot be read.
+ */
+static void renew_layers(launch_session *session) {
+    cJSON *refusal = NULL;
+    cJSON *layers = host_layer_starts(session->context, session->loader_id, RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL,
+                                      NULL, &refusal);
+    if (cJSON_GetArraySize(layers) > 0) {
+        cJSON_Delete(session->renewed);
+        session->renewed = layers;
+        session->layers = layers;
+        layers = NULL;
+    }
+    cJSON_Delete(layers);
+    cJSON_Delete(refusal);
+}
+
+/** Ends every layer that is still starting, its time over. */
+static void end_unready(const launch_session *session) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        layer_look look;
+        if (host_look_at_layer(session, host_layer_identity(layer), &look) && look.life == LAYER_STARTING) {
+            host_end_looked_at(&look);
+        }
+        host_end_look(&look);
+    }
+}
+
+/** Tells the user when the front door hands out something else than their application was started with. */
+static void compare_published(launch_session *session, cJSON *published) {
+    if (cJSON_Compare(published, session->published, 1)) {
+        cJSON_Delete(published);
+        return;
+    }
+    write_about_layer(session, " was started again with other settings than this application was handed\n"
+                               "fix: close the application and start it again\n");
+    cJSON_Delete(session->published);
+    session->published = published;
+}
+
+/** With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole. */
+static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **refusal) {
+    renew_layers(session);
+    double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
+    int formed = host_join_layers(session, session->holder, refusal) && host_form_layers(session, deadline, refusal);
+    spisor_unlock(lock);
+    cJSON *published = formed ? host_await_session(session, 0, deadline, refusal) : NULL;
+    int joined = published != NULL && join_for_application(session, refusal);
+    if (published != NULL) {
+        compare_published(session, published);
+    }
+    if (joined) {
+        cJSON_Delete(session->refusal);
+        session->refusal = NULL;
+    } else if (!host_is_stopping(session)) {
+        end_unready(session);
+    }
+    return joined;
+}
+
+/**
+ * Notes that the front door ended, unless another layer's end is why: 1 when it is due to be started, 0 when its pause
+ * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0.
+ */
+static int is_front_door_due(cJSON *wire, const char *language, int crashed, int *ends) {
+    double now = runtime_clock_milliseconds();
+    double due = runtime_repair_time(wire, language, "due");
+    *ends = 0;
+    if (isnan(due) && crashed) {
+        *ends = runtime_note_layer_end(wire, language, now);
+        due = now + runtime_repair_pause(*ends);
+        if (*ends == 0 || *ends > RUNTIME_REPAIR_MOST_ENDS || !runtime_set_repair_time(wire, language, "due", due)) {
+            return -1;
+        }
+    }
+    return isnan(due) || now >= due;
+}
+
+/** Whether another layer ended since the last look, as the front door may have for want of it; -1 out of memory. */
+static int has_another_ended(const launch_session *session, const cJSON *wire) {
+    int ended = 0;
+    int looked = 1;
+    for (const cJSON *layer = front_of(session)->next; looked && layer != NULL; layer = layer->next) {
+        layer_look look;
+        looked = host_look_at_layer(session, host_layer_identity(layer), &look);
+        ended = ended || (runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE && look.life == LAYER_ENDED);
+        host_end_look(&look);
+    }
+    return looked ? ended : -1;
+}
+
+/** Notes what became of the other layers and writes it, for the front door about to start; 0 as host_note_with_front. */
+static int note_others(launch_session *session, cJSON *wire, cJSON **refusal) {
+    runtime_session_place place = host_session_place(session);
+    int noted = runtime_set_layer_back(wire, language_of(front_of(session)), 0);
+    for (const cJSON *layer = front_of(session)->next; noted && layer != NULL; layer = layer->next) {
+        noted = host_note_with_front(session, wire, layer, refusal);
+    }
+    return noted && runtime_write_session_wire(&place, wire, refusal);
+}
+
+/** Starts the front door again, crashed when it ended without a word, when that is due; takes lock. */
+static void repair_front_door(launch_session *session, cJSON *wire, int crashed, spisor_lock *lock) {
+    runtime_session_place place = host_session_place(session);
+    cJSON *refusal = NULL;
+    int ends = 0;
+    int another = crashed ? has_another_ended(session, wire) : 0;
+    int due = another < 0 ? -1 : is_front_door_due(wire, language_of(front_of(session)), crashed && !another, &ends);
+    if (due == 1 && note_others(session, wire, &refusal)) {
+        session->repairing = !start_front_door(session, lock, &refusal);
+    } else {
+        if (due == 0) {
+            runtime_write_session_wire(&place, wire, &refusal);
+        }
+        spisor_unlock(lock);
+    }
+    if (ends > RUNTIME_REPAIR_MOST_ENDS) {
+        give_front_door_up(session, ends);
+    }
+    keep_refusal(session, refusal);
+}
+
+/** Whether the look at a layer started again at endpoint, NULL for nowhere, found it ready there. */
+static int is_ready_at(const layer_look *look, const char *endpoint) {
+    const char *listens =
+        runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "listens");
+    return look->life == LAYER_READY &&
+           (endpoint == NULL ? listens == NULL : listens != NULL && strcmp(listens, endpoint) == 0);
+}
+
+static int start_beside(launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
+                        cJSON **refusal) {
+    runtime_session_place place = host_session_place(session);
+    if (!runtime_set_repair_time(wire, language_of(layer), "started", runtime_clock_milliseconds()) ||
+        !runtime_write_session_wire(&place, wire, refusal)) {
+        return 0;
+    }
+    cJSON *refused = NULL;
+    host_hold_layer(session, layer, runs(look) ? look->pid : 0, &refused);
+    keep_refusal(session, refused);
+    return join_for_application(session, refusal);
+}
+
+/** Lets a ready layer serve the session once it lasted long enough, *joined then set. */
+static int prove(cJSON *wire, const cJSON *layer, int *joined) {
+    const char *language = language_of(layer);
+    double now = runtime_clock_milliseconds();
+    double ready = runtime_repair_time(wire, language, "ready");
+    if (isnan(ready)) {
+        ready = now;
+        if (!runtime_set_repair_time(wire, language, "ready", now)) {
+            return 0;
+        }
+    }
+    *joined = now - ready >= runtime_repair_probation(runtime_layer_ends(wire, language, now));
+    return !*joined || runtime_set_layer_back(wire, language, 1);
+}
+
+static int trust_on(cJSON *wire, const char *language) {
+    double now = runtime_clock_milliseconds();
+    double until = runtime_repair_time(wire, language, "until");
+    return (!isnan(until) && until - now > RUNTIME_REPAIR_TRUST_MILLISECONDS / 2) ||
+           runtime_set_repair_time(wire, language, "until", now + RUNTIME_REPAIR_TRUST_MILLISECONDS);
+}
+
+/** Does what is due for a layer that is started again beside the session, *joined set once it belongs to it. */
+static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *layer, int *joined, cJSON **refusal) {
+    const char *language = language_of(layer);
+    double now = runtime_clock_milliseconds();
+    double started = runtime_repair_time(wire, language, "started");
+    layer_look look;
+    int done = host_look_at_layer(session, host_layer_identity(layer), &look) && trust_on(wire, language);
+    int late = !isnan(started) && now - started > host_ready_timeout_milliseconds();
+    if (done && isnan(started)) {
+        done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
+    } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
+        done = prove(wire, layer, joined);
+    } else if (done && (look.life != LAYER_STARTING || late)) {
+        host_end_looked_at(&look);
+        done = host_note_beside_front(session, wire, layer, &look, refusal);
+    }
+    host_end_look(&look);
+    return done;
+}
+
+/** Repairs layer beside a front door that runs, *joined set when that has to be replaced to reach it. */
+static int repair_beside(launch_session *session, cJSON *wire, const cJSON *layer, int settled, int *joined,
+                         cJSON **refusal) {
+    runtime_repair_state state = runtime_repair_of(wire, language_of(layer));
+    layer_look look;
+    if (state != RUNTIME_REPAIR_NONE) {
+        return state == RUNTIME_REPAIR_AWAY || go_on_repairing(session, wire, layer, joined, refusal);
+    }
+    int done = host_look_at_layer(session, host_layer_identity(layer), &look);
+    int doubtful = runs(&look) || look.life == LAYER_SILENT;
+    if (done && !host_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled)) {
+        if (look.life == LAYER_SILENT) {
+            host_end_looked_at(&look);
+        }
+        done = host_note_beside_front(session, wire, layer, &look, refusal);
+    }
+    host_end_look(&look);
+    return done;
+}
+
+/** A front door still waiting for its layers has them started, as whoever formed the session may be gone. */
+static int complete_session(launch_session *session, cJSON **refusal) {
+    return host_join_layers(session, session->holder, refusal) &&
+           host_form_layers(session, runtime_clock_milliseconds() + host_forming_milliseconds(session), refusal);
+}
+
+/** Repairs what is beside a front door that runs; 1 when that has to be replaced now to reach a layer that is back. */
+static int repair_others(launch_session *session, cJSON *wire, int settled) {
+    runtime_session_place place = host_session_place(session);
+    cJSON *refusal = NULL;
+    int done = 1;
+    int replaces = 0;
+    for (const cJSON *layer = front_of(session)->next; done && layer != NULL; layer = layer->next) {
+        int joined = 0;
+        done = repair_beside(session, wire, layer, settled, &joined, &refusal);
+        replaces = replaces || (joined && runtime_layer_endpoint(wire, language_of(layer)) != NULL);
+    }
+    done = done && runtime_write_session_wire(&place, wire, &refusal);
+    keep_refusal(session, refusal);
+    return done && replaces;
+}
+
+/** Does with the lock held what is due, giving it up. */
+static void repair_session(launch_session *session, cJSON *wire, int settled, spisor_lock *lock) {
+    const cJSON *front = front_of(session);
+    layer_look look;
+    int looked = host_look_at_layer(session, host_layer_identity(front), &look);
+    int whole = looked && host_is_look_whole(&look, language_of(front), wire);
+    int crashed = look.life == LAYER_ENDED || look.life == LAYER_SILENT;
+    if (!looked || (!whole && (runs(&look) || look.life == LAYER_SILENT) && !settled)) {
+        spisor_unlock(lock);
+    } else if (!whole) {
+        if (look.life == LAYER_SILENT) {
+            host_end_looked_at(&look);
+        }
+        repair_front_door(session, wire, crashed, lock);
+    } else if (look.life == LAYER_STARTING) {
+        cJSON *refusal = NULL;
+        complete_session(session, &refusal);
+        spisor_unlock(lock);
+        keep_refusal(session, refusal);
+    } else if (repair_others(session, wire, settled)) {
+        session->outdated = look.pid;
+        repair_front_door(session, wire, 0, lock);
+        session->outdated = 0;
+    } else {
+        spisor_unlock(lock);
+    }
+    host_end_look(&look);
+}
+
+/** The session's wire record, or a new one a repair notes its first end in; NULL when memory runs out. */
+static cJSON *wire_of(const launch_session *session) {
+    runtime_session_place place = host_session_place(session);
+    cJSON *refusal = NULL;
+    int out_of_memory = 0;
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    wire = wire != NULL || out_of_memory ? wire : runtime_new_session_wire(&refusal);
+    cJSON_Delete(refusal);
+    return wire;
+}
+
+static void repair_locked(launch_session *session, int settled) {
+    cJSON *refusal = NULL;
+    spisor_lock *lock = host_lock_session(session, runtime_clock_milliseconds() + LOCK_MILLISECONDS, &refusal);
+    cJSON *wire = lock == NULL ? NULL : wire_of(session);
+    if (wire != NULL) {
+        repair_session(session, wire, settled, lock);
+    } else {
+        spisor_unlock(lock);
+    }
+    cJSON_Delete(wire);
+    cJSON_Delete(refusal);
+}
+
+static void say_what_is_away(launch_session *session) {
+    cJSON *wire = wire_of(session);
+    host_say_what_is_away(session, wire);
+    cJSON_Delete(wire);
+}
+
+void host_watch_session(launch_session *session) {
+    session_state found = {0, 0};
+    if (!session->watched) {
+        return;
+    }
+    cJSON *wire = wire_of(session);
+    int judged = wire != NULL && judge_session(session, wire, &found);
+    cJSON_Delete(wire);
+    if (!judged) {
+        return;
+    }
+    int settled = is_doubt_settled(session, found.doubtful);
+    session->repairing = found.broken || found.doubtful;
+    if (session->gave_up && !session->repairing) {
+        take_up_again(session);
+    } else if (!session->gave_up && (found.broken || settled)) {
+        repair_locked(session, settled);
+    }
+    session->repairing = session->repairing && !session->gave_up;
+    say_what_is_away(session);
+}

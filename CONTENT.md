@@ -214,7 +214,8 @@ carries no crossings.
 A session is its wire record, `<state>/wire/<loader id>.json`: one secret of 32 bytes from the operating system's
 random source, and for each exporting layer the endpoint its run listens at, named at random anew for every run, so an
 endpoint names one run. Each layer that crosses publishes in its ready record, as `session`, the endpoint it listens at,
-those it connected to and what it runs; it belongs to the session when the record names them all
+those it connected to, which of them it cannot do without, and what it runs; it belongs to the session when the record
+names them all
 (`runtime/src/session_layers.h`). The front door's session start keeps the endpoint of every living exporter that
 belongs and runs what this start plans, so it joins that one with the same secret, and names a new one for every other;
 the secret is drawn anew once no exporter lives. On Windows an endpoint is a pipe `\\.\pipe\spisor-<random>`; elsewhere
@@ -229,12 +230,21 @@ it and its `session`; the plan the standard host answers fills its `exports` and
 plan's size holds neither is refused when a consumer on either side has no other provider, and otherwise runs without
 them, which the launch says.
 
+The record's `repairs` keep what became of the layers the session lost or never had (`runtime/src/session_repairs.h`):
+each such layer is *away*, with the text the user is told, or *started again* beside the session at an endpoint of its
+own, and how often it ended is remembered for 15 minutes. A front door's start imports from none of them. A layer whose
+session's front door was started without it, as when its first plugin was installed while a window was open, refuses to
+start with `waits` beside its refusal, since the front door connects to no layer later. All of it lasts as long as any
+layer of the session runs.
+
 A host program connects to each import once and tells its provider nothing of a connection, so the run looks after
 the session itself (`runtime/src/host_run_session.h`). Before it publishes that it is ready, an importing run connects to
 each exporter as the program did and reads what it offers (`runtime/src/crossing_check.h`): a capability no provider
 there offers under this layer's contract is its refusal when its consumers have no other provider, and a warning launch
-writes to stderr when they have. While it serves it looks every second at the exporters it connected to, and ends once
-one ended, so an application is refused its connection rather than answered without its provider. A run nobody holds
+writes to stderr when they have. While it serves it looks every second at the exporters it connected to. Once one ended,
+calls to it fail, and the run goes on: when each consumer has another provider, and otherwise for as long as the record
+says that a launch repairs the layer or gave it up. When none says so it ends, so an application is refused its
+connection rather than answered without its provider and without a word. A run nobody holds
 stays while a layer importing from it runs, so in an ordinary close the importer leaves first and an application opened
 again before the exporter left joins that one.
 
@@ -252,12 +262,23 @@ spisor-host's settings name, since install records the catalog source there alon
 its launch lock, `<state>/processes/<loader id>.launch.lock`, one launch at a time: it first joins every layer that
 runs, so none leaves for want of a holder, then keeps each that belongs to the session, and starts the others, the front
 door first and each once the one before it published that its run is planned and recorded, so they reuse the run and the
-crossings the front door recorded. A layer that lost one it imports from belongs no more, so a new process takes its
-place, waiting for the old one to give up its port and files; one that belongs is never replaced. It then waits for
-every layer to be ready, refusing at once when one publishes a refusal or its process ends. All of it has one deadline,
-10 seconds for each layer. While the application runs, launch looks at the session every second and repairs it the same
-way when a layer ended, so an open window goes on; one it cannot repair, or whose front door came back with another
-environment, it says on stderr. It
+crossings the front door recorded. A layer that belongs to the session no more is replaced: the new process waits up to
+10 seconds for the old one to finish and give up its port and files, then ends it. One that belongs is never replaced,
+so a layer that came too late for the front door that runs is left out, and launch names its plugins on stderr and that
+they run once every window of the loader is closed. A layer that runs but has not said so lately, as after the machine
+slept, is given 3 seconds to say it. Launch then waits for every layer to be ready, refusing at once when one publishes
+a refusal or its process ends. All of it has one deadline, 10 seconds for each layer.
+
+While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
+closing the application ends whatever it is at. A layer that ended, or that hangs and is then ended, is started again
+beside the front door, which is replaced only once the new one is ready, as it connects to a layer once; from the
+second end on the layer waits 2, then 8 seconds to be started, and has to last 5, then 20 before the front door is
+replaced for it. After the fourth end within 15 minutes it stays away. One whose consumers all have other providers
+stays away at the first, so no running answer of those is cut, and joins the next front door that is started. Launch
+says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
+environment. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
+only ever ended when its start is the one its ready record names (`runtime/src/process_alive.h`), never by its id alone.
+Launch
 starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
 holds text, the placeholder's variable holds another token, or its state file records an account), which launch
@@ -309,8 +330,9 @@ ready when every plugin activated, and otherwise a refusal naming the first that
 is planned, a SERVE run that is not in-process publishes that it is planned, and a run whose plan imports waits in its
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
 layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
-as when its launch gave up. Each record is `{pid, publishedAt}` with `environment`, `refused` and `fix`, or
-`planned: true`, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
+as when its launch gave up. Each record is `{pid, started, publishedAt}`, `started` telling the process from a later one
+of its id, with `environment`, `refused` and `fix`, or
+`planned: true`, `waits` beside a refusal, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
 planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
 door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
 `http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with

@@ -13,11 +13,13 @@
  * publishes of itself (session_layers.h). Nothing is added for a layer that crosses into no other.
  *
  * The front door's start, front 1, first settles the session: a living layer listening where the record says, that runs
- * what this start plans for it, keeps its endpoint, so the front door joins it; every other is named a new one. A later
- * layer's start takes the record as it is, naming only an endpoint it lacks.
+ * what this start plans for it, keeps its endpoint, so the front door joins it; every other is named a new one, but one
+ * the session goes on without (session_repairs.h), which nothing is imported from. A later layer's start takes the record
+ * as it is, imports from no layer it names no endpoint of, and is refused when others would import from it though the
+ * record names it none either: the front door that runs was started without it and connects to no layer later.
  *
- * @return 1; 0 with *refusal set as runtime_plan_crossings or the session's wire record refuses, or with it NULL when
- * memory runs out.
+ * @return 1; 0 with *refusal set as runtime_plan_crossings or the session's wire record refuses, or for a layer that
+ * came too late, then with `waits` true beside its message and fix, or with it NULL when memory runs out.
  */
 int runtime_add_session_crossings(const runtime_session_place *place, const runtime_crossing_session *session, int front,
                                   cJSON *plan, cJSON **refusal);

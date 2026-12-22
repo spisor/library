@@ -12,8 +12,9 @@
  * Whose wire record: host_id's session under state, `<state>/wire/<host_id>.json`, front_door the language of its front
  * door, and environment, the variables a short socket folder is found by (runtime_new_endpoint).
  *
- * The record is {secret, endpoints: {<language>: <endpoint>}}: the secret RUNTIME_SESSION_SECRET_BYTES bytes as
- * lowercase hexadecimal, and one endpoint per exporting layer, named anew for every run of it. Only the user may read
+ * The record is {secret, endpoints: {<language>: <endpoint>}, repairs?}: the secret RUNTIME_SESSION_SECRET_BYTES bytes as
+ * lowercase hexadecimal, one endpoint per exporting layer, named anew for every run of it, and what became of the layers
+ * the session lost or never had (session_repairs.h). Only the user may read
  * it (runtime_make_users_folder).
  *
  * @implNote Written by one process at a time: a launch holds the loader's launch lock from its first look at the
@@ -32,12 +33,24 @@ int runtime_session_secret(const char *hex, uint8_t bytes[RUNTIME_SESSION_SECRET
 /** The session's wire record; NULL when there is none or it is not of that shape, or with *out_of_memory set. */
 cJSON *runtime_session_wire(const runtime_session_place *place, int *out_of_memory);
 
+/** Writes the session's wire record, or removes it once it names nothing; 0 with *refusal set or out of memory. */
+int runtime_write_session_wire(const runtime_session_place *place, const cJSON *record, cJSON **refusal);
+
+/** Removes the wire record of a session none of whose layers runs, and what they left at its endpoints; 0 as above. */
+int runtime_forget_session_wire(const runtime_session_place *place, cJSON **refusal);
+
+/** A record of a new secret naming nothing yet, not written; NULL with *refusal set or out of memory. */
+cJSON *runtime_new_session_wire(cJSON **refusal);
+
+/** An endpoint nothing listens at, freed; NULL with *refusal set as runtime_make_session_wire, or out of memory. */
+char *runtime_name_endpoint(const runtime_session_place *place, cJSON **refusal);
+
 /**
  * Takes from the session's wire record the endpoint of every layer that is not whole (runtime_is_layer_whole), then of
  * every one importing from such a layer, removing what a killed run left at each, and the record itself once it names
  * none, so the next session draws a new secret. What is left is a living session a launch joins. With needs, {language:
- * run}, a living layer whose `session.run` is another than needs names for it is not whole either. 1; 0 with *refusal
- * set when the record cannot be written, or with it NULL when memory runs out.
+ * run}, a living layer whose `session.run` is another than needs names for it is not whole either; without, one that is
+ * away or started again (session_repairs.h) is left as it is. 1; 0 with *refusal set when the record cannot be written, or with it NULL when memory runs out.
  */
 int runtime_settle_session_wire(const runtime_session_place *place, const cJSON *needs, cJSON **refusal);
 
@@ -48,8 +61,5 @@ int runtime_settle_session_wire(const runtime_session_place *place, const cJSON 
  * when memory runs out.
  */
 cJSON *runtime_make_session_wire(const runtime_session_place *place, const cJSON *languages, cJSON **refusal);
-
-/** As runtime_make_session_wire, but refused when no front door's start made a record. */
-cJSON *runtime_read_session_wire(const runtime_session_place *place, const cJSON *languages, cJSON **refusal);
 
 #endif

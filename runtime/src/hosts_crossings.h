@@ -5,13 +5,15 @@
 
 /**
  * What a planner reads of one session: `described`, every plugin of the run by id as {language?, provides, consumes},
- * `language`, the layer being planned, and `cache`, whose boot hints name the libraries each layer `<language>-host`
- * loads.
+ * `language`, the layer being planned, `cache`, whose boot hints name the libraries each layer `<language>-host` loads,
+ * and `left_out`, {<language>: true} of the layers the session goes on without, whose plugins then provide nothing to
+ * another layer, NULL for none.
  */
 typedef struct runtime_crossing_session {
     const cJSON *described;
     const char *language;
     const char *cache;
+    const cJSON *left_out;
 } runtime_crossing_session;
 
 /**
