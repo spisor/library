@@ -21,7 +21,9 @@ char *runtime_plugin_enabled_key(const char *id) {
     return runtime_cache_text(parts, 3);
 }
 
-static int is_located(const char *cache_place, const char *id, const char *version) {
+typedef enum { PLUGIN_ABSENT, PLUGIN_PRESENT, PLUGIN_UNKNOWN } plugin_presence;
+
+static plugin_presence presence_at(const char *cache_place, const char *id, const char *version) {
     const runtime_cache_definition *cache = runtime_cache_definition_of();
     runtime_item_version plugin = {id, version};
     runtime_cache_locate_argument argument = SPISOR_INIT(runtime_cache_locate_argument);
@@ -29,19 +31,24 @@ static int is_located(const char *cache_place, const char *id, const char *versi
     argument.cache = cache_place;
     argument.plugins = &plugin;
     argument.plugin_count = 1;
-    int located = cache->locate(cache->context, &argument, &answer, NULL) == SPISOR_OK && answer.located_count > 0;
+    spisor_status located = cache->locate(cache->context, &argument, &answer, NULL);
+    plugin_presence presence = located == SPISOR_OUT_OF_MEMORY                       ? PLUGIN_UNKNOWN
+                               : located == SPISOR_OK && answer.located_count > 0 ? PLUGIN_PRESENT
+                                                                                  : PLUGIN_ABSENT;
     cache->release_locate_answer(cache->context, &answer);
-    return located;
+    return presence;
 }
 
-static int is_installed(const char *cache, const cJSON *bundles, const char *id) {
+static plugin_presence presence_of(const char *cache, const cJSON *bundles, const char *id) {
     const cJSON *versions = cJSON_GetObjectItemCaseSensitive(bundles, id);
     for (const cJSON *version = versions == NULL ? NULL : versions->child; version != NULL; version = version->next) {
-        if (cJSON_IsString(version) && is_located(cache, id, version->valuestring)) {
-            return 1;
+        plugin_presence presence =
+            cJSON_IsString(version) ? presence_at(cache, id, version->valuestring) : PLUGIN_ABSENT;
+        if (presence != PLUGIN_ABSENT) {
+            return presence;
         }
     }
-    return 0;
+    return PLUGIN_ABSENT;
 }
 
 static cJSON *refusal_with(const char *id, const char *loader_id, const char *state, const char *fix) {
@@ -76,8 +83,9 @@ int runtime_check_required_plugins(const char *cache, const char *portable, cons
     cJSON *settings = runtime_ecosystem_settings_values(loader_home, portable, refusal);
     int fine = bundles != NULL && settings != NULL;
     for (const cJSON *id = fine && required != NULL ? required->child : NULL; fine && id != NULL; id = id->next) {
-        if (!is_installed(cache, bundles, id->valuestring)) {
-            *refusal = not_installed(id->valuestring, loader_id);
+        plugin_presence presence = presence_of(cache, bundles, id->valuestring);
+        if (presence != PLUGIN_PRESENT) {
+            *refusal = presence == PLUGIN_ABSENT ? not_installed(id->valuestring, loader_id) : NULL;
             fine = 0;
         } else if (!runtime_plugin_enabled(settings, id->valuestring)) {
             *refusal = not_enabled(portable, id->valuestring, loader_id, loader_home);
