@@ -7,7 +7,6 @@
 #include "host_commands.h"
 #include "front_door_models.h"
 #include "host_context.h"
-#include "host_holds.h"
 #include "host_output.h"
 #include "host_start.h"
 #include "loader_start.h"
@@ -16,17 +15,15 @@
 #include "paths.h"
 #include "required_plugins.h"
 #include "runtime/hosts.h"
+#include "launch_session.h"
 #include "session_ready.h"
 
-#define HOLD_FIX "nothing is needed now; the application runs, and a background host it lacks starts with the next launch"
-
-/** What a launch holds: each host with its start, and the context the application's own hold is taken in. */
-typedef struct launch_holds {
-    const host_context *context;
-    cJSON *starts;
-    double application;
+/** What the launch watches while the application runs: its session, and its own run with how long since its stamp. */
+typedef struct launch_watch {
+    launch_session *session;
     own_run run;
-} launch_holds;
+    unsigned since_stamp;
+} launch_watch;
 
 /** The application's binary on the PATH, refused naming how to put it there. */
 static char *application_binary(const host_context *context, const cJSON *standard, cJSON **refusal) {
@@ -149,29 +146,19 @@ static cJSON *starts_of(const host_context *context, const char *loader_id, cons
     return starts;
 }
 
-/**
- * Holds every host for the application's pid as well, so a launcher killed hard leaves each one serving
- * the application until it exits.
- *
- * @implNote The application already runs, so a hold that cannot be taken is written to stderr with its fix
- * and never ends the launch.
- */
 static void hold_for_application(double pid, void *context) {
-    launch_holds *holds = context;
-    cJSON *refusal = NULL;
-    if (host_hold_all(holds->context, holds->starts, pid, NULL, &refusal)) {
-        holds->application = pid;
-        return;
-    }
-    host_write(1, "spisor could not hold the background hosts for the application: ");
-    host_write(1, refusal == NULL ? "out of memory" : host_text(refusal, "message"));
-    host_write(1, "\nfix: " HOLD_FIX "\n");
-    cJSON_Delete(refusal);
+    launch_watch *watched = context;
+    host_hold_for_application(watched->session, pid);
 }
 
-static void stamp_own_run(void *context) {
-    launch_holds *holds = context;
-    host_stamp_own_run(&holds->run);
+static void watch_launch(void *context) {
+    launch_watch *watched = context;
+    watched->since_stamp += HOST_SESSION_WATCH_MILLISECONDS;
+    if (watched->since_stamp >= HOST_OWN_RUN_INTERVAL_MILLISECONDS) {
+        watched->since_stamp = 0;
+        host_stamp_own_run(&watched->run);
+    }
+    host_watch_session(watched->session);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -185,116 +172,17 @@ static cJSON *application_arguments(int count, char **arguments) {
     return list;
 }
 
-/**
- * What layer, held as pids records it, publishes once ready, or once planned when planned is 1; NULL with *refusal set
- * as the await refuses.
- */
-static cJSON *published_by(const host_context *context, const cJSON *layer, const cJSON *pids, int planned,
-                           cJSON **refusal) {
-    const char *identity = host_text(layer, "hostId");
-    const cJSON *pid = cJSON_GetObjectItemCaseSensitive(pids, identity);
-    if (!cJSON_IsNumber(pid)) {
-        return cJSON_CreateObject();
-    }
-    return planned ? host_await_session_planned(context, identity, pid->valuedouble, refusal)
-                   : host_await_session_environment(context, identity, pid->valuedouble, refusal);
-}
-
-/** An object referring to the starts from index first up to, not including, end; NULL when memory runs out. */
-static cJSON *starts_between(const cJSON *starts, int first, int end) {
-    cJSON *between = cJSON_CreateObject();
-    for (int index = first; between != NULL && index < end; index++) {
-        cJSON *start = cJSON_GetArrayItem(starts, index);
-        if (!cJSON_AddItemReferenceToObject(between, start->string, start)) {
-            cJSON_Delete(between);
-            between = NULL;
-        }
-    }
-    return between;
-}
-
-/** Holds the starts from first up to end for holder, their pids added to pids; 0 with *refusal set as the hold says. */
-static int hold_between(const host_context *context, const cJSON *starts, int first, int end, double holder,
-                        cJSON *pids, cJSON **refusal) {
-    cJSON *between = starts_between(starts, first, end);
-    int held = between != NULL && host_hold_all(context, between, holder, pids, refusal);
-    cJSON_Delete(between);
-    return held;
-}
-
-/** Whether layer, held as pids records it, published within the deadline what planned asks; 0 with *refusal set. */
-static int has_published(const host_context *context, const cJSON *layer, const cJSON *pids, int planned,
-                         cJSON **refusal) {
-    cJSON *published = published_by(context, layer, pids, planned, refusal);
-    cJSON_Delete(published);
-    return published != NULL;
-}
-
-/**
- * Holds the background hosts and the front door's layer, *front_held set once they are, then each other layer once the
- * one before it published that its run is planned; 0 with *refusal set when a hold is refused or a layer publishes a
- * refusal or is not planned in time.
- *
- * @implNote Planned, not ready: only the front door's session start applies updates and makes the session's
- * crossings, and every other layer reuses what it recorded, which exists once it is planned, while a layer importing
- * from a later one waits in its start for that one to be ready.
- */
-static int held_once_planned(const host_context *context, const cJSON *starts, const cJSON *layers, double holder,
-                             cJSON *pids, int *front_held, cJSON **refusal) {
-    int layer_count = cJSON_GetArraySize(layers);
-    int front_end = cJSON_GetArraySize(starts) - (layer_count > 1 ? layer_count - 1 : 0);
-    int held = hold_between(context, starts, 0, front_end, holder, pids, refusal);
-    *front_held = held;
-    for (int index = 0; held && index < layer_count; index++) {
-        held = (index == 0 || hold_between(context, starts, front_end + index - 1, front_end + index, holder, pids,
-                                           refusal)) &&
-               (layer_count == 1 || has_published(context, cJSON_GetArrayItem(layers, index), pids, 1, refusal));
-    }
-    return held;
-}
-
-/**
- * Holds every start for holder as held_once_planned does, then waits for each layer to be ready, the last started
- * first, and answers the environment the front door publishes; NULL with *refusal set when a hold is refused, a layer
- * publishes a refusal or is not ready in time, nothing then held.
- *
- * @implNote The last first, so an exporter's own refusal is reported before the importer's that names it.
- */
-static cJSON *held_and_ready(const host_context *context, const cJSON *starts, const cJSON *layers, double holder,
-                             cJSON **refusal) {
-    int layer_count = cJSON_GetArraySize(layers);
-    cJSON *pids = cJSON_CreateObject();
-    int front_held = 0;
-    int held = pids != NULL && held_once_planned(context, starts, layers, holder, pids, &front_held, refusal);
-    int ready = held;
-    for (int index = layer_count - 1; ready && index > 0; index--) {
-        ready = has_published(context, cJSON_GetArrayItem(layers, index), pids, 0, refusal);
-    }
-    cJSON *published = !ready ? NULL
-                       : layer_count == 0 ? cJSON_CreateObject()
-                                          : published_by(context, cJSON_GetArrayItem(layers, 0), pids, 0, refusal);
-    if (front_held && published == NULL) {
-        host_release_all(context, starts, holder);
-    }
-    cJSON_Delete(pids);
-    return published;
-}
-
-static int run_application(const host_context *context, const char *binary, cJSON *starts, const cJSON *arguments,
+static int run_application(launch_session *session, const char *binary, const cJSON *arguments,
                            const cJSON *environment) {
     cJSON *refusal = NULL;
-    double self = host_process_id();
-    launch_holds holds = {context, starts, 0, {NULL, NULL, NULL}};
-    host_start_own_run(&holds.run, context);
-    host_child_watch watch = {hold_for_application, holds.run.record == NULL ? NULL : stamp_own_run,
-                              HOST_OWN_RUN_INTERVAL_MILLISECONDS, &holds};
+    launch_watch watched = {session, {NULL, NULL, NULL}, 0};
+    host_start_own_run(&watched.run, session->context);
+    int watches = session->crosses || watched.run.record != NULL;
+    host_child_watch watch = {hold_for_application, watches ? watch_launch : NULL, HOST_SESSION_WATCH_MILLISECONDS,
+                              &watched};
     int exit_code = 1;
     int ran = host_run_child(binary, arguments, environment, &watch, &exit_code, &refusal);
-    host_finish_own_run(&holds.run);
-    if (holds.application != 0) {
-        host_release_all(context, starts, holds.application);
-    }
-    host_release_all(context, starts, self);
+    host_finish_own_run(&watched.run);
     return ran ? exit_code : host_refuse(refusal);
 }
 
@@ -329,19 +217,16 @@ static cJSON *launch_environment(const host_context *context, const char *loader
 }
 
 static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
-                    const cJSON *layers, const char *binary, cJSON *starts, const cJSON *arguments) {
+                    const cJSON *layers, const char *binary, const cJSON *starts, const cJSON *arguments) {
     cJSON *refusal = NULL;
-    double self = host_process_id();
-    cJSON *published = held_and_ready(context, starts, layers, self, &refusal);
-    cJSON *environment = published == NULL ? NULL : launch_environment(context, loader_id, loader, published, &refusal);
-    cJSON_Delete(published);
-    if (published != NULL && environment == NULL) {
-        host_release_all(context, starts, self);
-    }
-    if (environment == NULL) {
+    launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
+                              .holder = host_process_id()};
+    if (!host_open_session(&session, &refusal)) {
         return host_refuse(refusal);
     }
-    int code = run_application(context, binary, starts, arguments, environment);
+    cJSON *environment = launch_environment(context, loader_id, loader, session.published, &refusal);
+    int code = environment == NULL ? host_refuse(refusal) : run_application(&session, binary, arguments, environment);
+    host_close_session(&session);
     cJSON_Delete(environment);
     return code;
 }

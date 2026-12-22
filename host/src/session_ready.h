@@ -5,19 +5,6 @@
 #include "host_context.h"
 
 /**
- * The environment the session host of host_id, running as pid, publishes once it is ready, an object of
- * strings and empty when it has nothing to publish; NULL with *refusal set when it publishes a refusal or
- * is not ready in time. A record an earlier run of the host left, naming another pid, is waited past.
- */
-cJSON *host_await_session_environment(const host_context *context, const char *host_id, double pid, cJSON **refusal);
-
-/**
- * Waits as host_await_session_environment does until the session host of host_id, running as pid, published that its
- * run is planned and recorded, or that it is ready; an empty object, or NULL with *refusal set as that refuses.
- */
-cJSON *host_await_session_planned(const host_context *context, const char *host_id, double pid, cJSON **refusal);
-
-/**
  * A copy of base with every variable of published set over it, the published value winning; NULL when
  * memory runs out.
  *

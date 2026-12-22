@@ -52,6 +52,42 @@ host_test(action_test)
 host_test(language_layers_test)
 add_dependencies(language_layers_test language_host_test_bundles stage_bundle)
 
+# A front door calling a provider in another layer, both the one numbers plugin, and the library publishing the contract
+# they share, once as it is and once as a later version whose fingerprint differs.
+function(session_numbers_library target header)
+    add_library(${target} SHARED)
+    set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    weivel_describe(${target}
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header}
+        PREFIX ${target}_described_
+        EXPORT SESSION_NUMBERS_API
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        SERVICE session_numbers_definition SYMBOL session_numbers_definition_description)
+endfunction()
+session_numbers_library(session_numbers session/numbers.h)
+session_numbers_library(session_numbers_later session/numbers_later.h)
+add_library(session_numbers_plugin SHARED session/numbers_plugin.c ${PROJECT_SOURCE_DIR}/runtime/src/thread.c)
+target_link_libraries(session_numbers_plugin PRIVATE spisor_library spisor_allocator weivel_c_shared)
+target_include_directories(session_numbers_plugin PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+set_target_properties(session_numbers_plugin PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+spisor_strict_warnings(session_numbers_plugin)
+if(WIN32)
+    target_link_libraries(session_numbers_plugin PRIVATE Ws2_32)
+else()
+    target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads)
+endif()
+host_test(session_life_test)
+target_compile_definitions(session_life_test PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
+    NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>" NUMBERS_LATER_LIBRARY_PATH="$<TARGET_FILE:session_numbers_later>"
+    NUMBERS_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/session/library.json")
+add_dependencies(session_life_test session_numbers session_numbers_later session_numbers_plugin stage_bundle)
+set_tests_properties(host_session_life_test PROPERTIES TIMEOUT 900)
+if(WIN32)
+    target_link_libraries(session_life_test PRIVATE Ws2_32)
+endif()
+
 host_test(c_plugin_http_test)
 
 # A route plugin written in C, built as the C fixture plugin is, for the proof that a provider's requests leave the way
@@ -67,6 +103,21 @@ endif()
 host_test(route_proof_test)
 target_compile_definitions(route_proof_test PRIVATE ROUTE_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_route_fixture_plugin>")
 add_dependencies(route_proof_test c_route_fixture_plugin)
+
+add_executable(out_of_memory_launch_session_test out_of_memory_launch_session_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_runtime_objects})
+get_property(launch_session_libraries GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES)
+target_link_libraries(out_of_memory_launch_session_test PRIVATE runtime_objects spisor_allocator_counting
+    ${launch_session_libraries})
+runtime_link_naula(out_of_memory_launch_session_test)
+target_include_directories(out_of_memory_launch_session_test PRIVATE ${PROJECT_SOURCE_DIR}/test
+    ${PROJECT_SOURCE_DIR}/runtime/test ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
+    ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(out_of_memory_launch_session_test PRIVATE
+    SESSION_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+spisor_strict_warnings(out_of_memory_launch_session_test)
+add_test(NAME out_of_memory_launch_session_test COMMAND out_of_memory_launch_session_test)
+set_tests_properties(out_of_memory_launch_session_test PROPERTIES TIMEOUT 1800)
 host_test(ui_command_test)
 host_test(hook_test)
 host_test(install_command_test)
