@@ -32,14 +32,20 @@ int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *loo
 int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look);
 
 /**
- * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, or is about to
- * end, as it listens no more where the session has it or hangs.
+ * Has the session go on without a layer that is late (session_hanging.h), which goes on starting: one the front door
+ * needs joins once it is ready, any other with the next front door. No end is noted.
+ */
+int host_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look);
+
+/**
+ * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, is about to end,
+ * as it listens no more where the session has it, or is late.
  */
 int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
 
 /**
- * Has the session go on without every layer beside the front door that ended or refused to serve as a launch failed: one
- * the front door needs is started again while the application runs, unless it ended too often; 0 with *refusal set or
+ * Has the session go on without every layer beside the front door that ended, refused to serve or was late as a launch
+ * failed: one the front door needs is started again while the application runs, unless it ended too often; 0 with *refusal set or
  * out of memory.
  */
 int host_note_failed_launch(launch_session *session, cJSON *wire, cJSON **refusal);

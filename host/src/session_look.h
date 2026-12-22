@@ -24,22 +24,34 @@ typedef enum layer_life {
     LAYER_SILENT
 } layer_life;
 
-/** A layer as one look finds it: `pid`, the process running it, 0 for none, and `record`, its last ready record. */
+/**
+ * A layer as one look finds it: `pid`, the process running it, 0 for none; `record`, its last ready record; `started`,
+ * the start that proves pid to be that process, NaN when none does; `since`, for one that is starting, the time of
+ * runtime_now_milliseconds it has been for, NaN when unknown.
+ */
 typedef struct layer_look {
     layer_life life;
     double pid;
     cJSON *record;
+    double started;
+    double since;
 } layer_look;
 
 /** Looks at the layer of identity; 0 when memory runs out. Freed with host_end_look either way. */
 int host_look_at_layer(const launch_session *session, const char *identity, layer_look *look);
 void host_end_look(layer_look *look);
 
+/** Whether any other launch or application still running holds a layer of the session; -1 when memory runs out. */
+int host_is_held_by_others(const launch_session *session);
+
 /** Whether a layer that was looked at runs, and listens and connects where wire has the session's layers. */
 int host_is_look_whole(const layer_look *look, const char *language, const cJSON *wire);
 
-/** Ends the process that wrote look's record, proven by when it started; a process given its id since is let be. */
-void host_end_looked_at(const layer_look *look);
+/**
+ * Ends the process look found and waits until it is gone, when its start proves it to be that; 1 once it is gone. One
+ * that nothing proves, or that got the id since, is let be.
+ */
+int host_end_looked_at(const layer_look *look);
 
 /** Whether the user is told of a layer that stays away or of one the session waits for. */
 typedef enum layer_absence { ABSENT_FOR_GOOD, ABSENT_FOR_NOW } layer_absence;
@@ -64,6 +76,9 @@ void host_tell_again(const launch_session *session);
 void host_say_what_is_away(launch_session *session, const cJSON *wire);
 
 /** Writes to stderr, for a window that opens, of each layer wire has started again why it is not there and when it is. */
-void host_say_what_is_paused(const launch_session *session, const cJSON *wire);
+void host_say_what_is_paused(launch_session *session, const cJSON *wire);
+
+/** Writes to stderr which of the plugins host_say_what_is_paused said are missing the session has since. */
+void host_say_what_is_back(launch_session *session, const cJSON *wire);
 
 #endif

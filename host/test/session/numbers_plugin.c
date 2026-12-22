@@ -356,7 +356,8 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         *reason = CAPABILITY " could not be provided";
         return WEIVEL_C_ENTRY_FAILED;
     }
-    if (lists(&manifest->capabilities.consumes, CAPABILITY) && !opens_front_door(context)) {
+    if (lists(&manifest->capabilities.consumes, CAPABILITY) && !lists(&manifest->capabilities.provides, CAPABILITY) &&
+        !opens_front_door(context)) {
         *reason = "the front door's port is taken";
         return WEIVEL_C_ENTRY_FAILED;
     }

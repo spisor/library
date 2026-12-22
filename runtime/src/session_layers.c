@@ -59,10 +59,26 @@ cJSON *runtime_read_ready_record(const char *state, const char *identity, int *o
 }
 
 static double running_pid(const cJSON *holders) {
-    double pid = runtime_number_or_nan(holders, "pid");
-    int fresh = runtime_is_stamp_fresh(pid, runtime_number_or_nan(holders, "aliveAt"),
-                                       runtime_number_or_nan(holders, "checkMilliseconds"), runtime_now_milliseconds());
-    return fresh ? pid : NAN;
+    runtime_holders_record named = runtime_no_holders();
+    named.pid = runtime_number_or_nan(holders, "pid");
+    named.alive_at = runtime_number_or_nan(holders, "aliveAt");
+    named.check_milliseconds = runtime_number_or_nan(holders, "checkMilliseconds");
+    named.process_start = runtime_number_or_nan(holders, "processStart");
+    return runtime_is_recorded_host_running(&named, runtime_now_milliseconds()) ? named.pid : NAN;
+}
+
+int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
+                                int *out_of_memory) {
+    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, out_of_memory);
+    cJSON *record = *out_of_memory ? NULL : runtime_read_ready_record(state, identity, out_of_memory);
+    start->pid = runtime_number_or_nan(holders, "pid");
+    start->started = runtime_number_or_nan(holders, "processStart");
+    start->since = runtime_number_or_nan(holders, "aliveAt");
+    int is_unspoken = !*out_of_memory && runtime_number_or_nan(record, "pid") != start->pid &&
+                      runtime_is_process(start->pid, start->started);
+    cJSON_Delete(record);
+    cJSON_Delete(holders);
+    return is_unspoken;
 }
 
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer) {

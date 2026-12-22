@@ -231,7 +231,7 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_holders_record none = read_record();
     CHECK(isnan(none.pid) && isnan(none.alive_at) && isnan(none.check_milliseconds) && none.count == 0);
     double holders[2] = {7, 9};
-    runtime_holders_record record = {41, 1000, 200, holders, 2};
+    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN};
     char *path = joined(state, "processes/" HOST ".json");
     CHECK(spisor_make_directories(state) == SPISOR_OK);
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);

@@ -29,15 +29,14 @@ static runtime_detached_start start_of(const runtime_processes_hold_request *req
 }
 
 static int is_host_running(const runtime_holders_record *record) {
-    return runtime_is_stamp_fresh(record->pid, record->alive_at, record->check_milliseconds, runtime_now_milliseconds());
+    return runtime_is_recorded_host_running(record, runtime_now_milliseconds());
 }
 
 static cJSON *held_answer(double pid, int started, int outside_job) {
     cJSON *answer = cJSON_CreateObject();
     int built = answer != NULL && cJSON_AddNumberToObject(answer, "pid", pid) != NULL &&
                 cJSON_AddBoolToObject(answer, "started", started) != NULL &&
-                (!started || (cJSON_AddBoolToObject(answer, "outsideJob", outside_job) != NULL &&
-                              cJSON_AddNumberToObject(answer, "processStart", 0) != NULL));
+                (!started || cJSON_AddBoolToObject(answer, "outsideJob", outside_job) != NULL);
     if (!built) {
         cJSON_Delete(answer);
         return NULL;
@@ -57,8 +56,7 @@ static spisor_status record_started(const char *path, runtime_holders_draft *dra
                                     const runtime_detached_host *host) {
     (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "pid"), host->pid);
     (void)cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(answer, "outsideJob"), host->outside_job);
-    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "processStart"), host->started);
-    if (!runtime_print_started_host(draft, host->pid, floor(runtime_now_milliseconds()))) {
+    if (!runtime_print_started_host(draft, host->pid, host->started, floor(runtime_now_milliseconds()))) {
         return SPISOR_REFUSED;
     }
     return runtime_write_holders_draft(path, draft);

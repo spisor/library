@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "session_look.h"
 
 #include <math.h>
@@ -10,9 +14,13 @@
 #include "file_times.h"
 #include "host_output.h"
 #include "json_members.h"
+#include "pause.h"
 #include "process_alive.h"
 #include "session_repairs.h"
 #include "terminal_question.h"
+
+#define ENDING_MILLISECONDS 2000
+#define POLL_MILLISECONDS 10
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -44,10 +52,39 @@ static layer_life life_without_stamp(const cJSON *record) {
                                                 : told;
 }
 
+static void take_proof_of_record(layer_look *look) {
+    look->started = runtime_number_or_nan(look->record, "started");
+    look->since = runtime_number_or_nan(look->record, "publishedAt");
+}
+
+/** Has look be of a process that is started and wrote no record yet, when there is one; 0 when memory runs out. */
+static int look_for_unspoken(const launch_session *session, const char *identity, layer_look *look) {
+    runtime_unspoken_start start;
+    int out_of_memory = 0;
+    if (runtime_find_unspoken_start(session->context->state, identity, &start, &out_of_memory)) {
+        look->life = LAYER_STARTING;
+        look->pid = start.pid;
+        look->started = start.started;
+        look->since = start.since;
+    }
+    return !out_of_memory;
+}
+
+static int look_without_stamp(const launch_session *session, const char *identity, layer_look *look) {
+    int out_of_memory = 0;
+    look->record = runtime_read_ready_record(session->context->state, identity, &out_of_memory);
+    look->life = life_without_stamp(look->record);
+    take_proof_of_record(look);
+    if (look->life == LAYER_STARTING) {
+        look->pid = runtime_number_or_nan(look->record, "pid");
+    }
+    return !out_of_memory;
+}
+
+/** @implNote One stuck before its first record never says it runs, so it is looked for by its start and not its stamp. */
 int host_look_at_layer(const launch_session *session, const char *identity, layer_look *look) {
     runtime_session_layer read;
-    int out_of_memory = 0;
-    memset(look, 0, sizeof *look);
+    *look = (layer_look){LAYER_NONE, 0, NULL, NAN, NAN};
     if (!runtime_read_session_layer(session->context->state, identity, &read)) {
         return 0;
     }
@@ -55,18 +92,12 @@ int host_look_at_layer(const launch_session *session, const char *identity, laye
     look->record = read.record;
     if (read.record != NULL) {
         look->life = life_told_by(read.record);
+        take_proof_of_record(look);
         return 1;
     }
-    if (look->pid != 0) {
-        look->life = LAYER_STARTING;
-        return 1;
-    }
-    look->record = runtime_read_ready_record(session->context->state, identity, &out_of_memory);
-    look->life = life_without_stamp(look->record);
-    if (look->life == LAYER_STARTING) {
-        look->pid = runtime_number_or_nan(look->record, "pid");
-    }
-    return !out_of_memory;
+    look->life = look->pid != 0 ? LAYER_STARTING : LAYER_NONE;
+    return look_for_unspoken(session, identity, look) &&
+           (look->life == LAYER_STARTING || look_without_stamp(session, identity, look));
 }
 
 void host_end_look(layer_look *look) {
@@ -80,8 +111,28 @@ int host_is_look_whole(const layer_look *look, const char *language, const cJSON
     return runs && runtime_is_layer_whole(&read, language, member(wire, "endpoints"));
 }
 
-void host_end_looked_at(const layer_look *look) {
-    runtime_end_process(runtime_number_or_nan(look->record, "pid"), runtime_number_or_nan(look->record, "started"));
+int host_end_looked_at(const layer_look *look) {
+    double pid = look->record == NULL ? look->pid : runtime_number_or_nan(look->record, "pid");
+    if (runtime_end_process(pid, look->started)) {
+        double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
+        while (runtime_is_process(pid, look->started) && runtime_clock_milliseconds() < until) {
+            runtime_pause_milliseconds(POLL_MILLISECONDS);
+        }
+    }
+    return look->started > 0 && !runtime_is_process(pid, look->started);
+}
+
+int host_is_held_by_others(const launch_session *session) {
+    const cJSON *layer;
+    int held = 0;
+    cJSON_ArrayForEach(layer, session->layers) {
+        int others = runtime_is_held_by_others(session->context->state, host_layer_identity(layer), session->holder);
+        if (others < 0) {
+            return -1;
+        }
+        held = held || others;
+    }
+    return held;
 }
 
 /** The plugins the layer of language runs, as its last run recorded them, else as the loader's settings choose them. */
@@ -182,14 +233,36 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
         snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g seconds",
                  whole_seconds(due - now), whole_seconds(trial));
     } else if (left <= 0) {
-        snprintf(text, capacity, "; it is started again now and used once it is ready");
+        snprintf(text, capacity, "; it is %sused once it is ready",
+                 isnan(runtime_repair_time(wire, language, "started")) ? "started again now and " : "");
     } else {
         snprintf(text, capacity, "; it was started again and is used once it ran for %g seconds more",
                  whole_seconds(left));
     }
 }
 
-void host_say_what_is_paused(const launch_session *session, const cJSON *wire) {
+/** Keeps that the user waits for language's layer, to be told once it is there; not told when memory runs out. */
+static void await_return(launch_session *session, const char *language) {
+    cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
+    (void)cJSON_AddStringToObject(session->said, language, "");
+}
+
+void host_say_what_is_back(launch_session *session, const cJSON *wire) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        const char *language = runtime_json_text(layer, "language");
+        if (!is_told(session, language, "") || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
+            continue;
+        }
+        char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
+        const char *parts[5] = {"spisor: ", session->loader_id, " has ", names == NULL ? "all its plugins" : names, " now\n"};
+        host_tell(session, parts, 5);
+        spisor_memory_release(names);
+        cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
+    }
+}
+
+void host_say_what_is_paused(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
@@ -198,6 +271,7 @@ void host_say_what_is_paused(const launch_session *session, const cJSON *wire) {
         if (runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN && text != NULL) {
             describe_return(wire, language, returns, sizeof returns);
             tell_line(session, text, returns);
+            await_return(session, language);
         }
     }
 }

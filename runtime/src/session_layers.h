@@ -25,6 +25,23 @@ typedef struct runtime_session_layer {
  */
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer);
 
+/**
+ * A layer's process that is started but wrote no ready record yet: when it started, as what started it noted while it
+ * held it, and since, the time of runtime_now_milliseconds it was started at.
+ */
+typedef struct runtime_unspoken_start {
+    double pid;
+    double started;
+    double since;
+} runtime_unspoken_start;
+
+/**
+ * Whether the process last started for the layer of identity still runs without a record of its own, however long ago
+ * that was, *start then who it is; 0 also when its start is not known or memory runs out, *out_of_memory then set.
+ */
+int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
+                                int *out_of_memory);
+
 /** Whether a process still running, other than holder, holds the layer of identity; -1 when memory runs out. */
 int runtime_is_held_by_others(const char *state, const char *identity, double holder);
 

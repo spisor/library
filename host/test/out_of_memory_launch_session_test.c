@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -58,7 +59,7 @@ static void run_layer_as(const char *identity, double pid, const cJSON *session)
     char *problem = NULL;
     char *path = runtime_holders_path(state, identity, ".json", &problem);
     double self = (double)current_process_id();
-    runtime_holders_record record = {pid, runtime_now_milliseconds(), 5000, &self, 1};
+    runtime_holders_record record = {pid, runtime_now_milliseconds(), 5000, &self, 1, NAN};
     runtime_processes_publication publication = {state, identity, pid, NULL, NULL, NULL, 0, session, NULL, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);

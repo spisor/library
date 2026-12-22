@@ -61,7 +61,7 @@ static int judge_layer(const launch_session *session, const cJSON *layer, const 
         found->broken = found->broken || look.life == LAYER_NONE || look.life == LAYER_ENDED;
     }
     found->broken =
-        found->broken || (looked && layer != front_of(session) && host_is_hanging(session, layer, &look));
+        found->broken || (looked && layer != front_of(session) && host_is_late(session, &look));
     host_end_look(&look);
     return looked;
 }
@@ -168,16 +168,13 @@ static void renew_layers(launch_session *session) {
     cJSON_Delete(refusal);
 }
 
-/** Ends every layer that is still starting, its time over. */
-static void end_unready(const launch_session *session) {
-    const cJSON *layer;
-    cJSON_ArrayForEach(layer, session->layers) {
-        layer_look look;
-        if (host_look_at_layer(session, host_layer_identity(layer), &look) && look.life == LAYER_STARTING) {
-            host_end_looked_at(&look);
-        }
-        host_end_look(&look);
+/** Ends the front door when it is still starting, its time over. */
+static void end_unready_front_door(const launch_session *session) {
+    layer_look look;
+    if (host_look_at_layer(session, host_layer_identity(front_of(session)), &look) && look.life == LAYER_STARTING) {
+        host_end_looked_at(&look);
     }
+    host_end_look(&look);
 }
 
 /** Tells the user when the front door hands out something else than their application was started with. */
@@ -206,8 +203,8 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
     if (joined) {
         cJSON_Delete(session->refusal);
         session->refusal = NULL;
-    } else if (!host_is_stopping(session)) {
-        end_unready(session);
+    } else if (!host_is_stopping(session) && runtime_clock_milliseconds() >= deadline) {
+        end_unready_front_door(session);
     }
     return joined;
 }
@@ -308,21 +305,27 @@ static int trust_on(cJSON *wire, const char *language) {
            runtime_set_repair_time(wire, language, "until", now + RUNTIME_REPAIR_TRUST_MILLISECONDS);
 }
 
+/** Holds a layer that another window started, so that it stays when that one closes. */
+static int hold_too(launch_session *session, const cJSON *layer, const layer_look *look, cJSON **refusal) {
+    const cJSON *held = cJSON_GetObjectItemCaseSensitive(session->pids, host_layer_identity(layer));
+    return !runs(look) || (cJSON_IsNumber(held) && held->valuedouble == look->pid) ||
+           (host_join_layers(session, session->holder, refusal) && join_for_application(session, refusal));
+}
+
 /** Does what is due for a layer that is started again beside the session, *joined set once it belongs to it. */
 static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *layer, int *joined, cJSON **refusal) {
     const char *language = language_of(layer);
     double now = runtime_clock_milliseconds();
     double started = runtime_repair_time(wire, language, "started");
     layer_look look;
-    int done = host_look_at_layer(session, host_layer_identity(layer), &look) && trust_on(wire, language);
-    int ends = runtime_layer_ends(wire, language, runtime_now_milliseconds());
-    int late = !isnan(started) && now - started > host_restart_allowance(ends);
+    int done = host_look_at_layer(session, host_layer_identity(layer), &look) && trust_on(wire, language) &&
+               hold_too(session, layer, &look, refusal);
     if (done && isnan(started)) {
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
         done = prove(wire, layer, joined);
-    } else if (done && (look.life != LAYER_STARTING || late)) {
-        host_end_layer(session, layer, &look);
+    } else if (done && (look.life != LAYER_STARTING || host_is_stuck(session, &look))) {
+        host_end_looked_at(&look);
         done = host_note_beside_front(session, wire, layer, &look, refusal);
     }
     host_end_look(&look);
@@ -378,11 +381,31 @@ static void replace_front_door(launch_session *session, cJSON *wire, const layer
     session->outdated = 0;
 }
 
+/** Has the session go on without every layer that is late by now and was not noted so; 0 when memory runs out. */
+static int note_late_layers(const launch_session *session, cJSON *wire) {
+    runtime_session_place place = host_session_place(session);
+    int noted = 1;
+    int late = 0;
+    for (const cJSON *layer = front_of(session)->next; noted && layer != NULL; layer = layer->next) {
+        layer_look look;
+        noted = host_look_at_layer(session, host_layer_identity(layer), &look);
+        if (noted && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE && host_is_late(session, &look)) {
+            noted = host_note_late(session, wire, layer, &look);
+            late = 1;
+        }
+        host_end_look(&look);
+    }
+    cJSON *refusal = NULL;
+    int written = !late || (noted && runtime_write_session_wire(&place, wire, &refusal));
+    cJSON_Delete(refusal);
+    return noted && written;
+}
+
 /** Does with the lock held what is due, giving it up. */
 static void repair_session(launch_session *session, cJSON *wire, int settled, spisor_lock *lock) {
     const cJSON *front = front_of(session);
     layer_look look;
-    int looked = host_end_hanging(session, wire);
+    int looked = note_late_layers(session, wire);
     looked = host_look_at_layer(session, host_layer_identity(front), &look) && looked;
     int whole = looked && host_is_look_whole(&look, language_of(front), wire);
     int crashed = look.life == LAYER_ENDED || look.life == LAYER_SILENT;
@@ -432,9 +455,12 @@ static void repair_locked(launch_session *session, int settled) {
     cJSON_Delete(refusal);
 }
 
-static void say_what_is_away(launch_session *session) {
+static void say_what_changed(launch_session *session) {
     cJSON *wire = wire_of(session);
     host_say_what_is_away(session, wire);
+    if (!session->repairing) {
+        host_say_what_is_back(session, wire);
+    }
     cJSON_Delete(wire);
 }
 
@@ -457,5 +483,5 @@ void host_watch_session(launch_session *session) {
         repair_locked(session, settled);
     }
     session->repairing = session->repairing && !session->gave_up;
-    say_what_is_away(session);
+    say_what_changed(session);
 }

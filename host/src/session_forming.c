@@ -4,13 +4,14 @@
 
 #include "session_forming.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "alive_stamp.h"
 #include "allocation.h"
 #include "cache_folders.h"
 #include "cache_refusal.h"
+#include "file_times.h"
 #include "holders.h"
 #include "host_output.h"
 #include "json_members.h"
@@ -68,14 +69,10 @@ static int keep_pid(launch_session *session, const cJSON *layer, double pid) {
     return cJSON_AddNumberToObject(session->pids, host_layer_identity(layer), pid) != NULL;
 }
 
-/** Keeps that this launch started layer now, as the process the hold answered; 0 when memory runs out. */
-static int keep_start(launch_session *session, const cJSON *layer, const cJSON *held) {
+/** Keeps that this launch started layer; 0 when memory runs out. */
+static int keep_start(launch_session *session, const cJSON *layer) {
     const char *identity = host_layer_identity(layer);
-    cJSON_DeleteItemFromObjectCaseSensitive(session->started, identity);
-    cJSON *start = cJSON_AddObjectToObject(session->started, identity);
-    return start != NULL && cJSON_AddNumberToObject(start, "pid", runtime_number_or_nan(held, "pid")) != NULL &&
-           cJSON_AddNumberToObject(start, "started", runtime_number_or_nan(held, "processStart")) != NULL &&
-           cJSON_AddNumberToObject(start, "since", runtime_clock_milliseconds()) != NULL;
+    return member(session->started, identity) != NULL || cJSON_AddTrueToObject(session->started, identity) != NULL;
 }
 
 static int is_left_out(const launch_session *session, const cJSON *layer) {
@@ -155,7 +152,7 @@ int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
 /** Sets *pid to the process of layer that a new one takes the place of, 0 for none; 0 when memory runs out. */
 static int find_replaced(const launch_session *session, const cJSON *layer, double *pid) {
     runtime_session_place place = host_session_place(session);
-    layer_look look = {LAYER_NONE, 0, NULL};
+    layer_look look = {LAYER_NONE, 0, NULL, NAN, NAN};
     int out_of_memory = 0;
     *pid = 0;
     if (pid_of(session, layer) == 0) {
@@ -189,7 +186,7 @@ int host_hold_layer(launch_session *session, const cJSON *layer, double replaced
     cJSON *held = runtime_processes_hold(&request, refusal);
     const cJSON *pid = member(held, "pid");
     int kept = cJSON_IsNumber(pid) && keep_pid(session, layer, pid->valuedouble) &&
-               (!cJSON_IsTrue(member(held, "started")) || keep_start(session, layer, held));
+               (!cJSON_IsTrue(member(held, "started")) || keep_start(session, layer));
     cJSON_Delete(held);
     return kept;
 }
@@ -230,9 +227,19 @@ static cJSON *ended_refusal(const launch_session *session, const cJSON *layer) {
     return unready_refusal(session, parts, 5);
 }
 
-static cJSON *hanging_refusal(const launch_session *session, const cJSON *layer) {
-    const char *parts[5] = {"the ", language_of(layer), " layer of ", session->loader_id, " hung as it started"};
-    return unready_refusal(session, parts, 5);
+/** The refusal of a launch that waits for layer no longer, which the next attempt goes on without. */
+static cJSON *lateness_refusal(const launch_session *session, const cJSON *layer) {
+    char lateness[64];
+    host_describe_lateness(0, lateness, sizeof lateness);
+    const char *parts[6] = {"the ", language_of(layer), " layer of ", session->loader_id, " ", lateness};
+    return unready_refusal(session, parts, 6);
+}
+
+static int is_late(const launch_session *session, const cJSON *layer) {
+    layer_look look;
+    int late = host_look_at_layer(session, host_layer_identity(layer), &look) && host_is_late(session, &look);
+    host_end_look(&look);
+    return late;
 }
 
 static int is_written_by(const cJSON *record, double pid) {
@@ -244,23 +251,9 @@ static int is_at(const cJSON *record, layer_goal goal) {
     return record != NULL && (goal == GOAL_PLANNED || !cJSON_IsTrue(member(record, "planned")));
 }
 
-/** Whether any other launch or application still running holds a layer of the session; -1 when memory runs out. */
-static int is_held_by_others(const launch_session *session) {
-    const cJSON *layer;
-    int held = 0;
-    cJSON_ArrayForEach(layer, session->layers) {
-        int others = runtime_is_held_by_others(session->context->state, host_layer_identity(layer), session->holder);
-        if (others < 0) {
-            return -1;
-        }
-        held = held || others;
-    }
-    return held;
-}
-
 /** Leaves out a layer that came too late, or has the launch form the session anew when no other window is in it. */
 static layer_arrival arrival_too_late(launch_session *session, const cJSON *layer, const char *text, cJSON **refusal) {
-    int held = session->lateness == FORMED_ANEW ? 1 : is_held_by_others(session);
+    int held = session->lateness == FORMED_ANEW ? 1 : host_is_held_by_others(session);
     session->lateness = held == 0 ? LATE_TO_FORM_ANEW : session->lateness;
     return held == 1 && leave_out(session, layer, text, refusal) ? ARRIVAL_DONE : ARRIVAL_FAILED;
 }
@@ -286,9 +279,9 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
     } else if (!alive && !out_of_memory) {
         *refusal = ended_refusal(session, layer);
         arrival = ARRIVAL_FAILED;
-    } else if (arrival == ARRIVAL_AWAITED && layer != session->layers->child &&
-               host_is_hanging(session, layer, &(layer_look){LAYER_STARTING, pid, record})) {
-        *refusal = hanging_refusal(session, layer);
+    } else if (arrival == ARRIVAL_AWAITED && layer != session->layers->child && is_late(session, layer)) {
+        *refusal = lateness_refusal(session, layer);
+        session->waited_enough = 1;
         arrival = ARRIVAL_FAILED;
     }
     cJSON_Delete(record);
@@ -606,9 +599,9 @@ static int begin_anew(launch_session *session, cJSON *wire, cJSON **refusal) {
 static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     int out_of_memory = 0;
-    int held = is_held_by_others(session);
+    int held = host_is_held_by_others(session);
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
-    if (!is_again && !host_end_hanging(session, wire)) {
+    if (!is_again && held == 0 && !host_end_starting(session, wire)) {
         cJSON_Delete(wire);
         return 0;
     }
@@ -702,6 +695,7 @@ cJSON *host_await_session(launch_session *session, int warns, double deadline, c
  */
 static cJSON *launched(launch_session *session, int is_again, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
+    session->waited_enough = 0;
     return form_session(session, is_again, deadline, refusal) ? host_await_session(session, 1, deadline, refusal) : NULL;
 }
 
@@ -733,14 +727,14 @@ static int has_front_door_refused(const launch_session *session) {
 
 /**
  * Whether a launch that failed can go on without what failed it. Which layer that is, the next attempt decides under the
- * lock.
+ * lock, and it goes on with one that was late and got ready since.
  *
  * @implNote The front door hears of a layer's end by its connection, a moment before its process is seen to be gone, so
  * only its refusal is worth waiting for that.
  */
 static int can_do_without(const launch_session *session) {
     double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
-    int can = has_any_failed(session);
+    int can = session->waited_enough || has_any_failed(session);
     while (!can && has_front_door_refused(session) && runtime_clock_milliseconds() < until) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         can = has_any_failed(session);
@@ -748,7 +742,54 @@ static int can_do_without(const launch_session *session) {
     return can;
 }
 
+/**
+ * Whether another window has layer started again and the session relies on it as soon as it is ready, which it is given
+ * as long for as one this launch starts. One that ended before is on trial then, so it is not waited for.
+ */
+static int is_returning(const launch_session *session, const cJSON *wire, const cJSON *layer) {
+    const char *language = language_of(layer);
+    layer_look look;
+    int ends = runtime_layer_ends(wire, language, runtime_now_milliseconds());
+    int is_repaired = runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN && runtime_repair_probation(ends) == 0 &&
+                      (isnan(runtime_repair_time(wire, language, "until")) ||
+                       runtime_is_repair_kept(wire, language, runtime_clock_milliseconds()));
+    int returning = is_repaired && host_look_at_layer(session, host_layer_identity(layer), &look) &&
+                    !host_is_late(session, &look);
+    if (is_repaired) {
+        host_end_look(&look);
+    }
+    return returning;
+}
+
+static int is_any_returning(const launch_session *session) {
+    runtime_session_place place = host_session_place(session);
+    int out_of_memory = 0;
+    int returning = 0;
+    cJSON *wire = place.front_door == NULL ? NULL : runtime_session_wire(&place, &out_of_memory);
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        returning = returning || (wire != NULL && is_returning(session, wire, layer));
+    }
+    cJSON_Delete(wire);
+    return returning;
+}
+
+/**
+ * Gives the windows that are open the time to bring back a layer that ended, so this one has it for its first request.
+ *
+ * @implNote Without the launch lock, which they need for that. They keep the front door that runs until the layer is
+ * ready, where one this launch replaced it by would answer nobody while it waits.
+ */
+static void await_returning(launch_session *session) {
+    double until = session->opened + host_ready_timeout_milliseconds();
+    while (host_is_held_by_others(session) == 1 && is_any_returning(session) && runtime_clock_milliseconds() < until &&
+           !host_is_stopping(session)) {
+        runtime_pause_milliseconds(POLL_MILLISECONDS);
+    }
+}
+
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal) {
+    await_returning(session);
     cJSON *published = launched(session, 0, refusal);
     int tries = cJSON_GetArraySize(session->layers);
     while (published == NULL && tries-- >= 0 && !host_is_stopping(session) &&

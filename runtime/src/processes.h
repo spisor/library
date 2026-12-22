@@ -27,9 +27,7 @@ typedef struct runtime_processes_hold_request {
 /**
  * processes' hold: makes the request's holder a holder of its host, dropping holders that died, and starts the host
  * detached through start when no process recorded for it runs by its stamp; answers {pid, started}, with outsideJob
- * beside a started one (false only when a Windows job the caller runs in forbade breaking away from it) and
- * processStart, when it started, 0 when that cannot be told: who may end it by its id has to have both from here, as
- * looked up by the id later it may be the start of another process. A start
+ * beside a started one (false only when a Windows job the caller runs in forbade breaking away from it). A start
  * with no directory runs in state, so the host never holds a folder of the user's; one that is not absolute is
  * refused.
  */

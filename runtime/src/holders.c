@@ -24,13 +24,18 @@
 #define PREALLOCATED_SLACK 5
 
 runtime_holders_record runtime_no_holders(void) {
-    runtime_holders_record none = {NAN, NAN, NAN, NULL, 0};
+    runtime_holders_record none = {NAN, NAN, NAN, NULL, 0, NAN};
     return none;
 }
 
 void runtime_free_holders(runtime_holders_record *record) {
     spisor_memory_release(record->holders);
     *record = runtime_no_holders();
+}
+
+int runtime_is_recorded_host_running(const runtime_holders_record *record, double now) {
+    return runtime_is_stamp_fresh(record->pid, record->alive_at, record->check_milliseconds, now) &&
+           (!(record->process_start > 0) || runtime_is_process(record->pid, record->process_start));
 }
 
 char *runtime_processes_folder(const char *state) {
@@ -79,6 +84,7 @@ static int copy_record(const cJSON *value, runtime_holders_record *record) {
     record->pid = is_pid(pid) ? pid->valuedouble : NAN;
     record->alive_at = runtime_number_or_nan(value, "aliveAt");
     record->check_milliseconds = runtime_number_or_nan(value, "checkMilliseconds");
+    record->process_start = runtime_number_or_nan(value, "processStart");
     for (const cJSON *holder = holders->child; holder != NULL; holder = holder->next) {
         if (!runtime_add_holder(record, holder->valuedouble)) {
             return 0;
@@ -120,6 +126,9 @@ static cJSON *record_tree(const runtime_holders_record *record) {
         if (!built) {
             cJSON_Delete(holder);
         }
+    }
+    if (!isnan(record->pid) && !isnan(record->process_start)) {
+        built = built && cJSON_AddNumberToObject(object, "processStart", record->process_start) != NULL;
     }
     if (!built) {
         cJSON_Delete(object);
@@ -180,9 +189,10 @@ int runtime_draft_started_host(const runtime_holders_record *record, runtime_hol
     started.pid = 0;
     started.alive_at = 0;
     started.check_milliseconds = NAN;
+    started.process_start = 0;
     draft->tree = record_tree(&started);
     char *printed = draft->tree == NULL ? NULL : cJSON_PrintUnformatted(draft->tree);
-    draft->capacity = printed == NULL ? 0 : strlen(printed) + 2 * NUMBER_TEXT_WIDTH + PREALLOCATED_SLACK + 2;
+    draft->capacity = printed == NULL ? 0 : strlen(printed) + 3 * NUMBER_TEXT_WIDTH + PREALLOCATED_SLACK + 2;
     cJSON_free(printed);
     draft->text = draft->capacity == 0 ? NULL : spisor_memory_allocate(draft->capacity);
     if (draft->text == NULL) {
@@ -192,9 +202,10 @@ int runtime_draft_started_host(const runtime_holders_record *record, runtime_hol
     return 1;
 }
 
-int runtime_print_started_host(runtime_holders_draft *draft, double pid, double alive_at) {
+int runtime_print_started_host(runtime_holders_draft *draft, double pid, double process_start, double alive_at) {
     (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "pid"), pid);
     (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "aliveAt"), alive_at);
+    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "processStart"), process_start);
     if (!cJSON_PrintPreallocated(draft->tree, draft->text, (int)draft->capacity - 1, 0)) {
         return 0;
     }

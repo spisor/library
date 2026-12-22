@@ -25,6 +25,10 @@ int runtime_is_process(double pid, double started);
  * Ends the process pid hard when it is the one that started at `started`; 1 when it was told to end. `started` is one
  * the process wrote in its own record, or the start that made it answered, never one looked up by pid to end it.
  *
+ * Whoever ends a process has one of these proofs: of a layer, `started` of its own ready record, else `processStart` of
+ * its holders file, written by who started it while it held it; of its own child, the handle, or that it was not reaped
+ * yet; of a group, a member of it that was not reaped yet. Without one it is left alone.
+ *
  * @implNote Checked and ended through one handle on Windows and Linux, so an id given on in between ends nothing. macOS
  * has no such handle; there the two stand next to each other, and an id comes round only after all others were used.
  */

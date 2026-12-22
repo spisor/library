@@ -5,29 +5,30 @@
 
 /**
  * @file
- * A layer that runs but does not get ready: how long it is waited for, and that none is left behind. It is stuck in its
- * own plugin, so it neither says what is wrong nor notices that nobody holds it.
+ * A layer that takes long to get ready: how long a window waits for it, how long it is given at all, and that none is
+ * left behind. One stuck in its own plugin neither says what is wrong nor notices that nobody holds it.
  */
 
 /**
- * Whether the layer last seen as look has been starting for longer than a launch waits for it, counted from its own
- * start, so that several hang beside each other. Never asked of the front door, which waits for the others.
+ * Whether the layer last seen as look has been starting for longer than a window waits for it, counted from its own
+ * start, so that several are waited for at once. It goes on starting and comes in once it is ready. Never asked of the
+ * front door, which waits for the others.
  */
-int host_is_hanging(const launch_session *session, const cJSON *layer, const layer_look *look);
+int host_is_late(const launch_session *session, const layer_look *look);
 
-/** How long a layer started again after ends ends may take: longer each time, so one that is only slow gets there. */
-double host_restart_allowance(int ends);
+/** Whether it has been starting for so long that it is taken to be stuck, and ended. */
+int host_is_stuck(const launch_session *session, const layer_look *look);
+
+/** "was not ready within <n> seconds" of the longer time for one that is stuck, else of the shorter one, into text. */
+void host_describe_lateness(int is_stuck, char *text, size_t capacity);
 
 /**
- * Ends the process of the layer last seen as look and waits until it is gone, proven by when it started: as its ready
- * record names it, or as this launch noted when it started it; 1 once that process is gone.
+ * Ends every layer that is still starting in a session nobody is in, with its record and what it listened at by wire. So
+ * it leaves no end to be noted, which would say nothing of it; 0 when memory runs out.
  */
-int host_end_layer(const launch_session *session, const cJSON *layer, const layer_look *look);
+int host_end_starting(const launch_session *session, const cJSON *wire);
 
-/** Ends every hanging layer beside the front door, but one that another window is starting again; 0 out of memory. */
-int host_end_hanging(const launch_session *session, const cJSON *wire);
-
-/** Ends every layer that is still starting and that nobody holds, and what it listened at, once this launch released its own. */
+/** host_end_starting once this launch released what it held, unless another window is in the session. */
 void host_end_unready(launch_session *session);
 
 #endif

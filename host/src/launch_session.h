@@ -18,9 +18,9 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * One launch's part in the session of loader_id: the context it reads, `starts`, {host id: start} of the background
  * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before. The rest is the session's own, empty to begin with: `renewed`, the layers as a
- * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id:
- * {pid, started, since}} of those it started itself: the process, the proof of it and when, on
- * runtime_clock_milliseconds; `opened`, when the launch began, on the same clock; `home`, the loader's, whose logs a
+ * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id: true}
+ * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `waited_enough`, whether
+ * its last attempt ended as a layer was late; `home`, the loader's, whose logs a
  * refusal names; `left_out`, {host id: true} of the
  * layers the session goes on without; `published`, the environment the front door published; `said`, {language: text} of
  * what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front door that a layer
@@ -41,6 +41,7 @@ typedef struct launch_session {
     cJSON *pids;
     cJSON *started;
     double opened;
+    int waited_enough;
     cJSON *left_out;
     cJSON *published;
     cJSON *said;

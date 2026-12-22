@@ -672,12 +672,8 @@ static void hang_providers(const host_world *world, const session_shape *shape, 
     }
 }
 
-/**
- * Opens a window beside hanging providers: all of them are waited for at once, named, and none is left at the close, with
- * hangs_again while each hangs in its new start.
- */
-static void open_beside_hanging(host_world *world, const session_shape *shape, window *opened, const char *tag,
-                                int hangs_again) {
+/** Opens a window beside hanging providers: all of them are waited for at once, named, and none is left at the close. */
+static void open_beside_hanging(host_world *world, const session_shape *shape, window *opened, const char *tag) {
     open_reachable(world, opened, tag);
     if (opened->started_after > HANGING_OPEN_MILLISECONDS) {
         fprintf(stderr, "%s, %s: open only after %.0f ms\n", shape->label, tag, opened->started_after);
@@ -685,14 +681,11 @@ static void open_beside_hanging(host_world *world, const session_shape *shape, w
     }
     for (int index = 0; index < shape->broken; index++) {
         CHECK(awaits_told(opened, providers[index].plugin, REPAIR_MILLISECONDS));
-        expect_told(opened, "hung as it started", (size_t)shape->broken, "each line says why");
+        expect_told(opened, "was not ready within 10 seconds", (size_t)shape->broken, "each line says why");
     }
     if (shape->healthy) {
         expect_told(opened, providers[shape->broken].plugin, 0, "the provider that works is not named");
         CHECK(repaired_after() >= 0);
-    }
-    for (int index = 0; hangs_again && index < shape->broken; index++) {
-        await_hung_processes(world, providers[index].plugin, 2);
     }
     close_window(world, opened);
     for (int index = 0; index < shape->broken; index++) {
@@ -705,11 +698,11 @@ static void a_window_opens_beside_providers_that_hang(const session_shape *shape
     window only;
     install_shape(&world, shape, turn);
     hang_providers(&world, shape, turn);
-    open_beside_hanging(&world, shape, &only, "first", !shape->optional);
+    open_beside_hanging(&world, shape, &only, "first");
     printf("%s-%d hanging: open after %.0f ms", shape->label, turn, only.started_after);
     end_shape(&world, shape);
     expect_no_socket_left(&world);
-    open_beside_hanging(&world, shape, &only, "new-session", 0);
+    open_beside_hanging(&world, shape, &only, "new-session");
     printf(" and %.0f ms\n", only.started_after);
     end_shape(&world, shape);
     expect_no_socket_left(&world);
@@ -798,7 +791,7 @@ static void a_slow_provider_comes_in_later(void) {
     install_session_world(&world, "only-slow");
     tell_plugin(&world, PROVIDER, "slow", "12000");
     open_reachable(&world, &only, "one");
-    expect_told(&only, "hung as it started", 1, "the window says what it goes on without");
+    expect_told(&only, "was not ready within 10 seconds", 1, "the window says what it goes on without");
     double since = runtime_now_milliseconds();
     long process = 0;
     while (!reaches_the_provider(&process) && runtime_now_milliseconds() - since < CRASHING_MILLISECONDS) {
@@ -830,6 +823,162 @@ static void no_hanging_provider_keeps_a_window_shut(void) {
         the_next_launch_ends_a_hanging_layer_left_behind(kinds[index], label);
     }
     a_slow_provider_comes_in_later();
+}
+
+#define SHORT_WAIT "2000"
+#define SHORT_WAIT_MILLISECONDS 2000
+
+/** Has window reach the provider within milliseconds, answering after how long it did. */
+static double reached_after(const char *what, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    long process = 0;
+    while (!reaches_the_provider(&process) && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(50);
+    }
+    double after = runtime_now_milliseconds() - since;
+    if (after >= milliseconds) {
+        fprintf(stderr, "%s: the provider was not there after %.0f ms\n", what, after);
+        check_failures++;
+    }
+    return after;
+}
+
+/** Whether a provider gets ready a moment before or after the window stops waiting for it, the window opens. */
+static void a_provider_ready_at_the_last_moment_shuts_no_window(void) {
+    host_world world;
+    window only;
+    int whole = 0;
+    int without = 0;
+    install_session_world(&world, "last-moment");
+    world.ready_timeout = SHORT_WAIT;
+    for (int slow = SHORT_WAIT_MILLISECONDS - 300; slow <= SHORT_WAIT_MILLISECONDS + 300; slow += 20) {
+        char milliseconds[16];
+        char tag[32];
+        long process = 0;
+        snprintf(milliseconds, sizeof milliseconds, "%d", slow);
+        snprintf(tag, sizeof tag, "after-%d", slow);
+        tell_plugin(&world, PROVIDER, "slow", milliseconds);
+        double since = runtime_now_milliseconds();
+        start_window(&world, &only, tag);
+        CHECK(has_application(&world, &only, since));
+        int reached = reaches_the_provider(&process);
+        whole += reached;
+        without += !reached;
+        close_window(&world, &only);
+        gone_within(layer_pid(&world, LOADER_ID), END_MILLISECONDS);
+        gone_within(layer_pid(&world, PROVIDER_IDENTITY), END_MILLISECONDS);
+    }
+    printf("providers ready at about the last moment: %d windows had it at once, %d later\n", whole, without);
+    finish_world(&world);
+}
+
+/** Has the provider import from a third one, so the front door waits for the one and that for the other. */
+static void install_chain(host_world *world, const char *label) {
+    const char *extra[] = {"--plugin", THIRD_PROVIDER, NULL};
+    install_session_world(world, label);
+    list_numbers_plugin(world, PROVIDER, "1.0.1", SECOND_LANGUAGE,
+                        "{\"provides\": [\"session.numbers\"], \"consumes\": [\"session.numbers\"]}");
+    list_numbers_plugin(world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
+    list_c_host_program_as(world, THIRD_LANGUAGE);
+    write_catalog(&world->base);
+    CHECK(world_install(world, extra, world->bin) == 0);
+    CHECK(world_install(world, NULL, world->bin) == 0);
+    world->ready_timeout = SHORT_WAIT;
+}
+
+/** Neither the slow one nor the one that waits for it did anything wrong, so neither is ended. */
+static void a_layer_that_waits_for_a_slow_one_is_not_ended(void) {
+    host_world world;
+    window only;
+    session_shape both = {"chain", 2, 0, 0};
+    install_chain(&world, "chain");
+    tell_plugin(&world, THIRD_PROVIDER, "slow", "5000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    reached_after("chain", REPAIR_MILLISECONDS);
+    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    CHECK(starts_of(&world, PROVIDER) == 1);
+    CHECK(starts_of(&world, THIRD_PROVIDER) == 1);
+    close_window(&world, &only);
+    end_shape(&world, &both);
+    expect_no_socket_left(&world);
+    finish_world(&world);
+}
+
+/** Two windows wait for a provider that starts slowly: whichever closes, it goes on starting for the other. */
+static void closing_one_window_leaves_the_other_its_provider(int closed) {
+    host_world world;
+    window windows[2];
+    long process = 0;
+    install_session_world(&world, closed == 0 ? "first-closed" : "second-closed");
+    world.ready_timeout = SHORT_WAIT;
+    open_window(&world, &windows[0], "one");
+    tell_plugin(&world, PROVIDER, "slow", "9000");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    await_hung_processes(&world, PROVIDER, 1);
+    open_reachable(&world, &windows[1], "two");
+    CHECK(!reaches_the_provider(&process));
+    close_window(&world, &windows[closed]);
+    double after = reached_after("one of two windows closed", REPAIR_MILLISECONDS);
+    if (closed == 0) {
+        CHECK(awaits_told(&windows[1], "has " PROVIDER " now", NOTED_MILLISECONDS + REPAIR_MILLISECONDS));
+    }
+    CHECK(starts_of(&world, PROVIDER) == 2);
+    printf("window %d closed: the other had its provider %.0f ms later\n", closed + 1, after);
+    close_window(&world, &windows[!closed]);
+    end_world(&world);
+}
+
+/** Windows closed before the provider is there say nothing about it, however many there are. */
+static void a_slow_provider_is_never_given_up_for_short_windows(void) {
+    host_world world;
+    window each;
+    install_session_world(&world, "short-windows");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", "5000");
+    for (int index = 0; index < 6; index++) {
+        char tag[32];
+        snprintf(tag, sizeof tag, "short-%d", index);
+        open_reachable(&world, &each, tag);
+        expect_told(&each, GIVEN_UP, 0, "it did nothing wrong");
+        expect_told(&each, "ended", 0, "it did not end by itself");
+        close_window(&world, &each);
+        CHECK(gone_within(layer_pid(&world, LOADER_ID), END_MILLISECONDS));
+    }
+    open_reachable(&world, &each, "long");
+    reached_after("after six short windows", REPAIR_MILLISECONDS);
+    close_window(&world, &each);
+    end_world(&world);
+}
+
+/** One that never gets ready is ended after six times as long, tried again, and given up after the fourth end. */
+static void a_stuck_provider_is_ended_and_given_up(const char *kind) {
+    host_world world;
+    window only;
+    install_session_world(&world, kind);
+    world.ready_timeout = "1000";
+    tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
+    open_reachable(&world, &only, "one");
+    expect_told(&only, "was not ready within 1 seconds", 1, "the window says what it goes on without");
+    CHECK(awaits_told(&only, GIVEN_UP, 2 * CRASHING_MILLISECONDS));
+    expect_told(&only, "was not ready within 6 seconds", 1, "why it is given up");
+    long pids[MOST_HUNG];
+    CHECK(hung_processes(&world, PROVIDER, pids, MOST_HUNG) == MOST_STARTS);
+    expect_no_hung_process(&world, PROVIDER, kind);
+    CHECK(is_reachable());
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+static void a_late_provider_comes_in_once_it_is_ready(void) {
+    a_provider_ready_at_the_last_moment_shuts_no_window();
+    a_layer_that_waits_for_a_slow_one_is_not_ended();
+    closing_one_window_leaves_the_other_its_provider(0);
+    closing_one_window_leaves_the_other_its_provider(1);
+    a_slow_provider_is_never_given_up_for_short_windows();
+    a_stuck_provider_is_ended_and_given_up("load");
+    a_stuck_provider_is_ended_and_given_up("slow");
 }
 
 /** What takes a layer's program away: it is gone, it is no program any more, or nobody may run it. */
@@ -1253,6 +1402,8 @@ static void a_repair_brings_in_a_layer_no_window_knew(void) {
 
 #define STAND_IN "stand-in"
 #define STAND_IN_SECONDS 120
+/** Well under the 10 seconds a layer is waited for. */
+#define REUSED_OPEN_MILLISECONDS 8000
 
 static const char *own_program;
 
@@ -1322,6 +1473,34 @@ static void a_launch_never_ends_a_process_that_got_a_layer_s_id(const reused_id 
     end_world(&world);
 }
 
+/** The holders say when the layer started, so it is seen at once that another process has its id, and nobody waits. */
+static void a_launch_waits_for_no_process_that_got_a_layer_s_id(const char *plugins, const char *identity,
+                                                                const char *label) {
+    host_world world;
+    window only;
+    char name[256];
+    install_session_world_requiring(&world, label, plugins);
+    child_process other = start_stand_in();
+    double started = runtime_process_start((double)other.pid);
+    give_id_on(&world, identity, other.pid);
+    snprintf(name, sizeof name, "processes/%s.json", identity);
+    cJSON *holders = json_in(world.base.state, name);
+    cJSON_AddNumberToObject(holders, "processStart", started - 1);
+    char *text = cJSON_PrintUnformatted(holders);
+    write_in(world.base.state, name, text);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "only");
+    CHECK(has_application(&world, &only, since));
+    CHECK(only.started_after < REUSED_OPEN_MILLISECONDS);
+    CHECK(runtime_is_process((double)other.pid, started));
+    close_window(&world, &only);
+    kill_child(&other);
+    release_child(&other);
+    cJSON_free(text);
+    cJSON_Delete(holders);
+    end_world(&world);
+}
+
 static void no_launch_ends_a_process_that_got_a_layer_s_id(void) {
     static const char *const both = "[\"" CONSUMER "\", \"" PROVIDER "\"]";
     const reused_id reused[] = {{"stranger-waited", WITH_OWN, LOADER_ID, 0},
@@ -1334,6 +1513,8 @@ static void no_launch_ends_a_process_that_got_a_layer_s_id(void) {
     for (size_t index = 0; index < sizeof reused / sizeof *reused; index++) {
         a_launch_never_ends_a_process_that_got_a_layer_s_id(&reused[index]);
     }
+    a_launch_waits_for_no_process_that_got_a_layer_s_id(WITH_OWN, LOADER_ID, "stranger-known");
+    a_launch_waits_for_no_process_that_got_a_layer_s_id(both, PROVIDER_IDENTITY, "stranger-known-beside");
 }
 
 static int is_asked(const char *only, const char *name) {
@@ -1377,6 +1558,9 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
+    }
+    if (is_asked(only, "late")) {
+        a_late_provider_comes_in_once_it_is_ready();
     }
     if (is_asked(only, "unstartable")) {
         no_program_that_cannot_start_keeps_a_window_shut();
