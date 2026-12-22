@@ -83,14 +83,20 @@ static wchar_t typed_character(const INPUT_RECORD *record) {
     return types ? key->uChar.UnicodeChar : 0;
 }
 
-/** The next character typed, left waiting, once one is there within a pause; 0 when none came. */
+/**
+ * The next character typed, left waiting, once one is there within a pause; 0 when none came.
+ *
+ * @implNote What waits is looked at even once the pause is over, since on a busy machine this process may have been held
+ * up for longer than that while the paste went on.
+ */
 static wchar_t character_waiting(HANDLE input) {
     ULONGLONG started = GetTickCount64();
-    ULONGLONG passed = 0;
-    while (passed < PASTE_PAUSE_MILLISECONDS) {
+    for (;;) {
         INPUT_RECORD record;
         DWORD count = 0;
-        if (WaitForSingleObject(input, (DWORD)(PASTE_PAUSE_MILLISECONDS - passed)) != WAIT_OBJECT_0 ||
+        ULONGLONG passed = GetTickCount64() - started;
+        DWORD left = passed < PASTE_PAUSE_MILLISECONDS ? (DWORD)(PASTE_PAUSE_MILLISECONDS - passed) : 0;
+        if (WaitForSingleObject(input, left) != WAIT_OBJECT_0 ||
             !PeekConsoleInputW(input, &record, 1, &count)) {
             return 0;
         }
@@ -101,9 +107,7 @@ static wchar_t character_waiting(HANDLE input) {
         if (count > 0) {
             ReadConsoleInputW(input, &record, 1, &count);
         }
-        passed = GetTickCount64() - started;
     }
-    return 0;
 }
 
 /** Drops what is still pasted after the line; whether it was more than line ends and blanks. */
