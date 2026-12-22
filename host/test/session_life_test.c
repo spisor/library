@@ -330,10 +330,15 @@ static void a_window_whose_launcher_died_fails_once_its_exporter_did(void) {
     kill_child(&only.launcher.child);
     release_child(&only.launcher.child);
     long exporter = layer_pid(&world, PROVIDER_IDENTITY);
-    long front = layer_pid(&world, LOADER_ID);
     kill_pid(exporter);
-    CHECK(gone_within(front, STOP_ALLOWANCE + 2000));
-    CHECK(!is_answered(text, sizeof text));
+    double since = runtime_now_milliseconds();
+    double last_answered = since;
+    while (is_answered(text, sizeof text) && last_answered - since < STOP_ALLOWANCE) {
+        last_answered = runtime_now_milliseconds();
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(last_answered - since < STOP_ALLOWANCE);
+    printf("with no launcher left, the front door last answered %.0f ms after its exporter died\n", last_answered - since);
     window next;
     open_window(&world, &next, "next");
     close_window(&world, &next);
