@@ -26,10 +26,6 @@ struct spisor_lock {
 #endif
 };
 
-static spisor_status taken_or_refused(int locked) {
-    return locked ? SPISOR_OK : SPISOR_REFUSED;
-}
-
 #if defined(_WIN32)
 
 static spisor_status open_lock_file(const char *path, HANDLE *handle) {
@@ -47,17 +43,25 @@ static spisor_status open_lock_file(const char *path, HANDLE *handle) {
     return *handle == INVALID_HANDLE_VALUE ? SPISOR_REFUSED : SPISOR_OK;
 }
 
-spisor_status spisor_lock_file(const char *path, spisor_lock **lock) {
+/** Locks the whole file; SPISOR_NONE when flags forbid the wait another holder asks for. */
+static spisor_status lock_handle(HANDLE handle, DWORD flags) {
+    OVERLAPPED whole = {0};
+    if (LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | flags, 0, 1, 0, &whole)) {
+        return SPISOR_OK;
+    }
+    DWORD error = GetLastError();
+    return flags != 0 && (error == ERROR_LOCK_VIOLATION || error == ERROR_IO_PENDING) ? SPISOR_NONE : SPISOR_REFUSED;
+}
+
+static spisor_status take_lock(const char *path, DWORD flags, spisor_lock **lock) {
     HANDLE handle;
     *lock = NULL;
     spisor_status status = open_lock_file(path, &handle);
     if (status != SPISOR_OK) {
         return status;
     }
-    OVERLAPPED whole = {0};
     spisor_lock *taken = spisor_memory_allocate(sizeof *taken);
-    status = taken == NULL ? SPISOR_OUT_OF_MEMORY
-                           : taken_or_refused(LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &whole));
+    status = taken == NULL ? SPISOR_OUT_OF_MEMORY : lock_handle(handle, flags);
     if (status != SPISOR_OK) {
         spisor_memory_release(taken);
         CloseHandle(handle);
@@ -66,6 +70,14 @@ spisor_status spisor_lock_file(const char *path, spisor_lock **lock) {
     taken->handle = handle;
     *lock = taken;
     return SPISOR_OK;
+}
+
+spisor_status spisor_lock_file(const char *path, spisor_lock **lock) {
+    return take_lock(path, 0, lock);
+}
+
+spisor_status spisor_try_lock_file(const char *path, spisor_lock **lock) {
+    return take_lock(path, LOCKFILE_FAIL_IMMEDIATELY, lock);
 }
 
 void spisor_unlock(spisor_lock *lock) {
@@ -80,22 +92,23 @@ void spisor_unlock(spisor_lock *lock) {
 
 #else
 
-static int lock_exclusively(int descriptor) {
+/** Locks the whole file; SPISOR_NONE when flags forbid the wait another holder asks for. */
+static spisor_status lock_exclusively(int descriptor, int flags) {
     int locked;
     do {
-        locked = flock(descriptor, LOCK_EX) == 0;
+        locked = flock(descriptor, LOCK_EX | flags) == 0;
     } while (!locked && errno == EINTR);
-    return locked;
+    return locked ? SPISOR_OK : flags != 0 && errno == EWOULDBLOCK ? SPISOR_NONE : SPISOR_REFUSED;
 }
 
-spisor_status spisor_lock_file(const char *path, spisor_lock **lock) {
+static spisor_status take_lock(const char *path, int flags, spisor_lock **lock) {
     *lock = NULL;
     int descriptor = path == NULL ? -1 : open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (descriptor < 0) {
         return SPISOR_REFUSED;
     }
     spisor_lock *taken = spisor_memory_allocate(sizeof *taken);
-    spisor_status status = taken == NULL ? SPISOR_OUT_OF_MEMORY : taken_or_refused(lock_exclusively(descriptor));
+    spisor_status status = taken == NULL ? SPISOR_OUT_OF_MEMORY : lock_exclusively(descriptor, flags);
     if (status != SPISOR_OK) {
         spisor_memory_release(taken);
         close(descriptor);
@@ -104,6 +117,14 @@ spisor_status spisor_lock_file(const char *path, spisor_lock **lock) {
     taken->descriptor = descriptor;
     *lock = taken;
     return SPISOR_OK;
+}
+
+spisor_status spisor_lock_file(const char *path, spisor_lock **lock) {
+    return take_lock(path, 0, lock);
+}
+
+spisor_status spisor_try_lock_file(const char *path, spisor_lock **lock) {
+    return take_lock(path, LOCK_NB, lock);
 }
 
 void spisor_unlock(spisor_lock *lock) {

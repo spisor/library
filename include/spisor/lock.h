@@ -23,6 +23,9 @@ typedef struct spisor_lock spisor_lock;
  */
 spisor_status spisor_lock_file(const char *path, spisor_lock **lock);
 
+/** spisor_lock_file without the wait: SPISOR_NONE, *lock NULL, when another thread or process holds the lock now. */
+spisor_status spisor_try_lock_file(const char *path, spisor_lock **lock);
+
 /** Releases the lock and closes the file; NULL is accepted and does nothing. */
 void spisor_unlock(spisor_lock *lock);
 
