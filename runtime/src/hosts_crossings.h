@@ -47,11 +47,18 @@ cJSON *runtime_layer_run(const runtime_crossing_session *session, const char *la
  * consumer, written in language, consumes capability, which only provider, of another language, provides; NULL when
  * memory runs out.
  *
- * @implNote An in-process start runs inside its application with no launch beside it, so no layer of the session is
- * started for it to import from; the session's wire record (session_wire.h) is what such an import would read.
+ * @implNote An in-process start imports from the layers of a session spisor-host formed, whose wire record
+ * (session_wire.h) it reads; without that record there is none.
  */
 cJSON *runtime_uncrossed_refusal(const char *consumer, const char *language, const char *capability,
                                  const cJSON *provider, int in_process);
+
+/**
+ * 1 with *refusal set, or NULL when memory runs out, when a plugin written in another language than language consumes a
+ * capability that only a plugin written in language provides, language's layer running inside its application, where no
+ * other layer can import from it; 0 otherwise.
+ */
+int runtime_needs_plugin_inside(const cJSON *described, const char *language, cJSON **refusal);
 
 /**
  * The first plugin of described other than in language that provides capability, consumed by a plugin of language

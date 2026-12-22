@@ -616,9 +616,33 @@ static cJSON *current_catalog(const start_context *context, cJSON **refusal) {
     return runtime_layer_catalog(context->state, context->cache, context->portable, context->settings, refusal);
 }
 
-/** Whether the start may cross into other layers: a SERVE session start beside the others, never in-process. */
+static runtime_session_place session_place(const start_context *context) {
+    runtime_session_place place = {context->state, context->argument.host_id, context->front_door,
+                                   context->argument.environment};
+    return place;
+}
+
+/** Whether a session was formed that an in-process start can join; -1 when memory runs out. */
+static int is_session_formed(const start_context *context) {
+    runtime_session_place place = session_place(context);
+    int out_of_memory = 0;
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    int formed = wire != NULL;
+    cJSON_Delete(wire);
+    return out_of_memory ? -1 : formed;
+}
+
+/** Whether the start may cross into other layers: a SERVE session's, in-process beside a formed one; -1 as above. */
 static int may_cross(const start_context *context) {
-    return context->argument.session && !context->argument.in_process && context->argument.action_plugin == NULL;
+    int serves = context->argument.session && context->argument.action_plugin == NULL;
+    return serves && context->argument.in_process ? is_session_formed(context) : serves;
+}
+
+static runtime_session_part session_part(const start_context *context) {
+    return context->argument.in_process       ? RUNTIME_SESSION_IN_PROCESS
+           : !is_front_door_session(context) ? RUNTIME_SESSION_LATER_LAYER
+           : context->argument.anchored      ? RUNTIME_SESSION_ANCHOR
+                                             : RUNTIME_SESSION_FRONT_DOOR;
 }
 
 /**
@@ -627,10 +651,9 @@ static int may_cross(const start_context *context) {
  * when memory runs out.
  */
 static int add_crossings(const start_context *context, cJSON *plan, const cJSON *described, cJSON **refusal) {
-    runtime_session_place place = {context->state, context->argument.host_id, context->front_door,
-                                   context->argument.environment};
+    runtime_session_place place = session_place(context);
     runtime_crossing_session session = {described, context->argument.layer_language, context->cache, NULL};
-    return runtime_add_session_crossings(&place, &session, is_front_door_session(context), plan, refusal);
+    return runtime_add_session_crossings(&place, &session, session_part(context), plan, refusal);
 }
 
 /**
@@ -649,9 +672,11 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
     cJSON *needed = described == NULL || misplaced ? NULL
                     : action_plugin == NULL        ? layer_plugins(described, language)
                                                    : action_needs(described, action_plugin, language);
-    int split = needed != NULL && (may_cross(context) ? !add_crossings(context, plan, described, refusal)
-                                                      : is_split(described, needed, language,
-                                                                 context->argument.in_process, refusal));
+    int crosses = needed == NULL ? 0 : may_cross(context);
+    int split = needed != NULL && (crosses < 0   ? 1
+                                   : crosses > 0 ? !add_crossings(context, plan, described, refusal)
+                                                 : is_split(described, needed, language,
+                                                            context->argument.in_process, refusal));
     if (catalog != NULL && !hosted && !out_of_memory) {
         *refusal = runtime_unhosted_language_refusal(language);
     }

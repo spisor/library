@@ -420,9 +420,8 @@ static void put_importer_record(void) {
     spisor_memory_release(path);
 }
 
-/** Runs the importing layer, held by this process, failing allocation `attempt` of its calls after the start. */
-static void run_importer(uint64_t attempt, int *failed, uint64_t *allocations) {
-    static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
+/** Runs the importing layer each starts, held by this process, failing allocation `attempt` of its calls after that. */
+static void run_importer(const start_case *each, uint64_t attempt, int *failed, uint64_t *allocations) {
     const weivel_standard_host *host = host_definition();
     weivel_standard_host_plan plan;
     uint32_t exit_code = 0;
@@ -433,7 +432,7 @@ static void run_importer(uint64_t attempt, int *failed, uint64_t *allocations) {
     keep_front_door_alive();
     start_empty(&plan, sizeof plan);
     *failed = 0;
-    if (host->start(host->context, importing, 2, &plan, NULL) == WEIVEL_STATUS_OK) {
+    if (host->start(host->context, each->arguments, each->argument_count, &plan, NULL) == WEIVEL_STATUS_OK) {
         fail_allocation(failure_mode, attempt);
         tell_importer(&plan, failed);
         *allocations = spisor_memory_attempts();
@@ -451,49 +450,58 @@ static void run_importer(uint64_t attempt, int *failed, uint64_t *allocations) {
  * Every failure of an importing layer's check that its crossings can be called, which finds no library and no exporter
  * listening here, and of its watch of the exporter.
  */
-static void every_importer_progress_failure(void) {
+static void every_importer_progress_failure(const start_case *each) {
     char clean[PRINT_CAPACITY];
     uint64_t allocations = 0;
     uint64_t ignored = 0;
     int failed = 0;
     printed[0] = '\0';
-    run_importer(0, &failed, &allocations);
+    run_importer(each, 0, &failed, &allocations);
     snprintf(clean, sizeof clean, "%s", printed);
     CHECK(!failed && strstr(clean, "finds no provider of") != NULL);
     for (uint64_t attempt = 1; check_failures == 0 && attempt <= allocations; attempt++) {
         int64_t baseline = spisor_memory_live_blocks();
         printed[0] = '\0';
-        run_importer(attempt, &failed, &ignored);
+        run_importer(each, attempt, &failed, &ignored);
         if (spisor_memory_live_blocks() != baseline || (!failed && strcmp(printed, clean) != 0)) {
-            fprintf(stderr, "an importing layer's progress: failing allocation %llu left %lld blocks and answered \"%s\"\n",
-                    (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline), printed);
+            fprintf(stderr, "%s, its progress: failing allocation %llu left %lld blocks and answered \"%s\"\n",
+                    each->label, (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline),
+                    printed);
             check_failures++;
         }
     }
-    printf("an importing layer's progress%s: %llu allocations checked\n", allocation_failure_mode_name(failure_mode),
+    printf("%s, its progress%s: %llu allocations checked\n", each->label, allocation_failure_mode_name(failure_mode),
            (unsigned long long)allocations);
 }
 
 /**
  * Every failure of a crossing layer's start: the fixture-one front door's, which makes the session's crossings and
- * exports, then the TypeScript layer's beside it, which imports once the front door's ready record is published.
+ * exports, or as an anchor is refused, since the TypeScript layer needs its plugin, then the TypeScript layer's beside
+ * it, which imports once the front door's ready record is published, as a process of the session and in-process.
  */
 static void every_crossing_failure(void) {
     static const char *const exporting[2] = {"fixture-one", LOADER};
+    static const char *const anchoring[3] = {"fixture-one", LOADER, "anchor"};
     static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
-    const start_case cases[] = {{"an exporting front door's start", exporting, 2, WEIVEL_STATUS_OK},
-                                {"an importing layer's start", importing, 2, WEIVEL_STATUS_OK}};
+    static const char *const joining[3] = {LAYER_LANGUAGE, LOADER, "in-process"};
+    const start_case exporters[] = {{"an exporting front door's start", exporting, 2, WEIVEL_STATUS_OK},
+                                    {"a needed front door's anchor", anchoring, 3, WEIVEL_STATUS_REFUSED}};
+    const start_case importers[] = {{"an importing layer's start", importing, 2, WEIVEL_STATUS_OK},
+                                    {"an importing in-process start", joining, 3, WEIVEL_STATUS_OK}};
     lay_out_exporting_front_door("out-of-memory-crossing");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_in_mode(&cases[0]);
+        every_failure_in_mode(&exporters[0]);
+        every_failure_in_mode(&exporters[1]);
     }
     cJSON *front = front_door_started();
     publish_front_door(front, (double)current_process_id(), NULL);
     records_beside = run_record_count();
     front_door_plan = value_at(front, "plan");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_in_mode(&cases[1]);
-        every_importer_progress_failure();
+        for (size_t index = 0; index < sizeof importers / sizeof importers[0]; index++) {
+            every_failure_in_mode(&importers[index]);
+            every_importer_progress_failure(&importers[index]);
+        }
     }
     runtime_hosts_start_undo(value_at(front, "plan"));
     cJSON_Delete(front);

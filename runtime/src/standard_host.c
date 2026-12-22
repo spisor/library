@@ -237,7 +237,7 @@ static spisor_status fill_plan(const runtime_host_run *run, weivel_standard_host
         status = fill_action(&storage, run->action, plan);
     }
     if (status == SPISOR_OK) {
-        status = fill_crossings(&storage, runtime_run_crossings(run), plan);
+        status = fill_crossings(&storage, run->anchored ? NULL : runtime_run_crossings(run), plan);
     }
     plan->storage = storage;
     if (status != SPISOR_OK) {

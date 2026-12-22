@@ -13,6 +13,7 @@
 #include "alive_stamp.h"
 #include "cache_refusal.h"
 #include "crossing_check.h"
+#include "hosts_session.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "pause.h"
@@ -44,6 +45,7 @@
 /** What a look counts for that finds the exporter's record gone, so two of them settle it. */
 #define RECORD_GONE_LOOKS 10
 #define LAUNCH_FIX "start the loader again with spisor-host launch"
+#define APPLICATION_FIX "start the application again"
 #define CONTRACT_FIX                                                                                          \
     "update or reinstall the plugins and the libraries they share, so both layers hold the same versions, then " \
     "start the loader again with spisor-host launch"
@@ -62,6 +64,11 @@ static const char *state_of(const runtime_host_run *run) {
 
 static const cJSON *planned_crossings(const runtime_host_run *run) {
     return member(member(run->started, "plan"), "crossings");
+}
+
+/** The layers an in-process run would import from, as runtime_add_session_crossings plans them. */
+static const cJSON *layers_to_join(const runtime_host_run *run) {
+    return member(member(run->started, "plan"), "joined");
 }
 
 const cJSON *runtime_run_crossings(const runtime_host_run *run) {
@@ -187,6 +194,11 @@ static int is_still_held(const runtime_host_run *run) {
     return held;
 }
 
+/** Whether record is of a run of import's exporter that listens where import connects and still runs. */
+static int is_exporter_running(const cJSON *record, const cJSON *import) {
+    return listens_for(record, import) && runtime_is_writer_running(record);
+}
+
 /** Waits for the exporter of import and keeps its process beside it, for the watch to know it by. */
 static int is_exporter_ready(const runtime_host_run *run, const char *language, cJSON *import, cJSON **refusal) {
     double looked = runtime_clock_milliseconds();
@@ -199,8 +211,13 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
         found = out_of_memory ? EXPORTER_FAILED : exporter_of(run, language, import, record, refusal);
         pid = runtime_number_or_nan(record, "pid");
         started = runtime_number_or_nan(record, "started");
+        if (found == EXPORTER_STARTING && run->in_process && !is_exporter_running(record, import)) {
+            *refusal = exporter_refusal(run, language, import, "it does not run", APPLICATION_FIX);
+            found = EXPORTER_FAILED;
+        }
         cJSON_Delete(record);
-        if (found == EXPORTER_STARTING && runtime_clock_milliseconds() - looked >= RUNTIME_SESSION_WATCH_MILLISECONDS) {
+        if (found == EXPORTER_STARTING && !run->in_process &&
+            runtime_clock_milliseconds() - looked >= RUNTIME_SESSION_WATCH_MILLISECONDS) {
             looked = runtime_clock_milliseconds();
             if (!is_still_held(run)) {
                 *refusal = exporter_refusal(run, language, import, "the launch that started them gave up waiting", NULL);
@@ -215,10 +232,29 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
            (isnan(started) || cJSON_AddNumberToObject(import, "started", started) != NULL);
 }
 
+int runtime_run_has_new_layer(const runtime_host_run *run, const char **language, int *out_of_memory) {
+    runtime_session_place place = {state_of(run), run->host_id, NULL, NULL};
+    cJSON *wire = runtime_session_wire(&place, out_of_memory);
+    const cJSON *joined;
+    *language = NULL;
+    cJSON_ArrayForEach(joined, layers_to_join(run)) {
+        const char *running = runtime_running_endpoint(wire, joined->string);
+        if (*language == NULL && running != NULL && strcmp(running, joined->valuestring) != 0) {
+            *language = joined->string;
+        }
+    }
+    cJSON_Delete(wire);
+    return *language != NULL;
+}
+
+int runtime_run_joins_layers(const runtime_host_run *run) {
+    return cJSON_GetArraySize(layers_to_join(run)) > 0;
+}
+
 int runtime_run_meets_session(runtime_host_run *run, const char *language, cJSON **refusal) {
     const cJSON *crossings = runtime_run_crossings(run);
     cJSON *import;
-    int met = awaits_predecessor(run) && published_planned(run, refusal);
+    int met = run->in_process || (awaits_predecessor(run) && published_planned(run, refusal));
     cJSON_ArrayForEach(import, member(crossings, "imports")) {
         met = met && is_exporter_ready(run, language, import, refusal);
     }

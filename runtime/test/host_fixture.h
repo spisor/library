@@ -330,7 +330,7 @@ static inline cJSON *front_door_started(void) {
     cJSON *environment = runtime_process_environment();
     cJSON *libraries = parsed("{\"runtime\": \"0.2.0\"}");
     runtime_hosts_start_request request = {environment, LOADER, "fixture-one-host", "2.0.0", libraries, 1, 0,
-                                           "fixture-one", NULL};
+                                           "fixture-one", NULL, 0};
     cJSON *refusal = NULL;
     cJSON *started = runtime_hosts_start(&request, &refusal);
     CHECK(started != NULL && refusal == NULL);

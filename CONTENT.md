@@ -203,10 +203,12 @@ standard's own descriptions. runtime serves `weivel.host` and `weivel.scope` and
 `weivel.host` is what weivel's host program runs a loader's plugins on, one run a process, from a `start` answering OK
 to its `stop`. `start` takes the program's arguments, each form led by its layer's language, as a catalog names a
 plugin's: `<language> <loader id>` for a SERVE run, `<language> <loader id> in-process` for a SERVE run that serves the
-process it runs in alone, or `<language> <loader id> action <plugin> <action> <input JSON>` for an ACTION run, and this
+process it runs in alone, `<language> <loader id> anchor` for the run that stands for such a front door in the loader's
+session, or `<language> <loader id> action <plugin> <action> <input JSON>` for an ACTION run, and this
 process's environment. An in-process run, as a host started inside another application's process makes, never reads or writes the
 loader's holders and ready records, so any number of them serve at once, each in its own process; it publishes no ready
-record, its ticks run no prune, and only a stop request ends it. The layer is the language-host item
+record, its ticks run no prune, and only a stop request ends it, or a layer that was started since it connected. The
+layer is the language-host item
 `<language>-host` at the version its boot hint names, beside every library the hint names, and `hosts.start` plans the
 run, a SERVE run as the loader's session start: only the enabled plugins the catalog lists in that language, and for an
 ACTION only the action's plugin and the providers of what it consumes; a language the catalog lists no language-host
@@ -232,18 +234,18 @@ record and no scopes begun; a refused SERVE start that is not in-process publish
 its identity. The start begins the scopes last, over the loader's home and the places.
 
 Layers of one session call each other through weivel's wire (`weivel/wire.h`), planned by `hosts.start` for a SERVE
-session start that is not in-process. A capability a plugin consumes is imported from every other layer whose plugins
-provide it, the first such plugin's language each, whether or not a plugin of the consumer's own language provides it
-too, so a consumer of many implementations sees all of them; that layer exports what its own plugins provide, never a
-mirror. A crossing is planned only when a library both layers' boot hints name publishes the capability's contract in
-its `library.json` `contracts`; a consumer whose only providers are in other layers and whose contract no such library
-publishes is refused, naming the consumer, the provider and the contract. Only a library whose hint names a binary
-counts, since no layer loads another. A crossing whose consumer has a provider of its own language is dropped where it
-would make layers import from each other, so such a loader runs as if nothing crossed, and a layer that must import,
-directly or through others, from a layer that must import from it is refused, since each would wait for the other to
-listen. An ACTION run and an in-process run run one layer alone, so a consumer whose only providers are in another
-layer is refused there, as is a start that is no session start and one through `hosts.start`'s definition, whose answer
-carries no crossings.
+session start. A capability a plugin consumes is imported from every other layer whose plugins provide it, the first
+such plugin's language each, whether or not a plugin of the consumer's own language provides it too, so a consumer of
+many implementations sees all of them; that layer exports what its own plugins provide, never a mirror. A crossing is
+planned only when a library both layers' boot hints name publishes the capability's contract in its `library.json`
+`contracts`; a consumer whose only providers are in other layers and whose contract no such library publishes is
+refused, naming the consumer, the provider and the contract. Only a library whose hint names a binary counts, since no
+layer loads another. A crossing whose consumer has a provider of its own language is dropped where it would make layers
+import from each other, so such a loader runs as if nothing crossed, and a layer that must import, directly or through
+others, from a layer that must import from it is refused, since each would wait for the other to listen. An ACTION run
+runs one layer alone, as an in-process run does while no session was formed for it, so a consumer whose only providers
+are in another layer is refused there, as is a start that is no session start and one through `hosts.start`'s
+definition, whose answer carries no crossings.
 
 A session is its wire record, `<state>/wire/<loader id>.json`: one secret of 32 bytes from the operating system's
 random source, and for each exporting layer the endpoint its run listens at, named at random anew for every run, so an
@@ -315,9 +317,22 @@ the process would begin anew. A launch whose window is the first replaces what s
 other plugins. It says which enabled plugins are not installed and, for a session without a provider, that prompts go
 to the application's own service although one was enabled since (`host/src/session_vendor.h`).
 
+A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
+standard), is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,
+under the loader's identity, which applies the updates, names the endpoints and is replaced as any front door is, but
+runs no plugin and connects to no layer. The host program of a layer beside the front door runs it, a native one if
+there is any, since that is installed and can run where the front door's own may need a runtime only the application
+brings. The in-process run reads the session's wire record and only imports: from every layer that runs, each of which
+serves any number of such runs at once. It publishes nothing, is refused when a layer it imports from does not run, and
+looks every second at the record: once a layer its plugins would import from listens where it did not connect, as after
+a repair, it ends, for the application's entry to start it again. While a layer is away it goes on, and calls to that
+layer fail. No layer can import from the front door inside the application, so a consumer in another layer that has no
+other provider is refused at the anchor's start, naming both plugins.
+
 `hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
 for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE
-start answers one layer per language of the plugins a start resolves, the front door's first; an IN_PROCESS start the
+start answers one layer per language of the plugins a start resolves, the front door's first, or its anchor, which a
+loader with no other layer needs none of; an IN_PROCESS start the
 front door's layer alone, refused when no plugin holds the front door or that language's host item carries no
 `inProcessEntry` in its bundle's `host.json`; an ACTION one layer, its plugin's. A layer of language `L` starts the
 entry of `L-host`'s bundle as that catalog item's runtime says: a native one runs the entry itself with
@@ -492,7 +507,7 @@ starts shares, so none of them opens a console window. A headless install refuse
 with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
 `finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
 ready when every plugin activated, and otherwise a refusal naming the first that did not. Before that, once its start
-is planned, a SERVE run that is not in-process publishes that it is planned, and a run whose plan imports waits in its
+is planned, a SERVE run that is not in-process publishes that it is planned, and any run whose plan imports waits in its
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
 layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
 as when its launch gave up. Each record is `{pid, started, publishedAt}`, `started` telling the process from a later one

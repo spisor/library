@@ -49,11 +49,12 @@ typedef struct runtime_update_check {
  * record; `located`, cache.locate's answer over that plan's plugins, its problems the versions it could not run;
  * `libraries`, the plan's libraries as [{binary, declaration}]; for an ACTION run `action`, {plugin, name, service,
  * method, arguments}, the plugin's manifest path, the action's id, the service and method its declared call names and
- * the arguments ui.action merged, else NULL; its `phase`, a
- * runtime_host_phase; the `exit_code` its stop answers, 0 for a SERVE run and RUNTIME_HOST_EXIT_FAILED for an ACTION
- * run until its action answered; its `timers`; and `in_process`, 1 for a SERVE run that serves the process it runs
- * in alone, as a host started inside another application's process does, which never reads or writes the loader's
- * holders and ready records, so any number of such runs serve at once, each in its own process; and `run_id`, the
+ * the arguments ui.action merged, else NULL; its `phase`, a runtime_host_phase; the `exit_code` its stop answers, 0 for
+ * a SERVE run and RUNTIME_HOST_EXIT_FAILED for an ACTION run until its action answered; its `timers`; and `in_process`,
+ * 1 for a SERVE run that serves the process it runs in alone, as a host started inside another application's process
+ * does, which never reads or writes the loader's holders and ready records, so any number of such runs serve at once,
+ * each in its own process; `anchored`, 1 for a SERVE run that stands for such a run in the loader's session: it starts
+ * no plugin and connects to no layer, though it waits for each and is replaced as a front door is; and `run_id`, the
  * identity hosts.start answered, under which the run publishes its ready record and prunes its holders; and for an
  * ACTION run `result_path`, the file its action's result is written to, NULL for none; and for a run that crosses into
  * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without, and
@@ -70,6 +71,7 @@ typedef struct runtime_host_run {
     uint32_t exit_code;
     runtime_host_timers timers;
     int in_process;
+    int anchored;
     char *run_id;
     char *result_path;
     int uncrossed;
@@ -80,7 +82,8 @@ typedef struct runtime_host_run {
 /**
  * Starts the run `arguments` name in `environment`, an object of variable names to values, each form led by the
  * layer's language, as a catalog names a plugin's: `<language> <loader id>` serves, `<language> <loader id>
- * in-process` serves in-process, `<language> <loader id> action <plugin> <action> <input> [<result>]` runs one action,
+ * in-process` serves in-process, `<language> <loader id> anchor` stands in the session for a front door that serves
+ * in-process, `<language> <loader id> action <plugin> <action> <input> [<result>]` runs one action,
  * the input a JSON object and the result, when given, a path runtime_is_result_path accepts in the state place. The
  * layer is the language-host item `<language>-host` at the version its boot hint names,
  * beside every library the hint names; hosts.start plans the layer's run,

@@ -265,13 +265,13 @@ typedef struct runtime_hosts_definition {
      * letters and digits in words joined by single hyphens, and never `spisor`; REFUSED when the host is not registered
      * or its registration carries no version or home, the settings cannot be read, the catalog lists no language-host
      * item `<layer language>-host`, a planned plugin consumes a capability only plugins of other layers provide and the
-     * start runs one layer alone (an ACTION, in-process or non-session start) or no library both layers load publishes
-     * its contract, the layer must import from a layer that must import from it, the start plans a call into another
-     * layer a consumer cannot do without, which this answer does not carry, the session's wire record cannot be made or
-     * read, an ACTION's plugin runs in another layer, the loader's front door has no language, as hosts' layer_start refuses
-     * one, or as updates' apply refuses;
-     * OUT_OF_MEMORY, removing the run record this start wrote, and publishing no refusal. A refused or OUT_OF_MEMORY
-     * start may have recorded the references, which the next start would record alike.
+     * start runs one layer alone (an ACTION or non-session start, or an in-process one with no session formed) or no
+     * library both layers load publishes its contract, the layer must import from a layer that must import from it, the
+     * start plans a call into another layer a consumer cannot do without, which this answer does not carry, the
+     * session's wire record cannot be made or read, an ACTION's plugin runs in another layer, the loader's front door
+     * has no language, as hosts' layer_start refuses one, or as updates' apply refuses; OUT_OF_MEMORY, removing the run
+     * record this start wrote, and publishing no refusal. A refused or OUT_OF_MEMORY start may have recorded the
+     * references, which the next start would record alike.
      */
     spisor_status (*start)(void *context, const runtime_hosts_start_argument *argument,
                            runtime_hosts_start_answer *answer, spisor_refusal *refusal);
@@ -285,16 +285,18 @@ typedef struct runtime_hosts_definition {
      * How to start the layers a loader's plugins run in, so no caller decides a layer, an argument order or an
      * identity: a SERVE start answers one layer per language of the enabled plugins a start resolves, the front door's
      * first, then each further language in the order the plugins first name it, since only the front door's session
-     * start applies updates and every other reuses the run it records; an IN_PROCESS start the front door's layer
-     * alone, the one a host inside another application's process runs; an ACTION one layer, that of the plugin's
-     * catalog language. The front door's language is that of the first plugin the loader's standard requires, else the
-     * one language its plugins are written in. A layer of language `L` runs the entry of the bundle of the catalog's
-     * language-host item `L-host` as that item's runtime starts it: a `native` one runs the entry itself with
-     * `<runtime binary> L <loader id>`, a `javascript` one runs the JavaScript runtime with the entry and the same
-     * arguments, each at the version its boot hint names and its runtime binary the one that hint names for `runtime`;
-     * `in-process`, or `action <plugin> <action> <input>` followed by the result path when one is given, follows for
-     * those modes. Each start's environment is the argument's. It writes nothing but the JavaScript runtime's record
-     * when it acquires one.
+     * start applies updates and every other reuses the run it records; for a loader whose standard's
+     * `application.entry` has `runsInProcess` true the first is the front door's anchor, run by the host program of
+     * another of its layers, a native one if there is any, and no layer at all when there is no other; an IN_PROCESS
+     * start the front door's layer alone, the one a host inside another application's process runs; an ACTION one
+     * layer, that of the plugin's catalog language. The front door's language is that of the first plugin the loader's
+     * standard requires, else the one language its plugins are written in. A layer of language `L` runs the entry of
+     * the bundle of the catalog's language-host item `L-host` as that item's runtime starts it: a `native` one runs the
+     * entry itself with `<runtime binary> L <loader id>`, a `javascript` one runs the JavaScript runtime with the entry
+     * and the same arguments, each at the version its boot hint names and its runtime binary the one that hint names
+     * for `runtime`; `in-process`, `anchor` for an anchor, or `action <plugin> <action> <input>` followed by the result
+     * path when one is given, follows for those. Each start's environment is the argument's. It writes nothing but the
+     * JavaScript runtime's record when it acquires one.
      *
      * @return OK, with no layer for a loader whose settings enable no plugin it can run; MALFORMED, also for a mode
      * that is none of the three, or an ACTION without its plugin, action and input or another mode with any of them

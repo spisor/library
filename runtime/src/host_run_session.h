@@ -34,7 +34,9 @@ void runtime_publish_run_refusal(const runtime_host_run *run, const char *messag
 /**
  * Publishes that the run is planned, first waiting for the process this one replaces to end, then waits for every layer
  * the run imports from to be ready; 0 with *refusal set when one is refused or ends before it was, or once nobody holds
- * the run, language naming its layer, or with it NULL when memory runs out.
+ * the run, language naming its layer, or with it NULL when memory runs out. An in-process run publishes nothing and
+ * waits for no process before it, and is refused when a layer it imports from does not run, as whoever formed the
+ * session waited for that.
  *
  * @implNote No time of its own bounds the wait: a launch holds the run for as long as it waits, and gives its hold up
  * at its one deadline or once any layer ended.
@@ -60,6 +62,16 @@ typedef enum runtime_session_change {
 } runtime_session_change;
 
 runtime_session_change runtime_run_watches_session(runtime_host_run *run, const char **lost);
+
+/** Whether run is in-process and its plugins would import from another layer, whether that runs or not. */
+int runtime_run_joins_layers(const runtime_host_run *run);
+
+/**
+ * Whether a layer such a run would import from now listens where the run did not connect as it started, *language then
+ * that layer's, the run's; 0 with *out_of_memory set when memory runs out. A layer that ended and is not back yet
+ * counts for nothing: calls to it fail until it is.
+ */
+int runtime_run_has_new_layer(const runtime_host_run *run, const char **language, int *out_of_memory);
 
 /** Whether a layer that runs imports from this one, which then stays for it. */
 int runtime_is_run_needed(const runtime_host_run *run);
