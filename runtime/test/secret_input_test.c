@@ -160,6 +160,10 @@ static void takes_a_secret_out_of_a_text_as_it_stands_and_as_json_writes_it(void
     expect_hidden("401 for " SECRET ", " SECRET, "{\"key\":\"" SECRET "\"}", "401 for <key>, <key>");
     expect_hidden("{\"at\":\"a\\\"quoted\\\\one\"}", "{\"key\":\"a\\\"quoted\\\\one\"}", "{\"at\":\"<key>\"}");
     expect_hidden("nothing here", "{\"key\":\"" SECRET "\"}", "nothing here");
+    expect_hidden("asked with sk-abcdefgh-LONGTAIL and sk-abcdefgh",
+                  "{\"user\":\"sk-abcdefgh\",\"key\":\"sk-abcdefgh-LONGTAIL\"}", "asked with <key> and <user>");
+    expect_hidden("sk-abcdefgh-LONGTAIL", "{\"key\":\"sk-abcdefgh-LONGTAIL\",\"user\":\"sk-abcdefgh\"}", "<key>");
+    expect_hidden("12345678 87654321", "{\"a\":\"87654321\",\"b\":\"12345678\"}", "<b> <a>");
     expect_hidden("a short one", "{\"key\":\"short\"}", "a short one");
     runtime_hold_secrets(parsed("{\"key\":\"" SECRET "\"}"));
     char *hidden = runtime_text_without_held_secrets("it was " SECRET);

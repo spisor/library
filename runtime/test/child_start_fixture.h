@@ -22,7 +22,8 @@
 #define SECRET_INPUTS "\"inputs\":{\"endpoint\":{\"type\":\"text\"},\"key\":{\"type\":\"secret\"}}"
 #define CHILD_ACTIONS                                                                              \
     "{\"greet\":{" CHILD_CALL "},\"take-secret\":{" CHILD_CALL "," SECRET_INPUTS "},"               \
-    "\"tell-secret\":{" CHILD_CALL "," SECRET_INPUTS "}}"
+    "\"tell-secret\":{" CHILD_CALL "," SECRET_INPUTS "},"               \
+    "\"tell-secret-early\":{" CHILD_CALL "," SECRET_INPUTS "}}"
 
 #if defined(_WIN32)
 #define FIXTURE_ENTRY "action-fixture.exe"

@@ -27,6 +27,8 @@
 #define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
 #define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
+/** What of a character cut in two runtime_utf8_text drops at most. */
+#define LONGEST_CHARACTER_CUT 3
 
 static int is_same_text(const char *left, const char *right) {
     return left != NULL && right != NULL && strcmp(left, right) == 0;
@@ -119,7 +121,8 @@ static int hide_secrets(char **errors, const cJSON *secrets) {
     if (*errors == NULL || secrets == NULL) {
         return 1;
     }
-    char *hidden = runtime_text_without(*errors, secrets);
+    int may_be_cut = strlen(*errors) >= RUNTIME_RUN_OUTPUT_LIMIT - LONGEST_CHARACTER_CUT;
+    char *hidden = may_be_cut ? runtime_cut_text_without(*errors, secrets) : runtime_text_without(*errors, secrets);
     spisor_memory_release(*errors);
     *errors = hidden;
     return hidden != NULL;

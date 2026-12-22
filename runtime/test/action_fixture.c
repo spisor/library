@@ -29,7 +29,8 @@
  * NOISY_LENGTH bytes of standard error, a warning first, then a euro sign whose last two bytes start the final
  * RUNTIME_RUN_OUTPUT_LIMIT, then filler, an invalid byte, a NUL and its error last, and exits 5; `take-secret` adds
  * what its standard input holds to the report as `handed` and writes "taken" to the result path; `tell-secret` writes
- * what its standard input holds to standard error and exits 3; `crash` exits as an
+ * what its standard input holds to standard error and exits 3; `tell-secret-early` does too, then writes so much filler
+ * that the output kept begins inside the secret; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
  * own pid to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its pid to
  * `grandchild` there and never exiting either; any other writes nothing and exits 0.
@@ -38,6 +39,8 @@
 #define ACTION_ARGUMENTS 9
 #define OUTPUT_LIMIT 4096
 #define WARNING_LENGTH 1000
+/** How much of what `tell-secret-early` tells stands in the output kept, its beginning cut off. */
+#define SECRET_END_KEPT 20
 #define NOISY_ERROR "invalid \xFF here, nul \0 here, the action's own error"
 
 /** The standard error `noisy` writes, through one fwrite so a NUL in it reaches the pipe. */
@@ -222,6 +225,13 @@ int main(int count, char **arguments) {
     }
     if (strcmp(action, "tell-secret") == 0) {
         fprintf(stderr, "refused %s\n", handed());
+        return 3;
+    }
+    if (strcmp(action, "tell-secret-early") == 0) {
+        fprintf(stderr, "%s", handed());
+        for (int written = 0; written < OUTPUT_LIMIT - SECRET_END_KEPT; written++) {
+            fputc('y', stderr);
+        }
         return 3;
     }
     if (strcmp(action, "garbage") == 0) {

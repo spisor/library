@@ -544,7 +544,8 @@ every program of the same user can read:
   through `/proc` and never a socket. All of them take at most 64 KiB. `weivel.host`'s `start` reads them there and
   refuses a run of such an action that was handed none. No file and no environment variable holds one.
 - A secret of 8 characters or more is replaced by `<name>` in what the run writes through `weivel.log`, in why its action
-  failed, and in the `failure` `run_action` answers. What a plugin prints itself, or answers as its result, is its own.
+  failed, and in the `failure` `run_action` answers, the longest first; a `failure` whose beginning was cut off inside a
+  secret loses the rest of that secret too. What a plugin prints itself, or answers as its result, is its own.
 
 An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
 runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.

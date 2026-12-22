@@ -12,6 +12,12 @@
  */
 char *runtime_text_without(const char *text, const cJSON *secrets);
 
+/**
+ * runtime_text_without for the end of a longer text, whose beginning was cut off anywhere: without the end of a secret
+ * it begins with, too.
+ */
+char *runtime_cut_text_without(const char *text, const cJSON *secrets);
+
 /** Overwrites the texts of secrets, an object of texts or NULL, and deletes it. */
 void runtime_free_secrets(cJSON *secrets);
 

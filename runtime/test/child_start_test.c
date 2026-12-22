@@ -149,6 +149,21 @@ static void a_failure_that_repeats_a_secret_answers_its_name_instead(void) {
     finish_base();
 }
 
+static void a_failure_cut_inside_a_secret_answers_none_of_it(void) {
+    start_child_world("secret-cut");
+    runtime_processes_run_action_argument argument = action_argument("tell-secret-early");
+    argument.input = SECRET_INPUT;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3 && ran.answer.failure != NULL);
+    if (ran.answer.failure != NULL && strstr(ran.answer.failure, "789") != NULL) {
+        fprintf(stderr, "the failure begins with the end of the secret: %.40s\n", ran.answer.failure);
+        check_failures++;
+    }
+    CHECK(ran.answer.failure != NULL && strlen(ran.answer.failure) >= 4096 - 20);
+    release_run(&ran);
+    finish_base();
+}
+
 static void an_input_that_is_no_json_object_is_refused_without_repeating_it(void) {
     static const char *const inputs[] = {"{\"key\":\"" SECRET "\"", "[\"" SECRET "\"]", "\"" SECRET "\""};
     start_child_world("secret-broken");
@@ -706,6 +721,7 @@ int main(int count, char **arguments) {
     a_failing_action_answers_its_exit_code_and_what_it_wrote_to_standard_error();
     a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument();
     a_failure_that_repeats_a_secret_answers_its_name_instead();
+    a_failure_cut_inside_a_secret_answers_none_of_it();
     an_input_that_is_no_json_object_is_refused_without_repeating_it();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();
