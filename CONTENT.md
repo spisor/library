@@ -275,8 +275,15 @@ crossings the front door recorded. A layer that belongs to the session no more i
 so a layer that came too late for the front door that runs is left out, and launch names its plugins on stderr and that
 they run once every window of the loader is closed. Layers run on for a few seconds after the last window, so a launch
 that finds the session held by no other forms it anew when a layer came too late for it or is away. A layer that runs but has not said so lately, as after the machine
-slept, is given 3 seconds to say it. Launch then waits for every layer to be ready, refusing at once when one publishes
-a refusal or its process ends. All of it has one deadline, 10 seconds for each layer.
+slept, is given 3 seconds to say it. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
+before that is left out as above, and so is one that hangs (`host/src/session_hanging.h`): 10 seconds after its own
+start, so several that hang are waited for at once, it is ended and counted like an end. Started again it may take 10
+seconds more for each end, so a healthy layer that needs 12 seconds is missing when the window opens and comes in about
+15 seconds later. Each launch that has to start it counts one such end, so after the fourth within 15 minutes it stays
+away until every window is closed, and the next session gives it one more try. The front door has 10 seconds
+for each layer, and a launch refused for it names the folder of the plugins' logs. A layer that hangs cannot notice that
+nobody holds it, so a launch that fails, is interrupted or closes ends what is still starting and held by nobody, and
+the next one ends what a launcher killed hard left. A process is ended by its id and its start alone.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
 closing the application ends whatever it is at. A layer that ended, or that hangs and is then ended, is started again

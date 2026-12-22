@@ -76,7 +76,7 @@ spisor_strict_warnings(session_numbers_plugin)
 if(WIN32)
     target_link_libraries(session_numbers_plugin PRIVATE Ws2_32)
 else()
-    target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads)
+    target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 foreach(name session_life_test session_repair_test)
     host_test(${name})
@@ -94,6 +94,8 @@ endforeach()
 # Every shape of providers that end early, one install each, is a run of its own.
 add_test(NAME host_session_shapes_test COMMAND session_repair_test shapes)
 set_tests_properties(host_session_shapes_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
+add_test(NAME host_session_stuck_test COMMAND session_repair_test stuck)
+set_tests_properties(host_session_stuck_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 
 host_test(c_plugin_http_test)
 

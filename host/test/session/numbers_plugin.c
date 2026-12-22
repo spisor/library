@@ -10,9 +10,15 @@
  *
  * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
- * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started.
+ * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. While its library is
+ * loaded it hangs for the milliseconds `<activations>.<plugin id>.load` holds, its id read from the folder it was
+ * installed in, its process then noted in `<activations>.<plugin id>.processes`, as for one that starts slowly.
  */
 
+#if defined(__linux__)
+/** dladdr. */
+#define _GNU_SOURCE
+#endif
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 /** Apple's headers hide INADDR_LOOPBACK under a strict _POSIX_C_SOURCE otherwise. */
@@ -34,6 +40,7 @@ typedef SOCKET socket_handle;
 #define PLUGIN_EXPORT __declspec(dllexport)
 #else
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -270,12 +277,62 @@ static void note_start(const char *plugin) {
     }
 }
 
+static void note_process(const char *plugin) {
+    char name[256];
+    snprintf(name, sizeof name, "%s.processes", plugin);
+    FILE *file = open_beside_activations(name, "ab");
+    if (file != NULL) {
+        fprintf(file, "%ld\n", (long)process_id());
+        fclose(file);
+    }
+}
+
+/** Hangs as the file beside the activations says, for the plugin whose library stands at path. */
+static void hang_in_load(const char *path) {
+    char plugin[128] = "";
+    const char *installed = strstr(path, "bundles");
+    if (installed == NULL || sscanf(installed, "bundles%*[/\\]%127[^/\\]", plugin) != 1) {
+        return;
+    }
+    long milliseconds = number_of(plugin, "load");
+    if (milliseconds != NO_NUMBER) {
+        note_process(plugin);
+        runtime_pause_milliseconds(milliseconds);
+    }
+}
+
+#if defined(_WIN32)
+
+BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved) {
+    char path[2048];
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH && GetModuleFileNameA(module, path, sizeof path) != 0) {
+        hang_in_load(path);
+    }
+    return TRUE;
+}
+
+#else
+
+__attribute__((constructor)) static void loaded(void) {
+    static const char of_this_library = 0;
+    Dl_info found;
+    if (dladdr(&of_this_library, &found) != 0) {
+        hang_in_load(found.dli_fname);
+    }
+}
+
+#endif
+
 /** Starts as the files beside the activations have plugin start: slowly, or to end its process a while after. */
 static void misbehave(const char *plugin) {
     static long crashes_after;
     static runtime_thread crashing;
     note_start(plugin);
-    runtime_pause_milliseconds(number_of(plugin, "slow"));
+    if (number_of(plugin, "slow") != NO_NUMBER) {
+        note_process(plugin);
+        runtime_pause_milliseconds(number_of(plugin, "slow"));
+    }
     if (number_of(plugin, "die") != NO_NUMBER) {
         _exit(CRASHED_EXIT_CODE);
     }

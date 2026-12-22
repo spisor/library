@@ -14,6 +14,7 @@
 #include "runtime/hosts.h"
 #include "session_ending.h"
 #include "session_forming.h"
+#include "session_hanging.h"
 #include "session_repairs.h"
 
 #define WATCH_MILLISECONDS 1000.0
@@ -59,6 +60,8 @@ static int judge_layer(const launch_session *session, const cJSON *layer, const 
         found->doubtful = found->doubtful || runs(&look) || look.life == LAYER_SILENT;
         found->broken = found->broken || look.life == LAYER_NONE || look.life == LAYER_ENDED;
     }
+    found->broken =
+        found->broken || (looked && layer != front_of(session) && host_is_hanging(session, layer, &look));
     host_end_look(&look);
     return looked;
 }
@@ -312,13 +315,14 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
     double started = runtime_repair_time(wire, language, "started");
     layer_look look;
     int done = host_look_at_layer(session, host_layer_identity(layer), &look) && trust_on(wire, language);
-    int late = !isnan(started) && now - started > host_ready_timeout_milliseconds();
+    int ends = runtime_layer_ends(wire, language, runtime_now_milliseconds());
+    int late = !isnan(started) && now - started > host_restart_allowance(ends);
     if (done && isnan(started)) {
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
         done = prove(wire, layer, joined);
     } else if (done && (look.life != LAYER_STARTING || late)) {
-        host_end_looked_at(&look);
+        host_end_layer(session, layer, &look);
         done = host_note_beside_front(session, wire, layer, &look, refusal);
     }
     host_end_look(&look);
@@ -378,7 +382,8 @@ static void replace_front_door(launch_session *session, cJSON *wire, const layer
 static void repair_session(launch_session *session, cJSON *wire, int settled, spisor_lock *lock) {
     const cJSON *front = front_of(session);
     layer_look look;
-    int looked = host_look_at_layer(session, host_layer_identity(front), &look);
+    int looked = host_end_hanging(session, wire);
+    looked = host_look_at_layer(session, host_layer_identity(front), &look) && looked;
     int whole = looked && host_is_look_whole(&look, language_of(front), wire);
     int crashed = look.life == LAYER_ENDED || look.life == LAYER_SILENT;
     if (!looked || (!whole && (runs(&look) || look.life == LAYER_SILENT) && !settled)) {

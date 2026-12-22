@@ -33,7 +33,7 @@ int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look);
 
 /**
  * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, or is about to
- * end, as it listens no more where the session has it.
+ * end, as it listens no more where the session has it or hangs.
  */
 int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
 

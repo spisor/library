@@ -13,12 +13,14 @@
 #include "holders.h"
 #include "host_output.h"
 #include "json_members.h"
+#include "opening_stop.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_holders.h"
 #include "ready_timeout.h"
 #include "session_ending.h"
+#include "session_hanging.h"
 #include "session_repairs.h"
 #include "spisor/file.h"
 
@@ -48,7 +50,7 @@ int host_is_stopping(launch_session *session) {
     spisor_mutex_lock(&session->lock);
     int stopping = session->stopping;
     spisor_mutex_unlock(&session->lock);
-    return stopping;
+    return stopping || host_stop_code() != 0;
 }
 
 static double pid_of(const launch_session *session, const cJSON *layer) {
@@ -56,17 +58,23 @@ static double pid_of(const launch_session *session, const cJSON *layer) {
     return cJSON_IsNumber(pid) ? pid->valuedouble : 0;
 }
 
-static int keep_number(cJSON *numbers, const char *name, double number) {
-    cJSON *kept = cJSON_GetObjectItemCaseSensitive(numbers, name);
+static int keep_pid(launch_session *session, const cJSON *layer, double pid) {
+    cJSON *kept = cJSON_GetObjectItemCaseSensitive(session->pids, host_layer_identity(layer));
     if (kept != NULL) {
-        (void)cJSON_SetNumberValue(kept, number);
+        (void)cJSON_SetNumberValue(kept, pid);
         return 1;
     }
-    return cJSON_AddNumberToObject(numbers, name, number) != NULL;
+    return cJSON_AddNumberToObject(session->pids, host_layer_identity(layer), pid) != NULL;
 }
 
-static int keep_pid(launch_session *session, const cJSON *layer, double pid) {
-    return keep_number(session->pids, host_layer_identity(layer), pid);
+/** Keeps that this launch started layer now, as the process pid; 0 when memory runs out. */
+static int keep_start(launch_session *session, const cJSON *layer, double pid) {
+    const char *identity = host_layer_identity(layer);
+    cJSON_DeleteItemFromObjectCaseSensitive(session->started, identity);
+    cJSON *start = cJSON_AddObjectToObject(session->started, identity);
+    return start != NULL && cJSON_AddNumberToObject(start, "pid", pid) != NULL &&
+           cJSON_AddNumberToObject(start, "started", runtime_process_start(pid)) != NULL &&
+           cJSON_AddNumberToObject(start, "since", runtime_clock_milliseconds()) != NULL;
 }
 
 static int is_left_out(const launch_session *session, const cJSON *layer) {
@@ -78,11 +86,20 @@ double host_forming_milliseconds(const launch_session *session) {
     return (double)host_ready_timeout_milliseconds() * (layers < 1 ? 1 : layers);
 }
 
+/** The refusal parts make, its fix naming where the plugins write what went wrong. */
+static cJSON *unready_refusal(const launch_session *session, const char *const *parts, size_t count) {
+    const char *fix[3] = {NOT_READY_FIX "; what they wrote is in the newest file under ", session->home, "/logs"};
+    char *whole = session->home == NULL ? NULL : runtime_cache_text(fix, 3);
+    cJSON *refusal = runtime_cache_refusal(parts, count, whole == NULL ? NOT_READY_FIX : whole);
+    spisor_memory_release(whole);
+    return refusal;
+}
+
 static cJSON *timeout_refusal(const launch_session *session, const char *host_id) {
     char seconds[32];
     snprintf(seconds, sizeof seconds, "%g", host_forming_milliseconds(session) / 1000.0);
     const char *parts[5] = {"the session host of ", host_id, " did not become ready within ", seconds, " seconds"};
-    return runtime_cache_refusal(parts, 5, NOT_READY_FIX);
+    return unready_refusal(session, parts, 5);
 }
 
 static cJSON *lock_refusal(const launch_session *session, const char *path, int waited) {
@@ -167,7 +184,7 @@ int host_hold_layer(launch_session *session, const cJSON *layer, double replaced
     const cJSON *pid = member(held, "pid");
     int is_new = cJSON_IsNumber(pid) && pid->valuedouble != pid_of(session, layer);
     int kept = cJSON_IsNumber(pid) && keep_pid(session, layer, pid->valuedouble) &&
-               (!is_new || keep_number(session->started, host_layer_identity(layer), pid->valuedouble));
+               (!is_new || keep_start(session, layer, pid->valuedouble));
     cJSON_Delete(held);
     return kept;
 }
@@ -205,7 +222,12 @@ static cJSON *published_refusal(const cJSON *record) {
 
 static cJSON *ended_refusal(const launch_session *session, const cJSON *layer) {
     const char *parts[5] = {"the ", language_of(layer), " layer of ", session->loader_id, " ended before it was ready"};
-    return runtime_cache_refusal(parts, 5, NOT_READY_FIX);
+    return unready_refusal(session, parts, 5);
+}
+
+static cJSON *hanging_refusal(const launch_session *session, const cJSON *layer) {
+    const char *parts[5] = {"the ", language_of(layer), " layer of ", session->loader_id, " hung as it started"};
+    return unready_refusal(session, parts, 5);
 }
 
 static int is_written_by(const cJSON *record, double pid) {
@@ -258,6 +280,10 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
         arrival = ARRIVAL_FAILED;
     } else if (!alive && !out_of_memory) {
         *refusal = ended_refusal(session, layer);
+        arrival = ARRIVAL_FAILED;
+    } else if (arrival == ARRIVAL_AWAITED && layer != session->layers->child &&
+               host_is_hanging(session, layer, &(layer_look){LAYER_STARTING, pid, record})) {
+        *refusal = hanging_refusal(session, layer);
         arrival = ARRIVAL_FAILED;
     }
     cJSON_Delete(record);
@@ -396,10 +422,10 @@ static int is_any_unplanned(const launch_session *session) {
  *
  * @implNote Until it does nobody can tell which endpoint it took, so whether it belongs to the session formed now.
  */
-static int await_plans(const launch_session *session) {
+static int await_plans(launch_session *session) {
     double until = runtime_clock_milliseconds() + host_ready_timeout_milliseconds();
     int unplanned = is_any_unplanned(session);
-    while (unplanned == 1 && runtime_clock_milliseconds() < until) {
+    while (unplanned == 1 && runtime_clock_milliseconds() < until && !host_is_stopping(session)) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         unplanned = is_any_unplanned(session);
     }
@@ -557,6 +583,10 @@ static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
     int out_of_memory = 0;
     int held = is_held_by_others(session);
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    if (!is_again && !host_end_hanging(session, wire)) {
+        cJSON_Delete(wire);
+        return 0;
+    }
     int is_over = !runs_any(session) || is_anything_away(session, wire);
     int anew = held == 0 && (session->lateness == LATE_TO_FORM_ANEW || (!is_again && is_over));
     int taken = held >= 0 && !out_of_memory;
@@ -696,7 +726,7 @@ static int can_do_without(const launch_session *session) {
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal) {
     cJSON *published = launched(session, 0, refusal);
     int tries = cJSON_GetArraySize(session->layers);
-    while (published == NULL && tries-- >= 0 &&
+    while (published == NULL && tries-- >= 0 && !host_is_stopping(session) &&
            (session->lateness == LATE_TO_FORM_ANEW ||
             (*refusal != NULL && cJSON_GetArraySize(session->layers) > 1 && can_do_without(session)))) {
         cJSON_Delete(*refusal);
