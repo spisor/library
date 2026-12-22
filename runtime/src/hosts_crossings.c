@@ -146,11 +146,11 @@ static cJSON *layer_libraries(const char *cache, const char *language) {
     return libraries;
 }
 
-/** 1 when the declaration beside library lists capability among its contracts; 0 otherwise, out of memory included. */
+/** 1 when the declaration beside library lists capability among its contracts, 0 when not, -1 out of memory. */
 static int publishes(const cJSON *library, const char *capability) {
     const char *directory = runtime_json_text(library, "directory");
     char *path = directory == NULL ? NULL : runtime_joined(directory, RUNTIME_LIBRARY_DECLARATION);
-    int out_of_memory = 0;
+    int out_of_memory = directory != NULL && path == NULL;
     cJSON *declaration = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
     const cJSON *contract;
     int published = 0;
@@ -160,7 +160,14 @@ static int publishes(const cJSON *library, const char *capability) {
     }
     cJSON_Delete(declaration);
     spisor_memory_release(path);
-    return published;
+    return out_of_memory ? -1 : published;
+}
+
+/** 1 when both of a library's copies publish capability's contract, 0 when either does not, -1 out of memory. */
+static int both_publish(const cJSON *library, const cJSON *beside, const char *capability) {
+    int imported = beside == NULL ? 0 : publishes(library, capability);
+    int exported = imported != 1 ? imported : publishes(beside, capability);
+    return exported;
 }
 
 /** 1 when a library both layers of edge load publishes its capability's contract; 0 otherwise, -1 out of memory. */
@@ -171,8 +178,9 @@ static int has_shared_contract(const char *cache, const cJSON *edge) {
     const cJSON *library;
     int shared = exported == NULL ? -1 : 0;
     cJSON_ArrayForEach(library, (exported == NULL ? NULL : imported)) {
-        const cJSON *beside = cJSON_GetObjectItemCaseSensitive(exported, library->string);
-        shared = shared || (beside != NULL && publishes(library, capability) && publishes(beside, capability));
+        if (shared == 0) {
+            shared = both_publish(library, cJSON_GetObjectItemCaseSensitive(exported, library->string), capability);
+        }
     }
     cJSON_Delete(exported);
     cJSON_Delete(imported);
