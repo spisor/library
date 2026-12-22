@@ -153,7 +153,8 @@ static spisor_status serve_hold(const runtime_processes_hold_argument *argument,
         argument->host_id,
         (double)argument->holder,
         {argument->executable, cJSON_GetObjectItemCaseSensitive(start, "arguments"),
-         cJSON_GetObjectItemCaseSensitive(start, "environment"), argument->directory, RUNTIME_DETACHED_NO_CONSOLE}};
+         cJSON_GetObjectItemCaseSensitive(start, "environment"), argument->directory, RUNTIME_DETACHED_NO_CONSOLE},
+        0};
     cJSON *answered;
     spisor_status status;
     if (start == NULL || runtime_start_storage(&answer->storage) != SPISOR_OK) {
@@ -229,7 +230,7 @@ static spisor_status serve_prune(const runtime_processes_prune_argument *argumen
     cJSON *operation_refusal = NULL;
     runtime_processes_prune_request request = {argument->state, argument->host_id, (double)argument->self,
                                                argument->now == 0 ? NULL : &argument->now,
-                                               argument->check_milliseconds};
+                                               argument->check_milliseconds, 0};
     cJSON *answered;
     if (runtime_start_storage(&answer->storage) != SPISOR_OK) {
         return SPISOR_OUT_OF_MEMORY;
@@ -279,7 +280,8 @@ static spisor_status serve_ready(const runtime_processes_ready_argument *argumen
     cJSON *operation_refusal = NULL;
     cJSON *environment = NULL;
     runtime_processes_publication publication = {
-        argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix, 0};
+        argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix, 0, NULL,
+        NULL};
     int published;
     if (argument->refused == NULL &&
         runtime_environment_json(argument->environment, argument->environment_count, &environment) != SPISOR_OK) {

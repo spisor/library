@@ -18,16 +18,27 @@ typedef struct runtime_crossing_session {
  * The crossings of a SERVE session's layer: a capability a plugin of a layer consumes is a crossing into the consumer's
  * layer from every other layer a plugin of whose language provides it, whether or not one of the consumer's own
  * language does, so a consumer of many implementations sees each, planned only when a library both layers load
- * publishes the capability's contract in its declaration's `contracts`.
+ * publishes the capability's contract in its declaration's `contracts`. A crossing whose consumer has a provider of its
+ * own language is dropped where it would make layers import from each other, since each would wait for the other.
  *
- * @return {imports: [{layer, capabilities}], exports: [capability], exporting: [language]}: the layers language
- * imports from with what it takes of each, what it serves to others, which is only ever what its own plugins provide,
- * and every language of the session that exports, each once in the order first met; NULL with *refusal set when a
- * plugin of language consumes a capability only another layer provides and no library both layers load publishes its
- * contract, or when language imports, directly or through other layers, from a layer that imports from it, or with
- * it NULL when memory runs out.
+ * @return {imports: [{layer, capabilities, required}], exports: [capability], importers: [language], exporting:
+ * {<language>: {<capability>: true}}, required}: the layers language imports from with what it takes of each, required
+ * those its consumers have no other provider of; what it serves to others, which is only ever what its own plugins
+ * provide, and to whom; every layer of the session that exports with what it serves; and whether a consumer on either
+ * side of one of language's crossings has no other provider. NULL with *refusal set when a plugin of language consumes
+ * a capability only another layer provides and no library both layers load publishes its contract, or when language
+ * must import, directly or through other layers, from a layer that must import from it, or with it NULL when memory
+ * runs out.
  */
 cJSON *runtime_plan_crossings(const runtime_crossing_session *session, cJSON **refusal);
+
+/**
+ * What language's layer runs in a session, {host, libraries: {<id>: <version>}, plugins: {<id>: <version>}, exports:
+ * {<capability>: true}}: the version of its host and of every library as its boot hint names them now, its plugins among
+ * versions, and exports; NULL when memory runs out. Two runs of one layer are alike when these are.
+ */
+cJSON *runtime_layer_run(const runtime_crossing_session *session, const char *language, const cJSON *versions,
+                         const cJSON *exports);
 
 /**
  * The refusal of a start that cannot cross, an ACTION, a non-session or an in-process one, in_process 1 for the last:

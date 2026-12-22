@@ -13,6 +13,7 @@
 #include "catalog_time.h"
 #include "definition_support.h"
 #include "host_front_door.h"
+#include "host_run_session.h"
 #include "log.h"
 #include "platform_key.h"
 #include "processes.h"
@@ -98,12 +99,16 @@ static const weivel_standard_host_outcome *first_not_activated(const runtime_hos
     return NULL;
 }
 
-/** Publishes to the loader's ready record that the SERVE run is ready with `environment`, or that it is `refused`. */
-static spisor_status publish(const runtime_host_run *run, const cJSON *environment, const char *refused,
-                             const char *fix, spisor_refusal *refusal) {
+/**
+ * Publishes to the loader's ready record that the SERVE run is ready with `environment` and `warnings` for the user,
+ * NULL for none, or that it is `refused`.
+ */
+static spisor_status publish(const runtime_host_run *run, const cJSON *environment, const cJSON *warnings,
+                             const char *refused, const char *fix, spisor_refusal *refusal) {
     cJSON *json_refusal = NULL;
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(),
-                                                 environment, refused, fix, 0};
+                                                 environment, refused, fix, 0,
+                                                 runtime_run_session(run), warnings};
     return runtime_processes_ready(&publication, &json_refusal) ? SPISOR_OK
                                                                 : runtime_refuse_json(refusal, json_refusal);
 }
@@ -120,35 +125,39 @@ static spisor_status publish_not_started(const runtime_host_run *run, const weiv
     const char *fix_parts[2] = {"fix or disable ", plugin_id};
     char *refused = runtime_cache_text(parts, 3);
     char *fix = refused == NULL ? NULL : runtime_cache_text(fix_parts, 2);
-    spisor_status status = fix == NULL ? SPISOR_OUT_OF_MEMORY : publish(run, NULL, refused, fix, refusal);
+    spisor_status status = fix == NULL ? SPISOR_OUT_OF_MEMORY : publish(run, NULL, NULL, refused, fix, refusal);
     spisor_memory_release(fix);
     spisor_memory_release(refused);
     return status;
 }
 
+static spisor_status publish_refused(const runtime_host_run *run, const cJSON *refused, spisor_refusal *refusal) {
+    return refused == NULL ? SPISOR_OUT_OF_MEMORY
+                           : publish(run, NULL, NULL, runtime_json_text(refused, "message"),
+                                     runtime_json_text(refused, "fix"), refusal);
+}
+
 /**
  * Publishes a SERVE run's ready record: ready, with the environment its front door hands the application, when every
- * plugin activated, else a refusal naming the first that did not, or why the front door's address cannot be handed.
+ * plugin activated and every layer it imports from offers what its plugins cannot do without, else a refusal naming
+ * the first that did not, or why the front door's address cannot be handed.
  */
 static spisor_status publish_serving(const runtime_host_run *run, const weivel_standard_host_outcome *outcomes,
                                      spisor_refusal *refusal) {
     const char *plugin_id = NULL;
     const weivel_standard_host_outcome *stopped = first_not_activated(run, outcomes, &plugin_id);
-    cJSON *unhanded = NULL;
+    cJSON *unserved = NULL;
+    cJSON *warnings = NULL;
     cJSON *environment;
     spisor_status status;
     if (stopped != NULL) {
         return publish_not_started(run, stopped, plugin_id, refusal);
     }
-    environment = runtime_front_door_environment(run, &unhanded);
-    if (environment != NULL) {
-        status = publish(run, environment, NULL, NULL, refusal);
-    } else {
-        status = unhanded == NULL ? SPISOR_OUT_OF_MEMORY
-                                  : publish(run, NULL, runtime_json_text(unhanded, "message"),
-                                            runtime_json_text(unhanded, "fix"), refusal);
-    }
-    cJSON_Delete(unhanded);
+    environment = runtime_run_crosses(run, &warnings, &unserved) ? runtime_front_door_environment(run, &unserved) : NULL;
+    status = environment != NULL ? publish(run, environment, warnings, NULL, NULL, refusal)
+                                 : publish_refused(run, unserved, refusal);
+    cJSON_Delete(unserved);
+    cJSON_Delete(warnings);
     cJSON_Delete(environment);
     return status;
 }
@@ -223,7 +232,7 @@ static spisor_status stamp_and_prune(const runtime_host_run *run, int64_t now, i
     runtime_processes_record_request record = {state_of(run), run->host_id, member(plan, "run"), (double)interval,
                                                runtime_json_text(plan, "runRecord"), &at};
     runtime_processes_prune_request prune = {state_of(run), run->run_id, (double)current_process_id(), &at,
-                                             (double)interval};
+                                             (double)interval, runtime_is_run_needed(run)};
     cJSON *stamped = runtime_processes_record_run(&record, failure);
     cJSON *pruned = stamped == NULL || run->in_process ? NULL : runtime_processes_prune(&prune, failure);
     spisor_status status = (stamped == NULL || (pruned == NULL && !run->in_process)) && *failure == NULL
@@ -342,6 +351,43 @@ static spisor_status check_updates(const runtime_host_run *run, int64_t now, spi
     return status;
 }
 
+static void check_beside(void *argument) {
+    runtime_host_run *run = argument;
+    spisor_status status = check_updates(run, run->update_check.now, NULL);
+    spisor_mutex_lock(&run->update_check.lock);
+    run->update_check.finished = 1;
+    run->update_check.status = status;
+    spisor_mutex_unlock(&run->update_check.lock);
+}
+
+/** Joins a check beside the ticks once it finished, answering how it ended; OK while one runs, or none does. */
+static spisor_status finish_check_beside(runtime_host_run *run) {
+    runtime_update_check *check = &run->update_check;
+    spisor_mutex_lock(&check->lock);
+    int finished = check->finished;
+    spisor_mutex_unlock(&check->lock);
+    if (!check->started || !finished) {
+        return SPISOR_OK;
+    }
+    runtime_thread_join(&check->thread);
+    check->started = 0;
+    check->finished = 0;
+    return check->status;
+}
+
+/** Checks for updates: beside the ticks for a run that crosses into other layers, in the tick for any other. */
+static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
+    if (runtime_run_crossings(run) == NULL) {
+        return check_updates(run, now, refusal);
+    }
+    if (!run->update_check.started) {
+        run->update_check.now = now;
+        run->update_check.started = runtime_thread_start(&run->update_check.thread, check_beside, run);
+        return run->update_check.started ? SPISOR_OK : check_updates(run, now, refusal);
+    }
+    return SPISOR_OK;
+}
+
 static spisor_status refuse_untickable(const runtime_host_run *run, spisor_refusal *refusal) {
     return refuse_out_of_order(refusal, run->mode != WEIVEL_STANDARD_HOST_SERVE
                                             ? "host's tick was called in an ACTION run, which never ticks"
@@ -349,36 +395,69 @@ static spisor_status refuse_untickable(const runtime_host_run *run, spisor_refus
                                               "ended");
 }
 
-static void answer_next(const runtime_host_run *run, int64_t turn, int64_t check, runtime_host_next_tick *next) {
-    next->has_next = turn > 0 || check > 0;
-    next->next = turn > 0 && (check <= 0 || run->timers.next_turn <= run->timers.next_check) ? run->timers.next_turn
-                                                                                              : run->timers.next_check;
-    if (!next->has_next) {
-        next->next = 0;
+/** Takes due as the next tick when interval is timed and nothing earlier was taken. */
+static void take_earlier(runtime_host_next_tick *next, int64_t interval, int64_t due) {
+    if (interval > 0 && (!next->has_next || due < next->next)) {
+        next->has_next = 1;
+        next->next = due;
     }
+}
+
+static void answer_next(const runtime_host_run *run, int64_t turn, int64_t check, int64_t watch,
+                        runtime_host_next_tick *next) {
+    take_earlier(next, turn, run->timers.next_turn);
+    take_earlier(next, check, run->timers.next_check);
+    take_earlier(next, watch, run->timers.next_watch);
+}
+
+/**
+ * Looks at the layers the run depends on: ends it once one it imports from is lost, giving up its place first so the
+ * next launch starts it anew, and sets *turn_due when another process took that place, for the turn to end it.
+ */
+static spisor_status watch_session(runtime_host_run *run, int64_t now, int *turn_due, spisor_refusal *refusal) {
+    const char *lost = NULL;
+    runtime_session_change change = runtime_run_watches_session(run, &lost);
+    const char *parts[4] = {"the ", lost, " layer it imports from has ended, and a run connects to it only once, so this "
+                                          "run ends too: ", run->run_id};
+    *turn_due = *turn_due || change == RUNTIME_SESSION_REPLACED;
+    if (change != RUNTIME_SESSION_LOST) {
+        return SPISOR_OK;
+    }
+    log_warning(run, now, parts, 4);
+    runtime_processes_step_down(state_of(run), run->run_id, (double)current_process_id());
+    return end_unheld(run, parts, 4, refusal);
 }
 
 spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_host_next_tick *next,
                                     spisor_refusal *refusal) {
     int64_t turn = timer_number(run, "recordRunMilliseconds");
     int64_t check = timer_number(run, "updateCheckMilliseconds");
+    int64_t watch = runtime_run_crossings(run) == NULL ? 0 : RUNTIME_SESSION_WATCH_MILLISECONDS;
     int check_due = is_due(run, check, run->timers.next_check, now);
+    int turn_due = is_due(run, turn, run->timers.next_turn, now);
     spisor_status status = SPISOR_OK;
     memset(next, 0, sizeof *next);
     if (run->mode != WEIVEL_STANDARD_HOST_SERVE || run->phase != RUNTIME_HOST_RUNNING) {
         return failed_unless_ok(run, refuse_untickable(run, refusal));
     }
-    if (is_due(run, turn, run->timers.next_turn, now)) {
+    if (is_due(run, watch, run->timers.next_watch, now)) {
+        status = watch_session(run, now, &turn_due, refusal);
+        run->timers.next_watch = later_by(now, watch);
+    }
+    if (status == SPISOR_OK && turn_due) {
         status = take_turn(run, now, turn, refusal);
         run->timers.next_turn = later_by(now, turn);
     }
+    if (status == SPISOR_OK) {
+        status = finish_check_beside(run);
+    }
     if (status == SPISOR_OK && check_due) {
-        status = check_updates(run, now, refusal);
+        status = check_when_due(run, now, refusal);
         run->timers.next_check = later_by(now, check);
     }
     run->timers.ticked = 1;
     if (status == SPISOR_OK) {
-        answer_next(run, turn, check, next);
+        answer_next(run, turn, check, watch, next);
     }
     return failed_unless_ok(run, status);
 }

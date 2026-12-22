@@ -299,6 +299,7 @@ static inline void hint_contract_library(const char *language) {
     cJSON *library = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(hint, "libraries"), "contract-library");
     cJSON_AddStringToObject(library, "version", "1.0.0");
     cJSON_AddStringToObject(library, "directory", directory);
+    cJSON_AddStringToObject(library, "binary", "no-such-library");
     char *text = cJSON_PrintUnformatted(hint);
     write_in(cache, rest, text);
     cJSON_free(text);
@@ -337,11 +338,15 @@ static inline cJSON *front_door_started(void) {
     return started;
 }
 
-/** Publishes the front door's ready record as another process, refused with refused unless it is NULL. */
-static inline void publish_front_door(const char *refused) {
+/**
+ * Publishes the ready record of the front door front planned as the process pid, refused with refused unless it is
+ * NULL.
+ */
+static inline void publish_front_door(const cJSON *front, double pid, const char *refused) {
     cJSON *environment = cJSON_CreateObject();
-    runtime_processes_publication publication = {state, LOADER, 424242, refused == NULL ? environment : NULL,
-                                                 refused, refused == NULL ? NULL : "mend it", 0};
+    runtime_processes_publication publication = {state, LOADER, pid, refused == NULL ? environment : NULL, refused,
+                                                 refused == NULL ? NULL : "mend it", 0,
+                                                 value_at(front, "plan/crossings/session"), NULL};
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
     cJSON_Delete(refusal);

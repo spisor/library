@@ -16,6 +16,7 @@
 #include "json_service.h"
 #include "node_json_file.h"
 #include "pause.h"
+#include "prepared_undo.h"
 #include "processes_holders.h"
 #include "spisor/status.h"
 #include "spisor/file.h"
@@ -52,13 +53,18 @@ static int add_environment(cJSON *record, const runtime_processes_publication *p
     return runtime_add_owned(record, "environment", environment);
 }
 
+static int add_copy(cJSON *record, const char *name, const cJSON *value) {
+    return value == NULL || runtime_add_owned(record, name, cJSON_Duplicate(value, 1));
+}
+
 static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && cJSON_AddNumberToObject(record, "pid", publication->pid) != NULL &&
                 cJSON_AddNumberToObject(record, "publishedAt", runtime_now_milliseconds()) != NULL &&
                 (!publication->planned || cJSON_AddTrueToObject(record, "planned") != NULL) &&
                 runtime_json_add_text(record, "refused", publication->refused) &&
-                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication);
+                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication) &&
+                add_copy(record, "session", publication->session) && add_copy(record, "warnings", publication->warnings);
     if (!built) {
         cJSON_Delete(record);
         return NULL;
@@ -98,6 +104,8 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "fix")),
         0,
+        NULL,
+        NULL,
     };
     cJSON *publication_refused = NULL;
     int published = publication.refused != NULL && publication.fix != NULL &&
@@ -106,23 +114,13 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
     return published;
 }
 
-/** Which records an await settles on: those naming pid, or when pid is 0 those published since, and planned ones too. */
-typedef struct awaited_record {
-    double pid;
-    double since;
-    int planned_suffices;
-} awaited_record;
-
 static int is_planned_record(const cJSON *record) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "planned"));
 }
 
-static int is_awaited(const cJSON *record, const awaited_record *awaited) {
-    const cJSON *pid = cJSON_GetObjectItemCaseSensitive(record, "pid");
-    const cJSON *published = cJSON_GetObjectItemCaseSensitive(record, "publishedAt");
-    int ours = awaited->pid != 0 ? cJSON_IsNumber(pid) && pid->valuedouble == awaited->pid
-                                 : cJSON_IsNumber(published) && published->valuedouble >= awaited->since;
-    return cJSON_IsObject(record) && ours && (awaited->planned_suffices || !is_planned_record(record));
+static int is_awaited(const cJSON *record, double pid, int planned_suffices) {
+    const cJSON *writer = cJSON_GetObjectItemCaseSensitive(record, "pid");
+    return cJSON_IsNumber(writer) && writer->valuedouble == pid && (planned_suffices || !is_planned_record(record));
 }
 
 static cJSON *environment_answer(const cJSON *record) {
@@ -153,9 +151,8 @@ static int is_refusal_record(const cJSON *record) {
     return cJSON_IsString(cJSON_GetObjectItemCaseSensitive(record, "refused"));
 }
 
-/** The environment of the first record awaited settles on; NULL with *refusal set as the awaits say. */
-static cJSON *awaited_environment(const char *state, const char *host_id, const awaited_record *awaited,
-                                  double timeout, cJSON **refusal) {
+cJSON *runtime_processes_await_ready(const char *state, const char *host_id, double pid, double timeout,
+                                     int planned_suffices, cJSON **refusal) {
     char *path = ready_path(state, host_id);
     double started = runtime_now_milliseconds();
     cJSON *answer = NULL;
@@ -164,7 +161,7 @@ static cJSON *awaited_environment(const char *state, const char *host_id, const 
     *refusal = NULL;
     while (!out_of_memory && !settled) {
         cJSON *record = runtime_read_node_json(path, &out_of_memory);
-        settled = out_of_memory || is_awaited(record, awaited);
+        settled = out_of_memory || is_awaited(record, pid, planned_suffices);
         if (!out_of_memory && settled && is_refusal_record(record)) {
             *refusal = published_refusal(record);
         } else if (!out_of_memory && settled) {
@@ -182,16 +179,13 @@ static cJSON *awaited_environment(const char *state, const char *host_id, const 
     return answer;
 }
 
-cJSON *runtime_processes_await_ready(const char *state, const char *host_id, double pid, double timeout,
-                                     int planned_suffices, cJSON **refusal) {
-    awaited_record awaited = {pid, 0, planned_suffices};
-    return awaited_environment(state, host_id, &awaited, timeout, refusal);
-}
-
-int runtime_processes_await_ready_since(const char *state, const char *host_id, double since, double timeout,
-                                        cJSON **refusal) {
-    awaited_record awaited = {0, since, 0};
-    cJSON *answer = awaited_environment(state, host_id, &awaited, timeout, refusal);
-    cJSON_Delete(answer);
-    return answer != NULL;
+void runtime_withdraw_ready(const char *state, const char *host_id, double pid) {
+    int out_of_memory = 0;
+    char *path = ready_path(state, host_id);
+    cJSON *record = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
+    if (is_awaited(record, pid, 1) && !is_refusal_record(record)) {
+        spisor_remove_file_in_place(path);
+    }
+    cJSON_Delete(record);
+    spisor_memory_release(path);
 }

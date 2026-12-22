@@ -163,7 +163,7 @@ static void it_replaces_the_record_of_an_earlier_pid(void) {
 }
 
 static void publish_planned_as(double pid) {
-    runtime_processes_publication publication = {state, HOST, pid, NULL, NULL, NULL, 1};
+    runtime_processes_publication publication = {state, HOST, pid, NULL, NULL, NULL, 1, NULL, NULL};
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
     cJSON_Delete(refusal);
@@ -188,30 +188,35 @@ static void it_waits_past_a_planned_record_unless_asked_to_settle_on_it(void) {
     runtime_remove_tree(state);
 }
 
-/** A layer importing from another knows its exporter's identity, not its pid, so it reads what this session wrote. */
-static void it_awaits_a_record_published_since_a_session_began_whoever_wrote_it(void) {
-    fresh_state("since");
-    cJSON_Delete(publish("\"pid\":5,\"environment\":{}").tree);
-    cJSON *refusal = NULL;
-    CHECK(!runtime_processes_await_ready_since(state, HOST, runtime_now_milliseconds() + 60000, 300, &refusal));
-    CHECK(refusal != NULL && strstr(text_at(refusal, "message"), "did not become ready") != NULL);
-    cJSON_Delete(refusal);
-    refusal = NULL;
-    CHECK(runtime_processes_await_ready_since(state, HOST, 0, 2000, &refusal) && refusal == NULL);
-    publish_planned_as(6);
-    CHECK(!runtime_processes_await_ready_since(state, HOST, 0, 300, &refusal));
-    cJSON_Delete(refusal);
-    refusal = NULL;
-    cJSON_Delete(publish("\"pid\":6,\"refused\":\"it broke\",\"fix\":\"mend it\"").tree);
-    CHECK(!runtime_processes_await_ready_since(state, HOST, 0, 2000, &refusal));
-    check_text(text_at(refusal, "message"), "it broke", "the exporter's own refusal");
-    cJSON_Delete(refusal);
+static cJSON *ready_record(void) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
+    return read_json_file(path);
+}
+
+/** Whoever reads the record next finds no layer, but why one could not serve stays for the launch that waits on it. */
+static void a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s(void) {
+    fresh_state("withdraw");
+    publish_planned_as(7);
+    runtime_withdraw_ready(state, HOST, 8);
+    cJSON *kept = ready_record();
+    CHECK(kept != NULL);
+    cJSON_Delete(kept);
+    runtime_withdraw_ready(state, HOST, 7);
+    char path[1100];
+    snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
+    CHECK(spisor_probe_file(path) == SPISOR_FILE_MISSING);
+    cJSON_Delete(publish("\"pid\":7,\"refused\":\"it broke\",\"fix\":\"mend it\"").tree);
+    runtime_withdraw_ready(state, HOST, 7);
+    kept = ready_record();
+    check_text(text_at(kept, "refused"), "it broke", "the refusal kept");
+    cJSON_Delete(kept);
     runtime_remove_tree(state);
 }
 
 int main(void) {
     it_waits_past_a_planned_record_unless_asked_to_settle_on_it();
-    it_awaits_a_record_published_since_a_session_began_whoever_wrote_it();
+    a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s();
     it_writes_the_record_with_the_environment_it_publishes();
     it_answers_the_environment_published_for_the_pid_awaited();
     it_answers_an_empty_environment_for_a_host_with_nothing_to_publish();

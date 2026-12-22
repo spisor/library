@@ -204,7 +204,7 @@ target_compile_definitions(runtime_cache_test_hooks PRIVATE SPISOR_CACHE_TEST_HO
 spisor_strict_warnings(runtime_cache_test_hooks)
 set_target_properties(runtime_cache_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_start.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
+set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
     src/front_door_models.c
     src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c src/updates_recorded.c src/updates_rollback.c src/version_map.c)
 add_library(runtime_updates OBJECT ${runtime_updates_sources})
@@ -214,9 +214,12 @@ set_target_properties(runtime_updates PROPERTIES POSITION_INDEPENDENT_CODE ON C_
 spisor_strict_warnings(runtime_updates)
 
 set(runtime_processes_sources src/holders.c src/holders_lock.c src/process_start.c src/processes.c
-    src/processes_hold.c src/processes_ready.c src/processes_runs.c)
+    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/session_layers.c)
 if(WIN32)
-    list(APPEND runtime_processes_sources src/command_line_windows.c src/windows_process.c)
+    list(APPEND runtime_processes_sources src/command_line_windows.c src/session_endpoint_windows.c
+        src/windows_process.c)
+else()
+    list(APPEND runtime_processes_sources src/session_endpoint_posix.c)
 endif()
 add_library(runtime_processes OBJECT ${runtime_processes_sources})
 target_link_libraries(runtime_processes PUBLIC runtime_objects)
@@ -310,7 +313,8 @@ target_compile_definitions(runtime_standard_test_hooks PRIVATE RUNTIME_BUILDING 
 set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE
     SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING)
 
-add_library(runtime_standard_host OBJECT src/host_run.c src/host_run_progress.c src/host_front_door.c
+add_library(runtime_standard_host OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
+    src/host_run_session.c src/host_front_door.c
     src/standard_host.c)
 target_link_libraries(runtime_standard_host PUBLIC runtime_objects weivel_standard)
 target_include_directories(runtime_standard_host PRIVATE ${PROJECT_SOURCE_DIR}/src)
