@@ -1,0 +1,209 @@
+/**
+ * @file
+ * An application whose front door runs inside it, as OpenCode's server is: its entry has spisor-host keep the session
+ * for this process, then runs the host program of the loader's front door on threads of its own, and starts it again
+ * each time it ends. `<control>.end` ends the application, and `<control>.stop` the host once more, removed as it is
+ * read. Each start adds a line to `<control>.starts`: the host's number, and once it ended its exit code.
+ *
+ * keeping-application <spisor-host> <runtime> <core> <language> <loader id> <control>
+ */
+
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <process.h>
+#define process_id() _getpid()
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#define process_id() getpid()
+#endif
+
+#include <weivel/c/program.h>
+
+#include "pause.h"
+#include "thread.h"
+
+#define LOOK_MILLISECONDS 20
+/** How long the entry waits after a host that ended at once, so one that cannot start is not started without pause. */
+#define AGAIN_MILLISECONDS 200
+
+typedef struct application {
+    const char *runtime;
+    const char *core;
+    const char *language;
+    const char *loader_id;
+    const char *control;
+    unsigned starts;
+} application;
+
+static FILE *control_file(const application *self, const char *name, const char *mode) {
+    char path[2048];
+    snprintf(path, sizeof path, "%s.%s", self->control, name);
+    return fopen(path, mode);
+}
+
+static int is_told(const application *self, const char *name, int takes) {
+    char path[2048];
+    FILE *file = control_file(self, name, "rb");
+    if (file == NULL) {
+        return 0;
+    }
+    fclose(file);
+    snprintf(path, sizeof path, "%s.%s", self->control, name);
+    if (takes) {
+        remove(path);
+    }
+    return 1;
+}
+
+static void note(const application *self, const char *text) {
+    FILE *file = control_file(self, "starts", "ab");
+    if (file != NULL) {
+        fprintf(file, "%u %s\n", self->starts, text);
+        fclose(file);
+    }
+}
+
+static weivel_c_status log_line(void *data, const weivel_c_log_record *record) {
+    (void)data;
+    fprintf(stderr, "%s\n", record->text);
+    fflush(stderr);
+    return WEIVEL_C_STATUS_OK;
+}
+
+/** Starts spisor-host to keep the session for this process, whose end it hears by its input; 1 once it said ready. */
+#if defined(_WIN32)
+static int is_session_kept(const char *spisor_host, const char *loader_id) {
+    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
+    HANDLE input = NULL;
+    HANDLE held = NULL;
+    HANDLE said = NULL;
+    HANDLE output = NULL;
+    char line[4096];
+    char word[16];
+    DWORD count = 0;
+    STARTUPINFOA startup;
+    PROCESS_INFORMATION started;
+    memset(&startup, 0, sizeof startup);
+    CreatePipe(&input, &held, &inherited, 0);
+    CreatePipe(&said, &output, &inherited, 0);
+    SetHandleInformation(held, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(said, HANDLE_FLAG_INHERIT, 0);
+    startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = input;
+    startup.hStdOutput = output;
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    snprintf(line, sizeof line, "\"%s\" session %s --for %d", spisor_host, loader_id, (int)process_id());
+    if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, DETACHED_PROCESS, NULL, NULL, &startup, &started)) {
+        return 0;
+    }
+    CloseHandle(started.hThread);
+    CloseHandle(started.hProcess);
+    CloseHandle(input);
+    CloseHandle(output);
+    return ReadFile(said, word, sizeof word, &count, NULL) && count > 0;
+}
+#else
+static int is_session_kept(const char *spisor_host, const char *loader_id) {
+    int input[2];
+    int output[2];
+    char holder[32];
+    char word[16];
+    snprintf(holder, sizeof holder, "%d", (int)process_id());
+    if (pipe(input) != 0 || pipe(output) != 0) {
+        return 0;
+    }
+    fcntl(input[1], F_SETFD, FD_CLOEXEC);
+    fcntl(output[0], F_SETFD, FD_CLOEXEC);
+    if (fork() == 0) {
+        setsid();
+        dup2(input[0], 0);
+        dup2(output[1], 1);
+        execl(spisor_host, spisor_host, "session", loader_id, "--for", holder, (char *)NULL);
+        _exit(127);
+    }
+    close(input[0]);
+    close(output[1]);
+    return read(output[0], word, sizeof word) > 0;
+}
+#endif
+
+/** One run of the host program, awaited beside the control files. */
+typedef struct host_run {
+    weivel_c_running_program *program;
+    uint32_t exit_code;
+    volatile int ended;
+} host_run;
+
+static void await_end(void *argument) {
+    host_run *run = argument;
+    weivel_c_running_program_wait(run->program, &run->exit_code);
+    run->ended = 1;
+}
+
+/** Runs the host until it ends by itself or is told to stop, its number and exit code noted; 1 to start it again. */
+static int serve_once(application *self) {
+    const char *arguments[] = {self->language, self->loader_id, "in-process"};
+    weivel_c_program_options options;
+    host_run run = {NULL, WEIVEL_C_PROGRAM_FAILED_RUN_EXIT, 0};
+    runtime_thread waiter;
+    char text[32];
+    int goes_on = 1;
+    memset(&options, 0, sizeof options);
+    options.size = sizeof options;
+    options.host_library = self->runtime;
+    options.arguments = arguments;
+    options.argument_count = 3;
+    options.core_library = self->core;
+    options.log.write = log_line;
+    self->starts++;
+    if (weivel_c_program_start(&options, &run.program) != WEIVEL_C_STATUS_OK ||
+        !runtime_thread_start(&waiter, await_end, &run)) {
+        note(self, "never ran");
+        return 0;
+    }
+    note(self, run.ended ? "ended at once" : "runs");
+    while (!run.ended) {
+        goes_on = !is_told(self, "end", 0);
+        if (!goes_on || is_told(self, "stop", 1)) {
+            weivel_c_running_program_stop(run.program);
+            break;
+        }
+        runtime_pause_milliseconds(LOOK_MILLISECONDS);
+    }
+    runtime_thread_join(&waiter);
+    weivel_c_running_program_free(run.program);
+    snprintf(text, sizeof text, "ended %u", (unsigned)run.exit_code);
+    note(self, text);
+    return goes_on;
+}
+
+int main(int count, char **arguments) {
+    application self;
+    if (count != 7) {
+        return 2;
+    }
+    memset(&self, 0, sizeof self);
+    self.runtime = arguments[2];
+    self.core = arguments[3];
+    self.language = arguments[4];
+    self.loader_id = arguments[5];
+    self.control = arguments[6];
+    if (!is_session_kept(arguments[1], self.loader_id)) {
+        note(&self, "has no session");
+        return 1;
+    }
+    while (serve_once(&self)) {
+        runtime_pause_milliseconds(AGAIN_MILLISECONDS);
+    }
+    return 0;
+}

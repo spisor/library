@@ -84,7 +84,22 @@ add_custom_target(hurried_runtime_bundle
         $<TARGET_FILE:runtime_hurried>
     VERBATIM)
 add_dependencies(hurried_runtime_bundle stage_bundle runtime_hurried spisor_host_test)
-foreach(name session_life_test session_repair_test)
+# An application that runs its front door inside itself, on the sources of weivel-host itself and, as that does, on the
+# shared layer, so that a plugin linking it shares the one copy.
+get_target_property(weivel_program_sources weivel_c_program SOURCES)
+get_target_property(weivel_program_directory weivel_c_program SOURCE_DIR)
+list(TRANSFORM weivel_program_sources PREPEND ${weivel_program_directory}/)
+add_library(keeping_program STATIC ${weivel_program_sources})
+target_link_libraries(keeping_program PUBLIC weivel_c_standard_shared)
+weivel_c_strict_warnings(keeping_program)
+add_executable(keeping_application session/keeping_application.c ${PROJECT_SOURCE_DIR}/runtime/src/thread.c)
+target_link_libraries(keeping_application PRIVATE keeping_program spisor_allocator)
+target_include_directories(keeping_application PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/include)
+spisor_strict_warnings(keeping_application)
+if(NOT WIN32)
+    target_link_libraries(keeping_program PUBLIC Threads::Threads)
+endif()
+foreach(name session_life_test session_repair_test session_keeper_test)
     host_test(${name})
     target_compile_definitions(${name} PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
         NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>"
@@ -96,6 +111,10 @@ foreach(name session_life_test session_repair_test)
         target_link_libraries(${name} PRIVATE Ws2_32)
     endif()
 endforeach()
+
+target_compile_definitions(session_keeper_test PRIVATE
+    KEEPING_APPLICATION_PATH="$<TARGET_FILE:keeping_application>")
+add_dependencies(session_keeper_test keeping_application)
 
 # What installs a world per case or waits out a layer's time is a run of its own.
 foreach(part shapes_0 shapes_1 shapes_2 endings stuck last_moment late unstartable unreached answers unjoined stranger)
