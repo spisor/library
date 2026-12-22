@@ -88,6 +88,21 @@ void meet_process(long pid) {
     }
 }
 
+#if defined(_WIN32)
+
+/** @implNote Windows tells an exit code before the process let go of its files, which a test removes next. */
+static int end_and_await(long pid, double started) {
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+    int ended = runtime_end_process((double)pid, started);
+    if (process != NULL) {
+        ended = ended && WaitForSingleObject(process, END_MILLISECONDS) == WAIT_OBJECT_0;
+        CloseHandle(process);
+    }
+    return ended;
+}
+
+#else
+
 static int has_ended_within(long pid, double milliseconds) {
     double since = runtime_now_milliseconds();
     while (is_met_running(pid)) {
@@ -99,6 +114,12 @@ static int has_ended_within(long pid, double milliseconds) {
     return 1;
 }
 
+static int end_and_await(long pid, double started) {
+    return runtime_end_process((double)pid, started) && has_ended_within(pid, END_MILLISECONDS);
+}
+
+#endif
+
 known_end end_met_process(long pid) {
     const met_process *known = met_under(pid);
     if (pid <= 0 || !is_met_running(pid)) {
@@ -107,6 +128,5 @@ known_end end_met_process(long pid) {
     if (known == NULL || !is_proven(pid, known->started)) {
         return KNOWN_NOT_PROVEN;
     }
-    return runtime_end_process((double)pid, known->started) && has_ended_within(pid, END_MILLISECONDS) ? KNOWN_ENDED
-                                                                                                        : KNOWN_GONE;
+    return end_and_await(pid, known->started) ? KNOWN_ENDED : KNOWN_GONE;
 }
