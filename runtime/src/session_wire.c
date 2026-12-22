@@ -130,7 +130,7 @@ static char *endpoint_in(const char *folder, const char *hex, cJSON **refusal) {
     snprintf(name, sizeof name, "%s" SOCKET_SUFFIX, hex);
     endpoint = runtime_joined(folder, name);
     if (endpoint != NULL && strlen(endpoint) >= sizeof(((struct sockaddr_un *)0)->sun_path)) {
-        char limit[64];
+        char limit[96];
         snprintf(limit, sizeof limit, " is longer than the %u bytes this system's socket address holds",
                  (unsigned)(sizeof(((struct sockaddr_un *)0)->sun_path) - 1));
         const char *parts[3] = {"the session's socket path ", endpoint, limit};
