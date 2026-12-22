@@ -1681,6 +1681,7 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_await_argument, host_id);
     FIELD(runtime_processes_await_argument, pid);
     FIELD(runtime_processes_await_argument, timeout_milliseconds);
+    FIELD(runtime_processes_await_argument, planned);
     SIZE(runtime_processes_await_argument);
     FIELD(runtime_processes_await_answer, size);
     FIELD(runtime_processes_await_answer, environment);
