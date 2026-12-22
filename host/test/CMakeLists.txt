@@ -123,8 +123,14 @@ target_include_directories(out_of_memory_launch_session_test PRIVATE ${PROJECT_S
 target_compile_definitions(out_of_memory_launch_session_test PRIVATE
     SESSION_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 spisor_strict_warnings(out_of_memory_launch_session_test)
-add_test(NAME out_of_memory_launch_session_test COMMAND out_of_memory_launch_session_test)
-set_tests_properties(out_of_memory_launch_session_test PROPERTIES TIMEOUT 3600)
+# Thousands of launches one after the other took over an hour on a runner, so each part is a run of its own.
+foreach(part joining unstartable optional needed)
+    foreach(mode once sticky)
+        add_test(NAME out_of_memory_launch_session_${part}_${mode}_test
+            COMMAND out_of_memory_launch_session_test ${part} ${mode})
+        set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 1800)
+    endforeach()
+endforeach()
 # Calls between a TypeScript and a C layer, on the typescript-host the shipped script stages from the weivel/typescript
 # test/bindings built, and on a library that only publishes the contract the two fixture plugins share.
 get_property(typescript_unavailable GLOBAL PROPERTY SPISOR_TYPESCRIPT_UNAVAILABLE)
