@@ -1276,9 +1276,9 @@ static void expect_no_endpoint_past(const char *temporary, const char *label) {
 /** Nobody is to shorten a folder of theirs for a limit of the system's, macOS's here, the shortest. */
 static void a_socket_too_long_for_the_state_folder_goes_in_a_short_folder_of_the_user_s(void) {
     char base[48];
-    char runtime_folder[64];
-    char own[64];
-    char target[64];
+    char runtime_folder[96];
+    char own[96];
+    char target[96];
     snprintf(base, sizeof base, "/tmp/spisor-test-%d", (int)current_process_id());
     CHECK(mkdir(base, 0700) == 0);
     snprintf(runtime_folder, sizeof runtime_folder, "%s/run", base);
