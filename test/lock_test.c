@@ -112,12 +112,24 @@ static void a_lock_in_a_missing_folder_is_refused(void) {
     spisor_unlock(NULL);
 }
 
+static void a_try_answers_none_while_another_holds_the_lock(void) {
+    spisor_lock *held;
+    spisor_lock *tried;
+    CHECK(spisor_lock_file(LOCK_PATH, &held) == SPISOR_OK);
+    CHECK(spisor_try_lock_file(LOCK_PATH, &tried) == SPISOR_NONE && tried == NULL);
+    spisor_unlock(held);
+    CHECK(spisor_try_lock_file(LOCK_PATH, &tried) == SPISOR_OK && tried != NULL);
+    spisor_unlock(tried);
+    CHECK(spisor_try_lock_file(SPISOR_SCRATCH_PATH "/no-such-folder/x.lock", &tried) == SPISOR_REFUSED && tried == NULL);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], WORKER_ARGUMENT) == 0) {
         return run_worker();
     }
     a_lock_can_be_taken_again_once_released();
     a_lock_in_a_missing_folder_is_refused();
+    a_try_answers_none_while_another_holds_the_lock();
     processes_exclude_each_other(argv[0]);
     return check_summary("lock_test");
 }
