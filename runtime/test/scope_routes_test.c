@@ -16,6 +16,8 @@
 #include "runtime/http.h"
 #include "runtime/routes.h"
 #include "scope_fixture.h"
+#include "scope_routes.h"
+#include "scope_test_hooks.h"
 #include "spisor/definition.h"
 #include "spisor/json_allocation.h"
 #include "thread.h"
@@ -930,6 +932,78 @@ static void the_route_plugins_own_requests_are_never_routed(void) {
     spisor_memory_release(server_log);
 }
 
+/**
+ * A request to this machine, or in clear to one in its network, is never handed to the route: a proxy could only carry
+ * it elsewhere. So a route that sends everything through a proxy leaves a local endpoint reachable.
+ */
+static void a_request_that_stays_here_is_never_routed(void) {
+    static const char *const never[] = {"http://127.0.0.1:1/", "https://127.0.0.1/", "https://localhost:8443/",
+                                        "https://x.localhost/", "https://[::1]/", "https://127.0.0.2/",
+                                        "https://[::ffff:127.0.0.1]/", "http://192.168.1.5/", "http://[fd00::1]/"};
+    static const char *const always[] = {"https://api.example/", "https://192.168.1.5/", "http://api.example/",
+                                         "https://localhost.example/"};
+    route_world world;
+    char *proxy_log = NULL;
+    char *server_log = NULL;
+    runtime_scope_test_route_every_url(0);
+    for (size_t index = 0; index < sizeof never / sizeof never[0]; index++) {
+        CHECK(!runtime_routes_carry(never[index]));
+    }
+    for (size_t index = 0; index < sizeof always / sizeof always[0]; index++) {
+        CHECK(runtime_routes_carry(always[index]));
+    }
+    if (open_world(&world, "localrouter", "localasker")) {
+        test_route route;
+        char detail[TEXT_SIZE];
+        start_route(&route, SPISOR_OK, world.proxy_origin);
+        CHECK(register_on(world.routes, &route, NULL) == SPISOR_OK);
+        runtime_http_request request = request_of(world.server_url);
+        CHECK(open_and_release(world.http, &request, detail) == SPISOR_OK);
+        CHECK(asked(&route) == 0 && route.heard == 0);
+        request = request_of(TUNNEL_URL);
+        CHECK(open_and_release(world.http, &request, detail) == SPISOR_REFUSED && asked(&route) == 1);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
+        end_route(&route);
+    }
+    close_world(&world, &proxy_log, &server_log);
+    CHECK(occurrences(proxy_log, "CONNECT ") == 1 && occurrences(server_log, "GET /small ") == 1);
+    spisor_memory_release(proxy_log);
+    spisor_memory_release(server_log);
+    runtime_scope_test_route_every_url(1);
+}
+
+/** A local server redirecting elsewhere would send a request past the route it was never handed to. */
+static void a_redirect_off_this_machine_never_passes_a_route_by(void) {
+    static const http_route away = {"/away", 302, "Location: " TUNNEL_URL "\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL,
+                                    0, 0};
+    http_fixture *redirecting = http_fixture_start(&away, 1);
+    weivel_standard_scope asker = WEIVEL_INIT(weivel_standard_scope);
+    route_world world;
+    char origin[96];
+    char url[128];
+    origin_of(origin, sizeof origin, redirecting);
+    snprintf(url, sizeof url, "%s/away", origin);
+    char *manifest = asker_manifest("strayasker", origin, "");
+    runtime_scope_test_route_every_url(0);
+    if (open_world(&world, "strayrouter", "unusedasker") && open_scope(manifest, &asker) == WEIVEL_STATUS_OK) {
+        test_route route;
+        char detail[TEXT_SIZE];
+        start_route(&route, SPISOR_OK, world.proxy_origin);
+        CHECK(register_on(world.routes, &route, NULL) == SPISOR_OK);
+        runtime_http_request request = request_of(url);
+        CHECK(open_and_release(http_of(&asker), &request, detail) == SPISOR_REFUSED);
+        CHECK(holds(detail, "redirected to " TUNNEL_ORIGIN) && holds(detail, "route"));
+        CHECK(asked(&route) == 0 && route.heard == 0);
+        CHECK(world.routes->unregister_route(world.routes->context, NULL) == SPISOR_OK);
+        end_route(&route);
+    }
+    release_scope(&asker);
+    close_world(&world, NULL, NULL);
+    spisor_memory_release(http_fixture_stop(redirecting));
+    spisor_memory_release(manifest);
+    runtime_scope_test_route_every_url(1);
+}
+
 /** A route filling its choice beside a refusal, or its refusal beside a choice, has both released either way. */
 static void a_route_filling_both_answers_has_both_released(void) {
     route_world world;
@@ -995,6 +1069,8 @@ typedef struct named_test {
 #define NAMED(test) {#test, test}
 
 static const named_test TESTS[] = {
+    NAMED(a_request_that_stays_here_is_never_routed),
+    NAMED(a_redirect_off_this_machine_never_passes_a_route_by),
     NAMED(routes_are_offered_only_to_a_plugin_granted_them),
     NAMED(a_second_route_is_refused_naming_the_first),
     NAMED(unregistering_ends_the_route),
@@ -1018,6 +1094,7 @@ int main(int argument_count, char **arguments) {
     const char *only = argument_count > 1 ? arguments[1] : NULL;
     spisor_json_use_library_allocator();
     download_allow_plain_http(1);
+    runtime_scope_test_route_every_url(1);
     start_scope_place(&place, "scope-routes", "routes");
     for (size_t index = 0; index < sizeof TESTS / sizeof TESTS[0]; index++) {
         if (only == NULL || strstr(TESTS[index].name, only) != NULL) {

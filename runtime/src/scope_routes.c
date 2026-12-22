@@ -8,6 +8,7 @@
 #include "download/origin.h"
 #include "http_access.h"
 #include "runtime/routes.h"
+#include "scope_test_hooks.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
 #include "thread.h"
@@ -251,6 +252,29 @@ static int copy_question(const runtime_plugin_scope *requester, const char *url,
     way->origin = spisor_memory_duplicate_text(origin);
     way->route_key = copy_text(route_key);
     return way->plugin != NULL && way->origin != NULL && copied(route_key, way->route_key);
+}
+
+#if defined(RUNTIME_SCOPE_TEST_HOOKS)
+static int every_url_is_routed;
+
+void runtime_scope_test_route_every_url(int routed) {
+    every_url_is_routed = routed;
+}
+#define IS_EVERY_URL_ROUTED every_url_is_routed
+#else
+#define IS_EVERY_URL_ROUTED 0
+#endif
+
+int runtime_routes_carry(const char *url) {
+    return IS_EVERY_URL_ROUTED || (!download_is_loopback_url(url) && !download_travels_in_clear(url));
+}
+
+int runtime_routes_apply(const runtime_plugin_scope *requester) {
+    int applies;
+    spisor_mutex_lock(&routes.lock);
+    applies = routes.current != NULL && routes.current->owner != requester;
+    spisor_mutex_unlock(&routes.lock);
+    return applies;
 }
 
 spisor_status runtime_routes_choose(const runtime_plugin_scope *requester, const char *url, const char *route_key,

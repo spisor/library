@@ -336,6 +336,7 @@ static void print_http_layouts(void) {
     FIELD(runtime_http, release_cancel);
     FIELD(runtime_http, release_refusal);
     FIELD(runtime_http, limited);
+    FIELD(runtime_http, travels_in_clear);
     SIZE(runtime_http);
 }
 

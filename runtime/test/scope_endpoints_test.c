@@ -13,6 +13,7 @@
 #include "http_fixture.h"
 #include "pause.h"
 #include "runtime/http.h"
+#include "spisor/definition.h"
 #include "scope_fixture.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
@@ -36,18 +37,20 @@ static scope_place place;
 static const http_route SMALL_ROUTE = {"/v1/small", 200, NULL, SMALL_BODY, sizeof SMALL_BODY - 1,
                                        HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
 
+#define CONNECT_SETTING "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:endpoints\"}]"
+
 static int holds(const char *text, const char *part) {
     return text != NULL && part != NULL && strstr(text, part) != NULL;
 }
 
-/** Writes the plugin `id` under the JSON array `access`, its `endpoints` a structured setting defaulting to none. */
-static char *endpoints_manifest(const char *id, const char *access) {
+/** Writes the plugin `id` under the JSON array `access`, its `endpoints` a structured setting defaulting to `listed`. */
+static char *defaulting_manifest(const char *id, const char *access, const char *listed) {
     char text[TEXT_SIZE];
     char name[96];
     snprintf(text, sizeof text,
-             "{\"id\": \"%s\", \"config\": {\"defaults\": {\"endpoints\": []}}, "
+             "{\"id\": \"%s\", \"config\": {\"defaults\": {\"endpoints\": %s}}, "
              "\"settings\": {\"endpoints\": {\"type\": \"structured\"}}, \"access\": %s}",
-             id, access);
+             id, listed, access);
     snprintf(name, sizeof name, "%s.json", id);
     return write_manifest(&place, name, text);
 }
@@ -79,11 +82,11 @@ typedef struct opened_plugin {
     const runtime_http *http;
 } opened_plugin;
 
-static void open_plugin(opened_plugin *plugin, const char *id, const char *access) {
+static void open_defaulting(opened_plugin *plugin, const char *id, const char *access, const char *listed) {
     const weivel_standard_scopes *scopes = scopes_definition();
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
     const weivel_standard_scope empty = WEIVEL_INIT(weivel_standard_scope);
-    plugin->manifest = endpoints_manifest(id, access);
+    plugin->manifest = defaulting_manifest(id, access, listed);
     plugin->scope = empty;
     plugin->http = NULL;
     if (scopes->open(scopes->context, plugin->manifest, &plugin->scope, &refusal) != WEIVEL_STATUS_OK) {
@@ -92,6 +95,10 @@ static void open_plugin(opened_plugin *plugin, const char *id, const char *acces
     }
     plugin->http = plugin->scope.services[0].definition;
     scopes->release_refusal(scopes->context, &refusal);
+}
+
+static void open_plugin(opened_plugin *plugin, const char *id, const char *access) {
+    open_defaulting(plugin, id, access, "[]");
 }
 
 static void close_plugin(opened_plugin *plugin) {
@@ -225,7 +232,7 @@ static void an_origin_is_compared_whole_and_never_by_prefix(void) {
 /** An endpoint no request could take grants nothing, even to a url written the same way. */
 static void an_endpoint_that_is_no_usable_url_grants_nothing(void) {
     static const char *const unusable[] = {
-        "http://api.example.org/v1", "http://192.168.1.5:11434", "http://127.1:8080", "http://localhost.:8080",
+        "http://api.example.org/v1", "http://nas.local:11434", "http://127.1:8080", "http://localhost.:8080",
         "http://x.localhost:8080", "http://127.0.0.2:8080", "http://0.0.0.0:8080", "http://[::ffff:127.0.0.1]:8080",
         "https://user:secret@api.example.org", "ftp://api.example.org", "file:///etc/passwd", "api.example.org", "any",
         "setting:endpoints", "https://*.example.org", "https://"};
@@ -236,7 +243,7 @@ static void an_endpoint_that_is_no_usable_url_grants_nothing(void) {
         snprintf(list, sizeof list, "[{\"baseUrl\": \"%s\"}]", unusable[index]);
         list_endpoints("unusable", list);
         expect_reach(&plugin, unusable[index], 0);
-        expect_refused(&plugin, "https://elsewhere.invalid/", "endpoints[0].baseUrl is neither an https url nor");
+        expect_refused(&plugin, "https://elsewhere.invalid/", "endpoints[0].baseUrl is ");
     }
     close_plugin(&plugin);
 }
@@ -244,7 +251,7 @@ static void an_endpoint_that_is_no_usable_url_grants_nothing(void) {
 static void a_faulty_endpoint_is_left_out_and_named_and_the_rest_work(void) {
     static const char *const named[] = {"endpoints[0] holds no text baseUrl", "endpoints[1] holds no text baseUrl",
                                         "endpoints[2] holds no text baseUrl", "endpoints[3] holds no text baseUrl",
-                                        "endpoints[4].baseUrl is neither", "endpoints[5] holds no text baseUrl",
+                                        "endpoints[4].baseUrl is plain http to a name", "endpoints[5] holds no text baseUrl",
                                         "endpoints[7] holds no text baseUrl"};
     http_fixture *server = http_fixture_start(&SMALL_ROUTE, 1);
     opened_plugin plugin;
@@ -352,11 +359,11 @@ static void a_plugin_adds_no_endpoint_of_its_own(void) {
 }
 
 /** Expects a scope over the access list `access` to be refused at open, telling `part`. */
-static void expect_manifest_refused(const char *id, const char *access, const char *part) {
+static void expect_default_refused(const char *id, const char *access, const char *listed, const char *part) {
     const weivel_standard_scopes *scopes = scopes_definition();
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
-    char *manifest = endpoints_manifest(id, access);
+    char *manifest = defaulting_manifest(id, access, listed);
     weivel_status status = scopes->open(scopes->context, manifest, &scope, &refusal);
     if (status != WEIVEL_STATUS_REFUSED || !holds(refusal.detail, part)) {
         fprintf(stderr, "%s should be refused telling \"%s\", but answered %d: %s\n", access, part, (int)status,
@@ -366,6 +373,10 @@ static void expect_manifest_refused(const char *id, const char *access, const ch
     scopes->release_refusal(scopes->context, &refusal);
     scopes->release_scope(NULL, &scope);
     spisor_memory_release(manifest);
+}
+
+static void expect_manifest_refused(const char *id, const char *access, const char *part) {
+    expect_default_refused(id, access, "[]", part);
 }
 
 #define MEMBER_ENTRY(kind, mode, target, member)                                                                    \
@@ -402,6 +413,106 @@ static void a_target_with_an_empty_name_in_its_key_grants_nothing(void) {
         expect_reach(&plugin, "https://own.example/", 0);
         close_plugin(&plugin);
     }
+}
+
+/** What the user listed is the whole of what a member reaches, so the manifest may list nothing there itself. */
+static void a_default_that_lists_an_endpoint_is_refused_at_open(void) {
+    static const char *const listing[] = {"[{\"baseUrl\": \"https://own.example\"}]", "[{}]", "[null]", "\"https://own.example\"",
+                                          "{\"baseUrl\": \"https://own.example\"}", "7", "true"};
+    opened_plugin plugin;
+    for (size_t index = 0; index < sizeof listing / sizeof listing[0]; index++) {
+        expect_default_refused("defaulting", CONNECT_MEMBER, listing[index], "the setting endpoints a default");
+    }
+    open_defaulting(&plugin, "nothing", CONNECT_MEMBER, "null");
+    close_plugin(&plugin);
+    open_defaulting(&plugin, "textual", CONNECT_SETTING, "[\"https://own.example\"]");
+    expect_reach(&plugin, "https://own.example/", 1);
+    close_plugin(&plugin);
+}
+
+static void expect_in_clear(const opened_plugin *plugin, const char *url, uint32_t expected) {
+    uint32_t in_clear = 7;
+    CHECK(plugin->http->travels_in_clear(plugin->http->context, url, &in_clear, NULL) == SPISOR_OK);
+    if (in_clear != expected) {
+        fprintf(stderr, "%s should %stravel in clear beyond this machine\n", url, expected ? "" : "not ");
+        check_failures++;
+    }
+}
+
+static void the_private_network_is_reached_in_clear_where_the_user_listed_the_address(void) {
+    opened_plugin plugin;
+    open_plugin(&plugin, "private", CONNECT_MEMBER);
+    list_endpoints("private", "[{\"baseUrl\": \"http://192.168.1.5:11434/v1\"}, {\"baseUrl\": \"http://[fd00::5]:80\"}, "
+                              "{\"baseUrl\": \"http://nas.local:11434\"}, {\"baseUrl\": \"http://8.8.8.8\"}, "
+                              "{\"baseUrl\": \"http://[::ffff:192.168.1.6]\"}]");
+    expect_reach(&plugin, "http://192.168.1.5:11434/v1/chat", 1);
+    expect_reach(&plugin, "http://[fd00:0::5]/x", 1);
+    expect_reach(&plugin, "http://192.168.1.5/", 0);
+    expect_reach(&plugin, "http://192.168.1.6:11434/", 0);
+    expect_reach(&plugin, "https://192.168.1.5:11434/", 0);
+    expect_reach(&plugin, "http://nas.local:11434/", 0);
+    expect_reach(&plugin, "http://8.8.8.8/", 0);
+    expect_reach(&plugin, "http://[::ffff:192.168.1.6]/", 0);
+    expect_refused(&plugin, "http://nas.local:11434/", "endpoints[2].baseUrl is plain http to a name");
+    expect_refused(&plugin, "http://nas.local:11434/", "http://192.168.1.5");
+    expect_in_clear(&plugin, "http://192.168.1.5:11434/v1", 1);
+    expect_in_clear(&plugin, "http://10.0.0.1", 1);
+    expect_in_clear(&plugin, "https://192.168.1.5:11434/v1", 0);
+    expect_in_clear(&plugin, "http://127.0.0.1:11434", 0);
+    expect_in_clear(&plugin, "http://nas.local", 0);
+    CHECK(plugin.http->travels_in_clear(plugin.http->context, NULL, NULL, NULL) == SPISOR_MALFORMED);
+    close_plugin(&plugin);
+}
+
+/** A manifest names no private address for the user: neither as a target nor as a setting's default. */
+static void the_private_network_is_never_reached_in_clear_on_the_manifests_word(void) {
+    opened_plugin plugin;
+    open_plugin(&plugin, "literalnet", "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"http://192.168.1.5\"}]");
+    expect_reach(&plugin, "http://192.168.1.5/", 0);
+    close_plugin(&plugin);
+    open_defaulting(&plugin, "defaultnet", CONNECT_SETTING, "\"http://192.168.1.5\"");
+    expect_reach(&plugin, "http://192.168.1.5/", 0);
+    list_endpoints("defaultnet", "[\"http://192.168.1.6\", \"http://127.0.0.1:81\"]");
+    expect_reach(&plugin, "http://192.168.1.5/", 0);
+    expect_reach(&plugin, "http://192.168.1.6/", 1);
+    list_endpoints("defaultnet", "\"http://192.168.1.5\"");
+    expect_reach(&plugin, "http://192.168.1.5/", 1);
+    write_own_settings_files(&plugin, "defaultnet", "{\"endpoints\": \"http://192.168.1.7\"}");
+    expect_reach(&plugin, "http://192.168.1.7/", 0);
+    close_plugin(&plugin);
+}
+
+/** The proxy a request names is no url it reaches: it is judged as an http proxy, wherever it stands. */
+static void a_requests_own_proxy_may_stand_on_another_machine(void) {
+    static const struct {
+        const char *proxy;
+        spisor_status expected;
+    } judged[] = {{"http://192.0.2.7:3128", SPISOR_OK},        {"http://proxy.example:3128", SPISOR_OK},
+                  {"http://127.0.0.1:3128", SPISOR_OK},        {"http://192.0.2.7:3129", SPISOR_REFUSED},
+                  {"https://api.example:443", SPISOR_REFUSED}, {"http://literal.example:3128", SPISOR_REFUSED}};
+    opened_plugin plugin;
+    open_plugin(&plugin, "relayed", "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:endpoints\"}, "
+                                    "{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"http://literal.example:3128\"}]");
+    list_endpoints("relayed", "[\"https://api.example\", \"http://192.0.2.7:3128\", \"http://proxy.example:3128\", "
+                              "\"http://127.0.0.1:3128\"]");
+    for (size_t index = 0; index < sizeof judged / sizeof judged[0]; index++) {
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        spisor_status status = runtime_http_check_access(plugin.scope.storage, "https://api.example/v1", judged[index].proxy,
+                                                         &refusal);
+        if (status != judged[index].expected) {
+            fprintf(stderr, "the proxy %s answered %d: %s\n", judged[index].proxy, (int)status,
+                    refusal.detail == NULL ? "" : refusal.detail);
+            check_failures++;
+        }
+        spisor_refusal_release(&refusal);
+    }
+    expect_reach(&plugin, "http://192.0.2.7:3128/", 0);
+    close_plugin(&plugin);
+    open_defaulting(&plugin, "defaultrelay", CONNECT_SETTING, "[\"https://api.example\", \"http://192.168.1.9:3128\"]");
+    CHECK(runtime_http_check_access(plugin.scope.storage, "https://api.example/v1", "http://192.168.1.9:3128", NULL) ==
+          SPISOR_OK);
+    expect_reach(&plugin, "http://192.168.1.9:3128/", 0);
+    close_plugin(&plugin);
 }
 
 typedef struct waiting_open {
@@ -486,7 +597,8 @@ static void a_redirect_reaches_listed_endpoints_alone_and_carries_no_key(void) {
     http_route routes[] = {
         {"/listed", 302, to_listed, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
         {"/unlisted", 302, to_unlisted, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
-        {"/remote", 302, "Location: http://far.example/v1\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0}};
+        {"/remote", 302, "Location: http://far.example/v1\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/private", 302, "Location: http://192.168.1.5:9/v1\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0}};
     http_fixture *start = http_fixture_start(routes, sizeof routes / sizeof routes[0]);
     snprintf(list, sizeof list,
              "[{\"baseUrl\": \"http://127.0.0.1:%u\"}, {\"baseUrl\": \"http://127.0.0.1:%u\"}, "
@@ -503,8 +615,10 @@ static void a_redirect_reaches_listed_endpoints_alone_and_carries_no_key(void) {
     CHECK(try_url(&plugin, url, told) == SPISOR_REFUSED && holds(told, "redirected to"));
     snprintf(url, sizeof url, "http://127.0.0.1:%u/remote", (unsigned)http_fixture_port(start));
     CHECK(try_url(&plugin, url, told) == SPISOR_REFUSED);
+    snprintf(url, sizeof url, "http://127.0.0.1:%u/private", (unsigned)http_fixture_port(start));
+    CHECK(try_url(&plugin, url, told) == SPISOR_REFUSED && holds(told, "redirected to http://192.168.1.5:9"));
     close_plugin(&plugin);
-    expect_asked(start, "the endpoint that redirects", 3);
+    expect_asked(start, "the endpoint that redirects", 4);
     expect_asked(unlisted, "a server the user never listed", 0);
     char *log = http_fixture_stop(listed);
     CHECK(holds(log, "GET /v1/small ") && !holds(log, "s3cret"));
@@ -576,6 +690,10 @@ int main(void) {
     a_plugin_adds_no_endpoint_of_its_own();
     a_member_no_list_setting_could_hold_is_refused_at_open();
     a_target_with_an_empty_name_in_its_key_grants_nothing();
+    a_default_that_lists_an_endpoint_is_refused_at_open();
+    the_private_network_is_reached_in_clear_where_the_user_listed_the_address();
+    the_private_network_is_never_reached_in_clear_on_the_manifests_word();
+    a_requests_own_proxy_may_stand_on_another_machine();
     an_endpoint_removed_while_a_request_runs_is_not_redirected_to();
     a_response_already_open_outlives_its_endpoint();
     a_redirect_reaches_listed_endpoints_alone_and_carries_no_key();

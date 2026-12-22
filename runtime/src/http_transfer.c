@@ -18,6 +18,10 @@
 #define IDLE_DETAIL "the transfer from %s waited past its idle limit"
 #define LIMITS_FIX "read the body sooner, or give the request a later deadline or a longer idle limit"
 #define HOP_DETAIL "%s redirected to %s, an origin the plugin's access does not name"
+#define ROUTE_HOP_DETAIL                                                                                           \
+    "%s redirected to %s, which would leave past the route every other request takes: one to this machine is never " \
+    "handed to it"
+#define ROUTE_HOP_FIX "request that origin directly, so the route is asked"
 #define HOP_FIX "declare that origin in plugin.json's access, or request it directly"
 #define REFUSED_DETAIL "%s was not reached: the request was refused before an answer arrived"
 #define UNRESOLVED_DETAIL "the host of %s did not resolve"
@@ -61,9 +65,9 @@ typedef struct transfer_end {
     int host_unresolved;
 } transfer_end;
 
-/** A redirect the reachable check refused, by the origin it led to. */
+/** A redirect the reachable check refused, why, and the origin it led to. */
 typedef struct refused_hop {
-    int refused;
+    runtime_http_hop refused;
     char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
 } refused_hop;
 
@@ -208,11 +212,13 @@ static int copy_request(const runtime_http_request *request, owned_request *owne
 /** intisy/download's hop check: a redirect is followed only where the transfer's reachable check allows. */
 static int check_hop(void *context, const char *url) {
     runtime_http_transfer *transfer = context;
-    if (transfer->reachable == NULL || transfer->reachable(transfer->reachable_context, url)) {
+    runtime_http_hop said = transfer->reachable == NULL ? RUNTIME_HTTP_HOP_FOLLOWED
+                                                        : transfer->reachable(transfer->reachable_context, url);
+    if (said == RUNTIME_HTTP_HOP_FOLLOWED) {
         return 1;
     }
     spisor_mutex_lock(&transfer->lock);
-    transfer->hop.refused = 1;
+    transfer->hop.refused = said;
     if (!download_origin_text(url, transfer->hop.origin, sizeof transfer->hop.origin)) {
         snprintf(transfer->hop.origin, sizeof transfer->hop.origin, "a url whose origin cannot be read");
     }
@@ -220,6 +226,10 @@ static int check_hop(void *context, const char *url) {
     return 0;
 }
 
+/**
+ * @implNote `user_listed` is always said: the access check, of the url and of every redirect, lets through one in clear
+ * to the private network from what the user set alone.
+ */
 static void fill_download_request(const runtime_http_request *request, runtime_http_transfer *transfer) {
     download_request *sent = &transfer->request;
     const owned_request *owned = &transfer->owned;
@@ -244,6 +254,7 @@ static void fill_download_request(const runtime_http_request *request, runtime_h
     sent->secret_header_lines = (const char *const *)owned->secret_header_lines;
     sent->hop_check = check_hop;
     sent->hop_context = transfer;
+    sent->user_listed = 1;
 }
 
 static runtime_http_transfer *new_transfer(const runtime_http_request *request) {
@@ -438,8 +449,9 @@ static spisor_status refuse_hop(const runtime_http_transfer *transfer, spisor_re
     if (!download_origin_text(transfer->owned.url, origin, sizeof origin)) {
         snprintf(origin, sizeof origin, "a url whose origin cannot be read");
     }
-    snprintf(detail, sizeof detail, HOP_DETAIL, origin, transfer->hop.origin);
-    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, HOP_FIX);
+    int past_route = transfer->hop.refused == RUNTIME_HTTP_HOP_PAST_ROUTE;
+    snprintf(detail, sizeof detail, past_route ? ROUTE_HOP_DETAIL : HOP_DETAIL, origin, transfer->hop.origin);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, past_route ? ROUTE_HOP_FIX : HOP_FIX);
 }
 
 /** The detail of a transfer that intisy/download settled as cut off, by why it was cut. */

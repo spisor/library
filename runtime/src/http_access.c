@@ -15,7 +15,10 @@
 #define CONNECT_MODE "connect"
 #define PROXY_MODE "proxy"
 #define ROUTE_MODE "route"
-#define CONNECT_FAULT "neither an https url nor plain http to localhost, 127.0.0.1 or [::1]"
+#define URL_FAULT "neither an https url nor plain http to this machine or a private address"
+#define PLAIN_NAME_FAULT                                                                                          \
+    "plain http to a name or to the internet: use https, or for a device in your own network write its address, as in " \
+    "http://192.168.1.5, since a name can lead elsewhere"
 #define PROXY_FAULT "no http url"
 #define REFUSAL_DETAIL "%s may not %s %s: no network access of mode connect in its plugin.json names that origin%s"
 #define REFUSAL_FIX                                                                                                 \
@@ -40,35 +43,58 @@ static int is_http_url(const char *url) {
     return download_origin_text(url, origin, sizeof origin) && strncmp(origin, "http://", 7) == 0;
 }
 
-/** The setting a network entry of `mode` names, its `key` NULL when its target is a literal one or none. */
-static runtime_access_setting setting_of(const cJSON *entry, const char *mode) {
+static const char *fault_of_url(const char *url) {
+    if (download_may_request(url) || download_travels_in_clear(url)) {
+        return NULL;
+    }
+    return is_http_url(url) ? PLAIN_NAME_FAULT : URL_FAULT;
+}
+
+static const char *fault_of_proxy(const char *url) {
+    return is_http_url(url) ? NULL : PROXY_FAULT;
+}
+
+/**
+ * What a url is checked for, and by which entries: those of `mode`. `fault_of` judges what a setting holds and
+ * `takes_literal` a target the manifest writes out, which may be `any` when `takes_any`.
+ */
+typedef struct access_purpose {
+    const char *mode;
+    const char *(*fault_of)(const char *url);
+    int (*takes_literal)(const char *url);
+    int takes_any;
+} access_purpose;
+
+static const access_purpose REACHING = {CONNECT_MODE, fault_of_url, download_may_request, 0};
+static const access_purpose SENDING_THROUGH = {CONNECT_MODE, fault_of_proxy, download_may_request, 0};
+static const access_purpose ROUTING_THROUGH = {PROXY_MODE, fault_of_proxy, is_http_url, 1};
+
+/** The setting a network entry names, its `key` NULL when its target is a literal one or none. */
+static runtime_access_setting setting_of(const cJSON *entry, const access_purpose *purpose) {
     const char *target = runtime_json_text(entry, "target");
-    int is_proxy = strcmp(mode, PROXY_MODE) == 0;
     runtime_access_setting setting;
     setting.key = target == NULL ? NULL : setting_key(target);
     setting.member = runtime_json_text(entry, "member");
-    setting.is_usable = is_proxy ? is_http_url : download_may_request;
-    setting.fault = is_proxy ? PROXY_FAULT : CONNECT_FAULT;
+    setting.fault_of = purpose->fault_of;
+    setting.is_reached = purpose == &REACHING;
     return setting;
 }
 
-/** Whether a literal target of `mode` allows `url`: a url the mode can use, or `any` for a proxy. */
-static int literal_allows(const char *mode, const char *target, const char *url) {
-    int is_proxy = strcmp(mode, PROXY_MODE) == 0;
-    if (is_proxy && strcmp(target, ANY_TARGET) == 0) {
+static int literal_allows(const access_purpose *purpose, const char *target, const char *url) {
+    if (purpose->takes_any && strcmp(target, ANY_TARGET) == 0) {
         return 1;
     }
-    return (is_proxy ? is_http_url(target) : download_may_request(target)) && download_same_origin(target, url);
+    return purpose->takes_literal(target) && download_same_origin(target, url);
 }
 
-static spisor_status entry_allows(const runtime_plugin_scope *scope, const char *mode, const cJSON *entry,
-                                  const char *url, int *allowed) {
+static spisor_status entry_allows(const runtime_plugin_scope *scope, const access_purpose *purpose,
+                                  const cJSON *entry, const char *url, int *allowed) {
     const char *target = runtime_json_text(entry, "target");
-    runtime_access_setting setting = setting_of(entry, mode);
+    runtime_access_setting setting = setting_of(entry, purpose);
     if (setting.key != NULL) {
         return runtime_access_setting_allows(scope, &setting, url, allowed);
     }
-    *allowed = target != NULL && literal_allows(mode, target, url);
+    *allowed = target != NULL && literal_allows(purpose, target, url);
     return SPISOR_OK;
 }
 
@@ -78,17 +104,17 @@ static int is_network_entry(const cJSON *entry, const char *mode) {
     return kind != NULL && entry_mode != NULL && strcmp(kind, "network") == 0 && strcmp(entry_mode, mode) == 0;
 }
 
-/** Whether one of the plugin's network targets of `mode` shares `url`'s origin. */
-static spisor_status origin_allowed(const runtime_plugin_scope *scope, const char *mode, const char *url,
+/** Whether one of the plugin's network targets for `purpose` shares `url`'s origin. */
+static spisor_status origin_allowed(const runtime_plugin_scope *scope, const access_purpose *purpose, const char *url,
                                     int *allowed) {
     const cJSON *entry;
     *allowed = 0;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(scope->manifest.manifest, "access")) {
         spisor_status status;
-        if (!is_network_entry(entry, mode)) {
+        if (!is_network_entry(entry, purpose->mode)) {
             continue;
         }
-        status = entry_allows(scope, mode, entry, url, allowed);
+        status = entry_allows(scope, purpose, entry, url, allowed);
         if (status != SPISOR_OK || *allowed) {
             return status;
         }
@@ -103,13 +129,14 @@ static void origin_text(const char *url, char *text, size_t capacity) {
     }
 }
 
-/** Tells what of the settings the plugin's connect entries name is left out, as it stands now. */
-static spisor_status find_left_out(const runtime_plugin_scope *scope, runtime_left_out *left_out) {
+/** Tells what of the settings the plugin's entries for `purpose` name is left out, as it stands now. */
+static spisor_status find_left_out(const runtime_plugin_scope *scope, const access_purpose *purpose,
+                                   runtime_left_out *left_out) {
     const cJSON *entry;
     runtime_left_out_start(left_out);
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(scope->manifest.manifest, "access")) {
-        runtime_access_setting setting = setting_of(entry, CONNECT_MODE);
-        if (is_network_entry(entry, CONNECT_MODE) && setting.key != NULL &&
+        runtime_access_setting setting = setting_of(entry, purpose);
+        if (is_network_entry(entry, purpose->mode) && setting.key != NULL &&
             runtime_left_out_add(left_out, scope, &setting) != SPISOR_OK) {
             return SPISOR_OUT_OF_MEMORY;
         }
@@ -117,11 +144,11 @@ static spisor_status find_left_out(const runtime_plugin_scope *scope, runtime_le
     return SPISOR_OK;
 }
 
-static spisor_status refuse_origin(const runtime_plugin_scope *scope, const char *reach, const char *url,
-                                   spisor_refusal *refusal) {
+static spisor_status refuse_origin(const runtime_plugin_scope *scope, const access_purpose *purpose, const char *reach,
+                                   const char *url, spisor_refusal *refusal) {
     char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
     runtime_left_out left_out;
-    if (find_left_out(scope, &left_out) != SPISOR_OK) {
+    if (find_left_out(scope, purpose, &left_out) != SPISOR_OK) {
         return SPISOR_OUT_OF_MEMORY;
     }
     const char *omitted = runtime_left_out_text(&left_out);
@@ -142,31 +169,31 @@ static spisor_status refuse_origin(const runtime_plugin_scope *scope, const char
     return status;
 }
 
-static spisor_status check_one(const runtime_plugin_scope *scope, const char *reach, const char *url,
-                               spisor_refusal *refusal) {
+static spisor_status check_one(const runtime_plugin_scope *scope, const access_purpose *purpose, const char *reach,
+                               const char *url, spisor_refusal *refusal) {
     int allowed = 0;
-    spisor_status status = origin_allowed(scope, CONNECT_MODE, url, &allowed);
+    spisor_status status = origin_allowed(scope, purpose, url, &allowed);
     if (status != SPISOR_OK || allowed) {
         return status;
     }
-    return refuse_origin(scope, reach, url, refusal);
+    return refuse_origin(scope, purpose, reach, url, refusal);
 }
 
 spisor_status runtime_http_may_reach(const runtime_plugin_scope *scope, const char *url, int *allowed) {
-    return origin_allowed(scope, CONNECT_MODE, url, allowed);
+    return origin_allowed(scope, &REACHING, url, allowed);
 }
 
 spisor_status runtime_http_check_access(const runtime_plugin_scope *scope, const char *url, const char *proxy,
                                         spisor_refusal *refusal) {
-    spisor_status status = check_one(scope, "reach", url, refusal);
+    spisor_status status = check_one(scope, &REACHING, "reach", url, refusal);
     if (status == SPISOR_OK && proxy != NULL) {
-        status = check_one(scope, "send through the proxy", proxy, refusal);
+        status = check_one(scope, &SENDING_THROUGH, "send through the proxy", proxy, refusal);
     }
     return status;
 }
 
 spisor_status runtime_http_may_route_through(const runtime_plugin_scope *scope, const char *proxy, int *allowed) {
-    return origin_allowed(scope, PROXY_MODE, proxy, allowed);
+    return origin_allowed(scope, &ROUTING_THROUGH, proxy, allowed);
 }
 
 int runtime_http_may_route(const runtime_plugin_scope *scope) {

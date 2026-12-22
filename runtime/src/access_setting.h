@@ -8,19 +8,21 @@
 
 /**
  * A `setting:<key>` target of a `network` access entry. `key` holds the url as a text or as a list of texts, or, when
- * the entry names a `member`, as that member of each record in a list. `is_usable` answers whether a text can be a
- * target of the entry's mode at all, and `fault` says what one that cannot be is, as in "is <fault>".
+ * the entry names a `member`, as that member of each record in a list. `fault_of` says what a text that can be no
+ * target of the entry is, as in "is <fault>", NULL for one that can. `is_reached` is set when the url is one a request
+ * goes to, not a proxy it goes through.
  */
 typedef struct runtime_access_setting {
     const char *key;
     const char *member;
-    int (*is_usable)(const char *url);
-    const char *fault;
+    const char *(*fault_of)(const char *url);
+    int is_reached;
 } runtime_access_setting;
 
 /**
  * Whether the setting, as the plugin's config reads it now, names `url`'s origin, into `*allowed`. An item that holds
- * no usable url names none, and a setting that is missing, unreadable or of another form names none at all.
+ * no usable url names none, and a setting that is missing, unreadable or of another form names none at all. A `url`
+ * that is reached and travels in clear is named by what the user set alone, never by the manifest's default.
  *
  * @return OK; OUT_OF_MEMORY.
  */

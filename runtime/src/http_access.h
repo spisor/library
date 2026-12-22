@@ -8,8 +8,9 @@
  * Whether the plugin of `scope` may reach `url`, through `proxy` when it is not NULL: each must share its origin with
  * one of the plugin's `network` access entries of mode `connect`, a `setting:<key>` target read through the plugin's
  * config now, as a text, as a list whose texts are each one target, or, for an entry naming a `member`, as a list whose
- * records each hold one there. A target of any kind counts only as a url a request may take: https, or plain http to
- * `localhost`, `127.0.0.1` or `[::1]`.
+ * records each hold one there. A target counts for `url` only as https, as plain http to `localhost`, `127.0.0.1` or
+ * `[::1]`, or, in a setting and not by its default, as plain http to an address of the private network, which only the
+ * user may name. For `proxy` a setting's target counts as an http url, wherever it stands.
  *
  * @return OK; REFUSED naming the origin it may not reach, the access entry that would allow it, and by its place each
  * item of those settings that names no such url; OUT_OF_MEMORY.

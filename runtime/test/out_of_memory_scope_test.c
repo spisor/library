@@ -319,6 +319,16 @@ static spisor_status read_through(const runtime_http *http) {
     return status;
 }
 
+/** Lists `url` and one endpoint without any in the access store file `name`, as the user's own setting. */
+static void list_endpoint(const char *name, const char *url) {
+    char text[256];
+    make_directory_in(place.config, "access");
+    char *folder = joined_path(place.config, "access");
+    snprintf(text, sizeof text, "{\"endpoints\": [{\"baseUrl\": \"%s\"}, {}]}", url);
+    spisor_memory_release(touch_file(folder, name, text, 0644));
+    spisor_memory_release(folder);
+}
+
 /** Opens the scope of that plugin and a url its endpoints do not list, whose refusal names the one left out. */
 static spisor_status run_http_left_out(void) {
     const weivel_standard_scopes *scopes = scopes_definition();
@@ -490,10 +500,10 @@ int main(void) {
     snprintf(http_url, sizeof http_url, "http://127.0.0.1:%u/case", (unsigned)http_fixture_port(server));
     snprintf(manifest, sizeof manifest,
              "{\"id\": \"fetcher\", \"config\": {\"name\": \"fetcher\", \"defaults\": "
-             "{\"endpoints\": [{\"baseUrl\": \"%s\"}, {}]}}, "
+             "{\"endpoints\": []}}, "
              "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:endpoints\", "
-             "\"member\": \"baseUrl\"}]}",
-             http_url);
+             "\"member\": \"baseUrl\"}]}");
+    list_endpoint("fetcher.json", http_url);
     http_manifest = write_manifest(&place, "fetcher.json", manifest);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {

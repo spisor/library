@@ -23,6 +23,15 @@ typedef struct runtime_route_way {
 } runtime_route_way;
 
 /**
+ * Whether a request to `url` may be handed to a route: not one to this machine, whatever its scheme, which no proxy can
+ * carry there, nor one in clear to the private network, which the user listed as going straight to its address.
+ */
+int runtime_routes_carry(const char *url);
+
+/** Whether a route other than one of its own is registered now for a request of `requester`. */
+int runtime_routes_apply(const runtime_plugin_scope *requester);
+
+/**
  * Asks the route registered now which way a request of `requester` to `url` leaves, `route_key` copied first. The
  * call counts as one on the route plugin's scope; the choice's texts are copied and the choice released before its
  * proxy is checked against the route plugin's access of mode `proxy`.

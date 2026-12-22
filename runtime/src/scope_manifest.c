@@ -228,6 +228,25 @@ static spisor_status check_access_key(const runtime_scope_manifest *manifest, co
     return SPISOR_OK;
 }
 
+/** Whether a default holds nothing: none, null, or a list or record with nothing in it. */
+static int is_empty_default(const cJSON *value) {
+    return value == NULL || cJSON_IsNull(value) || ((cJSON_IsArray(value) || cJSON_IsObject(value)) && value->child == NULL);
+}
+
+/**
+ * @implNote An entry with a member promises that the plugin reaches exactly what the user listed, which a default would
+ * break: it is the manifest's own list, and stands until the user sets one.
+ */
+static spisor_status check_member_default(const runtime_scope_manifest *manifest, const char *key, const char *path,
+                                          spisor_refusal *refusal) {
+    const cJSON *defaults = cJSON_GetObjectItemCaseSensitive(manifest->config, "defaults");
+    if (is_empty_default(runtime_walk(defaults, key))) {
+        return SPISOR_OK;
+    }
+    return refuse_access_key(refusal, path, "gives the setting %s a default, though an access entry names a member of it",
+                             key, "leave the default empty, since the user alone lists what such an entry reaches");
+}
+
 static spisor_status check_access_settings(const runtime_scope_manifest *manifest, const char *path,
                                            spisor_refusal *refusal) {
     const cJSON *entry;
@@ -244,6 +263,10 @@ static spisor_status check_access_settings(const runtime_scope_manifest *manifes
             return refuse_manifest(refusal, path, "names a member on an access entry that cannot take one",
                                    "give a member only to a network entry of mode connect or proxy, as the text naming "
                                    "where each record of its setting:<key> target holds the url");
+        }
+        status = member == NULL ? SPISOR_OK : check_member_default(manifest, key, path, refusal);
+        if (status != SPISOR_OK) {
+            return status;
         }
     }
     return SPISOR_OK;
