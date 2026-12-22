@@ -1189,9 +1189,10 @@ static void a_socket_path_past_the_platform_s_limit_is_refused_naming_it(void) {
     fputs("a_socket_path_past_the_platform_s_limit_is_refused_naming_it: a pipe name has no such limit\n", stderr);
 #else
     lay_out_crossing_world("start-crossing-long", PROVIDER_CONTRACT);
-    char longer[sizeof state];
+    char longer[sizeof state + 128];
     snprintf(longer, sizeof longer, "%s/%0120d", state, 0);
-    snprintf(state, sizeof state, "%s", longer);
+    CHECK(strlen(longer) < sizeof state);
+    memcpy(state, longer, strlen(longer) < sizeof state ? strlen(longer) + 1 : 0);
     register_test_host("1.0.0");
     catalog_answer front = start_front_door();
     expect_refused_with(front, "bytes this system's socket address holds",
