@@ -668,16 +668,25 @@ static int has_any_failed(const launch_session *session) {
     return can;
 }
 
+static int has_front_door_refused(const launch_session *session) {
+    layer_look look;
+    host_look_at_layer(session, host_layer_identity(session->layers->child), &look);
+    int refused = runtime_json_text(look.record, "refused") != NULL;
+    host_end_look(&look);
+    return refused;
+}
+
 /**
  * Whether a launch that failed can go on without what failed it. Which layer that is, the next attempt decides under the
  * lock.
  *
- * @implNote The front door hears of a layer's end by its connection, a moment before its process is seen to be gone.
+ * @implNote The front door hears of a layer's end by its connection, a moment before its process is seen to be gone, so
+ * only its refusal is worth waiting for that.
  */
 static int can_do_without(const launch_session *session) {
     double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
     int can = has_any_failed(session);
-    while (!can && runtime_clock_milliseconds() < until) {
+    while (!can && has_front_door_refused(session) && runtime_clock_milliseconds() < until) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         can = has_any_failed(session);
     }

@@ -191,25 +191,50 @@ static void every_failure_of(const char *label, const host_context *context, con
            (unsigned long long)(attempt - 1));
 }
 
-int main(void) {
+/** One launch or watch whose every allocation is failed, each a run of its own beside the others under ctest. */
+typedef struct failing_part {
+    const char *name;
+    const char *label;
+    exporter_fate fate;
+    int expected;
+} failing_part;
+
+static const failing_part parts[] = {{"joining", "a launch joining a session", EXPORTER_LIVES, 1},
+                                     {"unstartable", "a launch whose exporter cannot start", EXPORTER_ENDED, 0},
+                                     {"optional", "a watch whose exporter ended", EXPORTER_ENDS, 1},
+                                     {"needed", "a watch whose needed exporter ended", NEEDED_EXPORTER_ENDS, 1}};
+
+static int is_asked(int count, char **arguments, int at, const char *name) {
+    return count <= at || strcmp(arguments[at], name) == 0;
+}
+
+/** Every part in both failure modes, or the part and the mode, `once` or `sticky`, the arguments name. */
+int main(int count, char **arguments) {
     host_context context;
     spisor_json_use_library_allocator();
     memset(&context, 0, sizeof context);
-    snprintf(state, sizeof state, "%s/oom-launch", SESSION_SCRATCH_PATH);
+    snprintf(state, sizeof state, "%s/oom-launch-%s-%s", SESSION_SCRATCH_PATH, count > 1 ? arguments[1] : "every",
+             count > 2 ? arguments[2] : "mode");
     start_empty_directory(state);
     context.state = state;
     context.environment = parsed_json("{}");
     cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\", " NO_START "}, "
                                 "{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\", " NO_START "}]");
+    int ran = 0;
     cJSON *starts = parsed_json("{\"" FRONT "\": {" NO_START "}, \"" EXPORTER "\": {" NO_START "}}");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_of("a launch joining a session", &context, starts, layers, EXPORTER_LIVES, 1);
-        every_failure_of("a launch whose exporter cannot start", &context, starts, layers, EXPORTER_ENDED, 0);
-        every_failure_of("a watch whose exporter ended", &context, starts, layers, EXPORTER_ENDS, 1);
-        every_failure_of("a watch whose needed exporter ended", &context, starts, layers, NEEDED_EXPORTER_ENDS, 1);
+        const char *mode = failure_mode == FAIL_ONE_ALLOCATION ? "once" : "sticky";
+        for (size_t index = 0; index < sizeof parts / sizeof *parts; index++) {
+            const failing_part *part = &parts[index];
+            if (is_asked(count, arguments, 1, part->name) && is_asked(count, arguments, 2, mode)) {
+                every_failure_of(part->label, &context, starts, layers, part->fate, part->expected);
+                ran++;
+            }
+        }
     }
     cJSON_Delete(starts);
     cJSON_Delete(layers);
     cJSON_Delete(context.environment);
+    CHECK(ran > 0);
     return check_summary("out_of_memory_launch_session_test");
 }
