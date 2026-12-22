@@ -40,6 +40,7 @@ static void free_session(launch_session *session) {
     cJSON_Delete(session->left_out);
     cJSON_Delete(session->published);
     cJSON_Delete(session->said);
+    cJSON_Delete(session->told_before);
     cJSON_Delete(session->told);
     cJSON_Delete(session->refusal);
     cJSON_Delete(session->renewed);
@@ -48,6 +49,7 @@ static void free_session(launch_session *session) {
     session->left_out = NULL;
     session->published = NULL;
     session->said = NULL;
+    session->told_before = NULL;
     session->told = NULL;
     session->refusal = NULL;
     session->renewed = NULL;
@@ -79,6 +81,7 @@ int host_open_session(launch_session *session, cJSON **refusal) {
     session->pids = cJSON_CreateObject();
     session->left_out = cJSON_CreateObject();
     session->said = cJSON_CreateObject();
+    session->told_before = cJSON_CreateArray();
     int held = session->pids != NULL && session->left_out != NULL && session->said != NULL &&
                hold_background(session, session->holder, refusal);
     session->published = held ? host_launch_layers(session, refusal) : NULL;

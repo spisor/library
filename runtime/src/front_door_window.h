@@ -11,20 +11,30 @@ typedef struct runtime_smallest_model {
 } runtime_smallest_model;
 
 /**
- * Sets *smallest to the model with the smallest context window, in tokens, the front door serving at base_url lists
- * among the ids of `mapped`, empty only when none is mapped. `declared` is the standard's
- * `application.proxy.modelVariables.window`: the front door answers a GET of its `listing` path with
- * {data: [{id, <member>}]}, `member` naming the window of each model and `output.member` its output limit. A model it
- * holds no window for, or 0, counts with the declared `assumed` one and adds one line to `warnings`, which names it, that
- * number and where to state the real one, in the words of `stateAs`, or the declared `variable`. When the listing cannot
- * be read every model counts so, with one line for all.
- *
- * @implNote The front door is asked, never a catalog or the stored map: only the providers it holds know their models'
- * windows. It waits for a provider still listing its models as long as it does for any request.
- *
- * @return 1; 0 when memory runs out.
+ * The sizes of a session's models: the `listing` the front door answered, NULL for none, and `known`, {id: {window,
+ * output}} of the models of an earlier start, which counts only for a model the listing does not hold.
  */
-int runtime_front_door_window(const char *base_url, const cJSON *declared, const cJSON *mapped,
-                              runtime_smallest_model *smallest, cJSON *warnings);
+typedef struct runtime_model_sizes {
+    const cJSON *listing;
+    const cJSON *known;
+} runtime_model_sizes;
+
+/**
+ * Sets *smallest to the model with the smallest context window, in tokens, among the ids of `mapped`, empty only when
+ * none is mapped. `declared` is the standard's `application.proxy.modelVariables.window`, whose `member` names the
+ * window of each listed model and `output.member` its output limit. A model listed with no window, or 0, counts with the
+ * declared `assumed` one, and so does one neither listed nor known. Each such model, and each that counts with a known
+ * size, adds one line to `warnings`, which says why, unless there is no listing at all, whose caller says so; 0 when memory runs out.
+ */
+int runtime_smallest_window(const runtime_model_sizes *sizes, const cJSON *declared, const cJSON *mapped,
+                            runtime_smallest_model *smallest, cJSON *warnings);
+
+/**
+ * Sets in `known` the {window, output} of each model of `mapped` the listing holds a window for, and forgets the one of
+ * each it holds none for. *is_changed is whether that changed anything, *is_whole whether it holds every one of them;
+ * 0 when memory runs out.
+ */
+int runtime_note_sizes(const cJSON *listing, const cJSON *declared, const cJSON *mapped, cJSON *known, int *is_changed,
+                       int *is_whole);
 
 #endif

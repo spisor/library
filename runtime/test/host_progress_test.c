@@ -695,6 +695,10 @@ static void a_launch_skips_each_fault_of_the_stored_map_with_a_warning(void) {
                               "\"mythos\": [{\"provider\": \"p\", \"model\": \"m\\r\\nX-Injected: 1\"}]}"),
                   MODELS_STANDARD,
                   "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults, 5);
+    expect_models("map-unseen-characters",
+                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"mythos\": [{\"provider\": \"p\", \"model\": \"m\\u009b2J\"}]}"),
+                  MODELS_STANDARD,
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults + 4, 1);
     expect_models("map-repeated-tier",
                   MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"OPUS\": [{\"provider\": \"q\", \"model\": \"other\"}]}"),
                   MODELS_STANDARD,

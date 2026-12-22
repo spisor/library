@@ -301,6 +301,9 @@ static void a_window_opened_while_a_layer_is_paused_is_told(void) {
     expect_told(&windows[1], "started again", 1, "and when it is tried again");
     expect_told(&windows[1], "ended 2 times", 1, "and why");
     expect_told(&windows[1], "used once it ran for 5 seconds", 1, "and when it is relied on");
+    cJSON *started = application_start(&world, "two");
+    expect_contains(text_at(started, "launchNote"), "ended 2 times", "its application is handed the same, to show inside");
+    cJSON_Delete(started);
     expect_told(&windows[0], PROVIDER, 0, "a window that only waits is told nothing");
     CHECK(repaired_after() >= 0);
     cJSON *record = json_in(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");

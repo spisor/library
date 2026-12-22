@@ -11,6 +11,9 @@ typedef struct runtime_front_door_places {
     const char *loader_home;
 } runtime_front_door_places;
 
+/** name_template with every {{TIER}} replaced by tier in upper case, freed; NULL when memory runs out. */
+char *runtime_tier_variable(const char *name_template, const char *tier);
+
 /**
  * Sets in `models` the model variables the standard of loader_id names in `application.proxy.modelVariables`,
  * every `{{TIER}}` in `tierModel` and `tierModelName` standing for a tier in upper case, from the stored model map

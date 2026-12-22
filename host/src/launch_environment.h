@@ -1,0 +1,37 @@
+#ifndef HOST_LAUNCH_ENVIRONMENT_H
+#define HOST_LAUNCH_ENVIRONMENT_H
+
+#include "cJSON.h"
+#include "launch_session.h"
+#include "loader_start.h"
+
+/**
+ * The models that can answer the application of a launch: the ids of `mapped`, the sizes `known` of them, the front
+ * door's `base_url`, freed, NULL when it was not asked, and whether it had listed every one of them.
+ */
+typedef struct launch_models {
+    cJSON *mapped;
+    cJSON *known;
+    char *base_url;
+    int is_whole;
+} launch_models;
+
+/**
+ * The environment the application of the session's loader starts with once its front door is ready: the user's own
+ * (host_users_environment), with its own login kept, the models of the front door's map handed, the tiers that map
+ * leaves out (host_add_unmapped_tiers), the session's variables (host_add_session_variables) and the launch's note
+ * (launch_note.h), each fault told to the user. Fills *models, ended with host_end_launch_models; NULL with *refusal
+ * set as runtime_front_door_models refuses, or with it NULL when memory runs out.
+ */
+cJSON *host_launch_environment(launch_session *session, const loader_start *loader, launch_models *models,
+                               cJSON **refusal);
+
+/**
+ * Asks the front door once more, while the session still holds it, for the size of a model it had not listed when the
+ * application started, and keeps it for the next start; nothing when it had listed them all.
+ */
+void host_learn_sizes(const launch_session *session, const loader_start *loader, launch_models *models);
+
+void host_end_launch_models(launch_models *models);
+
+#endif

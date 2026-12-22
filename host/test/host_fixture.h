@@ -317,6 +317,7 @@ typedef struct host_world {
     int runs;
     const char *layer_delay;
     const char *fixture_ready;
+    const char *launch_note;
     const char *ready_timeout;
     const char *refusing_language;
     const char *front_door_language;
@@ -338,6 +339,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->runs = 0;
     world->layer_delay = NULL;
     world->fixture_ready = NULL;
+    world->launch_note = NULL;
     world->ready_timeout = NULL;
     world->refusing_language = NULL;
     world->front_door_language = NULL;
@@ -391,6 +393,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_ACTIVATIONS", world->activations);
     if (world->layer_delay != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_START_DELAY", world->layer_delay);
+    }
+    if (world->launch_note != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_LAUNCH", world->launch_note);
     }
     if (world->fixture_ready != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_READY", world->fixture_ready);

@@ -121,9 +121,10 @@ void host_tell(const launch_session *session, const char *const *parts, size_t c
     for (size_t index = 0; index < count; index++) {
         host_write(1, parts[index]);
     }
-    char *text = session->told == NULL ? NULL : runtime_cache_text(parts, count);
+    cJSON *lines = session->told == NULL ? session->told_before : session->told;
+    char *text = lines == NULL ? NULL : runtime_cache_text(parts, count);
     cJSON *kept = text == NULL ? NULL : cJSON_CreateString(text);
-    if (kept != NULL && !cJSON_AddItemToArray(session->told, kept)) {
+    if (kept != NULL && !cJSON_AddItemToArray(lines, kept)) {
         cJSON_Delete(kept);
     }
     spisor_memory_release(text);

@@ -154,7 +154,7 @@ static char *signal_file(const char *signals, const char *tag, const char *endin
 }
 
 /**
- * Records {pid, parent, argv}, spisorTest when SPISOR_TEST is set, and, on Windows, consoleWindow and the pids attached to its console as
+ * Records {pid, parent, argv}, spisorTest when SPISOR_TEST is set, launchNote when SPISOR_LAUNCH is, and, on Windows, consoleWindow and the pids attached to its console as
  * consoleProcesses, as <tag>.started, written whole under a temporary name first.
  */
 static void record_start(const char *signals, const char *tag, int count, char **arguments) {
@@ -174,6 +174,11 @@ static void record_start(const char *signals, const char *tag, int count, char *
     if (published != NULL) {
         cJSON_AddStringToObject(started, "spisorTest", published);
         spisor_memory_release(published);
+    }
+    char *note = environment_value("SPISOR_LAUNCH");
+    if (note != NULL) {
+        cJSON_AddStringToObject(started, "launchNote", note);
+        spisor_memory_release(note);
     }
     cJSON *argv = cJSON_AddArrayToObject(started, "argv");
     for (int index = 1; index < count; index++) {

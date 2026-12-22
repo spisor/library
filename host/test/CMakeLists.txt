@@ -268,10 +268,12 @@ target_include_directories(application_environment_test PRIVATE ${PROJECT_SOURCE
 target_compile_definitions(application_environment_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME host_application_environment_test COMMAND application_environment_test)
 
-host_executable(session_variables_test session_variables_test session_variables_test.c
-    ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
-if(WIN32)
-    target_link_libraries(session_variables_test PRIVATE Ws2_32)
-endif()
-target_include_directories(session_variables_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
-add_test(NAME host_session_variables_test COMMAND session_variables_test)
+foreach(name launch_note_test session_tiers_test session_variables_test)
+    host_executable(${name} ${name} ${name}.c ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c
+        $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE Ws2_32)
+    endif()
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+    add_test(NAME host_${name} COMMAND ${name})
+endforeach()

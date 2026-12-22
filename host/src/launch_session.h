@@ -19,7 +19,8 @@
  * layers the session goes on without; `published`, the environment the front door published; `said`, {language: text} of
  * what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front door that a layer
  * started since has to be connected to, 0 for none; `came_late`, whether a layer came too late for a front door nobody
- * else holds; `told`, what the user was told since the application runs, NULL before; whether there is anything to
+ * else holds; `told_before`, what the user was told before the
+ * application runs, and `told`, what since, NULL before; whether there is anything to
  * watch; and how its watch stands.
  */
 typedef struct launch_session {
@@ -37,6 +38,7 @@ typedef struct launch_session {
     cJSON *refusal;
     double outdated;
     int came_late;
+    cJSON *told_before;
     cJSON *told;
     int watched;
     int gave_up;

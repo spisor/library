@@ -302,19 +302,36 @@ serves it. A fault in the map (no object, a tier that is not letters, digits and
 with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
 on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
 
-Launch adds what else the standard's proxy declares for a session (`host/src/session_variables.h`), each only when the
-environment holds no variable of that name, an empty one included, so the user's own always stands. With a model mapped
-it adds the variables of `modelVariables.beside` as they stand. When a provider serves the session too, it asks the
-front door for the models it lists, a GET of `modelVariables.window`'s `listing` path answering `{data: [{id, ...}]}`,
-and sets `variable` to the smallest number the listing holds under `member` for the mapped models, fallbacks included;
-a model it holds none for, or 0, counts with the declared `assumed` one, and stderr names it, that number and, in the
-words of `stateAs`, where to state the real one, so a guess is made here alone and always said. A window under `output.below`, the user's own included, also gets
-`output.variable`, a limit on each reply: `output.share` of the window, never over what the listing holds for that
-model under `output.member` nor `output.most`, since an application keeps room for a whole reply free. A model whose
-window is under `usableFrom` is named on stderr as too small for the application. A provider serves the session when an enabled plugin's manifest provides
-`providerCapability`. Such a session also gets each variable of `sessionVariables.variables`, which the loader's setting
-`variables.<name>`, true or false, switches, and `sessionVariables.default` decides for a user who set none. A session
-with no provider and nothing mapped gets none of these.
+Launch adds what else the standard's proxy declares for a session (`host/src/launch_environment.h`), each only when the
+user's environment holds no variable of that name, an empty one included, so the user's own always stands:
+
+- **The tiers left out of the map.** An application keeps the sizes of its own models for a name it knows, whatever
+  answers it. So when a provider serves the session, launch asks the front door for each of `modelVariables.tiers` the map
+  gave no model, a GET of `listing`, `/` and the tier answering the `{id, ...}` its own routing would serve, and hands
+  that. A tier nothing answers, or a model whose id begins with `ownModels`, is left to the application.
+- **`modelVariables.beside`**, as it stands, once a model is mapped or handed.
+- **The window.** A GET of `listing` answers `{data: [{id, ...}]}`, and `window.variable` is set to the smallest number
+  it holds under `window.member` for the models that can answer, fallbacks included. A model listed with none, or 0,
+  counts with the declared `assumed` one, and the line naming it says, in the words of `stateAs`, where to state the
+  real one. A model not listed at all belongs to a provider that is slow or to none: it counts as it did at an earlier
+  start, else with the assumed one, and its line says that instead. The sizes met are kept in
+  `<cache>/hosts/<loader id>/sizes.json`, asked for once more when the application ends if one was missing.
+- **The reply limit.** A window under `window.output.below`, the user's own included (`64k` and `1m` are numbers), also
+  gets `window.output.variable`: `share` of the window, never over what the listing holds for that model under
+  `output.member` nor `most`, since an application keeps room for a whole reply free. A model whose window is under
+  `usableFrom` is named as too small for the application.
+- **`sessionVariables.variables`**, when a provider serves the session, each switched by the loader's setting
+  `variables.<name>`, true or false, and by `sessionVariables.default` for a user who set none.
+
+A provider serves the session when an enabled plugin's manifest provides `providerCapability`. A session with no provider
+and nothing mapped gets none of these. A member the standard's `modelVariables` or `sessionVariables` misspells is
+refused, as is one naming `PATH` or a variable the proxy declares elsewhere.
+
+The application's environment carries `SPISOR_LAUNCH`, the launch's note (`host/src/launch_note.h`): the variables it set
+and what it told the user. A launch inside the application drops each variable that still holds the value noted, so only
+what the user set counts as the user's. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
+`{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
+user shows the lines its own screen drew over.
 
 `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`

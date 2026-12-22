@@ -52,8 +52,8 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
                         const char *why);
 
 /**
- * Writes the parts one after another to stderr, and keeps them for host_tell_again when the application runs, which may
- * draw over them.
+ * Writes the parts one after another to stderr, and keeps them: those before the application runs for its launch note
+ * (launch_note.h), and those since for host_tell_again, as it may draw over both.
  */
 void host_tell(const launch_session *session, const char *const *parts, size_t count);
 

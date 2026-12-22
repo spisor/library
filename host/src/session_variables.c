@@ -77,17 +77,13 @@ static int add_beside_models(cJSON *environment, const cJSON *variables) {
     return 1;
 }
 
-static int add_count_unless_set(cJSON *environment, const char *name, double count) {
-    char text[32];
-    snprintf(text, sizeof text, "%.0f", count);
-    return add_unless_set(environment, name, text);
-}
-
-/** The whole count of tokens the user set under name, 0 for a value that is none. */
+/** The count of tokens the user set under name, in thousands with a k and in millions with an m; 0 for no such count. */
 static double own_count(const cJSON *environment, const char *name) {
     const char *value = runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
     size_t digits = strspn(value, "0123456789");
-    return digits > 0 && value[digits] == '\0' ? strtod(value, NULL) : 0;
+    const char *suffix = value + digits;
+    double unit = *suffix == 'k' || *suffix == 'K' ? 1000 : *suffix == 'm' || *suffix == 'M' ? 1000000 : 1;
+    return digits > 0 && suffix[unit > 1] == '\0' ? strtod(value, NULL) * unit : 0;
 }
 
 static double number(const cJSON *object, const char *name) {
@@ -97,6 +93,7 @@ static double number(const cJSON *object, const char *name) {
 
 static int add_output(cJSON *environment, const cJSON *declared, const runtime_smallest_model *smallest) {
     double output = floor(smallest->window * number(declared, "share"));
+    char tokens[32];
     if (output < 1 || smallest->window >= number(declared, "below")) {
         return 1;
     }
@@ -106,7 +103,8 @@ static int add_output(cJSON *environment, const cJSON *declared, const runtime_s
     if (output > number(declared, "most")) {
         output = number(declared, "most");
     }
-    return add_count_unless_set(environment, runtime_json_text(declared, "variable"), output);
+    snprintf(tokens, sizeof tokens, "%.0f", output);
+    return add_unless_set(environment, runtime_json_text(declared, "variable"), tokens);
 }
 
 static int warn_of_unusable(cJSON *warnings, const cJSON *standard, const cJSON *declared,
@@ -122,31 +120,41 @@ static int warn_of_unusable(cJSON *warnings, const cJSON *standard, const cJSON 
     return warn(warnings, parts, 6);
 }
 
-/** Asks the front door for the smallest mapped model, hands its window and says when it cannot be used. */
-static int add_asked_window(cJSON *environment, const cJSON *standard, const cJSON *declared, const cJSON *mapped,
-                            runtime_smallest_model *smallest, cJSON *warnings) {
-    const char *base_url = runtime_json_text(environment, runtime_json_text(proxy_of(standard), "baseUrlVariable"));
-    if (base_url == NULL) {
-        return 1;
-    }
-    if (!runtime_front_door_window(base_url, declared, mapped, smallest, warnings)) {
-        return 0;
-    }
-    return smallest->id == NULL ||
-           (add_count_unless_set(environment, runtime_json_text(declared, "variable"), smallest->window) &&
-            warn_of_unusable(warnings, standard, declared, smallest));
+static int warn_of_silence(cJSON *warnings, const char *base_url, const cJSON *variables, const char *tokens) {
+    const char *parts[7] = {base_url, runtime_json_text(variables, "listing"), " did not list the models, so a context of ",
+                            tokens, " tokens counts for this session: start again, or set ",
+                            runtime_json_text(member(variables, "window"), "variable"), " yourself"};
+    return warn(warnings, parts, 7);
 }
 
-static int add_limits(cJSON *environment, const cJSON *standard, const cJSON *mapped, cJSON *warnings) {
+/** Hands the window of the smallest mapped model and says when it cannot be used. */
+static int add_found_window(cJSON *environment, const cJSON *standard, const session_facts *facts,
+                            runtime_smallest_model *smallest, cJSON *warnings) {
+    const cJSON *variables = member(proxy_of(standard), "modelVariables");
+    const cJSON *declared = member(variables, "window");
+    char tokens[32];
+    if (!runtime_smallest_window(&facts->sizes, declared, facts->mapped, smallest, warnings)) {
+        return 0;
+    }
+    if (smallest->id == NULL) {
+        return 1;
+    }
+    snprintf(tokens, sizeof tokens, "%.0f", smallest->window);
+    return (facts->sizes.listing != NULL || warn_of_silence(warnings, facts->base_url, variables, tokens)) &&
+           add_unless_set(environment, runtime_json_text(declared, "variable"), tokens) &&
+           warn_of_unusable(warnings, standard, declared, smallest);
+}
+
+static int add_limits(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *declared = member(member(proxy_of(standard), "modelVariables"), "window");
     const char *name = runtime_json_text(declared, "variable");
     runtime_smallest_model smallest = {NULL, 0, 0};
-    if (name == NULL) {
+    if (name == NULL || facts->base_url == NULL) {
         return 1;
     }
     if (is_set(environment, name)) {
         smallest.window = own_count(environment, name);
-    } else if (!add_asked_window(environment, standard, declared, mapped, &smallest, warnings)) {
+    } else if (!add_found_window(environment, standard, facts, &smallest, warnings)) {
         return 0;
     }
     return add_output(environment, member(declared, "output"), &smallest);
@@ -174,13 +182,13 @@ static int add_switched(cJSON *environment, const cJSON *declared, const cJSON *
 
 int host_add_session_variables(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *proxy = proxy_of(standard);
-    int is_mapped = cJSON_GetArraySize(facts->models) > 0;
+    int is_mapped = cJSON_GetArraySize(facts->mapped) > 0;
     if (is_mapped && !add_beside_models(environment, member(proxy, "modelVariables"))) {
         return 0;
     }
     if (!facts->has_provider) {
         return 1;
     }
-    return (!is_mapped || add_limits(environment, standard, facts->mapped, warnings)) &&
+    return (!is_mapped || add_limits(environment, standard, facts, warnings)) &&
            add_switched(environment, member(proxy, "sessionVariables"), facts->settings, warnings);
 }

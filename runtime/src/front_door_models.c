@@ -125,8 +125,7 @@ static int is_tier_name(const char *tier) {
     return 1;
 }
 
-/** name_template with every {{TIER}} replaced by tier in upper case, freed; NULL when memory runs out. */
-static char *tier_variable(const char *name_template, const char *tier) {
+char *runtime_tier_variable(const char *name_template, const char *tier) {
     size_t placeholder_length = strlen(TIER_PLACEHOLDER);
     size_t tier_length = strlen(tier);
     size_t count = 0;
@@ -157,7 +156,7 @@ static char *variable_for(const char *name_template, const char *slot) {
     if (name_template == NULL) {
         return NULL;
     }
-    return slot == NULL ? spisor_memory_duplicate_text(name_template) : tier_variable(name_template, slot);
+    return slot == NULL ? spisor_memory_duplicate_text(name_template) : runtime_tier_variable(name_template, slot);
 }
 
 static int is_claimed(const map_reading *reading, const char *name) {

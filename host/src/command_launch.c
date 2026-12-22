@@ -5,10 +5,10 @@
 #include "host_child.h"
 #include "allocation.h"
 #include "host_commands.h"
-#include "front_door_models.h"
 #include "host_context.h"
 #include "host_output.h"
 #include "host_start.h"
+#include "launch_environment.h"
 #include "loader_start.h"
 #include "on_path.h"
 #include "own_run.h"
@@ -16,8 +16,6 @@
 #include "required_plugins.h"
 #include "runtime/hosts.h"
 #include "launch_session.h"
-#include "session_ready.h"
-#include "session_variables.h"
 
 /** What the launch keeps while the application runs: its session, and its own run, which it stamps. */
 typedef struct launch_watch {
@@ -181,56 +179,6 @@ static int run_application(launch_session *session, const char *binary, const cJ
     return ran ? exit_code : host_refuse(refusal);
 }
 
-static void write_warnings(const cJSON *warnings) {
-    const cJSON *warning;
-    cJSON_ArrayForEach(warning, warnings) {
-        host_write(1, "spisor: ");
-        host_write(1, warning->valuestring);
-        host_write(1, "\n");
-    }
-}
-
-/** Adds to environment what the standard declares for this session (session_variables.h); 0 when memory runs out. */
-static int add_session_variables(const host_context *context, const loader_start *loader, const cJSON *models,
-                                 const cJSON *mapped, cJSON *environment, cJSON *warnings) {
-    cJSON *refusal = NULL;
-    cJSON *settings = host_settings_of(context, host_text(loader->registration, "home"), &refusal);
-    session_facts facts = {models, mapped, 0, settings};
-    int added = (settings != NULL || refusal != NULL) &&
-                host_session_has_provider(context->cache, loader->plugins, loader->standard, &facts.has_provider) &&
-                host_add_session_variables(environment, loader->standard, &facts, warnings);
-    cJSON_Delete(refusal);
-    cJSON_Delete(settings);
-    return added;
-}
-
-/**
- * The environment the application of loader_id starts with once its front door published `published`: its own login
- * kept, the models of its front door's map handed and the session's variables added, each fault written to stderr;
- * NULL with *refusal set as runtime_front_door_models refuses, or with it NULL when memory runs out.
- */
-static cJSON *launch_environment(const host_context *context, const char *loader_id, const loader_start *loader,
-                                 const cJSON *published, cJSON **refusal) {
-    runtime_front_door_places places = {context->cache, context->state, context->portable,
-                                        host_text(loader->registration, "home")};
-    cJSON *models = cJSON_CreateObject();
-    cJSON *mapped = cJSON_CreateArray();
-    cJSON *warnings = cJSON_CreateArray();
-    int handed = models != NULL && mapped != NULL && warnings != NULL &&
-                 runtime_front_door_models(&places, loader_id, loader->standard, models, mapped, warnings, refusal);
-    cJSON *environment =
-        handed ? host_application_environment(context->environment, published, models, loader->standard) : NULL;
-    if (environment != NULL && !add_session_variables(context, loader, models, mapped, environment, warnings)) {
-        cJSON_Delete(environment);
-        environment = NULL;
-    }
-    write_warnings(warnings);
-    cJSON_Delete(warnings);
-    cJSON_Delete(mapped);
-    cJSON_Delete(models);
-    return environment;
-}
-
 static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
                     const cJSON *layers, const char *binary, const cJSON *starts, const cJSON *arguments) {
     cJSON *refusal = NULL;
@@ -239,8 +187,11 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     if (!host_open_session(&session, &refusal)) {
         return host_refuse(refusal);
     }
-    cJSON *environment = launch_environment(context, loader_id, loader, session.published, &refusal);
+    launch_models models = {NULL, NULL, NULL, 1};
+    cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? host_refuse(refusal) : run_application(&session, binary, arguments, environment);
+    host_learn_sizes(&session, loader, &models);
+    host_end_launch_models(&models);
     host_close_session(&session);
     cJSON_Delete(environment);
     return code;
