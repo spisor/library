@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "cJSON.h"
 #include "check.h"
@@ -46,7 +47,44 @@ static child_process start_own(void) {
     return child;
 }
 
-/** A program that is none of this build's, as one of the user's would be. */
+#define INSERTED_LIBRARIES "DYLD_INSERT_LIBRARIES"
+
+#if defined(_WIN32)
+
+static int has_child_ended(const child_process *child, char *how, size_t capacity) {
+    DWORD code = 0;
+    int ended = WaitForSingleObject(child->handle, 0) == WAIT_OBJECT_0;
+    snprintf(how, capacity, "exit code %lu", ended && GetExitCodeProcess(child->handle, &code) ? (unsigned long)code : 0UL);
+    return ended;
+}
+
+#else
+
+static int has_child_ended(const child_process *child, char *how, size_t capacity) {
+    int status = 0;
+    int ended = waitpid((pid_t)child->pid, &status, WNOHANG) != 0;
+    snprintf(how, capacity, "%s %d", WIFSIGNALED(status) ? "signal" : "exit code",
+             WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+    return ended;
+}
+
+#endif
+
+/** Fails naming how child ended, when it did, so that one ended by itself is told from one this test ended. */
+static void expect_running(const child_process *child, const char *when) {
+    char how[64];
+    if (has_child_ended(child, how, sizeof how)) {
+        fprintf(stderr, "the stranger ended %s, with %s\n", when, how);
+        check_failures++;
+    }
+}
+
+/**
+ * A program that is none of this build's, as one of the user's would be.
+ *
+ * @implNote Started without the library a sanitizer has every child load on macOS, which a program of the system there
+ * may be unable to load and then ends at once.
+ */
 static child_process start_stranger(void) {
 #if defined(_WIN32)
     static const char *const arguments[] = {"-n", "60", "127.0.0.1"};
@@ -55,7 +93,14 @@ static child_process start_stranger(void) {
     child_process child = start_child(executable, arguments, 3, 0, NULL);
 #else
     static const char *const arguments[] = {"60"};
+    const char *inserted = getenv(INSERTED_LIBRARIES);
+    char *kept = inserted == NULL ? NULL : strdup(inserted);
+    unsetenv(INSERTED_LIBRARIES);
     child_process child = start_child("/bin/sleep", arguments, 1, 0, NULL);
+    if (kept != NULL) {
+        setenv(INSERTED_LIBRARIES, kept, 1);
+        free(kept);
+    }
 #endif
     CHECK(child.pid > 0);
     runtime_pause_milliseconds(APART_MILLISECONDS);
@@ -179,11 +224,16 @@ static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
     child_process never_met = start_own();
     child_process stranger = start_stranger();
     CHECK(end_met_process(never_met.pid) == KNOWN_NOT_PROVEN);
+    expect_running(&stranger, "before it was met");
     meet_process(stranger.pid);
-    CHECK(end_met_process(stranger.pid) == KNOWN_NOT_PROVEN);
+    known_end answered = end_met_process(stranger.pid);
+    if (answered != KNOWN_NOT_PROVEN) {
+        fprintf(stderr, "the stranger was taken for one that %s\n", answered == KNOWN_GONE ? "is gone" : "may be ended");
+        check_failures++;
+    }
     runtime_pause_milliseconds(APART_MILLISECONDS);
     CHECK(runtime_process_is_alive((double)never_met.pid));
-    CHECK(runtime_process_is_alive((double)stranger.pid));
+    expect_running(&stranger, "after it was to be left alone");
     CHECK(end_met_process(0) == KNOWN_GONE);
     finish_child(&stranger);
     finish_child(&never_met);
