@@ -24,7 +24,7 @@ static void end_world(host_world *world, session *last) {
  */
 static void await_one_layer_gone(const session *closed) {
     double started = runtime_now_milliseconds();
-    while (runtime_process_is_alive((double)closed->consumer) && runtime_process_is_alive((double)closed->provider) &&
+    while (is_met_running(closed->consumer) && is_met_running(closed->provider) &&
            runtime_now_milliseconds() - started < LAYER_STOP_MILLISECONDS) {
         runtime_pause_milliseconds(5);
     }

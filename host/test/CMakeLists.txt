@@ -155,7 +155,14 @@ if(typescript_unavailable STREQUAL "")
     set_target_properties(crossing_provider PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
     spisor_strict_warnings(crossing_provider)
 
-    get_filename_component(crossing_node_directory ${SPISOR_BINDINGS_NODE} DIRECTORY)
+    # The layers run a node of this build's own, since a test ends no process but one running a program of its build.
+    get_filename_component(crossing_node_name ${SPISOR_BINDINGS_NODE} NAME)
+    set(crossing_node_directory ${CMAKE_CURRENT_BINARY_DIR}/crossing-node)
+    add_custom_command(OUTPUT ${crossing_node_directory}/${crossing_node_name}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${crossing_node_directory}
+        COMMAND ${CMAKE_COMMAND} -E copy ${SPISOR_BINDINGS_NODE} ${crossing_node_directory}
+        DEPENDS ${SPISOR_BINDINGS_NODE} VERBATIM)
+    add_custom_target(crossing_node DEPENDS ${crossing_node_directory}/${crossing_node_name})
     foreach(name crossing_proof_test crossing_reopen_test)
         host_test(${name})
         target_compile_definitions(${name} PRIVATE
@@ -165,7 +172,7 @@ if(typescript_unavailable STREQUAL "")
             CROSSING_PROVIDER_PATH="$<TARGET_FILE:crossing_provider>"
             CROSSING_TYPESCRIPT_HOST_PATH="${crossing_typescript_host}"
             CROSSING_NODE_DIRECTORY="${crossing_node_directory}")
-        add_dependencies(${name} crossing_contract crossing_provider crossing_typescript_host_bundle)
+        add_dependencies(${name} crossing_contract crossing_provider crossing_typescript_host_bundle crossing_node)
     endforeach()
 else()
     foreach(name crossing_proof_test crossing_reopen_test)
