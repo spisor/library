@@ -53,7 +53,7 @@
       "at": [
         "github:1457141747"
       ],
-      "commit": "a9b8060950247792d785cd182fa3d9250fa15f49",
+      "commit": "d810e04317773184560e9c5455538d3374819ce4",
       "path": "siblings/c"
     },
     {
@@ -69,7 +69,7 @@
       "at": [
         "github:1427561829"
       ],
-      "commit": "141e346c372c43ac04165ba7b02814ac652a4c78",
+      "commit": "54b18df85e1d02f9164b7c360c46a21f04c92db3",
       "path": "siblings/typescript"
     },
     {
@@ -86,7 +86,7 @@
       "at": [
         "github:1471393328"
       ],
-      "commit": "25cb70d8bcf16ed1f3db7f80b4179ffef5ad7bad",
+      "commit": "1a816f8573d2ba82b1361b4e546fa34a6ddfdb40",
       "path": "siblings/rust"
     },
     {
