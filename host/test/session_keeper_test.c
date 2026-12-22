@@ -14,6 +14,9 @@
 /** A plugin of a third layer that consumes what only the front door inside the application provides. */
 #define OUTER_CONSUMER "numbers-outer"
 #define OUTER_IDENTITY LOADER_ID "." THIRD_LANGUAGE
+#define HANGING_FOR "300000"
+/** The 10 seconds a layer may take, and what opening takes beside it. */
+#define HANGING_OPEN_MILLISECONDS 16000
 #define ENTRY_JSON                                                                                                   \
     "{\"runsInProcess\": true, \"directories\": [\"{{home}}/plugins\"], \"files\": [{\"path\": "                      \
     "\"{{home}}/plugins/{{loaderId}}.json\", \"json\": {\"hint\": \"{{hint}}\"}}], \"settings\": []}"
@@ -308,6 +311,61 @@ static void a_layer_that_needs_a_plugin_inside_is_left_out_and_the_rest_serves(v
     end_world(&world);
 }
 
+/** Has the provider of the server tagged tag hang, in its load or as it starts, or no more once hangs is 0. */
+static void hang_provider(const host_world *world, const char *tag, const char *kind, int hangs) {
+    char name[128];
+    snprintf(name, sizeof name, "%s." PROVIDER ".%s", tag, kind);
+    if (hangs) {
+        write_in(world->base.root, name, HANGING_FOR);
+        return;
+    }
+    char *path = runtime_joined(world->base.root, name);
+    CHECK(remove(path) == 0);
+    spisor_memory_release(path);
+}
+
+/** A provider that hangs holds a server up for its own 10 seconds, and serves it once it starts well. */
+static void a_server_opens_without_a_provider_that_hangs(const char *kind) {
+    host_world world;
+    server only;
+    long process = 0;
+    install_keeper_world(&world, kind);
+    hang_provider(&world, "one", kind, 1);
+    double since = runtime_now_milliseconds();
+    start_server(&world, &only, "one");
+    while (count_starts(&only, "runs") == 0 && runtime_now_milliseconds() - since < 2 * HANGING_OPEN_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    double opened = runtime_now_milliseconds() - since;
+    CHECK(opened < HANGING_OPEN_MILLISECONDS);
+    expect_said(&only, "hung as it started", "the provider that hangs");
+    hang_provider(&world, "one", kind, 0);
+    since = runtime_now_milliseconds();
+    CHECK(serves_within(&only, 3 * REPAIR_MILLISECONDS, &process));
+    printf("%s: a provider hangs: the server opens after %.0f ms, answered %.0f ms after the hang ended\n", kind,
+           opened, runtime_now_milliseconds() - since);
+    close_server(&only);
+    end_world(&world);
+}
+
+/** Killed while its keeper still waits for a layer, a server leaves nothing, well before the wait would be over. */
+static void a_server_killed_while_it_opens_leaves_no_process(void) {
+    host_world world;
+    server only;
+    install_keeper_world(&world, "opening");
+    hang_provider(&world, "one", "slow", 1);
+    start_server(&world, &only, "one");
+    long provider = await_holders(&world, PROVIDER_IDENTITY, 1);
+    long keeper = keeper_of(&world, only.process.child.pid);
+    long anchor = layer_pid(&world, LOADER_ID);
+    CHECK(provider != 0 && keeper != 0 && anchor != 0);
+    kill_server(&only);
+    CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    CHECK(gone_within(anchor, END_MILLISECONDS));
+    finish_world(&world);
+}
+
 static void a_session_for_a_process_that_does_not_run_ends(void) {
     host_world world;
     program run;
@@ -357,6 +415,11 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "inside")) {
         a_layer_that_needs_a_plugin_inside_is_left_out_and_the_rest_serves();
+    }
+    if (is_asked(only, "hanging")) {
+        a_server_opens_without_a_provider_that_hangs("slow");
+        a_server_opens_without_a_provider_that_hangs("load");
+        a_server_killed_while_it_opens_leaves_no_process();
     }
     if (is_asked(only, "nobody")) {
         a_session_for_a_process_that_does_not_run_ends();

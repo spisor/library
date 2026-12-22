@@ -10,6 +10,9 @@
 /** Takes those from now on; ones this process was started to ignore stay ignored. */
 void host_take_stops(void);
 
+/** Asks for a stop as they do, from any thread. */
+void host_ask_to_stop(void);
+
 /** The code a launch asked to stop exits with, 0 while nobody asked. */
 int host_stop_code(void);
 

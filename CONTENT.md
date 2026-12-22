@@ -374,9 +374,10 @@ right after the last one closed takes up to 5 seconds more, until the front door
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
 it forms or joins the session as launch does, holds it for a process it did not start, writes one line, `ready`, once
 every layer is, and looks after the session as launch does until that process or its own standard input ends, then
-closes it. The entry of a loader whose front door runs inside its application starts one for each such process, keeping
-the other end of its input, so a killed application ends it too; when it is killed as well, the layers end once they
-find no holder alive.
+closes it, also while it still opens, when no layer is left behind either. A provider that hangs costs it what it costs
+a launch: it says ready without that one, which comes in once it starts well. The entry of a loader whose front door
+runs inside its application starts one for each such process, keeping the other end of its input, so a killed
+application ends it too; when it is killed as well, the layers end once they find no holder alive.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
 closing the application ends whatever it is at. A layer that ended is started again

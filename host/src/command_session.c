@@ -12,6 +12,7 @@
 #include "launch_session.h"
 #include "loader_layers.h"
 #include "loader_start.h"
+#include "opening_stop.h"
 #include "own_run.h"
 #include "pause.h"
 #include "process_alive.h"
@@ -31,27 +32,42 @@
 /** How often it is looked whether the application still runs. */
 #define LOOK_MILLISECONDS 100
 
-/** Whether whoever started this process has closed its input, which the system does too when that process ends. */
-static volatile int input_closed;
+/** Whether the application, or whoever started this process, has ended, so that nobody needs the session. */
+static volatile int unneeded;
 
-/** @implNote Read past C's streams, whose lock a thread waiting in one would hold while the process exits. */
+static void end_the_session(void) {
+    unneeded = 1;
+    host_ask_to_stop();
+}
+
+/**
+ * Waits for the end of this process's input, which the system closes too when whoever holds its other end is killed.
+ *
+ * @implNote Read past C's streams, whose lock a thread waiting in one would hold while the process exits.
+ */
 static void await_the_end_of_input(void *unused) {
     char ignored[64];
     (void)unused;
     while (read_input(ignored, sizeof ignored) > 0) {
     }
-    input_closed = 1;
+    end_the_session();
 }
 
-/** Holds the session for application until that ends or this process's input does. */
+static void await_the_end_of_application(void *argument) {
+    const double *application = argument;
+    while (runtime_process_is_alive(*application)) {
+        runtime_pause_milliseconds(LOOK_MILLISECONDS);
+    }
+    end_the_session();
+}
+
+/** Holds the open session for application until something asks for its end. */
 static void keep(launch_session *session, own_run *run, double application) {
-    runtime_thread reader;
     double stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
     host_hold_for_application(session, application);
     host_start_watching(session);
     host_write(0, READY_LINE);
-    int reads = runtime_thread_start(&reader, await_the_end_of_input, NULL);
-    while (reads && !input_closed && runtime_process_is_alive(application)) {
+    while (host_stop_code() == 0) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (run->record != NULL && runtime_clock_milliseconds() >= stamp_due) {
             host_stamp_own_run(run);
@@ -60,20 +76,38 @@ static void keep(launch_session *session, own_run *run, double application) {
     }
 }
 
-static int keep_session(const host_context *context, const char *loader_id, const cJSON *layers, const cJSON *starts,
-                        double application) {
+/** Starts what waits for the end of input and application, *application staying where it is until this process ends. */
+static int start_waiting(double *application) {
+    static runtime_thread input;
+    static runtime_thread process;
+    return runtime_thread_start(&process, await_the_end_of_application, application) &&
+           runtime_thread_start(&input, await_the_end_of_input, NULL);
+}
+
+static int keep_session(const host_context *context, const char *loader_id, const loader_start *loader,
+                        const cJSON *layers, const cJSON *starts, double application) {
+    static double awaited;
     cJSON *refusal = NULL;
     own_run run = {NULL, NULL, NULL};
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .holder = host_process_id()};
-    if (!host_open_session(&session, &refusal)) {
-        return host_refuse(refusal);
+                              .home = host_text(loader->registration, "home"), .holder = host_process_id()};
+    awaited = application;
+    host_take_stops();
+    if (!start_waiting(&awaited)) {
+        return host_refuse(NULL);
     }
-    host_start_own_run(&run, context);
-    keep(&session, &run, application);
-    host_finish_own_run(&run);
-    host_close_session(&session);
-    return 0;
+    int opened = host_open_session(&session, &refusal);
+    if (opened) {
+        host_start_own_run(&run, context);
+        keep(&session, &run, application);
+        host_finish_own_run(&run);
+        host_close_session(&session);
+    }
+    if (opened || host_stop_code() != 0) {
+        cJSON_Delete(refusal);
+        return unneeded ? 0 : host_stop_code();
+    }
+    return host_refuse(refusal);
 }
 
 static int form_for(const host_context *context, const char *loader_id, double application) {
@@ -84,7 +118,8 @@ static int form_for(const host_context *context, const char *loader_id, double a
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                  host_text(loader.registration, "home"), loader.standard, &refusal);
     cJSON *starts = started ? host_loader_starts(context, loader_id, &loader, &layers, &refusal) : NULL;
-    int code = starts == NULL ? host_refuse(refusal) : keep_session(context, loader_id, layers, starts, application);
+    int code = starts == NULL ? host_refuse(refusal)
+                              : keep_session(context, loader_id, &loader, layers, starts, application);
     cJSON_Delete(starts);
     cJSON_Delete(layers);
     host_finish_loader(&loader);
@@ -101,7 +136,8 @@ static double process_id_of(const char *text) {
 /**
  * session <loader id> --for <process id>: forms or joins the loader's session as a launch does and holds it for an
  * application that is not this process's child, writing one line once each layer is ready, until that application or
- * this process's input ends. The entry of a loader whose front door runs inside its application starts it.
+ * this process's input ends, even while it opens, or a signal asks for its end. The entry of a loader whose front door
+ * runs inside its application starts it.
  */
 int host_command_session(int count, char **arguments) {
     double application = count == 3 && strcmp(arguments[1], FOR_OPTION) == 0 ? process_id_of(arguments[2]) : 0;

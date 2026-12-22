@@ -29,6 +29,10 @@ void host_take_stops(void) {
     }
 }
 
+void host_ask_to_stop(void) {
+    asked = SIGTERM;
+}
+
 int host_stop_code(void) {
     return asked == 0 ? 0 : SIGNAL_EXIT_BASE + (int)asked;
 }
