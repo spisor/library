@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "alive_stamp.h"
 #include "allocation.h"
 #include "cache_folders.h"
 #include "cache_refusal.h"
@@ -67,13 +68,13 @@ static int keep_pid(launch_session *session, const cJSON *layer, double pid) {
     return cJSON_AddNumberToObject(session->pids, host_layer_identity(layer), pid) != NULL;
 }
 
-/** Keeps that this launch started layer now, as the process pid; 0 when memory runs out. */
-static int keep_start(launch_session *session, const cJSON *layer, double pid) {
+/** Keeps that this launch started layer now, as the process the hold answered; 0 when memory runs out. */
+static int keep_start(launch_session *session, const cJSON *layer, const cJSON *held) {
     const char *identity = host_layer_identity(layer);
     cJSON_DeleteItemFromObjectCaseSensitive(session->started, identity);
     cJSON *start = cJSON_AddObjectToObject(session->started, identity);
-    return start != NULL && cJSON_AddNumberToObject(start, "pid", pid) != NULL &&
-           cJSON_AddNumberToObject(start, "started", runtime_process_start(pid)) != NULL &&
+    return start != NULL && cJSON_AddNumberToObject(start, "pid", runtime_number_or_nan(held, "pid")) != NULL &&
+           cJSON_AddNumberToObject(start, "started", runtime_number_or_nan(held, "processStart")) != NULL &&
            cJSON_AddNumberToObject(start, "since", runtime_clock_milliseconds()) != NULL;
 }
 
@@ -182,9 +183,8 @@ int host_hold_layer(launch_session *session, const cJSON *layer, double replaced
         replaced};
     cJSON *held = runtime_processes_hold(&request, refusal);
     const cJSON *pid = member(held, "pid");
-    int is_new = cJSON_IsNumber(pid) && pid->valuedouble != pid_of(session, layer);
     int kept = cJSON_IsNumber(pid) && keep_pid(session, layer, pid->valuedouble) &&
-               (!is_new || keep_start(session, layer, pid->valuedouble));
+               (!cJSON_IsTrue(member(held, "started")) || keep_start(session, layer, held));
     cJSON_Delete(held);
     return kept;
 }

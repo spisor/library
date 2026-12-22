@@ -7,6 +7,7 @@
  */
 
 #include "session/session_world.h"
+#include "process_alive.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -1099,6 +1100,91 @@ static void a_repair_brings_in_a_layer_no_window_knew(void) {
     end_world(&world);
 }
 
+#define STAND_IN "stand-in"
+#define STAND_IN_SECONDS 120
+
+static const char *own_program;
+
+/** A process of this test alone, which stands for the one the system gave a layer's id to. */
+static child_process start_stand_in(void) {
+    const char *arguments[] = {STAND_IN};
+    child_process child = start_child(own_program, arguments, 1, 0, NULL);
+    CHECK(child.pid > 0);
+    return child;
+}
+
+static int stand_in(void) {
+    for (int second = 0; second < STAND_IN_SECONDS; second++) {
+        runtime_pause_milliseconds(1000);
+    }
+    return 0;
+}
+
+/** Has the holders of identity's layer name pid as running, as they do for a moment after that layer ended. */
+static void give_id_on(const host_world *world, const char *identity, long pid) {
+    char name[256];
+    char text[256];
+    char *folder = runtime_joined(world->base.state, "processes");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    snprintf(name, sizeof name, "processes/%s.json", identity);
+    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"holders\":[]}\n", pid,
+             runtime_now_milliseconds());
+    write_in(world->base.state, name, text);
+    spisor_memory_release(folder);
+}
+
+/** A launch that meets a layer's id with a process that is none of spisor's. */
+typedef struct reused_id {
+    const char *label;
+    const char *plugins;
+    const char *identity;
+    int is_interrupted;
+} reused_id;
+
+static void a_launch_never_ends_a_process_that_got_a_layer_s_id(const reused_id *reused) {
+    host_world world;
+    window only;
+    install_session_world_requiring(&world, reused->label, reused->plugins);
+    child_process other = start_stand_in();
+    double started = runtime_process_start((double)other.pid);
+    give_id_on(&world, reused->identity, other.pid);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "only");
+    if (reused->is_interrupted) {
+        runtime_pause_milliseconds(2500);
+        interrupt_launcher(&only);
+    }
+    int opened = has_application(&world, &only, since);
+    runtime_pause_milliseconds(500);
+    if (!runtime_is_process((double)other.pid, started)) {
+        fprintf(stderr, "%s: the process that got the layer's id was ended\n", reused->label);
+        check_failures++;
+    }
+    if (opened) {
+        close_window(&world, &only);
+    } else {
+        CHECK(launcher_answer(&only) == (reused->is_interrupted ? INTERRUPTED_CODE : 1));
+        program_free(&only.launcher);
+    }
+    kill_child(&other);
+    release_child(&other);
+    end_world(&world);
+}
+
+static void no_launch_ends_a_process_that_got_a_layer_s_id(void) {
+    static const char *const both = "[\"" CONSUMER "\", \"" PROVIDER "\"]";
+    const reused_id reused[] = {{"stranger-waited", WITH_OWN, LOADER_ID, 0},
+                                {"stranger-interrupted", WITH_OWN, LOADER_ID, 1},
+                                {"stranger-front", both, LOADER_ID, 0},
+                                {"stranger-front-interrupted", both, LOADER_ID, 1},
+                                {"stranger-beside", both, PROVIDER_IDENTITY, 0},
+                                {"stranger-beside-interrupted", both, PROVIDER_IDENTITY, 1}};
+    let_programs_be_interrupted();
+    for (size_t index = 0; index < sizeof reused / sizeof *reused; index++) {
+        a_launch_never_ends_a_process_that_got_a_layer_s_id(&reused[index]);
+    }
+}
+
 static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
@@ -1106,6 +1192,10 @@ static int is_asked(const char *only, const char *name) {
 /** Each case but `shapes` and `stuck`, or with a word that one alone. */
 int main(int count, char **arguments) {
     const char *only = count > 1 ? arguments[1] : NULL;
+    own_program = arguments[0];
+    if (only != NULL && strcmp(only, STAND_IN) == 0) {
+        return stand_in();
+    }
     user_path_guard guard;
 #if defined(_WIN32)
     WSADATA data;
@@ -1156,6 +1246,9 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "closing")) {
         closing_the_application_ends_a_repair();
+    }
+    if (is_asked(only, "stranger")) {
+        no_launch_ends_a_process_that_got_a_layer_s_id();
     }
     if (is_asked(only, "reused")) {
         a_reused_id_is_no_importer();

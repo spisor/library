@@ -58,9 +58,13 @@ static int add_copy(cJSON *record, const char *name, const cJSON *value) {
     return value == NULL || runtime_add_owned(record, name, cJSON_Duplicate(value, 1));
 }
 
-/** Adds when the publishing process started, by which its id is told from a later process's; 0 out of memory. */
+/**
+ * Adds when the publishing process started, by which its id is told from a later process's; 0 out of memory.
+ *
+ * @implNote Only of this process, the one that is sure to have pid now: who reads the start may end who has it.
+ */
 static int add_started(cJSON *record, double pid) {
-    double started = runtime_process_start(pid);
+    double started = pid == (double)current_process_id() ? runtime_process_start(pid) : 0;
     return started == 0 || cJSON_AddNumberToObject(record, "started", started) != NULL;
 }
 

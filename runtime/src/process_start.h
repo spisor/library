@@ -26,11 +26,13 @@ typedef struct runtime_detached_start {
 } runtime_detached_start;
 
 /**
- * A started host held before its program runs: its pid, whether it runs outside the caller's Windows job, 0 only when
+ * A started host held before its program runs: its pid, when it started as runtime_process_start counts, taken while it
+ * is held and so surely its own, 0 when that cannot be told, whether it runs outside the caller's Windows job, 0 only when
  * that job forbade breaking away, and what lets it run or ends it, which only this file reads.
  */
 typedef struct runtime_detached_host {
     double pid;
+    double started;
     int outside_job;
     const char *executable;
     void *process;

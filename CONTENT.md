@@ -285,7 +285,7 @@ seconds more for each end, so a healthy layer that needs 12 seconds is missing w
 away until every window is closed, and the next session gives it one more try. The front door has 10 seconds
 for each layer, and a launch refused for it names the folder of the plugins' logs. A layer that hangs cannot notice that
 nobody holds it, so a launch that fails, is interrupted or closes ends what is still starting and held by nobody, and
-the next one ends what a launcher killed hard left. A process is ended by its id and its start alone.
+the next one ends what a launcher killed hard left.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
 closing the application ends whatever it is at. A layer that ended, or that hangs and is then ended, is started again
@@ -297,7 +297,8 @@ stays away at the first, so no running answer of those is cut, and joins the nex
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
 environment. When stderr is a terminal it says all of that once more after the application ended, which may have drawn
 over it. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
-only ever ended when its start is the one its ready record names (`runtime/src/process_alive.h`), never by its id alone.
+only ever ended when it started when its own ready record says, or when the start that made it answered, taken before
+its program ran (`runtime/src/process_alive.h`); without either it is left alone, as its id may be another's by now.
 Launch
 starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names

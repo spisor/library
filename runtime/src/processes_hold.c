@@ -35,7 +35,8 @@ static cJSON *held_answer(double pid, int started, int outside_job) {
     cJSON *answer = cJSON_CreateObject();
     int built = answer != NULL && cJSON_AddNumberToObject(answer, "pid", pid) != NULL &&
                 cJSON_AddBoolToObject(answer, "started", started) != NULL &&
-                (!started || cJSON_AddBoolToObject(answer, "outsideJob", outside_job) != NULL);
+                (!started || (cJSON_AddBoolToObject(answer, "outsideJob", outside_job) != NULL &&
+                              cJSON_AddNumberToObject(answer, "processStart", 0) != NULL));
     if (!built) {
         cJSON_Delete(answer);
         return NULL;
@@ -51,11 +52,12 @@ static cJSON *start_refusal(char *problem) {
 }
 
 /** Fills the started host into the answer and the draft, and records it: REFUSED when it could not be written. */
-static spisor_status record_started(const char *path, runtime_holders_draft *draft, cJSON *answer, double pid,
-                                    int outside_job) {
-    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "pid"), pid);
-    (void)cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(answer, "outsideJob"), outside_job);
-    if (!runtime_print_started_host(draft, pid, floor(runtime_now_milliseconds()))) {
+static spisor_status record_started(const char *path, runtime_holders_draft *draft, cJSON *answer,
+                                    const runtime_detached_host *host) {
+    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "pid"), host->pid);
+    (void)cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(answer, "outsideJob"), host->outside_job);
+    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "processStart"), host->started);
+    if (!runtime_print_started_host(draft, host->pid, floor(runtime_now_milliseconds()))) {
         return SPISOR_REFUSED;
     }
     return runtime_write_holders_draft(path, draft);
@@ -106,7 +108,7 @@ static cJSON *start_host(const runtime_processes_hold_request *request, const ch
         *refusal = start_refusal(problem);
         cJSON_Delete(answer);
         answer = NULL;
-    } else if ((recorded = record_started(path, &draft, answer, host.pid, host.outside_job)) != SPISOR_OK) {
+    } else if ((recorded = record_started(path, &draft, answer, &host)) != SPISOR_OK) {
         runtime_cancel_detached(&host);
         *refusal = recorded == SPISOR_OUT_OF_MEMORY ? NULL : runtime_processes_state_refusal("the holders file", path);
         cJSON_Delete(answer);

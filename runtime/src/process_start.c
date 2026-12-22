@@ -13,6 +13,7 @@
 
 #include "cache_refusal.h"
 #include "monotonic_clock.h"
+#include "process_alive.h"
 #include "write_all.h"
 
 #if defined(_WIN32)
@@ -151,6 +152,7 @@ int runtime_start_detached(const runtime_detached_start *start, runtime_detached
     host->process = information.hProcess;
     host->thread = information.hThread;
     host->pid = (double)information.dwProcessId;
+    host->started = runtime_process_start(host->pid);
     return 1;
 }
 
@@ -416,9 +418,22 @@ static int spawn_detached(const char *directory, char **arguments, char **enviro
     return started;
 }
 
+/** Whether the held host still waits to be told to run: it alone has the other end of the pipe its failure comes by. */
+static int is_waiting(const runtime_detached_host *host) {
+    struct pollfd failure = {host->failure, POLLIN, 0};
+    return poll(&failure, 1, 0) == 0;
+}
+
+/** When the held host started, looked at before it is asked whether it still waits, so its id was its own meanwhile. */
+static double start_of_waiting(const runtime_detached_host *host) {
+    double started = runtime_process_start(host->pid);
+    return is_waiting(host) ? started : 0;
+}
+
 int runtime_start_detached(const runtime_detached_start *start, runtime_detached_host *host, char **problem) {
     *problem = NULL;
     host->pid = 0;
+    host->started = 0;
     host->outside_job = 1;
     host->executable = start->executable;
     host->process = NULL;
@@ -434,6 +449,7 @@ int runtime_start_detached(const runtime_detached_start *start, runtime_detached
     if (!started && listed) {
         *problem = problem_of(start->executable, error == 0 ? "it did not start" : strerror(error));
     }
+    host->started = started ? start_of_waiting(host) : 0;
     free_list(arguments, text_count(start->arguments) + 1);
     free_list(environment, text_count(start->environment));
     return started;

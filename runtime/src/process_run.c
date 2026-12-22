@@ -560,6 +560,7 @@ static void give_group_back(pid_t child, run_files *files) {
     }
 }
 
+/** Ends and reaps child, which was not reaped yet, so its id is its own. */
 static void stop(pid_t child, run_files *files) {
     int status = 0;
     take_group_back(files);
@@ -622,7 +623,10 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
         if (exited_at != 0 && (!open || now - exited_at >= RUN_OUTPUT_GRACE_MILLISECONDS || now >= deadline)) {
             return 1;
         }
-        if (exited_at == 0 && ((waited < 0 && errno != EINTR) || now > deadline)) {
+        if (exited_at == 0 && waited < 0) {
+            return 0;
+        }
+        if (exited_at == 0 && now > deadline) {
             stop(child, files);
             return 0;
         }

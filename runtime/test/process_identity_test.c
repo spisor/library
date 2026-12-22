@@ -12,12 +12,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "cJSON.h"
 #include "check.h"
+#include "directory_tree.h"
 #include "child_process.h"
 #include "known_process.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "process_image.h"
+#include "process_start.h"
+#include "processes_ready.h"
+#include "scratch_directory.h"
+#include "session_layers.h"
+
+#if defined(_WIN32)
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
 
 #define APART_MILLISECONDS 50
 #define ENDING_ROUNDS 50
@@ -51,6 +65,45 @@ static child_process start_stranger(void) {
 static void finish_child(child_process *child) {
     kill_child(child);
     release_child(child);
+}
+
+static int names_a_start(const char *state, double pid) {
+    runtime_processes_publication publication = {state, "fixture", pid, NULL, NULL, NULL, 1, NULL, NULL, 0};
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON *record = runtime_read_ready_record(state, "fixture", &out_of_memory);
+    int names = cJSON_HasObjectItem(record, "started");
+    cJSON_Delete(record);
+    cJSON_Delete(refusal);
+    return names;
+}
+
+/** Only the process itself is sure to be the one its id names; by the time another looks it up it may be a third's. */
+static void a_record_says_when_its_writer_started_and_nothing_of_another(void) {
+    static const char state[] = RUNTIME_SCRATCH_PATH "/process-identity";
+    child_process other = start_own();
+    start_empty_directory(state);
+    CHECK(names_a_start(state, (double)current_process_id()));
+    CHECK(!names_a_start(state, (double)other.pid));
+    runtime_remove_tree(state);
+    finish_child(&other);
+}
+
+/** Whoever starts a program learns when it started from the start, not from its id once it may have ended. */
+static void a_start_answers_who_it_started(void) {
+    cJSON *arguments = cJSON_Parse("[\"sleep\", \"60000\"]");
+    runtime_detached_start start = {RUNTIME_BACKGROUND_FIXTURE_PATH, arguments, NULL, RUNTIME_SCRATCH_PATH,
+                                    RUNTIME_DETACHED_NO_CONSOLE};
+    runtime_detached_host host;
+    char *problem = NULL;
+    CHECK(runtime_start_detached(&start, &host, &problem));
+    CHECK(host.started > 0 && host.started == runtime_process_start(host.pid));
+    double pid = host.pid;
+    double started = host.started;
+    CHECK(runtime_release_detached(&host, &problem));
+    CHECK(runtime_end_process(pid, started));
+    cJSON_Delete(arguments);
 }
 
 static void a_process_keeps_its_start_and_no_other_has_it(void) {
@@ -138,6 +191,8 @@ static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
 
 int main(void) {
     a_process_keeps_its_start_and_no_other_has_it();
+    a_record_says_when_its_writer_started_and_nothing_of_another();
+    a_start_answers_who_it_started();
     what_has_no_start_is_no_process();
     a_reused_id_is_never_ended();
     a_test_ends_the_process_it_met();
