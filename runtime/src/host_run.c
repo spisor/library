@@ -38,6 +38,7 @@
     "<input json object> [<result path>] after the loader id"
 #define RESULT_FIX "name a file directly inside the results folder of the state place, by an absolute path"
 #define SCOPES_FIX "check that the loader's registered home and the places are absolute folders, then try again"
+#define EXPORTER_READY_MILLISECONDS 10000.0
 
 /**
  * What a run's arguments name: its layer's language and that language's language-host item, its loader, its mode,
@@ -274,6 +275,59 @@ static int has_every_entry(const cJSON *located, cJSON **refusal) {
     return 1;
 }
 
+#if defined(_WIN32)
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
+
+/** Whether the run serves beside the session's other layers, publishing to the ready record of its identity. */
+static int serves_beside_layers(const host_request *request) {
+    return request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process;
+}
+
+/** Publishes that the run is planned, so a launch starts the next layer beside it; 0 with *refusal set as it refuses. */
+static int published_planned(const runtime_host_run *run, cJSON **refusal) {
+    const char *state = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state");
+    runtime_processes_publication publication = {state, run->run_id, (double)current_process_id(), NULL, NULL, NULL, 1};
+    return runtime_processes_ready(&publication, refusal);
+}
+
+/** A refusal naming the layer that imports and the one it waited on, with the exporter's own refusal; NULL out of memory. */
+static cJSON *exporter_refusal(const host_request *request, const cJSON *import, const cJSON *published) {
+    const char *parts[8] = {"the ", request->language, " layer of ", request->host_id, " imports from its ",
+                            runtime_json_text(import, "layer"), " layer, which did not start: ",
+                            runtime_json_text(published, "message")};
+    const char *fix = runtime_json_text(published, "fix");
+    return refused(parts, 8, fix == NULL ? "start the loader again with spisor-host launch" : fix);
+}
+
+/**
+ * Waits for every layer the run imports from to publish that it is ready in this session, so the program finds each
+ * listening when it connects; 0 with *refusal set when one publishes a refusal or is not ready in time.
+ */
+static int exporters_ready(const runtime_host_run *run, const host_request *request, cJSON **refusal) {
+    const cJSON *crossings = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run->started, "plan"),
+                                                              "crossings");
+    const char *state = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state");
+    const cJSON *since = cJSON_GetObjectItemCaseSensitive(crossings, "since");
+    const cJSON *import;
+    cJSON_ArrayForEach(import, cJSON_GetObjectItemCaseSensitive(crossings, "imports")) {
+        cJSON *waited = NULL;
+        int ready = runtime_processes_await_ready_since(state, runtime_json_text(import, "identity"),
+                                                        cJSON_IsNumber(since) ? since->valuedouble : 0,
+                                                        EXPORTER_READY_MILLISECONDS, &waited);
+        if (!ready) {
+            *refusal = waited == NULL ? NULL : exporter_refusal(request, import, waited);
+            cJSON_Delete(waited);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
     const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
@@ -286,6 +340,7 @@ static int planned(runtime_host_run *run, const host_request *request, const cJS
         run->action = planned_action(request, run->located, refusal);
     }
     return located && (request->mode != WEIVEL_STANDARD_HOST_ACTION || run->action != NULL) &&
+           (!serves_beside_layers(request) || (published_planned(run, refusal) && exporters_ready(run, request, refusal))) &&
            scopes_began(request, run->started, refusal);
 }
 

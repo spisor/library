@@ -6,7 +6,9 @@
 #include "check.h"
 #include "directory_tree.h"
 #include "cache_call.h"
+#include "file_times.h"
 #include "processes_call.h"
+#include "processes_ready.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 
@@ -160,7 +162,56 @@ static void it_replaces_the_record_of_an_earlier_pid(void) {
     runtime_remove_tree(state);
 }
 
+static void publish_planned_as(double pid) {
+    runtime_processes_publication publication = {state, HOST, pid, NULL, NULL, NULL, 1};
+    cJSON *refusal = NULL;
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON_Delete(refusal);
+}
+
+/** A planned run is recorded, not serving: a launch starts the next layer beside it, but no application yet. */
+static void it_waits_past_a_planned_record_unless_asked_to_settle_on_it(void) {
+    fresh_state("planned");
+    publish_planned_as(7);
+    catalog_answer waited = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
+    CHECK(waited.status == SPISOR_REFUSED);
+    catalog_answer planned = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000,\"planned\":true");
+    CHECK(planned.status == SPISOR_OK);
+    CHECK(cJSON_GetArraySize(value_at(planned.tree, "environment")) == 0);
+    cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"b\"}").tree);
+    catalog_answer ready = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000,\"planned\":true");
+    CHECK(ready.status == SPISOR_OK);
+    check_text(text_at(value_at(ready.tree, "environment"), "A"), "b", "a ready record settles a wait for planned");
+    cJSON_Delete(ready.tree);
+    cJSON_Delete(planned.tree);
+    cJSON_Delete(waited.tree);
+    runtime_remove_tree(state);
+}
+
+/** A layer importing from another knows its exporter's identity, not its pid, so it reads what this session wrote. */
+static void it_awaits_a_record_published_since_a_session_began_whoever_wrote_it(void) {
+    fresh_state("since");
+    cJSON_Delete(publish("\"pid\":5,\"environment\":{}").tree);
+    cJSON *refusal = NULL;
+    CHECK(!runtime_processes_await_ready_since(state, HOST, runtime_now_milliseconds() + 60000, 300, &refusal));
+    CHECK(refusal != NULL && strstr(text_at(refusal, "message"), "did not become ready") != NULL);
+    cJSON_Delete(refusal);
+    refusal = NULL;
+    CHECK(runtime_processes_await_ready_since(state, HOST, 0, 2000, &refusal) && refusal == NULL);
+    publish_planned_as(6);
+    CHECK(!runtime_processes_await_ready_since(state, HOST, 0, 300, &refusal));
+    cJSON_Delete(refusal);
+    refusal = NULL;
+    cJSON_Delete(publish("\"pid\":6,\"refused\":\"it broke\",\"fix\":\"mend it\"").tree);
+    CHECK(!runtime_processes_await_ready_since(state, HOST, 0, 2000, &refusal));
+    check_text(text_at(refusal, "message"), "it broke", "the exporter's own refusal");
+    cJSON_Delete(refusal);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
+    it_waits_past_a_planned_record_unless_asked_to_settle_on_it();
+    it_awaits_a_record_published_since_a_session_began_whoever_wrote_it();
     it_writes_the_record_with_the_environment_it_publishes();
     it_answers_the_environment_published_for_the_pid_awaited();
     it_answers_an_empty_environment_for_a_host_with_nothing_to_publish();

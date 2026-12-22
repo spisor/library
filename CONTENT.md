@@ -226,8 +226,9 @@ entry of `L-host`'s bundle as that catalog item's runtime says: a native one run
 `<runtime binary> L <loader id>`, a javascript one runs Node with the entry and the same arguments. Two languages on one
 runtime are two layers, each started from its own item. A layer reads each plugin's language from the catalog
 spisor-host's settings name, since install records the catalog source there alone. `spisor-host launch` holds the front
-door's layer and waits for it to be ready before it starts the others, whose session starts reuse the run the front
-door recorded, then starts the application with the front door's environment, but for the placeholder when the
+door's layer, and each later layer once the one before it published that its run is planned and recorded, never
+waiting for it to be ready, so their session starts reuse the run and the crossings the front door recorded; it then
+waits for every layer to be ready, the last started first, and starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
 holds text, the placeholder's variable holds another token, or its state file records an account), which launch
 decides in its own environment since one run serves every launch holding it. When the proxy declares `modelVariables`
@@ -274,7 +275,12 @@ starts shares, so none of them opens a console window. A headless install refuse
 `started` takes every plugin's outcome, and a plugin that was refused or failed is left out while the run carries on
 with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
 `finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
-ready when every plugin activated, and otherwise a refusal naming the first that did not. The layer holding the front
+ready when every plugin activated, and otherwise a refusal naming the first that did not. Before that, once its start
+is planned, a SERVE run that is not in-process publishes that it is planned, and a run whose plan imports waits in its
+start, at most 10 seconds, for each layer it imports from to publish a ready record since the session's crossings were
+made, so the program finds that layer listening when it connects; that layer's refusal, or a wait that runs out, is
+the run's own refusal, naming both layers. Each record is `{pid, publishedAt}` with `environment`, `refused` and
+`fix`, or `planned: true`, and processes' `await_ready` settles on a planned record only when asked to. The layer holding the front
 door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
 `http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as

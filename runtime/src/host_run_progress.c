@@ -103,7 +103,7 @@ static spisor_status publish(const runtime_host_run *run, const cJSON *environme
                              const char *fix, spisor_refusal *refusal) {
     cJSON *json_refusal = NULL;
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(),
-                                                 environment, refused, fix};
+                                                 environment, refused, fix, 0};
     return runtime_processes_ready(&publication, &json_refusal) ? SPISOR_OK
                                                                 : runtime_refuse_json(refusal, json_refusal);
 }
