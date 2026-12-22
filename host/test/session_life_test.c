@@ -8,6 +8,9 @@
 
 #if defined(_WIN32)
 #include <winsock2.h>
+#else
+/** Apple's headers hide INADDR_LOOPBACK under the _POSIX_C_SOURCE the install fixture asks for otherwise. */
+#define _DARWIN_C_SOURCE
 #endif
 
 #include "c_plugin_fixture.h"
