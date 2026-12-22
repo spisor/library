@@ -105,6 +105,8 @@ static int a_run_is_left(void) {
 }
 
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
+/** The run records another run of the loader left beside the case's, such as an exporting front door's. */
+static size_t records_beside = 0;
 
 static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseline) {
     if (spisor_memory_live_blocks() != baseline) {
@@ -112,7 +114,7 @@ static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseli
                 (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline));
         return 0;
     }
-    if (run_record_count() != 0 || a_run_is_left()) {
+    if (run_record_count() != records_beside || a_run_is_left()) {
         fprintf(stderr, "%s: failing allocation %llu left a run record or a run\n", each->label,
                 (unsigned long long)attempt);
         return 0;
@@ -365,6 +367,31 @@ static void every_progress_failure_in_mode(const progress_case *each) {
            (unsigned long long)(attempt - 1));
 }
 
+/**
+ * Every failure of a crossing layer's start: the fixture-one front door's, which makes the session's crossings and
+ * exports, then the TypeScript layer's beside it, which imports once the front door's ready record is published.
+ */
+static void every_crossing_failure(void) {
+    static const char *const exporting[2] = {"fixture-one", LOADER};
+    static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
+    const start_case cases[] = {{"an exporting front door's start", exporting, 2, WEIVEL_STATUS_OK},
+                                {"an importing layer's start", importing, 2, WEIVEL_STATUS_OK}};
+    lay_out_exporting_front_door("out-of-memory-crossing");
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        every_failure_in_mode(&cases[0]);
+    }
+    cJSON *front = front_door_started();
+    publish_front_door(NULL);
+    records_beside = run_record_count();
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        every_failure_in_mode(&cases[1]);
+    }
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    records_beside = 0;
+    finish_base();
+}
+
 int main(void) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
@@ -400,5 +427,6 @@ int main(void) {
         }
     }
     finish_base();
+    every_crossing_failure();
     return check_summary("out_of_memory_host_test");
 }
