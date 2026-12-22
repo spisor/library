@@ -101,18 +101,6 @@ static int activations_of(const host_world *world, const char *plugin) {
     return count;
 }
 
-/** What the activations file holds once it holds part, or what it holds after START_TIMEOUT; freed. */
-static char *await_activations_holding(const host_world *world, const char *part) {
-    double started = runtime_now_milliseconds();
-    char *text = text_in(world->activations, "");
-    while ((text == NULL || strstr(text, part) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
-        spisor_memory_release(text);
-        runtime_pause_milliseconds(25);
-        text = text_in(world->activations, "");
-    }
-    return text;
-}
-
 static void expect_activated_in(const host_world *world, const char *plugin, long pid, const char *label) {
     char line[128];
     snprintf(line, sizeof line, "%s %ld\n", plugin, pid);

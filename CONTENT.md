@@ -418,6 +418,14 @@ unknown settings layer is refused alone while the run carries on and exits 0. `b
 binding's own echo benchmark, which nothing judges (call 10); every such `get` reads the plugin's settings files
 afresh, so it costs a file read where echo costs a copy.
 
+`host_crossing_proof_test` runs the same package's program as the front door's layer
+beside weivel/c's, staged by the shipped `typescript-host` script, and the wire's addon is built into the package for
+it. A TypeScript consumer calls a C provider through one `spisor-host launch`, over the contract `crossing.words`,
+which `host/test/crossing/` declares in a library that publishes it and implements nothing; the fixture catalog lists
+that library as `forebay-library`, the one id an install hints every language host with. The proof covers a call, a
+refusal, a stream read to its end, one released half way, a cancel crossing while a read of its stream waits, the
+provider's process killed during a read, and a stop that leaves no layer, socket or pipe.
+
 weivel/typescript and weivel/java come from `siblings/typescript` and `siblings/java` at the commits `repo.json`
 pins, or from `SPISOR_WEIVEL_TYPESCRIPT_DIR` and `SPISOR_WEIVEL_JAVA_DIR`, and are built into the build tree, never
 into the checkout: the package's dependencies installed with `npm ci` and its sources compiled beside them, and the

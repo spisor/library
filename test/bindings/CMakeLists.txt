@@ -72,6 +72,7 @@ if(typescript_unavailable STREQUAL "")
     endif()
 endif()
 
+set_property(GLOBAL PROPERTY SPISOR_TYPESCRIPT_UNAVAILABLE "${typescript_unavailable}")
 if(NOT typescript_unavailable STREQUAL "")
     foreach(name bindings_typescript bindings_typescript_cost bindings_typescript_program)
         spisor_skipped_binding(${name} "${typescript_unavailable}")
@@ -184,6 +185,24 @@ if(typescript_unavailable STREQUAL "")
         COMMENT "Compiling weivel/typescript into the build tree"
         VERBATIM)
     add_custom_target(spisor_bindings_typescript ALL DEPENDS ${package}/compiled.stamp)
+
+    # The addon's own project, as weivel/typescript's scripts/native.ts builds it, for the typescript-host a test stages.
+    file(GLOB typescript_addon_sources CONFIGURE_DEPENDS ${SPISOR_WEIVEL_TYPESCRIPT_DIR}/addon/*)
+    add_custom_command(OUTPUT ${package}/native/weivel_addon.node
+        COMMAND ${CMAKE_COMMAND} -S ${SPISOR_WEIVEL_TYPESCRIPT_DIR}/addon -B ${package}/addon -G ${CMAKE_GENERATOR}
+            --no-warn-unused-cli
+            -DCMAKE_BUILD_TYPE=Release -DNODE_API_HEADERS_DIR=${package}/node_modules/node-api-headers
+            -DWEIVEL_STANDARD_SOURCE_DIR=${CMAKE_SOURCE_DIR}/siblings/standard
+            -DWEIVEL_CORE_SOURCE_DIR=${CMAKE_SOURCE_DIR}/siblings/core
+        COMMAND ${CMAKE_COMMAND} --build ${package}/addon --config Release
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${package}/native
+        COMMAND ${CMAKE_COMMAND} -E copy ${package}/addon/bin/Release/weivel_addon.node ${package}/native
+        DEPENDS ${package}/installed.stamp ${typescript_addon_sources}
+        COMMENT "Building weivel/typescript's addon into the build tree"
+        VERBATIM)
+    add_custom_target(spisor_bindings_typescript_addon ALL DEPENDS ${package}/native/weivel_addon.node)
+    add_dependencies(spisor_bindings_typescript_addon spisor_bindings_typescript)
+    set_property(GLOBAL PROPERTY SPISOR_TYPESCRIPT_PACKAGE ${package})
 
     set(typescript_paths SPISOR_BINDINGS_WEIVEL_TYPESCRIPT=${package} ${bindings_paths})
 
