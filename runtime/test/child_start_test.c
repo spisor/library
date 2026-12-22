@@ -168,7 +168,11 @@ static void an_action_missing_an_input_it_needs_is_refused_naming_it(void) {
     start_child_world("secret-missing");
     static const char *const inputs[][2] = {{"{\"key\":\"" SECRET "\"}", "take-secret needs the input endpoint"},
                                             {"{\"endpoint\":\"mine\"}", "take-secret needs the input key"},
-                                            {"{}", "take-secret needs the input endpoint"}};
+                                            {"{}", "take-secret needs the input endpoint"},
+                                            {"{\"endpoint\":\"\",\"key\":\"" SECRET "\"}",
+                                             "take-secret needs the input endpoint"},
+                                            {"{\"endpoint\":\"mine\",\"key\":\"  \"}",
+                                             "take-secret needs the input key"}};
     for (size_t index = 0; index < sizeof inputs / sizeof *inputs; index++) {
         runtime_processes_run_action_argument argument = action_argument("take-secret");
         argument.input = inputs[index][0];

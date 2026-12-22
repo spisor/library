@@ -63,8 +63,9 @@ static char *key_read(void) {
 }
 
 /**
- * What a user pastes at the question, `later` arriving `pause` milliseconds after `first`, and what comes of it: what
- * key_read answers has to hold `expected`, the screen `questions` questions, and the shell gets nothing.
+ * What a user pastes at the question, `later` arriving `pause` milliseconds after `first`, and again after each further
+ * pause until it came `pieces` times, and what comes of it: what key_read answers has to hold `expected`, the screen
+ * `questions` questions, and the shell gets nothing.
  */
 typedef struct pasted_text {
     const char *first;
@@ -72,20 +73,23 @@ typedef struct pasted_text {
     const char *later;
     const char *expected;
     int questions;
+    int pieces;
 } pasted_text;
 
 #define GIVEN "{\"key\":\"" SECRET "\"}"
 #define SEVERAL "more than one line was given for the secret key, so none of it was taken"
 
 static const pasted_text pastes[] = {
-    {SECRET "\r", 0, "", GIVEN, 1},
-    {"\r" SECRET "\r", 0, "", GIVEN, 1},
-    {"\r\r" SECRET "\r", 0, "", GIVEN, 1},
-    {SECRET "\r\r \r", 0, "", GIVEN, 1},
-    {SECRET "\rrun-me\r", 0, "", SEVERAL, 1},
-    {SECRET "\rrun-me", 0, "", SEVERAL, 1},
-    {SECRET "\r", 100, "run-me\r", SEVERAL, 1},
-    {"\r", 900, SECRET "\r", GIVEN, 2},
+    {SECRET "\r", 0, "", GIVEN, 1, 1},
+    {"\r" SECRET "\r", 0, "", GIVEN, 1, 1},
+    {"\r\r" SECRET "\r", 0, "", GIVEN, 1, 1},
+    {SECRET "\r\r \r", 0, "", GIVEN, 1, 1},
+    {SECRET "\rrun-me\r", 0, "", SEVERAL, 1, 1},
+    {SECRET "\rrun-me", 0, "", SEVERAL, 1, 1},
+    {SECRET "\r", 100, "run-me\r", SEVERAL, 1, 1},
+    {"\r", 900, SECRET "\r", GIVEN, 2, 1},
+    {"  \r", 900, SECRET "\r", GIVEN, 2, 1},
+    {SECRET "\r", 150, "run-me", SEVERAL, 1, 45},
 };
 #define PASTE_COUNT (sizeof pastes / sizeof *pastes)
 
@@ -128,6 +132,7 @@ static void expect_refused(const char *text, size_t length, const char *part) {
 
 static void refuses_a_standard_input_that_gives_no_text(void) {
     expect_refused("\n", 1, "standard input gave nothing for the secret key");
+    expect_refused(" \t \n", 4, "standard input gave nothing for the secret key");
     expect_refused_for(TWO_INPUTS, "\nkey", 4, "standard input gave nothing for the secret user");
     expect_refused_for(TWO_INPUTS, "me\n", 3, "standard input gave nothing for the secret key");
     expect_refused("", 0, "standard input gave nothing for the secret key");
@@ -165,8 +170,11 @@ static DWORD WINAPI answer_question(void *context) {
     const pasted_text *paste = context;
     Sleep(500);
     type_into_console(paste->first);
-    Sleep(paste->pause);
-    type_into_console(paste->later);
+    int typed = 0;
+    do {
+        Sleep(paste->pause);
+        type_into_console(paste->later);
+    } while (++typed < paste->pieces);
     return 0;
 }
 
@@ -449,8 +457,11 @@ static void paste_in_a_terminal(size_t index) {
     close(answers[1]);
     await_shown(opened.master, shown, sizeof shown, QUESTION);
     write_whole(opened.master, pastes[index].first);
-    usleep(pastes[index].pause * 1000);
-    write_whole(opened.master, pastes[index].later);
+    int typed = 0;
+    do {
+        usleep(pastes[index].pause * 1000);
+        write_whole(opened.master, pastes[index].later);
+    } while (++typed < pastes[index].pieces);
     read_answer(answers[0], answer, sizeof answer);
     CHECK(waitpid(child, &status, 0) == child);
     read_rest(opened.master, shown, sizeof shown);
@@ -505,8 +516,9 @@ static void takes_no_part_of_a_secret(void) {
     expect_nothing_taken("sk-half", 7, SIGHUP, "ended before the secret key was given");
     expect_nothing_taken("sk-half", 7, SIGINT, "ended before the secret key was given");
     expect_nothing_taken("\x04", 1, 0, "ended before the secret key was given");
-    expect_nothing_taken("sk-\0half\r", 9, 0, "is no UTF-8 text");
-    expect_nothing_taken("sk-\xff\r", 5, 0, "is no UTF-8 text");
+    expect_nothing_taken("sk-\0half\r", 9, 0, "holds more than text");
+    expect_nothing_taken("sk-\xff\r", 5, 0, "holds more than text");
+    expect_nothing_taken("\x1b[200~sk-half\x1b[201~\r", 20, 0, "holds more than text");
 }
 
 static void shows_typing_again_when_a_signal_ends_the_question(void) {

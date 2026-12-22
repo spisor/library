@@ -17,7 +17,7 @@ cJSON *runtime_exposed_input_refusal(const cJSON *description, const char *actio
 /**
  * Refuses the first input that action declares, is not optional, and stands neither in input, an object, nor in the
  * argument the action's own call declares; its secrets are asked after only when with_secrets is set. NULL when it
- * lacks none, or with *out_of_memory set.
+ * lacks none, or with *out_of_memory set. An empty text and a blank secret in input count as left out.
  */
 cJSON *runtime_missing_input_refusal(const cJSON *description, const char *action, const cJSON *input, int with_secrets,
                                      int *out_of_memory);

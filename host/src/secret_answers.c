@@ -20,6 +20,7 @@
     "in a terminal, run the command again and type it when asked; in a script, write it to the command's standard "  \
     "input, a line for each secret in the order the action declares them"
 #define LENGTH_FIX "check that the secret alone is given, not a file that holds more"
+#define ESCAPE 0x1B
 #define TEXT_FIX "give the secret as UTF-8 text without a NUL"
 #define BYTE_ORDER_MARK "\xEF\xBB\xBF"
 
@@ -123,7 +124,7 @@ static size_t without_line_end(const char *text, size_t length) {
     return length;
 }
 
-/** Adds the length bytes of value under name unless there are none; 0 when memory runs out. */
+/** Adds the length bytes of value under name unless they are blank; 0 when memory runs out. */
 static int add_secret(cJSON *secrets, const char *name, const char *value, size_t length) {
     if (length == 0) {
         return 1;
@@ -134,7 +135,7 @@ static int add_secret(cJSON *secrets, const char *name, const char *value, size_
     }
     memcpy(text, value, length);
     text[length] = 0;
-    int added = cJSON_AddStringToObject(secrets, name, text) != NULL;
+    int added = runtime_is_blank(text) || cJSON_AddStringToObject(secrets, name, text) != NULL;
     spisor_overwrite(text, length);
     spisor_memory_release(text);
     return added;
@@ -266,15 +267,20 @@ static cJSON *unanswered_refusal(const char *name, host_secret_outcome outcome) 
     case HOST_SECRET_TOO_LONG:
         return refusal_about("what was given for the secret ", name, " is longer than a secret may be", LENGTH_FIX);
     case HOST_SECRET_NOT_TEXT:
-        return refusal_about("what was typed for the secret ", name, " is no UTF-8 text", TEXT_FIX);
+        return refusal_about("what was typed for the secret ", name, " holds more than text",
+                             "type or paste the secret alone, without arrow keys, or write it to the command's "
+                             "standard input");
     default:
         return NULL;
     }
 }
 
-/** NOT_TEXT for an answer that is no UTF-8, else outcome. */
+/** NOT_TEXT for an answer that is no UTF-8 or holds an escape, as the marks of a bracketed paste do, else outcome. */
 static host_secret_outcome checked(host_secret_outcome outcome, const char *answer) {
     int out_of_memory = 0;
+    if (outcome == HOST_SECRET_GIVEN && strchr(answer, ESCAPE) != NULL) {
+        return HOST_SECRET_NOT_TEXT;
+    }
     if (outcome != HOST_SECRET_GIVEN || is_text(answer, strlen(answer), &out_of_memory)) {
         return outcome;
     }

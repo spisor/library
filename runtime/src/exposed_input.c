@@ -122,6 +122,15 @@ static const cJSON *own_argument(const cJSON *description, const char *action) {
     return cJSON_GetObjectItemCaseSensitive(call, "argument");
 }
 
+static int is_given(const cJSON *declaration, const cJSON *input, const cJSON *own) {
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(input, declaration->string);
+    if (value == NULL) {
+        return cJSON_GetObjectItemCaseSensitive(own, declaration->string) != NULL;
+    }
+    return !cJSON_IsString(value) || (runtime_is_secret_input(declaration) ? !runtime_is_blank(value->valuestring)
+                                                                          : value->valuestring[0] != 0);
+}
+
 cJSON *runtime_missing_input_refusal(const cJSON *description, const char *action, const cJSON *input, int with_secrets,
                                      int *out_of_memory) {
     const cJSON *own = own_argument(description, action);
@@ -129,9 +138,7 @@ cJSON *runtime_missing_input_refusal(const cJSON *description, const char *actio
     *out_of_memory = 0;
     cJSON_ArrayForEach(declaration, runtime_action_inputs(description, action)) {
         int looked_at = with_secrets || !runtime_is_secret_input(declaration);
-        int given = cJSON_GetObjectItemCaseSensitive(input, declaration->string) != NULL ||
-                    cJSON_GetObjectItemCaseSensitive(own, declaration->string) != NULL;
-        if (looked_at && !given && !runtime_is_optional_input(declaration)) {
+        if (looked_at && !is_given(declaration, input, own) && !runtime_is_optional_input(declaration)) {
             cJSON *refusal = needs_refusal(description, action, declaration);
             *out_of_memory = refusal == NULL;
             return refusal;

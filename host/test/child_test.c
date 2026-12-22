@@ -75,7 +75,7 @@ static void passes_every_argument_through_unchanged(void) {
 }
 
 #if defined(_WIN32)
-static void hands_a_batch_shim_each_argument_byte_identical_and_runs_nothing_an_argument_names(void) {
+static void hands_a_batch_file_each_argument_it_can_take_byte_identical(void) {
     host_world world;
     start_world_at(&world, "child", "vectors");
     install_fake_application(&world);
@@ -84,19 +84,14 @@ static void hands_a_batch_shim_each_argument_byte_identical_and_runs_nothing_an_
     snprintf(wrapper, sizeof wrapper, "@\"%s\" %%*\r\n", application);
     write_in(world.bin, "shim-app.cmd", wrapper);
     char *shim = runtime_joined(world.bin, "shim-app.cmd");
-    char *marker = runtime_joined(world.signals, "injected");
-    char first[2048];
-    snprintf(first, sizeof first, "x & echo INJECTED> %s | y", marker);
-    const char *given[] = {"vectors", "0", first, "(x) <y> ^z", "a\\\\", "", NULL};
+    const char *given[] = {"vectors", "0", "x; y, z = 1", "(x) [y] *?", "a\\\\", "", NULL};
     cJSON *refusal = NULL;
     CHECK(run_application(&world, shim, given, 0, &refusal) == 0);
     cJSON *started = application_start(&world, "vectors");
     cJSON *expected = strings_of(given);
     CHECK(started != NULL && cJSON_Compare(cJSON_GetObjectItemCaseSensitive(started, "argv"), expected, 1));
-    CHECK(spisor_probe_file(marker) != SPISOR_FILE_PRESENT);
     cJSON_Delete(expected);
     cJSON_Delete(started);
-    spisor_memory_release(marker);
     spisor_memory_release(shim);
     spisor_memory_release(application);
     finish_world(&world);
@@ -174,7 +169,8 @@ static void refuses_what_another_batch_file_or_windows_would_cut_with_the_reason
 /** What a batch file reads once more than it is escaped for runs or replaces, as the review of S-179 measured. */
 static void refuses_what_a_batch_file_that_reads_its_arguments_again_would_act_on(void) {
     static const char *const wrappers[] = {"@call \"%~dp0inner.cmd\" %*\r\n", "@\"%~dp0inner.cmd\" %*\r\n",
-                                           "@set A=%*\r\n@\"%~dp0" APPLICATION_ID EXECUTABLE_ENDING "\" %A%\r\n"};
+                                           "@set A=%*\r\n@\"%~dp0" APPLICATION_ID EXECUTABLE_ENDING "\" %A%\r\n",
+                                           "@set \"A=%*\"\r\n@\"%~dp0" APPLICATION_ID EXECUTABLE_ENDING "\" %A%\r\n"};
     host_world world;
     start_world_at(&world, "child", "read again");
     install_fake_application(&world);
@@ -182,9 +178,16 @@ static void refuses_what_a_batch_file_that_reads_its_arguments_again_would_act_o
     char *marker = runtime_joined(world.signals, "injected");
     char quoted[2048];
     snprintf(quoted, sizeof quoted, "x\" & echo INJECTED> %s & \"y", marker);
+    char unquoted[2048];
+    snprintf(unquoted, sizeof unquoted, "x & echo INJECTED> %s", marker);
     for (size_t index = 0; index < sizeof wrappers / sizeof *wrappers; index++) {
         char *batch = write_shim(&world, "outer.cmd", wrappers[index]);
         expect_unstarted(&world, batch, quoted, "argument 3 holds a quote");
+        expect_unstarted(&world, batch, unquoted, "argument 3 holds an ampersand");
+        expect_unstarted(&world, batch, "x | y", "argument 3 holds a pipe character");
+        expect_unstarted(&world, batch, "x < y", "argument 3 holds an angle bracket");
+        expect_unstarted(&world, batch, "x > y", "argument 3 holds an angle bracket");
+        expect_unstarted(&world, batch, "x^y", "argument 3 holds a caret");
         expect_unstarted(&world, batch, "100%PATH%", "argument 3 holds a percent sign");
         expect_unstarted(&world, batch, "wow!PATH!", "argument 3 holds an exclamation mark");
         spisor_memory_release(batch);
@@ -224,7 +227,7 @@ int main(void) {
     answers_the_application_s_exit_code();
     passes_every_argument_through_unchanged();
 #if defined(_WIN32)
-    hands_a_batch_shim_each_argument_byte_identical_and_runs_nothing_an_argument_names();
+    hands_a_batch_file_each_argument_it_can_take_byte_identical();
     starts_the_program_an_npm_shim_names_with_line_breaks_and_a_long_line_whole();
     refuses_what_another_batch_file_or_windows_would_cut_with_the_reason();
     refuses_what_a_batch_file_that_reads_its_arguments_again_would_act_on();

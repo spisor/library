@@ -79,6 +79,10 @@ int runtime_is_secret_input(const cJSON *declaration) {
     return type != NULL && strcmp(type, SECRET_TYPE) == 0;
 }
 
+int runtime_is_blank(const char *text) {
+    return text[strspn(text, " \t")] == 0;
+}
+
 int runtime_is_optional_input(const cJSON *declaration) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "optional"));
 }
