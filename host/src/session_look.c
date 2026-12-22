@@ -12,6 +12,7 @@
 #include "json_members.h"
 #include "process_alive.h"
 #include "session_repairs.h"
+#include "terminal_question.h"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -132,6 +133,9 @@ void host_tell(const launch_session *session, const char *const *parts, size_t c
 
 void host_tell_again(const launch_session *session) {
     const cJSON *text;
+    if (!host_error_is_terminal()) {
+        return;
+    }
     cJSON_ArrayForEach(text, session->told) {
         host_write(1, text->valuestring);
     }

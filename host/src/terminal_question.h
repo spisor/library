@@ -19,6 +19,9 @@ host_terminal host_controlling_terminal(void);
  */
 int host_terminal_attached(void);
 
+/** Whether standard error is a terminal, judged as host_terminal_attached judges the other two. */
+int host_error_is_terminal(void);
+
 /**
  * Asks question on terminal and answers the first line typed, trimmed, freed; NULL when there is
  * no terminal to open or it ends before a line.
