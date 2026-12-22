@@ -186,7 +186,7 @@ typedef struct runtime_processes_cancel runtime_processes_cancel;
 
 /**
  * One declared action to run as a child process: `loader_id`'s `plugin` running `action` with `input`, a JSON object's
- * text, in the user's `environment`, NULL with a count of 0 for this process's own, which resolves to the places
+ * text, its secrets among them, which reach the child through a pipe alone, in the user's `environment`, NULL with a count of 0 for this process's own, which resolves to the places
  * `cache` and `state` and which the child gets as its own; and `cancel`, NULL for none, which request_cancel stops the
  * run with. First shape ends at `input`.
  */
@@ -315,7 +315,9 @@ typedef struct runtime_processes_definition {
     /**
      * Runs one declared action as a child process and waits for it, so an interface starts no process of its own: the
      * ACTION start hosts' layer_start answers, given a result path in the state's results folder named by this
-     * process's id, a counter and 64 random bits, at which nothing stands; the child's standard input and output on the null device, its standard error taken for `failure`, its
+     * process's id, a counter and 64 random bits, at which nothing stands; the child's standard output on the null
+     * device, and its standard input too unless the action declares a secret, which it then reads there; its standard
+     * error taken for `failure`, each secret of 8 characters or more in it replaced by `<name>`; its
      * environment the argument's, and on Windows CREATE_NO_WINDOW, so a caller with no console opens no console window.
      * Once the child exits the result file is read when it exited 0, and deleted whatever happened. Safe to call from
      * several threads at once, each call naming a result file of its own. With a cancel, the child runs in a job object
@@ -326,7 +328,8 @@ typedef struct runtime_processes_definition {
      *
      * @return OK, also for a run that exited with a code other than 0, which `failure` describes; MALFORMED, also for a
      * loader that is no host id; REFUSED when the environment does not resolve to `cache` and `state`, no result name
-     * free of what the results folder holds can be drawn, the start is refused as layer_start refuses it, the child
+     * free of what the results folder holds can be drawn, the plugin's installed manifest cannot be read or `input` is
+     * no JSON object or its secrets are longer than 64 KiB, the start is refused as layer_start refuses it, the child
      * cannot be started, the cancel is given to another run that is running, or the result it wrote is not JSON;
      * OUT_OF_MEMORY, the result file removed whenever the child ran, unless memory stayed too short even to remove it,
      * when the cache sweep removes it a day later.

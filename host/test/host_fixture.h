@@ -41,6 +41,8 @@ typedef struct program {
     child_process child;
     char out_path[1200];
     char err_path[1200];
+    /** The file its standard input reads, the null device when empty. */
+    char in_path[1200];
     int exit_code;
     char *out;
     char *err;
@@ -104,6 +106,14 @@ static inline wchar_t *program_environment(const cJSON *environment) {
     return block;
 }
 
+static inline HANDLE inherited_input(const char *path) {
+    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
+    wchar_t *wide = wide_of(path[0] == 0 ? "NUL" : path);
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, NULL);
+    spisor_memory_release(wide);
+    return file;
+}
+
 static inline HANDLE inherited_output(const char *path) {
     SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
     wchar_t *wide = wide_of(path);
@@ -119,8 +129,7 @@ static inline HANDLE inherited_output(const char *path) {
  */
 static inline void program_start(program *run, const char *executable, const cJSON *arguments, const cJSON *environment,
                                  const char *directory, int detached) {
-    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
-    HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, NULL);
+    HANDLE input = inherited_input(run->in_path);
     HANDLE output = inherited_output(run->out_path);
     HANDLE error = inherited_output(run->err_path);
     STARTUPINFOW startup;
@@ -184,7 +193,7 @@ static inline void program_start(program *run, const char *executable, const cJS
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
-        int input = open("/dev/null", O_RDONLY);
+        int input = open(run->in_path[0] == 0 ? "/dev/null" : run->in_path, O_RDONLY);
         int output = open(run->out_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         int error = open(run->err_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         dup2(input, 0);
@@ -448,6 +457,20 @@ static inline void world_start_in(host_world *world, program *run, const char *e
 static inline void world_start(host_world *world, program *run, const char *executable, const char *const *arguments,
                                const char *path, int detached) {
     world_start_in(world, run, executable, arguments, path, detached, world->base.root);
+}
+
+/** world_run with the file at input as the run's standard input. */
+static inline int world_run_reading(host_world *world, program *run, const char *const *arguments, const char *input) {
+    char label[32];
+    snprintf(label, sizeof label, "run-%d", ++world->runs);
+    prepare_program(run, world->streams, label);
+    snprintf(run->in_path, sizeof run->in_path, "%s", input);
+    cJSON *list = strings_of(arguments);
+    cJSON *environment = world_environment_with_path(world, world->bin);
+    program_start(run, SPISOR_HOST_PATH, list, environment, world->base.root, 1);
+    cJSON_Delete(environment);
+    cJSON_Delete(list);
+    return program_finish(run, 120000);
 }
 
 /** Runs spisor-host's test build with the NULL-ended arguments to its end; its exit code. */

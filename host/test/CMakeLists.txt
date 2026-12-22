@@ -267,3 +267,8 @@ host_executable(application_environment_test application_environment_test applic
 target_include_directories(application_environment_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_compile_definitions(application_environment_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME host_application_environment_test COMMAND application_environment_test)
+
+host_executable(secret_answers_test secret_answers_test secret_answers_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+target_include_directories(secret_answers_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+add_test(NAME host_secret_answers_test COMMAND secret_answers_test)

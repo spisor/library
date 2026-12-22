@@ -2,6 +2,7 @@
 #define HOST_CHILD_H
 
 #include "cJSON.h"
+#include "secret_pipe.h"
 
 /** Told the pid of the child once it runs. */
 typedef void (*host_child_started)(double pid, void *context);
@@ -18,7 +19,8 @@ typedef struct host_child_watch {
  * Runs executable with arguments, an array of strings, as this process's child sharing its terminal and
  * standard streams, under environment (this process's own when NULL), and answers 1 with its exit code in
  * *exit_code: 128 plus the signal's number when a signal ended it. watch, when not NULL, is told the pid and
- * ticked while the child runs. 0 with *refusal set when it could not be started, or with none when memory ran out.
+ * ticked while the child runs. The child reads secrets, a filled pipe, as its standard input, this process's own when
+ * NULL. 0 with *refusal set when it could not be started, or with none when memory ran out.
  *
  * @implNote While the child runs this process outlives every stop the terminal sends: SIGINT and SIGHUP
  * reach the child from the terminal itself, so only a SIGTERM, which is sent to this process alone, is
@@ -26,8 +28,8 @@ typedef struct host_child_watch {
  * the command shell, which Windows needs to start one and which cuts a command at a line break and takes 8,191
  * characters, so a command it would not pass on whole is refused.
  */
-int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment, const host_child_watch *watch,
-                   int *exit_code, cJSON **refusal);
+int host_run_child(const char *executable, const cJSON *arguments, const cJSON *environment,
+                   const runtime_secret_pipe *secrets, const host_child_watch *watch, int *exit_code, cJSON **refusal);
 
 /**
  * Runs executable with arguments in this process's place under this process's environment and never

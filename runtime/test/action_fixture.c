@@ -27,7 +27,9 @@
  * action: `greet` writes "hello" to the result path and exits 0, as plugin-stub's greet answers; `fail` writes a line
  * to standard error and exits 3; `fail-silently` exits 4; `garbage` writes a result that is no JSON; `noisy` writes
  * NOISY_LENGTH bytes of standard error, a warning first, then a euro sign whose last two bytes start the final
- * RUNTIME_RUN_OUTPUT_LIMIT, then filler, an invalid byte, a NUL and its error last, and exits 5; `crash` exits as an
+ * RUNTIME_RUN_OUTPUT_LIMIT, then filler, an invalid byte, a NUL and its error last, and exits 5; `take-secret` adds
+ * what its standard input holds to the report as `handed` and writes "taken" to the result path; `tell-secret` writes
+ * what its standard input holds to standard error and exits 3; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
  * own pid to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its pid to
  * `grandchild` there and never exiting either; any other writes nothing and exits 0.
@@ -69,6 +71,18 @@ static void write_escaped(FILE *file, const char *text) {
     fputc('"', file);
 }
 
+/** What standard input holds up to its end, in fixed storage. */
+static const char *handed(void) {
+    static char text[4096];
+    size_t length = fread(text, 1, sizeof text - 1, stdin);
+    text[length] = 0;
+    return text;
+}
+
+static int takes_secret(int count, char **arguments) {
+    return count == ACTION_ARGUMENTS && strcmp(arguments[6], "take-secret") == 0;
+}
+
 static void report(int count, char **arguments) {
     const char *path = getenv("SPISOR_FIXTURE_REPORT");
     FILE *file = path == NULL ? NULL : fopen(path, "wb");
@@ -82,7 +96,12 @@ static void report(int count, char **arguments) {
         fputs(index == 1 ? "" : ", ", file);
         write_escaped(file, arguments[index]);
     }
-    fputs("]}", file);
+    fputs("]", file);
+    if (takes_secret(count, arguments)) {
+        fputs(", \"handed\": ", file);
+        write_escaped(file, handed());
+    }
+    fputs("}", file);
     fclose(file);
 }
 
@@ -197,6 +216,13 @@ int main(int count, char **arguments) {
     fputs("written to standard output, which no caller reads\n", stdout);
     if (strcmp(action, "greet") == 0) {
         return write_result(result, "\"hello\"");
+    }
+    if (strcmp(action, "take-secret") == 0) {
+        return write_result(result, "\"taken\"");
+    }
+    if (strcmp(action, "tell-secret") == 0) {
+        fprintf(stderr, "refused %s\n", handed());
+        return 3;
     }
     if (strcmp(action, "garbage") == 0) {
         return write_result(result, "not json");

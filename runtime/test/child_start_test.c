@@ -110,6 +110,60 @@ static void a_long_standard_error_answers_its_end_as_valid_text(void) {
     finish_base();
 }
 
+#define SECRET "sk-not-a-real-key-0123456789"
+#define SECRET_INPUT "{\"endpoint\":\"mine\",\"key\":\"" SECRET "\"}"
+
+static void expect_no_secret(const char *text, const char *where) {
+    if (text != NULL && strstr(text, SECRET) != NULL) {
+        fprintf(stderr, "%s shows the secret: %s\n", where, text);
+        check_failures++;
+    }
+}
+
+static void a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument(void) {
+    start_child_world("secret");
+    runtime_processes_run_action_argument argument = action_argument("take-secret");
+    argument.input = SECRET_INPUT;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0);
+    cJSON *reported = report();
+    const cJSON *arguments = cJSON_GetObjectItemCaseSensitive(reported, "arguments");
+    char *line = cJSON_PrintUnformatted(arguments);
+    expect_no_secret(line, "the child's command line");
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(arguments, 6)), "{\"endpoint\":\"mine\"}", "the input on it");
+    check_text(text_at(reported, "handed"), "{\"key\":\"" SECRET "\"}", "what its standard input held");
+    cJSON_free(line);
+    cJSON_Delete(reported);
+    release_run(&ran);
+    finish_base();
+}
+
+static void a_failure_that_repeats_a_secret_answers_its_name_instead(void) {
+    start_child_world("secret-told");
+    runtime_processes_run_action_argument argument = action_argument("tell-secret");
+    argument.input = SECRET_INPUT;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3);
+    check_text(ran.answer.failure, "refused {\"key\":\"<key>\"}", "the failure");
+    release_run(&ran);
+    finish_base();
+}
+
+static void an_input_that_is_no_json_object_is_refused_without_repeating_it(void) {
+    static const char *const inputs[] = {"{\"key\":\"" SECRET "\"", "[\"" SECRET "\"]", "\"" SECRET "\""};
+    start_child_world("secret-broken");
+    for (size_t index = 0; index < sizeof inputs / sizeof *inputs; index++) {
+        runtime_processes_run_action_argument argument = action_argument("take-secret");
+        argument.input = inputs[index];
+        run_answer ran = run(&argument);
+        CHECK(ran.status == SPISOR_REFUSED && !exists_in(scratch, "report.json"));
+        expect_no_secret(ran.refusal.detail, "the refusal");
+        expect_no_secret(ran.answer.failure, "the failure");
+        release_run(&ran);
+    }
+    finish_base();
+}
+
 #if defined(_WIN32)
 /** A crash's NTSTATUS stays the unsigned code Windows reports, and its sentence names it in hex as well. */
 static void a_crashed_run_answers_its_exit_code_unsigned(void) {
@@ -133,7 +187,7 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
-    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL};
+    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL, NULL};
     CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem));
     CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL && !cancelled);
     CHECK(!exists_in(scratch, "report.json"));
@@ -500,7 +554,9 @@ static void a_kill_from_outside_is_no_cancel(void) {
     CHECK(background.ran.status == SPISOR_OK && background.ran.answer.cancelled == 0);
     CHECK(background.ran.answer.failure == NULL ||
           strstr(background.ran.answer.failure, "cancelled") == NULL);
-    kill_pid((long)pid_written("grandchild"));
+    double grandchild = pid_written("grandchild");
+    kill_pid((long)grandchild);
+    CHECK(wait_until(is_gone, &grandchild, STOPPED_MILLISECONDS));
     release_run(&background.ran);
     processes()->release_cancel(NULL, cancel);
     finish_base();
@@ -648,6 +704,9 @@ int main(int count, char **arguments) {
     this_program = arguments[0];
     greet_answers_hello_and_leaves_no_result_file();
     a_failing_action_answers_its_exit_code_and_what_it_wrote_to_standard_error();
+    a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument();
+    a_failure_that_repeats_a_secret_answers_its_name_instead();
+    an_input_that_is_no_json_object_is_refused_without_repeating_it();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();
 #if defined(_WIN32)

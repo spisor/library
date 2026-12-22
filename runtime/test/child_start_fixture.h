@@ -18,7 +18,11 @@
 #define LANGUAGE "fixture-one"
 #define PLUGIN "plugin-stub"
 #define LAYER_VERSION "2.0.0"
-#define CHILD_ACTIONS "{\"greet\":{\"call\":{\"service\":\"compiled\",\"method\":\"greet\"}}}"
+#define CHILD_CALL "\"call\":{\"service\":\"compiled\",\"method\":\"greet\"}"
+#define SECRET_INPUTS "\"inputs\":{\"endpoint\":{\"type\":\"text\"},\"key\":{\"type\":\"secret\"}}"
+#define CHILD_ACTIONS                                                                              \
+    "{\"greet\":{" CHILD_CALL "},\"take-secret\":{" CHILD_CALL "," SECRET_INPUTS "},"               \
+    "\"tell-secret\":{" CHILD_CALL "," SECRET_INPUTS "}}"
 
 #if defined(_WIN32)
 #define FIXTURE_ENTRY "action-fixture.exe"

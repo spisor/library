@@ -25,7 +25,9 @@
 #define PLUGIN_MANIFEST                                                                                            \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", \"config\": {\"name\": \"a\"}, "              \
     "\"actions\": {\"greet\": {\"call\": {\"service\": \"a.greeter\", \"method\": \"greet\", "                      \
-    "\"argument\": {\"name\": \"world\", \"loud\": false}}}}}"
+    "\"argument\": {\"name\": \"world\", \"loud\": false}}}, "                                                     \
+    "\"unlock\": {\"call\": {\"service\": \"a.greeter\", \"method\": \"greet\"}, "                                 \
+    "\"inputs\": {\"at\": {\"type\": \"text\"}, \"key\": {\"type\": \"secret\"}}}}}"
 
 /** The places a host test runs in beside the updates fixture's cache and state, each absolute. */
 static char user_home[1400];

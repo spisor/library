@@ -10,13 +10,16 @@
 /** runtime's own interval between a run's prunes, after which a C layer that lost its holders ends. */
 #define RUNTIME_PRUNE_MILLISECONDS 5000
 #define GREET_ACTION ", \"actions\": {\"greet\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\", " \
-                     "\"argument\": {\"name\": \"world\"}}}}"
+                     "\"argument\": {\"name\": \"world\"}}}, " \
+                     "\"greet-secretly\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\"}, " \
+                     "\"inputs\": {\"name\": {\"type\": \"secret\"}, \"loud\": {\"type\": \"text\"}}}}"
+#define SECRET "sk-not-a-real-key-0123456789"
 
 /** The C fixture plugin as id in language providing `<id>:greeter`, and the action greet calling it when it greets. */
 static void list_greeting_plugin(host_world *world, const char *id, const char *language, int greets) {
     char actions[512] = "";
     if (greets) {
-        snprintf(actions, sizeof actions, GREET_ACTION, id);
+        snprintf(actions, sizeof actions, GREET_ACTION, id, id);
     }
     list_c_plugin(world, id, language, "greeter", "[]", actions);
 }
@@ -157,6 +160,72 @@ static void expect_second_layer_started_once_the_front_door_was_planned(const ho
     spisor_memory_release(activations);
 }
 
+static void expect_no_secret(const char *text, const char *where) {
+    if (text != NULL && strstr(text, SECRET) != NULL) {
+        fprintf(stderr, "%s shows the secret: %s\n", where, text);
+        check_failures++;
+    }
+}
+
+static int file_holds(const char *path, const char *part) {
+    size_t length = 0;
+    size_t part_length = strlen(part);
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    int held = 0;
+    for (size_t at = 0; bytes != NULL && !held && at + part_length <= length; at++) {
+        held = memcmp(bytes + at, part, part_length) == 0;
+    }
+    spisor_memory_release(bytes);
+    return held;
+}
+
+/** No file below folder, at any depth, holds the secret. */
+static void expect_no_secret_below(const char *folder) {
+    runtime_directory_listing listing;
+    if (runtime_list_directory(folder, &listing) != SPISOR_OK) {
+        return;
+    }
+    for (size_t index = 0; index < listing.count; index++) {
+        char *path = runtime_joined(folder, listing.entries[index].name);
+        if (listing.entries[index].is_directory) {
+            expect_no_secret_below(path);
+        } else if (file_holds(path, SECRET)) {
+            fprintf(stderr, "%s holds the secret\n", path);
+            check_failures++;
+        }
+        spisor_memory_release(path);
+    }
+    runtime_free_directory_listing(&listing);
+}
+
+/** The secret reaches the plugin the real C host runs, and no command line, refusal or stream but the action's own answer. */
+static void hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_name_equals_value(host_world *world) {
+    const char *arguments[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", "--input", "loud=no", NULL};
+    write_in(world->base.root, "secret.txt", SECRET "\r\n");
+    char *input = runtime_joined(world->base.root, "secret.txt");
+    program run;
+    CHECK(world_run_reading(world, &run, arguments, input) == 0);
+    expect_contains(run.out, "\"hello, " SECRET ", from " SECOND_PLUGIN "\"", "the plugin was handed the secret");
+    expect_no_secret(run.err, "standard error");
+    program_free(&run);
+    expect_no_secret_below(world->base.state);
+    expect_no_secret_below(world->base.portable);
+    expect_no_secret_below(world->base.cache);
+    expect_no_secret_below(world->base.user);
+    const char *typed[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", "--input", "name=" SECRET, NULL};
+    CHECK(world_run_reading(world, &run, typed, input) == 1);
+    expect_contains(run.err, "the input name of " SECOND_PLUGIN "'s greet-secretly is a secret", "refused on the command line");
+    expect_contains(run.err, "standard input", "with the way that works");
+    expect_no_secret(run.err, "the refusal");
+    check_text(run.out, "", "nothing ran");
+    program_free(&run);
+    const char *unanswered[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", NULL};
+    CHECK(world_run(world, &run, unanswered, NULL) == 1);
+    expect_contains(run.err, "standard input gave nothing for the secret name", "no secret given");
+    program_free(&run);
+    spisor_memory_release(input);
+}
+
 static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session(void) {
     host_world world;
     install_language_world(&world, "three-layers");
@@ -188,6 +257,7 @@ static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_
     greeted = greeted_by(&world, SECOND_PLUGIN);
     check_text(greeted, "\"hello, world, from " SECOND_PLUGIN "\"", "the second language's action result");
     CHECK(activations_of(&world, SECOND_PLUGIN) == 2);
+    hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_name_equals_value(&world);
 
     release_application(&world, "layers");
     CHECK(program_finish(&launcher, 30000) == 0);

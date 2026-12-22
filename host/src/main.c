@@ -2,8 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "host_commands.h"
 #include "allocation.h"
+#include "cache_refusal.h"
+#include "host_commands.h"
 #include "host_output.h"
 #include "spisor/json_allocation.h"
 
@@ -24,24 +25,11 @@ static const named_command COMMANDS[] = {
     {"background", host_command_background}, {"action", host_command_action}, {"ui", host_command_ui},
 };
 
+/** Names the first word alone, since what follows a misspelt command may be a secret. */
 static int unknown_command(int count, char **arguments) {
-    size_t length = 32;
-    for (int index = 0; index < count; index++) {
-        length += strlen(arguments[index]) + 1;
-    }
-    char *message = spisor_memory_allocate(length);
-    if (message == NULL) {
-        return host_misuse("unknown command");
-    }
-    strcpy(message, "unknown command: ");
-    for (int index = 0; index < count; index++) {
-        strcat(message, arguments[index]);
-        strcat(message, index + 1 < count ? " " : "");
-    }
-    if (count == 0) {
-        strcat(message, "(none)");
-    }
-    int code = host_misuse(message);
+    const char *parts[2] = {"unknown command: ", count == 0 ? "(none)" : arguments[0]};
+    char *message = runtime_cache_text(parts, 2);
+    int code = host_misuse(message == NULL ? "unknown command" : message);
     spisor_memory_release(message);
     return code;
 }
