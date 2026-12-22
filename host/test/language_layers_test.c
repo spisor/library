@@ -153,25 +153,23 @@ static char *greeted_by(host_world *world, const char *plugin) {
 }
 
 /**
- * The front door's plugins activate before the second language's, though the front door's plugin is held back two
- * seconds as it activates (the world's slow plugin). Launch keeps no record of when it started each layer, so this
- * observes the order: a launch starting every layer at once is caught unless the second layer takes longer than that to
- * start.
+ * The second language's plugin activates before the front door's slow one finished activating (the world's slow plugin
+ * is held back two seconds): launch starts each later layer once the earlier one published that its run is planned,
+ * not once it is ready, so a front door importing from a later layer can wait in its start for that layer to listen.
  */
-static void expect_front_door_activated_first(const host_world *world) {
-    char *activations = await_activations_holding(world, SECOND_PLUGIN " ");
+static void expect_second_layer_started_once_the_front_door_was_planned(const host_world *world) {
+    char *activations = await_activations_holding(world, FRONT_DOOR_PLUGIN " ");
     long front = place_in(activations, FRONT_DOOR_PLUGIN " ");
-    long serving = place_in(activations, SERVING_PLUGIN " ");
     long second = place_in(activations, SECOND_PLUGIN " ");
-    if (front < 0 || serving < 0 || second < front || second < serving) {
-        fprintf(stderr, "the front door's layer did not activate first:\n%s\n",
+    if (front < 0 || second < 0 || second > front) {
+        fprintf(stderr, "the second layer waited for the front door's to be ready:\n%s\n",
                 activations == NULL ? "(none)" : activations);
         check_failures++;
     }
     spisor_memory_release(activations);
 }
 
-static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_beside_the_live_session(void) {
+static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session(void) {
     host_world world;
     install_language_world(&world, "three-layers");
     program launcher;
@@ -185,7 +183,7 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
     expect_each_layer_runs_its_own_item(&world, front, second);
     char *starts = await_starts_holding(&world, " typescript " LOADER_ID);
     expect_contains(starts, "typescript-host", "the TypeScript layer from its own item");
-    expect_front_door_activated_first(&world);
+    expect_second_layer_started_once_the_front_door_was_planned(&world);
     CHECK(has_run_record_of(&world, front));
     CHECK(has_run_record_of(&world, second));
     expect_activated_in(&world, FRONT_DOOR_PLUGIN, front, "the front door's plugin in its layer");
@@ -221,7 +219,7 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
-    starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_beside_the_live_session();
+    starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session();
     expect_user_path_unchanged(&guard);
     return check_summary("language_layers_test");
 }

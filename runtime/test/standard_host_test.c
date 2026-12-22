@@ -4,6 +4,9 @@
 
 #include "host_fixture.h"
 
+#include "hosts_start.h"
+#include "process_environment.h"
+#include "processes_ready.h"
 #include "spisor/definition.h"
 #include "spisor/json_allocation.h"
 
@@ -592,6 +595,83 @@ static void a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_import
     finish_base();
 }
 
+/** The fixture-one front door's session start, run directly so its run record and the session's crossings stay. */
+static cJSON *front_door_started(void) {
+    cJSON *environment = runtime_process_environment();
+    cJSON *libraries = parsed("{\"runtime\": \"0.2.0\"}");
+    runtime_hosts_start_request request = {environment, LOADER, "fixture-one-host", "2.0.0", libraries, 1, 0,
+                                           "fixture-one", NULL};
+    cJSON *refusal = NULL;
+    cJSON *started = runtime_hosts_start(&request, &refusal);
+    CHECK(started != NULL && refusal == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(libraries);
+    cJSON_Delete(environment);
+    return started;
+}
+
+/** Publishes the front door's ready record as another process, refused with refused unless it is NULL. */
+static void publish_front_door(const char *refused) {
+    cJSON *environment = cJSON_CreateObject();
+    runtime_processes_publication publication = {state, LOADER, 424242, refused == NULL ? environment : NULL,
+                                                 refused, refused == NULL ? NULL : "mend it", 0};
+    cJSON *refusal = NULL;
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON_Delete(refusal);
+    cJSON_Delete(environment);
+}
+
+static cJSON *importer_record(void) {
+    char *path = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".ready.json");
+    cJSON *record = read_json_file(path);
+    spisor_memory_release(path);
+    return record;
+}
+
+static void an_importing_layer_waits_for_its_exporter_then_plans_the_import(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door("importing");
+    cJSON *front = front_door_started();
+    publish_front_door(NULL);
+    started_run run = start_with(arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_OK);
+    CHECK(run.plan.import_count == 1 && run.plan.export_count == 0);
+    if (run.plan.import_count == 1) {
+        const cJSON *export = cJSON_GetArrayItem(value_at(front, "plan/crossings/exports"), 0);
+        check_text(run.plan.imports[0].endpoint, text_at(export, "endpoint"), "where the exporter listens");
+        CHECK(run.plan.imports[0].secret != NULL && run.plan.imports[0].secret_length == 32);
+    }
+    cJSON *record = importer_record();
+    CHECK(cJSON_IsTrue(value_at(record, "planned")));
+    cJSON_Delete(record);
+    release_run(&run);
+    if (run.status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    finish_base();
+}
+
+static void an_importing_layer_whose_exporter_is_refused_is_refused_naming_both(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door("importing-refused");
+    cJSON *front = front_door_started();
+    publish_front_door("it broke");
+    started_run run = start_with(arguments, 2);
+    expect_refused(&run, WEIVEL_STATUS_REFUSED,
+                   "the typescript layer of test-host imports from its fixture-one layer, which did not start: it broke",
+                   "an exporter's refusal");
+    cJSON *record = importer_record();
+    CHECK(text_at(record, "refused") != NULL && strstr(text_at(record, "refused"), "it broke") != NULL);
+    check_text(text_at(record, "fix"), "mend it", "the exporter's fix");
+    cJSON_Delete(record);
+    release_run(&run);
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    finish_base();
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     a_serve_start_plans_the_hinted_libraries_and_the_installed_plugin();
@@ -613,5 +693,7 @@ int main(void) {
     every_later_operation_refuses_with_no_run();
     an_exporting_layer_s_plan_carries_its_export_and_the_session_s_secret();
     a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_imports();
+    an_importing_layer_waits_for_its_exporter_then_plans_the_import();
+    an_importing_layer_whose_exporter_is_refused_is_refused_naming_both();
     return check_summary("standard_host_test");
 }

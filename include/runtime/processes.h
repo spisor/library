@@ -108,8 +108,9 @@ typedef struct runtime_processes_ready_argument {
 } runtime_processes_ready_argument;
 
 /**
- * The readiness of `host_id` running as `pid` to wait for, at most `timeout_milliseconds`. First shape ends at
- * `timeout_milliseconds`.
+ * The readiness of `host_id` running as `pid` to wait for, at most `timeout_milliseconds`, and `planned` 1 to settle
+ * once the host published that its run is planned and recorded, which a launch starts the next layer beside, 0 to wait
+ * until it is ready. First shape ends at `timeout_milliseconds`, an argument short of `planned` waiting until ready.
  */
 typedef struct runtime_processes_await_argument {
     uint32_t size;
@@ -117,6 +118,7 @@ typedef struct runtime_processes_await_argument {
     const char *host_id;
     int64_t pid;
     int64_t timeout_milliseconds;
+    uint32_t planned;
 } runtime_processes_await_argument;
 
 /** The environment the ready host published. First shape ends at `storage`. */
@@ -273,8 +275,8 @@ typedef struct runtime_processes_definition {
      */
     spisor_status (*ready)(void *context, const runtime_processes_ready_argument *argument, spisor_refusal *refusal);
     /**
-     * Polls every 50 milliseconds for the readiness of the host naming the pid, ignoring one that names another. It
-     * writes nothing.
+     * Polls every 50 milliseconds for the readiness of the host naming the pid, ignoring one that names another, and a
+     * planned one unless the argument asks for it, answering no environment for a planned one. It writes nothing.
      *
      * @return OK; MALFORMED; REFUSED as a published refusal was published, or naming the host when no record appears
      * in time; OUT_OF_MEMORY.

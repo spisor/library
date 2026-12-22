@@ -187,6 +187,7 @@ static inline spisor_status processes_await_call(const runtime_processes_definit
     argument.host_id = read->host_id;
     argument.pid = (int64_t)processes_number(request, "pid");
     argument.timeout_milliseconds = (int64_t)processes_number(request, "timeoutMilliseconds");
+    argument.planned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "planned")) ? 1u : 0u;
     status = processes->await_ready(processes->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         cJSON *environment;

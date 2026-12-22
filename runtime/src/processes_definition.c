@@ -26,6 +26,7 @@
 #define PRUNE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_prune_answer, storage)
 #define READY_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_ready_argument, fix)
 #define AWAIT_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_await_argument, timeout_milliseconds)
+#define AWAIT_PLANNED_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_await_argument, planned)
 #define AWAIT_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_await_answer, storage)
 #define RECORD_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_record_argument, record)
 #define RECORD_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_record_answer, storage)
@@ -278,7 +279,7 @@ static spisor_status serve_ready(const runtime_processes_ready_argument *argumen
     cJSON *operation_refusal = NULL;
     cJSON *environment = NULL;
     runtime_processes_publication publication = {
-        argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix};
+        argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix, 0};
     int published;
     if (argument->refused == NULL &&
         runtime_environment_json(argument->environment, argument->environment_count, &environment) != SPISOR_OK) {
@@ -342,7 +343,9 @@ static spisor_status await_ready(void *context, const runtime_processes_await_ar
         return status;
     }
     answered = runtime_processes_await_ready(argument->state, argument->host_id, (double)argument->pid,
-                                             (double)argument->timeout_milliseconds, &operation_refusal);
+                                             (double)argument->timeout_milliseconds,
+                                             spisor_has_shape(argument->size, AWAIT_PLANNED_SHAPE) && argument->planned,
+                                             &operation_refusal);
     return runtime_serve_answered(answered, operation_refusal, fill_await, answer, AWAIT_ANSWER_SHAPE, refusal);
 }
 

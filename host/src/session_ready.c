@@ -9,7 +9,8 @@
 #include "runtime/processes.h"
 #include "user_home.h"
 
-cJSON *host_await_session_environment(const host_context *context, const char *host_id, double pid, cJSON **refusal) {
+static cJSON *awaited(const host_context *context, const char *host_id, double pid, uint32_t planned,
+                      cJSON **refusal) {
     const runtime_processes_definition *processes = runtime_processes_definition_of();
     runtime_processes_await_argument argument = SPISOR_INIT(runtime_processes_await_argument);
     runtime_processes_await_answer answer = SPISOR_INIT(runtime_processes_await_answer);
@@ -18,6 +19,7 @@ cJSON *host_await_session_environment(const host_context *context, const char *h
     argument.host_id = host_id;
     argument.pid = (int64_t)pid;
     argument.timeout_milliseconds = (int64_t)host_ready_timeout_milliseconds();
+    argument.planned = planned;
     spisor_status status = processes->await_ready(processes->context, &argument, &answer, &declined);
     cJSON *environment =
         status == SPISOR_OK ? host_variables_json(answer.environment, answer.environment_count) : NULL;
@@ -25,6 +27,14 @@ cJSON *host_await_session_environment(const host_context *context, const char *h
     processes->release_await_answer(processes->context, &answer);
     processes->release_refusal(processes->context, &declined);
     return environment;
+}
+
+cJSON *host_await_session_environment(const host_context *context, const char *host_id, double pid, cJSON **refusal) {
+    return awaited(context, host_id, pid, 0, refusal);
+}
+
+cJSON *host_await_session_planned(const host_context *context, const char *host_id, double pid, cJSON **refusal) {
+    return awaited(context, host_id, pid, 1, refusal);
 }
 
 static int is_same_name(const char *left, const char *right) {

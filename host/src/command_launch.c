@@ -185,12 +185,19 @@ static cJSON *application_arguments(int count, char **arguments) {
     return list;
 }
 
-/** What layer, held as pids records it, publishes once ready; NULL with *refusal set as the await refuses. */
-static cJSON *published_by(const host_context *context, const cJSON *layer, const cJSON *pids, cJSON **refusal) {
+/**
+ * What layer, held as pids records it, publishes once ready, or once planned when planned is 1; NULL with *refusal set
+ * as the await refuses.
+ */
+static cJSON *published_by(const host_context *context, const cJSON *layer, const cJSON *pids, int planned,
+                           cJSON **refusal) {
     const char *identity = host_text(layer, "hostId");
     const cJSON *pid = cJSON_GetObjectItemCaseSensitive(pids, identity);
-    return cJSON_IsNumber(pid) ? host_await_session_environment(context, identity, pid->valuedouble, refusal)
-                               : cJSON_CreateObject();
+    if (!cJSON_IsNumber(pid)) {
+        return cJSON_CreateObject();
+    }
+    return planned ? host_await_session_planned(context, identity, pid->valuedouble, refusal)
+                   : host_await_session_environment(context, identity, pid->valuedouble, refusal);
 }
 
 /** An object referring to the starts from index first up to, not including, end; NULL when memory runs out. */
@@ -215,34 +222,58 @@ static int hold_between(const host_context *context, const cJSON *starts, int fi
     return held;
 }
 
+/** Whether layer, held as pids records it, published within the deadline what planned asks; 0 with *refusal set. */
+static int has_published(const host_context *context, const cJSON *layer, const cJSON *pids, int planned,
+                         cJSON **refusal) {
+    cJSON *published = published_by(context, layer, pids, planned, refusal);
+    cJSON_Delete(published);
+    return published != NULL;
+}
+
 /**
- * Holds every start for holder, the background hosts and the front door's layer first, then each other layer once the
- * one before it is ready, and answers the environment the front door publishes; NULL with *refusal set when a hold is
- * refused, a layer publishes a refusal or is not ready in time, nothing then held.
+ * Holds the background hosts and the front door's layer, *front_held set once they are, then each other layer once the
+ * one before it published that its run is planned; 0 with *refusal set when a hold is refused or a layer publishes a
+ * refusal or is not planned in time.
  *
- * @implNote The other layer starts only once the front door's is ready: only the front door's session start applies
- * updates, and the other reuses the run it records, which exists once it is ready.
+ * @implNote Planned, not ready: only the front door's session start applies updates and makes the session's
+ * crossings, and every other layer reuses what it recorded, which exists once it is planned, while a layer importing
+ * from a later one waits in its start for that one to be ready.
+ */
+static int held_once_planned(const host_context *context, const cJSON *starts, const cJSON *layers, double holder,
+                             cJSON *pids, int *front_held, cJSON **refusal) {
+    int layer_count = cJSON_GetArraySize(layers);
+    int front_end = cJSON_GetArraySize(starts) - (layer_count > 1 ? layer_count - 1 : 0);
+    int held = hold_between(context, starts, 0, front_end, holder, pids, refusal);
+    *front_held = held;
+    for (int index = 0; held && index < layer_count; index++) {
+        held = (index == 0 || hold_between(context, starts, front_end + index - 1, front_end + index, holder, pids,
+                                           refusal)) &&
+               (layer_count == 1 || has_published(context, cJSON_GetArrayItem(layers, index), pids, 1, refusal));
+    }
+    return held;
+}
+
+/**
+ * Holds every start for holder as held_once_planned does, then waits for each layer to be ready, the last started
+ * first, and answers the environment the front door publishes; NULL with *refusal set when a hold is refused, a layer
+ * publishes a refusal or is not ready in time, nothing then held.
+ *
+ * @implNote The last first, so an exporter's own refusal is reported before the importer's that names it.
  */
 static cJSON *held_and_ready(const host_context *context, const cJSON *starts, const cJSON *layers, double holder,
                              cJSON **refusal) {
     int layer_count = cJSON_GetArraySize(layers);
-    int front_end = cJSON_GetArraySize(starts) - (layer_count > 1 ? layer_count - 1 : 0);
     cJSON *pids = cJSON_CreateObject();
-    int held = pids != NULL && hold_between(context, starts, 0, front_end, holder, pids, refusal);
-    cJSON *published = !held ? NULL
-                       : layer_count == 0 ? cJSON_CreateObject()
-                                          : published_by(context, cJSON_GetArrayItem(layers, 0), pids, refusal);
-    for (int index = 1; published != NULL && index < layer_count; index++) {
-        cJSON *other = hold_between(context, starts, front_end + index - 1, front_end + index, holder, pids, refusal)
-                           ? published_by(context, cJSON_GetArrayItem(layers, index), pids, refusal)
-                           : NULL;
-        if (other == NULL) {
-            cJSON_Delete(published);
-            published = NULL;
-        }
-        cJSON_Delete(other);
+    int front_held = 0;
+    int held = pids != NULL && held_once_planned(context, starts, layers, holder, pids, &front_held, refusal);
+    int ready = held;
+    for (int index = layer_count - 1; ready && index > 0; index--) {
+        ready = has_published(context, cJSON_GetArrayItem(layers, index), pids, 0, refusal);
     }
-    if (held && published == NULL) {
+    cJSON *published = !ready ? NULL
+                       : layer_count == 0 ? cJSON_CreateObject()
+                                          : published_by(context, cJSON_GetArrayItem(layers, 0), pids, 0, refusal);
+    if (front_held && published == NULL) {
         host_release_all(context, starts, holder);
     }
     cJSON_Delete(pids);
