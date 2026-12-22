@@ -18,11 +18,10 @@
 #include "launch_session.h"
 #include "session_ready.h"
 
-/** What the launch watches while the application runs: its session, and its own run with how long since its stamp. */
+/** What the launch keeps while the application runs: its session, and its own run, which it stamps. */
 typedef struct launch_watch {
     launch_session *session;
     own_run run;
-    unsigned since_stamp;
 } launch_watch;
 
 /** The application's binary on the PATH, refused naming how to put it there. */
@@ -149,16 +148,12 @@ static cJSON *starts_of(const host_context *context, const char *loader_id, cons
 static void hold_for_application(double pid, void *context) {
     launch_watch *watched = context;
     host_hold_for_application(watched->session, pid);
+    host_start_watching(watched->session);
 }
 
-static void watch_launch(void *context) {
+static void stamp_run(void *context) {
     launch_watch *watched = context;
-    watched->since_stamp += HOST_SESSION_WATCH_MILLISECONDS;
-    if (watched->since_stamp >= HOST_OWN_RUN_INTERVAL_MILLISECONDS) {
-        watched->since_stamp = 0;
-        host_stamp_own_run(&watched->run);
-    }
-    host_watch_session(watched->session);
+    host_stamp_own_run(&watched->run);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -175,11 +170,10 @@ static cJSON *application_arguments(int count, char **arguments) {
 static int run_application(launch_session *session, const char *binary, const cJSON *arguments,
                            const cJSON *environment) {
     cJSON *refusal = NULL;
-    launch_watch watched = {session, {NULL, NULL, NULL}, 0};
+    launch_watch watched = {session, {NULL, NULL, NULL}};
     host_start_own_run(&watched.run, session->context);
-    int watches = session->crosses || watched.run.record != NULL;
-    host_child_watch watch = {hold_for_application, watches ? watch_launch : NULL, HOST_SESSION_WATCH_MILLISECONDS,
-                              &watched};
+    host_child_watch watch = {hold_for_application, watched.run.record != NULL ? stamp_run : NULL,
+                              HOST_OWN_RUN_INTERVAL_MILLISECONDS, &watched};
     int exit_code = 1;
     int ran = host_run_child(binary, arguments, environment, &watch, &exit_code, &refusal);
     host_finish_own_run(&watched.run);

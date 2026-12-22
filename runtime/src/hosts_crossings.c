@@ -98,13 +98,20 @@ static int provided_before(const cJSON *described, const cJSON *plugin, const ch
     return 0;
 }
 
-/** Adds an edge into consumer from the first provider of capability in each other language; 0 out of memory. */
-static int add_edges_of(cJSON *edges, const cJSON *described, const cJSON *consumer, const char *capability) {
+/**
+ * Adds an edge into consumer from the first provider of capability in each other language the session has a layer of; 0
+ * out of memory.
+ */
+static int add_edges_of(cJSON *edges, const runtime_crossing_session *session, const cJSON *consumer,
+                        const char *capability) {
+    const cJSON *described = session->described;
     const char *language = runtime_json_text(consumer, "language");
     int required = runtime_provider_elsewhere(described, capability, language) != NULL;
     const cJSON *provider;
     cJSON_ArrayForEach(provider, described) {
-        int other = runtime_json_text(provider, "language") != NULL && !is_written_in(provider, language) &&
+        const char *written = runtime_json_text(provider, "language");
+        int other = written != NULL && !is_written_in(provider, language) &&
+                    cJSON_GetObjectItemCaseSensitive(session->left_out, written) == NULL &&
                     provides(provider, capability) && !provided_before(described, provider, capability);
         if (other && !add_edge(edges, consumer, capability, provider, required)) {
             return 0;
@@ -114,15 +121,15 @@ static int add_edges_of(cJSON *edges, const cJSON *described, const cJSON *consu
 }
 
 /** Every crossing the session's plugins need, as add_edge records them; NULL when memory runs out. */
-static cJSON *session_edges(const cJSON *described) {
+static cJSON *session_edges(const runtime_crossing_session *session) {
     cJSON *edges = cJSON_CreateArray();
     const cJSON *plugin;
-    cJSON_ArrayForEach(plugin, described) {
+    cJSON_ArrayForEach(plugin, session->described) {
         const char *language = runtime_json_text(plugin, "language");
         const cJSON *capability;
         cJSON_ArrayForEach(capability, cJSON_GetObjectItemCaseSensitive(plugin, "consumes")) {
             const char *name = cJSON_GetStringValue(capability);
-            if (edges != NULL && language != NULL && name != NULL && !add_edges_of(edges, described, plugin, name)) {
+            if (edges != NULL && language != NULL && name != NULL && !add_edges_of(edges, session, plugin, name)) {
                 cJSON_Delete(edges);
                 edges = NULL;
             }
@@ -483,7 +490,7 @@ static cJSON *crossings_of(const cJSON *planned, const char *language) {
 }
 
 cJSON *runtime_plan_crossings(const runtime_crossing_session *session, cJSON **refusal) {
-    cJSON *edges = session_edges(session->described);
+    cJSON *edges = session_edges(session);
     cJSON *planned = NULL;
     const cJSON *cycle = NULL;
     cJSON *crossings = NULL;

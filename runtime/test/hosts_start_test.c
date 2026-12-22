@@ -16,6 +16,8 @@
 #include "hosts_crossings.h"
 #include "processes_ready.h"
 #include "session_endpoint.h"
+#include "session_repairs.h"
+#include "session_wire.h"
 #include "text_copy.h"
 
 #if defined(_WIN32)
@@ -1344,7 +1346,7 @@ static void run_layer(const char *identity, const cJSON *started) {
     double self = (double)current_process_id();
     runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1};
     runtime_processes_publication publication = {
-        state, identity, self, NULL, NULL, NULL, 1, value_at(started, "plan/crossings/session"), NULL};
+        state, identity, self, NULL, NULL, NULL, 1, value_at(started, "plan/crossings/session"), NULL, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
     CHECK(runtime_processes_ready(&publication, &refusal));
@@ -1384,6 +1386,41 @@ static void a_front_door_starting_beside_a_living_exporter_joins_it(void) {
     cJSON_Delete(exporter);
     runtime_hosts_start_undo(value_at(first.tree, "plan"));
     cJSON_Delete(first.tree);
+    finish_base();
+}
+
+/** Installed while a window is open, so the front door that runs was started when no layer of its language was needed. */
+static void a_layer_the_session_was_started_without_waits(void) {
+    lay_out_crossing_world("start-crossing-late", PROVIDER_CONTRACT);
+    cJSON *refusal = NULL;
+    cJSON *late = start_fixture_layer(&refusal);
+    CHECK(late == NULL && cJSON_IsTrue(value_at(refusal, "waits")));
+    expect_refusal_containing(refusal, "compiled-provider", "the plugin that waits");
+    char *path = runtime_joined(state, "processes/" FIXTURE_IDENTITY ".ready.json");
+    cJSON *record = read_json_file(path);
+    CHECK(cJSON_IsTrue(value_at(record, "waits")));
+    spisor_memory_release(path);
+    cJSON_Delete(record);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
+static void a_front_door_starts_without_a_layer_that_stays_away(void) {
+    lay_out_crossing_world("start-crossing-away", PROVIDER_CONTRACT);
+    runtime_session_place place = {state, TEST_HOST, TYPESCRIPT, NULL};
+    cJSON *refusal = NULL;
+    cJSON *wire = runtime_new_session_wire(&refusal);
+    CHECK(runtime_set_layer_away(wire, FIXTURE, "it crashed too often"));
+    CHECK(runtime_write_session_wire(&place, wire, &refusal));
+    catalog_answer front = start_front_door();
+    expect_success(front, "a front door without its provider's layer");
+    CHECK(value_at(front.tree, "plan/crossings") == NULL);
+    CHECK(runtime_forget_session_wire(&place, &refusal));
+    CHECK(!exists_in(state, "wire/" TEST_HOST ".json"));
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
+    cJSON_Delete(front.tree);
+    cJSON_Delete(wire);
+    cJSON_Delete(refusal);
     finish_base();
 }
 
@@ -1456,8 +1493,8 @@ static void layers_importing_many_capabilities_of_each_other_are_refused_at_once
     cJSON_AddItemToObject(described, "front", plugin_in(TYPESCRIPT, NULL, "b", 1));
     cJSON_AddItemToObject(described, "second", plugin_in(FIXTURE, "b", "c", MANY_CAPABILITIES));
     cJSON_AddItemToObject(described, "third", plugin_in("third", "c", "b", MANY_CAPABILITIES));
-    runtime_crossing_session front = {described, TYPESCRIPT, cache};
-    runtime_crossing_session second = {described, FIXTURE, cache};
+    runtime_crossing_session front = {described, TYPESCRIPT, cache, NULL};
+    runtime_crossing_session second = {described, FIXTURE, cache, NULL};
     cJSON *refusal = NULL;
     double since = runtime_now_milliseconds();
     cJSON *planned = runtime_plan_crossings(&front, &refusal);
@@ -1577,6 +1614,8 @@ int main(void) {
     a_front_door_with_a_long_state_folder_starts();
     a_killed_session_s_socket_is_removed_by_the_next();
     a_front_door_starting_beside_a_living_exporter_joins_it();
+    a_layer_the_session_was_started_without_waits();
+    a_front_door_starts_without_a_layer_that_stays_away();
     crossings_no_consumer_needs_never_make_layers_wait_for_each_other();
     layers_importing_many_capabilities_of_each_other_are_refused_at_once();
     a_contract_of_a_library_no_layer_loads_is_not_published();

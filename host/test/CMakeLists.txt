@@ -78,15 +78,18 @@ if(WIN32)
 else()
     target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads)
 endif()
-host_test(session_life_test)
-target_compile_definitions(session_life_test PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
-    NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>" NUMBERS_LATER_LIBRARY_PATH="$<TARGET_FILE:session_numbers_later>"
-    NUMBERS_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/session/library.json")
-add_dependencies(session_life_test session_numbers session_numbers_later session_numbers_plugin stage_bundle)
-set_tests_properties(host_session_life_test PROPERTIES TIMEOUT 900)
-if(WIN32)
-    target_link_libraries(session_life_test PRIVATE Ws2_32)
-endif()
+foreach(name session_life_test session_repair_test)
+    host_test(${name})
+    target_compile_definitions(${name} PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
+        NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>"
+        NUMBERS_LATER_LIBRARY_PATH="$<TARGET_FILE:session_numbers_later>"
+        NUMBERS_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/session/library.json")
+    add_dependencies(${name} session_numbers session_numbers_later session_numbers_plugin stage_bundle)
+    set_tests_properties(host_${name} PROPERTIES TIMEOUT 1800)
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE Ws2_32)
+    endif()
+endforeach()
 
 host_test(c_plugin_http_test)
 
@@ -117,7 +120,7 @@ target_compile_definitions(out_of_memory_launch_session_test PRIVATE
     SESSION_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 spisor_strict_warnings(out_of_memory_launch_session_test)
 add_test(NAME out_of_memory_launch_session_test COMMAND out_of_memory_launch_session_test)
-set_tests_properties(out_of_memory_launch_session_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_launch_session_test PROPERTIES TIMEOUT 3600)
 host_test(ui_command_test)
 host_test(hook_test)
 host_test(install_command_test)

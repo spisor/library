@@ -108,7 +108,7 @@ static spisor_status publish(const runtime_host_run *run, const cJSON *environme
     cJSON *json_refusal = NULL;
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(),
                                                  environment, refused, fix, 0,
-                                                 runtime_run_session(run), warnings};
+                                                 runtime_run_session(run), warnings, 0};
     return runtime_processes_ready(&publication, &json_refusal) ? SPISOR_OK
                                                                 : runtime_refuse_json(refusal, json_refusal);
 }
@@ -419,7 +419,11 @@ static spisor_status watch_session(runtime_host_run *run, int64_t now, int *turn
     runtime_session_change change = runtime_run_watches_session(run, &lost);
     const char *parts[4] = {"the ", lost, " layer it imports from has ended, and a run connects to it only once, so this "
                                           "run ends too: ", run->run_id};
+    const char *less[4] = {"the ", lost, " layer it imports from has ended, so calls to it fail from now on: ", run->run_id};
     *turn_due = *turn_due || change == RUNTIME_SESSION_REPLACED;
+    if (change == RUNTIME_SESSION_LESS) {
+        log_warning(run, now, less, 4);
+    }
     if (change != RUNTIME_SESSION_LOST) {
         return SPISOR_OK;
     }

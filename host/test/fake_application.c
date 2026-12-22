@@ -25,7 +25,7 @@
 #define EXIT_CODE_VARIABLE "FAKE_APPLICATION_EXIT_CODE"
 /** The variable naming the tag of a child the fake application starts first, as a console program does by default. */
 #define CHILD_VARIABLE "FAKE_APPLICATION_CHILD"
-#define LONGEST_LIFE_MILLISECONDS 60000
+#define LONGEST_LIFE_MILLISECONDS 600000
 
 #if defined(_WIN32)
 

@@ -14,6 +14,7 @@
 #include "launch_session.h"
 #include "processes_ready.h"
 #include "scratch_directory.h"
+#include "session_repair.h"
 #include "session_wire.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
@@ -31,12 +32,17 @@
 /**
  * @file
  * Fails every allocation of a launch joining a session, holding it for its application, watching it and leaving it,
- * and of one whose exporter ended and cannot be started again, requiring each to answer as a clean run does or to say
- * nothing but out of memory, and nothing left allocated. The living layers are this process, so no process starts.
+ * of one whose exporter ended and cannot be started again, and of a watch that finds its exporter ended, one its front
+ * door needs or not, requiring each to answer as a clean run does or to say nothing but out of memory, and nothing left
+ * allocated. The living layers are this process, so no process starts.
  */
 
 #define FRONT "loader"
 #define EXPORTER "loader.fixture-two"
+/** An id no system gives a process. */
+#define NO_PROCESS 4294967294.0
+#define WATCHED_LOOKS 3
+#define NO_START "\"executable\": \"" NO_EXECUTABLE "\", \"arguments\": []"
 
 static char state[1024];
 static allocation_failure_mode failure_mode;
@@ -47,17 +53,22 @@ static cJSON *parsed_json(const char *text) {
     return tree;
 }
 
-static void run_layer(const char *identity, const cJSON *session) {
+/** Has identity's layer run as pid, held by this process. */
+static void run_layer_as(const char *identity, double pid, const cJSON *session) {
     char *problem = NULL;
     char *path = runtime_holders_path(state, identity, ".json", &problem);
     double self = (double)current_process_id();
-    runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1};
-    runtime_processes_publication publication = {state, identity, self, NULL, NULL, NULL, 0, session, NULL};
+    runtime_holders_record record = {pid, runtime_now_milliseconds(), 5000, &self, 1};
+    runtime_processes_publication publication = {state, identity, pid, NULL, NULL, NULL, 0, session, NULL, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
     CHECK(runtime_processes_ready(&publication, &refusal));
     cJSON_Delete(refusal);
     spisor_memory_release(path);
+}
+
+static void run_layer(const char *identity, const cJSON *session) {
+    run_layer_as(identity, (double)current_process_id(), session);
 }
 
 static void end_layer(const char *identity) {
@@ -66,22 +77,56 @@ static void end_layer(const char *identity) {
     remove(path);
 }
 
-/** Lays a front door importing from an exporter beside it, the exporter ended unless exporter_lives. */
-static void lay_session(const runtime_session_place *place, int exporter_lives) {
+/** The exporter's last record as a process wrote it that no longer runs, laid ahead since writing it allocates. */
+static void crash_exporter(void) {
+    char ready[1200];
+    char left[1200];
+    snprintf(ready, sizeof ready, "%s/processes/%s.ready.json", state, EXPORTER);
+    snprintf(left, sizeof left, "%s/left.ready.json", state);
+    remove(ready);
+    CHECK(rename(left, ready) == 0);
+    end_layer(EXPORTER);
+}
+
+static void lay_crashed_record(const cJSON *session) {
+    char ready[1200];
+    char left[1200];
+    snprintf(ready, sizeof ready, "%s/processes/%s.ready.json", state, EXPORTER);
+    snprintf(left, sizeof left, "%s/left.ready.json", state);
+    run_layer_as(EXPORTER, NO_PROCESS, session);
+    remove(left);
+    CHECK(rename(ready, left) == 0);
+}
+
+static void remove_wire(void) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/wire/%s.json", state, FRONT);
+    remove(path);
+}
+
+/** What becomes of the exporter: it lives, ended before the launch, or ends once the launch is open. */
+typedef enum exporter_fate { EXPORTER_LIVES, EXPORTER_ENDED, EXPORTER_ENDS, NEEDED_EXPORTER_ENDS } exporter_fate;
+
+/** Lays a front door importing from an exporter beside it. */
+static void lay_session(const runtime_session_place *place, exporter_fate fate) {
     cJSON *languages = parsed_json("[\"fixture-two\"]");
     cJSON *refusal = NULL;
-    cJSON *front = parsed_json("{\"imports\": [], \"run\": {}}");
+    cJSON *front = parsed_json("{\"imports\": [], \"required\": [], \"run\": {}}");
     cJSON *exporter = parsed_json("{\"imports\": [], \"run\": {}, \"uncrossed\": true}");
     cJSON *wire = runtime_make_session_wire(place, languages, &refusal);
     CHECK(wire != NULL && refusal == NULL);
     const char *endpoint = cJSON_GetStringValue(
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(wire, "endpoints"), "fixture-two"));
     cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(front, "imports"), cJSON_CreateString(endpoint));
+    if (fate == NEEDED_EXPORTER_ENDS || fate == EXPORTER_ENDED) {
+        cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(front, "required"), cJSON_CreateString(endpoint));
+    }
     cJSON_AddStringToObject(exporter, "listens", endpoint);
     run_layer(FRONT, front);
+    lay_crashed_record(exporter);
     run_layer(EXPORTER, exporter);
-    if (!exporter_lives) {
-        end_layer(EXPORTER);
+    if (fate == EXPORTER_ENDED) {
+        crash_exporter();
     }
     cJSON_Delete(wire);
     cJSON_Delete(exporter);
@@ -90,16 +135,33 @@ static void lay_session(const runtime_session_place *place, int exporter_lives) 
     cJSON_Delete(refusal);
 }
 
-/** Opens, holds, watches and leaves the session: 1 opened, 0 refused, -1 out of memory. */
-static int run_launch(const host_context *context, const cJSON *starts, const cJSON *layers) {
+static int ends_while_watched(exporter_fate fate) {
+    return fate == EXPORTER_ENDS || fate == NEEDED_EXPORTER_ENDS;
+}
+
+/**
+ * Opens, holds, watches and leaves the session: 1 opened, 0 refused, -1 out of memory. The allocation at attempt fails,
+ * counted from the launch, or from the exporter's end when it ends while watched.
+ */
+static int run_launch(const host_context *context, const cJSON *starts, const cJSON *layers, exporter_fate fate,
+                      uint64_t attempt) {
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = FRONT, .starts = starts, .layers = layers,
                               .holder = (double)current_process_id()};
+    if (!ends_while_watched(fate)) {
+        fail_allocation(failure_mode, attempt);
+    }
     int opened = host_open_session(&session, &refusal);
     int answered = opened ? 1 : refusal != NULL ? 0 : -1;
     if (opened) {
         host_hold_for_application(&session, (double)current_process_id());
-        host_watch_session(&session);
+        if (ends_while_watched(fate)) {
+            crash_exporter();
+            fail_allocation(failure_mode, attempt);
+        }
+        for (int look = 0; look < (ends_while_watched(fate) ? WATCHED_LOOKS : 1); look++) {
+            host_watch_session(&session);
+        }
         host_close_session(&session);
     }
     cJSON_Delete(refusal);
@@ -107,15 +169,15 @@ static int run_launch(const host_context *context, const cJSON *starts, const cJ
 }
 
 static void every_failure_of(const char *label, const host_context *context, const cJSON *starts, const cJSON *layers,
-                             int exporter_lives, int expected) {
+                             exporter_fate fate, int expected) {
     runtime_session_place place = {state, FRONT, "c", context->environment};
     uint64_t attempt = 0;
     int ran_whole = 0;
     while (check_failures == 0 && !ran_whole) {
-        lay_session(&place, exporter_lives);
+        remove_wire();
+        lay_session(&place, fate);
         int64_t baseline = spisor_memory_live_blocks();
-        fail_allocation(failure_mode, attempt);
-        int answered = run_launch(context, starts, layers);
+        int answered = run_launch(context, starts, layers, fate, attempt);
         ran_whole = attempt > 0 && !spisor_memory_failed();
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline || (answered != expected && (attempt == 0 || answered != -1))) {
@@ -137,13 +199,14 @@ int main(void) {
     start_empty_directory(state);
     context.state = state;
     context.environment = parsed_json("{}");
-    cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\"}, "
-                                "{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\"}]");
-    cJSON *starts = parsed_json("{\"" FRONT "\": {\"executable\": \"" NO_EXECUTABLE "\", \"arguments\": []}, "
-                                "\"" EXPORTER "\": {\"executable\": \"" NO_EXECUTABLE "\", \"arguments\": []}}");
+    cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\", " NO_START "}, "
+                                "{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\", " NO_START "}]");
+    cJSON *starts = parsed_json("{\"" FRONT "\": {" NO_START "}, \"" EXPORTER "\": {" NO_START "}}");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
-        every_failure_of("a launch joining a session", &context, starts, layers, 1, 1);
-        every_failure_of("a launch whose exporter cannot start", &context, starts, layers, 0, 0);
+        every_failure_of("a launch joining a session", &context, starts, layers, EXPORTER_LIVES, 1);
+        every_failure_of("a launch whose exporter cannot start", &context, starts, layers, EXPORTER_ENDED, 0);
+        every_failure_of("a watch whose exporter ended", &context, starts, layers, EXPORTER_ENDS, 1);
+        every_failure_of("a watch whose needed exporter ended", &context, starts, layers, NEEDED_EXPORTER_ENDS, 1);
     }
     cJSON_Delete(starts);
     cJSON_Delete(layers);

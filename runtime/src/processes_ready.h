@@ -8,7 +8,8 @@
  * application is started with (NULL for none), or, with refused and fix, that it cannot serve, environment then NULL,
  * or, with planned 1 and the rest NULL, that its run is planned and recorded, so a later layer may start beside it.
  * session is what a layer crossing into others tells them of itself (session_layers.h) and warnings an array of texts
- * the launch shows its user, NULL for none, beside any of them.
+ * the launch shows its user, NULL for none, beside any of them. waits is 1 beside a refusal of a layer that only came too
+ * late for the session that runs, which goes on without it.
  */
 typedef struct runtime_processes_publication {
     const char *state;
@@ -20,14 +21,16 @@ typedef struct runtime_processes_publication {
     int planned;
     const cJSON *session;
     const cJSON *warnings;
+    int waits;
 } runtime_processes_publication;
 
 /**
- * processes' ready: publishes the publication by writing state/processes/<host_id>.ready.json whole, as {pid,
- * publishedAt, environment} for a ready host, {pid, publishedAt, refused, fix} for a refused one and {pid, publishedAt,
- * planned: true} for a planned one, publishedAt the time it was written in milliseconds, with session and warnings when
- * the publication carries them. A host publishes
- * on every start, so a launch can tell a host that has nothing to publish from one that has not finished starting.
+ * processes' ready: publishes the publication by writing state/processes/<host_id>.ready.json whole, as {pid, started,
+ * publishedAt, environment} for a ready host, {pid, started, publishedAt, refused, fix, waits?} for a refused one and
+ * {pid, started, publishedAt, planned: true} for a planned one, started what runtime_process_start answers of pid, absent
+ * where it answers nothing, and publishedAt the time it was written in milliseconds, with session and warnings when the
+ * publication carries them. A host publishes on every start, so a launch can tell a host that has nothing to publish
+ * from one that has not finished starting.
  * 1 when written; 0 with *refusal set when it could not be, or NULL when memory ran out.
  *
  * @implNote Replaced at once, so a reader never sees half a record, and the record names its pid, so
@@ -37,7 +40,7 @@ int runtime_processes_ready(const runtime_processes_publication *publication, cJ
 
 /**
  * Publishes, as processes.ready does, that the session host host_id running as this process cannot serve,
- * refused and fix being refusal's message and fix. 1 when the record was written.
+ * refused, fix and waits being refusal's message, fix and waits. 1 when the record was written.
  */
 int runtime_publish_ready_refusal(const char *state, const char *host_id, const cJSON *refusal);
 

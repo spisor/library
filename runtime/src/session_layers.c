@@ -132,11 +132,21 @@ int runtime_is_layer_whole(const runtime_session_layer *layer, const char *langu
            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(session, "uncrossed")) || runtime_is_endpoint_open(listens);
 }
 
+int runtime_is_writer_running(const cJSON *record) {
+    double pid = runtime_number_or_nan(record, "pid");
+    double started = runtime_number_or_nan(record, "started");
+    return isnan(started) ? runtime_process_is_alive(pid) : runtime_is_process(pid, started);
+}
+
+int runtime_requires_endpoint(const runtime_session_layer *layer, const char *endpoint) {
+    return names_endpoint(cJSON_GetObjectItemCaseSensitive(runtime_layer_session(layer), "required"), endpoint);
+}
+
 int runtime_imports_from(const char *state, const char *identity, const char *endpoint) {
     int out_of_memory = 0;
     cJSON *record = runtime_read_ready_record(state, identity, &out_of_memory);
     const cJSON *session = cJSON_GetObjectItemCaseSensitive(record, "session");
-    int imports = out_of_memory || (runtime_process_is_alive(runtime_number_or_nan(record, "pid")) &&
+    int imports = out_of_memory || (runtime_is_writer_running(record) &&
                                     names_endpoint(cJSON_GetObjectItemCaseSensitive(session, "imports"), endpoint));
     cJSON_Delete(record);
     return imports;

@@ -7,8 +7,10 @@
 /**
  * @file
  * A SERVE run among the other layers of its session, when its plan crosses into them: it waits for the layers it
- * imports from, finds whether each of its crossings can be called, ends when a layer it imports from is lost, since the
- * host program connects to each once and never again, and stays while a layer importing from it runs.
+ * imports from, finds whether each of its crossings can be called, and stays while a layer importing from it runs. The
+ * host program connects to each layer once and never again, so calls to one that ended fail from then on. The run goes on
+ * all the same when its plugins have other providers, and for as long as a launch repairs the lost layer or gave it up
+ * and said so (session_repairs.h); else it ends, so its application is refused rather than served without a word.
  */
 
 /** How often a run that crosses looks at the layers it depends on. */
@@ -48,7 +50,9 @@ typedef enum runtime_session_change {
     RUNTIME_SESSION_KEPT,
     /** Another process runs this layer now. */
     RUNTIME_SESSION_REPLACED,
-    /** A layer the run imports from ended, *lost its language. */
+    /** A layer the run imports from ended, *lost its language, and the run goes on without it. */
+    RUNTIME_SESSION_LESS,
+    /** A layer the run cannot do without ended, *lost its language, and nobody repairs it. */
     RUNTIME_SESSION_LOST
 } runtime_session_change;
 

@@ -587,7 +587,7 @@ static int may_cross(const start_context *context) {
 static int add_crossings(const start_context *context, cJSON *plan, const cJSON *described, cJSON **refusal) {
     runtime_session_place place = {context->state, context->argument.host_id, context->front_door,
                                    context->argument.environment};
-    runtime_crossing_session session = {described, context->argument.layer_language, context->cache};
+    runtime_crossing_session session = {described, context->argument.layer_language, context->cache, NULL};
     return runtime_add_session_crossings(&place, &session, is_front_door_session(context), plan, refusal);
 }
 

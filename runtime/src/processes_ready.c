@@ -17,6 +17,7 @@
 #include "node_json_file.h"
 #include "pause.h"
 #include "prepared_undo.h"
+#include "process_alive.h"
 #include "processes_holders.h"
 #include "spisor/status.h"
 #include "spisor/file.h"
@@ -57,11 +58,19 @@ static int add_copy(cJSON *record, const char *name, const cJSON *value) {
     return value == NULL || runtime_add_owned(record, name, cJSON_Duplicate(value, 1));
 }
 
+/** Adds when the publishing process started, by which its id is told from a later process's; 0 out of memory. */
+static int add_started(cJSON *record, double pid) {
+    double started = runtime_process_start(pid);
+    return started == 0 || cJSON_AddNumberToObject(record, "started", started) != NULL;
+}
+
 static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && cJSON_AddNumberToObject(record, "pid", publication->pid) != NULL &&
+                add_started(record, publication->pid) &&
                 cJSON_AddNumberToObject(record, "publishedAt", runtime_now_milliseconds()) != NULL &&
                 (!publication->planned || cJSON_AddTrueToObject(record, "planned") != NULL) &&
+                (!publication->waits || cJSON_AddTrueToObject(record, "waits") != NULL) &&
                 runtime_json_add_text(record, "refused", publication->refused) &&
                 runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication) &&
                 add_copy(record, "session", publication->session) && add_copy(record, "warnings", publication->warnings);
@@ -106,6 +115,7 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
         0,
         NULL,
         NULL,
+        cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(refusal, "waits")),
     };
     cJSON *publication_refused = NULL;
     int published = publication.refused != NULL && publication.fix != NULL &&

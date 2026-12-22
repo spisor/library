@@ -16,11 +16,11 @@
 #include "random_value.h"
 #include "session_endpoint.h"
 #include "session_layers.h"
+#include "session_repairs.h"
 #include "spisor/file.h"
 
 #define WIRE_FOLDER "wire"
 #define RECORD_EXTENSION ".json"
-#define WIRE_FIX "start the loader again with spisor-host launch, which makes the session's crossings first"
 #define RECORD_FIX "check that SPISOR_STATE names a writable folder, then try again"
 #define RANDOM_WORD_LENGTH 16
 
@@ -114,18 +114,25 @@ static spisor_status write_record(const char *path, const cJSON *record) {
     return status;
 }
 
-/** Writes record, or removes it once it names no endpoint; 0 with *refusal set or out of memory. */
-static int is_recorded(const runtime_session_place *place, const cJSON *record, cJSON **refusal) {
+int runtime_write_session_wire(const runtime_session_place *place, const cJSON *record, cJSON **refusal) {
     char *path = record_path(place);
-    int empty = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "endpoints")) == 0;
-    spisor_status status = path == NULL ? SPISOR_OUT_OF_MEMORY
-                           : !empty    ? write_record(path, record)
+    int empty = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "endpoints")) == 0 &&
+                cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "repairs")) == 0;
+    char *folder = path == NULL ? NULL : wire_folder(place);
+    if (folder != NULL && !empty && !runtime_make_users_folder(folder, refusal)) {
+        spisor_memory_release(folder);
+        spisor_memory_release(path);
+        return 0;
+    }
+    spisor_status status = folder == NULL ? SPISOR_OUT_OF_MEMORY
+                           : !empty      ? write_record(path, record)
                            : spisor_remove_file_in_place(path) ? SPISOR_OK
                                                                : SPISOR_REFUSED;
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"the session's wire record could not be written at ", path};
         *refusal = runtime_cache_refusal(parts, 2, RECORD_FIX);
     }
+    spisor_memory_release(folder);
     spisor_memory_release(path);
     return status == SPISOR_OK;
 }
@@ -150,11 +157,18 @@ static int belongs(const runtime_session_place *place, const char *language, con
     return read ? whole : -1;
 }
 
-/** Drops from endpoints the first layer that does not belong: 1 when one was, 0 when each does, -1 out of memory. */
-static int dropped_one(const runtime_session_place *place, cJSON *endpoints, const cJSON *needs) {
+/**
+ * Drops from record's endpoints the first layer that does not belong: 1 when one was, 0 when each does, -1 out of memory.
+ *
+ * @implNote Without needs a layer under repair keeps its endpoint though nothing listens there, since those that
+ * imported from it still name it and go on without it.
+ */
+static int dropped_one(const runtime_session_place *place, cJSON *record, const cJSON *needs) {
+    cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(record, "endpoints");
     cJSON *endpoint;
     cJSON_ArrayForEach(endpoint, endpoints) {
-        int belonging = belongs(place, endpoint->string, endpoints, needs);
+        int repaired = needs == NULL && runtime_repair_of(record, endpoint->string) != RUNTIME_REPAIR_NONE;
+        int belonging = repaired ? 1 : belongs(place, endpoint->string, endpoints, needs);
         if (belonging < 0) {
             return -1;
         }
@@ -177,16 +191,37 @@ int runtime_settle_session_wire(const runtime_session_place *place, const cJSON 
         return !out_of_memory;
     }
     while (dropped > 0) {
-        dropped = dropped_one(place, cJSON_GetObjectItemCaseSensitive(record, "endpoints"), needs);
+        dropped = dropped_one(place, record, needs);
         changed = changed || dropped > 0;
     }
-    int settled = dropped == 0 && (!changed || is_recorded(place, record, refusal));
+    int settled = dropped == 0 && (!changed || runtime_write_session_wire(place, record, refusal));
     cJSON_Delete(record);
     return settled;
 }
 
-/** A record of a new secret naming no endpoint yet; NULL with *refusal set or out of memory. */
-static cJSON *new_record(cJSON **refusal) {
+int runtime_forget_session_wire(const runtime_session_place *place, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *record = runtime_session_wire(place, &out_of_memory);
+    cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(record, "endpoints");
+    const cJSON *left;
+    *refusal = NULL;
+    cJSON_ArrayForEach(left, endpoints) {
+        runtime_remove_endpoint(left->valuestring);
+    }
+    cJSON_ArrayForEach(left, cJSON_GetObjectItemCaseSensitive(record, "repairs")) {
+        const char *endpoint = runtime_layer_endpoint(record, left->string);
+        if (endpoint != NULL) {
+            runtime_remove_endpoint(endpoint);
+        }
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(record, "endpoints");
+    cJSON_DeleteItemFromObjectCaseSensitive(record, "repairs");
+    int forgotten = !out_of_memory && (record == NULL || runtime_write_session_wire(place, record, refusal));
+    cJSON_Delete(record);
+    return forgotten;
+}
+
+cJSON *runtime_new_session_wire(cJSON **refusal) {
     char secret[RUNTIME_SESSION_SECRET_BYTES * 2 + 1];
     cJSON *record = random_hex(secret, sizeof secret - 1, refusal) ? cJSON_CreateObject() : NULL;
     int built = record != NULL && cJSON_AddStringToObject(record, "secret", secret) != NULL &&
@@ -199,18 +234,32 @@ static cJSON *new_record(cJSON **refusal) {
     return record;
 }
 
+/** A new endpoint of the session of place, whose wire folder is folder, freed; NULL with *refusal set or out of memory. */
+static char *new_endpoint(const runtime_session_place *place, const char *folder, cJSON **refusal) {
+    char name[RUNTIME_ENDPOINT_NAME_LENGTH + 1];
+    return random_hex(name, RUNTIME_ENDPOINT_NAME_LENGTH, refusal)
+               ? runtime_new_endpoint(folder, place->environment, name, refusal)
+               : NULL;
+}
+
+char *runtime_name_endpoint(const runtime_session_place *place, cJSON **refusal) {
+    *refusal = NULL;
+    char *folder = wire_folder(place);
+    char *endpoint = folder != NULL && runtime_make_users_folder(folder, refusal) ? new_endpoint(place, folder, refusal)
+                                                                                  : NULL;
+    spisor_memory_release(folder);
+    return endpoint;
+}
+
 static int add_endpoint(const runtime_session_place *place, const char *folder, cJSON *endpoints, const char *language,
                         cJSON **refusal) {
-    char name[RUNTIME_ENDPOINT_NAME_LENGTH + 1];
-    char *endpoint = random_hex(name, RUNTIME_ENDPOINT_NAME_LENGTH, refusal)
-                         ? runtime_new_endpoint(folder, place->environment, name, refusal)
-                         : NULL;
+    char *endpoint = new_endpoint(place, folder, refusal);
     int added = endpoint != NULL && cJSON_AddStringToObject(endpoints, language, endpoint) != NULL;
     spisor_memory_release(endpoint);
     return added;
 }
 
-/** Names an endpoint in record for each of languages it lacks, recording it when it named any; 0 as is_recorded. */
+/** Names an endpoint in record for each of languages it lacks, recording it when it named any; 0 as the writing answers. */
 static int is_completed(const runtime_session_place *place, const char *folder, cJSON *record, const cJSON *languages,
                         cJSON **refusal) {
     cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(record, "endpoints");
@@ -225,21 +274,16 @@ static int is_completed(const runtime_session_place *place, const char *folder, 
         }
         named = 1;
     }
-    return !named || is_recorded(place, record, refusal);
+    return !named || runtime_write_session_wire(place, record, refusal);
 }
 
-static cJSON *completed_wire(const runtime_session_place *place, const cJSON *languages, int makes, cJSON **refusal) {
+cJSON *runtime_make_session_wire(const runtime_session_place *place, const cJSON *languages, cJSON **refusal) {
     int out_of_memory = 0;
     *refusal = NULL;
     char *folder = wire_folder(place);
     cJSON *record = folder == NULL ? NULL : runtime_session_wire(place, &out_of_memory);
     if (record == NULL && folder != NULL && !out_of_memory) {
-        if (makes) {
-            record = new_record(refusal);
-        } else {
-            const char *parts[2] = {"no session made crossings for the layers of ", place->host_id};
-            *refusal = runtime_cache_refusal(parts, 2, WIRE_FIX);
-        }
+        record = runtime_new_session_wire(refusal);
     }
     if (record != NULL && (!runtime_make_users_folder(folder, refusal) ||
                            !is_completed(place, folder, record, languages, refusal))) {
@@ -248,12 +292,4 @@ static cJSON *completed_wire(const runtime_session_place *place, const cJSON *la
     }
     spisor_memory_release(folder);
     return record;
-}
-
-cJSON *runtime_make_session_wire(const runtime_session_place *place, const cJSON *languages, cJSON **refusal) {
-    return completed_wire(place, languages, 1, refusal);
-}
-
-cJSON *runtime_read_session_wire(const runtime_session_place *place, const cJSON *languages, cJSON **refusal) {
-    return completed_wire(place, languages, 0, refusal);
 }

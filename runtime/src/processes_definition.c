@@ -280,7 +280,7 @@ static spisor_status serve_ready(const runtime_processes_ready_argument *argumen
     cJSON *environment = NULL;
     runtime_processes_publication publication = {
         argument->state, argument->host_id, (double)argument->pid, NULL, argument->refused, argument->fix, 0, NULL,
-        NULL};
+        NULL, 0};
     int published;
     if (argument->refused == NULL &&
         runtime_environment_json(argument->environment, argument->environment_count, &environment) != SPISOR_OK) {
