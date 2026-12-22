@@ -19,6 +19,18 @@ int host_needs_command_shell(const char *binary) {
     return strcmp(extension, "exe") != 0 && strcmp(extension, "com") != 0;
 }
 
+int host_line_break_position(const cJSON *arguments) {
+    int position = 0;
+    const cJSON *argument;
+    cJSON_ArrayForEach(argument, arguments) {
+        position++;
+        if (cJSON_IsString(argument) && strpbrk(argument->valuestring, "\r\n") != NULL) {
+            return position;
+        }
+    }
+    return 0;
+}
+
 static int add_shell_escaped(runtime_catalog_text *text, const char *value) {
     for (const char *character = value; *character != 0; character++) {
         if (strchr(SHELL_CHARACTERS, *character) != NULL && !runtime_catalog_text_add_character(text, '^')) {

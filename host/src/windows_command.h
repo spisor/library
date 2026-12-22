@@ -6,6 +6,9 @@
 /** Whether binary is a batch file or script that only the command shell starts on Windows: neither .exe nor .com. */
 int host_needs_command_shell(const char *binary);
 
+/** Which of arguments, counted from 1, is the first holding a line break; 0 when none does. */
+int host_line_break_position(const cJSON *arguments);
+
 /**
  * The one argument cmd.exe /d /s /c takes to run binary, a .cmd or .bat file, with arguments: the line
  * quoted whole, binary's shell characters escaped, and each argument quoted as CommandLineToArgvW reads it and

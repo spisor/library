@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "absent_applications.h"
 #include "application_choices.h"
 #include "allocation.h"
 #include "cache_refusal.h"
@@ -126,6 +127,32 @@ static cJSON *place_boot_stub(const host_context *context) {
     return refusal;
 }
 
+/** Refuses the plugins the report could not install; the exit code, HOST_EXIT_DONE when it installed each. */
+static int refuse_unavailable(const cJSON *unavailable) {
+    if (cJSON_GetArraySize(unavailable) == 0) {
+        return HOST_EXIT_DONE;
+    }
+    char ids[2048] = "";
+    for (const cJSON *row = unavailable->child; row != NULL; row = row->next) {
+        const char *id = host_text(row, "id");
+        if (id != NULL && strlen(ids) + strlen(id) + 3 < sizeof ids) {
+            strcat(ids, ids[0] == 0 ? "" : ", ");
+            strcat(ids, id);
+        }
+    }
+    const char *parts[2] = {ids, " could not be installed"};
+    return host_refuse(host_refusal_of(parts, 2, UNAVAILABLE_FIX));
+}
+
+/** Refuses everything the report left undone, each on standard error; the exit code, HOST_EXIT_DONE when nothing was. */
+static int refuse_undone(const host_context *context, const cJSON *report) {
+    cJSON *placed = place_boot_stub(context);
+    int unplaced = placed == NULL ? HOST_EXIT_DONE : host_refuse(placed);
+    int unavailable = refuse_unavailable(cJSON_GetObjectItemCaseSensitive(report, "unavailable"));
+    int absent = host_refuse_absent_applications(cJSON_GetObjectItemCaseSensitive(report, "applications"));
+    return unplaced != HOST_EXIT_DONE ? unplaced : unavailable != HOST_EXIT_DONE ? unavailable : absent;
+}
+
 /**
  * Installs once with the flags' choices, then, when the report leaves applications missing and the
  * terminal answers, once more with what was chosen there.
@@ -151,21 +178,7 @@ static int install_through(const host_context *context, const cJSON *sources, co
     }
     host_print_json(report);
     host_print_install_warnings(context, report);
-    cJSON *placed = place_boot_stub(context);
-    const cJSON *unavailable = cJSON_GetObjectItemCaseSensitive(report, "unavailable");
-    int code = placed != NULL ? host_refuse(placed) : HOST_EXIT_DONE;
-    if (code == HOST_EXIT_DONE && cJSON_GetArraySize(unavailable) > 0) {
-        char ids[2048] = "";
-        for (const cJSON *row = unavailable->child; row != NULL; row = row->next) {
-            const char *id = host_text(row, "id");
-            if (id != NULL && strlen(ids) + strlen(id) + 3 < sizeof ids) {
-                strcat(ids, ids[0] == 0 ? "" : ", ");
-                strcat(ids, id);
-            }
-        }
-        const char *parts[2] = {ids, " could not be installed"};
-        code = host_refuse(host_refusal_of(parts, 2, UNAVAILABLE_FIX));
-    }
+    int code = refuse_undone(context, report);
     cJSON_Delete(report);
     return code;
 }
