@@ -1269,6 +1269,7 @@ static void expect_no_endpoint_past(const char *temporary, const char *label) {
     char *endpoint = endpoint_past(NULL, temporary, &refusal);
     CHECK(endpoint == NULL);
     expect_refusal_containing(refusal, "is not one only you can open", label);
+    CHECK(text_at(refusal, "fix") != NULL && strstr(text_at(refusal, "fix"), "XDG_RUNTIME_DIR") != NULL);
     spisor_memory_release(endpoint);
     cJSON_Delete(refusal);
 }
