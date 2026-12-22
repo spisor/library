@@ -280,6 +280,7 @@ static void shows_nothing_of_a_secret_typed_in_a_console(const char *program) {
 #include <unistd.h>
 
 #define LONG_SECRET 20000
+#define CASE_SECONDS 20
 
 typedef struct pseudoterminal {
     int master;
@@ -291,6 +292,16 @@ static pseudoterminal open_pseudoterminal(void) {
     CHECK(opened.master >= 0 && grantpt(opened.master) == 0 && unlockpt(opened.master) == 0);
     snprintf(opened.path, sizeof opened.path, "%s", ptsname(opened.master));
     return opened;
+}
+
+/** Forks a child that holds no master side, so that closing the parent's hangs the terminal up, and no failure yet. */
+static pid_t fork_beside(const pseudoterminal *opened) {
+    pid_t child = fork();
+    if (child == 0) {
+        close(opened->master);
+        check_failures = 0;
+    }
+    return child;
 }
 
 /** Reads what the terminal shows into shown until it holds part or ten seconds passed. */
@@ -310,7 +321,7 @@ static void await_shown(int master, char *shown, size_t size, const char *part) 
 
 /** The status of a child that asks on the terminal and exits 0 when it was given expected. */
 static pid_t ask_in_a_child(const pseudoterminal *opened, const char *expected) {
-    pid_t child = fork();
+    pid_t child = fork_beside(opened);
     if (child == 0) {
         char *answer = NULL;
         setsid();
@@ -323,7 +334,7 @@ static pid_t ask_in_a_child(const pseudoterminal *opened, const char *expected) 
 
 /** ask_in_a_child of a child whose controlling terminal and standard input the terminal is. */
 static pid_t read_in_a_child(const pseudoterminal *opened, const char *expected) {
-    pid_t child = fork();
+    pid_t child = fork_beside(opened);
     if (child == 0) {
         setsid();
         int terminal = open(opened->path, O_RDWR);
@@ -348,6 +359,36 @@ static void write_whole(int descriptor, const char *text) {
     }
 }
 
+/** Adds to shown what the terminal shows within wait milliseconds; 0 when nothing came or can come. */
+static int read_shown(int master, char *shown, size_t size, int wait) {
+    size_t length = strlen(shown);
+    struct pollfd waiting = {master, POLLIN, 0};
+    if (length + 1 >= size || poll(&waiting, 1, wait) <= 0) {
+        return 0;
+    }
+    ssize_t got = read(master, shown + length, size - 1 - length);
+    shown[length + (got > 0 ? (size_t)got : 0)] = 0;
+    return got > 0;
+}
+
+/**
+ * The status child ends with, what the terminal shows until then added to shown.
+ *
+ * @implNote Reads on while it waits, as a terminal does: on macOS a session leader ends only once its terminal's output
+ * was read (`ttywait` in xnu's bsd/kern/kern_exit.c).
+ */
+static int await_end(pid_t child, int master, char *shown, size_t size) {
+    int status = 0;
+    pid_t ended;
+    while ((ended = waitpid(child, &status, WNOHANG)) == 0) {
+        if (!read_shown(master, shown, size, 10)) {
+            usleep(10000);
+        }
+    }
+    CHECK(ended == child);
+    return status;
+}
+
 static int shows_typing(const pseudoterminal *opened) {
     struct termios settings;
     int terminal = open(opened->path, O_RDWR | O_NOCTTY);
@@ -362,55 +403,69 @@ static void expect_hidden_from(asking_child ask, const char *typed, const char *
     static char shown[8192];
     pseudoterminal opened = open_pseudoterminal();
     int held = open(opened.path, O_RDWR | O_NOCTTY);
-    int status = 0;
     shown[0] = 0;
     CHECK(shows_typing(&opened));
     pid_t child = ask(&opened, expected);
     await_shown(opened.master, shown, sizeof shown, QUESTION);
     CHECK(!shows_typing(&opened));
     write_whole(opened.master, typed);
-    await_shown(opened.master, shown, sizeof shown, "\n");
-    CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    int status = await_end(child, opened.master, shown, sizeof shown);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     CHECK(strstr(shown, "sk-") == NULL && shows_typing(&opened));
     close(held);
     close(opened.master);
 }
 
-static void expect_hidden_answer(const char *typed, const char *expected) {
-    expect_hidden_from(ask_in_a_child, typed, expected);
+static void hides_a_typed_secret(size_t index) {
+    static const char *const typed[][2] = {{SECRET "\r", SECRET},
+                                           {"wrong\x15sk-\xc3\xbc\x7f" "abc\x7f" "d\n", "sk-abd"}};
+    expect_hidden_from(ask_in_a_child, typed[index][0], typed[index][1]);
 }
 
-static void shows_nothing_of_a_secret_typed_and_takes_corrections_and_long_ones(void) {
+static void hides_a_long_secret(size_t index) {
     static char typed[LONG_SECRET + 2];
     static char expected[LONG_SECRET + 1];
-    expect_hidden_answer(SECRET "\r", SECRET);
-    expect_hidden_answer("wrong\x15sk-\xc3\xbc\x7f" "abc\x7f" "d\n", "sk-abd");
+    (void)index;
     memset(expected, 'k', LONG_SECRET);
     memcpy(typed, expected, LONG_SECRET);
     typed[LONG_SECRET] = '\r';
-    expect_hidden_answer(typed, expected);
+    expect_hidden_from(ask_in_a_child, typed, expected);
+}
+
+static void hides_a_secret_read_from_the_controlling_terminal(size_t index) {
+    (void)index;
     expect_hidden_from(read_in_a_child, SECRET "\r", "{\"key\":\"" SECRET "\"}");
 }
 
-/** What the terminal shows from now until nothing more came for a second, after what shown holds. */
-static void read_rest(int master, char *shown, size_t size) {
-    size_t length = strlen(shown);
-    struct pollfd waiting = {master, POLLIN, 0};
-    while (length + 1 < size && poll(&waiting, 1, 1000) > 0) {
-        ssize_t got = read(master, shown + length, size - 1 - length);
-        if (got <= 0) {
-            break;
-        }
-        length += (size_t)got;
-        shown[length] = 0;
-    }
+/** How many bytes typed wait for whoever reads the terminal next, as the shell does. */
+static int bytes_left(int terminal) {
+    struct termios settings;
+    int waiting = 0;
+    CHECK(tcgetattr(terminal, &settings) == 0);
+    settings.c_lflag &= ~(tcflag_t)ICANON;
+    CHECK(tcsetattr(terminal, TCSANOW, &settings) == 0 && ioctl(terminal, FIONREAD, &waiting) == 0);
+    return waiting;
 }
 
-/** A child of its own session, asked on opened, that writes what key_read answers to answers. */
-static pid_t answering_child(const pseudoterminal *opened, int answers, int ignored_signal) {
-    pid_t child = fork();
+/** Has a child of its own write what key_read answers to answers, and waits for it, as a shell does. */
+static void run_question(int answers) {
+    pid_t asker = fork();
+    if (asker == 0) {
+        char *answer = key_read();
+        write_whole(answers, answer == NULL ? "(none)" : answer);
+        _exit(0);
+    }
+    close(answers);
+    CHECK(waitpid(asker, NULL, 0) == asker);
+}
+
+/**
+ * A shell whose controlling terminal is opened, running a command that writes what key_read answers to answers. It
+ * exits 0 when nothing typed was left for it, which it looks at unless it ignores ignored_signal, not 0.
+ */
+static pid_t shell_asking(const pseudoterminal *opened, int answers, int ignored_signal) {
+    pid_t child = fork_beside(opened);
     if (child == 0) {
-        close(opened->master);
         setsid();
         if (ignored_signal != 0) {
             signal(ignored_signal, SIG_IGN);
@@ -418,9 +473,13 @@ static pid_t answering_child(const pseudoterminal *opened, int answers, int igno
         int terminal = open(opened->path, O_RDWR);
         ioctl(terminal, TIOCSCTTY, 0);
         dup2(terminal, STDIN_FILENO);
-        char *answer = key_read();
-        write_whole(answers, answer == NULL ? "(none)" : answer);
-        _exit(0);
+        run_question(answers);
+        usleep(400000);
+        int left = ignored_signal == 0 ? bytes_left(terminal) : 0;
+        if (left != 0) {
+            fprintf(stderr, "%d bytes are left for the shell\n", left);
+        }
+        _exit(left == 0 && check_failures == 0 ? 0 : 3);
     }
     return child;
 }
@@ -434,26 +493,14 @@ static void read_answer(int answers, char *answer, size_t size) {
     answer[length] = 0;
 }
 
-/** How many bytes typed wait for whoever reads the terminal next, as the shell does. */
-static int bytes_left(int terminal) {
-    struct termios settings;
-    int waiting = 0;
-    CHECK(tcgetattr(terminal, &settings) == 0);
-    settings.c_lflag &= ~(tcflag_t)ICANON;
-    CHECK(tcsetattr(terminal, TCSANOW, &settings) == 0 && ioctl(terminal, FIONREAD, &waiting) == 0);
-    return waiting;
-}
-
-static void paste_in_a_terminal(size_t index) {
+static void leaves_nothing_of_a_paste_for_the_shell(size_t index) {
     static char shown[8192];
     char answer[1024];
     int answers[2];
-    int status = 0;
     pseudoterminal opened = open_pseudoterminal();
-    int held = open(opened.path, O_RDWR | O_NOCTTY);
     CHECK(pipe(answers) == 0);
     shown[0] = 0;
-    pid_t child = answering_child(&opened, answers[1], 0);
+    pid_t child = shell_asking(&opened, answers[1], 0);
     close(answers[1]);
     await_shown(opened.master, shown, sizeof shown, QUESTION);
     write_whole(opened.master, pastes[index].first);
@@ -462,87 +509,125 @@ static void paste_in_a_terminal(size_t index) {
         usleep(pastes[index].pause * 1000);
         write_whole(opened.master, pastes[index].later);
     } while (++typed < pastes[index].pieces);
+    int status = await_end(child, opened.master, shown, sizeof shown);
     read_answer(answers[0], answer, sizeof answer);
-    CHECK(waitpid(child, &status, 0) == child);
-    read_rest(opened.master, shown, sizeof shown);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     expect_pasted(index, answer, shown);
-    int left = bytes_left(held);
-    if (left != 0) {
-        fprintf(stderr, "paste %d: %d bytes are left for the shell\n", (int)index, left);
-        check_failures++;
-    }
     close(answers[0]);
-    close(held);
     close(opened.master);
 }
 
-static void leaves_nothing_of_a_paste_for_the_shell(void) {
-    for (size_t index = 0; index < PASTE_COUNT; index++) {
-        paste_in_a_terminal(index);
-    }
-}
+/** Text typed, then the hang-up or signal the command ignores, 0 for none, of all of which nothing is taken. */
+typedef struct refused_typing {
+    const char *text;
+    size_t length;
+    int signal_number;
+    const char *expected;
+} refused_typing;
 
-/** What key_read answers once text was typed and, while it ignores signal_number, that signal or a hang-up came. */
-static void expect_nothing_taken(const char *text, size_t length, int signal_number, const char *expected) {
+#define ENDED "ended before the secret key was given"
+#define NO_TEXT "holds more than text"
+
+static const refused_typing refused_typings[] = {
+    {"sk-half", 7, SIGHUP, ENDED},   {"sk-half", 7, SIGINT, ENDED},
+    {"\x04", 1, 0, ENDED},           {"sk-\0half\r", 9, 0, NO_TEXT},
+    {"sk-\xff\r", 5, 0, NO_TEXT},    {"\x1b[200~sk-half\x1b[201~\r", 20, 0, NO_TEXT},
+    {"sk-\x13half\r", 9, 0, NO_TEXT},
+};
+#define REFUSED_COUNT (sizeof refused_typings / sizeof *refused_typings)
+
+static void takes_no_part_of_a_secret(size_t index) {
     static char shown[8192];
+    const refused_typing *typing = &refused_typings[index];
     char answer[1024];
     int answers[2];
     pseudoterminal opened = open_pseudoterminal();
     CHECK(pipe(answers) == 0);
     shown[0] = 0;
-    pid_t child = answering_child(&opened, answers[1], signal_number);
+    pid_t child = shell_asking(&opened, answers[1], typing->signal_number);
     close(answers[1]);
     await_shown(opened.master, shown, sizeof shown, QUESTION);
-    CHECK(write(opened.master, text, length) == (ssize_t)length);
+    CHECK(write(opened.master, typing->text, typing->length) == (ssize_t)typing->length);
     usleep(200000);
-    if (signal_number == SIGHUP) {
+    if (typing->signal_number == SIGHUP) {
         close(opened.master);
-    } else if (signal_number != 0) {
-        CHECK(kill(child, signal_number) == 0);
+        CHECK(waitpid(child, NULL, 0) == child);
+    } else {
+        CHECK(typing->signal_number == 0 || kill(-child, typing->signal_number) == 0);
+        int status = await_end(child, opened.master, shown, sizeof shown);
+        CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        close(opened.master);
     }
     read_answer(answers[0], answer, sizeof answer);
-    CHECK(waitpid(child, NULL, 0) == child);
-    if (strstr(answer, expected) == NULL || strstr(answer, "sk-") != NULL) {
-        fprintf(stderr, "signal %d: expected \"%s\", got \"%s\"\n", signal_number, expected, answer);
+    if (strstr(answer, typing->expected) == NULL || strstr(answer, "sk-") != NULL) {
+        fprintf(stderr, "expected \"%s\", got \"%s\"\n", typing->expected, answer);
         check_failures++;
     }
     close(answers[0]);
-    if (signal_number != SIGHUP) {
-        close(opened.master);
-    }
 }
 
-static void takes_no_part_of_a_secret(void) {
-    expect_nothing_taken("sk-half", 7, SIGHUP, "ended before the secret key was given");
-    expect_nothing_taken("sk-half", 7, SIGINT, "ended before the secret key was given");
-    expect_nothing_taken("\x04", 1, 0, "ended before the secret key was given");
-    expect_nothing_taken("sk-\0half\r", 9, 0, "holds more than text");
-    expect_nothing_taken("sk-\xff\r", 5, 0, "holds more than text");
-    expect_nothing_taken("\x1b[200~sk-half\x1b[201~\r", 20, 0, "holds more than text");
-}
+static const int ending_signals[] = {SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGPIPE, SIGALRM};
+#define ENDING_COUNT (sizeof ending_signals / sizeof *ending_signals)
 
-static void shows_typing_again_when_a_signal_ends_the_question(void) {
+/** Reads nothing of what the terminal shows once the signal was sent, so the question may not wait for that. */
+static void shows_typing_again_when_a_signal_ends_the_question(size_t index) {
     static char shown[8192];
-    static const int signals[] = {SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGPIPE, SIGALRM};
-    for (size_t index = 0; index < sizeof signals / sizeof *signals; index++) {
-        pseudoterminal opened = open_pseudoterminal();
-        int held = open(opened.path, O_RDWR | O_NOCTTY);
-        int status = 0;
-        shown[0] = 0;
-        pid_t child = ask_in_a_child(&opened, "");
-        await_shown(opened.master, shown, sizeof shown, QUESTION);
-        CHECK(kill(child, signals[index]) == 0);
-        CHECK(waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == signals[index]);
-        CHECK(shows_typing(&opened));
-        close(held);
-        close(opened.master);
-    }
+    pseudoterminal opened = open_pseudoterminal();
+    int held = open(opened.path, O_RDWR | O_NOCTTY);
+    int status = 0;
+    shown[0] = 0;
+    pid_t child = ask_in_a_child(&opened, "");
+    await_shown(opened.master, shown, sizeof shown, QUESTION);
+    CHECK(kill(child, ending_signals[index]) == 0);
+    CHECK(waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == ending_signals[index]);
+    CHECK(shows_typing(&opened));
+    close(held);
+    close(opened.master);
 }
 
-static void asks_nothing_without_a_terminal(void) {
+static void asks_nothing_without_a_terminal(size_t index) {
+    (void)index;
     host_terminal terminal = {"/dev/null", "/dev/null"};
     char *answer = NULL;
     CHECK(host_ask_secret(QUESTION, &terminal, 0, &answer) == HOST_SECRET_NO_TERMINAL && answer == NULL);
+}
+
+/** Waits CASE_SECONDS for the process of a case; whether it ended by itself with status. */
+static int ends_in_time(pid_t process, int *status) {
+    for (int waited = 0; waited < CASE_SECONDS * 100; waited++) {
+        if (waitpid(process, status, WNOHANG) == process) {
+            return 1;
+        }
+        usleep(10000);
+    }
+    kill(process, SIGKILL);
+    waitpid(process, status, 0);
+    return 0;
+}
+
+/**
+ * Runs the cases 0 to count of a test one by one, each named before it runs, in a process of its own that is ended when
+ * it takes longer than CASE_SECONDS. That hangs its terminal up, which ends the question left on it.
+ */
+static void run_cases(const char *name, void (*test)(size_t index), size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        int status = 0;
+        fprintf(stderr, "case %s %d\n", name, (int)index);
+        fflush(NULL);
+        pid_t process = fork();
+        if (process == 0) {
+            check_failures = 0;
+            test(index);
+            exit(check_failures == 0 ? 0 : 3);
+        }
+        if (!ends_in_time(process, &status)) {
+            fprintf(stderr, "case %s %d did not end within %d seconds\n", name, (int)index, CASE_SECONDS);
+            check_failures++;
+        } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            fprintf(stderr, "case %s %d failed\n", name, (int)index);
+            check_failures++;
+        }
+    }
 }
 
 #endif
@@ -556,11 +641,13 @@ int main(int count, char **arguments) {
 #else
     (void)count;
     (void)arguments;
-    shows_nothing_of_a_secret_typed_and_takes_corrections_and_long_ones();
-    leaves_nothing_of_a_paste_for_the_shell();
-    takes_no_part_of_a_secret();
-    shows_typing_again_when_a_signal_ends_the_question();
-    asks_nothing_without_a_terminal();
+    run_cases("typed", hides_a_typed_secret, 2);
+    run_cases("long", hides_a_long_secret, 1);
+    run_cases("controlling terminal", hides_a_secret_read_from_the_controlling_terminal, 1);
+    run_cases("paste", leaves_nothing_of_a_paste_for_the_shell, PASTE_COUNT);
+    run_cases("signal", shows_typing_again_when_a_signal_ends_the_question, ENDING_COUNT);
+    run_cases("refused", takes_no_part_of_a_secret, REFUSED_COUNT);
+    run_cases("no terminal", asks_nothing_without_a_terminal, 1);
 #endif
     reads_a_line_for_each_secret_the_last_one_taking_the_rest();
     refuses_a_standard_input_that_gives_no_text();

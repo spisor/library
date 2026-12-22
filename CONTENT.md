@@ -540,8 +540,8 @@ user can read:
   are passed over, and a blank answer is asked for again unless the secret is optional. What still arrives until nothing
   came for 300 ms is read and dropped, so no part of a paste reaches the shell, and when that was more than line ends
   and blanks, nothing is taken and the command says so. Nor is anything taken when the question ends early, by a signal
-  or the terminal's end, or for a NUL, an escape character or what is no UTF-8. After an end no program can act on, such
-  as SIGKILL, `stty sane` has a POSIX terminal show typing again.
+  or the terminal's end, or for a control character or what is no UTF-8. After an end no program can act on, such as
+  SIGKILL, `stty sane` has a POSIX terminal show typing again.
 - Otherwise it reads standard input to its end, a line for each secret in the order declared, the last one taking
   everything left, so one of several lines stands last. The line end after each is dropped, a byte order mark at the
   start too, and an empty one is refused unless it is optional. The terminal of MSYS or Cygwin that hands Windows
