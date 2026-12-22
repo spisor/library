@@ -1251,7 +1251,7 @@ static void it_removes_one_run_record_or_every_run_of_the_host(void) {
 
 /** In a container whose init reaps nothing, a layer that was killed stays a process id for good. */
 static void a_process_that_ended_and_was_never_reaped_is_not_alive(void) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
     pid_t ended = fork();
     if (ended == 0) {
         _exit(0);
@@ -1264,7 +1264,7 @@ static void a_process_that_ended_and_was_never_reaped_is_not_alive(void) {
     CHECK(kill(ended, 0) == 0);
     CHECK(waitpid(ended, NULL, 0) == ended);
 #else
-    fputs("a_process_that_ended_and_was_never_reaped_is_not_alive: read on Linux alone\n", stderr);
+    fputs("a_process_that_ended_and_was_never_reaped_is_not_alive: read on Linux and macOS alone\n", stderr);
 #endif
 }
 
