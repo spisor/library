@@ -211,10 +211,10 @@ static cJSON *record_of(const char *folder, const char *run_record, const cJSON 
     char *secret = secret_hex(refusal);
     cJSON *endpoints = secret == NULL ? NULL : endpoints_of(folder, exporting, refusal);
     cJSON *record = endpoints == NULL ? NULL : cJSON_CreateObject();
-    int built = record != NULL && cJSON_AddStringToObject(record, "runRecord", run_record) != NULL &&
+    int built = record != NULL && runtime_add_owned(record, "endpoints", endpoints) &&
+                cJSON_AddStringToObject(record, "runRecord", run_record) != NULL &&
                 cJSON_AddNumberToObject(record, "madeAt", runtime_now_milliseconds()) != NULL &&
-                cJSON_AddStringToObject(record, "secret", secret) != NULL &&
-                runtime_add_owned(record, "endpoints", endpoints);
+                cJSON_AddStringToObject(record, "secret", secret) != NULL;
     if (record == NULL) {
         cJSON_Delete(endpoints);
     }
