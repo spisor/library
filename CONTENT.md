@@ -203,19 +203,40 @@ provide it, the first such plugin's language each, whether or not a plugin of th
 too, so a consumer of many implementations sees all of them; that layer exports what its own plugins provide, never a
 mirror. A crossing is planned only when a library both layers' boot hints name publishes the capability's contract in
 its `library.json` `contracts`; a consumer whose only providers are in other layers and whose contract no such library
-publishes is refused, naming the consumer, the provider and the contract, and a layer that imports, directly or through
-others, from a layer importing from it is refused, since each would wait for the other to listen. An ACTION run and an
-in-process run run one layer alone, so a consumer whose only providers are in another layer is refused there, as is a
-start that is no session start. The front door's session start makes, once per session, one endpoint per exporting
-layer and one secret of 32 bytes from the operating system's random source, and writes them to
-`<state>/wire/<loader id>.json` beside the run record it wrote, which only the user may read: on Windows each endpoint is
-a pipe `\\.\pipe\spisor-<random>`, elsewhere a socket `<state>/wire/<random>.sock` in a folder made 0700, one that is
-a link, another user's or open to anyone else refused, and a socket path past what the system's socket address holds
-refused naming it. Every later layer of the session reads that record, refused once the run record that made it is gone,
-and the endpoints of a record whose run record is gone are removed when the next session replaces it. The plan's
-`crossings` carry the secret, the record's time, the layer's export and an import per layer it uses with the identity
-that layer publishes under; the plan the standard host answers fills its `exports` and `imports` from them, and refuses
-a program whose plan's size holds neither, so no layer runs without the calls it was planned to carry.
+publishes is refused, naming the consumer, the provider and the contract. Only a library whose hint names a binary
+counts, since no layer loads another. A crossing whose consumer has a provider of its own language is dropped where it
+would make layers import from each other, so such a loader runs as if nothing crossed, and a layer that must import,
+directly or through others, from a layer that must import from it is refused, since each would wait for the other to
+listen. An ACTION run and an in-process run run one layer alone, so a consumer whose only providers are in another
+layer is refused there, as is a start that is no session start and one through `hosts.start`'s definition, whose answer
+carries no crossings.
+
+A session is its wire record, `<state>/wire/<loader id>.json`: one secret of 32 bytes from the operating system's
+random source, and for each exporting layer the endpoint its run listens at, named at random anew for every run, so an
+endpoint names one run. Each layer that crosses publishes in its ready record, as `session`, the endpoint it listens at,
+those it connected to and what it runs; it belongs to the session when the record names them all
+(`runtime/src/session_layers.h`). The front door's session start keeps the endpoint of every living exporter that
+belongs and runs what this start plans, so it joins that one with the same secret, and names a new one for every other;
+the secret is drawn anew once no exporter lives. On Windows an endpoint is a pipe `\\.\pipe\spisor-<random>`; elsewhere
+it is a socket `<state>/wire/<random>.sock`, or, where that path is longer than the system's socket address holds,
+`<random>.sock` in `$XDG_RUNTIME_DIR/spisor` when that variable names a folder of the user's alone, else in
+`spisor-<user id>` in the system's temporary folder, refused when that one is a link, another user's or open to
+others. Only the user may read the wire folder and record: mode 0700 and 0600 on POSIX, and on Windows an access list of
+the user alone that inherits nothing, whatever drive the state lies on, one that keeps no access lists refused. What a
+killed run left at an endpoint is removed when the record stops naming it. The plan's `crossings` carry the secret, the
+layer's export, an import per layer it uses with the identity that layer publishes under, the identities importing from
+it and its `session`; the plan the standard host answers fills its `exports` and `imports` from them. A program whose
+plan's size holds neither is refused when a consumer on either side has no other provider, and otherwise runs without
+them, which the launch says.
+
+A host program connects to each import once and tells its provider nothing of a connection, so the run looks after
+the session itself (`runtime/src/host_run_session.h`). Before it publishes that it is ready, an importing run connects to
+each exporter as the program did and reads what it offers (`runtime/src/crossing_check.h`): a capability no provider
+there offers under this layer's contract is its refusal when its consumers have no other provider, and a warning launch
+writes to stderr when they have. While it serves it looks every second at the exporters it connected to, and ends once
+one ended, so an application is refused its connection rather than answered without its provider. A run nobody holds
+stays while a layer importing from it runs, so in an ordinary close the importer leaves first and an application opened
+again before the exporter left joins that one.
 
 `hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
 for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE
@@ -225,10 +246,19 @@ front door's layer alone, refused when no plugin holds the front door or that la
 entry of `L-host`'s bundle as that catalog item's runtime says: a native one runs the entry itself with
 `<runtime binary> L <loader id>`, a javascript one runs Node with the entry and the same arguments. Two languages on one
 runtime are two layers, each started from its own item. A layer reads each plugin's language from the catalog
-spisor-host's settings name, since install records the catalog source there alone. `spisor-host launch` holds the front
-door's layer, and each later layer once the one before it published that its run is planned and recorded, never
-waiting for it to be ready, so their session starts reuse the run and the crossings the front door recorded; it then
-waits for every layer to be ready, the last started first, and starts the application with the front door's environment, but for the placeholder when the
+spisor-host's settings name, since install records the catalog source there alone.
+
+`spisor-host launch` (`host/src/launch_session.h`) forms or joins the session of a loader of two layers or more under
+its launch lock, `<state>/processes/<loader id>.launch.lock`, one launch at a time: it first joins every layer that
+runs, so none leaves for want of a holder, then keeps each that belongs to the session, and starts the others, the front
+door first and each once the one before it published that its run is planned and recorded, so they reuse the run and the
+crossings the front door recorded. A layer that lost one it imports from belongs no more, so a new process takes its
+place, waiting for the old one to give up its port and files; one that belongs is never replaced. It then waits for
+every layer to be ready, refusing at once when one publishes a refusal or its process ends. All of it has one deadline,
+10 seconds for each layer. While the application runs, launch looks at the session every second and repairs it the same
+way when a layer ended, so an open window goes on; one it cannot repair, or whose front door came back with another
+environment, it says on stderr. It
+starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
 holds text, the placeholder's variable holds another token, or its state file records an account), which launch
 decides in its own environment since one run serves every launch holding it. When the proxy declares `modelVariables`
@@ -277,10 +307,11 @@ with the rest, as the archived host quarantined one; an ACTION run whose own plu
 `finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
 ready when every plugin activated, and otherwise a refusal naming the first that did not. Before that, once its start
 is planned, a SERVE run that is not in-process publishes that it is planned, and a run whose plan imports waits in its
-start, at most 10 seconds, for each layer it imports from to publish a ready record since the session's crossings were
-made, so the program finds that layer listening when it connects; that layer's refusal, or a wait that runs out, is
-the run's own refusal, naming both layers. Each record is `{pid, publishedAt}` with `environment`, `refused` and
-`fix`, or `planned: true`, and processes' `await_ready` settles on a planned record only when asked to. The layer holding the front
+start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
+layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
+as when its launch gave up. Each record is `{pid, publishedAt}` with `environment`, `refused` and `fix`, or
+`planned: true`, and `session` and `warnings` for a layer that crosses; processes' `await_ready` settles on a planned
+record only when asked to, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
 door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
 `http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
