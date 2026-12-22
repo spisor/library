@@ -57,7 +57,7 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
  */
 void host_tell(const launch_session *session, const char *const *parts, size_t count);
 
-/** Writes to stderr once more, in order, what host_tell kept. */
+/** Writes to stderr once more, in order, what host_tell kept, when that is a terminal the application drew on. */
 void host_tell_again(const launch_session *session);
 
 /** Writes to stderr what the user was not yet told of the layers wire says stay away from the session. */

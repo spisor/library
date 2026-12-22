@@ -662,11 +662,15 @@ static char *close_and_read(host_world *world, window *opened) {
     return told;
 }
 
-/** An application draws over what is written while it runs, so the launcher says that again, and only that, after it. */
-static void what_was_told_meanwhile_is_told_again_at_the_end(void) {
+/**
+ * An application draws over what is written to its terminal while it runs, so the launcher says that again, and only
+ * that, after it; a file has each line once.
+ */
+static void what_was_told_meanwhile_is_told_again_on_a_terminal(int terminal, const char *label) {
     host_world world;
     window windows[2];
-    install_session_world_requiring(&world, "told-again", EVERY_PLUGIN);
+    install_session_world_requiring(&world, label, EVERY_PLUGIN);
+    world.terminal_attached = terminal;
     open_reachable(&world, &windows[0], "one");
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
     runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
@@ -677,7 +681,8 @@ static void what_was_told_meanwhile_is_told_again_at_the_end(void) {
     char *first = close_and_read(&world, &windows[0]);
     CHECK(times_in(second, PROVIDER) == 1);
     size_t half = strlen(first) / 2;
-    CHECK(times_in(first, PROVIDER) == 2 && strncmp(first, first + half, half) == 0);
+    CHECK(terminal ? times_in(first, PROVIDER) == 2 && strncmp(first, first + half, half) == 0
+                   : times_in(first, PROVIDER) == 1);
     spisor_memory_release(first);
     spisor_memory_release(second);
     end_world(&world);
@@ -922,7 +927,8 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "optional")) {
         a_layer_nobody_has_to_have_ends_alone();
-        what_was_told_meanwhile_is_told_again_at_the_end();
+        what_was_told_meanwhile_is_told_again_on_a_terminal(1, "told-again");
+        what_was_told_meanwhile_is_told_again_on_a_terminal(0, "told-once");
     }
     if (is_asked(only, "hanging")) {
         a_layer_that_hangs_is_replaced_and_ended(PROVIDER_IDENTITY, "hanging-exporter");
