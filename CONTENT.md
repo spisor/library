@@ -269,7 +269,8 @@ door first and each once the one before it published that its run is planned and
 crossings the front door recorded. A layer that belongs to the session no more is replaced: the new process waits up to
 10 seconds for the old one to finish and give up its port and files, then ends it. One that belongs is never replaced,
 so a layer that came too late for the front door that runs is left out, and launch names its plugins on stderr and that
-they run once every window of the loader is closed. A layer that runs but has not said so lately, as after the machine
+they run once every window of the loader is closed. Layers run on for a few seconds after the last window, so a launch
+that finds the session held by no other forms it anew when a layer came too late for it or is away. A layer that runs but has not said so lately, as after the machine
 slept, is given 3 seconds to say it. Launch then waits for every layer to be ready, refusing at once when one publishes
 a refusal or its process ends. All of it has one deadline, 10 seconds for each layer.
 
