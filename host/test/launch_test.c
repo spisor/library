@@ -190,7 +190,7 @@ static void passes_a_sigterm_on_to_the_application_and_answers_128_plus_its_numb
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "terminated");
     long background = await_holders(&world, BACKGROUND_ID, 2);
-    kill((pid_t)launcher.child.pid, SIGTERM);
+    CHECK(launcher.child.pid > 0 && kill((pid_t)launcher.child.pid, SIGTERM) == 0);
     CHECK(program_finish(&launcher, 30000) == 143);
     CHECK(gone_within(started_pid(started), 5000));
     CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
