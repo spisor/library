@@ -152,12 +152,14 @@ static int end_process(double pid, double started) {
 
 #else
 
-static int has_ended(double pid) {
-    (void)pid;
-    return 0;
-}
-
 #if defined(__APPLE__)
+
+/** Whether the process ended and only waits to be reaped, of which the system tells nothing but its id. */
+static int has_ended(double pid) {
+    struct proc_bsdinfo found;
+    errno = 0;
+    return proc_pidinfo((int)pid, PROC_PIDTBSDINFO, 0, &found, (int)sizeof found) <= 0 && errno == ESRCH;
+}
 
 static double process_start(double pid) {
     struct proc_bsdinfo found;
@@ -168,6 +170,11 @@ static double process_start(double pid) {
 }
 
 #else
+
+static int has_ended(double pid) {
+    (void)pid;
+    return 0;
+}
 
 static double process_start(double pid) {
     (void)pid;
