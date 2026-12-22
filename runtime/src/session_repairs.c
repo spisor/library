@@ -5,6 +5,7 @@
 
 #include "alive_stamp.h"
 #include "json_members.h"
+#include "session_endpoint.h"
 
 #define REPAIRS "repairs"
 #define STATE "state"
@@ -79,6 +80,15 @@ static int set_text(cJSON *entry, const char *name, const char *text) {
     return text == NULL || cJSON_AddStringToObject(entry, name, text) != NULL;
 }
 
+/** Sets the endpoint at name in object, NULL for none, what an ended run left at the one before removed. */
+static int set_endpoint(cJSON *object, const char *name, const char *endpoint) {
+    const char *before = runtime_json_text(object, name);
+    if (before != NULL && (endpoint == NULL || strcmp(before, endpoint) != 0)) {
+        runtime_remove_endpoint(before);
+    }
+    return set_text(object, name, endpoint);
+}
+
 /** Sets the state with its text and endpoint, NULL for none, every time of the one before forgotten. */
 static int enter(cJSON *wire, const char *language, const char *state, const char *text, const char *endpoint) {
     cJSON *entry = entry_for(wire, language);
@@ -86,7 +96,7 @@ static int enter(cJSON *wire, const char *language, const char *state, const cha
         cJSON_DeleteItemFromObjectCaseSensitive(entry, repair_times[index]);
     }
     return entry != NULL && set_text(entry, STATE, state) && set_text(entry, TEXT, text) &&
-           set_text(entry, ENDPOINT, endpoint);
+           set_endpoint(entry, ENDPOINT, endpoint);
 }
 
 static int is_recent(const cJSON *end, double now) {
@@ -144,14 +154,22 @@ int runtime_set_layer_away(cJSON *wire, const char *language, const char *text) 
     return enter(wire, language, AWAY_STATE, text, NULL);
 }
 
-int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, double due) {
-    return enter(wire, language, AGAIN_STATE, NULL, endpoint) && runtime_set_repair_time(wire, language, "due", due);
+int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, const char *text, double due) {
+    return enter(wire, language, AGAIN_STATE, text, endpoint) && runtime_set_repair_time(wire, language, "due", due);
 }
 
+/** @implNote An endpoint that is kept leaves the entry first, as entering a state removes what stands at the entry's. */
 int runtime_set_layer_back(cJSON *wire, const char *language, int keeps_endpoint) {
-    const char *endpoint = keeps_endpoint ? runtime_json_text(runtime_repair_entry(wire, language), ENDPOINT) : NULL;
-    return (endpoint == NULL || set_text(member(wire, "endpoints"), language, endpoint)) &&
-           enter(wire, language, NO_STATE, NULL, NULL);
+    cJSON *entry = member(member(wire, REPAIRS), language);
+    cJSON *kept = keeps_endpoint ? cJSON_DetachItemFromObjectCaseSensitive(entry, ENDPOINT) : NULL;
+    int set = (kept == NULL || set_endpoint(member(wire, "endpoints"), language, cJSON_GetStringValue(kept))) &&
+              enter(wire, language, NO_STATE, NULL, NULL);
+    cJSON_Delete(kept);
+    return set;
+}
+
+void runtime_forget_layer_ends(cJSON *wire, const char *language) {
+    cJSON_DeleteItemFromObjectCaseSensitive(member(member(wire, REPAIRS), language), ENDS);
 }
 
 int runtime_set_repair_time(cJSON *wire, const char *language, const char *name, double time) {

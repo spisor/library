@@ -27,6 +27,9 @@
 #define CRASHING_MILLISECONDS 45000
 #define HANGING_MILLISECONDS 45000
 #define SLEEP_MILLISECONDS 22000
+/** Within it an open window notes that a layer ended, whose second pause is longer. */
+#define NOTED_MILLISECONDS 1500
+#define LONG_RUN_MILLISECONDS (11 * 60 * 1000.0)
 #define FAILURE_MILLISECONDS 3000
 #define CLOSE_MILLISECONDS 2000
 
@@ -84,6 +87,21 @@ static void open_reachable(host_world *world, window *opened, const char *tag) {
     start_window(world, opened, tag);
     CHECK(has_application(world, opened, since));
     CHECK(is_reachable());
+}
+
+/** Expects no socket nor its lock left in the session's wire folder, once none of its layers runs. */
+static void expect_no_socket_left(const host_world *world) {
+    runtime_directory_listing listing;
+    char *folder = runtime_joined(world->base.state, "wire");
+    CHECK(runtime_list_directory(folder, &listing) != SPISOR_OUT_OF_MEMORY);
+    for (size_t index = 0; index < listing.count; index++) {
+        if (strstr(listing.entries[index].name, ".sock") != NULL) {
+            fprintf(stderr, "%s was left behind\n", listing.entries[index].name);
+            check_failures++;
+        }
+    }
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(folder);
 }
 
 static int awaits(int (*condition)(const host_world *), const host_world *world, double milliseconds) {
@@ -214,10 +232,54 @@ static void a_layer_that_crashes_for_ever_is_given_up(const char *milliseconds, 
         close_window(&world, &windows[index]);
     }
     expect_session_ended(&world, front, layer_pid(&world, PROVIDER_IDENTITY));
+    expect_no_socket_left(&world);
     open_window(&world, &windows[0], "again");
     CHECK(reaches_the_provider(&process));
     close_window(&world, &windows[0]);
     end_world(&world);
+}
+
+static void end_provider_and_await_repair(const host_world *world) {
+    long ended = layer_pid(world, PROVIDER_IDENTITY);
+    kill_pid(ended);
+    CHECK(gone_within(ended, STOP_ALLOWANCE));
+    CHECK(repaired_after() >= 0);
+}
+
+/** A second end pauses the provider, and a window opened meanwhile is told so, but one after a long good run is a first. */
+static void a_window_opened_while_a_layer_is_paused_is_told(void) {
+    host_world world;
+    window windows[3];
+    install_session_world(&world, "paused");
+    open_window(&world, &windows[0], "one");
+    end_provider_and_await_repair(&world);
+    long ended = layer_pid(&world, PROVIDER_IDENTITY);
+    kill_pid(ended);
+    CHECK(gone_within(ended, STOP_ALLOWANCE));
+    open_reachable(&world, &windows[1], "two");
+    expect_told(&windows[1], PROVIDER, 1, "the window names the plugin that is paused");
+    expect_told(&windows[1], "started again", 1, "and when it is tried again");
+    expect_told(&windows[1], "ended 2 times", 1, "and why");
+    expect_told(&windows[0], PROVIDER, 0, "a window that only waits is told nothing");
+    CHECK(repaired_after() >= 0);
+    cJSON *record = json_in(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
+    cJSON *published = cJSON_GetObjectItemCaseSensitive(record, "publishedAt");
+    cJSON_SetNumberValue(published, cJSON_GetNumberValue(published) - LONG_RUN_MILLISECONDS);
+    char *text = cJSON_PrintUnformatted(record);
+    write_in(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json", text);
+    end_provider_and_await_repair(&world);
+    open_window(&world, &windows[2], "three");
+    expect_told(&windows[2], PROVIDER, 0, "nothing is paused after a first end");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    runtime_pause_milliseconds(NOTED_MILLISECONDS);
+    for (size_t index = 0; index < 3; index++) {
+        close_window(&world, &windows[index]);
+    }
+    cJSON_free(text);
+    cJSON_Delete(record);
+    expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    expect_no_socket_left(&world);
+    finish_world(&world);
 }
 
 /** Its consumer has another provider: calls to it fail at once, the others' go on, and no layer starts anew. */
@@ -249,6 +311,7 @@ static void a_layer_nobody_has_to_have_ends_alone(void) {
     close_window(&world, &windows[1]);
     close_window(&world, &windows[0]);
     expect_session_ended(&world, front, exporter);
+    expect_no_socket_left(&world);
     open_reachable(&world, &windows[0], "again");
     CHECK(is_doubled("21 other\n", &process));
     close_window(&world, &windows[0]);
@@ -273,7 +336,9 @@ static void a_layer_that_hangs_is_replaced_and_ended(const char *identity, const
     printf("%s hung: the window was answered again after %.0f ms\n", identity, runtime_now_milliseconds() - since);
     stop_if_alive(hanging);
     close_window(&world, &only);
-    end_world(&world);
+    expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    expect_no_socket_left(&world);
+    finish_world(&world);
 }
 
 static void closing_the_application_ends_a_repair(void) {
@@ -469,6 +534,9 @@ int main(int count, char **arguments) {
         a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
         a_layer_that_crashes_for_ever_is_given_up("0", "crashing-at-once");
         a_front_door_that_crashes_for_ever_is_given_up();
+    }
+    if (is_asked(only, "paused")) {
+        a_window_opened_while_a_layer_is_paused_is_told();
     }
     if (is_asked(only, "optional")) {
         a_layer_nobody_has_to_have_ends_alone();

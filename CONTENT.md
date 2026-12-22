@@ -234,7 +234,8 @@ The record's `repairs` keep what became of the layers the session lost or never 
 each such layer is *away*, with the text the user is told, or *started again* beside the session at an endpoint of its
 own, and how often it ended is remembered for 15 minutes. A front door's start imports from none of them. A layer whose
 session's front door was started without it, as when its first plugin was installed while a window was open, refuses to
-start with `waits` beside its refusal, since the front door connects to no layer later. All of it lasts as long as any
+start with `waits` beside its refusal, since the front door connects to no layer later. What an ended run left at its
+endpoint is removed as its end is noted, though the front door still names it. All of it lasts as long as any
 layer of the session runs.
 
 A host program connects to each import once and tells its provider nothing of a connection, so the run looks after
@@ -273,7 +274,8 @@ While the application runs, a thread of launch looks at the session every second
 closing the application ends whatever it is at. A layer that ended, or that hangs and is then ended, is started again
 beside the front door, which is replaced only once the new one is ready, as it connects to a layer once; from the
 second end on the layer waits 2, then 8 seconds to be started, and has to last 5, then 20 before the front door is
-replaced for it. After the fourth end within 15 minutes it stays away. One whose consumers all have other providers
+replaced for it. A window opened meanwhile says on stderr which plugins are paused, why, and when the layer is started
+again. After the fourth end within 15 minutes it stays away, but ends before a run of 10 minutes or more count no more. One whose consumers all have other providers
 stays away at the first, so no running answer of those is cut, and joins the next front door that is started. Launch
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
 environment. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is

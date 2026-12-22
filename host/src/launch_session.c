@@ -62,11 +62,12 @@ static void release_for(const launch_session *session, double holder) {
     }
 }
 
-static void say_what_is_away(launch_session *session) {
+static void say_what_is_missing(launch_session *session) {
     runtime_session_place place = host_session_place(session);
     int out_of_memory = 0;
     cJSON *wire = place.front_door == NULL ? NULL : runtime_session_wire(&place, &out_of_memory);
     host_say_what_is_away(session, wire);
+    host_say_what_is_paused(session, wire);
     cJSON_Delete(wire);
 }
 
@@ -87,7 +88,7 @@ int host_open_session(launch_session *session, cJSON **refusal) {
         free_session(session);
         return 0;
     }
-    say_what_is_away(session);
+    say_what_is_missing(session);
     return 1;
 }
 

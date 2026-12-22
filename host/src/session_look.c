@@ -1,6 +1,7 @@
 #include "session_look.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "alive_stamp.h"
@@ -95,11 +96,14 @@ static char *joined_names(const cJSON *plugins, const char *without) {
     return joined;
 }
 
-char *host_absence_text(const launch_session *session, const char *language, const cJSON *record, const char *why) {
+char *host_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
+                        const char *why) {
     const cJSON *plugins = member(member(member(record, "session"), "run"), "plugins");
     const char *refused = runtime_json_text(record, "refused");
     char *names = joined_names(plugins, "some of its plugins");
-    const char *parts[10] = {"until every window of ", session->loader_id, " is closed, its session goes on without ",
+    int stays = absence == ABSENT_FOR_GOOD;
+    const char *parts[10] = {stays ? "until every window of " : "", session->loader_id,
+                             stays ? " is closed, its session goes on without " : " goes on for now without ",
                              names, ": the ", language, " layer ", why, refused == NULL ? "" : ", since ",
                              refused == NULL ? "" : refused};
     char *text = names == NULL ? NULL : runtime_cache_text(parts, 10);
@@ -112,12 +116,50 @@ static int is_told(const launch_session *session, const char *language, const ch
     return said != NULL && strcmp(said, text) == 0;
 }
 
+static void write_line(const char *text, const char *more) {
+    host_write(1, "spisor: ");
+    host_write(1, text);
+    host_write(1, more);
+    host_write(1, "\n");
+}
+
 static void say(launch_session *session, const char *language, const char *text) {
     cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
     if (cJSON_AddStringToObject(session->said, language, text) != NULL) {
-        host_write(1, "spisor: ");
-        host_write(1, text);
-        host_write(1, "\n");
+        write_line(text, "");
+    }
+}
+
+static double whole_seconds(double milliseconds) {
+    return ceil(milliseconds / 1000.0);
+}
+
+/** When language's layer is tried again and relied on, as wire has it now, into text. */
+static void describe_return(const cJSON *wire, const char *language, char *text, size_t capacity) {
+    double now = runtime_clock_milliseconds();
+    double due = runtime_repair_time(wire, language, "due");
+    double ready = runtime_repair_time(wire, language, "ready");
+    double trial = runtime_repair_probation(runtime_layer_ends(wire, language, now));
+    double left = isnan(ready) ? trial : ready + trial - now;
+    if (due > now) {
+        snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g", whole_seconds(due - now),
+                 whole_seconds(trial));
+    } else {
+        snprintf(text, capacity, "; it was started again and is used once it ran for %g seconds more",
+                 whole_seconds(left > 0 ? left : 0));
+    }
+}
+
+void host_say_what_is_paused(const launch_session *session, const cJSON *wire) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, session->layers) {
+        const char *language = runtime_json_text(layer, "language");
+        const char *text = runtime_json_text(runtime_repair_entry(wire, language), "text");
+        char returns[160];
+        if (runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN && text != NULL) {
+            describe_return(wire, language, returns, sizeof returns);
+            write_line(text, returns);
+        }
     }
 }
 
