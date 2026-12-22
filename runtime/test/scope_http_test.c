@@ -676,21 +676,17 @@ static void a_changed_setting_is_read_again_at_the_next_open(void) {
     spisor_memory_release(manifest);
 }
 
-/** A literal target is an https url, the scheme's own port standing in for one it does not name. */
-static void a_literal_target_is_an_https_origin_with_its_default_port(void) {
+/** A literal target is one origin, the scheme's own port standing in for one it does not name. */
+static void a_literal_target_is_an_origin_with_its_default_port(void) {
     http_route route = small_route();
     http_fixture *server = http_fixture_start(&route, 1);
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
-    char access[512];
+    static const char access[] = "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"https://127.0.0.1\"}, "
+                                 "{\"kind\": \"network\", \"mode\": \"listen\", \"target\": \"setting:api\"}, "
+                                 "{\"kind\": \"port\", \"mode\": \"connect\", \"target\": \"setting:api\"}]";
     char url[128];
     char origin[96];
     url_of(origin, sizeof origin, "http", http_fixture_port(server), "");
-    snprintf(access, sizeof access,
-             "[{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"https://127.0.0.1\"}, "
-             "{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"%s\"}, "
-             "{\"kind\": \"network\", \"mode\": \"listen\", \"target\": \"setting:api\"}, "
-             "{\"kind\": \"port\", \"mode\": \"connect\", \"target\": \"setting:api\"}]",
-             origin);
     char *manifest = plugin_manifest("literal", access, origin, "");
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
     const runtime_http *http = http_of(&scope);
@@ -1916,7 +1912,7 @@ static const named_test TESTS[] = {
     NAMED(a_setting_target_reaches_its_origin),
     NAMED(an_undeclared_origin_is_refused_before_anything_is_sent),
     NAMED(a_changed_setting_is_read_again_at_the_next_open),
-    NAMED(a_literal_target_is_an_https_origin_with_its_default_port),
+    NAMED(a_literal_target_is_an_origin_with_its_default_port),
     NAMED(a_proxy_must_be_declared_as_well),
     NAMED(a_plugin_without_network_access_reaches_nothing),
     NAMED(a_body_streams_whole_and_in_order),

@@ -3,19 +3,24 @@
 
 /**
  * @file
- * runtime's `http`: one plugin's HTTPS requests over intisy/download, answered in that plugin's scope alone under the
- * id RUNTIME_HTTP_SERVICE, so it can refuse what that plugin may not reach. No library declares it and no function
- * answers it: a scope makes one for each plugin, described by runtime's description of runtime_http.
+ * runtime's `http`: one plugin's HTTPS requests, and plain http ones to this machine, over intisy/download, answered
+ * in that plugin's scope alone under the id RUNTIME_HTTP_SERVICE, so it can refuse what that plugin may not reach. No
+ * library declares it and no function answers it: a scope makes one for each plugin, described by runtime's
+ * description of runtime_http.
  *
  * Access. `open` sends nothing to a url whose origin (scheme, host and port, the scheme's port standing in when the
  * url names none) is not the origin of one of the plugin's `network` access entries of mode `connect`. A target
- * `setting:<key>` is the url the plugin's setting `key` holds, or each text of the list it holds, read through the
- * plugin's own config at each `open`, so a changed setting is honoured without a restart; any other target is an https
- * url. Such a setting is the user's: the
- * plugin's own `config.set` refuses it, so a plugin cannot grant itself a target. A request through a proxy is checked
- * against its url, and the proxy's own origin must be one of those targets too. A redirect is followed only to an
- * origin the same check allows, so every hop is one the plugin's access names. The request is copied before it is
- * checked, and the copy is what is sent.
+ * `setting:<key>` is the url the plugin's setting `key` holds, or each text of the list it holds, or, for an entry
+ * with a `member`, the text each record of that list holds there: `{"target": "setting:endpoints", "member":
+ * "baseUrl"}` reaches exactly the origins the user listed. It is read through the plugin's own config at each `open`
+ * and each redirect, so a changed setting is honoured without a restart, a response already open ending as it would.
+ * Any other target is a url itself. A target of either kind counts only as an https url, or as plain http to
+ * `localhost`, `127.0.0.1` or `[::1]`; an item that names none is left out, a refusal telling its place and never its
+ * value, and the rest count. Such a setting is the user's: the plugin's own `config.set` refuses it, and it is never
+ * read from the settings files the plugin is handed, so a plugin cannot grant itself a target. A request through a
+ * proxy is checked against its url, and the proxy's own origin must be one of those targets too. A redirect is
+ * followed only to an origin the same check allows, so every hop is one the plugin's access names, and never from
+ * https to plain http. The request is copied before it is checked, and the copy is what is sent.
  *
  * Routes. A request naming no proxy of its own leaves the way the route registered through runtime's `routes`
  * (runtime/routes.h) chooses, when one is: directly, or through a proxy the route plugin's access names, every hop's
@@ -59,16 +64,17 @@ extern "C" {
 typedef struct runtime_http_cancel runtime_http_cancel;
 
 /**
- * One request, each member as intisy/download's download_request reads it: `url` https only; `method` NULL for GET,
- * else 1 to 16 capital letters; `body` of `body_length` bytes with its `content_type`; `header_lines`, whole
- * `Name: value` lines sent on every hop, which may carry no Authorization, Proxy-Authorization or Cookie;
- * `secret_header_lines`, whole lines sent only to the url's own origin, where an API key belongs;
- * `response_header_names`, the headers the response answers by name; `deadline_milliseconds` for the whole transfer
- * and `idle_milliseconds` for any next byte, at least one of them above 0, and `connect_milliseconds` for the
- * connection, 0 for 15 seconds; `limited` 1 bounds the body by `byte_limit`; `proxy`, an `http://host:port` the
- * request is tunnelled through, NULL for none, with `proxy_user` and `proxy_password` sent to it as Basic credentials
- * when given; `cancel`, a handle `open_cancel` made that stops the request at any point, NULL for none; and
- * `route_key`, opaque text the route is asked with, such as an account id, NULL for none. First shape ends at `cancel`.
+ * One request, each member as intisy/download's download_request reads it: `url` https, or plain http to `localhost`,
+ * `127.0.0.1` or `[::1]`, sent straight there and never through a proxy; `method` NULL for GET, else 1 to 16 capital
+ * letters; `body` of `body_length` bytes with its `content_type`; `header_lines`, whole `Name: value` lines sent on
+ * every hop, which may carry no Authorization, Proxy-Authorization or Cookie; `secret_header_lines`, whole lines sent
+ * only to the url's own origin, where an API key belongs; `response_header_names`, the headers the response answers
+ * by name; `deadline_milliseconds` for the whole transfer and `idle_milliseconds` for any next byte, at least one of
+ * them above 0, and `connect_milliseconds` for the connection, 0 for 15 seconds; `limited` 1 bounds the body by
+ * `byte_limit`; `proxy`, an `http://host:port` the request is tunnelled through, NULL for none, with `proxy_user` and
+ * `proxy_password` sent to it as Basic credentials when given; `cancel`, a handle `open_cancel` made that stops the
+ * request at any point, NULL for none; and `route_key`, opaque text the route is asked with, such as an account id,
+ * NULL for none. First shape ends at `cancel`.
  */
 typedef struct runtime_http_request {
     uint32_t size;

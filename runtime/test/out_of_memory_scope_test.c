@@ -319,7 +319,30 @@ static spisor_status read_through(const runtime_http *http) {
     return status;
 }
 
-/** Opens the scope of a plugin allowed to reach the loopback server, reads one response through it and releases it. */
+/** Opens the scope of that plugin and a url its endpoints do not list, whose refusal names the one left out. */
+static spisor_status run_http_left_out(void) {
+    const weivel_standard_scopes *scopes = scopes_definition();
+    weivel_standard_scope scope;
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    spisor_refusal unlisted = SPISOR_INIT(spisor_refusal);
+    spisor_status status;
+    start_empty(&scope, sizeof scope);
+    status = (spisor_status)scopes->open(scopes->context, http_manifest, &scope, &refusal);
+    if (status == SPISOR_OK) {
+        const runtime_http *http = http_of(&scope);
+        runtime_http_request request = SPISOR_INIT(runtime_http_request);
+        runtime_http_response response = SPISOR_INIT(runtime_http_response);
+        request.url = "https://unlisted.invalid/";
+        request.deadline_milliseconds = 1000;
+        status = http->open(http->context, &request, &response, &unlisted);
+        put(unlisted.detail);
+        http->release_refusal(http->context, &unlisted);
+    }
+    scopes->release_scope(scopes->context, &scope);
+    return answered((weivel_status)status, &refusal);
+}
+
+/** Opens the scope of a plugin whose endpoints list the loopback server, reads one response through it and releases it. */
 static spisor_status run_http_read(void) {
     const weivel_standard_scopes *scopes = scopes_definition();
     weivel_standard_scope scope;
@@ -449,6 +472,7 @@ int main(void) {
         {"paths' directories", run_paths, 1, SPISOR_OK, NULL},
         {"log's write", run_log_write, 1, SPISOR_OK, settle_log},
         {"http's open refused", run_http_refused, 1, SPISOR_REFUSED, NULL},
+        {"http's open refused, naming what is left out", run_http_left_out, 0, SPISOR_REFUSED, NULL},
         {"http's open and read in a scope of its own", run_http_read, 0, SPISOR_OK, NULL}};
     http_route route = {"/case", 200, "X-Case: answered\r\n", HTTP_BODY, sizeof HTTP_BODY - 1, HTTP_ROUTE_BODY_LENGTH,
                         NULL, NULL, 0, 0};
@@ -465,8 +489,10 @@ int main(void) {
     CHECK(server != NULL);
     snprintf(http_url, sizeof http_url, "http://127.0.0.1:%u/case", (unsigned)http_fixture_port(server));
     snprintf(manifest, sizeof manifest,
-             "{\"id\": \"fetcher\", \"config\": {\"name\": \"fetcher\", \"defaults\": {\"api\": \"%s\"}}, "
-             "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:api\"}]}",
+             "{\"id\": \"fetcher\", \"config\": {\"name\": \"fetcher\", \"defaults\": "
+             "{\"endpoints\": [{\"baseUrl\": \"%s\"}, {}]}}, "
+             "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:endpoints\", "
+             "\"member\": \"baseUrl\"}]}",
              http_url);
     http_manifest = write_manifest(&place, "fetcher.json", manifest);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
