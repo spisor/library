@@ -755,6 +755,80 @@ static void an_action_start_of_a_consumer_plans_its_provider_too(void) {
     finish_base();
 }
 
+#define SESSION_RUN "{\"test-host\":\"1.0.0\",\"proxy\":\"0.9.0\",\"plugin-stub\":\"0.9.0\"}"
+#define SESSION_REFERENCES "{\"run\":" SESSION_RUN ",\"next\":{\"plugin-stub\":\"1.0.0\",\"test-host\":\"1.1.0\"}}"
+
+/** A window runs the proxy and plugin-stub at 0.9.0, 1.0.0 of both waits, and the provider was installed since. */
+static char *lay_out_open_window(const char *label) {
+    lay_out_proxy_world(label);
+    mark_installed("bundles", "proxy", "0.9.0");
+    mark_installed("bundles", "plugin-stub", "0.9.0");
+    record_references(TEST_HOST, SESSION_REFERENCES);
+    cJSON *run = parsed(SESSION_RUN);
+    char *live = written_run_record(state, TEST_HOST, run, RUNTIME_DEFAULT_CHECK_MILLISECONDS);
+    cJSON_Delete(run);
+    CHECK(live != NULL);
+    return live;
+}
+
+static void expect_action_plan(const char *plugin, const char *plugins, const char *label) {
+    catalog_answer started = start_layer_in(environment_json(), 0, TYPESCRIPT, plugin);
+    expect_success(started, label);
+    CHECK(is_true_at(started.tree, "reusedRecordedRun"));
+    expect_member_json(started.tree, "plan/plugins", plugins, label);
+    check_text(text_at(value_at(started.tree, "plan/run"), TEST_HOST), "1.0.0", "the host the window runs");
+    expect_references(TEST_HOST, SESSION_REFERENCES, "nothing is applied or recorded");
+    cJSON_Delete(started.tree);
+}
+
+/** Its login is what makes it usable, so it does not wait for every window to close. */
+static void an_action_of_a_plugin_installed_beside_an_open_window_is_planned_from_what_is_installed(void) {
+    char *live = lay_out_open_window("start-action-installed-since");
+    expect_action_plan("provider", "{\"provider\":\"1.0.0\"}", "installed since");
+    spisor_memory_release(live);
+    finish_base();
+}
+
+static void an_action_of_a_plugin_the_open_window_runs_keeps_its_version(void) {
+    char *live = lay_out_open_window("start-action-of-the-session");
+    expect_action_plan("plugin-stub", "{\"plugin-stub\":\"0.9.0\"}", "the session's version");
+    spisor_memory_release(live);
+    finish_base();
+}
+
+/** What it needs runs at the window's version where the window runs it, and as installed where not. */
+static void an_action_of_an_installed_consumer_plans_its_provider_beside_an_open_window(void) {
+    char *live = lay_out_open_window("start-action-needs-the-session");
+    install_layered_plugin("consumer", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"forebay.provider\"]}", LOGIN_ACTION);
+    write_catalog();
+    write_settings(application_home, "{\"plugins\":{\"plugin-stub\":{\"enabled\":true},\"proxy\":{\"enabled\":true},"
+                                     "\"provider\":{\"enabled\":true},\"consumer\":{\"enabled\":true}}}");
+    expect_action_plan("consumer", "{\"consumer\":\"1.0.0\",\"provider\":\"1.0.0\"}", "the consumer and its provider");
+    spisor_memory_release(live);
+    finish_base();
+}
+
+static void an_action_of_a_disabled_or_missing_plugin_is_not_planned_beside_an_open_window(void) {
+    char *live = lay_out_open_window("start-action-disabled-since");
+    write_settings(application_home, "{\"plugins\":{\"plugin-stub\":{\"enabled\":true},\"proxy\":{\"enabled\":true},"
+                                     "\"provider\":{\"enabled\":false}}}");
+    expect_action_plan("provider", "{}", "disabled");
+    expect_action_plan("nobody", "{}", "not installed");
+    spisor_memory_release(live);
+    finish_base();
+}
+
+/** Another layer's start joins the session as it runs, so what was installed since stays out of it. */
+static void a_start_that_is_no_action_leaves_out_what_was_installed_since(void) {
+    char *live = lay_out_open_window("start-other-installed-since");
+    catalog_answer started = start_host(0);
+    expect_success(started, "no action");
+    expect_member_json(started.tree, "plan/plugins", "{\"plugin-stub\":\"0.9.0\",\"proxy\":\"0.9.0\"}", "the session's plugins");
+    cJSON_Delete(started.tree);
+    spisor_memory_release(live);
+    finish_base();
+}
+
 /** `front`'s action consumes x, `middle` provides x and consumes y, `back` provides y; `watcher` consumes y alone. */
 static void an_action_start_plans_the_providers_of_its_providers(void) {
     start_world("start-action-transitive");
@@ -1633,6 +1707,11 @@ int main(void) {
     an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated();
     an_action_start_plans_the_actions_plugin_without_a_serve_only_plugin_beside_it();
     an_action_start_of_a_consumer_plans_its_provider_too();
+    an_action_of_a_plugin_installed_beside_an_open_window_is_planned_from_what_is_installed();
+    an_action_of_a_plugin_the_open_window_runs_keeps_its_version();
+    an_action_of_an_installed_consumer_plans_its_provider_beside_an_open_window();
+    an_action_of_a_disabled_or_missing_plugin_is_not_planned_beside_an_open_window();
+    a_start_that_is_no_action_leaves_out_what_was_installed_since();
     an_action_start_plans_the_providers_of_its_providers();
     an_action_start_plans_the_route_plugins_of_its_layer_too();
     the_layer_without_the_front_door_runs_under_its_own_identity();
