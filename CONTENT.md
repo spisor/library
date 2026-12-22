@@ -536,11 +536,16 @@ every program of the same user can read:
 - `spisor-host action ... --input key=...` is refused without repeating the value, and `hosts.layer_start` refuses an
   ACTION input that holds a secret, so no caller puts one on a layer's command line.
 - `spisor-host action` checks the texts of `--input` before it asks for a secret or reads one.
-- In a terminal, `spisor-host action` asks for each secret by its label and shows nothing of what is typed. Otherwise it
-  reads standard input to its end, a line for each secret in the order declared, the last one taking everything left, so
-  one of several lines stands last. The line end after each is dropped, a byte order mark at the start too, and an empty
-  one is left out, for the action to refuse. The terminal of MSYS or Cygwin that hands Windows programs a pipe shows what
-  is typed whatever a program asks, so it is refused with the terminals that work.
+- In a terminal it asks for each secret by its label and shows nothing of what is typed. Line breaks before the secret are
+  passed over, and an empty answer is asked for again unless the secret is optional. What still arrives until nothing came
+  for 300 ms is read and dropped, so no part of a paste reaches the shell, and when that was more than line ends and
+  blanks, nothing is taken and the command says so. Nor is anything taken when the question ends early, by a signal or
+  the terminal's end, or for a NUL or what is no UTF-8. After an end no program can act on, such as SIGKILL, `stty sane`
+  has a POSIX terminal show typing again.
+- Otherwise it reads standard input to its end, a line for each secret in the order declared, the last one taking
+  everything left, so one of several lines stands last. The line end after each is dropped, a byte order mark at the
+  start too, and an empty one is refused unless it is optional. The terminal of MSYS or Cygwin that hands Windows
+  programs a pipe shows what is typed whatever a program asks, so it is refused with the terminals that work.
 - `processes.run_action` takes the whole input in memory, as an interface has it, and splits the secrets off itself.
 - The run is handed its secrets as its standard input, already filled and ended when it starts (`runtime/src/secret_pipe.h`):
   an anonymous pipe on Windows and a pair of sockets elsewhere, since Linux lets a user's every process open a pipe

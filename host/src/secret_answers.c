@@ -19,6 +19,8 @@
 #define PIPE_FIX                                                                                                     \
     "in a terminal, run the command again and type it when asked; in a script, write it to the command's standard "  \
     "input, a line for each secret in the order the action declares them"
+#define LENGTH_FIX "check that the secret alone is given, not a file that holds more"
+#define TEXT_FIX "give the secret as UTF-8 text without a NUL"
 #define BYTE_ORDER_MARK "\xEF\xBB\xBF"
 
 typedef enum input_kind { INPUT_TERMINAL, INPUT_SHOWN_TERMINAL, INPUT_STREAM } input_kind;
@@ -100,6 +102,12 @@ static cJSON *refusal_naming(const char *before, const cJSON *inputs, const char
     return refusal;
 }
 
+/** The refusal of the parts before name, one secret, and the part after it. */
+static cJSON *refusal_about(const char *before, const char *name, const char *after, const char *fix) {
+    const char *parts[3] = {before, name, after};
+    return host_refusal_of(parts, 3, fix);
+}
+
 static int is_last_secret(const cJSON *input) {
     for (const cJSON *next = input->next; next != NULL; next = next->next) {
         if (runtime_is_secret_input(next)) {
@@ -166,6 +174,20 @@ static cJSON *split(const cJSON *inputs, const char *text, size_t length) {
     return secrets;
 }
 
+/** Refuses the first secret of inputs that secrets lacks and that is not optional; NULL when none is. */
+static cJSON *missing_refusal(const cJSON *inputs, const cJSON *secrets, int *out_of_memory) {
+    const cJSON *input;
+    cJSON_ArrayForEach(input, inputs) {
+        if (runtime_is_secret_input(input) && !runtime_is_optional_input(input) &&
+            cJSON_GetObjectItemCaseSensitive(secrets, input->string) == NULL) {
+            cJSON *refusal = refusal_about("standard input gave nothing for the secret ", input->string, "", PIPE_FIX);
+            *out_of_memory = refusal == NULL;
+            return refusal;
+        }
+    }
+    return NULL;
+}
+
 cJSON *host_secrets_in(const cJSON *inputs, const char *text, size_t length, cJSON **refusal) {
     size_t mark = strlen(BYTE_ORDER_MARK);
     int out_of_memory = 0;
@@ -173,22 +195,23 @@ cJSON *host_secrets_in(const cJSON *inputs, const char *text, size_t length, cJS
         text += mark;
         length -= mark;
     }
-    if (length == 0) {
-        *refusal = refusal_naming("standard input gave nothing for the secret ", inputs, "", PIPE_FIX);
-        return NULL;
-    }
     if (!is_text(text, length, &out_of_memory)) {
         *refusal = out_of_memory ? NULL
                                  : refusal_naming("what standard input gave for the secret ", inputs,
-                                                  " is no UTF-8 text", "write the secret as UTF-8 text");
+                                                  " is no UTF-8 text", TEXT_FIX);
         return NULL;
     }
-    return split(inputs, text, length);
+    cJSON *secrets = split(inputs, text, length);
+    *refusal = secrets == NULL ? NULL : missing_refusal(inputs, secrets, &out_of_memory);
+    if (*refusal != NULL || out_of_memory) {
+        cJSON_Delete(secrets);
+        return NULL;
+    }
+    return secrets;
 }
 
 static cJSON *too_long_refusal(const cJSON *inputs) {
-    return refusal_naming("what was given for the secret ", inputs, " is longer than a secret may be",
-                          "check that the secret alone is given, not a file that holds more");
+    return refusal_naming("what was given for the secret ", inputs, " is longer than a secret may be", LENGTH_FIX);
 }
 
 static cJSON *read_from_stream(const cJSON *inputs, cJSON **refusal) {
@@ -229,24 +252,51 @@ static char *question_for(const cJSON *input) {
     return printable;
 }
 
+/** Why the terminal gave no secret name; NULL when memory runs out, which outcome may be too. */
+static cJSON *unanswered_refusal(const char *name, host_secret_outcome outcome) {
+    switch (outcome) {
+    case HOST_SECRET_NO_TERMINAL:
+        return refusal_about("there is no terminal to ask for the secret ", name, " on", PIPE_FIX);
+    case HOST_SECRET_ENDED:
+        return refusal_about("the question ended before the secret ", name, " was given", PIPE_FIX);
+    case HOST_SECRET_SEVERAL_LINES:
+        return refusal_about("more than one line was given for the secret ", name, ", so none of it was taken",
+                             "run the command again and paste the secret alone; one of several lines is written to the "
+                             "command's standard input instead");
+    case HOST_SECRET_TOO_LONG:
+        return refusal_about("what was given for the secret ", name, " is longer than a secret may be", LENGTH_FIX);
+    case HOST_SECRET_NOT_TEXT:
+        return refusal_about("what was typed for the secret ", name, " is no UTF-8 text", TEXT_FIX);
+    default:
+        return NULL;
+    }
+}
+
+/** NOT_TEXT for an answer that is no UTF-8, else outcome. */
+static host_secret_outcome checked(host_secret_outcome outcome, const char *answer) {
+    int out_of_memory = 0;
+    if (outcome != HOST_SECRET_GIVEN || is_text(answer, strlen(answer), &out_of_memory)) {
+        return outcome;
+    }
+    return out_of_memory ? HOST_SECRET_OUT_OF_MEMORY : HOST_SECRET_NOT_TEXT;
+}
+
 /** Asks for one secret and adds it to secrets; 0 with *refusal set, or with it NULL when memory runs out. */
-static int ask_for(const cJSON *inputs, const cJSON *input, cJSON *secrets, cJSON **refusal) {
+static int ask_for(const cJSON *input, cJSON *secrets, cJSON **refusal) {
     host_terminal terminal = host_controlling_terminal();
     char *question = question_for(input);
     char *answer = NULL;
     host_secret_outcome outcome =
-        question == NULL ? HOST_SECRET_OUT_OF_MEMORY : host_ask_secret(question, &terminal, &answer);
+        question == NULL ? HOST_SECRET_OUT_OF_MEMORY
+                         : host_ask_secret(question, &terminal, runtime_is_optional_input(input), &answer);
+    outcome = checked(outcome, answer);
     int added = outcome == HOST_SECRET_GIVEN && add_secret(secrets, input->string, answer, strlen(answer));
     if (answer != NULL) {
         spisor_overwrite(answer, strlen(answer));
     }
     spisor_memory_release(answer);
     spisor_memory_release(question);
-    if (outcome == HOST_SECRET_NO_TERMINAL) {
-        *refusal = refusal_naming("there is no terminal to ask for the secret ", inputs, " on", PIPE_FIX);
-    } else if (outcome == HOST_SECRET_TOO_LONG) {
-        *refusal = too_long_refusal(inputs);
-    }
+    *refusal = unanswered_refusal(input->string, outcome);
     return added;
 }
 
@@ -254,7 +304,7 @@ static cJSON *read_from_terminal(const cJSON *inputs, cJSON **refusal) {
     cJSON *secrets = cJSON_CreateObject();
     const cJSON *input;
     cJSON_ArrayForEach(input, inputs) {
-        if (runtime_is_secret_input(input) && (secrets == NULL || !ask_for(inputs, input, secrets, refusal))) {
+        if (runtime_is_secret_input(input) && (secrets == NULL || !ask_for(input, secrets, refusal))) {
             cJSON_Delete(secrets);
             return NULL;
         }
