@@ -43,12 +43,11 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
 
 /**
  * processes' awaitReady: polls every 50 milliseconds for the record of host_id naming pid, ignoring one that names
- * another, and a planned one unless planned_suffices, and answers {environment} from it, empty for a planned one; a
- * published refusal is refused as it was published, and a record that does not appear within timeout milliseconds is
- * refused naming the host.
+ * another, and a planned one, and answers {environment} from it; a published refusal is refused as it was published,
+ * and a record that does not appear within timeout milliseconds is refused naming the host.
  */
 cJSON *runtime_processes_await_ready(const char *state, const char *host_id, double pid, double timeout,
-                                     int planned_suffices, cJSON **refusal);
+                                     cJSON **refusal);
 
 /**
  * Removes the ready record of host_id that the process pid wrote, unless it says why that process could not serve, so

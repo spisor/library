@@ -34,7 +34,7 @@ typedef struct blocking_wait {
 static void await_a_host_never_ready(void *argument) {
     blocking_wait *blocked = argument;
     const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_processes_await_argument await = {sizeof await, NULL, "never-ready", 1, AWAIT_MILLISECONDS, 0};
+    runtime_processes_await_argument await = {sizeof await, NULL, "never-ready", 1, AWAIT_MILLISECONDS};
     runtime_processes_await_answer answer;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     memset(&answer, 0, sizeof answer);

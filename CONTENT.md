@@ -310,8 +310,8 @@ is planned, a SERVE run that is not in-process publishes that it is planned, and
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
 layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
 as when its launch gave up. Each record is `{pid, publishedAt}` with `environment`, `refused` and `fix`, or
-`planned: true`, and `session` and `warnings` for a layer that crosses; processes' `await_ready` settles on a planned
-record only when asked to, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
+`planned: true`, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
+planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
 door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
 `http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as

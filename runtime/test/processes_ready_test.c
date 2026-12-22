@@ -169,21 +169,17 @@ static void publish_planned_as(double pid) {
     cJSON_Delete(refusal);
 }
 
-/** A planned run is recorded, not serving: a launch starts the next layer beside it, but no application yet. */
-static void it_waits_past_a_planned_record_unless_asked_to_settle_on_it(void) {
+/** A planned run is recorded, not serving, so whoever waits for it to be ready has no application to start yet. */
+static void it_waits_past_a_planned_record(void) {
     fresh_state("planned");
     publish_planned_as(7);
     catalog_answer waited = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
     CHECK(waited.status == SPISOR_REFUSED);
-    catalog_answer planned = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000,\"planned\":true");
-    CHECK(planned.status == SPISOR_OK);
-    CHECK(cJSON_GetArraySize(value_at(planned.tree, "environment")) == 0);
     cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"b\"}").tree);
-    catalog_answer ready = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000,\"planned\":true");
+    catalog_answer ready = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
     CHECK(ready.status == SPISOR_OK);
-    check_text(text_at(value_at(ready.tree, "environment"), "A"), "b", "a ready record settles a wait for planned");
+    check_text(text_at(value_at(ready.tree, "environment"), "A"), "b", "a ready record settles the wait");
     cJSON_Delete(ready.tree);
-    cJSON_Delete(planned.tree);
     cJSON_Delete(waited.tree);
     runtime_remove_tree(state);
 }
@@ -215,7 +211,7 @@ static void a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_othe
 }
 
 int main(void) {
-    it_waits_past_a_planned_record_unless_asked_to_settle_on_it();
+    it_waits_past_a_planned_record();
     a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s();
     it_writes_the_record_with_the_environment_it_publishes();
     it_answers_the_environment_published_for_the_pid_awaited();
