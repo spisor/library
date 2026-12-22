@@ -1,6 +1,8 @@
 #ifndef HOST_SESSION_LOOK_H
 #define HOST_SESSION_LOOK_H
 
+#include <stddef.h>
+
 #include "launch_session.h"
 #include "session_layers.h"
 #include "session_wire.h"
@@ -48,6 +50,15 @@ typedef enum layer_absence { ABSENT_FOR_GOOD, ABSENT_FOR_NOW } layer_absence;
  */
 char *host_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
                         const char *why);
+
+/**
+ * Writes the parts one after another to stderr, and keeps them for host_tell_again when the application runs, which may
+ * draw over them.
+ */
+void host_tell(const launch_session *session, const char *const *parts, size_t count);
+
+/** Writes to stderr once more, in order, what host_tell kept. */
+void host_tell_again(const launch_session *session);
 
 /** Writes to stderr what the user was not yet told of the layers wire says stay away from the session. */
 void host_say_what_is_away(launch_session *session, const cJSON *wire);

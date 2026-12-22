@@ -19,7 +19,8 @@
  * layers the session goes on without; `published`, the environment the front door published; `said`, {language: text} of
  * what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front door that a layer
  * started since has to be connected to, 0 for none; `came_late`, whether a layer came too late for a front door nobody
- * else holds; whether there is anything to watch; and how its watch stands.
+ * else holds; `told`, what the user was told since the application runs, NULL before; whether there is anything to
+ * watch; and how its watch stands.
  */
 typedef struct launch_session {
     const host_context *context;
@@ -36,6 +37,7 @@ typedef struct launch_session {
     cJSON *refusal;
     double outdated;
     int came_late;
+    cJSON *told;
     int watched;
     int gave_up;
     int repairing;
@@ -68,7 +70,10 @@ void host_hold_for_application(launch_session *session, double application);
  */
 void host_start_watching(launch_session *session);
 
-/** Ends the watch, a repair under way included, releases every hold of the launch and its application, and frees. */
+/**
+ * Ends the watch, a repair under way included, writes to stderr once more what the user was told while the application
+ * ran, releases every hold of the launch and its application, and frees.
+ */
 void host_close_session(launch_session *session);
 
 #endif

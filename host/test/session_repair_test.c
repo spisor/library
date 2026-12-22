@@ -462,6 +462,36 @@ static void a_layer_nobody_has_to_have_ends_alone(void) {
     end_world(&world);
 }
 
+/** Closes the window as close_window does; what its launcher wrote from start to end, freed. */
+static char *close_and_read(host_world *world, window *opened) {
+    release_application(world, opened->tag);
+    CHECK(launcher_answer(opened) == 0);
+    char *told = copy_text(opened->launcher.err == NULL ? "" : opened->launcher.err);
+    program_free(&opened->launcher);
+    return told;
+}
+
+/** An application draws over what is written while it runs, so the launcher says that again, and only that, after it. */
+static void what_was_told_meanwhile_is_told_again_at_the_end(void) {
+    host_world world;
+    window windows[2];
+    install_session_world_requiring(&world, "told-again", EVERY_PLUGIN);
+    open_reachable(&world, &windows[0], "one");
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    expect_told(&windows[0], PROVIDER, 1, "the window names what ended");
+    open_reachable(&world, &windows[1], "two");
+    expect_told(&windows[1], PROVIDER, 1, "a window opened later is told before its application starts");
+    char *second = close_and_read(&world, &windows[1]);
+    char *first = close_and_read(&world, &windows[0]);
+    CHECK(times_in(second, PROVIDER) == 1);
+    size_t half = strlen(first) / 2;
+    CHECK(times_in(first, PROVIDER) == 2 && strncmp(first, first + half, half) == 0);
+    spisor_memory_release(first);
+    spisor_memory_release(second);
+    end_world(&world);
+}
+
 static void a_layer_that_hangs_is_replaced_and_ended(const char *identity, const char *label) {
     host_world world;
     window only;
@@ -693,6 +723,7 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "optional")) {
         a_layer_nobody_has_to_have_ends_alone();
+        what_was_told_meanwhile_is_told_again_at_the_end();
     }
     if (is_asked(only, "hanging")) {
         a_layer_that_hangs_is_replaced_and_ended(PROVIDER_IDENTITY, "hanging-exporter");

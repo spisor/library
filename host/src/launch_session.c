@@ -5,7 +5,6 @@
 #include "launch_session.h"
 
 #include "host_holds.h"
-#include "host_output.h"
 #include "json_members.h"
 #include "processes.h"
 #include "session_forming.h"
@@ -41,6 +40,7 @@ static void free_session(launch_session *session) {
     cJSON_Delete(session->left_out);
     cJSON_Delete(session->published);
     cJSON_Delete(session->said);
+    cJSON_Delete(session->told);
     cJSON_Delete(session->refusal);
     cJSON_Delete(session->renewed);
     runtime_condition_destroy(&session->woken);
@@ -48,6 +48,7 @@ static void free_session(launch_session *session) {
     session->left_out = NULL;
     session->published = NULL;
     session->said = NULL;
+    session->told = NULL;
     session->refusal = NULL;
     session->renewed = NULL;
 }
@@ -95,6 +96,7 @@ int host_open_session(launch_session *session, cJSON **refusal) {
 /** @implNote A layer that ended since is not started by the hold, which would start it outside the session. */
 void host_hold_for_application(launch_session *session, double application) {
     cJSON *refusal = NULL;
+    session->told = cJSON_CreateArray();
     int held = session->watched ? hold_background(session, application, &refusal) &&
                                       host_join_layers(session, application, &refusal)
                                 : host_hold_all(session->context, session->starts, application, NULL, &refusal);
@@ -102,9 +104,10 @@ void host_hold_for_application(launch_session *session, double application) {
         session->application = application;
     }
     if (!held) {
-        host_write(1, "spisor could not hold the background hosts for the application: ");
-        host_write(1, refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message"));
-        host_write(1, "\nfix: " HOLD_FIX "\n");
+        const char *parts[3] = {"spisor could not hold the background hosts for the application: ",
+                                refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message"),
+                                "\nfix: " HOLD_FIX "\n"};
+        host_tell(session, parts, 3);
     }
     cJSON_Delete(refusal);
 }
@@ -155,6 +158,7 @@ static void end_watching(launch_session *session) {
 
 void host_close_session(launch_session *session) {
     end_watching(session);
+    host_tell_again(session);
     if (session->application != 0) {
         release_for(session, session->application);
     }
