@@ -11,6 +11,7 @@
 #include "cache_refusal.h"
 #include "catalog_patterns.h"
 #include "host_references.h"
+#include "host_run_session.h"
 #include "hosts_start.h"
 #include "install_entries.h"
 #include "json_service.h"
@@ -38,7 +39,6 @@
     "<input json object> [<result path>] after the loader id"
 #define RESULT_FIX "name a file directly inside the results folder of the state place, by an absolute path"
 #define SCOPES_FIX "check that the loader's registered home and the places are absolute folders, then try again"
-#define EXPORTER_READY_MILLISECONDS 10000.0
 
 /**
  * What a run's arguments name: its layer's language and that language's language-host item, its loader, its mode,
@@ -236,6 +236,7 @@ static runtime_host_run *new_run(const host_request *request) {
         return NULL;
     }
     memset(run, 0, sizeof *run);
+    run->update_check.lock = (spisor_mutex)SPISOR_MUTEX_INIT;
     run->host_id = host_id;
     run->result_path = result_path;
     run->mode = request->mode;
@@ -288,46 +289,6 @@ static int serves_beside_layers(const host_request *request) {
     return request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process;
 }
 
-/** Publishes that the run is planned, so a launch starts the next layer beside it; 0 with *refusal set as it refuses. */
-static int published_planned(const runtime_host_run *run, cJSON **refusal) {
-    const char *state = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state");
-    runtime_processes_publication publication = {state, run->run_id, (double)current_process_id(), NULL, NULL, NULL, 1};
-    return runtime_processes_ready(&publication, refusal);
-}
-
-/** A refusal naming the layer that imports and the one it waited on, with the exporter's own refusal; NULL out of memory. */
-static cJSON *exporter_refusal(const host_request *request, const cJSON *import, const cJSON *published) {
-    const char *parts[8] = {"the ", request->language, " layer of ", request->host_id, " imports from its ",
-                            runtime_json_text(import, "layer"), " layer, which did not start: ",
-                            runtime_json_text(published, "message")};
-    const char *fix = runtime_json_text(published, "fix");
-    return refused(parts, 8, fix == NULL ? "start the loader again with spisor-host launch" : fix);
-}
-
-/**
- * Waits for every layer the run imports from to publish that it is ready in this session, so the program finds each
- * listening when it connects; 0 with *refusal set when one publishes a refusal or is not ready in time.
- */
-static int exporters_ready(const runtime_host_run *run, const host_request *request, cJSON **refusal) {
-    const cJSON *crossings = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run->started, "plan"),
-                                                              "crossings");
-    const char *state = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state");
-    const cJSON *since = cJSON_GetObjectItemCaseSensitive(crossings, "since");
-    const cJSON *import;
-    cJSON_ArrayForEach(import, cJSON_GetObjectItemCaseSensitive(crossings, "imports")) {
-        cJSON *waited = NULL;
-        int ready = runtime_processes_await_ready_since(state, runtime_json_text(import, "identity"),
-                                                        cJSON_IsNumber(since) ? since->valuedouble : 0,
-                                                        EXPORTER_READY_MILLISECONDS, &waited);
-        if (!ready) {
-            *refusal = waited == NULL ? NULL : exporter_refusal(request, import, waited);
-            cJSON_Delete(waited);
-            return 0;
-        }
-    }
-    return 1;
-}
-
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
     const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
@@ -340,23 +301,34 @@ static int planned(runtime_host_run *run, const host_request *request, const cJS
         run->action = planned_action(request, run->located, refusal);
     }
     return located && (request->mode != WEIVEL_STANDARD_HOST_ACTION || run->action != NULL) &&
-           (!serves_beside_layers(request) || (published_planned(run, refusal) && exporters_ready(run, request, refusal))) &&
+           (!serves_beside_layers(request) || runtime_run_meets_session(run, request->language, refusal)) &&
            scopes_began(request, run->started, refusal);
 }
 
 /**
  * Publishes a SERVE run's refusal to the ready record of run_id, the run's identity, else of the loader before its
- * identity is known, so a launch waiting on it reads why it will not serve.
+ * identity is known, so a launch waiting on it reads why it will not serve, with session, what the layer told the
+ * others of itself, NULL for nothing, so a layer importing from it reads the same.
  *
  * @implNote Best effort, as hosts.start publishes its own, which is why a refusal of hosts.start is not published
  * again: the run is refused either way.
  */
 static void publish_refusal(const host_request *request, const char *run_id, const cJSON *places,
-                            const cJSON *refusal) {
+                            const cJSON *session, const cJSON *refusal) {
     if (request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process && refusal != NULL &&
         runtime_is_plain_host_id(request->host_id)) {
-        runtime_publish_ready_refusal(runtime_json_text(places, "state"), run_id == NULL ? request->host_id : run_id,
-                                      refusal);
+        runtime_processes_publication publication = {runtime_json_text(places, "state"),
+                                                     run_id == NULL ? request->host_id : run_id,
+                                                     (double)current_process_id(),
+                                                     NULL,
+                                                     runtime_json_text(refusal, "message"),
+                                                     runtime_json_text(refusal, "fix"),
+                                                     0,
+                                                     session,
+                                                     NULL};
+        cJSON *unpublished = NULL;
+        runtime_processes_ready(&publication, &unpublished);
+        cJSON_Delete(unpublished);
     }
 }
 
@@ -371,7 +343,7 @@ static void publish_unhinted_refusal(const host_request *request, const cJSON *p
     int publishes = refusal != NULL && request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process &&
                     runtime_is_plain_host_id(request->host_id);
     char *identity = publishes ? runtime_read_run_identity(places, request->host_id, request->language) : NULL;
-    publish_refusal(request, identity, places, refusal);
+    publish_refusal(request, identity, places, NULL, refusal);
     spisor_memory_release(identity);
 }
 
@@ -383,7 +355,8 @@ static runtime_host_run *run_of(const host_request *request, const cJSON *enviro
         run->run_id = run->started == NULL ? NULL : run_id_of(run->started);
     }
     if (run != NULL && run->started != NULL && (run->run_id == NULL || !planned(run, request, hint, refusal))) {
-        publish_refusal(request, run->run_id, cJSON_GetObjectItemCaseSensitive(run->started, "places"), *refusal);
+        publish_refusal(request, run->run_id, cJSON_GetObjectItemCaseSensitive(run->started, "places"),
+                        runtime_run_session(run), *refusal);
         runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
         free_run(run);
         run = NULL;
@@ -438,6 +411,13 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
 void runtime_host_run_end(runtime_host_run *run) {
     if (run == NULL) {
         return;
+    }
+    if (runtime_run_crossings(run) != NULL) {
+        runtime_withdraw_ready(runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state"),
+                               run->run_id, (double)current_process_id());
+    }
+    if (run->update_check.started) {
+        runtime_thread_join(&run->update_check.thread);
     }
     runtime_scopes_end();
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));

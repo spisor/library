@@ -7,6 +7,8 @@
  * What a session host publishes: that host_id, running as pid, is ready with environment, an object of strings the
  * application is started with (NULL for none), or, with refused and fix, that it cannot serve, environment then NULL,
  * or, with planned 1 and the rest NULL, that its run is planned and recorded, so a later layer may start beside it.
+ * session is what a layer crossing into others tells them of itself (session_layers.h) and warnings an array of texts
+ * the launch shows its user, NULL for none, beside any of them.
  */
 typedef struct runtime_processes_publication {
     const char *state;
@@ -16,12 +18,15 @@ typedef struct runtime_processes_publication {
     const char *refused;
     const char *fix;
     int planned;
+    const cJSON *session;
+    const cJSON *warnings;
 } runtime_processes_publication;
 
 /**
  * processes' ready: publishes the publication by writing state/processes/<host_id>.ready.json whole, as {pid,
  * publishedAt, environment} for a ready host, {pid, publishedAt, refused, fix} for a refused one and {pid, publishedAt,
- * planned: true} for a planned one, publishedAt the time it was written in milliseconds. A host publishes
+ * planned: true} for a planned one, publishedAt the time it was written in milliseconds, with session and warnings when
+ * the publication carries them. A host publishes
  * on every start, so a launch can tell a host that has nothing to publish from one that has not finished starting.
  * 1 when written; 0 with *refusal set when it could not be, or NULL when memory ran out.
  *
@@ -46,11 +51,9 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
                                      int planned_suffices, cJSON **refusal);
 
 /**
- * Polls as processes' awaitReady does for a ready or refused record of host_id, whichever process wrote it, published
- * no earlier than since, the time in milliseconds a session began: 1 once it is ready; 0 with *refusal set to the
- * published refusal, or naming the host once timeout milliseconds pass with none, or NULL when memory runs out.
+ * Removes the ready record of host_id that the process pid wrote, unless it says why that process could not serve, so
+ * that whoever reads it next finds no layer rather than one that has ended.
  */
-int runtime_processes_await_ready_since(const char *state, const char *host_id, double since, double timeout,
-                                        cJSON **refusal);
+void runtime_withdraw_ready(const char *state, const char *host_id, double pid);
 
 #endif

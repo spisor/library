@@ -1,0 +1,55 @@
+#ifndef RUNTIME_SESSION_LAYERS_H
+#define RUNTIME_SESSION_LAYERS_H
+
+#include "cJSON.h"
+
+/**
+ * @file
+ * What the layers of one session tell each other: a layer that crosses into others publishes, in every ready record of
+ * its run, `session`: {listens?, imports, run, uncrossed?}, the endpoint it listens at, absent for one that serves
+ * nothing, the endpoints it connected to, what it runs, and true for one whose program is too old to do either. An
+ * endpoint is named anew for every run that listens, so it names that run, and a layer belongs to a session when the
+ * endpoints it names are those the session's wire record holds.
+ */
+
+/** A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none. */
+typedef struct runtime_session_layer {
+    double pid;
+    cJSON *record;
+} runtime_session_layer;
+
+/**
+ * Reads the layer held under identity: 1, or 0 when memory runs out, the layer then naming nothing. Freed with
+ * runtime_free_session_layer.
+ */
+int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer);
+
+void runtime_free_session_layer(runtime_session_layer *layer);
+
+/** The `session` the layer published, NULL when it crosses into no other or published none yet. */
+const cJSON *runtime_layer_session(const runtime_session_layer *layer);
+
+/** Whether the layer published that it cannot serve. */
+int runtime_is_layer_refused(const runtime_session_layer *layer);
+
+/** Whether the layer published that it is ready. */
+int runtime_is_layer_ready(const runtime_session_layer *layer);
+
+/**
+ * Whether the layer runs, was not refused, and listens and connects where endpoints, the wire record's {language:
+ * endpoint}, NULL for none, says the session's layers do, language being its own, its socket or pipe still standing
+ * once it is ready. So one that lost a layer it imports from, whose endpoint the next run of it names anew, is not
+ * whole.
+ */
+int runtime_is_layer_whole(const runtime_session_layer *layer, const char *language, const cJSON *endpoints);
+
+/** The process that wrote the ready record of identity as {pid, session}, whichever runs now; NULL for none. */
+cJSON *runtime_read_ready_record(const char *state, const char *identity, int *out_of_memory);
+
+/**
+ * Whether a process still running, held or not, wrote identity's ready record and imports from endpoint; taken to when
+ * memory runs out, so no layer leaves another for that.
+ */
+int runtime_imports_from(const char *state, const char *identity, const char *endpoint);
+
+#endif

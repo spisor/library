@@ -124,7 +124,7 @@ static cJSON *hold_step(const void *context, const char *path, runtime_holders_r
     if (!runtime_add_holder(record, request->holder)) {
         return NULL;
     }
-    if (!is_host_running(record)) {
+    if (!is_host_running(record) || record->pid == request->replaced) {
         return start_host(request, path, record, refusal);
     }
     return runtime_processes_write_answered(path, record, held_answer(record->pid, 0, 1), refusal);
@@ -138,4 +138,46 @@ cJSON *runtime_processes_hold(const runtime_processes_hold_request *request, cJS
     }
     return runtime_processes_with_holders(request->state, request->host_id, runtime_now_milliseconds(), hold_step,
                                           request, refusal);
+}
+
+/** The join of holder: {pid} of the process it now holds, or {} when none runs. */
+static cJSON *join_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
+    const double *holder = context;
+    if (!is_host_running(record)) {
+        return cJSON_CreateObject();
+    }
+    runtime_keep_live_holders(record, *holder);
+    if (!runtime_add_holder(record, *holder)) {
+        return NULL;
+    }
+    return runtime_processes_write_answered(path, record, held_answer(record->pid, 0, 1), refusal);
+}
+
+int runtime_processes_join(const char *state, const char *host_id, double holder, double *pid, int *out_of_memory,
+                           cJSON **refusal) {
+    *refusal = NULL;
+    cJSON *joined =
+        runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), join_step, &holder, refusal);
+    const cJSON *running = cJSON_GetObjectItemCaseSensitive(joined, "pid");
+    int found = cJSON_IsNumber(running);
+    *pid = found ? running->valuedouble : 0;
+    *out_of_memory = joined == NULL && *refusal == NULL;
+    cJSON_Delete(joined);
+    return found;
+}
+
+static cJSON *step_down_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
+    const double *self = context;
+    if (record->pid != *self) {
+        return cJSON_CreateObject();
+    }
+    record->pid = NAN;
+    return runtime_processes_write_answered(path, record, cJSON_CreateObject(), refusal);
+}
+
+void runtime_processes_step_down(const char *state, const char *host_id, double self) {
+    cJSON *refusal = NULL;
+    cJSON_Delete(runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), step_down_step, &self,
+                                                &refusal));
+    cJSON_Delete(refusal);
 }

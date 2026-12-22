@@ -15,6 +15,7 @@
 #include "file_times.h"
 #include "host_references.h"
 #include "hosts_crossings.h"
+#include "hosts_session.h"
 #include "json_service.h"
 #include "node_json_file.h"
 #include "paths.h"
@@ -578,139 +579,16 @@ static int may_cross(const start_context *context) {
     return context->argument.session && !context->argument.in_process && context->argument.action_plugin == NULL;
 }
 
-static int crosses(const cJSON *crossings) {
-    return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(crossings, "imports")) > 0 ||
-           cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(crossings, "exports")) > 0;
-}
-
-/**
- * The session's wire record as this layer reads it: made by the front door's session start when any layer of the
- * session exports, before any other layer starts, else read; NULL with *refusal set as those refuse, or with it NULL
- * when memory runs out or there is none to make.
- */
-static cJSON *session_wire(const start_context *context, const cJSON *plan, const cJSON *crossings, cJSON **refusal) {
-    const cJSON *exporting = cJSON_GetObjectItemCaseSensitive(crossings, "exporting");
-    const char *run_record = runtime_json_text(plan, "runRecord");
-    if (!is_front_door_session(context)) {
-        return crosses(crossings) ? runtime_read_session_wire(context->state, context->argument.host_id, refusal)
-                                  : NULL;
-    }
-    if (cJSON_GetArraySize(exporting) == 0) {
-        return NULL;
-    }
-    if (run_record == NULL) {
-        *refusal = runtime_refusal("the session's run was not recorded, so its layers have nothing to cross through",
-                                   WRITABLE_STATE_FIX);
-        return NULL;
-    }
-    return runtime_make_session_wire(context->state, context->argument.host_id, run_record, exporting, refusal);
-}
-
-/** The endpoint the wire record names for language's layer; NULL with *refusal set when it names none. */
-static const char *endpoint_of(const cJSON *wire, const char *language, cJSON **refusal) {
-    const char *endpoint = runtime_json_text(cJSON_GetObjectItemCaseSensitive(wire, "endpoints"), language);
-    if (endpoint == NULL) {
-        const char *parts[3] = {"the session's crossings name no endpoint for its ", language, " layer"};
-        *refusal = runtime_cache_refusal(parts, 3, "start the loader again with spisor-host launch");
-    }
-    return endpoint;
-}
-
-/** {capabilities, endpoint}: what this layer serves, where; NULL with *refusal set or out of memory. */
-static cJSON *planned_export(const start_context *context, const cJSON *capabilities, const cJSON *wire,
-                             cJSON **refusal) {
-    const char *endpoint = endpoint_of(wire, context->argument.layer_language, refusal);
-    cJSON *export = endpoint == NULL ? NULL : cJSON_CreateObject();
-    if (export != NULL && (!runtime_add_owned(export, "capabilities", cJSON_Duplicate(capabilities, 1)) ||
-                           cJSON_AddStringToObject(export, "endpoint", endpoint) == NULL)) {
-        cJSON_Delete(export);
-        export = NULL;
-    }
-    return export;
-}
-
-/** {endpoint, layer, identity, capabilities}: where import's layer listens and the identity it publishes under. */
-static cJSON *planned_import(const start_context *context, const cJSON *import, const cJSON *wire, cJSON **refusal) {
-    const char *layer = runtime_json_text(import, "layer");
-    const char *endpoint = endpoint_of(wire, layer, refusal);
-    char *identity = endpoint == NULL ? NULL
-                                      : runtime_run_identity(context->argument.host_id, layer, context->front_door);
-    cJSON *planned = identity == NULL ? NULL : cJSON_CreateObject();
-    int built = planned != NULL && cJSON_AddStringToObject(planned, "endpoint", endpoint) != NULL &&
-                cJSON_AddStringToObject(planned, "layer", layer) != NULL &&
-                cJSON_AddStringToObject(planned, "identity", identity) != NULL &&
-                runtime_add_owned(planned, "capabilities",
-                                  cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(import, "capabilities"), 1));
-    if (!built) {
-        cJSON_Delete(planned);
-        planned = NULL;
-    }
-    spisor_memory_release(identity);
-    return planned;
-}
-
-static int add_planned_imports(const start_context *context, cJSON *planned, const cJSON *crossings, const cJSON *wire,
-                               cJSON **refusal) {
-    cJSON *imports = cJSON_AddArrayToObject(planned, "imports");
-    const cJSON *import;
-    cJSON_ArrayForEach(import, (imports == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(crossings, "imports"))) {
-        cJSON *each = planned_import(context, import, wire, refusal);
-        if (each == NULL || !cJSON_AddItemToArray(imports, each)) {
-            cJSON_Delete(each);
-            return 0;
-        }
-    }
-    return imports != NULL;
-}
-
-static int add_planned_exports(const start_context *context, cJSON *planned, const cJSON *crossings, const cJSON *wire,
-                               cJSON **refusal) {
-    const cJSON *capabilities = cJSON_GetObjectItemCaseSensitive(crossings, "exports");
-    cJSON *exports = cJSON_AddArrayToObject(planned, "exports");
-    cJSON *export = exports == NULL || cJSON_GetArraySize(capabilities) == 0
-                        ? NULL
-                        : planned_export(context, capabilities, wire, refusal);
-    if (export != NULL && !cJSON_AddItemToArray(exports, export)) {
-        cJSON_Delete(export);
-        return 0;
-    }
-    return exports != NULL && (cJSON_GetArraySize(capabilities) == 0 || export != NULL);
-}
-
-/** {secret, since, exports, imports}: the crossings of this layer through the session's wire record. */
-static cJSON *planned_crossings(const start_context *context, const cJSON *crossings, const cJSON *wire,
-                                cJSON **refusal) {
-    cJSON *planned = cJSON_CreateObject();
-    int built = planned != NULL && cJSON_AddStringToObject(planned, "secret", runtime_json_text(wire, "secret")) != NULL &&
-                cJSON_AddNumberToObject(planned, "since",
-                                        cJSON_GetObjectItemCaseSensitive(wire, "madeAt")->valuedouble) != NULL &&
-                add_planned_exports(context, planned, crossings, wire, refusal) &&
-                add_planned_imports(context, planned, crossings, wire, refusal);
-    if (!built) {
-        cJSON_Delete(planned);
-        return NULL;
-    }
-    return planned;
-}
-
 /**
  * Adds to plan what this layer serves to other layers and uses from them, for a start that may cross; 1 with nothing
- * added for one that crosses nothing, 0 with *refusal set as runtime_plan_crossings or the session's wire record
- * refuses, or with it NULL when memory runs out.
+ * added for one that crosses nothing, 0 with *refusal set as runtime_add_session_crossings refuses, or with it NULL
+ * when memory runs out.
  */
 static int add_crossings(const start_context *context, cJSON *plan, const cJSON *described, cJSON **refusal) {
+    runtime_session_place place = {context->state, context->argument.host_id, context->front_door,
+                                   context->argument.environment};
     runtime_crossing_session session = {described, context->argument.layer_language, context->cache};
-    cJSON *crossings = runtime_plan_crossings(&session, refusal);
-    cJSON *wire = crossings == NULL ? NULL : session_wire(context, plan, crossings, refusal);
-    int needs_wire = crossings != NULL && (crosses(crossings) ||
-                                           (is_front_door_session(context) &&
-                                            cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(crossings, "exporting")) > 0));
-    cJSON *planned = wire == NULL || !crosses(crossings) ? NULL : planned_crossings(context, crossings, wire, refusal);
-    int added = crossings != NULL && (!needs_wire || wire != NULL) &&
-                (!crosses(crossings) || (planned != NULL && runtime_add_owned(plan, "crossings", planned)));
-    cJSON_Delete(wire);
-    cJSON_Delete(crossings);
-    return added;
+    return runtime_add_session_crossings(&place, &session, is_front_door_session(context), plan, refusal);
 }
 
 /**

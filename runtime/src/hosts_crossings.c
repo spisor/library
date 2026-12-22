@@ -146,9 +146,13 @@ static cJSON *layer_libraries(const char *cache, const char *language) {
     return libraries;
 }
 
-/** 1 when the declaration beside library lists capability among its contracts, 0 when not, -1 out of memory. */
+/**
+ * 1 when the declaration beside library lists capability among its contracts, 0 when not or when the library names no
+ * binary, so that no layer loads it, -1 out of memory.
+ */
 static int publishes(const cJSON *library, const char *capability) {
-    const char *directory = runtime_json_text(library, "directory");
+    const char *directory =
+        runtime_json_text(library, "binary") == NULL ? NULL : runtime_json_text(library, "directory");
     char *path = directory == NULL ? NULL : runtime_joined(directory, RUNTIME_LIBRARY_DECLARATION);
     int out_of_memory = directory != NULL && path == NULL;
     cJSON *declaration = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
@@ -185,22 +189,6 @@ static int has_shared_contract(const char *cache, const cJSON *edge) {
     cJSON_Delete(exported);
     cJSON_Delete(imported);
     return shared;
-}
-
-/** Whether from reaches target following importer to exporter within budget steps. */
-static int reaches(const cJSON *edges, const char *from, const char *target, int budget) {
-    const cJSON *edge;
-    if (budget <= 0) {
-        return 0;
-    }
-    cJSON_ArrayForEach(edge, edges) {
-        if (strcmp(edge_text(edge, "importer"), from) == 0 &&
-            (strcmp(edge_text(edge, "exporter"), target) == 0 ||
-             reaches(edges, edge_text(edge, "exporter"), target, budget - 1))) {
-            return 1;
-        }
-    }
-    return 0;
 }
 
 static cJSON *missing_contract_refusal(const cJSON *edge) {
@@ -285,7 +273,8 @@ static cJSON *import_from(cJSON *imports, const char *exporter) {
     }
     import = cJSON_CreateObject();
     int built = import != NULL && cJSON_AddStringToObject(import, "layer", exporter) != NULL &&
-                cJSON_AddArrayToObject(import, "capabilities") != NULL && cJSON_AddItemToArray(imports, import);
+                cJSON_AddArrayToObject(import, "capabilities") != NULL &&
+                cJSON_AddArrayToObject(import, "required") != NULL && cJSON_AddItemToArray(imports, import);
     if (!built) {
         cJSON_Delete(import);
         return NULL;
@@ -293,24 +282,48 @@ static cJSON *import_from(cJSON *imports, const char *exporter) {
     return import;
 }
 
+static int is_required(const cJSON *edge) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(edge, "required"));
+}
+
+/** Adds capability to those exporting names for language; 0 out of memory. */
+static int add_exporting(cJSON *exporting, const char *language, const char *capability) {
+    cJSON *served = cJSON_GetObjectItemCaseSensitive(exporting, language);
+    served = served == NULL ? cJSON_AddObjectToObject(exporting, language) : served;
+    return served != NULL &&
+           (cJSON_HasObjectItem(served, capability) || cJSON_AddTrueToObject(served, capability) != NULL);
+}
+
+static int add_import(cJSON *crossings, const cJSON *edge) {
+    const char *capability = edge_text(edge, "capability");
+    cJSON *import = import_from(cJSON_GetObjectItemCaseSensitive(crossings, "imports"), edge_text(edge, "exporter"));
+    return import != NULL && add_once(cJSON_GetObjectItemCaseSensitive(import, "capabilities"), capability) &&
+           (!is_required(edge) || add_once(cJSON_GetObjectItemCaseSensitive(import, "required"), capability));
+}
+
+static int add_export(cJSON *crossings, const cJSON *edge) {
+    return add_once(cJSON_GetObjectItemCaseSensitive(crossings, "exports"), edge_text(edge, "capability")) &&
+           add_once(cJSON_GetObjectItemCaseSensitive(crossings, "importers"), edge_text(edge, "importer"));
+}
+
 /** Adds what edge, whose contract both layers publish, means for language's plan; 0 out of memory. */
 static int add_crossing(cJSON *crossings, const cJSON *edge, const char *language) {
-    const char *capability = edge_text(edge, "capability");
-    cJSON *import = strcmp(edge_text(edge, "importer"), language) != 0
-                        ? NULL
-                        : import_from(cJSON_GetObjectItemCaseSensitive(crossings, "imports"),
-                                      edge_text(edge, "exporter"));
-    return add_once(cJSON_GetObjectItemCaseSensitive(crossings, "exporting"), edge_text(edge, "exporter")) &&
-           (strcmp(edge_text(edge, "importer"), language) != 0 ||
-            (import != NULL && add_once(cJSON_GetObjectItemCaseSensitive(import, "capabilities"), capability))) &&
-           (strcmp(edge_text(edge, "exporter"), language) != 0 ||
-            add_once(cJSON_GetObjectItemCaseSensitive(crossings, "exports"), capability));
+    int imports = strcmp(edge_text(edge, "importer"), language) == 0;
+    int exports = strcmp(edge_text(edge, "exporter"), language) == 0;
+    if ((imports || exports) && is_required(edge)) {
+        cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(crossings, "required"), 1);
+    }
+    return add_exporting(cJSON_GetObjectItemCaseSensitive(crossings, "exporting"), edge_text(edge, "exporter"),
+                         edge_text(edge, "capability")) &&
+           (!imports || add_import(crossings, edge)) && (!exports || add_export(crossings, edge));
 }
 
 static cJSON *empty_crossings(void) {
     cJSON *crossings = cJSON_CreateObject();
     if (crossings == NULL || cJSON_AddArrayToObject(crossings, "imports") == NULL ||
-        cJSON_AddArrayToObject(crossings, "exports") == NULL || cJSON_AddArrayToObject(crossings, "exporting") == NULL) {
+        cJSON_AddArrayToObject(crossings, "exports") == NULL || cJSON_AddArrayToObject(crossings, "importers") == NULL ||
+        cJSON_AddObjectToObject(crossings, "exporting") == NULL ||
+        cJSON_AddFalseToObject(crossings, "required") == NULL) {
         cJSON_Delete(crossings);
         return NULL;
     }
@@ -326,8 +339,7 @@ static cJSON *contracted_edges(const runtime_crossing_session *session, const cJ
     const cJSON *edge;
     cJSON_ArrayForEach(edge, edges) {
         int shared = planned == NULL ? -1 : has_shared_contract(session->cache, edge);
-        int required = strcmp(edge_text(edge, "importer"), session->language) == 0 &&
-                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(edge, "required"));
+        int required = strcmp(edge_text(edge, "importer"), session->language) == 0 && is_required(edge);
         if (shared == 0 && required) {
             *refusal = missing_contract_refusal(edge);
         }
@@ -340,17 +352,122 @@ static cJSON *contracted_edges(const runtime_crossing_session *session, const cJ
     return planned;
 }
 
-/** The first edge into language that leads, through the layers it imports from, back to language; NULL for none. */
-static const cJSON *cycle_of(const cJSON *edges, const char *language) {
-    const cJSON *edge;
-    cJSON_ArrayForEach(edge, edges) {
-        if (strcmp(edge_text(edge, "importer"), language) == 0 &&
-            (strcmp(edge_text(edge, "exporter"), language) == 0 ||
-             reaches(edges, edge_text(edge, "exporter"), language, cJSON_GetArraySize(edges)))) {
-            return edge;
+/** Which edges a search follows: every one, or only those a consumer cannot do without. */
+typedef enum followed_edges { EVERY_EDGE, REQUIRED_EDGES } followed_edges;
+
+/** Whether edge leaves from, or a layer one of the edges marked reached imports from. */
+static int continues(const cJSON *edges, const char *reached, const cJSON *edge, const char *from) {
+    const char *importer = edge_text(edge, "importer");
+    const cJSON *earlier;
+    size_t at = 0;
+    cJSON_ArrayForEach(earlier, edges) {
+        if (reached[at++] && strcmp(edge_text(earlier, "exporter"), importer) == 0) {
+            return 1;
         }
     }
-    return NULL;
+    return strcmp(importer, from) == 0;
+}
+
+/** Marks every followed edge that continues one marked before it: 1 when it marked any, 2 when one reaches target. */
+static int marks_more(const cJSON *edges, char *reached, const char *from, const char *target, followed_edges followed) {
+    const cJSON *edge;
+    size_t at = 0;
+    int marked = 0;
+    cJSON_ArrayForEach(edge, edges) {
+        if (!reached[at] && (followed == EVERY_EDGE || is_required(edge)) && continues(edges, reached, edge, from)) {
+            reached[at] = 1;
+            marked = 1;
+            if (strcmp(edge_text(edge, "exporter"), target) == 0) {
+                return 2;
+            }
+        }
+        at++;
+    }
+    return marked;
+}
+
+/**
+ * 1 when edge's exporter imports, directly or through others, from its importer, following the edges asked for; 0 when
+ * it does not, -1 when memory runs out.
+ *
+ * @implNote Each edge is marked once, so a session whose layers import many capabilities of each other is searched as
+ * fast as one importing few.
+ */
+static int closes_a_cycle(const cJSON *edges, const cJSON *edge, followed_edges followed) {
+    char *reached = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(edges) + 1, 1);
+    int found = reached == NULL ? -1 : 1;
+    while (found == 1) {
+        found = marks_more(edges, reached, edge_text(edge, "exporter"), edge_text(edge, "importer"), followed);
+    }
+    spisor_memory_release(reached);
+    return found == 2 ? 1 : found;
+}
+
+/** Whether a required edge joins the same two layers as edge, so that dropping edge would part nothing. */
+static int stands_beside_required(const cJSON *edges, const cJSON *edge) {
+    const cJSON *other;
+    cJSON_ArrayForEach(other, edges) {
+        if (is_required(other) && strcmp(edge_text(other, "importer"), edge_text(edge, "importer")) == 0 &&
+            strcmp(edge_text(other, "exporter"), edge_text(edge, "exporter")) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void drop_marked(cJSON *edges) {
+    cJSON *edge = edges->child;
+    while (edge != NULL) {
+        cJSON *next = edge->next;
+        if (cJSON_HasObjectItem(edge, "dropped")) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(edges, edge));
+        }
+        edge = next;
+    }
+}
+
+/** Drops every edge a consumer can do without that closes a cycle over the followed edges; 0 out of memory. */
+static int drop_closing(cJSON *edges, followed_edges followed) {
+    cJSON *edge;
+    cJSON_ArrayForEach(edge, edges) {
+        int closes = is_required(edge) || stands_beside_required(edges, edge) ? 0 : closes_a_cycle(edges, edge, followed);
+        if (closes < 0 || (closes && cJSON_AddTrueToObject(edge, "dropped") == NULL)) {
+            return 0;
+        }
+    }
+    drop_marked(edges);
+    return 1;
+}
+
+/**
+ * Drops the edges that make layers wait for each other though each consumer has a provider of its own language; 0 when
+ * memory runs out.
+ *
+ * @implNote Each pass judges every edge against the same edges before it drops any, so every layer of the session drops
+ * the same ones whatever order its plugins come in. The first keeps what a cycle of required edges alone does not
+ * forbid, the second ends the cycles of optional ones left.
+ */
+static int drop_optional_cycles(cJSON *edges) {
+    return drop_closing(edges, REQUIRED_EDGES) && drop_closing(edges, EVERY_EDGE);
+}
+
+/**
+ * Sets *cycle to the first required edge into language that leads, through the layers it imports from, back to language,
+ * NULL for none; 0 when memory runs out.
+ */
+static int cycle_of(const cJSON *edges, const char *language, const cJSON **cycle) {
+    const cJSON *edge;
+    *cycle = NULL;
+    cJSON_ArrayForEach(edge, edges) {
+        int closes = strcmp(edge_text(edge, "importer"), language) == 0 && is_required(edge)
+                         ? closes_a_cycle(edges, edge, EVERY_EDGE)
+                         : 0;
+        if (closes != 0) {
+            *cycle = closes < 0 ? NULL : edge;
+            return closes > 0;
+        }
+    }
+    return 1;
 }
 
 static cJSON *crossings_of(const cJSON *planned, const char *language) {
@@ -368,17 +485,63 @@ static cJSON *crossings_of(const cJSON *planned, const char *language) {
 cJSON *runtime_plan_crossings(const runtime_crossing_session *session, cJSON **refusal) {
     cJSON *edges = session_edges(session->described);
     cJSON *planned = NULL;
-    const cJSON *cycle;
+    const cJSON *cycle = NULL;
     cJSON *crossings = NULL;
     *refusal = NULL;
     planned = edges == NULL ? NULL : contracted_edges(session, edges, refusal);
-    cycle = planned == NULL ? NULL : cycle_of(planned, session->language);
-    if (cycle != NULL) {
+    int planning = planned != NULL && drop_optional_cycles(planned) && cycle_of(planned, session->language, &cycle);
+    if (planning && cycle != NULL) {
         *refusal = cycle_refusal(cycle);
-    } else if (planned != NULL) {
+    } else if (planning) {
         crossings = crossings_of(planned, session->language);
     }
     cJSON_Delete(planned);
     cJSON_Delete(edges);
     return crossings;
+}
+
+/** {<id>: <version>} of every library hint names; NULL when memory runs out. */
+static cJSON *library_versions(const cJSON *hint) {
+    cJSON *versions = cJSON_CreateObject();
+    const cJSON *library;
+    cJSON_ArrayForEach(library, cJSON_GetObjectItemCaseSensitive(hint, "libraries")) {
+        if (versions != NULL && !runtime_json_add_text(versions, library->string, runtime_json_text(library, "version"))) {
+            cJSON_Delete(versions);
+            versions = NULL;
+        }
+    }
+    return versions;
+}
+
+static cJSON *plugin_versions(const cJSON *described, const char *language, const cJSON *versions) {
+    cJSON *own = cJSON_CreateObject();
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, described) {
+        if (own != NULL && is_written_in(plugin, language) &&
+            !runtime_json_add_text(own, plugin->string, runtime_json_text(versions, plugin->string))) {
+            cJSON_Delete(own);
+            own = NULL;
+        }
+    }
+    return own;
+}
+
+cJSON *runtime_layer_run(const runtime_crossing_session *session, const char *language, const cJSON *versions,
+                         const cJSON *exports) {
+    char *layer_id = runtime_language_host_id(language);
+    cJSON *refusal = NULL;
+    cJSON *hint = layer_id == NULL ? NULL : runtime_layer_hint(session->cache, layer_id, &refusal);
+    cJSON *run = hint == NULL && refusal == NULL ? NULL : cJSON_CreateObject();
+    int built = run != NULL && runtime_json_add_text(run, "host", runtime_json_text(hint, "host")) &&
+                runtime_add_owned(run, "libraries", library_versions(hint)) &&
+                runtime_add_owned(run, "plugins", plugin_versions(session->described, language, versions)) &&
+                runtime_add_owned(run, "exports", exports == NULL ? cJSON_CreateObject() : cJSON_Duplicate(exports, 1));
+    if (!built) {
+        cJSON_Delete(run);
+        run = NULL;
+    }
+    cJSON_Delete(refusal);
+    cJSON_Delete(hint);
+    spisor_memory_release(layer_id);
+    return run;
 }

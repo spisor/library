@@ -9,11 +9,14 @@
 #include "definition_support.h"
 #include "host_run.h"
 #include "host_run_progress.h"
+#include "host_run_session.h"
 #include "process_environment.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
 #include "thread.h"
 #include "json_members.h"
+#include "processes_ready.h"
+#include "session_wire.h"
 
 #define PLAN_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_plan, storage)
 #define NEXT_SHAPE SPISOR_SHAPE_THROUGH(weivel_standard_host_next, storage)
@@ -32,7 +35,6 @@
 #define TOO_OLD_TO_CROSS_FIX                                                                                        \
     "run the layer with a host program built against a standard whose plan holds exports and imports, or disable " \
     "the plugins whose calls cross between layers"
-#define SECRET_BYTES 32
 
 /** The one run a process makes, from host's start answering OK until its stop. */
 static spisor_mutex run_lock = SPISOR_MUTEX_INIT;
@@ -115,7 +117,7 @@ static const uint8_t *held_secret(const weivel_standard_host_plan *plan) {
 static void release_held_plan(weivel_standard_host_plan *plan) {
     const uint8_t *secret = plan == NULL || plan->storage == NULL ? NULL : held_secret(plan);
     if (secret != NULL) {
-        spisor_overwrite((void *)secret, SECRET_BYTES);
+        spisor_overwrite((void *)secret, RUNTIME_SESSION_SECRET_BYTES);
     }
     runtime_release_stored_answer(plan, PLAN_SHAPE);
     if (plan != NULL && spisor_has_shape(plan->size, ACTION_CALL_SHAPE)) {
@@ -150,34 +152,13 @@ static spisor_status fill_action(void **storage, const cJSON *action, weivel_sta
     return status;
 }
 
-static const cJSON *crossings_of(const runtime_host_run *run) {
-    return cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run->started, "plan"), "crossings");
-}
-
-static int hex_digit(char digit) {
-    return digit >= '0' && digit <= '9' ? digit - '0' : digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1;
-}
-
 /** The session's secret from its hexadecimal in the storage; MALFORMED for one of another length or digit. */
 static spisor_status stored_secret(void **storage, const char *hex, const uint8_t **secret) {
-    uint8_t *bytes;
-    if (hex == NULL || strlen(hex) != SECRET_BYTES * 2) {
-        return SPISOR_MALFORMED;
-    }
-    bytes = runtime_storage_take(storage, SECRET_BYTES);
-    if (bytes == NULL) {
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    for (size_t at = 0; at < SECRET_BYTES; at++) {
-        int high = hex_digit(hex[2 * at]);
-        int low = hex_digit(hex[2 * at + 1]);
-        if (high < 0 || low < 0) {
-            return SPISOR_MALFORMED;
-        }
-        bytes[at] = (uint8_t)(high * 16 + low);
-    }
+    uint8_t *bytes = runtime_storage_take(storage, RUNTIME_SESSION_SECRET_BYTES);
     *secret = bytes;
-    return SPISOR_OK;
+    return bytes == NULL                        ? SPISOR_OUT_OF_MEMORY
+           : runtime_session_secret(hex, bytes) ? SPISOR_OK
+                                                : SPISOR_MALFORMED;
 }
 
 static spisor_status fill_exports(void **storage, const cJSON *exports, const uint8_t *secret,
@@ -191,7 +172,7 @@ static spisor_status fill_exports(void **storage, const cJSON *exports, const ui
     cJSON_ArrayForEach(export, exports) {
         weivel_standard_host_export *each = &filled[plan->export_count++];
         each->secret = secret;
-        each->secret_length = SECRET_BYTES;
+        each->secret_length = RUNTIME_SESSION_SECRET_BYTES;
         if (!runtime_storage_texts(storage, cJSON_GetObjectItemCaseSensitive(export, "capabilities"),
                                    &each->capabilities, &each->capability_count) ||
             !runtime_storage_copy(storage, runtime_json_text(export, "endpoint"), &each->endpoint)) {
@@ -212,7 +193,7 @@ static spisor_status fill_imports(void **storage, const cJSON *imports, const ui
     cJSON_ArrayForEach(import, imports) {
         weivel_standard_host_import *each = &filled[plan->import_count++];
         each->secret = secret;
-        each->secret_length = SECRET_BYTES;
+        each->secret_length = RUNTIME_SESSION_SECRET_BYTES;
         if (!runtime_storage_copy(storage, runtime_json_text(import, "endpoint"), &each->endpoint)) {
             return SPISOR_OUT_OF_MEMORY;
         }
@@ -256,7 +237,7 @@ static spisor_status fill_plan(const runtime_host_run *run, weivel_standard_host
         status = fill_action(&storage, run->action, plan);
     }
     if (status == SPISOR_OK) {
-        status = fill_crossings(&storage, crossings_of(run), plan);
+        status = fill_crossings(&storage, runtime_run_crossings(run), plan);
     }
     plan->storage = storage;
     if (status != SPISOR_OK) {
@@ -273,17 +254,25 @@ static int can_carry_action(const runtime_host_run *run, const weivel_standard_h
     return run->mode != WEIVEL_STANDARD_HOST_ACTION || spisor_has_shape(plan->size, ACTION_CALL_SHAPE);
 }
 
-/** Whether the consumer's plan reaches the exports and imports of a run that crosses into other layers. */
-static int can_carry_crossings(const runtime_host_run *run, const weivel_standard_host_plan *plan) {
-    return crossings_of(run) == NULL || spisor_has_shape(plan->size, IMPORTS_SHAPE);
+/** Whether a consumer on either side of one of the run's crossings has no provider of its own language. */
+static int must_cross(const runtime_host_run *run) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(runtime_run_crossings(run), "required"));
 }
 
-static spisor_status plan_run(const runtime_host_run *run, weivel_standard_host_plan *plan, spisor_refusal *refusal) {
+/**
+ * Fills the plan of the run, one that can do without its crossings then running without them when the consumer's plan
+ * does not reach its exports and imports.
+ */
+static spisor_status plan_run(runtime_host_run *run, weivel_standard_host_plan *plan, spisor_refusal *refusal) {
+    int carries_crossings = spisor_has_shape(plan->size, IMPORTS_SHAPE);
     if (!can_carry_action(run, plan)) {
         return spisor_refuse_as(refusal, SPISOR_REFUSED, TOO_OLD_DETAIL, TOO_OLD_FIX);
     }
-    if (!can_carry_crossings(run, plan)) {
+    if (!carries_crossings && must_cross(run)) {
         return spisor_refuse_as(refusal, SPISOR_REFUSED, TOO_OLD_TO_CROSS_DETAIL, TOO_OLD_TO_CROSS_FIX);
+    }
+    if (!carries_crossings && !runtime_run_uncrossed(run)) {
+        return SPISOR_OUT_OF_MEMORY;
     }
     return fill_plan(run, plan);
 }
@@ -300,6 +289,9 @@ static spisor_status start_run(const char *const *arguments, size_t count, weive
     if (status == SPISOR_OK) {
         current_run = run;
     } else {
+        if (run != NULL && status == SPISOR_REFUSED && refusal != NULL && refusal->detail != NULL) {
+            runtime_publish_run_refusal(run, refusal->detail, refusal->fix);
+        }
         runtime_host_run_end(run);
     }
     return status;

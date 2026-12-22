@@ -157,7 +157,7 @@ static cJSON *prune_step(const void *context, const char *path, runtime_holders_
         return exit_answer(1);
     }
     runtime_keep_live_holders(record, NAN);
-    int unheld = record->count == 0;
+    int unheld = record->count == 0 && !request->needed;
     if (unheld) {
         record->pid = NAN;
     } else {

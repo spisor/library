@@ -11,7 +11,18 @@
 #include "platform_key.h"
 #include "run_records.h"
 
-#if !defined(_WIN32)
+#include "file_times.h"
+#include "holders.h"
+#include "hosts_crossings.h"
+#include "processes_ready.h"
+#include "session_endpoint.h"
+#include "text_copy.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+
+#include <aclapi.h>
+#else
 #include <sys/stat.h>
 #endif
 
@@ -958,14 +969,15 @@ static void each_layer_publishes_its_refusal_to_its_own_record_in_either_order(v
 static void load_contract_library_in_both_layers(const char *contracts) {
     char directory[1500];
     char declaration[1024];
-    char hint[2048];
+    char hint[4096];
     snprintf(directory, sizeof directory, "%s/libraries/contract-library", scratch);
     snprintf(declaration, sizeof declaration, "{\"id\":\"contract-library\",\"version\":\"1.0.0\",\"contracts\":%s}",
              contracts);
     write_in(directory, "library.json", declaration);
     snprintf(hint, sizeof hint,
-             "{\"libraries\":{\"contract-library\":{\"version\":\"1.0.0\",\"directory\":\"%s\"}},\"host\":\"2.0.0\"}",
-             directory);
+             "{\"libraries\":{\"contract-library\":{\"version\":\"1.0.0\",\"directory\":\"%s\",\"binary\":\"%s/c.dll\"}},"
+             "\"host\":\"2.0.0\"}",
+             directory, directory);
     write_hint(LAYER, hint);
     write_hint("fixture-one-host", hint);
 }
@@ -1139,8 +1151,11 @@ static void each_session_crosses_through_an_endpoint_and_a_secret_of_its_own(voi
     CHECK(strcmp(text_at(first, "secret"), text_at(second, "secret")) != 0);
     cJSON *refusal = NULL;
     cJSON *late = start_fixture_layer(&refusal);
-    CHECK(late == NULL);
-    expect_refusal_containing(refusal, "no longer runs", "an exporter starting after its session ended");
+    CHECK(late != NULL);
+    check_text(first_text(late, "plan/crossings/exports", "endpoint"), text_at(second, "endpoint"),
+               "an exporter starting late listens where its session's front door connects");
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(late, "plan"));
+    CHECK(refusal == NULL);
     cJSON_Delete(refusal);
     cJSON_Delete(late);
     cJSON_Delete(first);
@@ -1153,6 +1168,26 @@ static int mode_of(const char *path) {
     struct stat found;
     return lstat(path, &found) == 0 ? (int)(found.st_mode & 0777) : -1;
 }
+#else
+/** Expects one entry in the path's access list, granting it to its owner, whatever its parent folders grant others. */
+static void expect_user_alone(const char *path) {
+    PACL list = NULL;
+    PSECURITY_DESCRIPTOR descriptor = NULL;
+    ACCESS_ALLOWED_ACE *entry = NULL;
+    TOKEN_USER *user = NULL;
+    char held[256];
+    DWORD length = 0;
+    HANDLE token = NULL;
+    CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) &&
+          GetTokenInformation(token, TokenUser, held, sizeof held, &length));
+    user = (TOKEN_USER *)held;
+    CHECK(GetNamedSecurityInfoA(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &list, NULL, &descriptor) ==
+          ERROR_SUCCESS);
+    CHECK(list != NULL && list->AceCount == 1 && GetAce(list, 0, (LPVOID *)&entry) &&
+          entry->Header.AceType == ACCESS_ALLOWED_ACE_TYPE && EqualSid(&entry->SidStart, user->User.Sid));
+    LocalFree(descriptor);
+    CloseHandle(token);
+}
 #endif
 
 static void the_session_s_wire_record_and_folder_are_the_user_s_alone(void) {
@@ -1164,14 +1199,12 @@ static void the_session_s_wire_record_and_folder_are_the_user_s_alone(void) {
     cJSON *recorded = read_json_file(record);
     check_text(text_at(recorded, "secret"), text_at(value_at(front.tree, "plan/crossings"), "secret"),
                "the secret recorded with the run");
-    check_text(text_at(recorded, "runRecord"), text_at(value_at(front.tree, "plan"), "runRecord"),
-               "the run the record belongs to");
 #if !defined(_WIN32)
     CHECK(mode_of(folder) == 0700);
     CHECK(mode_of(record) == 0600);
-    const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
-    CHECK(endpoint != NULL && strncmp(endpoint, folder, strlen(folder)) == 0);
 #else
+    expect_user_alone(folder);
+    expect_user_alone(record);
     const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
     CHECK(endpoint != NULL && strncmp(endpoint, "\\\\.\\pipe\\spisor-", 16) == 0);
 #endif
@@ -1183,11 +1216,88 @@ static void the_session_s_wire_record_and_folder_are_the_user_s_alone(void) {
     finish_base();
 }
 
-/** A socket path the kernel would truncate names another socket than the one the exporter listens at. */
-static void a_socket_path_past_the_platform_s_limit_is_refused_naming_it(void) {
+#define ENDPOINT_NAME "0123456789abcdef0123456789abcdef"
+#define MACOS_LONGEST 103
+
 #if defined(_WIN32)
-    fputs("a_socket_path_past_the_platform_s_limit_is_refused_naming_it: a pipe name has no such limit\n", stderr);
+
+static void a_socket_too_long_for_the_state_folder_goes_in_a_short_folder_of_the_user_s(void) {
+    fputs("a_socket_too_long_for_the_state_folder_goes_in_a_short_folder_of_the_user_s: a pipe name has no such limit\n",
+          stderr);
+}
+
+static void a_front_door_with_a_long_state_folder_starts(void) {
+}
+
+static void a_killed_session_s_socket_is_removed_by_the_next(void) {
+}
+
 #else
+
+static cJSON *environment_naming(const char *runtime_folder, const char *temporary) {
+    cJSON *environment = cJSON_CreateObject();
+    if (runtime_folder != NULL) {
+        cJSON_AddStringToObject(environment, "XDG_RUNTIME_DIR", runtime_folder);
+    }
+    cJSON_AddStringToObject(environment, "TMPDIR", temporary);
+    return environment;
+}
+
+static char *endpoint_past(const char *runtime_folder, const char *temporary, cJSON **refusal) {
+    char folder[256];
+    snprintf(folder, sizeof folder, "/home/%0150d/state/wire", 0);
+    cJSON *environment = environment_naming(runtime_folder, temporary);
+    char *endpoint = runtime_new_endpoint_within(folder, environment, ENDPOINT_NAME, MACOS_LONGEST, refusal);
+    cJSON_Delete(environment);
+    return endpoint;
+}
+
+static void expect_endpoint_past(const char *runtime_folder, const char *temporary, const char *folder,
+                                 const char *label) {
+    char expected[256];
+    cJSON *refusal = NULL;
+    char *endpoint = endpoint_past(runtime_folder, temporary, &refusal);
+    snprintf(expected, sizeof expected, "%s/0123456789abcdef.sock", folder);
+    check_text(endpoint == NULL ? text_at(refusal, "message") : endpoint, expected, label);
+    CHECK(mode_of(folder) == 0700);
+    spisor_memory_release(endpoint);
+    cJSON_Delete(refusal);
+}
+
+static void expect_no_endpoint_past(const char *temporary, const char *label) {
+    cJSON *refusal = NULL;
+    char *endpoint = endpoint_past(NULL, temporary, &refusal);
+    CHECK(endpoint == NULL);
+    expect_refusal_containing(refusal, "is not one only you can open", label);
+    spisor_memory_release(endpoint);
+    cJSON_Delete(refusal);
+}
+
+/** Nobody is to shorten a folder of theirs for a limit of the system's, macOS's here, the shortest. */
+static void a_socket_too_long_for_the_state_folder_goes_in_a_short_folder_of_the_user_s(void) {
+    char base[] = "/tmp/spisor-test-XXXXXX";
+    char runtime_folder[64];
+    char own[64];
+    char target[64];
+    CHECK(mkdtemp(base) != NULL);
+    snprintf(runtime_folder, sizeof runtime_folder, "%s/run", base);
+    snprintf(own, sizeof own, "%s/run/spisor", base);
+    CHECK(mkdir(runtime_folder, 0700) == 0);
+    expect_endpoint_past(runtime_folder, base, own, "the user's runtime folder");
+    CHECK(chmod(runtime_folder, 0755) == 0);
+    snprintf(own, sizeof own, "%s/spisor-%lu", base, (unsigned long)geteuid());
+    expect_endpoint_past(runtime_folder, base, own, "a runtime folder open to others is passed over");
+    expect_endpoint_past(NULL, base, own, "the temporary folder again");
+    CHECK(chmod(own, 0750) == 0);
+    expect_no_endpoint_past(base, "a short folder others may enter");
+    CHECK(rmdir(own) == 0);
+    snprintf(target, sizeof target, "%s/target", base);
+    CHECK(mkdir(target, 0700) == 0 && symlink(target, own) == 0);
+    expect_no_endpoint_past(base, "a short folder that is a link");
+    CHECK(runtime_remove_tree(base) == SPISOR_OK);
+}
+
+static void a_front_door_with_a_long_state_folder_starts(void) {
     lay_out_crossing_world("start-crossing-long", PROVIDER_CONTRACT);
     char longer[sizeof state + 128];
     snprintf(longer, sizeof longer, "%s/%0120d", state, 0);
@@ -1195,13 +1305,194 @@ static void a_socket_path_past_the_platform_s_limit_is_refused_naming_it(void) {
     memcpy(state, longer, strlen(longer) < sizeof state ? strlen(longer) + 1 : 0);
     register_test_host("1.0.0");
     catalog_answer front = start_front_door();
-    expect_refused_with(front, "bytes this system's socket address holds",
-                        "set SPISOR_STATE to a shorter folder, then try again", "a socket path past the limit");
-    const char *message = text_at(front.tree, "message");
-    CHECK(message != NULL && strstr(message, longer) != NULL);
+    expect_success(front, "a session start whose state folder is past the limit");
+    const char *endpoint = first_text(front.tree, "plan/crossings/imports", "endpoint");
+    CHECK(endpoint != NULL && strlen(endpoint) <= MACOS_LONGEST && strncmp(endpoint, state, strlen(state)) != 0);
+    write_file(endpoint, "a socket the session's killed exporter left");
+    char left[256];
+    snprintf(left, sizeof left, "%s", endpoint == NULL ? "" : endpoint);
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
+    cJSON_Delete(front.tree);
+    cJSON_Delete(one_session_s_crossing());
+    CHECK(spisor_probe_file(left) == SPISOR_FILE_MISSING);
+    finish_base();
+}
+
+/** A killed front door leaves its run record behind too, so the record's being there says nothing of the session. */
+static void a_killed_session_s_socket_is_removed_by_the_next(void) {
+    lay_out_crossing_world("start-crossing-killed", PROVIDER_CONTRACT);
+    catalog_answer front = start_front_door();
+    char endpoint[2048];
+    snprintf(endpoint, sizeof endpoint, "%s", first_text(front.tree, "plan/crossings/imports", "endpoint"));
+    write_file(endpoint, "a socket of a killed exporter");
+    write_file(text_at(value_at(front.tree, "plan"), "runRecord"),
+               "{\"pid\":999999,\"aliveAt\":1000,\"checkMilliseconds\":5000,\"run\":{\"test-host\":\"1.0.0\"}}");
+    cJSON_Delete(front.tree);
+    cJSON_Delete(one_session_s_crossing());
+    CHECK(spisor_probe_file(endpoint) == SPISOR_FILE_MISSING);
+    finish_base();
+}
+
+#endif
+
+/** Has this process run identity's layer as started planned it, a planned one so no socket has to stand. */
+static void run_layer(const char *identity, const cJSON *started) {
+    char *problem = NULL;
+    char *path = runtime_holders_path(state, identity, ".json", &problem);
+    double self = (double)current_process_id();
+    runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1};
+    runtime_processes_publication publication = {
+        state, identity, self, NULL, NULL, NULL, 1, value_at(started, "plan/crossings/session"), NULL};
+    cJSON *refusal = NULL;
+    CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON_Delete(refusal);
+    spisor_memory_release(path);
+}
+
+/** The endpoint a front door starting now connects to, its plan undone; freed. */
+static char *imported_endpoint(void) {
+    cJSON *crossing = one_session_s_crossing();
+    char *endpoint = spisor_copy_text(text_at(crossing, "endpoint"));
+    cJSON_Delete(crossing);
+    return endpoint;
+}
+
+/** Finding 1: the exporter another window holds listens where it did, so a new front door has to connect there. */
+static void a_front_door_starting_beside_a_living_exporter_joins_it(void) {
+    lay_out_crossing_world("start-crossing-join", PROVIDER_CONTRACT);
+    cJSON *refusal = NULL;
+    catalog_answer first = start_front_door();
+    cJSON *exporter = start_fixture_layer(&refusal);
+    CHECK(exporter != NULL);
+    run_layer(FIXTURE_IDENTITY, exporter);
+    char *joined = imported_endpoint();
+    check_text(joined, first_text(exporter, "plan/crossings/exports", "endpoint"), "where the living exporter listens");
+    install_layered_plugin("second-provider", FIXTURE,
+                           "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
+    write_catalog();
+    write_settings(application_home,
+                   "{\"plugins\":{\"consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true},"
+                   "\"second-provider\":{\"enabled\":true}}}");
+    char *renamed = imported_endpoint();
+    CHECK(strcmp(renamed, joined) != 0);
+    spisor_memory_release(renamed);
+    spisor_memory_release(joined);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(exporter, "plan"));
+    cJSON_Delete(exporter);
+    runtime_hosts_start_undo(value_at(first.tree, "plan"));
+    cJSON_Delete(first.tree);
+    finish_base();
+}
+
+/** Finding 3: before layers crossed, each consumer here used the provider beside it and the loader started. */
+static void crossings_no_consumer_needs_never_make_layers_wait_for_each_other(void) {
+    lay_out_two_split_layers("start-crossing-optional-cycle");
+    install_layered_plugin("own-x", TYPESCRIPT, "{\"provides\":[\"x\"],\"consumes\":[]}", NULL);
+    install_layered_plugin("own-y", FIXTURE, "{\"provides\":[\"y\"],\"consumes\":[]}", NULL);
+    write_catalog();
+    write_settings(application_home,
+                   "{\"plugins\":{\"scripted-consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true},"
+                   "\"compiled-consumer\":{\"enabled\":true},\"scripted-provider\":{\"enabled\":true},"
+                   "\"own-x\":{\"enabled\":true},\"own-y\":{\"enabled\":true}}}");
+    load_contract_library_in_both_layers("[{\"capability\":\"x\",\"description\":\"d\"},"
+                                         "{\"capability\":\"y\",\"description\":\"d\"}]");
+    catalog_answer front = start_front_door();
+    expect_success(front, "a front door whose consumers have providers beside them");
+    CHECK(value_at(front.tree, "plan/crossings") == NULL);
+    CHECK(!exists_in(state, "wire/" TEST_HOST ".json"));
+    runtime_hosts_start_undo(value_at(front.tree, "plan"));
     cJSON_Delete(front.tree);
     finish_base();
-#endif
+}
+
+static cJSON *plugin_in(const char *language, const char *provided, const char *consumed, int count) {
+    cJSON *plugin = cJSON_CreateObject();
+    cJSON_AddStringToObject(plugin, "language", language);
+    cJSON *provides = cJSON_AddArrayToObject(plugin, "provides");
+    cJSON *consumes = cJSON_AddArrayToObject(plugin, "consumes");
+    char name[32];
+    for (int index = 0; index < count; index++) {
+        if (provided != NULL) {
+            snprintf(name, sizeof name, "%s%d", provided, index);
+            cJSON_AddItemToArray(provides, cJSON_CreateString(name));
+        }
+        if (consumed != NULL) {
+            snprintf(name, sizeof name, "%s%d", consumed, index);
+            cJSON_AddItemToArray(consumes, cJSON_CreateString(name));
+        }
+    }
+    return plugin;
+}
+
+#define MANY_CAPABILITIES 12
+
+static void load_many_contracts(void) {
+    char contracts[2048] = "[";
+    for (int index = 0; index < 2 * MANY_CAPABILITIES; index++) {
+        snprintf(contracts + strlen(contracts), sizeof contracts - strlen(contracts),
+                 "%s{\"capability\":\"%s%d\",\"description\":\"d\"}", index == 0 ? "" : ",",
+                 index % 2 == 0 ? "b" : "c", index / 2);
+    }
+    strcat(contracts, "]");
+    load_contract_library_in_both_layers(contracts);
+    char directory[1500];
+    char hint[4096];
+    snprintf(directory, sizeof directory, "%s/libraries/contract-library", scratch);
+    snprintf(hint, sizeof hint,
+             "{\"libraries\":{\"contract-library\":{\"version\":\"1.0.0\",\"directory\":\"%s\",\"binary\":\"%s/c.dll\"}},"
+             "\"host\":\"2.0.0\"}",
+             directory, directory);
+    write_hint("third-host", hint);
+}
+
+/** Finding 7: every path between the two was walked, so five capabilities took ten seconds and six never ended. */
+static void layers_importing_many_capabilities_of_each_other_are_refused_at_once(void) {
+    lay_out_crossing_world("start-crossing-many", PROVIDER_CONTRACT);
+    load_many_contracts();
+    cJSON *described = cJSON_CreateObject();
+    cJSON_AddItemToObject(described, "front", plugin_in(TYPESCRIPT, NULL, "b", 1));
+    cJSON_AddItemToObject(described, "second", plugin_in(FIXTURE, "b", "c", MANY_CAPABILITIES));
+    cJSON_AddItemToObject(described, "third", plugin_in("third", "c", "b", MANY_CAPABILITIES));
+    runtime_crossing_session front = {described, TYPESCRIPT, cache};
+    runtime_crossing_session second = {described, FIXTURE, cache};
+    cJSON *refusal = NULL;
+    double since = runtime_now_milliseconds();
+    cJSON *planned = runtime_plan_crossings(&front, &refusal);
+    CHECK(planned != NULL && refusal == NULL);
+    CHECK(runtime_plan_crossings(&second, &refusal) == NULL);
+    expect_refusal_containing(refusal, "imports from it in turn", "two layers that need each other");
+    CHECK(runtime_now_milliseconds() - since < 5000);
+    cJSON_Delete(refusal);
+    cJSON_Delete(planned);
+    cJSON_Delete(described);
+    finish_base();
+}
+
+/** No layer loads a library whose hint names no binary, so a contract it alone publishes crosses nowhere. */
+static void a_contract_of_a_library_no_layer_loads_is_not_published(void) {
+    lay_out_crossing_world("start-crossing-unloaded", PROVIDER_CONTRACT);
+    char hint[2048];
+    snprintf(hint, sizeof hint,
+             "{\"libraries\":{\"contract-library\":{\"version\":\"1.0.0\",\"directory\":\"%s/libraries/contract-library\"}},"
+             "\"host\":\"2.0.0\"}",
+             scratch);
+    write_hint("fixture-one-host", hint);
+    catalog_answer started = start_front_door();
+    CHECK(started.status == SPISOR_REFUSED);
+    expect_refusal_containing(started.tree, "publishes the contract of " PROVIDER_CAPABILITY, "an unloaded library");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+/** The definition's answer holds no crossings, so its caller would run the layer without the provider unknowingly. */
+static void a_start_through_the_definition_that_has_to_cross_is_refused(void) {
+    lay_out_crossing_world("start-crossing-definition", PROVIDER_CONTRACT);
+    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    CHECK(started.status == SPISOR_REFUSED);
+    expect_refusal_containing(started.tree, "which its answer does not carry", "a start through the definition");
+    cJSON_Delete(started.tree);
+    finish_base();
 }
 
 static void a_consumer_whose_provider_s_contract_no_library_of_both_layers_publishes_is_refused(void) {
@@ -1280,7 +1571,14 @@ int main(void) {
     each_session_crosses_through_an_endpoint_and_a_secret_of_its_own();
     a_consumer_imports_another_layer_s_provider_beside_one_of_its_own_language();
     the_session_s_wire_record_and_folder_are_the_user_s_alone();
-    a_socket_path_past_the_platform_s_limit_is_refused_naming_it();
+    a_socket_too_long_for_the_state_folder_goes_in_a_short_folder_of_the_user_s();
+    a_front_door_with_a_long_state_folder_starts();
+    a_killed_session_s_socket_is_removed_by_the_next();
+    a_front_door_starting_beside_a_living_exporter_joins_it();
+    crossings_no_consumer_needs_never_make_layers_wait_for_each_other();
+    layers_importing_many_capabilities_of_each_other_are_refused_at_once();
+    a_contract_of_a_library_no_layer_loads_is_not_published();
+    a_start_through_the_definition_that_has_to_cross_is_refused();
     a_consumer_whose_provider_s_contract_no_library_of_both_layers_publishes_is_refused();
     layers_importing_from_each_other_are_refused();
     an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refused();
