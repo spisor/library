@@ -793,4 +793,16 @@ static inline char *await_starts_holding(const host_world *world, const char *pa
     return starts;
 }
 
+/** What the activations file holds once it holds part, or what it holds after START_TIMEOUT; freed. */
+static inline char *await_activations_holding(const host_world *world, const char *part) {
+    double started = runtime_now_milliseconds();
+    char *text = text_in(world->activations, "");
+    while ((text == NULL || strstr(text, part) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
+        spisor_memory_release(text);
+        runtime_pause_milliseconds(25);
+        text = text_in(world->activations, "");
+    }
+    return text;
+}
+
 #endif

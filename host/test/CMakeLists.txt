@@ -121,6 +121,58 @@ target_compile_definitions(out_of_memory_launch_session_test PRIVATE
 spisor_strict_warnings(out_of_memory_launch_session_test)
 add_test(NAME out_of_memory_launch_session_test COMMAND out_of_memory_launch_session_test)
 set_tests_properties(out_of_memory_launch_session_test PROPERTIES TIMEOUT 3600)
+# Calls between a TypeScript and a C layer, on the typescript-host the shipped script stages from the weivel/typescript
+# test/bindings built, and on a library that only publishes the contract the two fixture plugins share.
+get_property(typescript_unavailable GLOBAL PROPERTY SPISOR_TYPESCRIPT_UNAVAILABLE)
+if(typescript_unavailable STREQUAL "")
+    get_property(typescript_package GLOBAL PROPERTY SPISOR_TYPESCRIPT_PACKAGE)
+    set(crossing_typescript_host $<TARGET_FILE_DIR:spisor_host_test>/crossing-bundles/typescript-host)
+    add_custom_target(crossing_typescript_host_bundle
+        COMMAND ${CMAKE_COMMAND} -DSTAGE_BUNDLE=$<TARGET_FILE:stage_bundle> -DDIRECTORY=${crossing_typescript_host}
+            -DVERSION=${SPISOR_TYPESCRIPT_HOST_VERSION} -DCHECKOUT=${typescript_package}
+            -DNODE_PIN=${PROJECT_SOURCE_DIR}/host/bundle/node.json -DCORE=$<TARGET_FILE:weivel_core_shared>
+            -DSTANDARD=$<TARGET_FILE:weivel_standard_shared>
+            -DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/crossing-typescript-host-inputs/$<CONFIG>
+            -P ${SPISOR_TYPESCRIPT_HOST_SCRIPT}
+        VERBATIM)
+    add_dependencies(crossing_typescript_host_bundle stage_bundle spisor_host_test weivel_core_shared
+        weivel_standard_shared spisor_bindings_typescript_addon)
+
+    add_library(crossing_contract SHARED)
+    set_target_properties(crossing_contract PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden
+        SPISOR_TEST_ONLY TRUE)
+    target_include_directories(crossing_contract PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    weivel_describe(crossing_contract
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h crossing/contract.h
+        PREFIX crossing_described_
+        EXPORT CROSSING_API
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        SERVICE crossing_words_definition SYMBOL crossing_words_definition_description)
+
+    add_library(crossing_provider SHARED crossing/provider.c)
+    target_link_libraries(crossing_provider PRIVATE spisor_library naula spisor_allocator weivel_c_shared)
+    set_target_properties(crossing_provider PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+    spisor_strict_warnings(crossing_provider)
+
+    get_filename_component(crossing_node_directory ${SPISOR_BINDINGS_NODE} DIRECTORY)
+    foreach(name crossing_proof_test)
+        host_test(${name})
+        target_compile_definitions(${name} PRIVATE
+            CROSSING_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/crossing/library.json"
+            CROSSING_LIBRARY_PATH="$<TARGET_FILE:crossing_contract>"
+            CROSSING_CONSUMER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/crossing/consumer.ts"
+            CROSSING_PROVIDER_PATH="$<TARGET_FILE:crossing_provider>"
+            CROSSING_TYPESCRIPT_HOST_PATH="${crossing_typescript_host}"
+            CROSSING_NODE_DIRECTORY="${crossing_node_directory}")
+        add_dependencies(${name} crossing_contract crossing_provider crossing_typescript_host_bundle)
+    endforeach()
+else()
+    foreach(name crossing_proof_test)
+        add_test(NAME host_${name} COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: ${typescript_unavailable}")
+        set_tests_properties(host_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
+    endforeach()
+endif()
 host_test(ui_command_test)
 host_test(hook_test)
 host_test(install_command_test)
