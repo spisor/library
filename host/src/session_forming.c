@@ -300,9 +300,11 @@ static int await_layers(launch_session *session, int count, layer_goal goal, dou
 }
 
 /**
- * Has the end of the run that is about to start noted, whatever record it leaves; 0 when memory runs out.
+ * Notes the end of the run before, unless that was done, and has the one of the run about to start noted whatever record
+ * it leaves; 0 when memory runs out.
  *
- * @implNote A run that ends before it wrote its first record leaves that of the run before, whose end was noted.
+ * @implNote A layer can end between the last look at it and its new start, which writes over the one record of that. A
+ * run that ends before it wrote its first record leaves that of the run before, whose end was noted.
  */
 static int expect_new_run(const launch_session *session, const cJSON *layer) {
     runtime_session_place place = host_session_place(session);
@@ -311,8 +313,9 @@ static int expect_new_run(const launch_session *session, const cJSON *layer) {
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
     layer_look look;
     int expected = host_look_at_layer(session, host_layer_identity(layer), &look) && !out_of_memory;
-    if (expected && look.life == LAYER_ENDED && runtime_noted_run(wire, language_of(layer)) != 0) {
-        expected = runtime_set_noted_run(wire, language_of(layer), 0) &&
+    if (expected && wire != NULL && layer != session->layers->child && look.life == LAYER_ENDED) {
+        expected = (!host_is_end_new(wire, layer, &look) || host_note_end(wire, layer, &look) > 0) &&
+                   runtime_set_noted_run(wire, language_of(layer), 0) &&
                    runtime_write_session_wire(&place, wire, &refusal);
     }
     host_end_look(&look);
