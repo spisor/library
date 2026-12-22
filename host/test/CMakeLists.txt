@@ -91,11 +91,11 @@ foreach(name session_life_test session_repair_test)
     endif()
 endforeach()
 
-# Every shape of providers that end early, one install each, is a run of its own.
-add_test(NAME host_session_shapes_test COMMAND session_repair_test shapes)
-set_tests_properties(host_session_shapes_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
-add_test(NAME host_session_stuck_test COMMAND session_repair_test stuck)
-set_tests_properties(host_session_stuck_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
+# What installs a world per case or waits out a layer's time is a run of its own.
+foreach(part shapes stuck late unstartable stranger)
+    add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
+    set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
+endforeach()
 
 host_test(c_plugin_http_test)
 

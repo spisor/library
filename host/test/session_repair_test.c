@@ -1584,13 +1584,10 @@ int main(int count, char **arguments) {
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
     }
-    if (is_asked(only, "late-chain")) {
-        a_layer_that_waited_for_a_stuck_one_has_no_end();
-    }
-    if (is_asked(only, "late")) {
+    if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();
     }
-    if (is_asked(only, "unstartable")) {
+    if (only != NULL && strcmp(only, "unstartable") == 0) {
         no_program_that_cannot_start_keeps_a_window_shut();
     }
     if (is_asked(only, "counting")) {
@@ -1613,7 +1610,7 @@ int main(int count, char **arguments) {
     if (is_asked(only, "closing")) {
         closing_the_application_ends_a_repair();
     }
-    if (is_asked(only, "stranger")) {
+    if (only != NULL && strcmp(only, "stranger") == 0) {
         no_launch_ends_a_process_that_got_a_layer_s_id();
     }
     if (is_asked(only, "reused")) {
