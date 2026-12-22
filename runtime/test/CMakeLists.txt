@@ -16,7 +16,8 @@ function(runtime_test_with_allocator name allocator)
     endif()
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/src)
     spisor_strict_warnings(${name})
-    target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
+        TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
@@ -199,6 +200,9 @@ endforeach()
 add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
 
+# What a test ends a process it only knows the id of by, so that an id given on to another program ends nothing.
+set(known_process_sources known_process.c process_image.c)
+
 set(runtime_install_by_id_objects $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_identity>)
 set(runtime_install_test_objects $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:runtime_updates>
     $<TARGET_OBJECTS:runtime_hosts_definition> $<TARGET_OBJECTS:runtime_processes_definition>
@@ -212,7 +216,11 @@ runtime_link_naula(background_fixture)
 target_include_directories(background_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 spisor_strict_warnings(background_fixture)
 
-runtime_test(processes_test ${runtime_install_test_objects})
+runtime_test(process_identity_test ${known_process_sources} ${runtime_install_test_objects})
+target_compile_definitions(process_identity_test PRIVATE
+    RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
+add_dependencies(process_identity_test background_fixture)
+runtime_test(processes_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(processes_test PRIVATE RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(processes_test background_fixture)
 if(NOT WIN32)
@@ -225,7 +233,7 @@ target_link_libraries(scope_threads_test PRIVATE weivel_standard)
 
 add_executable(action_fixture action_fixture.c)
 spisor_strict_warnings(action_fixture)
-runtime_test(child_start_test ${runtime_install_test_objects})
+runtime_test(child_start_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(child_start_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(child_start_test action_fixture)
 runtime_test_with_allocator(out_of_memory_child_start_test spisor_allocator_counting ${runtime_install_test_objects})
@@ -375,6 +383,7 @@ if(WIN32)
 endif()
 
 runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS
+    ${known_process_sources}
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_operations_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(out_of_memory_install_operations_test PRIVATE

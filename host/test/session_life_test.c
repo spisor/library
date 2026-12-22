@@ -99,6 +99,7 @@ static long layer_pid(const host_world *world, const char *identity) {
     const cJSON *pid = cJSON_GetObjectItemCaseSensitive(holders, "pid");
     long found = cJSON_IsNumber(pid) ? (long)pid->valuedouble : 0;
     cJSON_Delete(holders);
+    meet_process(found);
     return found;
 }
 

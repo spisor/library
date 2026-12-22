@@ -7,6 +7,7 @@
 #include "cache.h"
 #include "child_process.h"
 #include "file_times.h"
+#include "known_process.h"
 #include "process_alive.h"
 #include "registry.h"
 #include "registry_call.h"
@@ -646,6 +647,7 @@ static inline long await_holders(const host_world *world, const char *id, int co
         long found = cJSON_IsNumber(pid) && holder_count(holders) == count ? (long)pid->valuedouble : 0;
         cJSON_Delete(holders);
         if (found != 0) {
+            meet_process(found);
             return found;
         }
         runtime_pause_milliseconds(25);
@@ -657,7 +659,7 @@ static inline long await_holders(const host_world *world, const char *id, int co
 
 static inline int gone_within(long pid, double milliseconds) {
     double started = runtime_now_milliseconds();
-    while (runtime_process_is_alive((double)pid)) {
+    while (is_met_running(pid)) {
         if (runtime_now_milliseconds() - started > milliseconds) {
             return 0;
         }
@@ -666,11 +668,9 @@ static inline int gone_within(long pid, double milliseconds) {
     return 1;
 }
 
-/** Hard-kills pid when it still runs, a test's last word on anything it started. */
+/** Hard-kills the process met under pid when it still runs, a test's last word on anything it started. */
 static inline void stop_if_alive(long pid) {
-    if (pid > 0 && runtime_process_is_alive((double)pid)) {
-        kill_pid(pid);
-    }
+    kill_pid(pid);
 }
 
 static inline cJSON *references_of(const host_world *world, const char *id) {
@@ -762,7 +762,9 @@ static inline void launch(host_world *world, program *launcher, const char *cons
 
 static inline long started_pid(const cJSON *start) {
     const cJSON *pid = cJSON_GetObjectItemCaseSensitive(start, "pid");
-    return cJSON_IsNumber(pid) ? (long)pid->valuedouble : 0;
+    long started = cJSON_IsNumber(pid) ? (long)pid->valuedouble : 0;
+    meet_process(started);
+    return started;
 }
 
 static inline void expect_holders(const host_world *world, const char *id, long first, long second, const char *label) {

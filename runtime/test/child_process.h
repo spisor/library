@@ -76,16 +76,6 @@ static inline void release_child(child_process *child) {
     }
 }
 
-/** Hard-kills a process that is no child of this one, such as a detached background host. */
-static inline void kill_pid(long pid) {
-    HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, (DWORD)pid);
-    if (process != NULL) {
-        TerminateProcess(process, 9);
-        WaitForSingleObject(process, 10000);
-        CloseHandle(process);
-    }
-}
-
 #else
 
 static inline child_process start_child(const char *executable, const char *const *arguments, size_t count,
@@ -117,12 +107,6 @@ static inline void kill_child(child_process *child) {
 
 static inline void release_child(child_process *child) {
     child->pid = 0;
-}
-
-static inline void kill_pid(long pid) {
-    if (pid > 0) {
-        kill((pid_t)pid, SIGKILL);
-    }
 }
 
 #endif
