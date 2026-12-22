@@ -8,7 +8,8 @@
  * What the session's wire record (session_wire.h) keeps of its layers that ended or came too late, `repairs`:
  * {<language>: {state, ends, text?, endpoint?, due?, started?, ready?, until?}}, for every launch of the loader to go on
  * where another stopped. Whoever changes it holds the loader's launch lock. Its times are those of
- * runtime_clock_milliseconds, which every process of the machine reads alike; none of them outlives the session.
+ * runtime_clock_milliseconds, which every process of the machine reads alike; none of them outlives the session. What
+ * an ended run left at an endpoint is removed as the record lets go of it.
  */
 
 typedef enum runtime_repair_state {
@@ -23,6 +24,8 @@ typedef enum runtime_repair_state {
 /** How often a layer may end within RUNTIME_REPAIR_SPAN_MILLISECONDS and still be started again. */
 #define RUNTIME_REPAIR_MOST_ENDS 3
 #define RUNTIME_REPAIR_SPAN_MILLISECONDS (15 * 60 * 1000.0)
+/** How long a layer has to have run for its earlier ends to be forgotten. */
+#define RUNTIME_REPAIR_WELL_MILLISECONDS (10 * 60 * 1000.0)
 /** How long the session's layers trust that a repair goes on without hearing of it. */
 #define RUNTIME_REPAIR_TRUST_MILLISECONDS 10000.0
 
@@ -43,6 +46,9 @@ cJSON *runtime_left_out_layers(const cJSON *wire);
 /** Notes that language's layer ended at now, forgetting ends longer ago than the span; its ends, 0 out of memory. */
 int runtime_note_layer_end(cJSON *wire, const char *language, double now);
 
+/** Forgets that language's layer ever ended, as once it ran well for long. */
+void runtime_forget_layer_ends(cJSON *wire, const char *language);
+
 /** How often the layer ended within the span before now. */
 int runtime_layer_ends(const cJSON *wire, const char *language, double now);
 
@@ -55,8 +61,8 @@ double runtime_repair_probation(int ends);
 /** Has language away, text saying to the user why; 0 when memory runs out. */
 int runtime_set_layer_away(cJSON *wire, const char *language, const char *text);
 
-/** Has language started again at endpoint no earlier than due; 0 when memory runs out. */
-int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, double due);
+/** Has language started again at endpoint no earlier than due, text saying why it is not there; 0 out of memory. */
+int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, const char *text, double due);
 
 /** Has language belong to the session again, listening where its repair had it when keeps_endpoint; 0 out of memory. */
 int runtime_set_layer_back(cJSON *wire, const char *language, int keeps_endpoint);

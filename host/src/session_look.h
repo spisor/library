@@ -39,13 +39,20 @@ int host_is_look_whole(const layer_look *look, const char *language, const cJSON
 /** Ends the process that wrote look's record, proven by when it started; a process given its id since is let be. */
 void host_end_looked_at(const layer_look *look);
 
+/** Whether the user is told of a layer that stays away or of one the session waits for. */
+typedef enum layer_absence { ABSENT_FOR_GOOD, ABSENT_FOR_NOW } layer_absence;
+
 /**
  * What the user is told of a session that goes on without language's layer, whose last record is record, NULL for none:
  * its plugins, and why, with the reason record names when it refused to serve; freed, NULL when memory runs out.
  */
-char *host_absence_text(const launch_session *session, const char *language, const cJSON *record, const char *why);
+char *host_absence_text(const launch_session *session, layer_absence absence, const char *language, const cJSON *record,
+                        const char *why);
 
-/** Writes to stderr what the user was not yet told of the layers wire says the session goes on without. */
+/** Writes to stderr what the user was not yet told of the layers wire says stay away from the session. */
 void host_say_what_is_away(launch_session *session, const cJSON *wire);
+
+/** Writes to stderr, for a window that opens, of each layer wire has started again why it is not there and when it is. */
+void host_say_what_is_paused(const launch_session *session, const cJSON *wire);
 
 #endif

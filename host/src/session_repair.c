@@ -204,12 +204,13 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
  * Notes that the front door ended, unless another layer's end is why: 1 when it is due to be started, 0 when its pause
  * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0.
  */
-static int is_front_door_due(cJSON *wire, const char *language, int crashed, int *ends) {
+static int is_front_door_due(cJSON *wire, const cJSON *front, const layer_look *look, int crashed, int *ends) {
+    const char *language = language_of(front);
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     *ends = 0;
     if (isnan(due) && crashed) {
-        *ends = runtime_note_layer_end(wire, language, now);
+        *ends = host_note_end(wire, front, look);
         due = now + runtime_repair_pause(*ends);
         if (*ends == 0 || *ends > RUNTIME_REPAIR_MOST_ENDS || !runtime_set_repair_time(wire, language, "due", due)) {
             return -1;
@@ -241,13 +242,14 @@ static int note_others(launch_session *session, cJSON *wire, cJSON **refusal) {
     return noted && runtime_write_session_wire(&place, wire, refusal);
 }
 
-/** Starts the front door again, crashed when it ended without a word, when that is due; takes lock. */
-static void repair_front_door(launch_session *session, cJSON *wire, int crashed, spisor_lock *lock) {
+/** Starts the front door last seen as look again, crashed when it ended without a word, when that is due; takes lock. */
+static void repair_front_door(launch_session *session, cJSON *wire, const layer_look *look, int crashed,
+                              spisor_lock *lock) {
     runtime_session_place place = host_session_place(session);
     cJSON *refusal = NULL;
     int ends = 0;
     int another = crashed ? has_another_ended(session, wire) : 0;
-    int due = another < 0 ? -1 : is_front_door_due(wire, language_of(front_of(session)), crashed && !another, &ends);
+    int due = another < 0 ? -1 : is_front_door_due(wire, front_of(session), look, crashed && !another, &ends);
     if (due == 1 && note_others(session, wire, &refusal)) {
         session->repairing = !start_front_door(session, lock, &refusal);
     } else {
@@ -380,7 +382,7 @@ static void repair_session(launch_session *session, cJSON *wire, int settled, sp
         if (look.life == LAYER_SILENT) {
             host_end_looked_at(&look);
         }
-        repair_front_door(session, wire, crashed, lock);
+        repair_front_door(session, wire, &look, crashed, lock);
     } else if (look.life == LAYER_STARTING) {
         cJSON *refusal = NULL;
         complete_session(session, &refusal);
@@ -388,7 +390,7 @@ static void repair_session(launch_session *session, cJSON *wire, int settled, sp
         keep_refusal(session, refusal);
     } else if (repair_others(session, wire, settled)) {
         session->outdated = look.pid;
-        repair_front_door(session, wire, 0, lock);
+        repair_front_door(session, wire, &look, 0, lock);
         session->outdated = 0;
     } else {
         spisor_unlock(lock);

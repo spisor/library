@@ -22,6 +22,12 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
  */
 int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 
+/**
+ * Notes that layer, last seen as look has it, ended: its ends, forgotten before when it had run well for long; 0 when
+ * memory runs out.
+ */
+int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look);
+
 /** Why a layer that ended ends times is given up, as host_absence_text takes it, into text. */
 void host_describe_ends(int ends, char *text, size_t capacity);
 

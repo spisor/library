@@ -1,9 +1,13 @@
 #include "session_ending.h"
 
+#include <math.h>
 #include <stdio.h>
 
+#include "alive_stamp.h"
 #include "allocation.h"
+#include "file_times.h"
 #include "json_members.h"
+#include "session_endpoint.h"
 #include "session_repairs.h"
 
 #define MINUTE_MILLISECONDS 60000.0
@@ -18,13 +22,32 @@ static const char *session_endpoint(const cJSON *wire, const char *language) {
 }
 
 void host_describe_ends(int ends, char *text, size_t capacity) {
-    snprintf(text, capacity, "ended %d times within %g minutes", ends,
-             RUNTIME_REPAIR_SPAN_MILLISECONDS / MINUTE_MILLISECONDS);
+    if (ends < 2) {
+        snprintf(text, capacity, "ended");
+    } else {
+        snprintf(text, capacity, "ended %d times within %g minutes", ends,
+                 RUNTIME_REPAIR_SPAN_MILLISECONDS / MINUTE_MILLISECONDS);
+    }
+}
+
+/** Whether the run that ended had been ready for so long that it says nothing of the ends before it. */
+static int ran_well(const layer_look *look) {
+    double published = runtime_number_or_nan(look->record, "publishedAt");
+    int served = look->record != NULL && runtime_json_text(look->record, "refused") == NULL &&
+                 !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(look->record, "planned"));
+    return served && !isnan(published) && runtime_now_milliseconds() - published >= RUNTIME_REPAIR_WELL_MILLISECONDS;
+}
+
+int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look) {
+    if (ran_well(look)) {
+        runtime_forget_layer_ends(wire, language_of(layer));
+    }
+    return runtime_note_layer_end(wire, language_of(layer), runtime_clock_milliseconds());
 }
 
 static int set_away(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
                     const char *why) {
-    char *text = host_absence_text(session, language_of(layer), look->record, why);
+    char *text = host_absence_text(session, ABSENT_FOR_GOOD, language_of(layer), look->record, why);
     int set = text != NULL && runtime_set_layer_away(wire, language_of(layer), text);
     spisor_memory_release(text);
     return set;
@@ -56,29 +79,40 @@ static int is_needed(const launch_session *session, const char *endpoint) {
 }
 
 /** Has layer started again once its pause is over, at an endpoint of its own when it had one. */
-static int start_again(const launch_session *session, cJSON *wire, const cJSON *layer, int ends, cJSON **refusal) {
+static int start_again(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look, int ends,
+                       cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     int listens = runtime_layer_endpoint(wire, language_of(layer)) != NULL;
     char *endpoint = listens ? runtime_name_endpoint(&place, refusal) : NULL;
-    int set = (!listens || endpoint != NULL) &&
-              runtime_set_layer_again(wire, language_of(layer), endpoint,
+    char why[96];
+    host_describe_ends(ends, why, sizeof why);
+    char *text = host_absence_text(session, ABSENT_FOR_NOW, language_of(layer), look->record, why);
+    int set = (!listens || endpoint != NULL) && text != NULL &&
+              runtime_set_layer_again(wire, language_of(layer), endpoint, text,
                                       runtime_clock_milliseconds() + runtime_repair_pause(ends));
+    spisor_memory_release(text);
     spisor_memory_release(endpoint);
     return set;
 }
 
-/** @implNote Starting a layer nothing imports from again cuts nothing short, so it always is, as is one on trial. */
+/**
+ * @implNote Starting a layer nothing imports from again cuts nothing short, so it always is, as is one on trial. The
+ * record goes on naming the ended run's endpoint, as those that imported from it do, so what stands there goes now.
+ */
 int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
                            cJSON **refusal) {
     const char *endpoint = session_endpoint(wire, language_of(layer));
     int on_trial = runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_AGAIN;
     int needed = on_trial || endpoint == NULL ? 1 : is_needed(session, endpoint);
-    int ends = needed < 0 ? 0 : runtime_note_layer_end(wire, language_of(layer), runtime_clock_milliseconds());
+    int ends = needed < 0 ? 0 : host_note_end(wire, layer, look);
     if (ends == 0) {
         return 0;
     }
+    if (endpoint != NULL) {
+        runtime_remove_endpoint(endpoint);
+    }
     return ends > RUNTIME_REPAIR_MOST_ENDS ? give_layer_up(session, wire, layer, look, ends)
-           : needed                        ? start_again(session, wire, layer, ends, refusal)
+           : needed                        ? start_again(session, wire, layer, look, ends, refusal)
                                            : set_away(session, wire, layer, look, NOT_NEEDED);
 }
 
@@ -97,9 +131,9 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
     }
     int noted = host_look_at_layer(session, host_layer_identity(layer), &look);
     if (noted && look.life == LAYER_ENDED) {
-        int ends = runtime_note_layer_end(wire, language_of(layer), runtime_clock_milliseconds());
+        int ends = host_note_end(wire, layer, &look);
         noted = ends > RUNTIME_REPAIR_MOST_ENDS ? give_layer_up(session, wire, layer, &look, ends)
-                : ends > 1                      ? start_again(session, wire, layer, ends, refusal)
+                : ends > 1                      ? start_again(session, wire, layer, &look, ends, refusal)
                                                 : ends == 1;
     }
     host_end_look(&look);
@@ -116,10 +150,10 @@ int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer
     int noted = host_look_at_layer(session, host_layer_identity(layer), &look);
     int runs = look.life == LAYER_READY || look.life == LAYER_STARTING;
     if (noted && !runs) {
-        double now = runtime_clock_milliseconds();
         int needed = is_needed(session, endpoint);
-        noted = needed == 1 && runtime_layer_ends(wire, language, now) == 0
-                    ? runtime_note_layer_end(wire, language, now)
+        int is_first = ran_well(&look) || runtime_layer_ends(wire, language, runtime_clock_milliseconds()) == 0;
+        noted = needed == 1 && is_first
+                    ? host_note_end(wire, layer, &look)
                     : needed >= 0 && host_note_beside_front(session, wire, layer, &look, refusal);
     }
     host_end_look(&look);
