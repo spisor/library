@@ -60,16 +60,19 @@ static void a_typescript_plugin_calls_a_c_provider_and_the_stop_leaves_nothing(v
     finish_world(&world);
 }
 
-/** Kills the provider's process while a read waits in it, which the consumer's process outlives. */
+/**
+ * Kills the provider's process while a read waits in it: the call fails with a reason, and the open window is answered
+ * again. Which processes serve it afterwards is the session's own matter.
+ */
 static void kill_the_provider_during_a_read(host_world *world, const session *running) {
     write_in(world->base.root, REQUEST, "wait");
     await_report(world, "provider waits on stream 8\n");
     kill_pid(running->provider);
-    await_report(world, "consumer finds no provider\n");
+    await_report(world, "consumer lost its call: ");
     char *lost = reported_by(world, "consumer lost its call: ");
-    CHECK(lost[0] != 0);
+    expect_contains(lost, "the connection to the program providing it ended", "why the read failed");
     spisor_memory_release(lost);
-    CHECK(runtime_process_is_alive((double)running->consumer));
+    expect_greeted_again(world, "again");
     program status;
     const char *arguments[] = {"status", NULL};
     CHECK(world_run(world, &status, arguments, NULL) == 0);
@@ -92,8 +95,11 @@ static void a_killed_provider_ends_the_read_and_a_launch_after_the_stop_crosses_
     install_crossing_world(&world, "b");
     if (open_session(&world, &killed, "killed")) {
         kill_the_provider_during_a_read(&world, &killed);
+        killed.consumer = layer_pid(&world, LOADER_ID);
+        killed.provider = layer_pid(&world, PROVIDER_IDENTITY);
         close_application(&world, &killed);
         expect_gone(killed.consumer, "typescript");
+        expect_gone(killed.provider, "c");
         a_launch_after_the_stop_crosses_again(&world);
         expect_closed(killed.endpoint, "the launch after a kill");
     }

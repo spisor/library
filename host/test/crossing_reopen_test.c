@@ -60,7 +60,7 @@ static void expect_second_window_to_reach_the_provider(host_world *world) {
     spisor_memory_release(second.endpoint);
 }
 
-/** Kills the layer of identity while a first window is open, then opens a second. */
+/** Kills the layer of identity while a first window is open, then opens a second; the first goes on after it closed. */
 static void a_window_opened_after_a_layer_was_killed_reaches_the_provider(const char *identity, const char *label) {
     host_world world;
     session first;
@@ -71,6 +71,7 @@ static void a_window_opened_after_a_layer_was_killed_reaches_the_provider(const 
         kill_pid(killed);
         CHECK(gone_within(killed, STOP_ALLOWANCE));
         expect_second_window_to_reach_the_provider(&world);
+        expect_greeted_again(&world, "third");
         close_application(&world, &first);
     }
     spisor_memory_release(first.endpoint);

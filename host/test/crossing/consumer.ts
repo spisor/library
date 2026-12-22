@@ -79,12 +79,9 @@ async function makesEveryCall(words: Words): Promise<void> {
   say("is done");
 }
 
-async function waitsUntilTheProviderIsLost(words: Words, context: Context): Promise<void> {
+async function waitsUntilTheProviderIsLost(words: Words): Promise<void> {
   const stream = await words.open({ token: 8, length: 0, ends: 0 });
   await words.next({ stream }).catch((error: Refused) => say(`lost its call: ${error.message}`));
-  stream.release();
-  while (found(context).length > 0) await pause(pollMilliseconds, undefined, { ref: false });
-  say("finds no provider");
 }
 
 /** `calls`, `wait`, or a name to greet. */
@@ -92,7 +89,7 @@ async function serve(request: string, context: Context): Promise<void> {
   const [words, ...others] = found(context);
   if (words === undefined || others.length > 0) say(`was asked ${request} and finds ${found(context).length} providers`);
   else if (request === "calls") await makesEveryCall(words);
-  else if (request === "wait") await waitsUntilTheProviderIsLost(words, context);
+  else if (request === "wait") await waitsUntilTheProviderIsLost(words);
   else say(`was told ${(await words.greet({ name: request })).text}`);
 }
 
