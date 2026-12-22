@@ -118,9 +118,9 @@ static int is_planned_record(const cJSON *record) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "planned"));
 }
 
-static int is_awaited(const cJSON *record, double pid, int planned_suffices) {
+static int is_written_by(const cJSON *record, double pid) {
     const cJSON *writer = cJSON_GetObjectItemCaseSensitive(record, "pid");
-    return cJSON_IsNumber(writer) && writer->valuedouble == pid && (planned_suffices || !is_planned_record(record));
+    return cJSON_IsNumber(writer) && writer->valuedouble == pid;
 }
 
 static cJSON *environment_answer(const cJSON *record) {
@@ -152,7 +152,7 @@ static int is_refusal_record(const cJSON *record) {
 }
 
 cJSON *runtime_processes_await_ready(const char *state, const char *host_id, double pid, double timeout,
-                                     int planned_suffices, cJSON **refusal) {
+                                     cJSON **refusal) {
     char *path = ready_path(state, host_id);
     double started = runtime_now_milliseconds();
     cJSON *answer = NULL;
@@ -161,7 +161,7 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
     *refusal = NULL;
     while (!out_of_memory && !settled) {
         cJSON *record = runtime_read_node_json(path, &out_of_memory);
-        settled = out_of_memory || is_awaited(record, pid, planned_suffices);
+        settled = out_of_memory || (is_written_by(record, pid) && !is_planned_record(record));
         if (!out_of_memory && settled && is_refusal_record(record)) {
             *refusal = published_refusal(record);
         } else if (!out_of_memory && settled) {
@@ -183,7 +183,7 @@ void runtime_withdraw_ready(const char *state, const char *host_id, double pid) 
     int out_of_memory = 0;
     char *path = ready_path(state, host_id);
     cJSON *record = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
-    if (is_awaited(record, pid, 1) && !is_refusal_record(record)) {
+    if (is_written_by(record, pid) && !is_refusal_record(record)) {
         spisor_remove_file_in_place(path);
     }
     cJSON_Delete(record);
