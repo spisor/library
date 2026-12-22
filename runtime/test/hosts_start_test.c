@@ -11,6 +11,10 @@
 #include "platform_key.h"
 #include "run_records.h"
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #define TEST_HOST "test-host"
 #define LAYER "typescript-host"
 #define TYPESCRIPT "typescript"
@@ -1188,8 +1192,8 @@ static void a_socket_path_past_the_platform_s_limit_is_refused_naming_it(void) {
     snprintf(state, sizeof state, "%s", longer);
     register_test_host("1.0.0");
     catalog_answer front = start_front_door();
-    expect_refused_with(front, "bytes this system's socket address holds", "set SPISOR_STATE to a shorter folder, then try again",
-                        "a socket path past the limit");
+    expect_refused_with(front, "bytes this system's socket address holds",
+                        "set SPISOR_STATE to a shorter folder, then try again", "a socket path past the limit");
     const char *message = text_at(front.tree, "message");
     CHECK(message != NULL && strstr(message, longer) != NULL);
     cJSON_Delete(front.tree);
