@@ -8,6 +8,7 @@
 #include "json_members.h"
 #include "processes.h"
 #include "session_forming.h"
+#include "session_hanging.h"
 #include "session_repair.h"
 
 #if !defined(_WIN32)
@@ -80,6 +81,7 @@ int host_open_session(launch_session *session, cJSON **refusal) {
     *refusal = NULL;
     session->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
     runtime_condition_init(&session->woken);
+    session->opened = runtime_clock_milliseconds();
     session->pids = cJSON_CreateObject();
     session->started = cJSON_CreateObject();
     session->left_out = cJSON_CreateObject();
@@ -91,6 +93,7 @@ int host_open_session(launch_session *session, cJSON **refusal) {
     if (session->published == NULL) {
         if (held) {
             release_for(session, session->holder);
+            host_end_unready(session);
         }
         free_session(session);
         return 0;
@@ -169,5 +172,6 @@ void host_close_session(launch_session *session) {
         release_for(session, session->application);
     }
     release_for(session, session->holder);
+    host_end_unready(session);
     free_session(session);
 }

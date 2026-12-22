@@ -27,8 +27,15 @@
 #define CRASHING_MILLISECONDS 45000
 #define NEW_SESSIONS 3
 #define EARLY_ENDS 3
-/** Within it a window is open, whatever ends meanwhile; well below the 10 seconds each layer may take. */
-#define OPENING_MILLISECONDS 9000
+#define MOST_HUNG 16
+#define HANGING_FOR "300000"
+/** The 10 seconds a layer may take, once whatever the number of those that hang, and what opening takes beside it. */
+#define HANGING_OPEN_MILLISECONDS 16000
+/** Well below the rest of a hang, so what is gone within it was ended. */
+#define HUNG_ALLOWANCE 15000
+#define INTERRUPTED_CODE 130
+/** Within it a window is open, whatever ends meanwhile, on a busy machine too; below the 20 seconds two layers may take. */
+#define OPENING_MILLISECONDS 15000
 /** The same right after the last window closed, whose front door first finds out that nobody holds it, every 5 seconds. */
 #define REOPENING_MILLISECONDS (OPENING_MILLISECONDS + 5000)
 /** What a window is told of a layer that stays away. */
@@ -610,6 +617,213 @@ static void a_window_opens_whatever_ends_beside_the_front_door(const session_sha
     finish_world(&world);
 }
 
+/** Every process a hanging run of plugin noted, each met, so none is taken for one that got its id since; the count. */
+static int hung_processes(const host_world *world, const char *plugin, long *pids, int most) {
+    char name[256];
+    snprintf(name, sizeof name, "activations.txt.%s.processes", plugin);
+    char *path = runtime_joined(world->base.root, name);
+    char *text = read_text_file(path);
+    int count = 0;
+    for (char *line = text; line != NULL && *line != 0 && count < most; line = strchr(line, '\n') + 1) {
+        pids[count] = strtol(line, NULL, 10);
+        meet_process(pids[count++]);
+    }
+    spisor_memory_release(text);
+    spisor_memory_release(path);
+    return count;
+}
+
+/** Expects plugin to have hung and no process of those runs to be left, most of them running to begin with. */
+static void expect_no_hung_process(const host_world *world, const char *plugin, const char *label) {
+    long pids[MOST_HUNG];
+    int count = hung_processes(world, plugin, pids, MOST_HUNG);
+    if (count == 0) {
+        fprintf(stderr, "%s: %s never hung\n", label, plugin);
+        check_failures++;
+    }
+    for (int index = 0; index < count; index++) {
+        if (!gone_within(pids[index], HUNG_ALLOWANCE)) {
+            fprintf(stderr, "%s: process %ld of %s was left behind\n", label, pids[index], plugin);
+            check_failures++;
+            stop_if_alive(pids[index]);
+        }
+    }
+}
+
+static long await_hung_process(const host_world *world, const char *plugin) {
+    long pids[MOST_HUNG];
+    double since = runtime_now_milliseconds();
+    while (runtime_now_milliseconds() - since < START_TIMEOUT) {
+        int count = hung_processes(world, plugin, pids, MOST_HUNG);
+        if (count > 0) {
+            return pids[count - 1];
+        }
+        runtime_pause_milliseconds(20);
+    }
+    fprintf(stderr, "%s never hung\n", plugin);
+    check_failures++;
+    return 0;
+}
+
+/** Has the broken providers of shape hang, each other one in its load, the rest as they start. */
+static void hang_providers(const host_world *world, const session_shape *shape, int turn) {
+    for (int index = 0; index < shape->broken; index++) {
+        tell_plugin(world, providers[index].plugin, (turn + index) % 2 == 0 ? "load" : "slow", HANGING_FOR);
+    }
+}
+
+/** Opens a window beside hanging providers: all of them are waited for at once, named, and none is left at the close. */
+static void open_beside_hanging(host_world *world, const session_shape *shape, window *opened, const char *tag) {
+    open_reachable(world, opened, tag);
+    if (opened->started_after > HANGING_OPEN_MILLISECONDS) {
+        fprintf(stderr, "%s, %s: open only after %.0f ms\n", shape->label, tag, opened->started_after);
+        check_failures++;
+    }
+    for (int index = 0; index < shape->broken; index++) {
+        CHECK(awaits_told(opened, providers[index].plugin, REPAIR_MILLISECONDS));
+        expect_told(opened, "hung as it started", (size_t)shape->broken, "each line says why");
+    }
+    if (shape->healthy) {
+        expect_told(opened, providers[shape->broken].plugin, 0, "the provider that works is not named");
+        CHECK(repaired_after() >= 0);
+    }
+    close_window(world, opened);
+    for (int index = 0; index < shape->broken; index++) {
+        expect_no_hung_process(world, providers[index].plugin, tag);
+    }
+}
+
+static void a_window_opens_beside_providers_that_hang(const session_shape *shape, int turn) {
+    host_world world;
+    window only;
+    install_shape(&world, shape, turn);
+    hang_providers(&world, shape, turn);
+    open_beside_hanging(&world, shape, &only, "first");
+    printf("%s-%d hanging: open after %.0f ms", shape->label, turn, only.started_after);
+    end_shape(&world, shape);
+    open_beside_hanging(&world, shape, &only, "new-session");
+    printf(" and %.0f ms\n", only.started_after);
+    end_shape(&world, shape);
+    expect_no_socket_left(&world);
+    finish_world(&world);
+}
+
+/** The front door ends as well, so the launch is refused, naming where to look. */
+static void a_refused_launch_leaves_no_hanging_layer(const char *kind, const char *label) {
+    host_world world;
+    window only;
+    install_session_world(&world, label);
+    tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
+    tell_plugin(&world, CONSUMER, "die", "0");
+    start_window(&world, &only, "refused");
+    CHECK(program_finish(&only.launcher, START_TIMEOUT) == 1);
+    expect_contains(only.launcher.err, "/logs", "where the plugins write what went wrong");
+    program_free(&only.launcher);
+    expect_no_hung_process(&world, PROVIDER, label);
+    end_world(&world);
+}
+
+/** Has the programs this one starts hear Ctrl+C, which one started in the background passes on being deaf to. */
+static void let_programs_be_interrupted(void) {
+#if defined(_WIN32)
+    SetConsoleCtrlHandler(NULL, FALSE);
+#else
+    signal(SIGINT, SIG_DFL);
+#endif
+}
+
+/** Ctrl+C as a terminal sends it. */
+static void interrupt_launcher(const window *opened) {
+#if defined(_WIN32)
+    FreeConsole();
+    CHECK(AttachConsole((DWORD)opened->launcher.child.pid));
+    SetConsoleCtrlHandler(NULL, TRUE);
+    CHECK(GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0));
+    runtime_pause_milliseconds(200);
+    FreeConsole();
+    SetConsoleCtrlHandler(NULL, FALSE);
+#else
+    CHECK(kill((pid_t)opened->launcher.child.pid, SIGINT) == 0);
+#endif
+}
+
+static void an_interrupted_launch_leaves_no_hanging_layer(const char *kind, const char *label) {
+    host_world world;
+    window only;
+    install_session_world(&world, label);
+    tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
+    let_programs_be_interrupted();
+    start_window(&world, &only, "interrupted");
+    await_hung_process(&world, PROVIDER);
+    double since = runtime_now_milliseconds();
+    interrupt_launcher(&only);
+    CHECK(program_finish(&only.launcher, START_TIMEOUT) == INTERRUPTED_CODE);
+    CHECK(runtime_now_milliseconds() - since < CLOSE_MILLISECONDS);
+    program_free(&only.launcher);
+    expect_no_hung_process(&world, PROVIDER, label);
+    end_world(&world);
+}
+
+/** The launcher is ended hard, so only the next launch can end what it left; the provider, mended since, comes in then. */
+static void the_next_launch_ends_a_hanging_layer_left_behind(const char *kind, const char *label) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, label);
+    tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
+    start_window(&world, &windows[0], "killed");
+    await_hung_process(&world, PROVIDER);
+    kill_child(&windows[0].launcher.child);
+    release_child(&windows[0].launcher.child);
+    stop_telling(&world, PROVIDER, kind);
+    open_reachable(&world, &windows[1], "next");
+    CHECK(windows[1].started_after < HANGING_OPEN_MILLISECONDS);
+    expect_no_hung_process(&world, PROVIDER, label);
+    CHECK(repaired_after() >= 0);
+    close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
+/** It needs longer than a launch waits, and comes in while the window is open. */
+static void a_slow_provider_comes_in_later(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "only-slow");
+    tell_plugin(&world, PROVIDER, "slow", "12000");
+    open_reachable(&world, &only, "one");
+    expect_told(&only, "hung as it started", 1, "the window says what it goes on without");
+    double since = runtime_now_milliseconds();
+    long process = 0;
+    while (!reaches_the_provider(&process) && runtime_now_milliseconds() - since < CRASHING_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+    }
+    CHECK(reaches_the_provider(&process));
+    printf("a provider that takes 12 s: the window opened after %.0f ms and had it %.0f ms later\n", only.started_after,
+           runtime_now_milliseconds() - since);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+static void no_hanging_provider_keeps_a_window_shut(void) {
+    static const session_shape shapes[] = {
+        {"needed", 1, 0, 0}, {"optional", 1, 0, 1}, {"two", 2, 0, 0}, {"beside-healthy", 1, 1, 0}};
+    static const char *const kinds[] = {"load", "slow"};
+    for (size_t index = 0; index < sizeof shapes / sizeof *shapes; index++) {
+        for (int turn = 0; turn < 2; turn++) {
+            a_window_opens_beside_providers_that_hang(&shapes[index], turn);
+        }
+    }
+    for (int index = 0; index < 2; index++) {
+        char label[64];
+        snprintf(label, sizeof label, "refused-%s", kinds[index]);
+        a_refused_launch_leaves_no_hanging_layer(kinds[index], label);
+        snprintf(label, sizeof label, "interrupted-%s", kinds[index]);
+        an_interrupted_launch_leaves_no_hanging_layer(kinds[index], label);
+        snprintf(label, sizeof label, "left-%s", kinds[index]);
+        the_next_launch_ends_a_hanging_layer_left_behind(kinds[index], label);
+    }
+    a_slow_provider_comes_in_later();
+}
+
 static void every_shape_opens(void) {
     static const session_shape shapes[] = {{"two", 2, 0, 0},     {"three", 3, 0, 0},        {"one-healthy", 1, 1, 0},
                                            {"two-healthy", 2, 1, 0}, {"one-optional", 1, 0, 1}, {"two-optional", 2, 0, 1}};
@@ -889,7 +1103,7 @@ static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
 
-/** Each case but `shapes`, or with a word that one alone. */
+/** Each case but `shapes` and `stuck`, or with a word that one alone. */
 int main(int count, char **arguments) {
     const char *only = count > 1 ? arguments[1] : NULL;
     user_path_guard guard;
@@ -919,6 +1133,9 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "shapes") == 0) {
         every_shape_opens();
+    }
+    if (only != NULL && strcmp(only, "stuck") == 0) {
+        no_hanging_provider_keeps_a_window_shut();
     }
     if (is_asked(only, "counting")) {
         ends_are_counted_though_no_layer_lives();

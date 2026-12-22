@@ -16,6 +16,7 @@
 #include "required_plugins.h"
 #include "runtime/hosts.h"
 #include "launch_session.h"
+#include "opening_stop.h"
 
 /** What the launch keeps while the application runs: its session, and its own run, which it stamps. */
 typedef struct launch_watch {
@@ -183,8 +184,19 @@ static int run_held(const host_context *context, const char *loader_id, const lo
                     const cJSON *layers, const char *binary, const cJSON *starts, const cJSON *arguments) {
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .holder = host_process_id()};
-    if (!host_open_session(&session, &refusal)) {
+                              .home = host_text(loader->registration, "home"), .holder = host_process_id()};
+    host_take_stops();
+    int opened = host_open_session(&session, &refusal);
+    host_give_stops_back();
+    int stopped = host_stop_code();
+    if (opened && stopped != 0) {
+        host_close_session(&session);
+    }
+    if (stopped != 0) {
+        cJSON_Delete(refusal);
+        return stopped;
+    }
+    if (!opened) {
         return host_refuse(refusal);
     }
     launch_models models = {{NULL, NULL, NULL}, NULL, NULL, 1};
