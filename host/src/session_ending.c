@@ -65,7 +65,62 @@ int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *loo
            runtime_noted_run(wire, language_of(layer)) != run_of(look);
 }
 
-int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look) {
+static int names(const cJSON *endpoints, const char *endpoint) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, endpoints) {
+        if (endpoint != NULL && cJSON_IsString(each) && strcmp(each->valuestring, endpoint) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** What became of the layers that one imports from: each it named stands, some still start, or some is gone. */
+typedef enum import_state { IMPORTS_STAND, IMPORTS_START, IMPORTS_GONE } import_state;
+
+/** Whether other runs where the session had it as layers connected to it, and not at an endpoint of a new start. */
+static import_state state_of_import(const launch_session *session, const cJSON *wire, const cJSON *other) {
+    const char *endpoint = session_endpoint(wire, language_of(other));
+    const char *now = runtime_layer_endpoint(wire, language_of(other));
+    layer_look look;
+    int runs = host_look_at_layer(session, host_layer_identity(other), &look) && look.life != LAYER_NONE &&
+               look.life != LAYER_ENDED && endpoint != NULL && now != NULL && strcmp(endpoint, now) == 0;
+    import_state state = !runs ? IMPORTS_GONE : look.life == LAYER_STARTING ? IMPORTS_START : IMPORTS_STAND;
+    host_end_look(&look);
+    return state;
+}
+
+static import_state state_of_imports(const launch_session *session, const cJSON *wire, const cJSON *layer,
+                                     const layer_look *look) {
+    const cJSON *imports =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "imports");
+    import_state worst = IMPORTS_STAND;
+    for (const cJSON *other = session->layers->child->next; other != NULL; other = other->next) {
+        if (other != layer && names(imports, session_endpoint(wire, language_of(other)))) {
+            import_state state = state_of_import(session, wire, other);
+            worst = state > worst ? state : worst;
+        }
+    }
+    return worst;
+}
+
+int host_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look) {
+    return look->life == LAYER_STARTING && state_of_imports(session, wire, layer, look) == IMPORTS_GONE;
+}
+
+int host_waits_for_another(const launch_session *session, const cJSON *wire, const cJSON *layer,
+                           const layer_look *look) {
+    return look->life == LAYER_STARTING && state_of_imports(session, wire, layer, look) == IMPORTS_START;
+}
+
+/** Whether layer refused to serve, or is ended while it starts, as one it imports from is gone: no end of its own. */
+static int follows_another_end(const launch_session *session, const cJSON *wire, const cJSON *layer,
+                               const layer_look *look) {
+    return (look->life == LAYER_STARTING || runtime_json_text(look->record, "refused") != NULL) &&
+           state_of_imports(session, wire, layer, look) == IMPORTS_GONE;
+}
+
+int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look) {
     const char *language = language_of(layer);
     const char *build = runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "build");
     int other = runtime_is_other_build(wire, language, build);
@@ -75,7 +130,11 @@ int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look) {
     if (other || ran_well(look)) {
         runtime_forget_layer_ends(wire, language);
     }
-    return runtime_note_layer_end(wire, language, runtime_now_milliseconds());
+    double now = runtime_now_milliseconds();
+    int before = runtime_layer_ends(wire, language, now);
+    return !follows_another_end(session, wire, layer, look) ? runtime_note_layer_end(wire, language, now)
+           : before > 0                                     ? before
+                                                            : 1;
 }
 
 static int set_away(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
@@ -128,7 +187,7 @@ int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *la
     const char *endpoint = session_endpoint(wire, language_of(layer));
     int on_trial = runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_AGAIN;
     int needed = on_trial || endpoint == NULL ? 1 : is_needed(session, endpoint);
-    int ends = needed < 0 ? 0 : host_note_end(wire, layer, look);
+    int ends = needed < 0 ? 0 : host_note_end(session, wire, layer, look);
     if (ends == 0) {
         return 0;
     }
@@ -156,7 +215,7 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
     if (noted && state != RUNTIME_REPAIR_NONE) {
         noted = host_is_late(session, &look) || let_back(wire, layer, state);
     } else if (noted && host_is_end_new(wire, layer, &look)) {
-        int ends = host_note_end(wire, layer, &look);
+        int ends = host_note_end(session, wire, layer, &look);
         char why[128];
         describe_last_end(session, &look, ends, why, sizeof why);
         noted = ends > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, &look, why)
@@ -180,7 +239,7 @@ int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer
         int needed = is_needed(session, endpoint);
         int is_first = ran_well(&look) || runtime_layer_ends(wire, language, runtime_now_milliseconds()) == 0;
         noted = needed == 1 && is_first
-                    ? host_note_end(wire, layer, &look)
+                    ? host_note_end(session, wire, layer, &look)
                     : needed >= 0 && host_note_beside_front(session, wire, layer, &look, refusal);
     }
     host_end_look(&look);
@@ -234,7 +293,7 @@ static int go_on_without(const launch_session *session, cJSON *wire, const cJSON
         return host_note_late(session, wire, layer, look);
     }
     int needed = is_needed_by_front(session, wire, layer);
-    int ends = host_note_end(wire, layer, look);
+    int ends = host_note_end(session, wire, layer, look);
     char why[128];
     describe_last_end(session, look, ends, why, sizeof why);
     host_end_looked_at(look);

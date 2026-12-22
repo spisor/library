@@ -27,9 +27,17 @@ int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *loo
 
 /**
  * Notes that layer, last seen as look has it, ended: its ends, those before forgotten when it had run well for long or
- * was made of something else; 0 when memory runs out.
+ * was made of something else, and this one not added when it refused or waited only as a layer it imports from is
+ * gone, then at least 1; 0 when memory runs out.
  */
-int host_note_end(cJSON *wire, const cJSON *layer, const layer_look *look);
+int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look);
+
+/** Whether layer waits where one it imports from listens no more, so it has to be started again to go on. */
+int host_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
+
+/** Whether layer waits for one it imports from that is still starting, so the time it takes is not its own. */
+int host_waits_for_another(const launch_session *session, const cJSON *wire, const cJSON *layer,
+                           const layer_look *look);
 
 /**
  * Has the session go on without a layer that is late (session_hanging.h), which goes on starting: one the front door

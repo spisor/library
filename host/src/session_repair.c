@@ -213,13 +213,15 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
  * Notes that the front door ended, unless another layer's end is why: 1 when it is due to be started, 0 when its pause
  * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0.
  */
-static int is_front_door_due(cJSON *wire, const cJSON *front, const layer_look *look, int crashed, int *ends) {
+static int is_front_door_due(const launch_session *session, cJSON *wire, const layer_look *look, int crashed,
+                             int *ends) {
+    const cJSON *front = front_of(session);
     const char *language = language_of(front);
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     *ends = 0;
     if (isnan(due) && crashed) {
-        *ends = host_note_end(wire, front, look);
+        *ends = host_note_end(session, wire, front, look);
         due = now + runtime_repair_pause(*ends);
         if (*ends == 0 || *ends > RUNTIME_REPAIR_MOST_ENDS || !runtime_set_repair_time(wire, language, "due", due)) {
             return -1;
@@ -245,7 +247,7 @@ static void repair_front_door(launch_session *session, cJSON *wire, const layer_
     cJSON *refusal = NULL;
     int ends = 0;
     int another = crashed ? host_has_new_end(session, wire) : 0;
-    int due = another < 0 ? -1 : is_front_door_due(wire, front_of(session), look, crashed && !another, &ends);
+    int due = another < 0 ? -1 : is_front_door_due(session, wire, look, crashed && !another, &ends);
     if (due == 1 && note_others(session, wire, &refusal)) {
         session->repairing = !start_front_door(session, lock, &refusal);
     } else {
@@ -312,6 +314,12 @@ static int hold_too(launch_session *session, const cJSON *layer, const layer_loo
            (host_join_layers(session, session->holder, refusal) && join_for_application(session, refusal));
 }
 
+/** Whether nothing comes of the start look found: it ended, is stuck by itself, or waits for one that is gone. */
+static int is_over(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look) {
+    return look->life != LAYER_STARTING || host_waits_in_vain(session, wire, layer, look) ||
+           (host_is_stuck(session, look) && !host_waits_for_another(session, wire, layer, look));
+}
+
 /** Does what is due for a layer that is started again beside the session, *joined set once it belongs to it. */
 static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *layer, int *joined, cJSON **refusal) {
     const char *language = language_of(layer);
@@ -324,7 +332,7 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
         done = prove(wire, layer, joined);
-    } else if (done && (look.life != LAYER_STARTING || host_is_stuck(session, &look))) {
+    } else if (done && is_over(session, wire, layer, &look)) {
         host_end_looked_at(&look);
         done = host_note_beside_front(session, wire, layer, &look, refusal);
     }

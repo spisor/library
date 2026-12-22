@@ -281,7 +281,8 @@ slept, is given 3 seconds to say it. Launch then waits for every layer to be rea
 before that is left out as above, and so is one whose program cannot be started, named with why and what to do. One that
 is not ready 10 seconds after its own start is late (`host/src/session_hanging.h`): the window opens without it and says
 so, it goes on starting, uncounted, and joins once it is ready, which the window says too. So several slow ones are
-waited for at once, one that waits for another is late with it, and a provider that needs 12 seconds is there after 12.
+waited for at once, and one that waits for another is late with it, but is not held to have ended when that one did. A
+provider that needs 12 seconds is there after about 15, as the front door in use leaves within 5 once it is replaced.
 One the front door can do without stays out until a new front door is started, as joining would cut a running answer.
 Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
 started again. A window waits as long for a layer another window is starting again after its first end; it opens without

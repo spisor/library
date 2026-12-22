@@ -906,6 +906,30 @@ static void a_layer_that_waits_for_a_slow_one_is_not_ended(void) {
     finish_world(&world);
 }
 
+/** The end of the one that never gets ready is its own alone: the one that waited for it comes in, nothing held against it. */
+static void a_layer_that_waited_for_a_stuck_one_has_no_end(void) {
+    host_world world;
+    window only;
+    session_shape both = {"chain-stuck", 2, 0, 0};
+    install_chain(&world, "chain-stuck");
+    world.ready_timeout = "1500";
+    tell_plugin(&world, THIRD_PROVIDER, "slow", HANGING_FOR);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    reached_after("beside a stuck one", 2 * REPAIR_MILLISECONDS);
+    cJSON *wire = json_in(world.base.state, "wire/" LOADER_ID ".json");
+    cJSON *repairs = cJSON_GetObjectItemCaseSensitive(wire, "repairs");
+    cJSON *waited = cJSON_GetObjectItemCaseSensitive(repairs, SECOND_LANGUAGE);
+    cJSON *stuck = cJSON_GetObjectItemCaseSensitive(repairs, THIRD_LANGUAGE);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(waited, "ends")) == 0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stuck, "ends")) > 0);
+    cJSON_Delete(wire);
+    close_window(&world, &only);
+    end_shape(&world, &both);
+    finish_world(&world);
+}
+
 /** Two windows wait for a provider that starts slowly: whichever closes, it goes on starting for the other. */
 static void closing_one_window_leaves_the_other_its_provider(int closed) {
     host_world world;
@@ -974,6 +998,7 @@ static void a_stuck_provider_is_ended_and_given_up(const char *kind) {
 static void a_late_provider_comes_in_once_it_is_ready(void) {
     a_provider_ready_at_the_last_moment_shuts_no_window();
     a_layer_that_waits_for_a_slow_one_is_not_ended();
+    a_layer_that_waited_for_a_stuck_one_has_no_end();
     closing_one_window_leaves_the_other_its_provider(0);
     closing_one_window_leaves_the_other_its_provider(1);
     a_slow_provider_is_never_given_up_for_short_windows();
@@ -1558,6 +1583,9 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
+    }
+    if (is_asked(only, "late-chain")) {
+        a_layer_that_waited_for_a_stuck_one_has_no_end();
     }
     if (is_asked(only, "late")) {
         a_late_provider_comes_in_once_it_is_ready();

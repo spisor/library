@@ -76,20 +76,24 @@ static cJSON *made_wire(const runtime_session_place *place, const cJSON *crossin
     return wire;
 }
 
-/** {<language>: true} of each other layer wire names no endpoint of, so that this one cannot import from it. */
-static cJSON *unnamed_layers(const runtime_crossing_session *session, const cJSON *wire) {
-    cJSON *unnamed = cJSON_CreateObject();
+/**
+ * {<language>: true} of each other layer this one cannot import from: wire names no endpoint of it, or the session goes
+ * on without it, so that nothing may ever listen where wire has it.
+ */
+static cJSON *unreachable_layers(const runtime_crossing_session *session, const cJSON *wire) {
+    cJSON *unreachable = cJSON_CreateObject();
     const cJSON *plugin;
     cJSON_ArrayForEach(plugin, session->described) {
         const char *language = runtime_json_text(plugin, "language");
-        int added = language == NULL || strcmp(language, session->language) == 0 || member(unnamed, language) != NULL ||
-                    member(member(wire, "endpoints"), language) != NULL;
-        if (unnamed != NULL && !added && cJSON_AddTrueToObject(unnamed, language) == NULL) {
-            cJSON_Delete(unnamed);
-            unnamed = NULL;
+        int added = language == NULL || strcmp(language, session->language) == 0 || member(unreachable, language) != NULL ||
+                    (member(member(wire, "endpoints"), language) != NULL &&
+                     runtime_repair_of(wire, language) == RUNTIME_REPAIR_NONE);
+        if (unreachable != NULL && !added && cJSON_AddTrueToObject(unreachable, language) == NULL) {
+            cJSON_Delete(unreachable);
+            unreachable = NULL;
         }
     }
-    return unnamed;
+    return unreachable;
 }
 
 /** The ids of the plugins written in language, joined, freed; NULL when memory runs out. */
@@ -313,7 +317,7 @@ static int can_cross(const runtime_crossing_session *session, cJSON **refusal) {
 static int add_later_crossings(const runtime_session_place *place, const runtime_crossing_session *session, cJSON *plan,
                                const cJSON *wire, cJSON **refusal) {
     runtime_crossing_session joined = *session;
-    cJSON *left_out = can_cross(session, refusal) ? unnamed_layers(session, wire) : NULL;
+    cJSON *left_out = can_cross(session, refusal) ? unreachable_layers(session, wire) : NULL;
     joined.left_out = left_out;
     cJSON *crossings = left_out == NULL ? NULL : runtime_plan_crossings(&joined, refusal);
     int waits = cJSON_GetArraySize(member(crossings, "exports")) > 0 &&
