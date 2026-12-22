@@ -15,7 +15,7 @@ typedef struct runtime_action_input_fault {
 
 /**
  * Whether every action of description, a manifest, declares its `inputs` as a record of each input's name to
- * {type, label?}, the type `text` or `secret`, or declares none; 0 with fault filled for the first that does not.
+ * {type, label?, optional?}, the type `text` or `secret`, or declares none; 0 with fault filled for the first that does not.
  *
  * @implNote A misspelt `secret` read as plain text would put the secret on a command line, so an unknown type is
  * refused.
@@ -27,6 +27,9 @@ const cJSON *runtime_action_inputs(const cJSON *description, const char *action)
 
 /** Whether declaration, one member of an action's inputs, is a secret. */
 int runtime_is_secret_input(const cJSON *declaration);
+
+/** Whether declaration, one member of an action's inputs, may be left out. */
+int runtime_is_optional_input(const cJSON *declaration);
 
 /** Whether action declares an input that is a secret. */
 int runtime_takes_secrets(const cJSON *description, const char *action);

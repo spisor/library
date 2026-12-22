@@ -64,6 +64,14 @@ static void free_given(given_input *given) {
 /** Moves the secrets the installed manifest declares out of input into given; 0 with *refusal, or NULL out of memory. */
 static int take_secrets(const runtime_child_action_request *request, cJSON *input, given_input *given, cJSON **refusal) {
     cJSON *description = runtime_installed_manifest(request->environment, request->loader_id, request->plugin, refusal);
+    int out_of_memory = 0;
+    if (description != NULL) {
+        *refusal = runtime_missing_input_refusal(description, request->action, input, 1, &out_of_memory);
+    }
+    if (*refusal != NULL || out_of_memory) {
+        cJSON_Delete(description);
+        return 0;
+    }
     int takes = description != NULL && runtime_takes_secrets(description, request->action);
     given->secrets = takes ? runtime_take_secret_inputs(description, request->action, input) : NULL;
     int taken = description != NULL && (!takes || given->secrets != NULL);

@@ -99,3 +99,43 @@ cJSON *runtime_exposed_input_refusal(const cJSON *description, const char *actio
     }
     return NULL;
 }
+
+static cJSON *text_needed_refusal(const char *const parts[5], const char *input) {
+    const char *fix_parts[3] = {"run it again with --input ", input, "=<value>"};
+    char *fix = runtime_cache_text(fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 5, fix);
+    spisor_memory_release(fix);
+    return refusal;
+}
+
+static cJSON *needs_refusal(const cJSON *description, const char *action, const cJSON *declaration) {
+    const char *parts[5] = {plugin_of(description), "'s ", action, " needs the input ", declaration->string};
+    return runtime_is_secret_input(declaration)
+               ? runtime_cache_refusal(parts, 5, "give the secret with the action's other inputs")
+               : text_needed_refusal(parts, declaration->string);
+}
+
+/** The argument the action's own call declares, which an input is laid over; NULL when it declares none. */
+static const cJSON *own_argument(const cJSON *description, const char *action) {
+    const cJSON *actions = cJSON_GetObjectItemCaseSensitive(description, "actions");
+    const cJSON *call = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(actions, action), "call");
+    return cJSON_GetObjectItemCaseSensitive(call, "argument");
+}
+
+cJSON *runtime_missing_input_refusal(const cJSON *description, const char *action, const cJSON *input, int with_secrets,
+                                     int *out_of_memory) {
+    const cJSON *own = own_argument(description, action);
+    const cJSON *declaration;
+    *out_of_memory = 0;
+    cJSON_ArrayForEach(declaration, runtime_action_inputs(description, action)) {
+        int looked_at = with_secrets || !runtime_is_secret_input(declaration);
+        int given = cJSON_GetObjectItemCaseSensitive(input, declaration->string) != NULL ||
+                    cJSON_GetObjectItemCaseSensitive(own, declaration->string) != NULL;
+        if (looked_at && !given && !runtime_is_optional_input(declaration)) {
+            cJSON *refusal = needs_refusal(description, action, declaration);
+            *out_of_memory = refusal == NULL;
+            return refusal;
+        }
+    }
+    return NULL;
+}

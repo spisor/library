@@ -219,11 +219,36 @@ static void hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_n
     expect_no_secret(run.err, "the refusal");
     check_text(run.out, "", "nothing ran");
     program_free(&run);
-    const char *unanswered[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", NULL};
+    const char *incomplete[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", NULL};
+    CHECK(world_run_reading(world, &run, incomplete, input) == 1);
+    expect_contains(run.err, SECOND_PLUGIN "'s greet-secretly needs the input loud", "the missing text input named");
+    expect_contains(run.err, "--input loud=", "with how to give it");
+    CHECK(run.err != NULL && strstr(run.err, "reading the secret") == NULL);
+    program_free(&run);
+    const char *unanswered[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", "--input", "loud=no", NULL};
     CHECK(world_run(world, &run, unanswered, NULL) == 1);
     expect_contains(run.err, "standard input gave nothing for the secret name", "no secret given");
     program_free(&run);
     spisor_memory_release(input);
+}
+
+/** Greets with one input that greet, which declares none, is given by name; whether stderr warns of it. */
+static int is_warned_of(host_world *world, const char *pair) {
+    const char *arguments[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet", "--input", pair, NULL};
+    program run;
+    CHECK(world_run(world, &run, arguments, NULL) == 0);
+    expect_no_secret(run.err, "the warning");
+    int warned = run.err != NULL && strstr(run.err, "stood on the command line") != NULL;
+    program_free(&run);
+    return warned;
+}
+
+static void warns_of_a_value_that_looks_like_a_secret_where_none_is_declared(host_world *world) {
+    CHECK(is_warned_of(world, "key=" SECRET));
+    CHECK(is_warned_of(world, "accessToken=" SECRET));
+    CHECK(is_warned_of(world, "PASSWORD=" SECRET));
+    CHECK(!is_warned_of(world, "name=you"));
+    CHECK(!is_warned_of(world, "keyboard=german"));
 }
 
 static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session(void) {
@@ -258,6 +283,7 @@ static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_
     check_text(greeted, "\"hello, world, from " SECOND_PLUGIN "\"", "the second language's action result");
     CHECK(activations_of(&world, SECOND_PLUGIN) == 2);
     hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_name_equals_value(&world);
+    warns_of_a_value_that_looks_like_a_secret_where_none_is_declared(&world);
 
     release_application(&world, "layers");
     CHECK(program_finish(&launcher, 30000) == 0);

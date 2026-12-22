@@ -528,11 +528,14 @@ argument, then the input, then the row's `item` and `items`, and refuses an acti
 
 An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"type": "text"}, "key": {"type": "secret",
 "label": "API key"}}`, each of the type `text` or `secret`. Any other type is refused, so a misspelt `secret` is never
-read as text, and an action that declares its inputs is given no other. A **secret** never stands on a command line, which
+read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
+`"optional": true` or the action's own `call.argument` holds it, and a run that lacks one is refused naming it. A
+**secret** never stands on a command line, which
 every program of the same user can read:
 
 - `spisor-host action ... --input key=...` is refused without repeating the value, and `hosts.layer_start` refuses an
   ACTION input that holds a secret, so no caller puts one on a layer's command line.
+- `spisor-host action` checks the texts of `--input` before it asks for a secret or reads one.
 - In a terminal, `spisor-host action` asks for each secret by its label and shows nothing of what is typed. Otherwise it
   reads standard input to its end, a line for each secret in the order declared, the last one taking everything left, so
   one of several lines stands last. The line end after each is dropped, a byte order mark at the start too, and an empty
@@ -546,6 +549,10 @@ every program of the same user can read:
 - A secret of 8 characters or more is replaced by `<name>` in what the run writes through `weivel.log`, in why its action
   failed, and in the `failure` `run_action` answers, the longest first; a `failure` whose beginning was cut off inside a
   secret loses the rest of that secret too. What a plugin prints itself, or answers as its result, is its own.
+
+An action that declares no `inputs` may still be given one by `--input`. When its name ends in `key`, `token`, `secret`,
+`password`, `passwd`, `passphrase` or `credential`, the command warns on stderr that the value stood on the command line
+and goes on, since only the plugin knows whether it is a secret.
 
 An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
 runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.

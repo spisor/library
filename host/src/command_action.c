@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -116,10 +117,56 @@ static cJSON *command_line_start_refusal(const action_request *request) {
     return host_refusal_of(parts, 4, "run the action through a loader that runs the plugin");
 }
 
+static int ends_with(const char *name, const char *ending) {
+    size_t length = strlen(name);
+    size_t ending_length = strlen(ending);
+    if (length < ending_length) {
+        return 0;
+    }
+    for (name += length - ending_length; *name != 0; name++, ending++) {
+        if (tolower((unsigned char)*name) != *ending) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Whether name, in any case, ends as the name of a secret does: `key`, `apiKey` and `access_token`, not `keyboard`. */
+static int looks_like_a_secret(const char *name) {
+    static const char *const endings[] = {"key",    "token",      "secret",     "password",
+                                          "passwd", "passphrase", "credential", "credentials"};
+    for (size_t index = 0; index < sizeof endings / sizeof *endings; index++) {
+        if (ends_with(name, endings[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Says of each input named like a secret that its value was shown, for an action whose plugin declares no inputs.
+ *
+ * @implNote Never refuses it: only the plugin knows whether it means a secret.
+ */
+static void warn_of_shown_secrets(const cJSON *input) {
+    const cJSON *member;
+    cJSON_ArrayForEach(member, input) {
+        char *name = looks_like_a_secret(member->string) ? host_printable(member->string) : NULL;
+        if (name != NULL) {
+            host_write(1, "warning: the value of the input ");
+            host_write(1, name);
+            host_write(1, " stood on the command line, where every program of this user can read it, and the shell's "
+                          "history may hold it; if it is a secret, replace it\n");
+        }
+        spisor_memory_release(name);
+    }
+}
+
 /**
  * Reads the secrets the action declares in the plugin's installed manifest into *secrets, left NULL for an action that
- * takes none; 0 with *refusal set when --input gave one, none can be read, or host_id's recorded start could not hand
- * one over, or with it NULL when memory runs out.
+ * takes none; 0 with *refusal set when --input gave one or lacks a text the action needs, none can be read, or host_id's
+ * recorded start could not hand one over, or with it NULL when memory runs out. The texts are looked at before a secret
+ * is asked for, so nobody types one for an action that cannot run.
  *
  * @implNote A manifest that cannot be read here refuses nothing by itself: the start of a loader refuses every input of
  * such a plugin, and a background host's plugins need not be installed in this cache.
@@ -134,6 +181,12 @@ static int read_secrets(const host_context *context, const action_request *reque
     cJSON_Delete(unread);
     if (known && request->input->child != NULL) {
         *refusal = runtime_exposed_input_refusal(description, request->action, request->input, &out_of_memory);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        *refusal = runtime_missing_input_refusal(description, request->action, request->input, 0, &out_of_memory);
+    }
+    if (*refusal == NULL && !out_of_memory && runtime_action_inputs(description, request->action) == NULL) {
+        warn_of_shown_secrets(request->input);
     }
     int takes = known && *refusal == NULL && !out_of_memory && runtime_takes_secrets(description, request->action);
     if (takes && !in_session_host) {

@@ -21,6 +21,7 @@ static int is_input_type(const cJSON *type) {
 
 static int is_input_declaration(const cJSON *declaration, const char *action, runtime_action_input_fault *fault) {
     const cJSON *label = cJSON_GetObjectItemCaseSensitive(declaration, "label");
+    const cJSON *optional = cJSON_GetObjectItemCaseSensitive(declaration, "optional");
     if (!cJSON_IsObject(declaration)) {
         return fault_of(fault, action, declaration->string, "as something other than a record",
                         "declare each input as a record, such as {\"type\": \"secret\"}");
@@ -32,6 +33,10 @@ static int is_input_declaration(const cJSON *declaration, const char *action, ru
     if (label != NULL && !cJSON_IsString(label)) {
         return fault_of(fault, action, declaration->string, "with a label that is not text",
                         "declare the input's label as text, or leave it out");
+    }
+    if (optional != NULL && !cJSON_IsBool(optional)) {
+        return fault_of(fault, action, declaration->string, "with an optional that is neither true nor false",
+                        "declare the input's optional as true, or leave it out for an input the action needs");
     }
     return 1;
 }
@@ -72,6 +77,10 @@ const cJSON *runtime_action_inputs(const cJSON *description, const char *action)
 int runtime_is_secret_input(const cJSON *declaration) {
     const char *type = runtime_json_text(declaration, "type");
     return type != NULL && strcmp(type, SECRET_TYPE) == 0;
+}
+
+int runtime_is_optional_input(const cJSON *declaration) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "optional"));
 }
 
 int runtime_takes_secrets(const cJSON *description, const char *action) {

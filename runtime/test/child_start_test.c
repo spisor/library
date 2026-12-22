@@ -164,6 +164,22 @@ static void a_failure_cut_inside_a_secret_answers_none_of_it(void) {
     finish_base();
 }
 
+static void an_action_missing_an_input_it_needs_is_refused_naming_it(void) {
+    start_child_world("secret-missing");
+    static const char *const inputs[][2] = {{"{\"key\":\"" SECRET "\"}", "take-secret needs the input endpoint"},
+                                            {"{\"endpoint\":\"mine\"}", "take-secret needs the input key"},
+                                            {"{}", "take-secret needs the input endpoint"}};
+    for (size_t index = 0; index < sizeof inputs / sizeof *inputs; index++) {
+        runtime_processes_run_action_argument argument = action_argument("take-secret");
+        argument.input = inputs[index][0];
+        run_answer ran = run(&argument);
+        CHECK(ran.status == SPISOR_REFUSED && !exists_in(scratch, "report.json"));
+        CHECK(ran.refusal.detail != NULL && strstr(ran.refusal.detail, inputs[index][1]) != NULL);
+        release_run(&ran);
+    }
+    finish_base();
+}
+
 static void an_input_that_is_no_json_object_is_refused_without_repeating_it(void) {
     static const char *const inputs[] = {"{\"key\":\"" SECRET "\"", "[\"" SECRET "\"]", "\"" SECRET "\""};
     start_child_world("secret-broken");
@@ -722,6 +738,7 @@ int main(int count, char **arguments) {
     a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument();
     a_failure_that_repeats_a_secret_answers_its_name_instead();
     a_failure_cut_inside_a_secret_answers_none_of_it();
+    an_action_missing_an_input_it_needs_is_refused_naming_it();
     an_input_that_is_no_json_object_is_refused_without_repeating_it();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();
