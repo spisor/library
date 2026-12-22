@@ -183,7 +183,9 @@ requires, else the one language its plugins are written in, runs as the loader; 
 `<loader id>.<language>`, and publishes its ready record and is held under that identity. A first required plugin the
 catalog lists in no language, or a loader requiring none whose plugins span two languages, is refused, naming them, as
 no language could hold the front door. Only the front door's session start applies updates; every other layer's reuses
-the run it recorded, so one session applies once. That apply records, beside the front door's own layer, the item of
+the run it recorded, so one session applies once. So does an ACTION beside a live run, which adds the plugins enabled
+and installed since only when its own is one of them: a provider just installed can log in while windows are open, what
+the session runs stays at its version, and nothing is applied or recorded for the session. That apply records, beside the front door's own layer, the item of
 every other layer the loader's plugins run in at the version its boot hint names, so `updates.check` repairs a damaged
 copy of any of them. A plugin enabled while a session runs therefore reaches a layer other than the front door's only at
 the next session: that layer's start, even a later one in the same session, reuses the run the front door recorded. The plan loads every hinted

@@ -229,10 +229,50 @@ static cJSON *reused_plan(const start_context *context, const cJSON *recorded, c
     return plan;
 }
 
+/** Adds to run the plugins a start would run now that it does not name, when plugin is one of them; 0 out of memory. */
+static int add_installed_since(cJSON *run, const cJSON *resolved, const char *plugin) {
+    const cJSON *entry;
+    if (cJSON_GetObjectItemCaseSensitive(resolved, plugin) == NULL) {
+        return 1;
+    }
+    cJSON_ArrayForEach(entry, resolved) {
+        if (cJSON_GetObjectItemCaseSensitive(run, entry->string) == NULL &&
+            !runtime_map_set(run, entry->string, entry->valuestring)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * The live run a start beside it goes on with: recorded, and for an action of a plugin that was enabled and installed
+ * since, the plugins installed since too; NULL with *refusal set or out of memory.
+ *
+ * @implNote An action's process is its own, so it takes nothing from the session by running a plugin that lacks, as the
+ * login of a provider just installed. What the session does run stays at its version, and nothing is applied.
+ */
+static cJSON *run_to_reuse(const start_context *context, const cJSON *recorded, cJSON **refusal) {
+    const char *plugin = context->argument.action_plugin;
+    cJSON *run = cJSON_Duplicate(recorded, 1);
+    if (run == NULL || plugin == NULL || cJSON_GetObjectItemCaseSensitive(run, plugin) != NULL) {
+        return run;
+    }
+    cJSON *catalog = NULL;
+    cJSON *resolution = runtime_updates_resolve_plugins(context->settings, NULL, context->cache, &catalog, refusal);
+    if (resolution == NULL ||
+        !add_installed_since(run, cJSON_GetObjectItemCaseSensitive(resolution, "run"), plugin)) {
+        cJSON_Delete(run);
+        run = NULL;
+    }
+    cJSON_Delete(resolution);
+    cJSON_Delete(catalog);
+    return run;
+}
+
 /**
  * What a start that is not the front door's session start runs, an in-process one and another layer's session start
- * included: the run the host's last start recorded, while a live run record names the host, else what updates.apply
- * answers.
+ * included: the run the host's last start recorded, as run_to_reuse says, while a live run record names the host, else
+ * what updates.apply answers.
  *
  * @implNote updates.apply may switch the host and its plugins to a scheduled version and rewrite their
  * references, which a second process beside a running session host must not do; a host with no live run
@@ -249,8 +289,10 @@ static cJSON *recorded_or_applied(const start_context *context, int *reused, cJS
     int live = run == NULL || run->child == NULL ? 0 : runs_live(context->state, context->argument.host_id);
     cJSON *plan = NULL;
     if (recorded != NULL && live == 1) {
+        cJSON *reusable = run_to_reuse(context, run, refusal);
         *reused = 1;
-        plan = reused_plan(context, run, refusal);
+        plan = reusable == NULL ? NULL : reused_plan(context, reusable, refusal);
+        cJSON_Delete(reusable);
     } else if (recorded != NULL && live == 0) {
         plan = applied(context, refusal);
     }

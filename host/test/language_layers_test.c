@@ -3,6 +3,7 @@
 #define FRONT_DOOR_PLUGIN "compiled-one"
 #define SERVING_PLUGIN "serving-one"
 #define SECOND_PLUGIN "compiled-two"
+#define LATE_PLUGIN "compiled-late"
 #define FRONT_DOOR_LANGUAGE "c"
 #define SECOND_LANGUAGE "fixture-two"
 #define TYPESCRIPT_IDENTITY LOADER_ID ".typescript"
@@ -300,10 +301,88 @@ static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_
     finish_world(&world);
 }
 
+/** Runs spisor-host action for LATE_PLUGIN's greet with an input, as a login or a key is given. */
+static void expect_late_plugin_greets(host_world *world, const char *name) {
+    char input[64];
+    char expected[128];
+    program run;
+    snprintf(input, sizeof input, "name=%s", name);
+    snprintf(expected, sizeof expected, "hello, %s, from " LATE_PLUGIN, name);
+    const char *command[] = {"action", LOADER_ID, LATE_PLUGIN, "greet", "--input", input, NULL};
+    CHECK(world_run(world, &run, command, NULL) == 0);
+    expect_contains(run.out, expected, "the action of a plugin installed since");
+    program_free(&run);
+}
+
+static void expect_late_plugin_refused(host_world *world, const char *label) {
+    program run;
+    CHECK(run_action(world, &run, LATE_PLUGIN, "greet") == 1);
+    expect_contains(run.err, LATE_PLUGIN " is not among the plugins", label);
+    program_free(&run);
+}
+
+/** Its action runs beside the open window, whose layers go on without it until the next one opens. */
+static void a_plugin_installed_beside_an_open_window_runs_its_actions_at_once(void) {
+    host_world world;
+    install_language_world(&world, "installed-since");
+    world.slow_plugin = NULL;
+    program launcher;
+    program next;
+    const char *passed[] = {"open", "0", NULL};
+    const char *passed_next[] = {"next", "0", NULL};
+    const char *late[] = {"--plugin", LATE_PLUGIN, NULL};
+    launch(&world, &launcher, passed, NULL);
+    cJSON *started = await_application(&world, "open");
+    long front = await_holders(&world, LOADER_ID, 2);
+    long second = await_holders(&world, SECOND_IDENTITY, 2);
+    long typescript = await_holders(&world, TYPESCRIPT_IDENTITY, 2);
+    list_greeting_plugin(&world, LATE_PLUGIN, FRONT_DOOR_LANGUAGE, 1);
+    write_catalog(&world.base);
+    expect_late_plugin_refused(&world, "before it is installed");
+    char *node = install_fake_node(&world);
+    char path[4096];
+    snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world.bin, node);
+    CHECK(world_install(&world, late, path) == 0);
+    spisor_memory_release(node);
+    char *references = text_in(world.base.state, "bundles/" LOADER_ID ".json");
+    expect_late_plugin_greets(&world, "key-one");
+    CHECK(activations_of(&world, LATE_PLUGIN) == 1);
+    char *kept = text_in(world.base.state, "bundles/" LOADER_ID ".json");
+    check_text(kept, references, "the action records nothing for the session");
+    CHECK(runtime_process_is_alive((double)front) && runtime_process_is_alive((double)second));
+    release_application(&world, "open");
+    CHECK(program_finish(&launcher, 30000) == 0);
+    CHECK(gone_within(front, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(second, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(typescript, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    launch(&world, &next, passed_next, NULL);
+    cJSON *started_next = await_application(&world, "next");
+    front = await_holders(&world, LOADER_ID, 2);
+    second = await_holders(&world, SECOND_IDENTITY, 2);
+    typescript = await_holders(&world, TYPESCRIPT_IDENTITY, 2);
+    expect_activated_in(&world, LATE_PLUGIN, front, "the next window serves it");
+    release_application(&world, "next");
+    CHECK(program_finish(&next, 30000) == 0);
+    CHECK(gone_within(front, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(second, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(typescript, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(front);
+    stop_if_alive(second);
+    stop_if_alive(typescript);
+    spisor_memory_release(kept);
+    spisor_memory_release(references);
+    cJSON_Delete(started_next);
+    cJSON_Delete(started);
+    program_free(&next);
+    program_free(&launcher);
+    finish_world(&world);
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
     starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session();
+    a_plugin_installed_beside_an_open_window_runs_its_actions_at_once();
     expect_user_path_unchanged(&guard);
     return check_summary("language_layers_test");
 }
