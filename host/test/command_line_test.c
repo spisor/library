@@ -215,6 +215,8 @@ static void takes_no_other_batch_file_for_an_npm_shim(void) {
         SHIM_HEAD "\"%dp0%\\app.exe\"   %*\r\necho done\r\n",
         SHIM_HEAD "\"%dp0%\\%APP%.exe\"   %*\r\n",
         SHIM_HEAD "@SET NODE_ENV=production\r\n" SHIM_CHOICE("node.exe", "node") SHIM_START " " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("cmd.exe", "cmd") SHIM_START "/c " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("CMD.exe", "CMD") SHIM_START " " SHIM_TARGET " %*\r\n",
         SHIM_HEAD SHIM_CHOICE("node.exe", "bun") SHIM_START " " SHIM_TARGET " %*\r\n",
         SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "--title=%APP% " SHIM_TARGET " %*\r\n",
         SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "a&b " SHIM_TARGET " %*\r\n",

@@ -102,10 +102,11 @@ static BOOL WINAPI outlive_stop(DWORD event) {
     return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
 }
 
-static cJSON *line_break_refusal(const char *batch, int position) {
+static cJSON *hazard_refusal(const char *batch, const char *hazard, int position) {
     char place[64];
-    snprintf(place, sizeof place, "argument %d holds a line break", position);
-    const char *parts[4] = {batch, " is a batch file, and ", place, ", at which the command shell would cut the command"};
+    snprintf(place, sizeof place, "argument %d holds %s", position, hazard);
+    const char *parts[4] = {batch, " is a batch file, and ", place,
+                            ", which the command shell may act on rather than hand on"};
     return host_refusal_of(parts, 4, BATCH_FIX);
 }
 
@@ -121,13 +122,14 @@ static cJSON *long_line_refusal(const char *executable, size_t length, int throu
 /** Why the command could not reach executable whole; NULL when it can, or with *out_of_memory set. */
 static cJSON *cut_refusal(const char *executable, const cJSON *arguments, const wchar_t *line, int through_shell,
                           int *out_of_memory) {
-    int position = through_shell ? host_line_break_position(arguments) : 0;
+    int position = 0;
+    const char *hazard = through_shell ? host_batch_hazard(arguments, &position) : NULL;
     size_t length = wcslen(line);
     int too_long = length > (through_shell ? LONGEST_SHELL_LINE : LONGEST_LINE);
-    cJSON *refusal = position > 0 ? line_break_refusal(executable, position)
-                     : too_long   ? long_line_refusal(executable, length, through_shell)
-                                  : NULL;
-    *out_of_memory = refusal == NULL && (position > 0 || too_long);
+    cJSON *refusal = hazard != NULL ? hazard_refusal(executable, hazard, position)
+                     : too_long     ? long_line_refusal(executable, length, through_shell)
+                                    : NULL;
+    *out_of_memory = refusal == NULL && (hazard != NULL || too_long);
     return refusal;
 }
 

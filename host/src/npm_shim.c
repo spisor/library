@@ -1,5 +1,6 @@
 #include "npm_shim.h"
 
+#include <ctype.h>
 #include <string.h>
 
 #include "allocation.h"
@@ -59,13 +60,20 @@ static char *take_until(const char **at, char end, int *out_of_memory) {
     return text;
 }
 
+/** Whether name is cmd, in any case, which reads its command line by rules of its own. */
+static int is_command_shell(const char *name) {
+    return strlen(name) == 3 && tolower((unsigned char)name[0]) == 'c' && tolower((unsigned char)name[1]) == 'm' &&
+           tolower((unsigned char)name[2]) == 'd';
+}
+
 /** `node.exe`, twice, then `node`, as the shim names the interpreter beside it and then the one on the PATH. */
 static int take_interpreter(const char **at, host_npm_shim *shim, int *out_of_memory) {
     char *beside = take(at, INTERPRETER_BESIDE) ? take_until(at, '"', out_of_memory) : NULL;
     int named = beside != NULL && take(at, " (\n  SET \"_prog=%dp0%\\") && take(at, beside) && take(at, INTERPRETER_ON_PATH);
     shim->interpreter = named ? take_until(at, '"', out_of_memory) : NULL;
     size_t length = shim->interpreter == NULL ? 0 : strlen(shim->interpreter);
-    named = shim->interpreter != NULL && strncmp(beside, shim->interpreter, length) == 0 &&
+    named = shim->interpreter != NULL && !is_command_shell(shim->interpreter) &&
+            strncmp(beside, shim->interpreter, length) == 0 &&
             strcmp(beside + length, ".exe") == 0 && strpbrk(shim->interpreter, "\\/:") == NULL;
     spisor_memory_release(beside);
     return named && take(at, INTERPRETER_START);

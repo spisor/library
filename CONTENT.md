@@ -336,9 +336,11 @@ user shows the lines its own screen drew over.
 On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a command
 at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
 (`host/src/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
-writes and the program is an `.exe` or `.com`. Any other batch file still runs in the command shell, and a command with a
-line break or a longer line is refused with its reason rather than cut, as is a line past the 32,766 characters Windows
-hands any program. `spisor-host action` runs the one layer
+writes, the program is an `.exe` or `.com` and the interpreter is not `cmd`. Any other batch file still runs in the
+command shell, and an argument holding a line break, `"`, `%` or `!` is refused with its reason: a batch file that starts
+another one, calls it or sets a variable to its arguments has them read once more than they can be escaped for, which
+would run what follows an `&` or replace a name by a variable's value. A longer line is refused too, as is one past the
+32,766 characters Windows hands any program. `spisor-host action` runs the one layer
 an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
 answers that decision as `no_color`, so the interface draws without colour exactly when C does.
 

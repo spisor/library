@@ -6,8 +6,15 @@
 /** Whether binary is a batch file or script that only the command shell starts on Windows: neither .exe nor .com. */
 int host_needs_command_shell(const char *binary);
 
-/** Which of arguments, counted from 1, is the first holding a line break; 0 when none does. */
-int host_line_break_position(const cJSON *arguments);
+/**
+ * What the first of arguments that a batch file might not hand on as it stands holds, such as "a quote", its place
+ * counted from 1 in *position; NULL when each is handed on.
+ *
+ * @implNote The command shell cuts a command at a line break. The other three are escaped for the one time a batch file
+ * passing %* on is read, and one that starts another, calls it or sets a variable to them reads them once more: a quote
+ * then ends the quoting, so an & after it runs a command of its own, and % and ! name a variable.
+ */
+const char *host_batch_hazard(const cJSON *arguments, int *position);
 
 /**
  * The one argument cmd.exe /d /s /c takes to run binary, a .cmd or .bat file, with arguments: the line
