@@ -646,7 +646,52 @@ static void refuses_a_blank_model_variable(void) {
     }
 }
 
+#define SESSION_FACTS                                                                                               \
+    "{\"beside\": {\"ACME_START\": \"big\"}, \"window\": {\"variable\": \"ACME_WINDOW\", \"listing\": \"/models\", "  \
+    "\"member\": \"size\"}, \"sessionVariables\": {\"default\": true, \"variables\": {\"ACME_QUIET\": \"1\"}}}"
+
+/** A standard declaring what a launch adds to a session as SESSION_FACTS does, a provider known by acme.provider. */
+static cJSON *standard_with_session_facts(void) {
+    cJSON *standard = standard_with_facts();
+    cJSON *facts = parsed(SESSION_FACTS);
+    cJSON *variables = cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "modelVariables");
+    cJSON_AddItemToObject(variables, "beside", cJSON_DetachItemFromObject(facts, "beside"));
+    cJSON_AddItemToObject(variables, "window", cJSON_DetachItemFromObject(facts, "window"));
+    cJSON_AddItemToObject(proxy_of(standard), "sessionVariables", cJSON_DetachItemFromObject(facts, "sessionVariables"));
+    cJSON_AddStringToObject(proxy_of(standard), "providerCapability", "acme.provider");
+    cJSON_Delete(facts);
+    return standard;
+}
+
+/** The issues of that standard once `member` of its proxy, or of the proxy's `owner`, is what json says, NULL for none. */
+static void check_session_fact(const char *owner, const char *member, const char *json, const char *expected) {
+    cJSON *standard = standard_with_session_facts();
+    cJSON *holder = owner == NULL ? proxy_of(standard) : cJSON_GetObjectItemCaseSensitive(proxy_of(standard), owner);
+    cJSON_DeleteItemFromObject(holder, member);
+    if (json != NULL) {
+        cJSON_AddItemToObject(holder, member, parsed(json));
+    }
+    check_paths(standard, expected, expected);
+}
+
+static void accepts_the_variables_a_launch_adds_to_a_session(void) {
+    check_paths(standard_with_session_facts(), "", "declared session variables");
+}
+
+static void refuses_session_variables_no_launch_could_set(void) {
+    check_session_fact(NULL, "providerCapability", NULL, "/application/proxy/providerCapability");
+    check_session_fact(NULL, "sessionVariables", "true", "/application/proxy/sessionVariables");
+    check_session_fact("sessionVariables", "default", "\"yes\"", "/application/proxy/sessionVariables/default");
+    check_session_fact("sessionVariables", "variables", "{\"ACME_QUIET\": 1}", "/application/proxy/sessionVariables/variables");
+    check_session_fact("modelVariables", "beside", "{\"\": \"big\"}", "/application/proxy/modelVariables/beside");
+    check_session_fact("modelVariables", "window", "{\"variable\": \"\", \"listing\": \"models\"}",
+                       "/application/proxy/modelVariables/window/variable,/application/proxy/modelVariables/window/member,"
+                       "/application/proxy/modelVariables/window/listing");
+}
+
 int main(void) {
+    accepts_the_variables_a_launch_adds_to_a_session();
+    refuses_session_variables_no_launch_could_set();
     accepts_declared_proxy_and_entry_facts();
     accepts_an_application_declaring_neither_proxy_nor_entry();
     refuses_a_file_path_outside_what_removal_reverses();

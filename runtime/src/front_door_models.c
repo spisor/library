@@ -28,6 +28,7 @@ typedef struct map_reading {
     const char *key;
     const cJSON *variables;
     cJSON *models;
+    cJSON *mapped;
     cJSON *claimed;
     cJSON *warnings;
 } map_reading;
@@ -192,6 +193,29 @@ static int hand_primary(const map_reading *reading, const char *slot, const char
     return handed;
 }
 
+static int holds_text(const cJSON *texts, const char *text) {
+    const cJSON *held;
+    cJSON_ArrayForEach(held, texts) {
+        if (strcmp(held->valuestring, text) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Adds the model id of every entry of chain that can be sent to the mapped ones, each once; 0 when memory runs out. */
+static int note_mapped(const map_reading *reading, const cJSON *chain) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, chain) {
+        const char *model = runtime_json_text(entry, "model");
+        if (runtime_is_sendable_text(model) && !holds_text(reading->mapped, model) &&
+            !cJSON_AddItemToArray(reading->mapped, cJSON_CreateString(model))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /** Hands one slot of the map, or warns why it was skipped; 0 when memory runs out. */
 static int hand_slot(const map_reading *reading, const cJSON *chain) {
     int is_default = strcmp(chain->string, DEFAULT_SLOT) == 0;
@@ -202,7 +226,8 @@ static int hand_slot(const map_reading *reading, const cJSON *chain) {
     if (!spisor_model_map_is_chain(chain)) {
         return warn(reading, chain->string, " holds no list of {provider, model, name}, so it was skipped");
     }
-    return primary == NULL || hand_primary(reading, is_default ? NULL : chain->string, chain->string, primary);
+    return note_mapped(reading, chain) &&
+           (primary == NULL || hand_primary(reading, is_default ? NULL : chain->string, chain->string, primary));
 }
 
 /** Hands every slot of the stored map, the default last; 0 when memory runs out. */
@@ -241,10 +266,10 @@ static int hand_stored_map(const runtime_front_door_places *places, const cJSON 
 }
 
 int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,
-                              cJSON *models, cJSON *warnings, cJSON **refusal) {
+                              cJSON *models, cJSON *mapped, cJSON *warnings, cJSON **refusal) {
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
     map_reading reading = {cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0)), NULL, variables,
-                           models, NULL, warnings};
+                           models, mapped, NULL, warnings};
     int out_of_memory = 0;
     char *version;
     cJSON *manifest;

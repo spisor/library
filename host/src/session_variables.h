@@ -1,0 +1,36 @@
+#ifndef HOST_SESSION_VARIABLES_H
+#define HOST_SESSION_VARIABLES_H
+
+#include "cJSON.h"
+
+/**
+ * What a launch knows of its session: the model variables its map gave it, the ids of every model of that map, whether
+ * a provider serves the session, and the loader's settings.
+ */
+typedef struct session_facts {
+    const cJSON *models;
+    const cJSON *mapped;
+    int has_provider;
+    const cJSON *settings;
+} session_facts;
+
+/**
+ * Sets *has_provider to whether one of `plugins`, {id: version}, declares in its installed manifest that it provides
+ * the capability the standard names as `application.proxy.providerCapability`; 0 when memory runs out.
+ */
+int host_session_has_provider(const char *cache, const cJSON *plugins, const cJSON *standard, int *has_provider);
+
+/**
+ * Adds to `environment`, which the application of `standard` is about to start with, the variables its proxy declares
+ * for such a session, each only when the environment holds none of its name, so the user's own always stands:
+ *
+ * - with a model mapped, those of `modelVariables.beside` as they stand, and, when a provider serves the session, the
+ *   smallest window of the mapped models under `modelVariables.window` (runtime_front_door_window);
+ * - when a provider serves the session, those of `sessionVariables.variables`, unless the loader's setting
+ *   `variables.<name>` is false, or is not set and `sessionVariables.default` is false.
+ *
+ * A session with neither gets nothing. A line for the user goes into `warnings`; 0 when memory runs out.
+ */
+int host_add_session_variables(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings);
+
+#endif

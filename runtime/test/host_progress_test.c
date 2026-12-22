@@ -565,10 +565,11 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
 #define MAP_SETTING(map) "{\"routing\": {\"modelMap\": " map "}}"
 #define OPUS_ENTRY "[{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}]"
 
-/** What a launch read of the front door's map: whether it answered, the models, the warnings and the refusal. */
+/** What a launch read of the front door's map: whether it answered, the models, every mapped id, the warnings and the refusal. */
 typedef struct handed_models {
     int handed;
     cJSON *models;
+    cJSON *mapped;
     cJSON *warnings;
     cJSON *refusal;
 } handed_models;
@@ -576,14 +577,15 @@ typedef struct handed_models {
 static handed_models read_models(const char *standard_json) {
     runtime_front_door_places places = {cache, state, portable, application_home};
     cJSON *standard = parsed(standard_json);
-    handed_models read = {0, cJSON_CreateObject(), cJSON_CreateArray(), NULL};
-    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, read.warnings, &read.refusal);
+    handed_models read = {0, cJSON_CreateObject(), cJSON_CreateArray(), cJSON_CreateArray(), NULL};
+    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, read.mapped, read.warnings, &read.refusal);
     cJSON_Delete(standard);
     return read;
 }
 
 static void release_models(handed_models *read) {
     cJSON_Delete(read->models);
+    cJSON_Delete(read->mapped);
     cJSON_Delete(read->warnings);
     cJSON_Delete(read->refusal);
 }
@@ -647,6 +649,18 @@ static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its
                   "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
                   "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
                   "{\"ZED_OPUS_OR_OPUS\": \"m-opus\"}", NULL, 0);
+}
+
+/** A request can reach any entry of a chain, so a fallback's model counts as mapped like the first one's. */
+static void a_launch_answers_every_model_of_the_stored_map_once(void) {
+    handed_models read = models_at_launch(
+        "every-mapped-model", MODEL_MAP_MANIFEST,
+        MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"sonnet\": [], \"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}, "
+                    "{\"provider\": \"q\", \"model\": \"m-later\"}], \"fable\": [{\"provider\": \"p\", \"model\": \"m \"}], "
+                    "\"default\": " OPUS_ENTRY "}"),
+        MODELS_STANDARD);
+    expect_json(read.mapped, "[\"m-opus\", \"m-haiku\", \"m-later\"]", "every mapped model");
+    release_models(&read);
 }
 
 /** A front door whose user stored no map hands no models, and a standard naming no model variables reads no map. */
@@ -1369,6 +1383,7 @@ int main(void) {
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
+    a_launch_answers_every_model_of_the_stored_map_once();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();

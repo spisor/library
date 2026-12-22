@@ -18,7 +18,8 @@ typedef struct runtime_front_door_places {
  * of loader_id runs, declares as `frontDoor.modelMap`, `setting:<key>`, merged from the loader's home over the
  * portable place over the plugin's defaults. Each tier's primary entry hands its model and, as the name, its stored
  * `name`, else the model id; the `default` slot's primary hands its model under `model`. A setting holding nothing
- * hands nothing.
+ * hands nothing. The model id of every entry of every chain, a fallback's included, goes into the array `mapped`,
+ * each once, unless a fault below keeps it from being sent.
  *
  * A fault in the map never stops the application starting: a map that is no object, a tier that is not letters,
  * digits and _ alone, a chain of any other shape, a model or name with a control character or a space at either end,
@@ -33,6 +34,6 @@ typedef struct runtime_front_door_places {
  * memory runs out.
  */
 int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,
-                              cJSON *models, cJSON *warnings, cJSON **refusal);
+                              cJSON *models, cJSON *mapped, cJSON *warnings, cJSON **refusal);
 
 #endif
