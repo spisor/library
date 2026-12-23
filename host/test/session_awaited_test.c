@@ -65,7 +65,7 @@ static void a_provider_is_awaited_while_its_layer_is_started_again(void) {
     expect_awaited(wire, "none", 1, "everything there");
     CHECK(runtime_set_layer_again(wire, "slow", "endpoint", "slow came too late", 0));
     expect_awaited(wire, "far, farther", 1, "a layer that comes in later");
-    CHECK(runtime_set_layer_away(wire, "slow", "slow was given up"));
+    CHECK(runtime_set_layer_away(wire, "slow", RUNTIME_ABSENT_GIVEN_UP, "slow was given up"));
     expect_awaited(wire, "none", 1, "a layer that stays away");
     write_plugin("near", "acme.door");
     expect_awaited(wire, "none", 0, "the only providers stay away");

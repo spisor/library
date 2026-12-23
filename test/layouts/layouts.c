@@ -10,6 +10,7 @@
 #include "runtime/fetch.h"
 #include "runtime/http.h"
 #include "runtime/routes.h"
+#include "runtime/session.h"
 #include "runtime/identity.h"
 #include "runtime/install.h"
 #include "runtime/item_version.h"
@@ -384,6 +385,27 @@ static void print_routes_layouts(void) {
     FIELD(runtime_routes, unregister_route);
     FIELD(runtime_routes, release_refusal);
     SIZE(runtime_routes);
+    FIELD(runtime_session_plugin, id);
+    FIELD(runtime_session_plugin, state);
+    FIELD(runtime_session_plugin, is_serving);
+    FIELD(runtime_session_plugin, is_awaited);
+    FIELD(runtime_session_plugin, is_next_session);
+    FIELD(runtime_session_plugin, reason);
+    SIZE(runtime_session_plugin);
+    FIELD(runtime_session_question, size);
+    FIELD(runtime_session_question, service);
+    SIZE(runtime_session_question);
+    FIELD(runtime_session_plugins, size);
+    FIELD(runtime_session_plugins, plugins);
+    FIELD(runtime_session_plugins, plugin_count);
+    FIELD(runtime_session_plugins, storage);
+    SIZE(runtime_session_plugins);
+    FIELD(runtime_session, size);
+    FIELD(runtime_session, context);
+    FIELD(runtime_session, providers_of);
+    FIELD(runtime_session, release_plugins);
+    FIELD(runtime_session, release_refusal);
+    SIZE(runtime_session);
 }
 
 static void print_identity_layouts(void) {

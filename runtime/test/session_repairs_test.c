@@ -88,7 +88,7 @@ static void a_layer_started_again_joins_with_its_endpoint(void) {
 
 static void a_layer_that_stays_away_says_why(void) {
     cJSON *wire = wire_naming("one");
-    CHECK(runtime_set_layer_away(wire, LANGUAGE, "because"));
+    CHECK(runtime_set_layer_away(wire, LANGUAGE, RUNTIME_ABSENT_COULD_NOT_START, "because"));
     CHECK(runtime_repair_of(wire, LANGUAGE) == RUNTIME_REPAIR_AWAY && is_left_out(wire));
     CHECK(runtime_is_repair_kept(wire, LANGUAGE, NOW));
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(runtime_repair_entry(wire, LANGUAGE), "text")),
@@ -103,7 +103,7 @@ static void a_new_session_knows_the_ends_of_the_one_before(void) {
     cJSON *wire = wire_naming("one");
     CHECK(runtime_note_layer_end(wire, LANGUAGE, NOW) == 1);
     CHECK(runtime_set_noted_run(wire, LANGUAGE, 7));
-    CHECK(runtime_set_layer_away(wire, LANGUAGE, "because"));
+    CHECK(runtime_set_layer_away(wire, LANGUAGE, RUNTIME_ABSENT_COULD_NOT_START, "because"));
     CHECK(runtime_note_layer_end(wire, "long-ago", NOW - RUNTIME_REPAIR_SPAN_MILLISECONDS) == 1);
     CHECK(runtime_keep_only_ends(wire, NOW + 1));
     CHECK(!is_left_out(wire) && runtime_layer_ends(wire, LANGUAGE, NOW + 1) == 1);
@@ -181,7 +181,7 @@ static void what_an_ended_run_left_goes_with_its_endpoint(void) {
     CHECK(runtime_set_layer_back(wire, LANGUAGE, 1));
     CHECK(is_removed(&first) && stands(&third));
     CHECK(runtime_set_layer_again(wire, LANGUAGE, fourth.endpoint, "it ended", NOW));
-    CHECK(runtime_set_layer_away(wire, LANGUAGE, "because"));
+    CHECK(runtime_set_layer_away(wire, LANGUAGE, RUNTIME_ABSENT_COULD_NOT_START, "because"));
     CHECK(is_removed(&fourth) && stands(&third));
     cJSON_Delete(wire);
 }

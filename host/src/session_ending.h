@@ -10,7 +10,7 @@
  */
 
 /** Notes that layer ended beside a front door that runs: it is started again, or stays away when no caller needs it. */
-int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
+int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                            cJSON **refusal);
 
 /** Notes what became of layer before a new front door starts, which every layer that was not given up joins again. */
@@ -33,9 +33,9 @@ typedef enum layer_silence {
 } layer_silence;
 
 /** Whether the front door last seen as look refused to serve for another layer's silence, no matter what became of that. */
-int host_refused_for_silence(const layer_look *look);
+int host_refused_for_silence(const runtime_layer_look *look);
 
-layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const layer_look *look);
+layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const runtime_layer_look *look);
 
 /**
  * Forgets in wire that a front door got no answer of a layer, for each one that serves the front door now; whether any
@@ -44,21 +44,21 @@ layer_silence host_silence_of(const launch_session *session, const cJSON *layer,
 int host_forget_silences(const launch_session *session, cJSON *wire);
 
 /** Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end. */
-int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *look);
+int host_is_end_new(const cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /**
  * Notes that layer, last seen as look has it, ended: its ends, those before forgotten when it had run well for long or
  * was made of something else, and this one not added when it refused or waited only as a layer it imports from is
  * gone, then at least 1; 0 when memory runs out.
  */
-int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look);
+int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /** Whether layer waits where one it imports from listens no more, so it has to be started again to go on. */
-int host_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
+int host_waits_in_vain(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /** Whether layer waits for one it imports from that is still starting, so the time it takes is not its own. */
 int host_waits_for_another(const launch_session *session, const cJSON *wire, const cJSON *layer,
-                           const layer_look *look);
+                           const runtime_layer_look *look);
 
 /**
  * Has the session go on without a layer that has not joined (session_joining.h), which goes on running: it is tried again
@@ -70,13 +70,13 @@ int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *
  * Has the session go on without a layer that is late (session_hanging.h), which goes on starting and joins once it is
  * ready and nobody is connected to the front door. No end is noted.
  */
-int host_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look);
+int host_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /**
  * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, is about to end,
  * as it listens no more where the session has it or could not be reached, or is late.
  */
-int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
+int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look);
 
 /**
  * Has the session go on without every layer beside the front door that ended, refused to serve or was late as a launch

@@ -431,11 +431,11 @@ static void close_world(route_world *world, char **proxy_log, char **server_log)
 static void routes_are_offered_only_to_a_plugin_granted_them(void) {
     route_world world;
     if (open_world(&world, "offered", "unoffered")) {
-        const weivel_standard_scope_service *service = &world.router.services[1];
+        const weivel_standard_scope_service *service = &world.router.services[2];
         test_route route;
         spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
         const runtime_routes *ungranted = &((runtime_plugin_scope *)world.asker.storage)->routes;
-        CHECK(world.router.service_count == 2 && world.asker.service_count == 1 && routes_of(&world.asker) == NULL);
+        CHECK(world.router.service_count == 3 && world.asker.service_count == 2 && routes_of(&world.asker) == NULL);
         CHECK(service->description != NULL &&
               weivel_standard_description_check(service->description, NULL) == WEIVEL_STATUS_OK &&
               strcmp(service->description->definition, "runtime_routes") == 0);

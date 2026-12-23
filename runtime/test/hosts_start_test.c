@@ -1485,7 +1485,7 @@ static void a_front_door_starts_without_a_layer_that_stays_away(void) {
     runtime_session_place place = {state, TEST_HOST, TYPESCRIPT, NULL};
     cJSON *refusal = NULL;
     cJSON *wire = runtime_new_session_wire(&refusal);
-    CHECK(runtime_set_layer_away(wire, FIXTURE, "it crashed too often"));
+    CHECK(runtime_set_layer_away(wire, FIXTURE, RUNTIME_ABSENT_GIVEN_UP, "it crashed too often"));
     CHECK(runtime_write_session_wire(&place, wire, &refusal));
     catalog_answer front = start_front_door();
     expect_success(front, "a front door without its provider's layer");

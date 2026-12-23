@@ -27,20 +27,20 @@ static double lateness_milliseconds(int is_stuck) {
     return (double)host_ready_timeout_milliseconds() * (is_stuck ? WAITS_BEFORE_STUCK : 1);
 }
 
-static double starting_for(const launch_session *session, const layer_look *look) {
+static double starting_for(const launch_session *session, const runtime_layer_look *look) {
     return isnan(look->since) ? runtime_clock_milliseconds() - session->opened
                               : runtime_now_milliseconds() - look->since;
 }
 
-int host_is_late(const launch_session *session, const layer_look *look) {
+int host_is_late(const launch_session *session, const runtime_layer_look *look) {
     return look->life == LAYER_STARTING && starting_for(session, look) > lateness_milliseconds(0);
 }
 
-int host_is_overdue(const launch_session *session, const layer_look *look) {
+int host_is_overdue(const launch_session *session, const runtime_layer_look *look) {
     return look->life == LAYER_STARTING && starting_for(session, look) > WAITS_BEFORE_OVERDUE * lateness_milliseconds(0);
 }
 
-int host_is_stuck(const launch_session *session, const layer_look *look) {
+int host_is_stuck(const launch_session *session, const runtime_layer_look *look) {
     return look->life == LAYER_STARTING && starting_for(session, look) > lateness_milliseconds(1);
 }
 
@@ -49,7 +49,7 @@ void host_describe_lateness(int is_stuck, char *text, size_t capacity) {
 }
 
 /** Ends the layer last seen as look and removes what it leaves behind, as it no longer can. */
-static void end_whole(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look) {
+static void end_whole(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
     const char *endpoint = runtime_layer_endpoint(wire, runtime_json_text(layer, "language"));
     if (!host_end_looked_at(look)) {
         return;
@@ -64,12 +64,12 @@ int host_end_starting(const launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     int ended = 1;
     cJSON_ArrayForEach(layer, session->layers) {
-        layer_look look;
-        ended = host_look_at_layer(session, host_layer_identity(layer), &look) && ended;
+        runtime_layer_look look;
+        ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
         if (look.life == LAYER_STARTING) {
             end_whole(session, wire, layer, &look);
         }
-        host_end_look(&look);
+        runtime_end_look(&look);
     }
     return ended;
 }

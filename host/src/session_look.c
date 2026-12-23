@@ -44,81 +44,7 @@ runtime_session_place host_session_place(const launch_session *session) {
     return place;
 }
 
-static layer_life life_told_by(const cJSON *record) {
-    return runtime_json_text(record, "refused") != NULL ? LAYER_ENDED
-           : cJSON_IsTrue(member(record, "planned"))    ? LAYER_STARTING
-                                                        : LAYER_READY;
-}
-
-/** @implNote A layer still starting has no turn yet to say it runs, so it is silent only once it was ready. */
-static layer_life life_without_stamp(const cJSON *record) {
-    layer_life told = life_told_by(record);
-    return record == NULL                       ? LAYER_NONE
-           : !runtime_is_writer_running(record) ? LAYER_ENDED
-           : told == LAYER_READY                ? LAYER_SILENT
-                                                : told;
-}
-
-static void take_proof_of_record(layer_look *look) {
-    look->started = runtime_number_or_nan(look->record, "started");
-    look->since = runtime_number_or_nan(look->record, "publishedAt");
-}
-
-/** Has look be of a process that is started and wrote no record yet, when there is one; 0 when memory runs out. */
-static int look_for_unspoken(const launch_session *session, const char *identity, layer_look *look) {
-    runtime_unspoken_start start;
-    int out_of_memory = 0;
-    if (runtime_find_unspoken_start(session->context->state, identity, &start, &out_of_memory)) {
-        look->life = LAYER_STARTING;
-        look->pid = start.pid;
-        look->started = start.started;
-        look->since = start.since;
-    }
-    return !out_of_memory;
-}
-
-static int look_without_stamp(const launch_session *session, const char *identity, layer_look *look) {
-    int out_of_memory = 0;
-    look->record = runtime_read_ready_record(session->context->state, identity, &out_of_memory);
-    look->life = life_without_stamp(look->record);
-    take_proof_of_record(look);
-    if (look->life == LAYER_STARTING) {
-        look->pid = runtime_number_or_nan(look->record, "pid");
-    }
-    return !out_of_memory;
-}
-
-/** @implNote One stuck before its first record never says it runs, so it is looked for by its start and not its stamp. */
-int host_look_at_layer(const launch_session *session, const char *identity, layer_look *look) {
-    runtime_session_layer read;
-    *look = (layer_look){LAYER_NONE, 0, NULL, NAN, NAN};
-    if (!runtime_read_session_layer(session->context->state, identity, &read)) {
-        return 0;
-    }
-    look->pid = isnan(read.pid) ? 0 : read.pid;
-    look->record = read.record;
-    if (read.record != NULL) {
-        look->life = life_told_by(read.record);
-        take_proof_of_record(look);
-        return 1;
-    }
-    look->life = look->pid != 0 ? LAYER_STARTING : LAYER_NONE;
-    return look_for_unspoken(session, identity, look) &&
-           (look->life == LAYER_STARTING || look_without_stamp(session, identity, look));
-}
-
-void host_end_look(layer_look *look) {
-    cJSON_Delete(look->record);
-    look->record = NULL;
-}
-
-int host_is_look_whole(const layer_look *look, const char *language, const cJSON *wire) {
-    runtime_session_layer read = {look->pid, look->record};
-    int runs = look->life == LAYER_STARTING || look->life == LAYER_READY;
-    return runs && runtime_is_layer_whole(&read, language, member(wire, "endpoints"));
-}
-
-int host_end_looked_at(const layer_look *look) {
+int host_end_looked_at(const runtime_layer_look *look) {
     double pid = look->record == NULL ? look->pid : runtime_number_or_nan(look->record, "pid");
     if (runtime_end_process(pid, look->started)) {
         double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
@@ -197,15 +123,19 @@ static int is_told(const launch_session *session, const char *language, const ch
 }
 
 void host_tell(const launch_session *session, const char *const *parts, size_t count) {
-    for (size_t index = 0; index < count; index++) {
-        host_write(1, parts[index]);
-    }
+    char *text = runtime_cache_text(parts, count);
+    char *shown = text == NULL ? NULL : host_printable(text);
+    const char *line[2] = {shown == NULL ? "spisor ran out of memory" : shown, "\n"};
+    host_write(1, line[0]);
+    host_write(1, line[1]);
     cJSON *lines = session->told == NULL ? session->told_before : session->told;
-    char *text = lines == NULL ? NULL : runtime_cache_text(parts, count);
-    cJSON *kept = text == NULL ? NULL : cJSON_CreateString(text);
+    char *whole = lines == NULL ? NULL : runtime_cache_text(line, 2);
+    cJSON *kept = whole == NULL ? NULL : cJSON_CreateString(whole);
     if (kept != NULL && !cJSON_AddItemToArray(lines, kept)) {
         cJSON_Delete(kept);
     }
+    spisor_memory_release(whole);
+    spisor_memory_release(shown);
     spisor_memory_release(text);
 }
 
@@ -220,8 +150,8 @@ void host_tell_again(const launch_session *session) {
 }
 
 static void tell_line(const launch_session *session, const char *text, const char *more) {
-    const char *parts[4] = {"spisor: ", text, more, "\n"};
-    host_tell(session, parts, 4);
+    const char *parts[3] = {"spisor: ", text, more};
+    host_tell(session, parts, 3);
 }
 
 static void say(launch_session *session, const char *language, const char *text) {
@@ -303,7 +233,7 @@ static void tell_of_pause(launch_session *session, const cJSON *wire, const char
     }
     char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
     const char *parts[5] = {"spisor: ", names == NULL ? "all its plugins" : names, " of ", session->loader_id,
-                            " is ready and " JOINS_LATER "\n"};
+                            " is ready and " JOINS_LATER};
     host_tell(session, parts, 5);
     spisor_memory_release(names);
     await_return(session, language, JOINS_LATER);
@@ -324,7 +254,7 @@ void host_say_what_is_back(launch_session *session, const cJSON *wire) {
             continue;
         }
         char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
-        const char *parts[5] = {"spisor: ", session->loader_id, " has ", names == NULL ? "all its plugins" : names, " now\n"};
+        const char *parts[5] = {"spisor: ", session->loader_id, " has ", names == NULL ? "all its plugins" : names, " now"};
         host_tell(session, parts, 5);
         spisor_memory_release(names);
         cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
