@@ -841,6 +841,14 @@ static void no_hanging_provider_keeps_a_window_shut(void) {
 /** RLIMIT_NPROC, by which threads are denied, counts them on Linux alone; elsewhere it counts processes. */
 #if defined(__linux__)
 #define CAN_DENY_THREADS 1
+/** The limit binds no root, so what it stages is told apart and left out there. */
+static int is_denied_nothing(void) {
+    int is_root = geteuid() == 0;
+    if (is_root) {
+        fputs("threads can be denied to no root, so what needs that is left out\n", stderr);
+    }
+    return is_root;
+}
 #else
 #define CAN_DENY_THREADS 0
 #endif
@@ -1062,6 +1070,9 @@ static void a_provider_that_was_only_slow_to_answer_is_not_ended(void) {
 /** It says it lives, but has no thread for a connection: ended the second time the front door asks in vain. */
 static void a_provider_that_answers_no_connection_twice_is_started_again(void) {
 #if CAN_DENY_THREADS
+    if (is_denied_nothing()) {
+        return;
+    }
     host_world world;
     window only;
     install_session_world(&world, "unreached");
@@ -1109,6 +1120,9 @@ static void a_provider_that_answers_no_connection_costs_no_front_door(void) {
 /** The front door has no thread to connect with: the provider is well, so it is neither ended nor counted for that. */
 static void a_front_door_without_threads_costs_no_provider(void) {
 #if CAN_DENY_THREADS
+    if (is_denied_nothing()) {
+        return;
+    }
     host_world world;
     window only;
     install_session_world(&world, "no-threads");
@@ -1156,6 +1170,9 @@ static void expect_untouched(const host_world *world, long provider, const char 
 
 /** What the front door lacked once and what the provider missed once are no two misses of the provider. */
 static void a_lack_of_the_front_door_is_no_miss_of_the_provider(void) {
+    if (is_denied_nothing()) {
+        return;
+    }
     host_world world;
     window only;
     install_session_world(&world, "lack-and-miss");
@@ -1175,6 +1192,9 @@ static void a_lack_of_the_front_door_is_no_miss_of_the_provider(void) {
 
 /** Two single misses with good service in between are two first signs. */
 static void a_provider_that_served_starts_its_misses_anew(void) {
+    if (is_denied_nothing()) {
+        return;
+    }
     host_world world;
     window only;
     install_session_world(&world, "miss-serve-miss");
