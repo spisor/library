@@ -100,6 +100,27 @@ static void a_window_says_where_its_prompts_go(void) {
                      "two that are not installed");
 }
 
+static void expect_own_login_told(const char *slots, const char *expected, const char *label) {
+    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *own_login = cJSON_Parse(slots);
+    cJSON *warnings = cJSON_CreateArray();
+    CHECK(host_warn_of_missing_login(standard, own_login, warnings));
+    const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(warnings, 0));
+    check_text(told == NULL ? "nothing" : told, expected, label);
+    cJSON_Delete(warnings);
+    cJSON_Delete(own_login);
+    cJSON_Delete(standard);
+}
+
+static void a_window_says_that_the_login_a_model_is_set_to_is_missing(void) {
+    expect_own_login_told("{\"opus\": true}",
+                          "opus is set to your own login, but Acme has none: sign in to Acme itself, then start it again", "one");
+    expect_own_login_told("{\"opus\": true, \"default\": true}",
+                          "opus, default are set to your own login, but Acme has none: sign in to Acme itself, then start it again",
+                          "two");
+    expect_own_login_told("{}", "nothing", "no model set to it");
+}
+
 static void what_a_plugin_says_cannot_touch_the_terminal(void) {
     launch_session session = {.loader_id = "acme-loader", .told_before = cJSON_CreateArray()};
     const char *parts[2] = {"spisor: it refused, since ", "no\n\x1b[31mkey\xe2\x80\xae"};
@@ -110,6 +131,7 @@ static void what_a_plugin_says_cannot_touch_the_terminal(void) {
 }
 
 int main(void) {
+    a_window_says_that_the_login_a_model_is_set_to_is_missing();
     a_window_says_where_its_prompts_go();
     what_a_plugin_says_cannot_touch_the_terminal();
     return check_summary("session_vendor_test");

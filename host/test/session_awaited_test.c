@@ -79,7 +79,7 @@ static void expect_counted(const char *known_json, const char *fallback, const c
     cJSON *known = cJSON_Parse(known_json);
     cJSON *expected = cJSON_Parse(expected_ids);
     runtime_model_sizes sizes = {listing, known};
-    session_models models = {cJSON_Parse("[\"here\"]"), fallback, 0, "far", 0, 0, 0};
+    session_models models = {cJSON_Parse("[\"here\"]"), fallback, 0, "far", 0, 0, 0, NULL};
     CHECK(host_count_awaited_models(&sizes, &models));
     CHECK(cJSON_Compare(models.ids, expected, 1));
     CHECK(models.assumes == assumes);
@@ -112,21 +112,21 @@ static void expect_line(session_models models, const char *window, const char *e
 }
 
 static void the_user_is_told_what_is_decided_later_and_what_is_settled(void) {
-    expect_line((session_models){NULL, NULL, 0, "far", 1, 0, 0}, "64000",
+    expect_line((session_models){NULL, NULL, 0, "far", 1, 0, 0, NULL}, "64000",
                 "far may still join this session and nothing is mapped, so which model answers a tier is decided at every "
                 "request, while the context counts as 64000 tokens throughout: to settle it, map a tier in the setting map of door");
-    expect_line((session_models){NULL, NULL, 0, "far", 1, 0, 1}, "60000",
+    expect_line((session_models){NULL, NULL, 0, "far", 1, 0, 1, NULL}, "60000",
                 "far may still join this session and nothing is mapped, so which model answers a tier is decided at every "
                 "request, while the context counts as 60000 tokens throughout, assumed because the size of what far offers is "
                 "not known yet: to settle it, map a tier in the setting map of door");
-    expect_line((session_models){NULL, NULL, 0, "far", 1, 0, 1}, "50000",
+    expect_line((session_models){NULL, NULL, 0, "far", 1, 0, 1, NULL}, "50000",
                 "far may still join this session and nothing is mapped, so which model answers a tier is decided at every "
                 "request, while the context counts as 50000 tokens throughout: to settle it, map a tier in the setting map of door");
-    expect_line((session_models){NULL, "mine", 0, "far", 0, 1, 0}, "64000",
+    expect_line((session_models){NULL, "mine", 0, "far", 0, 1, 0, NULL}, "64000",
                 "far may still join this session, but each tier you did not map stays with the model that answers it now: to "
                 "choose another, map it in the setting map of door");
-    expect_line((session_models){NULL, NULL, 1, "far", 0, 0, 1}, "64000", NULL);
-    expect_line((session_models){NULL, NULL, 0, NULL, 0, 0, 0}, "64000", NULL);
+    expect_line((session_models){NULL, NULL, 1, "far", 0, 0, 1, NULL}, "64000", NULL);
+    expect_line((session_models){NULL, NULL, 0, NULL, 0, 0, 0, NULL}, "64000", NULL);
 }
 
 int main(void) {

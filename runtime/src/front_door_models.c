@@ -207,8 +207,8 @@ static int holds_text(const cJSON *texts, const char *text) {
 static int note_mapped(const map_reading *reading, const cJSON *chain) {
     const cJSON *entry;
     cJSON_ArrayForEach(entry, chain) {
-        const char *model = runtime_json_text(entry, "model");
-        if (runtime_is_sendable_text(model) && !holds_text(reading->mapped->ids, model) &&
+        const char *model = spisor_model_map_is_own_login(entry) ? NULL : runtime_json_text(entry, "model");
+        if (model != NULL && runtime_is_sendable_text(model) && !holds_text(reading->mapped->ids, model) &&
             !cJSON_AddItemToArray(reading->mapped->ids, cJSON_CreateString(model))) {
             return 0;
         }
@@ -225,6 +225,9 @@ static int hand_slot(const map_reading *reading, const cJSON *chain) {
     }
     if (!spisor_model_map_is_chain(chain)) {
         return warn(reading, chain->string, " holds no list of {provider, model, name}, so it was skipped");
+    }
+    if (spisor_model_map_holds_own_login(chain)) {
+        return note_mapped(reading, chain) && cJSON_AddTrueToObject(reading->mapped->own_login, chain->string) != NULL;
     }
     return note_mapped(reading, chain) &&
            (primary == NULL || hand_primary(reading, is_default ? NULL : chain->string, chain->string, primary));
@@ -272,13 +275,14 @@ static int hand_stored_map(const runtime_front_door_places *places, const cJSON 
 }
 
 int runtime_mapped_models_init(runtime_mapped_models *mapped) {
-    *mapped = (runtime_mapped_models){cJSON_CreateArray(), cJSON_CreateObject(), NULL};
-    return mapped->ids != NULL && mapped->primaries != NULL;
+    *mapped = (runtime_mapped_models){cJSON_CreateArray(), cJSON_CreateObject(), NULL, cJSON_CreateObject()};
+    return mapped->ids != NULL && mapped->primaries != NULL && mapped->own_login != NULL;
 }
 
 void runtime_mapped_models_end(runtime_mapped_models *mapped) {
     cJSON_Delete(mapped->ids);
     cJSON_Delete(mapped->primaries);
+    cJSON_Delete(mapped->own_login);
     spisor_memory_release(mapped->setting);
 }
 

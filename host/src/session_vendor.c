@@ -91,9 +91,13 @@ static int warn_of_missing(cJSON *warnings, const char *names, const char *loade
     return warn_first(warnings, parts, 4);
 }
 
+static const char *label_of(const cJSON *standard) {
+    const char *label = runtime_json_text(member(standard, "application"), "label");
+    return label == NULL ? "the application" : label;
+}
+
 static int warn_of_vendor(cJSON *warnings, const char *names, const launch_session *session, const loader_start *loader) {
-    const char *label = runtime_json_text(member(loader->standard, "application"), "label");
-    const char *parts[7] = {"what you send goes to ", label == NULL ? "the application" : label, "'s own service and not to ",
+    const char *parts[7] = {"what you send goes to ", label_of(loader->standard), "'s own service and not to ",
                             names, ", enabled only after this session began: to change that, close every window of ",
                             session->loader_id, " and start again"};
     return warn_first(warnings, parts, 7);
@@ -105,6 +109,25 @@ static int warn_of_installed_since(cJSON *warnings, const char *names, const cha
                             "close every window of ",
                             loader_id, " and start again"};
     return warn_first(warnings, parts, 4);
+}
+
+int host_warn_of_missing_login(const cJSON *standard, const cJSON *own_login, cJSON *warnings) {
+    const char *label = label_of(standard);
+    char *names = NULL;
+    int warned = 1;
+    const cJSON *slot;
+    cJSON_ArrayForEach(slot, own_login) {
+        if (!add_name(&names, slot->string)) {
+            return 0;
+        }
+    }
+    if (names != NULL) {
+        const char *parts[7] = {names, cJSON_GetArraySize(own_login) == 1 ? " is" : " are", " set to your own login, but ", label,
+                                " has none: sign in to ", label, " itself, then start it again"};
+        warned = warn_first(warnings, parts, 7);
+    }
+    spisor_memory_release(names);
+    return warned;
 }
 
 int host_warn_of_vendor(const launch_session *session, const loader_start *loader, const cJSON *settings, int is_mapped,

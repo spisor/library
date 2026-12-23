@@ -38,7 +38,7 @@ static void expect_started(launch_case given, const char *expected_json, int exp
     cJSON *standard = cJSON_Parse(standard_json);
     cJSON *warnings = cJSON_CreateArray();
     cJSON *expected = cJSON_Parse(expected_json);
-    session_models models = {mapped, "m", 0, NULL, 0, 0, 0};
+    session_models models = {mapped, "m", 0, NULL, 0, 0, 0, NULL};
     session_facts facts = {&models, NULL, {NULL, NULL}, given.has_provider ? FRONT_DOOR : NULL, given.has_provider, settings,
                            !given.has_own_login};
     CHECK(standard != NULL && expected != NULL);
@@ -118,7 +118,7 @@ static void expect_limits(const char *model_json, const char *own, const char *e
     cJSON *standard = cJSON_Parse(standard_json);
     cJSON *mapped = cJSON_Parse(MAPPED);
     cJSON *warnings = cJSON_CreateArray();
-    session_models models = {mapped, "m", 0, NULL, 0, 0, 0};
+    session_models models = {mapped, "m", 0, NULL, 0, 0, 0, NULL};
     session_facts facts = {&models, "the map", {listing, known}, FRONT_DOOR, 1, NULL, 1};
     char added[128];
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
@@ -188,7 +188,7 @@ static void expect_unmapped(const char *ids, int has_own, const char *expected, 
                                  "{\"id\": \"little\", \"size\": 32000, \"reply\": 2048}]}");
     cJSON *environment = cJSON_CreateObject();
     cJSON *warnings = cJSON_CreateArray();
-    session_models models = {cJSON_Parse(ids), NULL, has_own, NULL, 0, 0, 0};
+    session_models models = {cJSON_Parse(ids), NULL, has_own, NULL, 0, 0, 0, NULL};
     session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL, 1};
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *reply = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_REPLY"));
@@ -233,7 +233,7 @@ static void expect_open(const char *ids, int assumes, const char *expected) {
     cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"large\", \"size\": 1000000}, {\"id\": \"little\", \"size\": 50000}]}");
     cJSON *environment = cJSON_CreateObject();
     cJSON *warnings = cJSON_CreateArray();
-    session_models models = {cJSON_Parse(ids), NULL, 0, "late", 1, 0, assumes};
+    session_models models = {cJSON_Parse(ids), NULL, 0, "late", 1, 0, assumes, NULL};
     session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL, 1};
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *start = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_START"));
