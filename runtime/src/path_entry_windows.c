@@ -259,14 +259,34 @@ static spisor_status delete_path_value(const path_store *store) {
     return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND ? SPISOR_OK : SPISOR_REFUSED;
 }
 
+/** A directory looked for among a value's entries, their %VARIABLES% filled in when the value `expands` them. */
 typedef struct directory_match {
     const char *directory;
+    int expands;
     int out_of_memory;
 } directory_match;
 
+/** The length characters of entry as text, each %VARIABLE% in them filled in when expands is set; NULL out of memory. */
+static char *entry_text(const wchar_t *entry, size_t length, int expands) {
+    wchar_t *written = spisor_memory_allocate((length + 1) * sizeof(wchar_t));
+    if (written == NULL) {
+        return NULL;
+    }
+    wmemcpy(written, entry, length);
+    written[length] = L'\0';
+    DWORD size = expands ? ExpandEnvironmentStringsW(written, NULL, 0) : 0;
+    wchar_t *expanded = size == 0 ? NULL : spisor_memory_allocate(size * sizeof(wchar_t));
+    DWORD filled = expanded == NULL ? 0 : ExpandEnvironmentStringsW(written, expanded, size);
+    const wchar_t *read = filled > 0 && filled <= size ? expanded : written;
+    char *text = size != 0 && expanded == NULL ? NULL : to_narrow(read, wcslen(read));
+    spisor_memory_release(expanded);
+    spisor_memory_release(written);
+    return text;
+}
+
 static int is_same_directory(const wchar_t *entry, size_t length, void *wanted) {
     directory_match *match = wanted;
-    char *narrow = to_narrow(entry, length);
+    char *narrow = entry_text(entry, length, match->expands);
     if (narrow == NULL) {
         match->out_of_memory = 1;
         return 0;
@@ -300,7 +320,7 @@ static entry_span last_entry(const wchar_t *text, entry_matcher matches, void *w
 }
 
 static runtime_change_presence holds_directory(const path_value *value, const char *directory) {
-    directory_match match = {directory, 0};
+    directory_match match = {directory, value->type == REG_EXPAND_SZ, 0};
     int found = last_entry(value->text, is_same_directory, &match).found;
     if (match.out_of_memory) {
         return RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY;
