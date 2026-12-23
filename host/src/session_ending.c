@@ -83,16 +83,22 @@ static int names(const cJSON *endpoints, const char *endpoint) {
 /** What became of the layers that one imports from: each it named stands, some still start, or some is gone. */
 typedef enum import_state { IMPORTS_STAND, IMPORTS_START, IMPORTS_GONE } import_state;
 
-/** Whether other runs where the session had it as layers connected to it; taken to stand when memory runs out. */
-static import_state state_of_import(const launch_session *session, const cJSON *wire, const cJSON *other) {
+/**
+ * Whether other runs where the session had it as layers connected to it; taken to stand when memory runs out. For one
+ * that can do without it, not required, it is gone once it is overdue in a session that goes on without it.
+ */
+static import_state state_of_import(const launch_session *session, const cJSON *wire, const cJSON *other,
+                                    int is_required) {
     const char *endpoint = session_endpoint(wire, language_of(other));
     const char *now = runtime_layer_endpoint(wire, language_of(other));
     layer_look look;
     int looked = host_look_at_layer(session, host_layer_identity(other), &look);
     int runs = look.life != LAYER_NONE && look.life != LAYER_ENDED && endpoint != NULL && now != NULL &&
                strcmp(endpoint, now) == 0;
+    int is_given_up = !is_required && host_is_overdue(session, &look) &&
+                      runtime_repair_of(wire, language_of(other)) != RUNTIME_REPAIR_NONE;
     import_state state = !looked                       ? IMPORTS_STAND
-                         : !runs                       ? IMPORTS_GONE
+                         : !runs || is_given_up        ? IMPORTS_GONE
                          : look.life == LAYER_STARTING ? IMPORTS_START
                                                        : IMPORTS_STAND;
     host_end_look(&look);
@@ -101,12 +107,14 @@ static import_state state_of_import(const launch_session *session, const cJSON *
 
 static import_state state_of_imports(const launch_session *session, const cJSON *wire, const cJSON *layer,
                                      const layer_look *look) {
-    const cJSON *imports =
-        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "imports");
+    const cJSON *connected = cJSON_GetObjectItemCaseSensitive(look->record, "session");
+    const cJSON *imports = cJSON_GetObjectItemCaseSensitive(connected, "imports");
+    const cJSON *required = cJSON_GetObjectItemCaseSensitive(connected, "required");
     import_state worst = IMPORTS_STAND;
     for (const cJSON *other = session->layers->child->next; other != NULL; other = other->next) {
-        if (other != layer && names(imports, session_endpoint(wire, language_of(other)))) {
-            import_state state = state_of_import(session, wire, other);
+        const char *endpoint = session_endpoint(wire, language_of(other));
+        if (other != layer && names(imports, endpoint)) {
+            import_state state = state_of_import(session, wire, other, names(required, endpoint));
             worst = state > worst ? state : worst;
         }
     }
