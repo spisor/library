@@ -318,6 +318,9 @@ it can do without that one it is started again without it after 20 seconds. A
 provider that needs 12 seconds is there after about 15, as the front door in use leaves within 5 once it is replaced.
 The window says so too when it only waits for a pause: a connection stays open for some seconds after an answer (6 between
 Claude Code and Node's server), so a turn that asks more often than that lets nothing in.
+That a layer is there is only said once the front door that serves reached it. When the front door could not be started
+again for it, the old one goes on, the window says when that is tried again, and after four failures that the layer
+stays out until every window is closed.
 Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
 started again. A window waits as long for a layer another window is starting again after its first end; it opens without
 one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch

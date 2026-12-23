@@ -61,6 +61,12 @@ int host_waits_for_another(const launch_session *session, const cJSON *wire, con
                            const layer_look *look);
 
 /**
+ * Has the session go on without a layer that has not joined (session_joining.h), which goes on running: it is tried again
+ * after a pause, and given up once that failed too often; 0 when memory runs out.
+ */
+int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *layer);
+
+/**
  * Has the session go on without a layer that is late (session_hanging.h), which goes on starting and joins once it is
  * ready and nobody is connected to the front door. No end is noted.
  */

@@ -62,14 +62,6 @@ static void install_language_world(host_world *world, const char *label) {
     world->slow_plugin = FRONT_DOOR_PLUGIN;
 }
 
-/** The version of the language host staged at folder, as its host.json names it; freed. */
-static char *staged_version(const char *folder) {
-    cJSON *manifest = json_in(folder, "host.json");
-    char *version = copy_text(text_at(manifest, "version") == NULL ? "" : text_at(manifest, "version"));
-    cJSON_Delete(manifest);
-    return version;
-}
-
 /** Each native layer runs the program its own language's host item installed, never another language's. */
 static void expect_each_layer_runs_its_own_item(const host_world *world, long front, long second) {
     char *c_host_folder = runtime_joined(STAGED_BUNDLES_PATH, "c-host");

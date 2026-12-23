@@ -305,8 +305,8 @@ int runtime_run_crosses(const runtime_host_run *run, cJSON **warnings, cJSON **r
             *refusal = missing_refusal(run, each);
             crosses = 0;
         }
-        if (is_required && cJSON_IsTrue(member(each, "unreached"))) {
-            (void)note_unheard(run, cJSON_IsTrue(member(each, "own")) ? "unasked" : "unreached",
+        if (cJSON_IsTrue(member(each, "unreached"))) {
+            (void)note_unheard(run, !is_required ? "without" : cJSON_IsTrue(member(each, "own")) ? "unasked" : "unreached",
                                runtime_json_text(each, "layer"));
         }
         crosses = crosses && add_warning(run, warnings, each);

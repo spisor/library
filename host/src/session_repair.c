@@ -16,6 +16,7 @@
 #include "session_ending.h"
 #include "session_forming.h"
 #include "session_hanging.h"
+#include "session_joining.h"
 #include "session_repairs.h"
 
 #define WATCH_MILLISECONDS 1000.0
@@ -61,6 +62,7 @@ static int judge_layer(const launch_session *session, const cJSON *layer, const 
         found->broken = found->broken || state == RUNTIME_REPAIR_AGAIN;
         return 1;
     }
+    found->broken = found->broken || host_has_not_joined(session, wire, layer);
     int looked = host_look_at_layer(session, host_layer_identity(layer), &look);
     if (looked && !host_is_look_whole(&look, language_of(layer), wire)) {
         found->doubtful = found->doubtful || runs(&look) || look.life == LAYER_SILENT;
@@ -300,6 +302,14 @@ static int is_answering(const launch_session *session, double ready) {
     return is_well && runtime_clock_milliseconds() - ready < ANSWER_MILLISECONDS && host_has_open_requests(pid) == 1;
 }
 
+static double front_door_run(const launch_session *session) {
+    layer_look look;
+    host_look_at_layer(session, host_layer_identity(front_of(session)), &look);
+    double run = host_run_of(&look);
+    host_end_look(&look);
+    return run;
+}
+
 /** Lets a ready layer serve the session once it lasted long enough and no answer is cut for it, *joined then set. */
 static int prove(const launch_session *session, cJSON *wire, const cJSON *layer, int *joined) {
     const char *language = language_of(layer);
@@ -313,7 +323,8 @@ static int prove(const launch_session *session, cJSON *wire, const cJSON *layer,
     }
     double probation = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
     *joined = now - ready >= probation && !is_answering(session, ready);
-    return !*joined || runtime_set_layer_back(wire, language, 1);
+    return !*joined || (runtime_set_layer_back(wire, language, 1) &&
+                        runtime_set_repair_time(wire, language, "replaces", front_door_run(session)));
 }
 
 static int trust_on(cJSON *wire, const char *language) {
@@ -363,6 +374,9 @@ static int repair_beside(launch_session *session, cJSON *wire, const cJSON *laye
     layer_look look;
     if (state != RUNTIME_REPAIR_NONE) {
         return state == RUNTIME_REPAIR_AWAY || go_on_repairing(session, wire, layer, joined, refusal);
+    }
+    if (host_has_not_joined(session, wire, layer)) {
+        return host_note_unjoined(session, wire, layer);
     }
     int done = host_look_at_layer(session, host_layer_identity(layer), &look);
     int doubtful = runs(&look) || look.life == LAYER_SILENT;

@@ -79,8 +79,8 @@ void host_say_what_is_away(launch_session *session, const cJSON *wire);
 void host_say_what_is_paused(launch_session *session, const cJSON *wire);
 
 /**
- * Writes to stderr which of the plugins host_say_what_is_paused said are missing the session has since, or that they are
- * ready and only wait for the front door to be left alone.
+ * Writes to stderr which of the plugins host_say_what_is_paused said are missing the session has since, that they are
+ * ready and only wait for the front door to be left alone, or that they could not join and when that is tried again.
  */
 void host_say_what_is_back(launch_session *session, const cJSON *wire);
 

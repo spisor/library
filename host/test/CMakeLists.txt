@@ -92,7 +92,7 @@ foreach(name session_life_test session_repair_test)
 endforeach()
 
 # What installs a world per case or waits out a layer's time is a run of its own.
-foreach(part shapes stuck late unstartable unreached answers stranger)
+foreach(part shapes stuck late unstartable unreached answers unjoined stranger)
     add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()
