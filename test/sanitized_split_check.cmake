@@ -1,0 +1,15 @@
+# WORKFLOW's two sanitized jobs run every test once between them: the one leaves out exactly what the other runs.
+file(READ "${WORKFLOW}" workflow)
+string(REGEX MATCHALL "SPISOR_SANITIZE=ON" sanitized "${workflow}")
+string(REGEX MATCHALL "ctest [^\n]* -E \"[^\"]+\"" leaving "${workflow}")
+string(REGEX MATCHALL "ctest [^\n]* -R \"out_of_memory[^\"]*\"" running "${workflow}")
+list(LENGTH sanitized jobs)
+if(NOT jobs EQUAL 2 OR NOT leaving MATCHES "-E (\"[^\"]+\")$")
+    message(FATAL_ERROR "${WORKFLOW} has ${jobs} sanitized jobs, one of which is to leave tests out with -E and one to run them")
+endif()
+set(left_out "${CMAKE_MATCH_1}")
+if(NOT running MATCHES "-R (\"[^\"]+\")$" OR NOT CMAKE_MATCH_1 STREQUAL left_out)
+    message(FATAL_ERROR "the sanitized jobs of ${WORKFLOW} leave out ${left_out} and run ${CMAKE_MATCH_1}, so a test "
+        "runs in both or in none; give -E and -R the same pattern")
+endif()
+message(STATUS "the sanitized jobs split the tests at ${left_out}")
