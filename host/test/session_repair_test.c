@@ -1425,6 +1425,29 @@ static void a_young_answer_is_whole_however_long_a_provider_waits(void) {
     close_shape(&world, &only, &shape);
 }
 
+/** Somebody is always connected and none of them for long: the provider comes in all the same after 20 minutes. */
+static void a_provider_does_not_wait_for_ever_for_a_pause(void) {
+    host_world world;
+    window only;
+    session_shape shape = {"no-pause-for-ever", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    open_without_late(&world, &only);
+    socket_handle running[8] = {asks("20000 other\n")};
+    int asked = 1;
+    int is_in = 0;
+    CHECK(awaits_told(&only, "joins at the next pause", REPAIR_MILLISECONDS));
+    age_what_is_ready(&world, 20 * 60 * 1000.0 - 3000);
+    while (!is_in && asked < 8) {
+        running[asked++] = asks("20000 other\n");
+        is_in = awaits_told(&only, "has " PROVIDER " now", 5000);
+    }
+    CHECK(is_in);
+    while (asked > 0) {
+        close_socket(running[--asked]);
+    }
+    close_shape(&world, &only, &shape);
+}
+
 /** Nobody can look at what the front door has open, so it is taken to answer. */
 static void a_front_door_nobody_can_look_into_is_taken_to_answer(void) {
 #if CAN_DENY_THREADS
@@ -1448,6 +1471,7 @@ static void a_front_door_nobody_can_look_into_is_taken_to_answer(void) {
 static void nothing_that_joins_cuts_a_running_answer(void) {
     a_client_that_is_done_asking_gets_its_answer_whole();
     a_young_answer_is_whole_however_long_a_provider_waits();
+    a_provider_does_not_wait_for_ever_for_a_pause();
     a_front_door_nobody_can_look_into_is_taken_to_answer();
     a_late_provider_nobody_has_to_have_joins_in_a_pause();
     a_late_provider_cuts_no_running_answer();
@@ -2244,6 +2268,9 @@ int main(int count, char **arguments) {
         a_provider_is_said_to_be_there_only_once_it_is(0);
         a_provider_the_new_front_door_did_not_reach_is_tried_again();
         a_provider_a_front_door_started_again_did_not_reach_comes_back();
+    }
+    if (only != NULL && strcmp(only, "no-pause") == 0) {
+        a_provider_does_not_wait_for_ever_for_a_pause();
     }
     if (only != NULL && strcmp(only, "answers") == 0) {
         nothing_that_joins_cuts_a_running_answer();
