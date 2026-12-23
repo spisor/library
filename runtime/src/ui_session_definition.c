@@ -162,6 +162,9 @@ static spisor_status fill_loader(runtime_ui_session_answer *answer, const cJSON 
         runtime_storage_copy(&answer->storage, runtime_json_text(loader, "modelMap"), &filled->model_map) &&
         runtime_storage_copy(&answer->storage, runtime_json_text(loader, "ownLogin"), &filled->own_login) &&
         copy_slots(&answer->storage, cJSON_GetObjectItemCaseSensitive(loader, "slots"), filled);
+    if (complete) {
+        filled->is_shortened = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(loader, "isShortened")) ? 1 : 0;
+    }
     answer->loader = complete ? filled : NULL;
     return complete ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }

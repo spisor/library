@@ -532,7 +532,8 @@ static void write_standard(const session_home *home, const char *standard) {
 #define PROXY_STANDARD                                                                                             \
     "{\"application\": {\"label\": \"An App\", \"proxy\": {\"providerCapability\": \"some.provider\", "              \
     "\"ownLogin\": {\"label\": \"Your app login\", \"variables\": []}, "                                            \
-    "\"modelVariables\": {\"tiers\": [\"big\", \"small\"]}}}, \"plugins\": [\"door\"]}"
+    "\"modelVariables\": {\"tiers\": [\"big\", \"small\"], \"window\": {\"compaction\": {}}}}}, "                 \
+    "\"plugins\": [\"door\"]}"
 
 /** The login is offered only where the front door's map can hold it, since choosing it is refused elsewhere. */
 static void the_own_login_is_named_only_where_the_front_door_takes_it(void) {
@@ -569,13 +570,15 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
         check_text(loader->front_door, "door", "the front door");
         check_text(loader->model_map, "routes.map", "the setting of the model map");
         check_text(loader->own_login, "Your app login", "the application's own login");
+        CHECK(loader->is_shortened == 1);
         CHECK(loader->slot_count == 2 && strcmp(loader->slots[1], "small") == 0);
     }
     write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"alpha\"]}");
     open_session(&home, LOADER);
     loader = home.answer.loader;
     CHECK(loader != NULL && loader->provider_capability == NULL && loader->front_door == NULL &&
-          loader->model_map == NULL && loader->own_login == NULL && loader->slot_count == 0);
+          loader->model_map == NULL && loader->own_login == NULL && loader->slot_count == 0 &&
+          loader->is_shortened == 0);
     finish_session_home(&home);
 }
 

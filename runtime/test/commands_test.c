@@ -502,8 +502,11 @@ static int is_there(const char *folder, const char *name) {
     return runtime_probe_entry(path) == RUNTIME_ENTRY_OTHER;
 }
 
+/** The take-over as a user's environment has it, whose PATHEXT names .CMD, which npm's programs end in. */
 static answer take_over_on(const scratch *place, const char *search, const char *name) {
     cJSON *request = naming_request(place, "alpha", search, name, "tool");
+    cJSON *environment = cJSON_GetObjectItemCaseSensitive(request, "environment");
+    cJSON_ReplaceItemInObjectCaseSensitive(environment, "PATHEXT", cJSON_CreateString(".COM;.EXE;.BAT;.CMD"));
     cJSON_AddTrueToObject(request, "takeOver");
     return call(COMMANDS_REQUEST, request);
 }
