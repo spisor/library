@@ -53,7 +53,7 @@ int host_has_not_joined(const launch_session *session, const cJSON *wire, const 
     const char *language = runtime_json_text(layer, "language");
     double replaces = runtime_repair_time(wire, language, "replaces");
     layer_look front;
-    if (isnan(replaces) || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
+    if (runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
         return 0;
     }
     int serves = host_look_at_layer(session, host_layer_identity(session->layers->child), &front) &&

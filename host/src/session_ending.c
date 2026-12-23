@@ -333,15 +333,19 @@ static int go_on_without_silent(const launch_session *session, cJSON *wire, cons
 /** @implNote Counted as what the front door lacked, since it says nothing of the layer, which is never ended for it. */
 int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *layer) {
     const char *language = language_of(layer);
-    double replaces = runtime_repair_time(wire, language, "replaces");
+    layer_look front;
+    host_look_at_layer(session, host_layer_identity(session->layers->child), &front);
+    const char *why = host_is_unreached_by(&front, language) ? UNREACHED : UNJOINED;
+    double run = host_run_of(&front);
+    host_end_look(&front);
     layer_look look;
     int looked = host_look_at_layer(session, host_layer_identity(layer), &look);
     int failed = looked ? runtime_note_layer_missed(wire, language, host_run_of(&look), 0, runtime_now_milliseconds()) : 0;
     double asked = runtime_clock_milliseconds() + JOINING_PAUSE_MILLISECONDS;
     int noted = failed > RUNTIME_REPAIR_MOST_ENDS
-                    ? set_away(session, wire, layer, &look, UNJOINED)
-                    : failed > 0 && leave_running(session, wire, layer, &look, UNJOINED, asked) &&
-                          runtime_set_repair_time(wire, language, "replaces", replaces);
+                    ? set_away(session, wire, layer, &look, why)
+                    : failed > 0 && leave_running(session, wire, layer, &look, why, asked) &&
+                          runtime_set_repair_time(wire, language, "replaces", run);
     host_end_look(&look);
     return noted;
 }
