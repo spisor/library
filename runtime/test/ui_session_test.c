@@ -531,6 +531,32 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
     finish_session_home(&home);
 }
 
+#define ASKING_DOOR(consumed)                                                                                       \
+    "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"capabilities\": {\"consumes\": [" consumed "]}}"
+
+static void expect_capability(const char *label, const char *door, const char *expected) {
+    const char *const manifests[1] = {door};
+    session_home home;
+    lay_out_session_home(&home, label, LOADER, manifests, 1, NULL);
+    write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"door\"]}");
+    open_session(&home, LOADER);
+    const runtime_ui_session_loader *loader = home.answer.loader;
+    CHECK(home.status == SPISOR_OK && loader != NULL);
+    const char *answered = loader == NULL ? NULL : loader->provider_capability;
+    if ((answered == NULL) != (expected == NULL) || (expected != NULL && strcmp(answered, expected) != 0)) {
+        fprintf(stderr, "%s: answered %s\n", label, answered == NULL ? "(none)" : answered);
+        check_failures++;
+    }
+    finish_session_home(&home);
+}
+
+/** An application a plugin of its own serves declares no proxy, and its front door still says what it takes. */
+static void a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes(void) {
+    expect_capability("door-one", ASKING_DOOR("\"some.provider\""), "some.provider");
+    expect_capability("door-two", ASKING_DOOR("\"some.provider\", \"some.other\""), NULL);
+    expect_capability("door-none", ASKING_DOOR(""), NULL);
+}
+
 /**
  * The interface draws without colour exactly when C does, so the session answers C's decision: NO_COLOR counts only
  * when it is set and not empty (no-color.org), and an answer whose size stops at its first shape is never written past.
@@ -593,6 +619,7 @@ int main(void) {
     a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_plugins();
     answers_malformed_for_places_that_are_not_absolute_and_a_loader_that_is_no_host_id();
     a_loader_answers_its_application_and_where_its_models_are_mapped();
+    a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes();
     no_color_follows_a_no_color_that_is_set_and_not_empty();
     an_environment_naming_a_variable_twice_is_malformed();
     return check_summary("ui_session_test");
