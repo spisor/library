@@ -128,6 +128,28 @@ static void lists_a_plugin_as_the_provider_of_the_install_method_its_manifest_na
     finish_case();
 }
 
+static void states_what_a_plugin_is_called_and_provides(void) {
+    start_case("about");
+    catalog_inputs inputs = {NULL, 0, 0};
+    cJSON *refusal = NULL;
+    char *named = bundled_plugin("greeter", "1.0.0",
+                                 ", \"displayName\": \"The greeter\", \"capabilities\": {\"provides\": [\"greeting\"]}");
+    char *silent = bundled_plugin("silent", "1.0.0", NULL);
+    CHECK(host_read_plugin_directory(&inputs, named, &refusal) && host_read_plugin_directory(&inputs, silent, &refusal));
+    char *path = build(&inputs, &refusal);
+    cJSON *catalog = read_back(path);
+    check_text(text_at(item_of(catalog, "greeter"), "displayName"), "The greeter", "its name");
+    expect_json(cJSON_GetObjectItemCaseSensitive(item_of(catalog, "greeter"), "provides"), "[\"greeting\"]", "what it provides");
+    CHECK(!cJSON_HasObjectItem(item_of(catalog, "silent"), "displayName") &&
+          !cJSON_HasObjectItem(item_of(catalog, "silent"), "provides"));
+    cJSON_Delete(catalog);
+    spisor_memory_release(path);
+    spisor_memory_release(silent);
+    spisor_memory_release(named);
+    host_free_catalog_inputs(&inputs);
+    finish_case();
+}
+
 static void keys_a_plugin_by_its_import_name_and_ignores_a_stated_id(void) {
     start_case("import-name");
     catalog_inputs inputs = {NULL, 0, 0};
@@ -854,6 +876,7 @@ int main(void) {
     replaces_a_javascript_host_s_own_package_json_with_the_esm_marker();
     writes_an_index_of_relative_urls_the_reader_accepts_latest_by_semver();
     lists_a_plugin_as_the_provider_of_the_install_method_its_manifest_names();
+    states_what_a_plugin_is_called_and_provides();
     keys_a_plugin_by_its_import_name_and_ignores_a_stated_id();
     refuses_a_plugin_manifest_that_names_an_id_and_no_import_name();
     lists_every_copied_file_with_its_real_hash_and_size();

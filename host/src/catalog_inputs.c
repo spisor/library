@@ -7,9 +7,11 @@
 #include "catalog_build.h"
 #include "catalog_patterns.h"
 #include "catalog_text.h"
+#include "config_conversion.h"
 #include "directory_tree.h"
 #include "host_context.h"
 #include "import_name.h"
+#include "json_service.h"
 #include "loader.h"
 #include "paths.h"
 #include "spisor/file.h"
@@ -295,6 +297,7 @@ static void free_input(catalog_input *input) {
     spisor_memory_release(input->language);
     cJSON_Delete(input->files);
     cJSON_Delete(input->application);
+    cJSON_Delete(input->about);
 }
 
 /** Fills id, version and the optional members every manifest may carry, then appends input; 0 when memory runs out. */
@@ -350,6 +353,23 @@ static int names_language(const cJSON *manifest, const char *path, const char *f
     return 0;
 }
 
+/** {displayName?, provides?} as the manifest states them, so a plugin can be chosen before it is fetched; NULL out of memory. */
+static cJSON *about_of(const cJSON *manifest) {
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(manifest, "displayName");
+    const cJSON *provides =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(manifest, "capabilities"), "provides");
+    cJSON *about = cJSON_CreateObject();
+    int complete = about != NULL &&
+                   (!cJSON_IsString(name) || runtime_add_owned(about, "displayName", cJSON_Duplicate(name, 1))) &&
+                   (!runtime_are_setting_choices(provides) || cJSON_GetArraySize(provides) == 0 ||
+                    runtime_add_owned(about, "provides", cJSON_Duplicate(provides, 1)));
+    if (!complete) {
+        cJSON_Delete(about);
+        return NULL;
+    }
+    return about;
+}
+
 int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJSON **refusal) {
     char *root = absolute(directory);
     char *path = NULL;
@@ -361,12 +381,13 @@ int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJ
                                refusal);
     const char *entry = !named ? NULL : entry_of(manifest, path, refusal);
     catalog_input input = {"plugin", NULL, NULL, NULL, entry == NULL ? NULL : cJSON_CreateObject(), NULL, NULL, NULL,
-                           NULL};
-    int added = input.files != NULL && add_bundled_file(input.files, root, entry, refusal) &&
+                           NULL, entry == NULL ? NULL : about_of(manifest)};
+    int added = input.files != NULL && input.about != NULL && add_bundled_file(input.files, root, entry, refusal) &&
                 add_module_marker(input.files, entry, 0) && add_file(input.files, PLUGIN_MANIFEST, path);
     if (added) {
         added = add_input(inputs, &input, host_text(manifest, "importName"), manifest, NULL);
     } else {
+        cJSON_Delete(input.about);
         cJSON_Delete(input.files);
     }
     cJSON_Delete(manifest);
@@ -471,7 +492,7 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
     const char *entry = kind == NULL || application != NULL ? NULL : entry_of(manifest, path, refusal);
     int checked = kind != NULL && names_runtime(manifest, path, refusal) && fits_kind(manifest, path, kind, refusal) &&
                   (application == NULL ? entry != NULL : check_standard(manifest, path, refusal));
-    catalog_input input = {kind, NULL, NULL, NULL, checked ? every_file(root) : NULL, NULL, NULL, NULL, NULL};
+    catalog_input input = {kind, NULL, NULL, NULL, checked ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL};
     int added = input.files != NULL && (application == NULL ? add_module_marker(input.files, entry, 1)
                                                             : only_the_manifest(input.files, root, refusal));
     if (added && application != NULL) {
@@ -509,7 +530,7 @@ int host_read_library_directory(catalog_inputs *inputs, const char *id, const ch
     }
     cJSON *manifest = path == NULL ? NULL : read_manifest(path, refusal);
     int versioned = manifest != NULL && accepts_version(manifest, path, refusal);
-    catalog_input input = {"library", NULL, NULL, NULL, versioned ? every_file(root) : NULL, NULL, NULL, NULL, NULL};
+    catalog_input input = {"library", NULL, NULL, NULL, versioned ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL};
     int added = input.files != NULL;
     if (added) {
         cJSON_DeleteItemFromObjectCaseSensitive(manifest, "installMethod");

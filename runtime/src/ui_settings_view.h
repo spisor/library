@@ -3,8 +3,11 @@
 
 #include "cJSON.h"
 
-/** The title of every generated settings screen and of its navigation entry. */
-#define RUNTIME_UI_SETTINGS_TITLE "Settings"
+/**
+ * The title of the settings screen generated for description's plugin and of its navigation entry, freed with
+ * spisor_memory_release: `<name> settings`, the name its `displayName`, else its id; NULL when memory runs out.
+ */
+char *runtime_ui_settings_title(const cJSON *description);
 
 /**
  * The view that edits description's settings, { title, nodes }, each field node carrying its kind's name as `type`, its

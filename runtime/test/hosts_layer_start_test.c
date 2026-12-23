@@ -497,7 +497,7 @@ static void an_action_start_takes_no_secret_and_no_undeclared_input_onto_its_com
     CHECK(answer.status == SPISOR_OK);
     release_answer(&answer);
     install_plugin_in("compiled", FIXTURE_ONE, MISSPELT_ACTION);
-    expect_refused_input("{\"key\":\"" SECRET "\"}", "type that is neither text nor secret", "a misspelt type");
+    expect_refused_input("{\"key\":\"" SECRET "\"}", "type that is none of text, secret, choice and list", "a misspelt type");
     finish_world();
 }
 

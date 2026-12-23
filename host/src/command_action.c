@@ -4,6 +4,7 @@
 
 #include "action_inputs.h"
 #include "action_manifest.h"
+#include "action_setting.h"
 #include "allocation.h"
 #include "cache_refusal.h"
 #include "exposed_input.h"
@@ -15,6 +16,7 @@
 #include "host_output.h"
 #include "host_start.h"
 #include "json_service.h"
+#include "ready_inputs.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
 #include "secret_answers.h"
@@ -108,7 +110,7 @@ typedef struct action_request {
     const char *host_id;
     const char *plugin;
     const char *action;
-    const cJSON *input;
+    cJSON *input;
 } action_request;
 
 static cJSON *command_line_start_refusal(const action_request *request) {
@@ -163,8 +165,8 @@ static void warn_of_shown_secrets(const cJSON *input) {
 }
 
 /**
- * Reads the secrets the action declares in the plugin's installed manifest into *secrets, left NULL for an action that
- * takes none; 0 with *refusal set when --input gave one or lacks a text the action needs, none can be read, or host_id's
+ * Reads the secrets the action declares in the plugin's installed manifest, freed by the caller as *manifest and NULL
+ * when it cannot be read, into *secrets, left NULL for an action that takes none; 0 with *refusal set when --input gave one or lacks a text the action needs, none can be read, or host_id's
  * recorded start could not hand one over, or with it NULL when memory runs out. The texts are looked at before a secret
  * is asked for, so nobody types one for an action that cannot run.
  *
@@ -172,11 +174,12 @@ static void warn_of_shown_secrets(const cJSON *input) {
  * such a plugin, and a background host's plugins need not be installed in this cache.
  */
 static int read_secrets(const host_context *context, const action_request *request, int in_session_host,
-                        cJSON **secrets, cJSON **refusal) {
+                        cJSON **secrets, cJSON **manifest, cJSON **refusal) {
     int out_of_memory = 0;
     cJSON *unread = NULL;
     cJSON *description = runtime_installed_manifest(context->environment, request->host_id, request->plugin, &unread);
     int known = description != NULL;
+    *manifest = description;
     out_of_memory = !known && unread == NULL;
     cJSON_Delete(unread);
     if (known && request->input->child != NULL) {
@@ -184,6 +187,10 @@ static int read_secrets(const host_context *context, const action_request *reque
     }
     if (known && *refusal == NULL && !out_of_memory) {
         *refusal = runtime_missing_input_refusal(description, request->action, request->input, 0, &out_of_memory);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        out_of_memory = !runtime_ready_inputs(description, request->action, request->input, refusal) &&
+                        *refusal == NULL;
     }
     if (*refusal == NULL && !out_of_memory && runtime_action_inputs(description, request->action) == NULL) {
         warn_of_shown_secrets(request->input);
@@ -194,7 +201,6 @@ static int read_secrets(const host_context *context, const action_request *reque
     } else if (takes) {
         *secrets = host_read_secrets(runtime_action_inputs(description, request->action), refusal);
     }
-    cJSON_Delete(description);
     return *refusal == NULL && !out_of_memory && (!takes || *secrets != NULL);
 }
 
@@ -245,19 +251,34 @@ static int run_action(const host_context *context, const char *host_id, const ch
     return ran ? exit_code : host_refuse(refusal);
 }
 
+/** run_action once the setting the action declares was changed, a change it added taken back when the action failed. */
+static int run_changing(const host_context *context, const action_request *request, int in_session_host,
+                        const cJSON *manifest, const cJSON *secrets) {
+    runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input};
+    cJSON *refusal = NULL;
+    char *input = cJSON_PrintUnformatted(request->input);
+    const char *action_arguments[4] = {"action", request->plugin, request->action, input};
+    if (input == NULL || !runtime_make_action_change(&change, &refusal)) {
+        cJSON_free(input);
+        return host_refuse(refusal);
+    }
+    int code = run_action(context, request->host_id, action_arguments, in_session_host, secrets);
+    if (code != 0) {
+        runtime_undo_action_change(&change);
+    }
+    cJSON_free(input);
+    return code;
+}
+
 static int run_request(const host_context *context, const action_request *request) {
     int in_session_host = runs_in_session_host(context, request->host_id);
     cJSON *refusal = NULL;
     cJSON *secrets = NULL;
-    if (!read_secrets(context, request, in_session_host, &secrets, &refusal)) {
-        runtime_free_secrets(secrets);
-        return host_refuse(refusal);
-    }
-    char *input = cJSON_PrintUnformatted(request->input);
-    const char *action_arguments[4] = {"action", request->plugin, request->action, input};
-    int code = input == NULL ? host_refuse(NULL)
-                             : run_action(context, request->host_id, action_arguments, in_session_host, secrets);
-    cJSON_free(input);
+    cJSON *manifest = NULL;
+    int code = read_secrets(context, request, in_session_host, &secrets, &manifest, &refusal)
+                   ? run_changing(context, request, in_session_host, manifest, secrets)
+                   : host_refuse(refusal);
+    cJSON_Delete(manifest);
     runtime_free_secrets(secrets);
     return code;
 }

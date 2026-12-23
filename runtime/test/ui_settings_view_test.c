@@ -23,10 +23,10 @@ static int is_model_node_id(const char *id) {
 }
 
 static void generates_one_form_holding_one_field_node_per_setting_in_key_order(void) {
-    cJSON *view = settings_view_of("{\"id\": \"tools\", \"api\": 1, \"settings\": {"
+    cJSON *view = settings_view_of("{\"id\": \"tools\", \"displayName\": \"The tools\", \"api\": 1, \"settings\": {"
                                    "\"theme\": {\"type\": \"choice\", \"label\": \"Theme\", \"choices\": [\"light\", \"dark\"]},"
                                    "\"depth\": {\"type\": \"number\", \"label\": \"Depth\"}}}");
-    check_text(text_at(view, "title"), "Settings", "the title");
+    check_text(text_at(view, "title"), "The tools settings", "the title");
     const cJSON *nodes = cJSON_GetObjectItemCaseSensitive(view, "nodes");
     const cJSON *form = cJSON_GetArrayItem(nodes, 0);
     check_text(text_at(form, "component"), "form", "the first node");

@@ -642,8 +642,9 @@ than 16 is never rendered. `ui.action` answers the call a declared action makes,
 argument, then the input, then the row's `item` and `items`, and refuses an action the manifest does not declare.
 
 An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"type": "text"}, "key": {"type":
-"secret", "label": "API key"}}`, each of the type `text` or `secret`. Any other type is refused, so a misspelt `secret`
-is never read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
+"secret", "label": "API key"}}`, each of the type `text`, `secret`, `choice`, one of the texts its `choices` list, or
+`list`, texts which a text given for it parts at its commas; `help` says in a few words what to type. Any other type is
+refused, so a misspelt `secret` is never read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
 `"optional": true` or the action's own `call.argument` holds it, and a run that lacks one is refused naming it; an empty
 text and a blank secret count as lacking. A **secret** never stands on a command line, which every program of the same
 user can read:
@@ -674,6 +675,32 @@ An action that declares no `inputs` may still be given one by `--input`. When it
 `password`, `passwd`, `passphrase` or `credential`, the command warns on stderr that the value stood on the command line
 and goes on, since only the plugin knows whether it is a secret.
 
+**What an action says of itself to an interface**, beside its `label`, `inputs` and `call`, each left out when it does not
+apply and refused with the manifest when it has another shape:
+
+| member | means |
+| --- | --- |
+| `confirm` | the question the user answers with yes before the action runs |
+| `tone` | `danger` for an action that destroys something |
+| `answers` | `items` for the one action that lists what the plugin manages, such as its accounts |
+| `item` | the input that takes the id of the listed item the action runs on, so it is offered at each item and not on its own |
+| `states` | the states of an item it is offered for, every state when left out |
+| `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out |
+
+`setting` is there because a plugin may not write a setting that names what it may reach (an access setting): the change
+is made by `run_action` and by `spisor-host action`, on the word of the user who runs the action, before its call. An
+`add` is refused when the list holds a record with the same first member already, letter case aside, and is taken back
+when the call fails, so an endpoint whose key was refused is not left behind; a `remove` is refused when it finds none. No
+input that is a secret may be named in it.
+
+An action that `answers` items answers `{"items": [...], "provider"?, "models"?: [{"id", "name"?}]}`. An item is `{"id",
+"label"?, "state", "said"?, "until"?, "fix"?}`: `state` is `ready`, `limited`, `paused`, `problem` or `unused`, `said` one
+sentence that claims no more than the plugin knows, `until` when a limit ends, in milliseconds since the Unix epoch, and
+`fix` what the user can do about it. `models` are the models it offers and `provider` the name it offers them under, as
+a model map names both. An action that needs one more thing answers `{"ask": {"input", "say", "url"?}}`: an interface
+shows `say` and `url`, asks for that input and runs the action again with it added, which is how a sign-in by a pasted
+code goes.
+
 An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
 runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.
 A background host whose registration records its own start takes every input on its command line, so an action that takes
@@ -686,7 +713,10 @@ enable with a version the cache holds, each with its manifest checked as its sco
 catalog plugin with none), the `problems`, and the catalog sources they were read from. A plugin the home cannot draw
 (enabled with no version installed, a version the cache's locate cannot run, a manifest its scope refuses) is left out
 and listed under `problems` with its detail, naming its manifest, and a fix, as are sources none of which yields a
-catalog, so one broken plugin never blanks the home. It writes nothing, and refuses only as the host's start refuses,
+catalog, so one broken plugin never blanks the home. For a loader it answers what that loader's `host.json` says of its
+application: its name, the capability its providers provide, and the front door's setting that maps the models it asks
+for, with their names. A row of a plugin that is not enabled holds the `displayName` and `provides` its catalog states,
+which `spisor-host catalog build` copies from the plugin's manifest. It writes nothing, and refuses only as the host's start refuses,
 for the host itself. `ui_session_test` and `out_of_memory_ui_session_test` hold it over a home `runtime-testing` lays
 out.
 

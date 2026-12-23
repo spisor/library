@@ -2,10 +2,13 @@
 
 #include <string.h>
 
+#include "config_conversion.h"
 #include "json_members.h"
 
 #define TEXT_TYPE "text"
 #define SECRET_TYPE "secret"
+#define CHOICE_TYPE "choice"
+#define LIST_TYPE "list"
 
 static int fault_of(runtime_action_input_fault *fault, const char *action, const char *input, const char *problem,
                     const char *fix) {
@@ -15,20 +18,46 @@ static int fault_of(runtime_action_input_fault *fault, const char *action, const
 }
 
 static int is_input_type(const cJSON *type) {
-    return cJSON_IsString(type) &&
-           (strcmp(type->valuestring, TEXT_TYPE) == 0 || strcmp(type->valuestring, SECRET_TYPE) == 0);
+    static const char *const types[] = {TEXT_TYPE, SECRET_TYPE, CHOICE_TYPE, LIST_TYPE};
+    for (size_t index = 0; index < sizeof types / sizeof *types; index++) {
+        if (cJSON_IsString(type) && strcmp(type->valuestring, types[index]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_of_type(const cJSON *declaration, const char *wanted) {
+    const char *type = runtime_json_text(declaration, "type");
+    return type != NULL && strcmp(type, wanted) == 0;
+}
+
+/** Whether a choice, and nothing else, lists the texts it may be. */
+static int has_its_choices(const cJSON *declaration) {
+    const cJSON *choices = cJSON_GetObjectItemCaseSensitive(declaration, "choices");
+    return is_of_type(declaration, CHOICE_TYPE) ? cJSON_GetArraySize(choices) > 0 && runtime_are_setting_choices(choices)
+                                                : choices == NULL;
 }
 
 static int is_input_declaration(const cJSON *declaration, const char *action, runtime_action_input_fault *fault) {
     const cJSON *label = cJSON_GetObjectItemCaseSensitive(declaration, "label");
+    const cJSON *help = cJSON_GetObjectItemCaseSensitive(declaration, "help");
     const cJSON *optional = cJSON_GetObjectItemCaseSensitive(declaration, "optional");
     if (!cJSON_IsObject(declaration)) {
         return fault_of(fault, action, declaration->string, "as something other than a record",
                         "declare each input as a record, such as {\"type\": \"secret\"}");
     }
     if (!is_input_type(cJSON_GetObjectItemCaseSensitive(declaration, "type"))) {
-        return fault_of(fault, action, declaration->string, "with a type that is neither text nor secret",
-                        "declare the input's type as text or secret");
+        return fault_of(fault, action, declaration->string, "with a type that is none of text, secret, choice and list",
+                        "declare the input's type as text, secret, choice or list");
+    }
+    if (!has_its_choices(declaration)) {
+        return fault_of(fault, action, declaration->string, "with choices that are not a choice's list of texts",
+                        "list the texts a choice may be as its choices, and none on any other type");
+    }
+    if (help != NULL && !cJSON_IsString(help)) {
+        return fault_of(fault, action, declaration->string, "with a help that is not text",
+                        "declare the input's help as text, or leave it out");
     }
     if (label != NULL && !cJSON_IsString(label)) {
         return fault_of(fault, action, declaration->string, "with a label that is not text",
@@ -75,8 +104,7 @@ const cJSON *runtime_action_inputs(const cJSON *description, const char *action)
 }
 
 int runtime_is_secret_input(const cJSON *declaration) {
-    const char *type = runtime_json_text(declaration, "type");
-    return type != NULL && strcmp(type, SECRET_TYPE) == 0;
+    return is_of_type(declaration, SECRET_TYPE);
 }
 
 int runtime_is_blank(const char *text) {

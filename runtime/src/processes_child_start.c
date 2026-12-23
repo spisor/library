@@ -8,12 +8,14 @@
 #include "action_cancel.h"
 #include "action_inputs.h"
 #include "action_manifest.h"
+#include "action_setting.h"
 #include "exposed_input.h"
 #include "held_secrets.h"
 #include "hosts_layer_start.h"
 #include "json_service.h"
 #include "places.h"
 #include "process_run.h"
+#include "ready_inputs.h"
 #include "registry.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
@@ -48,44 +50,49 @@ static int places_agree(const runtime_child_action_request *request, cJSON **ref
 
 /**
  * What an action is given, `shown` on its run's command line as JSON and freed with cJSON_free, and `secrets`, an
- * object handed over through a pipe, NULL for an action that takes none.
+ * object handed over through a pipe, NULL for an action that takes none; and the plugin's `description` and the `input`
+ * without its secrets they were read from.
  */
 typedef struct given_input {
     char *shown;
     cJSON *secrets;
+    cJSON *description;
+    cJSON *input;
 } given_input;
 
 static void free_given(given_input *given) {
     cJSON_free(given->shown);
     runtime_free_secrets(given->secrets);
+    cJSON_Delete(given->input);
+    cJSON_Delete(given->description);
     memset(given, 0, sizeof *given);
 }
 
-/** Moves the secrets the installed manifest declares out of input into given; 0 with *refusal, or NULL out of memory. */
-static int take_secrets(const runtime_child_action_request *request, cJSON *input, given_input *given, cJSON **refusal) {
-    cJSON *description = runtime_installed_manifest(request->environment, request->loader_id, request->plugin, refusal);
+/** Readies input as description declares it and moves its secrets into given; 0 with *refusal, or NULL out of memory. */
+static int take_secrets(const runtime_child_action_request *request, const cJSON *description, cJSON *input,
+                        given_input *given, cJSON **refusal) {
     int out_of_memory = 0;
     if (description != NULL) {
         *refusal = runtime_missing_input_refusal(description, request->action, input, 1, &out_of_memory);
     }
-    if (*refusal != NULL || out_of_memory) {
-        cJSON_Delete(description);
+    if (*refusal != NULL || out_of_memory ||
+        (description != NULL && !runtime_ready_inputs(description, request->action, input, refusal))) {
         return 0;
     }
     int takes = description != NULL && runtime_takes_secrets(description, request->action);
     given->secrets = takes ? runtime_take_secret_inputs(description, request->action, input) : NULL;
-    int taken = description != NULL && (!takes || given->secrets != NULL);
-    cJSON_Delete(description);
-    return taken;
+    return description != NULL && (!takes || given->secrets != NULL);
 }
 
 /** Splits the request's input into given, for free_given; 0 with *refusal set, or with it NULL when memory runs out. */
 static int split_input(const runtime_child_action_request *request, given_input *given, cJSON **refusal) {
-    cJSON *input = runtime_input_object(request->input, refusal);
     memset(given, 0, sizeof *given);
-    int split = input != NULL && take_secrets(request, input, given, refusal);
-    given->shown = split ? cJSON_PrintUnformatted(input) : NULL;
-    cJSON_Delete(input);
+    given->input = runtime_input_object(request->input, refusal);
+    given->description = given->input == NULL ? NULL
+                                              : runtime_installed_manifest(request->environment, request->loader_id,
+                                                                           request->plugin, refusal);
+    int split = given->input != NULL && take_secrets(request, given->description, given->input, given, refusal);
+    given->shown = split ? cJSON_PrintUnformatted(given->input) : NULL;
     if (given->shown == NULL) {
         free_given(given);
         return 0;
@@ -247,6 +254,25 @@ static cJSON *run_given(const cJSON *layer, const char *result, const given_inpu
     return answer;
 }
 
+static int did_fail(const cJSON *answer) {
+    return answer == NULL || cJSON_HasObjectItem(answer, "failure");
+}
+
+/** run_given once the setting the action declares was changed, a change it added taken back when the run failed. */
+static cJSON *run_changing(const runtime_child_action_request *request, const cJSON *layer, const char *result,
+                           const given_input *given, cJSON **refusal) {
+    runtime_action_change change = {request->environment, request->loader_id, given->description, request->action,
+                                    given->input};
+    if (!runtime_make_action_change(&change, refusal)) {
+        return NULL;
+    }
+    cJSON *answer = run_given(layer, result, given, request->cancel, refusal);
+    if (did_fail(answer)) {
+        runtime_undo_action_change(&change);
+    }
+    return answer;
+}
+
 /** The run's answer once its cancel, when it has one, is its own; NULL with *refusal set as the run refuses. */
 static cJSON *run_holding_cancel(const runtime_child_action_request *request, cJSON **refusal) {
     int out_of_memory = 0;
@@ -262,7 +288,7 @@ static cJSON *run_holding_cancel(const runtime_child_action_request *request, cJ
         *refusal = runtime_refusal(RUNTIME_UNNAMED_RESULT_MESSAGE, RUNTIME_UNNAMED_RESULT_FIX);
     }
     layer = result == NULL ? NULL : action_layer(request, given.shown, result, refusal);
-    answer = layer == NULL ? NULL : run_given(layer, result, &given, request->cancel, refusal);
+    answer = layer == NULL ? NULL : run_changing(request, layer, result, &given, refusal);
     free_given(&given);
     cJSON_Delete(layer);
     spisor_memory_release(result);
