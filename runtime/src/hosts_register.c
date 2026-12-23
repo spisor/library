@@ -93,7 +93,8 @@ static runtime_command_request command_request(const runtime_hosts_registration_
                                        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "target")),
                                        cJSON_GetObjectItemCaseSensitive(command, "arguments"),
                                        NULL,
-                                       NULL};
+                                       NULL,
+                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(command, "takeOver"))};
     return request;
 }
 
@@ -121,15 +122,9 @@ static int add_name(cJSON *commands, const char *name) {
     return 1;
 }
 
-/**
- * Requests one command into answer's commands or refusedCommands; 0 with *refusal set when the host
- * requires a command and this one was refused, 0 with none when memory runs out.
- *
- * @implNote Only the runtime's refusal is recorded, and only for a host that can run without a command;
- * a host that requires one fails to start instead.
- */
+/** Requests one command into answer's commands or refusedCommands; 0 when memory runs out. */
 static int request_command(const runtime_hosts_registration_request *registration, const cJSON *identity,
-                           const cJSON *command, const char *home, cJSON *answer, cJSON **refusal) {
+                           const cJSON *command, const char *home, cJSON *answer) {
     spisor_refusal refused_by = SPISOR_INIT(spisor_refusal);
     char name[RUNTIME_COMMAND_NAME_SIZE];
     runtime_command_request request = command_request(registration, identity, command, home);
@@ -137,10 +132,6 @@ static int request_command(const runtime_hosts_registration_request *registratio
     cJSON *refused = status == SPISOR_OK ? NULL : runtime_refusal_of(&refused_by);
     spisor_refusal_release(&refused_by);
     int complete = status == SPISOR_OK && add_name(cJSON_GetObjectItemCaseSensitive(answer, "commands"), name);
-    if (refused != NULL && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(identity, "requiresCommand"))) {
-        *refusal = refused;
-        return 0;
-    }
     if (refused != NULL) {
         complete = add_refused(cJSON_GetObjectItemCaseSensitive(answer, "refusedCommands"), command, refused);
         cJSON_Delete(refused);
@@ -164,14 +155,33 @@ static cJSON *registered_answer(cJSON *registered) {
     return answer;
 }
 
+/** The first command refused, as why the host cannot start: it requires one and holds none. */
+static cJSON *left_without_command(const cJSON *answer) {
+    const cJSON *refused = cJSON_GetObjectItemCaseSensitive(answer, "refusedCommands")->child;
+    return runtime_refusal(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refused, "detail")),
+                           cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refused, "fix")));
+}
+
+static int lacks_its_command(const cJSON *identity, const cJSON *answer) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(identity, "requiresCommand")) &&
+           cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(answer, "commands")) == 0 &&
+           cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(answer, "refusedCommands")) > 0;
+}
+
+/** Requests every command; NULL with *refusal set when the host requires one and every one was refused. */
 static cJSON *request_commands(const runtime_hosts_registration_request *registration, const cJSON *identity,
                                const char *home, cJSON *answer, cJSON **refusal) {
     const cJSON *command;
     cJSON_ArrayForEach(command, cJSON_GetObjectItemCaseSensitive(identity, "commands")) {
-        if (!request_command(registration, identity, command, home, answer, refusal)) {
+        if (!request_command(registration, identity, command, home, answer)) {
             cJSON_Delete(answer);
             return NULL;
         }
+    }
+    if (lacks_its_command(identity, answer)) {
+        *refusal = left_without_command(answer);
+        cJSON_Delete(answer);
+        return NULL;
     }
     return answer;
 }

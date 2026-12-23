@@ -5,14 +5,15 @@
 #include "spisor/status.h"
 
 /**
- * Whether name is held on the PATH environment carries, the shim directory left out: on Windows
- * when <directory>/<name><extension> exists for an extension of PATHEXT (.COM;.EXE;.BAT;.CMD when
- * it is absent), or <directory>/<name> when name already ends in one; on POSIX when <directory>/<name>
+ * The first file on the PATH environment carries that name starts, freed, the shim directory left out: on Windows
+ * <directory>/<name><extension> for an extension of PATHEXT (.COM;.EXE;.BAT;.CMD when it is absent) or .PS1, which
+ * PowerShell runs first, or <directory>/<name> when name already ends in one; on POSIX <directory>/<name> when it
  * is an executable file. Variable names are matched ignoring case on Windows, as the OS does.
  * Entries that are empty or not absolute are skipped, so nothing depends on the current directory.
- * 0 with *out_of_memory set to 1 when memory ran out looking.
+ * NULL when there is none, with *out_of_memory set to 1 when memory ran out looking.
  */
-int runtime_commands_held_on_path(const cJSON *environment, const char *shims, const char *name, int *out_of_memory);
+char *runtime_command_holder_on_path(const cJSON *environment, const char *shims, const char *name,
+                                     int *out_of_memory);
 
 /** Which of the commands service's operations runtime_commands_serve serves. */
 typedef enum runtime_command_operation {
@@ -28,7 +29,8 @@ typedef enum runtime_command_operation {
 /**
  * One commands call for host under the absolute state, with what its operation reads: environment, an object of
  * variable names to values, home, name, target and arguments, an array of texts, for request and add; environment,
- * from and to for rename; name for delete. What an operation does not read is NULL.
+ * from and to for rename; name for delete; take_over whether the user approved a request taking its name over. What an
+ * operation does not read is NULL or 0.
  */
 typedef struct runtime_command_request {
     const char *state;
@@ -40,6 +42,7 @@ typedef struct runtime_command_request {
     const cJSON *arguments;
     const char *from;
     const char *to;
+    int take_over;
 } runtime_command_request;
 
 /**

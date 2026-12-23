@@ -680,6 +680,7 @@ typedef struct ecosystem_parts {
     runtime_variable *environment;
     runtime_install_choice *choices;
     const char **requested;
+    const char **approved_commands;
 } ecosystem_parts;
 
 static int take_parts(const host_ecosystem_call *call, ecosystem_parts *parts,
@@ -688,11 +689,14 @@ static int take_parts(const host_ecosystem_call *call, ecosystem_parts *parts,
     parts->environment = host_variables_of(call->environment, &argument->environment_count);
     parts->choices = choices_of(call->choices, &argument->choice_count);
     parts->requested = host_texts_of(call->requested, &argument->requested_count);
+    parts->approved_commands = host_texts_of(call->approved_commands, &argument->approved_command_count);
     argument->sources = parts->sources;
     argument->environment = parts->environment;
     argument->choices = parts->choices;
     argument->requested = parts->requested;
-    return parts->sources != NULL && parts->environment != NULL && parts->choices != NULL && parts->requested != NULL;
+    argument->approved_commands = parts->approved_commands;
+    return parts->sources != NULL && parts->environment != NULL && parts->choices != NULL &&
+           parts->requested != NULL && parts->approved_commands != NULL;
 }
 
 static void release_parts(ecosystem_parts *parts) {
@@ -700,6 +704,7 @@ static void release_parts(ecosystem_parts *parts) {
     spisor_memory_release(parts->environment);
     spisor_memory_release(parts->choices);
     spisor_memory_release(parts->requested);
+    spisor_memory_release(parts->approved_commands);
 }
 
 cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal) {
@@ -707,7 +712,7 @@ cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal) 
     runtime_install_ecosystem_argument argument = SPISOR_INIT(runtime_install_ecosystem_argument);
     runtime_install_ecosystem_answer report = SPISOR_INIT(runtime_install_ecosystem_answer);
     spisor_refusal declined = SPISOR_INIT(spisor_refusal);
-    ecosystem_parts parts = {NULL, NULL, NULL, NULL};
+    ecosystem_parts parts = {NULL, NULL, NULL, NULL, NULL};
     argument.portable = call->portable;
     argument.state = call->state;
     argument.cache = call->cache;

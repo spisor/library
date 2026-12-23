@@ -12,6 +12,7 @@
 #include "host_output.h"
 #include "install_by_name.h"
 #include "install_warning_report.h"
+#include "taken_commands.h"
 #include "terminal_question.h"
 
 #define CHOICE_REFUSAL_PREFIX "the choice"
@@ -91,9 +92,9 @@ static cJSON *choices_of(const cJSON *flags, char **problem) {
 }
 
 static cJSON *install_ecosystem(const host_context *context, const cJSON *sources, const cJSON *plugins,
-                                const cJSON *choices, cJSON **refusal) {
+                                const cJSON *choices, const cJSON *approved, cJSON **refusal) {
     host_ecosystem_call call = {context->portable, context->state, context->cache, context->environment,
-                                sources, choices, plugins};
+                                sources, choices, plugins, approved};
     return host_install_ecosystem(&call, refusal);
 }
 
@@ -112,6 +113,18 @@ static int merge_asked(cJSON *choices, const cJSON *report) {
     }
     cJSON_Delete(asked);
     return chosen;
+}
+
+/** Adds the command names the user has taken over, asked for on the terminal, to approved; whether there was any. */
+static int merge_approved(const host_context *context, cJSON *approved, const cJSON *report) {
+    cJSON *names = host_approve_taken_commands(context, cJSON_GetObjectItemCaseSensitive(report, "loaders"),
+                                               ask_on_the_terminal, NULL);
+    int any = cJSON_GetArraySize(names) > 0;
+    while (cJSON_GetArraySize(names) > 0) {
+        cJSON_AddItemToArray(approved, cJSON_DetachItemFromArray(names, 0));
+    }
+    cJSON_Delete(names);
+    return any;
 }
 
 /** boot.place for the context's cache: NULL when spisor-boot is in place, else its refusal. */
@@ -154,18 +167,23 @@ static int refuse_undone(const host_context *context, const cJSON *report) {
 }
 
 /**
- * Installs once with the flags' choices, then, when the report leaves applications missing and the
- * terminal answers, once more with what was chosen there.
+ * Installs once with the flags' choices, then, when the report leaves applications missing or a command name taken and
+ * the terminal answers, once more with what was chosen there.
  *
  * @implNote A refusal of a choice is the command line's misuse, a flag naming an application or method
  * install does not offer, so it exits 2 with the usage as any misused flag does.
  */
-static int install_through(const host_context *context, const cJSON *sources, const cJSON *plugins, cJSON *choices) {
+static int install_through(const host_context *context, const cJSON *sources, const cJSON *plugins, cJSON *choices,
+                           cJSON *approved) {
     cJSON *refusal = NULL;
-    cJSON *report = install_ecosystem(context, sources, plugins, choices, &refusal);
+    cJSON *report = install_ecosystem(context, sources, plugins, choices, approved, &refusal);
     if (report != NULL && merge_asked(choices, report)) {
         cJSON_Delete(report);
-        report = install_ecosystem(context, sources, plugins, choices, &refusal);
+        report = install_ecosystem(context, sources, plugins, choices, approved, &refusal);
+    }
+    if (report != NULL && merge_approved(context, approved, report)) {
+        cJSON_Delete(report);
+        report = install_ecosystem(context, sources, plugins, choices, approved, &refusal);
     }
     if (report == NULL) {
         const char *message = host_text(refusal, "message");
@@ -191,7 +209,8 @@ static int install_through(const host_context *context, const cJSON *sources, co
 #define OPTION_ACCEPT_REWRITE 5
 #define OPTION_ACCEPT_NUMBER 6
 #define OPTION_ACCEPT_AT 7
-#define OPTION_COUNT 8
+#define OPTION_TAKE_COMMAND 8
+#define OPTION_COUNT 9
 
 static int installs_from_catalog(const host_option *options) {
     const char *catalog = host_last_value(&options[OPTION_CATALOG]);
@@ -199,6 +218,8 @@ static int installs_from_catalog(const host_option *options) {
     int misused = 0;
     cJSON *sources = catalog == NULL ? NULL : sources_of(catalog, &misused);
     cJSON *choices = sources == NULL ? NULL : choices_of(options[OPTION_APPLICATION].values, &problem);
+    cJSON *approved = options[OPTION_TAKE_COMMAND].values == NULL ? cJSON_CreateArray()
+                                                                 : cJSON_Duplicate(options[OPTION_TAKE_COMMAND].values, 1);
     int code = HOST_EXIT_DONE;
     if (catalog == NULL) {
         code = host_misuse("--catalog <path or url> is required");
@@ -206,17 +227,18 @@ static int installs_from_catalog(const host_option *options) {
         const char *parts[3] = {"--catalog ", catalog, " is neither an https url nor a local path"};
         problem = runtime_cache_text(parts, 3);
         code = host_misuse(problem == NULL ? catalog : problem);
-    } else if (choices == NULL) {
+    } else if (choices == NULL || approved == NULL) {
         code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else {
         host_context context;
         cJSON *refusal = NULL;
         code = host_open_context(&context, &refusal)
-                   ? install_through(&context, sources, options[OPTION_PLUGIN].values, choices)
+                   ? install_through(&context, sources, options[OPTION_PLUGIN].values, choices, approved)
                    : host_refuse(refusal);
         host_close_context(&context);
     }
     spisor_memory_release(problem);
+    cJSON_Delete(approved);
     cJSON_Delete(choices);
     cJSON_Delete(sources);
     return code;
@@ -263,7 +285,7 @@ static int installs_by_name(const host_option *options) {
 }
 
 int host_command_install(int count, char **arguments) {
-    host_option options[OPTION_COUNT] = {{"catalog", NULL}, {"plugin", NULL}, {"application", NULL}, {"name", NULL}, {"accept", NULL}, {"accept-rewrite", NULL}, {"accept-number", NULL}, {"accept-at", NULL}};
+    host_option options[OPTION_COUNT] = {{"catalog", NULL}, {"plugin", NULL}, {"application", NULL}, {"name", NULL}, {"accept", NULL}, {"accept-rewrite", NULL}, {"accept-number", NULL}, {"accept-at", NULL}, {"take-command", NULL}};
     char *problem = NULL;
     int code = HOST_EXIT_DONE;
     if (!host_parse_options(count, arguments, options, OPTION_COUNT, NULL, &problem)) {

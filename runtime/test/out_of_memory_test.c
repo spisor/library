@@ -828,7 +828,7 @@ static void command_argument_of(runtime_command_argument *argument, const char *
     argument->environment_count = 3;
 }
 
-/** Asks for cc as namer while commander holds an active cc, so the answer falls back to cc2. */
+/** Asks for ccl as namer while commander holds an active cc. */
 static spisor_status request_a_command(void) {
     const runtime_commands_definition *commands = runtime_commands_definition_of();
     runtime_variable environment[] = {
@@ -839,9 +839,9 @@ static spisor_status request_a_command(void) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     char target[1300];
     spisor_status status;
-    command_argument_of(&argument, "cc", target, sizeof target, environment);
+    command_argument_of(&argument, "ccl", target, sizeof target, environment);
     status = commands->request(commands->context, &argument, &answer, &refusal);
-    if (status == SPISOR_OK && (answer.name == NULL || strcmp(answer.name, "cc2") != 0)) {
+    if (status == SPISOR_OK && (answer.name == NULL || strcmp(answer.name, "ccl") != 0)) {
         status = SPISOR_REFUSED;
     }
     status = empty_unless_answered(status, &answer, sizeof answer);

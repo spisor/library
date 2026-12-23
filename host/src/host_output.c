@@ -14,12 +14,14 @@
 
 #define USAGE                                                                                                         \
     "usage: spisor-host [--refused-exit <code>] <command>\n"                                                                                                        \
-    "  spisor-host install --catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]...\n"       \
+    "  spisor-host install --catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]... "        \
+    "[--take-command <name>]...\n"                                                                                    \
     "  spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>] "\
     "[--accept-number <account>=<number>,...] [--accept-at <place>,...]\n"                                                                                     \
     "  spisor-host status\n"                                                                                          \
     "  spisor-host update\n"                                                                                          \
     "  spisor-host remove <host-id>\n"                                                                                \
+    "  spisor-host open <loader-id> [-- arguments for the application | words]...\n"                                  \
     "  spisor-host launch <loader-id> [arguments for the application]...\n"                                           \
     "  spisor-host action <host-id> <plugin> <action> [--input <name>=<value>]...\n"                                  \
     "    (a secret is never given as --input: it is asked for, or read from standard input when that is no terminal)\n" \
