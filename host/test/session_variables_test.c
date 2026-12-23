@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "session_compaction.h"
 #include "session_variables.h"
 
 /**
@@ -255,7 +256,66 @@ static void what_a_late_provider_offers_counts_with_the_assumed_window_until_it_
     expect_open("[\"large\"]", 0, "big 1000000");
 }
 
+#define COMPACTING                                                                                                    \
+    "{\"application\": {\"label\": \"Acme\", \"proxy\": {\"modelVariables\": {\"listing\": \"/models\", "                \
+    "\"window\": {\"variable\": \"ACME_WINDOW\", \"member\": \"size\", \"assumed\": 60000, "                               \
+    "\"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", \"below\": 1, \"share\": 0.25, \"most\": 1}, "      \
+    "\"compaction\": {\"variable\": \"ACME_SHORTEN\", \"least\": 100000, \"kept\": 33000, \"unneededFrom\": 400000, "    \
+    "\"percentVariable\": \"ACME_PERCENT\", \"percentKept\": 20000}}}}}}"
+#define TOLD(id, tokens)                                                                                              \
+    "Acme shortens a conversation on your own login once it holds about " tokens " tokens, so that " id " can take "  \
+    "over from it: for longer ones put a model with a larger context there, or set ACME_SHORTEN yourself"
+
+/**
+ * Expects the window and the percentage the application is to shorten its conversations at, and what the user reads, with
+ * the models of `own_login`, {slot: ids}, beside the own login; the front door lists every one of them.
+ */
+static void expect_shortened(const char *own_login_json, const char *environment_json, const char *expected, const char *warned) {
+    cJSON *own_login = cJSON_Parse(own_login_json);
+    cJSON *environment = cJSON_Parse(environment_json);
+    cJSON *standard = cJSON_Parse(COMPACTING);
+    cJSON *mapped = cJSON_Parse("[\"tiny\", \"small\", \"brief\", \"even\", \"huge\"]");
+    cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"tiny\", \"size\": 8000}, {\"id\": \"small\", \"size\": 65536}, "
+                                 "{\"id\": \"brief\", \"size\": 131072, \"reply\": 8192}, {\"id\": \"even\", \"size\": 200000}, "
+                                 "{\"id\": \"huge\", \"size\": 1000000}]}");
+    cJSON *warnings = cJSON_CreateArray();
+    session_models models = {mapped, "even", 0, NULL, 0, 0, 0, own_login};
+    session_facts facts = {&models, "the map", {listing, NULL}, FRONT_DOOR, 1, NULL, 0};
+    char added[128];
+    CHECK(standard != NULL && listing != NULL && host_add_compaction(environment, standard, &facts, warnings));
+    const char *window = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_SHORTEN"));
+    const char *percent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_PERCENT"));
+    const char *warning = cJSON_GetStringValue(cJSON_GetArrayItem(warnings, 0));
+    snprintf(added, sizeof added, "%s %s", window == NULL ? "none" : window, percent == NULL ? "none" : percent);
+    check_text(added, expected, own_login_json);
+    check_text(warning == NULL ? "nothing" : warning, warned, own_login_json);
+    cJSON_Delete(warnings);
+    cJSON_Delete(listing);
+    cJSON_Delete(mapped);
+    cJSON_Delete(standard);
+    cJSON_Delete(environment);
+    cJSON_Delete(own_login);
+}
+
+static void a_conversation_on_the_own_login_stays_short_enough_for_who_takes_over(void) {
+    expect_shortened("{\"opus\": [\"even\"]}", "{}", "170000 none", TOLD("even", "137000"));
+    expect_shortened("{\"opus\": [\"brief\"]}", "{}", "142880 none", TOLD("brief", "109000"));
+    expect_shortened("{\"opus\": [\"small\"]}", "{}", "100000 45", TOLD("small", "36000"));
+    expect_shortened("{\"opus\": [\"huge\", \"even\"], \"sonnet\": [\"brief\"]}", "{}", "142880 none", TOLD("brief", "109000"));
+    expect_shortened("{\"opus\": [\"tiny\"]}", "{}", "100000 1", TOLD("tiny", "1"));
+}
+
+static void nothing_shortens_a_conversation_that_needs_it_not(void) {
+    expect_shortened("{}", "{}", "none none", "nothing");
+    expect_shortened("{\"opus\": []}", "{}", "none none", "nothing");
+    expect_shortened("{\"opus\": [\"huge\"]}", "{}", "none none", "nothing");
+    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_SHORTEN\": \"900000\"}", "900000 none", "nothing");
+    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_PERCENT\": \"30\"}", "100000 30", TOLD("small", "36000"));
+}
+
 int main(void) {
+    a_conversation_on_the_own_login_stays_short_enough_for_who_takes_over();
+    nothing_shortens_a_conversation_that_needs_it_not();
     what_a_late_provider_offers_counts_with_the_assumed_window_until_it_is_known();
     a_model_nobody_mapped_that_shrinks_the_session_is_named_with_where_to_choose();
     a_model_not_listed_yet_counts_as_at_an_earlier_start();

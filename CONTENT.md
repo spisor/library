@@ -423,6 +423,13 @@ user's environment holds no variable of that name, an empty one included, so the
   gets `window.output.variable`: `share` of the window, never over what the listing holds for that model under
   `output.member` nor `most`, since an application keeps room for a whole reply free. A model whose window is under
   `usableFrom` is named as too small for the application.
+- **Where a conversation on the application's own login is shortened** (`window.compaction`), once models stand beside that
+  login in the map. The application asks the login for a model it knows and goes by that model's context whatever
+  `window.variable` says, so a conversation would outgrow whoever is to take over. It is told to shorten it while the smallest
+  of those models still has room for it and a reply, and the user is told from how many tokens on. `variable` takes the
+  window it shortens `kept` tokens before, at least `least`; `percentVariable`, for a smaller model, the part of `least` without
+  its last `percentKept` that may be filled. From `unneededFrom` on it does so by itself and is handed nothing, and either variable
+  the user set stands (`src/session_compaction.c`).
 - **`sessionVariables.variables`**, when a provider serves the session, each switched by the loader's setting
   `variables.<name>`, true or false, and by `sessionVariables.default` for a user who set none. Those that
   `sessionVariables.onlyWithPlaceholder` names hold by that default only for an application handed the front door's

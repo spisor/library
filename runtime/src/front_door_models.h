@@ -14,7 +14,8 @@ typedef struct runtime_front_door_places {
 /**
  * What a launch learns of the user's model map: every model id of it that can be sent, each once, {slot: the model its
  * first entry names} for each slot handed, where the map is kept, as the user is told it, freed, NULL when no map was
- * looked for, and {slot: true} for each slot that holds the application's own login, whose models are never handed.
+ * looked for, and {slot: the ids of the models beside it} for each slot that holds the application's own login, whose models
+ * are never handed.
  * Made with runtime_mapped_models_init, ended with runtime_mapped_models_end.
  */
 typedef struct runtime_mapped_models {
