@@ -61,7 +61,7 @@ static void expect_told(const char *list_json, const char *enabled, int is_mappe
 }
 
 #define BARE "{\"planned\": {\"door\": {\"language\": \"c\", \"provides\": [\"acme.door\"]}}, \"missing\": {}}"
-#define NEAR "{\"planned\": {\"near\": {\"language\": \"c\", \"provides\": [\"acme.provider\"]}}, \"missing\": {}}"
+#define NEAR_PROVIDER "{\"planned\": {\"near\": {\"language\": \"c\", \"provides\": [\"acme.provider\"]}}, \"missing\": {}}"
 #define GHOST "{\"planned\": {\"door\": {\"language\": \"c\", \"provides\": [\"acme.door\"]}}, \"missing\": {\"ghost\": true}}"
 #define DOOR "\"door\": \"1.0.0\""
 #define ON(id) "{\"plugins\": {\"door\": {\"enabled\": true}, \"" id "\": {\"enabled\": true}}}"
@@ -79,7 +79,7 @@ static void a_window_says_where_its_prompts_go(void) {
                 "that, close every window of acme-loader and start again",
                 "two enabled since");
     expect_told(BARE, both, 1, "nothing", "a model is mapped, so nothing goes there");
-    expect_told(NEAR, both, 0, "nothing", "the session has a provider");
+    expect_told(NEAR_PROVIDER, both, 0, "nothing", "the session has a provider");
     expect_told_with(GHOST, "{" DOOR "}", ON("ghost"), 0,
                 "ghost is enabled and not installed, so a prompt no other provider answers is refused: install it or disable "
                 "it, then close every window of acme-loader and start again",
