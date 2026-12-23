@@ -49,9 +49,9 @@ static void expect_fault(const char *manifest, const char *input, const char *pr
 static void refuses_inputs_that_do_not_say_plainly_whether_they_are_secret(void) {
     expect_fault(KEYED("[]"), NULL, "with inputs that are not a record");
     expect_fault(KEYED("{\"key\":\"secret\"}"), "key", "as something other than a record");
-    expect_fault(KEYED("{\"key\":{}}"), "key", "with a type that is neither text nor secret");
+    expect_fault(KEYED("{\"key\":{}}"), "key", "with a type that is none of text, secret, choice and list");
     expect_fault(KEYED("{\"ok\":{\"type\":\"text\"},\"key\":{\"type\":\"Secret\"}}"), "key",
-                 "with a type that is neither text nor secret");
+                 "with a type that is none of text, secret, choice and list");
     expect_fault(KEYED("{\"key\":{\"type\":\"secret\",\"label\":1}}"), "key", "with a label that is not text");
     expect_fault(KEYED("{\"key\":{\"type\":\"secret\",\"optional\":\"no\"}}"), "key",
                  "with an optional that is neither true nor false");
