@@ -18,6 +18,7 @@
 #include "changes.h"
 #include "definition_support.h"
 #include "directory_tree.h"
+#include "file_stream.h"
 #include "hosts_lock.h"
 #include "json_service.h"
 #include "paths.h"
@@ -408,36 +409,50 @@ static char *extension_file(const char *directory, const char *name, const char 
     return NULL;
 }
 
-/** The file in directory that name starts, by an extension or by its own; NULL when there is none. */
-static char *holder_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
-    int named_with_extension = 0;
+/** Adds the file extension_file finds to files; 0 when memory runs out. */
+static int add_extension_file(cJSON *files, const char *directory, const char *name, const char *extension,
+                              size_t length) {
+    int out_of_memory = 0;
+    char *path = extension_file(directory, name, extension, length, &out_of_memory);
+    int added = !out_of_memory && (path == NULL || cJSON_AddItemToArray(files, cJSON_CreateString(path)));
+    spisor_memory_release(path);
+    return added;
+}
+
+/**
+ * Adds every file in directory that name starts, the one cmd runs first; 0 when memory runs out.
+ *
+ * @implNote A program beside files with an extension often keeps one without, which a POSIX shell on Windows starts, so
+ * that one counts beside them and never alone.
+ */
+static int add_files_in(cJSON *files, const char *directory, const char *name, const char *extensions) {
+    int before = cJSON_GetArraySize(files);
+    int is_whole = 0;
+    int added = 1;
     const char *start = extensions;
-    *out_of_memory = 0;
-    while (*start != '\0') {
+    while (added && *start != '\0') {
         const char *end = strchr(start, ';');
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
-        char *holder = length == 0 ? NULL : extension_file(directory, name, start, length, out_of_memory);
-        if (holder != NULL || *out_of_memory) {
-            return holder;
-        }
-        named_with_extension |= ends_with_extension(name, start, length);
+        added = length == 0 || add_extension_file(files, directory, name, start, length);
+        is_whole |= ends_with_extension(name, start, length);
         start = end == NULL ? start + length : end + 1;
     }
-    return extension_file(directory, name, named_with_extension ? "" : POWERSHELL_EXTENSION,
-                          named_with_extension ? 0 : sizeof POWERSHELL_EXTENSION - 1, out_of_memory);
+    if (added && !is_whole) {
+        added = add_extension_file(files, directory, name, POWERSHELL_EXTENSION, sizeof POWERSHELL_EXTENSION - 1);
+    }
+    return added && (is_whole || cJSON_GetArraySize(files) > before ? add_extension_file(files, directory, name, "", 0) : 1);
 }
 #else
-static char *holder_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
+/** Adds the executable name of directory; 0 when memory runs out. */
+static int add_files_in(cJSON *files, const char *directory, const char *name, const char *extensions) {
     (void)extensions;
     char *path = runtime_joined(directory, name);
-    *out_of_memory = path == NULL;
     struct stat status;
-    if (path != NULL && stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
-        (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0) {
-        return path;
-    }
+    int is_program = path != NULL && stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
+                     (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0;
+    int added = path != NULL && (!is_program || cJSON_AddItemToArray(files, cJSON_CreateString(path)));
     spisor_memory_release(path);
-    return NULL;
+    return added;
 }
 #endif
 
@@ -464,25 +479,49 @@ static char *path_directory(const char *start, size_t length, int *out_of_memory
     return directory;
 }
 
-char *runtime_command_holder_on_path(const cJSON *environment, const char *shims, const char *name,
-                                     int *out_of_memory) {
+/** The files on the PATH that start name, those that come before the shims' folder alone when is_ahead; NULL out of memory. */
+static cJSON *files_on_path(const cJSON *environment, const char *shims, const char *name, int is_ahead) {
     const char *search = environment_value(environment, "PATH");
     const char *extensions = environment_value(environment, "PATHEXT");
     extensions = extensions == NULL || extensions[0] == '\0' ? DEFAULT_PATH_EXTENSIONS : extensions;
-    char *holder = NULL;
-    *out_of_memory = 0;
+    cJSON *files = cJSON_CreateArray();
+    int out_of_memory = files == NULL;
+    int is_over = 0;
     const char *start = search == NULL ? "" : search;
-    while (holder == NULL && !*out_of_memory && *start != '\0') {
+    while (!is_over && !out_of_memory && *start != '\0') {
         const char *end = strchr(start, PATH_LIST_SEPARATOR);
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
-        char *directory = path_directory(start, length, out_of_memory);
-        holder = directory != NULL && !runtime_change_paths_equal(directory, shims)
-                     ? holder_in(directory, name, extensions, out_of_memory)
-                     : NULL;
+        char *directory = path_directory(start, length, &out_of_memory);
+        int is_shims = directory != NULL && runtime_change_paths_equal(directory, shims);
+        is_over = is_shims && is_ahead;
+        if (directory != NULL && !is_shims) {
+            out_of_memory = !add_files_in(files, directory, name, extensions);
+        }
         spisor_memory_release(directory);
         start = end == NULL ? start + length : end + 1;
     }
+    if (out_of_memory) {
+        cJSON_Delete(files);
+        return NULL;
+    }
+    return files;
+}
+
+char *runtime_command_holder_on_path(const cJSON *environment, const char *shims, const char *name,
+                                     int *out_of_memory) {
+    cJSON *files = files_on_path(environment, shims, name, 0);
+    const char *first = files == NULL || files->child == NULL ? NULL : files->child->valuestring;
+    char *holder = first == NULL ? NULL : spisor_memory_allocate(strlen(first) + 1);
+    if (holder != NULL) {
+        strcpy(holder, first);
+    }
+    *out_of_memory = files == NULL || (first != NULL && holder == NULL);
+    cJSON_Delete(files);
     return holder;
+}
+
+cJSON *runtime_command_files_ahead(const cJSON *environment, const char *shims, const char *name) {
+    return RUNTIME_HOST_IS_WINDOWS ? files_on_path(environment, shims, name, 1) : cJSON_CreateArray();
 }
 
 static cJSON *commands_of(const cJSON *registration) {
@@ -916,9 +955,38 @@ static int remove_shim(command_call *call, const char *name) {
     return 1;
 }
 
-#define TAKE_OVER_FIX "install again with --take-command naming it to take it over, or leave it as it is"
+#define TAKE_OVER_FIX RUNTIME_TAKE_COMMAND_FIX
+
+/** The name the host's record keeps the file moved from path under, borrowed; NULL when it moved none from there. */
+static const char *kept_aside(const command_call *call, const char *path) {
+    const cJSON *change;
+    cJSON_ArrayForEach(change, cJSON_GetObjectItemCaseSensitive(call->registration, "changes")) {
+        const char *kind = runtime_json_text(change, "kind");
+        const char *moved = kind != NULL && strcmp(kind, "moved-file") == 0 ? runtime_json_text(change, "path") : NULL;
+        if (moved != NULL && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "reversed")) &&
+            runtime_change_paths_equal(moved, path)) {
+            return runtime_json_text(change, "aside");
+        }
+    }
+    return NULL;
+}
+
+/** Moves holder over the file its program had there before, under the record of that one, so the newer comes back. */
+static int move_over_kept(command_call *call, const char *holder, const char *aside) {
+    spisor_status moved = runtime_move_file_over(holder, aside);
+    if (moved == SPISOR_OK) {
+        return 1;
+    }
+    return moved == SPISOR_OUT_OF_MEMORY
+               ? out_of_memory(call)
+               : refuse(call, "fix the cause and ask for the command again", "%s could not be moved aside", holder);
+}
 
 static int move_aside(command_call *call, const char *holder) {
+    const char *kept = kept_aside(call, holder);
+    if (kept != NULL) {
+        return move_over_kept(call, holder, kept);
+    }
     cJSON *change = change_of("moved-file", "path", holder);
     size_t size = strlen(holder) + sizeof ASIDE_SUFFIX;
     char *aside = spisor_memory_allocate(size);
@@ -934,22 +1002,28 @@ static int move_aside(command_call *call, const char *holder) {
 }
 
 /**
- * Makes the requested name the call's: free, or, once the user approved it, held by nothing but files on the PATH.
+ * Moves each file that starts name before the shims do out of the way, recorded, so removing the host puts it back.
  *
- * @implNote The shim folder stands last on a Windows PATH and first on a POSIX one, so only Windows has files to move
- * out of the way; each is moved and recorded, so removing the host puts it back.
+ * @implNote The shim folder stands last on a Windows PATH and first on a POSIX one, so only Windows has files to move.
  */
+static int clear_the_way(command_call *call, const char *name) {
+    cJSON *files = runtime_command_files_ahead(call->request->environment, call->shims, name);
+    int cleared = files != NULL || out_of_memory(call);
+    const cJSON *file;
+    cJSON_ArrayForEach(file, files) {
+        cleared = cleared && move_aside(call, file->valuestring) && load_registration(call);
+    }
+    cJSON_Delete(files);
+    return cleared;
+}
+
+/** Makes the requested name the call's: free, or, once the user approved it, held by nothing but files on the PATH. */
 static int claim_name(command_call *call, const char *requested) {
     char *holder = NULL;
     int claimed = look_for_holder(call, requested, TAKE_OVER_FIX, &holder);
-    if (claimed && holder != NULL && !call->request->take_over) {
-        claimed = refuse_held(call, TAKE_OVER_FIX, requested, holder);
-    }
-    while (claimed && holder != NULL && RUNTIME_HOST_IS_WINDOWS) {
-        claimed = move_aside(call, holder);
-        spisor_memory_release(holder);
-        holder = NULL;
-        claimed = claimed && look_for_holder(call, requested, TAKE_OVER_FIX, &holder);
+    if (claimed && holder != NULL) {
+        claimed = call->request->take_over ? clear_the_way(call, requested)
+                                           : refuse_held(call, TAKE_OVER_FIX, requested, holder);
     }
     spisor_memory_release(holder);
     snprintf(call->name, sizeof call->name, "%s", requested);
@@ -1001,7 +1075,7 @@ static int answer_existing(command_call *call, cJSON *entry) {
     }
     snprintf(call->name, sizeof call->name, "%s", runtime_json_text(entry, "name"));
     call->answers_name = 1;
-    return make_shim(call, call->name);
+    return (!call->request->take_over || clear_the_way(call, call->name)) && make_shim(call, call->name);
 }
 
 static int give_new_command(command_call *call, const char *requested, const char *owner) {

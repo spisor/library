@@ -338,6 +338,8 @@ typedef struct host_world {
     const char *application_exit_code;
     const char *interface_exit_code;
     int terminal_attached;
+    /** What the environment calls the terminal, NULL for nothing. */
+    const char *terminal;
 } host_world;
 
 static inline void start_world_at(host_world *world, const char *suite, const char *label) {
@@ -362,6 +364,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->application_exit_code = NULL;
     world->interface_exit_code = NULL;
     world->terminal_attached = 0;
+    world->terminal = NULL;
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK && spisor_make_directories(world->signals) == SPISOR_OK &&
           spisor_make_directories(world->streams) == SPISOR_OK);
 }
@@ -440,6 +443,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->interface_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_INTERFACE_EXIT_CODE", world->interface_exit_code);
+    }
+    if (world->terminal != NULL) {
+        cJSON_AddStringToObject(environment, "TERM", world->terminal);
     }
     if (world->terminal_attached) {
         cJSON_AddStringToObject(environment, "SPISOR_TEST_TERMINAL_ATTACHED", "1");

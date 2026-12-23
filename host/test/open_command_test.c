@@ -110,6 +110,18 @@ static void without_a_terminal_a_bare_command_is_the_application(void) {
     finish_world(&world);
 }
 
+/** A terminal that calls itself dumb moves no cursor, so nothing could be drawn on it. */
+static void a_terminal_that_cannot_be_drawn_on_starts_the_application(void) {
+    host_world world;
+    program run;
+    install_open_world(&world, "dumb", NULL);
+    world.terminal = "dumb";
+    expect_exit(open_bare(&world, &run, "0", "6"), 6, &run, "a bare command on a dumb terminal");
+    CHECK(never_started(&world, "ui") && !never_started(&world, "bare"));
+    program_free(&run);
+    finish_world(&world);
+}
+
 static void an_install_without_an_interface_starts_the_application(void) {
     host_world world;
     program run;
@@ -269,6 +281,12 @@ static void only_a_yes_for_that_name_approves_taking_it(void) {
     CHECK(approved_with(&context, loaders, "y", &script) == 1 && script.asked == 1);
     expect_contains(script.question, FIRST_COMMAND, "asks for the name");
     expect_contains(script.question, world.bin, "names what it starts now");
+#if defined(_WIN32)
+    expect_contains(script.question, "renamed for that:\n  ", "names the files it would move");
+    expect_contains(script.question, FIRST_COMMAND ".exe\nThey", "names nothing else");
+#else
+    expect_contains(script.question, "What it starts now is kept", "says that nothing is moved");
+#endif
     CHECK(approved_with(&context, loaders, "YES", &script) == 1);
     CHECK(approved_with(&context, loaders, "", &script) == 0 && script.asked == 1);
     CHECK(approved_with(&context, loaders, "no", &script) == 0);
@@ -279,11 +297,58 @@ static void only_a_yes_for_that_name_approves_taking_it(void) {
     finish_world(&world);
 }
 
+#if !defined(_WIN32)
+/** A run without a window has a terminal it can open too, where nobody ever answers. */
+static void nothing_is_asked_where_nobody_sees_it(void) {
+    host_world world;
+    program run;
+    long pid = 0;
+    cJSON_Delete(install_two_commands(&world, "unseen"));
+    char *index = index_path_of(&world.base);
+    const char *arguments[] = {"install", "--catalog", index, NULL};
+    expect_exit(run_in_a_session(&world, &run, arguments, &pid, 0), 0, &run, "an install nobody sees");
+    expect_contains(run.err, FIRST_COMMAND " does not start " LOADER_ID, "says who does not answer");
+    expect_contains(run.err, "--take-command", "says how it is taken");
+    CHECK(!has_command(&world, FIRST_COMMAND));
+    spisor_memory_release(index);
+    program_free(&run);
+    finish_world(&world);
+}
+#else
+/** A program that wrote its file again answers the name, which the report says and --take-command changes. */
+static void a_name_taken_back_is_said_and_taken_again(void) {
+    host_world world;
+    program run;
+    cJSON_Delete(install_two_commands(&world, "back"));
+    char *index = index_path_of(&world.base);
+    const char *taking[] = {"install", "--catalog", index, "--take-command", FIRST_COMMAND, NULL};
+    CHECK(world_run(&world, &run, taking, NULL) == 0);
+    program_free(&run);
+    place_program(&world, FIRST_COMMAND);
+    CHECK(world_run(&world, &run, (const char *const[]){"install", "--catalog", index, NULL}, NULL) == 0);
+    cJSON *report = parsed(run.out);
+    const cJSON *loader = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(report, "loaders"), 0);
+    expect_json(cJSON_GetObjectItemCaseSensitive(loader, "commands"), "[\"" SECOND_COMMAND "\"]", "what is its own");
+    expect_contains(run.err, world.bin, "says who answers");
+    cJSON_Delete(report);
+    program_free(&run);
+    CHECK(world_run(&world, &run, taking, NULL) == 0);
+    report = parsed(run.out);
+    loader = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(report, "loaders"), 0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(loader, "commands")) == 2);
+    cJSON_Delete(report);
+    program_free(&run);
+    spisor_memory_release(index);
+    finish_world(&world);
+}
+#endif
+
 int main(void) {
     a_bare_command_shows_the_interface_and_starts_nothing_else_when_the_user_leaves();
     starting_from_the_interface_runs_the_application_and_answers_its_exit_code();
     an_interface_that_fails_answers_its_own_exit_code_and_starts_nothing();
     without_a_terminal_a_bare_command_is_the_application();
+    a_terminal_that_cannot_be_drawn_on_starts_the_application();
     an_install_without_an_interface_starts_the_application();
     words_that_are_not_the_loaders_reach_the_application_unchanged();
     the_loaders_word_opens_a_screen_and_starts_no_application();
@@ -291,5 +356,10 @@ int main(void) {
     a_taken_name_is_left_out_and_said_and_the_other_works();
     a_taken_name_is_taken_over_once_named();
     only_a_yes_for_that_name_approves_taking_it();
+#if !defined(_WIN32)
+    nothing_is_asked_where_nobody_sees_it();
+#else
+    a_name_taken_back_is_said_and_taken_again();
+#endif
     return check_summary("open_command_test");
 }
