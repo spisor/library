@@ -262,6 +262,25 @@ static void a_command_that_could_not_be_taken_is_an_install_left_undone(void) {
     finish_world(&world);
 }
 
+/** A name no loader has is a slip of the user's, so nothing is installed and the names there are are told. */
+static void a_command_nobody_has_is_refused_before_anything_is_installed(void) {
+    host_world world;
+    program run;
+    start_world_at(&world, "open", "unknown-command");
+    install_fake_application(&world);
+    list_launch_catalog(&world, "[\"" FIRST_COMMAND "\", \"" SECOND_COMMAND "\"]", 0);
+    char *index = index_path_of(&world.base);
+    const char *arguments[] = {"install", "--catalog", index, "--take-command", "frstcmd", NULL};
+    expect_exit(world_run(&world, &run, arguments, NULL), 2, &run, "a command nobody has");
+    expect_contains(run.err, "frstcmd", "names the slip");
+    expect_contains(run.err, FIRST_COMMAND ", " SECOND_COMMAND, "names the commands there are");
+    CHECK(!has_command(&world, SECOND_COMMAND) && !exists_in(world.base.state, "hosts/" LOADER_ID ".json"));
+    CHECK(!exists_in(world.base.portable, "settings.json"));
+    spisor_memory_release(index);
+    program_free(&run);
+    finish_world(&world);
+}
+
 typedef struct scripted {
     const char *answer;
     char question[1024];
@@ -372,6 +391,7 @@ int main(void) {
     a_taken_name_is_left_out_and_said_and_the_other_works();
     a_taken_name_is_taken_over_once_named();
     a_command_that_could_not_be_taken_is_an_install_left_undone();
+    a_command_nobody_has_is_refused_before_anything_is_installed();
     only_a_yes_for_that_name_approves_taking_it();
 #if !defined(_WIN32)
     nothing_is_asked_where_nobody_sees_it();

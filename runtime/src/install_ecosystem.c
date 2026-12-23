@@ -494,6 +494,7 @@ static int install_all(ecosystem *install, cJSON **refusal) {
                           : NULL;
     install->run.values = install->values;
     if (install->values == NULL || !runtime_may_install(&install->run, refusal) ||
+        !runtime_install_knows_commands(&install->run, refusal) ||
         !runtime_start_draft(&install->run, refusal) ||
         !runtime_install_resolve_applications(&install->run, refusal) || !note_call(install) || !store_all(install)) {
         return 0;

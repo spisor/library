@@ -49,6 +49,13 @@ typedef struct runtime_install_run {
 int runtime_install_resolve_applications(runtime_install_run *run, cJSON **refusal);
 
 /**
+ * Whether a loader of the catalog asks for each command the user approved taking over; 0 with *refusal naming the first
+ * none asks for and the commands there are, or with none when memory runs out. One is not refused while a loader's
+ * commands cannot be read, which the install then reports.
+ */
+int runtime_install_knows_commands(const runtime_install_run *run, cJSON **refusal);
+
+/**
  * Registers loader id at version, installed in run's cache, as install registers it: its application
  * from the host.json that version carries, the provenance its registration already records kept, and the
  * commands its host.json asks for requested again. Answers what hosts.register answers, or NULL with
