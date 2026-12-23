@@ -68,4 +68,7 @@ cJSON *runtime_hosts_start(const runtime_hosts_start_request *request, cJSON **r
 /** Removes the run record plan, a start's plan, names, allocating nothing. */
 void runtime_hosts_start_undo(const cJSON *plan);
 
+/** Has every start from now on answer milliseconds between two turns; for a runtime built for tests alone. */
+void runtime_hurry_turns(double milliseconds);
+
 #endif

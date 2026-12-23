@@ -26,6 +26,12 @@
 /** The most starts of a crashing layer: the session's own and the repairs a layer gets. */
 #define MOST_STARTS 4
 #define CRASHING_MILLISECONDS 45000
+/** What the waits of nearly every case are divided by, as they only bound how long it takes. */
+#define HURRY "2.5"
+/** How long a layer that crashes for ever is looked at: until it was given up, and as long again. */
+#define CRASHES_MILLISECONDS 24000
+/** Longer than the longest wait between two starts, hurried. */
+#define QUIET_MILLISECONDS 6000
 #define NEW_SESSIONS 3
 #define EARLY_ENDS 3
 #define MOST_HUNG 16
@@ -268,11 +274,11 @@ static void a_layer_that_crashes_for_ever_is_given_up(const char *milliseconds, 
     tell_plugin(&world, PROVIDER, "crash", milliseconds);
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
     double since = runtime_now_milliseconds();
-    while (runtime_now_milliseconds() - since < CRASHING_MILLISECONDS) {
+    while (runtime_now_milliseconds() - since < CRASHES_MILLISECONDS) {
         int missed = !is_reachable();
         asked++;
         unanswered += missed;
-        unanswered_late += missed && runtime_now_milliseconds() - since > CRASHING_MILLISECONDS / 2;
+        unanswered_late += missed && runtime_now_milliseconds() - since > CRASHES_MILLISECONDS / 2;
         runtime_pause_milliseconds(50);
     }
     size_t starts = starts_of(&world, PROVIDER);
@@ -332,7 +338,9 @@ static void tell_session_unless_told(const host_world *world, const window *open
 static void a_window_opened_while_a_layer_is_paused_is_told(void) {
     host_world world;
     window windows[3];
+    session_hurry = NULL;
     install_session_world(&world, "paused");
+    session_hurry = HURRY;
     open_window(&world, &windows[0], "one");
     end_provider_and_await_repair(&world);
     long ended = layer_pid(&world, PROVIDER_IDENTITY);
@@ -696,7 +704,7 @@ static void open_beside_hanging(host_world *world, const session_shape *shape, w
     }
     for (int index = 0; index < shape->broken; index++) {
         CHECK(awaits_told(opened, providers[index].plugin, REPAIR_MILLISECONDS));
-        expect_told(opened, "was not ready within 10 seconds", (size_t)shape->broken, "each line says why");
+        expect_told(opened, "was not ready within 4 seconds", (size_t)shape->broken, "each line says why");
     }
     if (shape->healthy) {
         expect_told(opened, providers[shape->broken].plugin, 0, "the provider that works is not named");
@@ -712,6 +720,7 @@ static void a_window_opens_beside_providers_that_hang(const session_shape *shape
     host_world world;
     window only;
     install_shape(&world, shape, turn);
+    world.ready_timeout = "4000";
     hang_providers(&world, shape, turn);
     open_beside_hanging(&world, shape, &only, "first");
     printf("%s-%d hanging: open after %.0f ms", shape->label, turn, only.started_after);
@@ -1479,7 +1488,6 @@ static void nothing_that_joins_cuts_a_running_answer(void) {
 }
 
 static void a_late_provider_comes_in_once_it_is_ready(void) {
-    a_provider_ready_at_the_last_moment_shuts_no_window();
     a_layer_that_waits_for_a_slow_one_is_not_ended();
     a_layer_goes_on_without_a_stuck_one_it_can_do_without();
     closing_one_window_leaves_the_other_its_provider(0);
@@ -1814,13 +1822,12 @@ static void no_program_that_cannot_start_keeps_a_window_shut(void) {
     a_front_door_without_its_program_refuses_the_launch();
 }
 
-static void every_shape_opens(void) {
+/** Every shape with one kind of early end, which each turn begins with another of. */
+static void every_shape_opens(int turn) {
     static const session_shape shapes[] = {{"two", 2, 0, 0},     {"three", 3, 0, 0},        {"one-healthy", 1, 1, 0},
                                            {"two-healthy", 2, 1, 0}, {"one-optional", 1, 0, 1}, {"two-optional", 2, 0, 1}};
     for (size_t index = 0; index < sizeof shapes / sizeof *shapes; index++) {
-        for (int turn = 0; turn < EARLY_ENDS; turn++) {
-            a_window_opens_whatever_ends_beside_the_front_door(&shapes[index], turn);
-        }
+        a_window_opens_whatever_ends_beside_the_front_door(&shapes[index], turn);
     }
 }
 
@@ -2061,7 +2068,8 @@ static void a_front_door_that_crashes_for_ever_is_given_up(void) {
     open_window(&world, &only, "one");
     tell_plugin(&world, CONSUMER, "crash", "0");
     kill_pid(layer_pid(&world, LOADER_ID));
-    runtime_pause_milliseconds(CRASHING_MILLISECONDS);
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    runtime_pause_milliseconds(QUIET_MILLISECONDS);
     size_t starts = starts_of(&world, CONSUMER);
     CHECK(starts <= MOST_STARTS);
     CHECK(!is_answered(text, sizeof text));
@@ -2291,7 +2299,12 @@ static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
 
-/** Each case but `shapes` and `stuck`, or with a word that one alone. */
+/** Whether only names part, a run of its own, or name, one case of it. */
+static int is_in_part(const char *only, const char *part, const char *name) {
+    return only != NULL && (strcmp(only, part) == 0 || strcmp(only, name) == 0);
+}
+
+/** Each case that is in no run of its own (CMakeLists.txt), or with a word that run or case alone. */
 int main(int count, char **arguments) {
     const char *only = count > 1 ? arguments[1] : NULL;
     own_program = arguments[0];
@@ -2304,6 +2317,7 @@ int main(int count, char **arguments) {
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
     guard_user_path(&guard);
+    session_hurry = HURRY;
     if (is_asked(only, "installed")) {
         a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
         a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
@@ -2313,27 +2327,33 @@ int main(int count, char **arguments) {
         a_layer_installed_comes_in_though_the_session_still_runs();
         a_mended_layer_comes_in_though_the_session_still_runs();
     }
-    if (is_asked(only, "crashing")) {
+    if (is_in_part(only, "endings", "crashing")) {
         a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
         a_layer_that_crashes_for_ever_is_given_up("0", "crashing-at-once");
         a_front_door_that_crashes_for_ever_is_given_up();
     }
-    if (is_asked(only, "gave-up")) {
+    if (is_in_part(only, "endings", "gave-up")) {
         a_window_whose_launcher_gave_up_is_still_open(0);
         a_window_whose_launcher_gave_up_is_still_open(1);
     }
-    if (is_asked(only, "early")) {
+    if (is_in_part(only, "endings", "early")) {
         a_window_opens_though_a_provider_ends_early("die", "0", "ends-before-ready");
         a_window_opens_though_a_provider_ends_early("crash", "0", "ends-at-ready");
         a_window_opens_though_a_provider_ends_early("crash", "300", "ends-after-ready");
     }
-    if (only != NULL && strcmp(only, "shapes") == 0) {
-        every_shape_opens();
+    for (int turn = 0; turn < EARLY_ENDS; turn++) {
+        char part[32];
+        snprintf(part, sizeof part, "shapes_%d", turn);
+        if (only != NULL && strcmp(only, part) == 0) {
+            every_shape_opens(turn);
+        }
     }
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
+        /* A provider that stands still is to be deaf and not silent for as long as a launch asks it. */
+        session_hurry = NULL;
         no_provider_the_front_door_cannot_reach_shuts_a_window();
     }
 #if defined(_WIN32)
@@ -2353,13 +2373,16 @@ int main(int count, char **arguments) {
     if (only != NULL && strcmp(only, "answers") == 0) {
         nothing_that_joins_cuts_a_running_answer();
     }
+    if (only != NULL && strcmp(only, "last_moment") == 0) {
+        a_provider_ready_at_the_last_moment_shuts_no_window();
+    }
     if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();
     }
     if (only != NULL && strcmp(only, "unstartable") == 0) {
         no_program_that_cannot_start_keeps_a_window_shut();
     }
-    if (is_asked(only, "counting")) {
+    if (is_in_part(only, "endings", "counting")) {
         ends_are_counted_though_no_layer_lives();
         ends_are_counted_while_the_front_door_starts();
         a_new_session_tries_a_given_up_layer_once();

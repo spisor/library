@@ -666,6 +666,12 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
     return replaced;
 }
 
+static double turn_milliseconds = RUNTIME_DEFAULT_CHECK_MILLISECONDS;
+
+void runtime_hurry_turns(double milliseconds) {
+    turn_milliseconds = milliseconds;
+}
+
 /**
  * The timers of a session start, checking for updates only in the layer holding the front door.
  *
@@ -676,7 +682,7 @@ static cJSON *timers(const start_context *context) {
     int checks = strcmp(context->run_id, context->argument.host_id) == 0;
     cJSON *timers = cJSON_CreateObject();
     int built = timers != NULL &&
-                cJSON_AddNumberToObject(timers, "recordRunMilliseconds", RUNTIME_DEFAULT_CHECK_MILLISECONDS) != NULL &&
+                cJSON_AddNumberToObject(timers, "recordRunMilliseconds", turn_milliseconds) != NULL &&
                 cJSON_AddNumberToObject(timers, "pruneFailuresBeforeExit", RUNTIME_PRUNE_FAILURES_BEFORE_EXIT) != NULL &&
                 cJSON_AddNumberToObject(timers, "updateCheckMilliseconds",
                                         checks ? RUNTIME_UPDATE_CHECK_MILLISECONDS : 0) != NULL;

@@ -10,6 +10,7 @@
 #include "file_times.h"
 #include "json_members.h"
 #include "open_requests.h"
+#include "ready_timeout.h"
 #include "session_endpoint.h"
 #include "session_hanging.h"
 #include "session_joining.h"
@@ -207,7 +208,7 @@ static int start_again(const launch_session *session, cJSON *wire, const cJSON *
     char *text = host_absence_text(session, ABSENT_FOR_NOW, language_of(layer), look->record, why);
     int set = (!listens || endpoint != NULL) && text != NULL &&
               runtime_set_layer_again(wire, language_of(layer), endpoint, text,
-                                      runtime_clock_milliseconds() + runtime_repair_pause(ends));
+                                      runtime_clock_milliseconds() + host_wait_of(runtime_repair_pause(ends)));
     spisor_memory_release(text);
     spisor_memory_release(endpoint);
     return set;
@@ -326,7 +327,7 @@ int host_note_late(const launch_session *session, cJSON *wire, const cJSON *laye
 /** Has the session go on without a layer the front door got no answer of, which is not to be ended for that yet. */
 static int go_on_without_silent(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
                                 int missed) {
-    double asked = runtime_clock_milliseconds() + runtime_repair_pause(missed + 1);
+    double asked = runtime_clock_milliseconds() + host_wait_of(runtime_repair_pause(missed + 1));
     return missed > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, look, UNREACHED)
                                              : leave_running(session, wire, layer, look, UNREACHED, asked);
 }
@@ -342,7 +343,7 @@ int host_note_unjoined(const launch_session *session, cJSON *wire, const cJSON *
     layer_look look;
     int looked = host_look_at_layer(session, host_layer_identity(layer), &look);
     int failed = looked ? runtime_note_layer_missed(wire, language, host_run_of(&look), 0, runtime_now_milliseconds()) : 0;
-    double asked = runtime_clock_milliseconds() + JOINING_PAUSE_MILLISECONDS;
+    double asked = runtime_clock_milliseconds() + host_wait_of(JOINING_PAUSE_MILLISECONDS);
     int noted = failed > RUNTIME_REPAIR_MOST_ENDS
                     ? set_away(session, wire, layer, &look, why)
                     : failed > 0 && leave_running(session, wire, layer, &look, why, asked) &&

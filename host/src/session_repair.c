@@ -256,7 +256,7 @@ static int is_front_door_due(const launch_session *session, cJSON *wire, const l
     *ends = 0;
     if (isnan(due) && crashed) {
         *ends = host_note_end(session, wire, front, look);
-        due = now + runtime_repair_pause(*ends);
+        due = now + host_wait_of(runtime_repair_pause(*ends));
         if (*ends == 0 || *ends > RUNTIME_REPAIR_MOST_ENDS || !runtime_set_repair_time(wire, language, "due", due)) {
             return -1;
         }
@@ -348,7 +348,8 @@ static int prove(launch_session *session, cJSON *wire, const cJSON *layer, int *
             return 0;
         }
     }
-    double probation = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
+    int ends = runtime_layer_ends(wire, language, runtime_now_milliseconds());
+    double probation = host_wait_of(runtime_repair_probation(ends));
     *joined = now - ready >= probation && !is_answering(session, ready);
     return !*joined || (runtime_set_layer_back(wire, language, 1) &&
                         runtime_set_repair_time(wire, language, "replaces", front_door_run(session)));

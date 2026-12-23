@@ -16,6 +16,7 @@
 #include "json_members.h"
 #include "pause.h"
 #include "process_alive.h"
+#include "ready_timeout.h"
 #include "session_joining.h"
 #include "session_repairs.h"
 #include "session_windows.h"
@@ -239,7 +240,7 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
+    double trial = host_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
     double left = isnan(ready) ? trial : ready + trial - now;
     double asked = runtime_repair_time(wire, language, "asked");
     if (asked > now) {
@@ -287,7 +288,7 @@ static void tell_of_next_try(launch_session *session, const cJSON *wire, const c
 /** Whether language's layer has been ready for a moment and only waits for the front door to be left alone. */
 static int is_held_back(const cJSON *wire, const char *language) {
     double ready = runtime_repair_time(wire, language, "ready");
-    double trial = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
+    double trial = host_wait_of(runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds())));
     return runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN &&
            runtime_clock_milliseconds() - ready > trial + HELD_BACK_MILLISECONDS;
 }
