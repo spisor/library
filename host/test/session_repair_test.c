@@ -2173,6 +2173,14 @@ static void expect_front_door_back(const host_world *world, int times) {
     printf("a front door alone was back %.0f ms after end %d\n", runtime_now_milliseconds() - since, times);
 }
 
+/** Whether three windows hold the front door, each by its launch and its application. */
+static int is_held_by_all(const host_world *world) {
+    cJSON *record = json_in(world->base.state, "processes/" LOADER_ID ".json");
+    int holders = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "holders"));
+    cJSON_Delete(record);
+    return holders == 2 * 3;
+}
+
 /** A session of a front door and no other layer, as one with no provider is, is watched as any other. */
 static void a_front_door_alone_is_started_again(void) {
     host_world world;
@@ -2190,6 +2198,7 @@ static void a_front_door_alone_is_started_again(void) {
     CHECK(!is_reachable());
     open_reachable(&world, &windows[2], "three");
     long front = layer_pid(&world, LOADER_ID);
+    CHECK(awaits(is_held_by_all, &world, REPAIR_MILLISECONDS));
     close_window(&world, &windows[2]);
     runtime_pause_milliseconds(QUIET_MILLISECONDS);
     CHECK(is_reachable() && layer_pid(&world, LOADER_ID) == front);
