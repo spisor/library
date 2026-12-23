@@ -42,6 +42,9 @@ static void check_state_file(issue_list *list, const cJSON *state_file) {
     if (member(state_file, "directoryVariable") != NULL) {
         require_text(list, state_file, "directoryVariable", path);
     }
+    if (member(state_file, "keyMember") != NULL) {
+        require_text(list, state_file, "keyMember", path);
+    }
 }
 
 static int is_text_list(const cJSON *value) {
@@ -57,9 +60,45 @@ static int is_text_list(const cJSON *value) {
     return 1;
 }
 
+static void check_text_list(issue_list *list, const cJSON *owner, const char *name, const char *fix, const char *owner_path) {
+    char path[PATH_LIMIT];
+    char detail[PATH_LIMIT];
+    if (is_text_list(member(owner, name))) {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/%s", owner_path, name);
+    snprintf(detail, sizeof detail, "%s is not a list of names", name);
+    runtime_loader_add_issue(list, path, detail, fix);
+}
+
+static void check_token_file(issue_list *list, const cJSON *token_file) {
+    const char *path = "/application/proxy/ownLogin/tokenFile";
+    if (token_file == NULL) {
+        return;
+    }
+    if (!cJSON_IsObject(token_file)) {
+        runtime_loader_add_issue(list, path, "tokenFile is not an object", "declare {directory, name, member, tokens} and optionally directoryVariables and notOn, or leave it out");
+        return;
+    }
+    require_text(list, token_file, "directory", path);
+    require_text(list, token_file, "name", path);
+    require_text(list, token_file, "member", path);
+    if (member(token_file, "tokens") == NULL || cJSON_GetArraySize(member(token_file, "tokens")) == 0) {
+        runtime_loader_add_issue(list, "/application/proxy/ownLogin/tokenFile/tokens", "tokens names no token", "list the members that hold a token");
+    } else {
+        check_text_list(list, token_file, "tokens", "list the members that hold a token", path);
+    }
+    if (member(token_file, "directoryVariables") != NULL) {
+        check_text_list(list, token_file, "directoryVariables", "list the variables that name the file's directory, or leave it out", path);
+    }
+    if (member(token_file, "notOn") != NULL) {
+        check_text_list(list, token_file, "notOn", "list the systems the file is not read on, or leave it out", path);
+    }
+}
+
 static void check_own_login(issue_list *list, const cJSON *own_login) {
     if (!cJSON_IsObject(own_login)) {
-        runtime_loader_add_issue(list, "/application/proxy/ownLogin", "ownLogin is not an object", "declare {variables} and optionally label and stateFile");
+        runtime_loader_add_issue(list, "/application/proxy/ownLogin", "ownLogin is not an object", "declare {variables} and optionally label, stateFile and tokenFile");
         return;
     }
     if (!is_text_list(member(own_login, "variables"))) {
@@ -69,6 +108,7 @@ static void check_own_login(issue_list *list, const cJSON *own_login) {
         require_text(list, own_login, "label", "/application/proxy/ownLogin");
     }
     check_state_file(list, member(own_login, "stateFile"));
+    check_token_file(list, member(own_login, "tokenFile"));
 }
 
 #define TIER_PLACEHOLDER "{{TIER}}"

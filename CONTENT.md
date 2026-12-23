@@ -373,8 +373,10 @@ only ever ended when something proves who has its id now; `runtime/src/process_a
 Launch
 starts the application with the front door's environment, but for the placeholder when the
 application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
-holds text, the placeholder's variable holds another token, or its state file records an account), which launch
-decides in its own environment since one run serves every launch holding it. When the proxy declares `modelVariables`
+holds text, the placeholder's variable holds another token, or its state file records an account or a key). An account
+whose tokens the application emptied in its `tokenFile`, as Claude Code does when a renewal is refused, is no login, so
+the next target answers; a file that is missing or unclear, and a system named in its `notOn`, leave it one. Launch
+decides this in its own environment, since one run serves every launch holding it. When the proxy declares `modelVariables`
 (`tierModel` and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), launch also reads
 the stored model map in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`, for the same
 reason, so a map edited while the front door serves reaches the next launch. A stored model map has one shape,

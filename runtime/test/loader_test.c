@@ -592,6 +592,37 @@ static void refuses_blank_proxy_names_naming_each(void) {
     check_paths(state_file, "/application/proxy/ownLogin/stateFile/member", "a state file with no member");
 }
 
+/** The own login of the standard with `member` of its token file set to `value`, or left out for NULL. */
+static cJSON *standard_with_token_file(const char *member, cJSON *value) {
+    cJSON *standard = standard_with_facts();
+    cJSON *file = cJSON_Parse("{\"directoryVariables\": [\"ACME_DIR\"], \"directory\": \".acme\", \"name\": \"tokens.json\", "
+                              "\"member\": \"own\", \"tokens\": [\"access\"], \"notOn\": [\"darwin\"]}");
+    if (member != NULL) {
+        cJSON_DeleteItemFromObject(file, member);
+    }
+    if (value != NULL) {
+        cJSON_AddItemToObject(file, member, value);
+    }
+    cJSON_AddItemToObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "tokenFile", file);
+    return standard;
+}
+
+static void checks_the_token_file_of_an_own_login(void) {
+    const char *path = "/application/proxy/ownLogin/tokenFile";
+    char at[120];
+    check_paths(standard_with_token_file(NULL, NULL), "", "a token file");
+    check_paths(standard_with_token_file("directoryVariables", NULL), "", "a token file in the home alone");
+    check_paths(standard_with_token_file("notOn", NULL), "", "a token file read on every system");
+    snprintf(at, sizeof at, "%s/directory", path);
+    check_paths(standard_with_token_file("directory", NULL), at, "a token file in no directory");
+    snprintf(at, sizeof at, "%s/member", path);
+    check_paths(standard_with_token_file("member", cJSON_CreateString("")), at, "a token file with a blank member");
+    snprintf(at, sizeof at, "%s/tokens", path);
+    check_paths(standard_with_token_file("tokens", cJSON_CreateArray()), at, "a token file with no token");
+    snprintf(at, sizeof at, "%s/notOn", path);
+    check_paths(standard_with_token_file("notOn", cJSON_CreateString("darwin")), at, "systems that are no list");
+}
+
 static void refuses_an_own_login_called_nothing(void) {
     cJSON *standard = standard_with_facts();
     cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "label", "");
@@ -765,6 +796,7 @@ int main(void) {
     refuses_a_setting_with_no_key_or_value();
     refuses_an_entry_with_no_runs_in_process_answer();
     refuses_blank_proxy_names_naming_each();
+    checks_the_token_file_of_an_own_login();
     refuses_an_own_login_called_nothing();
     accepts_own_login_with_no_state_file();
     accepts_declared_model_variables();

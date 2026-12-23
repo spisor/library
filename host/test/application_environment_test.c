@@ -3,6 +3,7 @@
 
 #include "check.h"
 #include "paths.h"
+#include "platform_key.h"
 #include "session_ready.h"
 #include "spisor/file.h"
 
@@ -17,10 +18,14 @@
     "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"ACME_BASE_URL\", "                                     \
     "\"placeholder\": {\"variable\": \"ACME_AUTH_TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "                 \
     "\"ownLogin\": {\"variables\": [\"ACME_API_KEY\", \"ACME_OAUTH_TOKEN\"], "                                    \
-    "\"stateFile\": {\"directoryVariable\": \"ACME_CONFIG_DIR\", \"name\": \".acme.json\", \"member\": \"account\"}}}}}"
+    "\"stateFile\": {\"directoryVariable\": \"ACME_CONFIG_DIR\", \"name\": \".acme.json\", \"member\": \"account\", "    \
+    "\"keyMember\": \"key\"}, "                                                                                      \
+    "\"tokenFile\": {\"directoryVariables\": [\"ACME_SECRET_DIR\", \"ACME_CONFIG_DIR\"], \"directory\": \".acme\", "    \
+    "\"name\": \"tokens.json\", \"member\": \"own\", \"tokens\": [\"access\", \"refresh\"], \"notOn\": [\"%s\"]}}}}}"
 #define PUBLISHED "{\"ACME_BASE_URL\": \"http://127.0.0.1:40001\", \"ACME_AUTH_TOKEN\": \"acme-placeholder\"}"
 
 static char scratch[1024];
+static char standard_text[1400];
 
 static const char *home_variable(void) {
     return RUNTIME_HOST_IS_WINDOWS ? "USERPROFILE" : "HOME";
@@ -32,9 +37,9 @@ static void make_folder(const char *name) {
     CHECK(spisor_make_directories(path) == SPISOR_OK);
 }
 
-static void write_state(const char *folder, const char *content) {
+static void write_file(const char *folder, const char *name, const char *content) {
     char path[1200];
-    snprintf(path, sizeof path, "%s/%s/.acme.json", scratch, folder);
+    snprintf(path, sizeof path, "%s/%s/%s", scratch, folder, name);
     FILE *file = fopen(path, "wb");
     CHECK(file != NULL);
     if (file != NULL) {
@@ -43,12 +48,24 @@ static void write_state(const char *folder, const char *content) {
     }
 }
 
+static void write_state(const char *folder, const char *content) {
+    write_file(folder, ".acme.json", content);
+}
+
+/** The operating system of this build as a platform key names it, or one it is not. */
+static void write_standard(int is_on_this_system) {
+    const char *key = runtime_platform_key();
+    char system[32];
+    snprintf(system, sizeof system, "%.*s", (int)strcspn(key, "-"), key);
+    snprintf(standard_text, sizeof standard_text, STANDARD, is_on_this_system ? system : "another");
+}
+
 /** The environment the application starts with when the launcher's own one carries `variables`, its home `home`. */
 static cJSON *started_with(const char *variables, const char *home) {
     char path[1200];
     cJSON *base = cJSON_Parse(variables);
     cJSON *published = cJSON_Parse(PUBLISHED);
-    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *standard = cJSON_Parse(standard_text);
     snprintf(path, sizeof path, "%s/%s", scratch, home);
     cJSON_AddStringToObject(base, home_variable(), path);
     cJSON *started = host_application_environment(base, published, NULL, standard);
@@ -66,7 +83,7 @@ static const char *value_of(const cJSON *environment, const char *name) {
 static void expect_token(const char *variables, const char *home, const char *expected, const char *label) {
     cJSON *started = started_with(variables, home);
     cJSON *published = cJSON_Parse(PUBLISHED);
-    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *standard = cJSON_Parse(standard_text);
     int hands = expected != NULL && strcmp(expected, "acme-placeholder") == 0;
     CHECK(host_is_handed_placeholder(started, published, standard) == hands);
     cJSON_Delete(standard);
@@ -125,6 +142,57 @@ static void the_configured_directory_replaces_the_home(void) {
     expect_token(variables, "signed-in", "acme-placeholder", "a configured directory hiding the home's account");
 }
 
+#define EMPTIED "{\"own\": {\"access\": \"\", \"refresh\": \"\", \"ends\": 0}, \"other\": {\"access\": \"x\"}}"
+#define ACCOUNT "{\"account\": {\"id\": \"1\"}}"
+
+/** The application empties its tokens once a renewal is refused, and keeps the account. */
+static void an_account_whose_tokens_were_emptied_is_no_login(void) {
+    make_folder("emptied/.acme");
+    write_state("emptied", ACCOUNT);
+    write_file("emptied", ".acme/tokens.json", EMPTIED);
+    expect_token("{}", "emptied", "acme-placeholder", "emptied tokens");
+    expect_token("{\"ACME_API_KEY\": \"sk-own\"}", "emptied", NULL, "an api key beside emptied tokens");
+    write_state("emptied", "{\"account\": {\"id\": \"1\"}, \"key\": \"sk-own\"}");
+    expect_token("{}", "emptied", NULL, "a key the state file records beside emptied tokens");
+}
+
+static void an_account_is_a_login_unless_its_tokens_are_known_to_be_gone(void) {
+    static const char *const FILES[] = {
+        "{\"own\": {\"access\": \"a\", \"refresh\": \"r\"}}", "{\"own\": {\"access\": \"\", \"refresh\": \"r\"}}",
+        "{\"own\": {\"access\": \"a\", \"refresh\": \"\"}}",  "{\"own\": {\"access\": \"\"}}",
+        "{\"own\": {}}", "{\"own\": null}", "{}", "[]", "", "{\"own\": {\"access\": \"\", \"refresh\": \"\"}",
+    };
+    make_folder("doubtful/.acme");
+    write_state("doubtful", ACCOUNT);
+    expect_token("{}", "doubtful", NULL, "no token file");
+    for (size_t index = 0; index < sizeof FILES / sizeof *FILES; index++) {
+        write_file("doubtful", ".acme/tokens.json", FILES[index]);
+        expect_token("{}", "doubtful", NULL, FILES[index]);
+    }
+}
+
+/** Where the application asks a keychain first, a file it left behind says nothing. */
+static void a_token_file_is_not_read_on_a_system_the_standard_excepts(void) {
+    write_state("emptied", ACCOUNT);
+    write_standard(1);
+    expect_token("{}", "emptied", NULL, "emptied tokens on an excepted system");
+    write_standard(0);
+}
+
+static void a_configured_directory_replaces_the_token_file_of_the_home(void) {
+    char variables[2800];
+    make_folder("configured");
+    write_state("configured", ACCOUNT);
+    write_file("configured", "tokens.json", EMPTIED);
+    snprintf(variables, sizeof variables, "{\"ACME_CONFIG_DIR\": \"%s/configured\"}", scratch);
+    forward_slashes(variables);
+    expect_token(variables, "empty", "acme-placeholder", "emptied tokens in the configured directory");
+    snprintf(variables, sizeof variables, "{\"ACME_CONFIG_DIR\": \"%s/configured\", \"ACME_SECRET_DIR\": \"%s/empty\"}", scratch,
+             scratch);
+    forward_slashes(variables);
+    expect_token(variables, "empty", NULL, "emptied tokens where the application looks no more");
+}
+
 static void a_standard_without_a_proxy_hands_what_was_published(void) {
     cJSON *base = cJSON_Parse("{\"ACME_API_KEY\": \"sk-own\"}");
     cJSON *published = cJSON_Parse(PUBLISHED);
@@ -142,7 +210,7 @@ static void the_models_the_launch_read_are_set_over_the_environment(void) {
     cJSON *base = cJSON_Parse("{\"ACME_MODEL\": \"mine\"}");
     cJSON *published = cJSON_Parse(PUBLISHED);
     cJSON *models = cJSON_Parse("{\"ACME_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\"}");
-    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *standard = cJSON_Parse(standard_text);
     cJSON *started = host_application_environment(base, published, models, standard);
     check_text(value_of(started, "ACME_MODEL"), "m-opus", "a model set over the user's own");
     check_text(value_of(started, "ACME_DEFAULT_OPUS_MODEL"), "m-opus", "a tier's model");
@@ -157,10 +225,15 @@ static void the_models_the_launch_read_are_set_over_the_environment(void) {
 int main(void) {
     snprintf(scratch, sizeof scratch, "%s/application-environment", RUNTIME_SCRATCH_PATH);
     make_folder("empty");
+    write_standard(0);
     a_login_variable_keeps_the_placeholder_out();
     a_token_of_its_own_in_the_placeholder_variable_is_kept();
     an_account_the_state_file_records_keeps_the_placeholder_out();
     the_configured_directory_replaces_the_home();
+    an_account_whose_tokens_were_emptied_is_no_login();
+    an_account_is_a_login_unless_its_tokens_are_known_to_be_gone();
+    a_token_file_is_not_read_on_a_system_the_standard_excepts();
+    a_configured_directory_replaces_the_token_file_of_the_home();
     a_standard_without_a_proxy_hands_what_was_published();
     the_models_the_launch_read_are_set_over_the_environment();
     return check_summary("application_environment_test");
