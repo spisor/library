@@ -14,6 +14,7 @@
 #include "definition_support.h"
 #include "hosts_lock.h"
 #include "spisor/json_value.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "merge.h"
 #include "paths.h"
@@ -883,6 +884,34 @@ static spisor_status check_reached_settings(const runtime_config_request *reques
     return SPISOR_OK;
 }
 
+#define ACCESS_SETTING_TARGET "setting:"
+
+/** The setting a `port` access entry names, NULL for an entry that names none. */
+static const char *port_setting(const cJSON *entry) {
+    const char *kind = runtime_json_text(entry, "kind");
+    const char *target = runtime_json_text(entry, "target");
+    size_t prefix = sizeof ACCESS_SETTING_TARGET - 1;
+    int names_one = kind != NULL && strcmp(kind, "port") == 0 && target != NULL &&
+                    strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0;
+    return names_one ? target + prefix : NULL;
+}
+
+/** Refuses a set that leaves a setting the manifest names as a port with a value that is none. */
+static spisor_status check_reached_ports(const runtime_config_request *request, const cJSON *root,
+                                         spisor_refusal *refusal) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, request->access) {
+        const char *key = port_setting(entry);
+        const cJSON *value = key == NULL || !reaches(request->key, key) ? NULL : runtime_walk(root, key);
+        double port = cJSON_IsNumber(value) ? value->valuedouble : 0;
+        if (value != NULL && !cJSON_IsNull(value) && !(port >= 1 && port <= 65535 && floor(port) == port)) {
+            return spisor_refuse_as(refusal, SPISOR_REFUSED, "a port is a whole number from 1 to 65535",
+                                     "give such a number");
+        }
+    }
+    return SPISOR_OK;
+}
+
 /** The value the tree given as context holds at the setting. */
 static spisor_status read_from_tree(const void *context, const char *key, cJSON **value) {
     const cJSON *held = runtime_walk(context, key);
@@ -914,6 +943,7 @@ static spisor_status store_value(const config_target *target, settings_file *fil
     } else if (placed == PLACE_OUT_OF_MEMORY) {
         status = SPISOR_OUT_OF_MEMORY;
     } else if ((status = check_reached_settings(request, root, refusal)) == SPISOR_OK &&
+               (status = check_reached_ports(request, root, refusal)) == SPISOR_OK &&
                (status = note_written(request, root)) == SPISOR_OK) {
         status = write_settings(target, root);
         status = status == SPISOR_REFUSED ? refuse_write(target->file, refusal) : status;
