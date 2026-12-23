@@ -754,6 +754,20 @@ static void an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is
     finish_base();
 }
 
+/** Settings nobody can read say nothing of the plugin, so the start names the file and not the plugin. */
+static void a_start_whose_settings_cannot_be_read_says_so(void) {
+    lay_out_required_world("start-required-unreadable", "{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    write_in(application_home, "config/settings.json", "{\"plugins\":{\"scripted\":{\"enab");
+    cJSON *refusal = NULL;
+    cJSON *answer = started_in_process(&refusal);
+    const char *message = text_at(refusal, "message");
+    CHECK(answer == NULL && message != NULL && strstr(message, "settings.json cannot be read") != NULL);
+    CHECK(message == NULL || strstr(message, "disabled") == NULL);
+    cJSON_Delete(answer);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
 /** A SERVE session start is gated as the in-process one is, so hosts.start is the one gate whatever launch checked. */
 static void a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused(void) {
     lay_out_required_world("start-serve-required-disabled", "{\"plugins\":{\"scripted\":{\"enabled\":false}}}");
@@ -1921,6 +1935,7 @@ int main(void) {
     a_start_no_language_can_hold_the_front_door_of_is_refused();
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
+    a_start_whose_settings_cannot_be_read_says_so();
     an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
     a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
     an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated();

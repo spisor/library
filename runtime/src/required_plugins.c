@@ -60,7 +60,7 @@ static cJSON *not_installed(const char *id, const char *loader_id) {
     return refusal_with(id, loader_id, " requires is not installed", RUNTIME_REINSTALL_FIX);
 }
 
-static cJSON *not_enabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
+static cJSON *disabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
     char *key = runtime_plugin_enabled_key(id);
     char *settings_file =
         key == NULL ? NULL : runtime_ecosystem_settings_file_holding(loader_home, portable, key);
@@ -73,6 +73,15 @@ static cJSON *not_enabled(const char *portable, const char *id, const char *load
     spisor_memory_release(fix);
     spisor_memory_release(settings_file);
     spisor_memory_release(key);
+    return refusal;
+}
+
+/** @implNote Settings that cannot be read enable nothing, so what they say of id is only told when they can. */
+static cJSON *not_enabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
+    cJSON *unread = NULL;
+    cJSON *settings = runtime_sure_ecosystem_settings(loader_home, portable, &unread);
+    cJSON *refusal = settings == NULL ? unread : disabled(portable, id, loader_id, loader_home);
+    cJSON_Delete(settings);
     return refusal;
 }
 
