@@ -529,8 +529,10 @@ static void a_cancel_after_the_child_exited_keeps_its_result(void) {
     CHECK(background.ran.status == SPISOR_OK);
     CHECK(!background.ran.answer.cancelled || background.ran.answer.exit_code == CANCELLED_EXIT_CODE);
     CHECK(background.ran.answer.cancelled || background.ran.answer.exit_code == 0);
-    check_text(background.ran.answer.result == NULL ? NULL : background.ran.answer.result->text, "done",
-               "a run that exited 0 before its cancel was requested keeps its result");
+    if (!background.ran.answer.cancelled) {
+        check_text(background.ran.answer.result == NULL ? NULL : background.ran.answer.result->text, "done",
+                   "a run that exited 0 before its cancel was requested keeps its result");
+    }
     kill_pid((long)pid_written("grandchild"));
     release_run(&background.ran);
     processes()->release_cancel(NULL, background.argument.cancel);

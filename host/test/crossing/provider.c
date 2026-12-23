@@ -45,13 +45,32 @@ struct crossing_stream {
 static crossing_stream *streams;
 static spisor_mutex streams_lock = SPISOR_MUTEX_INIT;
 
+/**
+ * Adds a line to what the consumer's process writes to as well.
+ *
+ * @implNote On Windows not through fopen, whose append seeks to the end and then writes, so it writes over a line the
+ * other process added in between.
+ */
 static void heard(const char *what, unsigned number) {
     const char *path = getenv(ACTIVATIONS_VARIABLE);
+    char line[256];
+    int length = snprintf(line, sizeof line, "provider %s %u\n", what, number);
+#if defined(_WIN32)
+    DWORD written = 0;
+    HANDLE file = path == NULL ? INVALID_HANDLE_VALUE
+                               : CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file != INVALID_HANDLE_VALUE) {
+        WriteFile(file, line, (DWORD)length, &written, NULL);
+        CloseHandle(file);
+    }
+#else
     FILE *file = path == NULL ? NULL : fopen(path, "ab");
     if (file != NULL) {
-        fprintf(file, "provider %s %u\n", what, number);
+        fwrite(line, 1, (size_t)length, file);
         fclose(file);
     }
+#endif
 }
 
 static void pause_briefly(void) {
