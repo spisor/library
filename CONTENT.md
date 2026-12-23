@@ -1175,7 +1175,8 @@ A command name another program holds is left out of an install and named in its 
 standard error, with the file that starts it. On a terminal `spisor-host install` asks for each such name whether to take
 it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. A
 folder the PATH names twice, however each is written or linked, counts once (`runtime/src/same_place.h`), and one the
-user's own Path names with a variable is known by what that stands for. It
+user's own Path names with a variable is known by what that stands for. A name given there that no loader of the catalog
+asks for is a misuse, refused with the commands there are before anything is installed. It
 asks only where its standard output is a terminal, since a program run without a window has a console nobody sees, and
 what was typed before the question answers nothing.
 

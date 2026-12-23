@@ -477,7 +477,8 @@ static int record_run_taken(ecosystem *install) {
 static int install_all(ecosystem *install, const cJSON *sources, cJSON **refusal) {
     static const char *const host_ids[1] = {RUNTIME_ECOSYSTEM_HOST_ID};
     static const char *const library_ids[1] = {RUNTIME_LIBRARY_ID};
-    if (!read_catalog(install, sources, refusal) || !runtime_install_resolve_applications(&install->run, refusal)) {
+    if (!read_catalog(install, sources, refusal) || !runtime_install_knows_commands(&install->run, refusal) ||
+        !runtime_install_resolve_applications(&install->run, refusal)) {
         return 0;
     }
     install->values = runtime_install_settings_values(&install->settings, 1, 1, refusal);
