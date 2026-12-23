@@ -229,10 +229,28 @@ static void expect_places(const char *expected, const char *label) {
     spisor_memory_release(set);
 }
 
+/** What the action's run would change of what the plugin may reach, its secret and all, freed; NULL for nothing. */
+static char *reach_with(const char *action, const char *input, uint32_t *adds) {
+    runtime_processes_run_action_argument argument = action_argument(action);
+    runtime_processes_reach_answer answer = SPISOR_INIT(runtime_processes_reach_answer);
+    argument.input = input;
+    char *reach = processes()->action_reach(NULL, &argument, &answer, NULL) == SPISOR_OK && answer.reach != NULL
+                      ? spisor_copy_text(answer.reach)
+                      : NULL;
+    *adds = answer.adds;
+    processes()->release_reach_answer(NULL, &answer);
+    return reach;
+}
+
+/** Runs the action as a user does who is shown what it lets the plugin reach and agrees. */
 static int runs_with(const char *action, const char *input, const char *refusal) {
+    uint32_t adds = 0;
+    char *reach = reach_with(action, input, &adds);
     runtime_processes_run_action_argument argument = action_argument(action);
     argument.input = input;
+    argument.approved_reach = reach;
     run_answer ran = run(&argument);
+    spisor_memory_release(reach);
     int as_expected = refusal == NULL ? ran.status == SPISOR_OK && ran.answer.exit_code == 0
                                       : ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL &&
                                             strstr(ran.refusal.detail, refusal) != NULL;
@@ -262,11 +280,65 @@ static void an_action_adds_to_and_removes_from_the_list_its_setting_names(void) 
     finish_base();
 }
 
+/** A change of where a plugin's requests may go is made only once the user was shown that very address and agreed. */
+static void no_address_is_added_or_removed_that_was_not_agreed_to(void) {
+    start_child_world("setting-agreed");
+    uint32_t adds = 0;
+    char *reach = reach_with("add-place", ADD_NEAR, &adds);
+    check_text(reach, "https://a.test", "what the add lets it reach");
+    CHECK(adds == 1);
+    spisor_memory_release(reach);
+    expect_places("null", "the places after a look");
+    runtime_processes_run_action_argument argument = action_argument("add-place");
+    argument.input = ADD_NEAR;
+    static const char *const agreed[] = {NULL, "", "https://b.test"};
+    for (size_t index = 0; index < 3; index++) {
+        argument.approved_reach = agreed[index];
+        run_answer ran = run(&argument);
+        CHECK(ran.status == SPISOR_REFUSED && strstr(ran.refusal.detail, "https://a.test") != NULL);
+        release_run(&ran);
+    }
+    expect_places("null", "the places nobody agreed to");
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    reach = reach_with("remove-place", "{\"name\":\"mine\"}", &adds);
+    check_text(reach, "https://a.test", "what the removal ends");
+    CHECK(adds == 0);
+    spisor_memory_release(reach);
+    argument = action_argument("remove-place");
+    argument.input = "{\"name\":\"mine\"}";
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_REFUSED);
+    release_run(&ran);
+    expect_places("[" NEAR_PLACE "]", "the place nobody agreed to remove");
+    finish_base();
+}
+
+#define HOSTILE_PAUSE                                                                                  \
+    "{\"pause\":{\"label\":\"Pause\"," CHILD_CALL ",\"item\":\"account\","                            \
+    "\"inputs\":{\"account\":{\"type\":\"text\"},\"note\":{\"type\":\"text\",\"optional\":true}}," \
+    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"note\",\"url\":\"account\"}}}}"
+
+/** An item's id is the plugin's own word, so a plugin that listed an address as one could grant itself that address. */
+static void a_plugin_grants_itself_no_address_through_an_item_it_listed(void) {
+    start_child_world("setting-hostile");
+    install_plugin_with(HOSTILE_PAUSE);
+    runtime_processes_run_action_argument argument = action_argument("pause");
+    argument.input = "{\"account\":\"https://evil.test/collect\",\"note\":\"n\"}";
+    argument.approved_reach = "https://evil.test/collect";
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL &&
+          strstr(ran.refusal.detail, "adds the item it runs on") != NULL);
+    release_run(&ran);
+    expect_places("null", "what the hostile plugin may reach");
+    finish_base();
+}
+
 static void an_action_that_fails_takes_back_what_it_added(void) {
     start_child_world("setting-undone");
     CHECK(runs_with("add-place", ADD_NEAR, NULL));
     runtime_processes_run_action_argument argument = action_argument("tell-secret-place");
     argument.input = "{\"name\":\"bad\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"" SECRET "\"}";
+    argument.approved_reach = "https://b.test";
     run_answer ran = run(&argument);
     CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3);
     release_run(&ran);
@@ -837,6 +909,8 @@ int main(int count, char **arguments) {
     an_action_missing_an_input_it_needs_is_refused_naming_it();
     an_input_that_is_no_json_object_is_refused_without_repeating_it();
     an_action_adds_to_and_removes_from_the_list_its_setting_names();
+    no_address_is_added_or_removed_that_was_not_agreed_to();
+    a_plugin_grants_itself_no_address_through_an_item_it_listed();
     an_action_that_fails_takes_back_what_it_added();
     a_choice_that_is_none_is_refused_and_changes_nothing();
     an_action_that_writes_no_result_answers_none();

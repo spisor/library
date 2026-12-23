@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "action_declaration.h"
+#include "allocation.h"
 #include "cache_refusal.h"
 #include "config.h"
 #include "hosts_layers.h"
@@ -185,9 +186,110 @@ static int change_list(cJSON *list, const cJSON *setting, const cJSON *input, cJ
     return 0;
 }
 
+#define SETTING_TARGET "setting:"
+
+/** Whether the access entry reads the setting key, or something in it or around it. */
+static int reads_setting(const cJSON *entry, const char *key) {
+    const char *target = runtime_json_text(entry, "target");
+    size_t prefix = sizeof SETTING_TARGET - 1;
+    if (target == NULL || strncmp(target, SETTING_TARGET, prefix) != 0) {
+        return 0;
+    }
+    const char *read = target + prefix;
+    size_t shared = 0;
+    while (read[shared] != '\0' && read[shared] == key[shared]) {
+        shared++;
+    }
+    return (read[shared] == '\0' || read[shared] == '.') && (key[shared] == '\0' || key[shared] == '.');
+}
+
+/** Adds value to *reach, a comma before it when it is not the first; 0 when memory runs out. */
+static int add_reach(char **reach, const cJSON *value) {
+    char *printed = cJSON_IsString(value) ? NULL : cJSON_PrintUnformatted(value);
+    const char *text = cJSON_IsString(value) ? value->valuestring : printed;
+    const char *parts[3] = {*reach == NULL ? "" : *reach, *reach == NULL ? "" : ", ", text};
+    char *longer = text == NULL ? NULL : runtime_cache_text(parts, 3);
+    cJSON_free(printed);
+    spisor_memory_release(*reach);
+    *reach = longer;
+    return longer != NULL;
+}
+
+/** Adds to *reach what each access entry of the description reads of record, a record of key; 0 out of memory. */
+static int reach_of(const cJSON *description, const char *key, const cJSON *record, char **reach) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, member(description, "access")) {
+        const char *name = runtime_json_text(entry, "member");
+        const cJSON *value = name == NULL ? record : member(record, name);
+        if (reads_setting(entry, key) && value != NULL && !add_reach(reach, value)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int reach_of_removal(const runtime_action_change *change, const cJSON *setting, const cJSON *list, char **reach) {
+    const cJSON *record;
+    cJSON_ArrayForEach(record, list) {
+        if (is_named(record, member(setting, "remove"), change->input) &&
+            !reach_of(change->description, runtime_json_text(setting, "key"), record, reach)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int runtime_action_reach(const runtime_action_change *change, char **reach, cJSON **refusal) {
+    const cJSON *setting = runtime_action_setting(change->description, change->action);
+    const char *key = runtime_json_text(setting, "key");
+    const cJSON *add = member(setting, "add");
+    setting_place place;
+    *reach = NULL;
+    *refusal = NULL;
+    if (setting == NULL) {
+        return 1;
+    }
+    if (add != NULL) {
+        cJSON *record = record_of(add, change->input);
+        int named = record != NULL && reach_of(change->description, key, record, reach);
+        cJSON_Delete(record);
+        return named;
+    }
+    if (!open_place(change, key, &place, refusal)) {
+        return 0;
+    }
+    cJSON *list = read_list(&place, refusal);
+    int named = list != NULL && reach_of_removal(change, setting, list, reach);
+    cJSON_Delete(list);
+    close_place(&place);
+    return named;
+}
+
+/** Whether the user agreed to what the change adds to or takes from what the plugin may reach, if it does. */
+static int is_approved(const runtime_action_change *change, cJSON **refusal) {
+    char *reach = NULL;
+    if (!runtime_action_reach(change, &reach, refusal)) {
+        return 0;
+    }
+    int approved = reach == NULL || (change->approved != NULL && strcmp(reach, change->approved) == 0);
+    if (!approved) {
+        const char *parts[5] = {"the action ", change->action, " changes what ",
+                                runtime_json_text(change->description, "id"), " may reach, which was not agreed to: "};
+        char *start = runtime_cache_text(parts, 5);
+        const char *whole[2] = {start, reach};
+        *refusal = start == NULL ? NULL : runtime_cache_refusal(whole, 2, RUNTIME_ALLOW_FIX);
+        spisor_memory_release(start);
+    }
+    spisor_memory_release(reach);
+    return approved;
+}
+
 int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal) {
     const cJSON *setting = runtime_action_setting(change->description, change->action);
     setting_place place;
+    if (setting != NULL && !is_approved(change, refusal)) {
+        return 0;
+    }
     if (setting == NULL) {
         return 1;
     }

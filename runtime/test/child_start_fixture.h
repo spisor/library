@@ -70,14 +70,21 @@ static void register_loader(void) {
     write_tree(state, "hosts/" LOADER ".json", registration);
 }
 
+/** Writes the installed plugin's manifest with actions, a JSON object's text. */
+static void install_plugin_with(const char *actions) {
+    static const char before[] = "{\"id\":\"" PLUGIN "\",\"version\":\"1.0.0\",\"language\":\"" LANGUAGE
+                                 "\",\"capabilities\":{\"provides\":[],\"consumes\":[]}," PLACE_SETTINGS "\"actions\":";
+    char manifest[8000];
+    CHECK((size_t)snprintf(manifest, sizeof manifest, "%s%s}", before, actions) < sizeof manifest);
+    write_in(cache, "bundles/" PLUGIN "/1.0.0/plugin.json", manifest);
+}
+
 static void install_plugin_stub(void) {
     list_plugin(PLUGIN, "1.0.0", "1.0.0");
     cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog_items, PLUGIN);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(LANGUAGE));
     mark_installed("bundles", PLUGIN, "1.0.0");
-    write_in(cache, "bundles/" PLUGIN "/1.0.0/plugin.json",
-             "{\"id\":\"" PLUGIN "\",\"version\":\"1.0.0\",\"language\":\"" LANGUAGE
-             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]}," PLACE_SETTINGS "\"actions\":" CHILD_ACTIONS "}");
+    install_plugin_with(CHILD_ACTIONS);
 }
 
 /** Copies the file at source to directory/name and records its hash and size, as an install's marker does. */

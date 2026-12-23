@@ -23,7 +23,7 @@
     "  spisor-host remove <host-id>\n"                                                                                \
     "  spisor-host open <loader-id> [-- arguments for the application | words]...\n"                                  \
     "  spisor-host launch <loader-id> [arguments for the application]...\n"                                           \
-    "  spisor-host action <host-id> <plugin> <action> [--input <name>=<value>]...\n"                                  \
+    "  spisor-host action <host-id> <plugin> <action> [--input <name>=<value>]... [--allow <address>]\n"              \
     "    (a secret is never given as --input: it is asked for, or read from standard input when that is no terminal)\n" \
     "  spisor-host background <host-id>\n"                                                                            \
     "  spisor-host ui [<loader-id>] [--window]\n"                                                                     \

@@ -73,6 +73,18 @@ static int maps_inputs(const cJSON *action, const cJSON *members) {
     return 1;
 }
 
+/** Whether one of members takes the action's item, whose value is the plugin's own and none the user typed. */
+static int takes_item(const cJSON *action, const cJSON *members) {
+    const cJSON *item = member(action, "item");
+    const cJSON *input;
+    cJSON_ArrayForEach(input, members) {
+        if (item != NULL && strcmp(input->valuestring, item->valuestring) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** @implNote A secret is refused in a setting, since a settings file is no place for one. */
 static const char *setting_problem(const cJSON *description, const cJSON *action, const cJSON *value) {
     const char *key = runtime_json_text(value, "key");
@@ -84,9 +96,12 @@ static const char *setting_problem(const cJSON *description, const cJSON *action
     if ((add == NULL) == (remove == NULL)) {
         return "with a setting that does not say either what it adds or what it removes";
     }
-    return maps_inputs(action, add == NULL ? remove : add)
-               ? NULL
-               : "with a setting whose members do not each name an input of the action that is no secret";
+    if (!maps_inputs(action, add == NULL ? remove : add)) {
+        return "with a setting whose members do not each name an input of the action that is no secret";
+    }
+    return add != NULL && takes_item(action, add)
+               ? "with a setting that adds the item it runs on, which the plugin names and not the user"
+               : NULL;
 }
 
 static const member_check CHECKS[] = {

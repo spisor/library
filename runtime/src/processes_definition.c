@@ -35,6 +35,8 @@
 #define RUN_ACTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, input)
 #define RUN_ACTION_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, storage)
 #define RUN_ACTION_CANCEL_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, cancel)
+#define RUN_ACTION_REACH_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, approved_reach)
+#define REACH_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_reach_answer, storage)
 #define RUN_ACTION_CANCELLED_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, cancelled)
 
 /** The state and host a call is for, the host NULL for a call that takes none. */
@@ -535,6 +537,30 @@ static runtime_processes_cancel *cancel_of(const runtime_processes_run_action_ar
     return spisor_has_shape(argument->size, RUN_ACTION_CANCEL_SHAPE) ? argument->cancel : NULL;
 }
 
+/** Checks argument and sets *environment to the one its action gets, freed. */
+static spisor_status open_run_action(const runtime_processes_run_action_argument *argument, cJSON **environment,
+                                     spisor_refusal *refusal) {
+    spisor_status status = check_run_action(argument, refusal);
+    *environment = NULL;
+    if (status == SPISOR_OK && argument->environment == NULL) {
+        *environment = runtime_process_environment();
+        status = *environment == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    } else if (status == SPISOR_OK) {
+        status = runtime_environment_json(argument->environment, argument->environment_count, environment);
+    }
+    return status;
+}
+
+static runtime_child_action_request child_request_of(const runtime_processes_run_action_argument *argument,
+                                                     const cJSON *environment) {
+    runtime_child_action_request request = {argument->cache,  argument->state,  environment,     argument->loader_id,
+                                            argument->plugin, argument->action, argument->input, cancel_of(argument),
+                                            spisor_has_shape(argument->size, RUN_ACTION_REACH_SHAPE)
+                                                ? argument->approved_reach
+                                                : NULL};
+    return request;
+}
+
 static spisor_status run_action(void *context, const runtime_processes_run_action_argument *argument,
                                 runtime_processes_run_action_answer *answer, spisor_refusal *refusal) {
     cJSON *operation_refusal = NULL;
@@ -547,18 +573,11 @@ static spisor_status run_action(void *context, const runtime_processes_run_actio
         answer->failure != NULL) {
         return spisor_refuse_shape(refusal, "processes' run_action");
     }
-    status = check_run_action(argument, refusal);
-    if (status == SPISOR_OK && argument->environment == NULL) {
-        environment = runtime_process_environment();
-        status = environment == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-    } else if (status == SPISOR_OK) {
-        status = runtime_environment_json(argument->environment, argument->environment_count, &environment);
-    }
+    status = open_run_action(argument, &environment, refusal);
     if (status != SPISOR_OK) {
         return status;
     }
-    runtime_child_action_request request = {argument->cache,  argument->state,  environment,     argument->loader_id,
-                                            argument->plugin, argument->action, argument->input, cancel_of(argument)};
+    runtime_child_action_request request = child_request_of(argument, environment);
     answered = runtime_processes_run_action(&request, &operation_refusal);
     cJSON_Delete(environment);
     return runtime_serve_answered(answered, operation_refusal, fill_run_action, answer, RUN_ACTION_ANSWER_SHAPE,
@@ -568,6 +587,40 @@ static spisor_status run_action(void *context, const runtime_processes_run_actio
 static void release_run_action_answer(void *context, runtime_processes_run_action_answer *answer) {
     (void)context;
     runtime_release_stored_answer(answer, RUN_ACTION_ANSWER_SHAPE);
+}
+
+static spisor_status fill_reach(const cJSON *answered, void *filled) {
+    runtime_processes_reach_answer *answer = filled;
+    spisor_status status = runtime_start_storage(&answer->storage);
+    answer->adds = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, "adds")) ? 1 : 0;
+    return status == SPISOR_OK &&
+                   !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "reach"), &answer->reach)
+               ? SPISOR_OUT_OF_MEMORY
+               : status;
+}
+
+static spisor_status action_reach(void *context, const runtime_processes_run_action_argument *argument,
+                                  runtime_processes_reach_answer *answer, spisor_refusal *refusal) {
+    cJSON *operation_refusal = NULL;
+    cJSON *environment = NULL;
+    (void)context;
+    if (argument == NULL || !spisor_has_shape(argument->size, RUN_ACTION_SHAPE) ||
+        !SPISOR_IS_EMPTY_ANSWER(answer, REACH_ANSWER_SHAPE) || answer->reach != NULL) {
+        return spisor_refuse_shape(refusal, "processes' action_reach");
+    }
+    spisor_status status = open_run_action(argument, &environment, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    runtime_child_action_request request = child_request_of(argument, environment);
+    cJSON *answered = runtime_processes_action_reach(&request, &operation_refusal);
+    cJSON_Delete(environment);
+    return runtime_serve_answered(answered, operation_refusal, fill_reach, answer, REACH_ANSWER_SHAPE, refusal);
+}
+
+static void release_reach_answer(void *context, runtime_processes_reach_answer *answer) {
+    (void)context;
+    runtime_release_stored_answer(answer, REACH_ANSWER_SHAPE);
 }
 
 static spisor_status open_cancel(void *context, runtime_processes_cancel **cancel, spisor_refusal *refusal) {
@@ -648,6 +701,8 @@ static const runtime_processes_definition definition = {
     open_cancel,
     request_cancel,
     release_cancel,
+    action_reach,
+    release_reach_answer,
 };
 
 RUNTIME_DEFINITION_API const void *runtime_processes_definition_of(void) {
