@@ -13,20 +13,18 @@
 #include "holders.h"
 #include "json_of.h"
 #include "launch_session.h"
+#include "paths.h"
 #include "processes_ready.h"
-#include "scratch_directory.h"
+#include "runtime/places.h"
+#include "runtime_testing_fixture.h"
 #include "session_repair.h"
 #include "session_wire.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
 
 #if defined(_WIN32)
-#include <process.h>
-#define current_process_id() _getpid()
 #define NO_EXECUTABLE "C:/no-such-folder/no-such-program.exe"
 #else
-#include <unistd.h>
-#define current_process_id() getpid()
 #define NO_EXECUTABLE "/no-such-folder/no-such-program"
 #endif
 
@@ -35,7 +33,8 @@
  * Fails every allocation of a launch joining a session, holding it for its application, watching it and leaving it,
  * of one whose exporter ended and cannot be started again, and of a watch that finds its exporter ended, one its front
  * door needs or not, requiring each to answer as a clean run does or to say nothing but out of memory, and nothing left
- * allocated. The living layers are this process, so no process starts.
+ * allocated. The living layers are this process, so no process starts. The loader is one of a home runtime-testing lays out,
+ * since a session begins with the list of what its settings enable.
  */
 
 #define FRONT "loader"
@@ -43,9 +42,11 @@
 /** An id no system gives a process. */
 #define NO_PROCESS 4294967294.0
 #define WATCHED_LOOKS 3
+#define FRONT_DOOR "{\"id\": \"door\", \"version\": \"1.0.0\", \"language\": \"c\", \"entry\": \"index.js\"}"
 #define NO_START "\"executable\": \"" NO_EXECUTABLE "\", \"arguments\": []"
 
-static char state[1024];
+static const char *state;
+static runtime_places_answer places;
 static allocation_failure_mode failure_mode;
 
 static cJSON *parsed_json(const char *text) {
@@ -209,15 +210,42 @@ static int is_asked(int count, char **arguments, int at, const char *name) {
     return count <= at || strcmp(arguments[at], name) == 0;
 }
 
+/** Lays out the home of a loader named FRONT with one plugin, its places then in `places`. */
+static laid_out lay_loader(spisor_value_tree *manifest, runtime_testing_install *install) {
+    runtime_boot_library libraries[2];
+    runtime_places_resolve_argument resolve = SPISOR_INIT(runtime_places_resolve_argument);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    const runtime_places_definition *service = (const runtime_places_definition *)runtime_places_definition_of();
+    *manifest = tree_of(parsed_json(FRONT_DOOR));
+    install->manifest = &manifest->root;
+    install->entry_source = entry_source;
+    install->settings = NULL;
+    default_libraries(libraries);
+    runtime_testing_home_argument argument = home_argument(base, install, 1, libraries);
+    argument.host_id = FRONT;
+    laid_out home = lay_out_argument(&argument);
+    CHECK(home.status == SPISOR_OK);
+    resolve.environment = home.answer.variables;
+    resolve.environment_count = home.answer.variable_count;
+    places.size = (uint32_t)sizeof places;
+    CHECK(service->resolve(NULL, &resolve, &places, &refusal) == SPISOR_OK);
+    service->release_refusal(NULL, &refusal);
+    return home;
+}
+
 /** Every part in both failure modes, or the part and the mode, `once` or `sticky`, the arguments name. */
 int main(int count, char **arguments) {
     host_context context;
+    spisor_value_tree manifest;
+    runtime_testing_install install;
     spisor_json_use_library_allocator();
     memset(&context, 0, sizeof context);
-    snprintf(state, sizeof state, "%s/oom-launch-%s-%s", SESSION_SCRATCH_PATH, count > 1 ? arguments[1] : "every",
-             count > 2 ? arguments[2] : "mode");
-    start_empty_directory(state);
-    context.state = state;
+    start_parent("launch");
+    laid_out home = lay_loader(&manifest, &install);
+    state = places.state;
+    context.state = places.state;
+    context.cache = places.cache;
+    context.portable = places.portable;
     context.environment = parsed_json("{}");
     cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\", " NO_START "}, "
                                 "{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\", " NO_START "}]");
@@ -237,5 +265,9 @@ int main(int count, char **arguments) {
     cJSON_Delete(layers);
     cJSON_Delete(context.environment);
     CHECK(ran > 0);
+    release(&home);
+    spisor_value_release(&manifest);
+    ((const runtime_places_definition *)runtime_places_definition_of())->release_answer(NULL, &places);
+    finish_parent();
     return check_summary("out_of_memory_launch_session_test");
 }
