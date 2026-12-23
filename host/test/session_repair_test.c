@@ -1543,6 +1543,40 @@ static void a_provider_is_said_to_be_there_only_once_it_is(int comes_back) {
     finish_world(&world);
 }
 
+/** A new front door goes on without a provider that does not answer it: nobody is told that it is there until it is. */
+static void a_provider_the_new_front_door_did_not_reach_is_tried_again(void) {
+#if CAN_DENY_THREADS
+    if (is_denied_nothing()) {
+        return;
+    }
+    host_world world;
+    window only;
+    long process = 0;
+    session_shape shape = {"joined-deaf", 1, 0, 1};
+    install_shape(&world, &shape, 0);
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", "4000");
+    tell_plugin(&world, PROVIDER, "starve", "1000");
+    open_reachable(&world, &only, "one");
+    long front = layer_pid(&world, LOADER_ID);
+    expect_long_answer(asks("20000 own\n"), "a provider that got deaf before it joined");
+    CHECK(awaits_told(&only, "tried again in", 2 * REPAIR_MILLISECONDS));
+    CHECK(layer_pid(&world, LOADER_ID) != front);
+    expect_told(&only, "has " PROVIDER " now", 0, "it is not there yet");
+    CHECK(is_reachable());
+    stop_telling(&world, PROVIDER, "starve");
+    CHECK(awaits_told(&only, "has " PROVIDER " now", 3 * REPAIR_MILLISECONDS));
+    CHECK(is_doubled("21 other\n", &process));
+    CHECK(starts_of(&world, PROVIDER) == 1);
+    CHECK(ends_of_provider(&world) == 0);
+    close_window(&world, &only);
+    end_shape(&world, &shape);
+    finish_world(&world);
+#else
+    fputs("a_provider_the_new_front_door_did_not_reach: staged on Linux, which counts threads as processes\n", stderr);
+#endif
+}
+
 /** Nothing opens without the front door's own program, and the refusal says what to do. */
 static void a_front_door_without_its_program_refuses_the_launch(void) {
     host_world world;
@@ -2087,6 +2121,7 @@ int main(int count, char **arguments) {
     if (only != NULL && strcmp(only, "unjoined") == 0) {
         a_provider_is_said_to_be_there_only_once_it_is(1);
         a_provider_is_said_to_be_there_only_once_it_is(0);
+        a_provider_the_new_front_door_did_not_reach_is_tried_again();
     }
     if (only != NULL && strcmp(only, "answers") == 0) {
         nothing_that_joins_cuts_a_running_answer();
