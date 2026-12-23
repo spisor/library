@@ -101,7 +101,7 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.1.0)
+set(SPISOR_HOST_VERSION 0.2.0)
 
 if(WIN32)
     set(stage_bundle_platform_sources src/host_arguments.c)
@@ -139,7 +139,7 @@ stage_bundles(spisor_host_bundles spisor_host $<TARGET_FILE_DIR:spisor_host>/bun
 # Not built by default: it runs weivel/typescript's bundler, so it needs node and that checkout installed and built.
 # CMake's string(JSON) writes the host data's keys in its own sorted order, so host.json's node members read builds,
 # minimum, pinned: the content is what the pin says, and every reader and test compares it as JSON.
-set(SPISOR_TYPESCRIPT_HOST_VERSION 0.1.0)
+set(SPISOR_TYPESCRIPT_HOST_VERSION 0.2.0)
 set(SPISOR_TYPESCRIPT_HOST_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/bundle/typescript_host_bundle.cmake)
 add_custom_target(typescript_host_bundle
     COMMAND ${CMAKE_COMMAND} -DSTAGE_BUNDLE=$<TARGET_FILE:stage_bundle>
