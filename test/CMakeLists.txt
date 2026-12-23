@@ -23,6 +23,10 @@ endif()
 add_test(NAME public_headers_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/include -P ${CMAKE_CURRENT_SOURCE_DIR}/ascii_check.cmake)
 
+add_test(NAME sanitized_split_check
+    COMMAND ${CMAKE_COMMAND} -DWORKFLOW=${PROJECT_SOURCE_DIR}/.github/workflows/test.yml
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/sanitized_split_check.cmake)
+
 include(${PROJECT_SOURCE_DIR}/cmake/header_isolation.cmake)
 file(GLOB spisor_runtime_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
 spisor_refuse_name_in_headers(public_headers_without_cjson NAME cJSON INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/include
