@@ -37,6 +37,9 @@ void host_describe_ends(int ends, char *text, size_t capacity) {
 static void describe_last_end(const launch_session *session, const layer_look *look, int ends, char *text,
                               size_t capacity) {
     host_describe_ends(ends, text, capacity);
+    if (look->life == LAYER_READY && ends < 2) {
+        snprintf(text, capacity, "could not be reached");
+    }
     if (host_is_stuck(session, look)) {
         char lateness[64];
         size_t used = ends < 2 ? 0 : strlen(text);
@@ -122,6 +125,17 @@ static int follows_another_end(const launch_session *session, const cJSON *wire,
                                const layer_look *look) {
     return (look->life == LAYER_STARTING || runtime_json_text(look->record, "refused") != NULL) &&
            state_of_imports(session, wire, layer, look) == IMPORTS_GONE;
+}
+
+int host_is_unreached(const launch_session *session, const cJSON *layer, const layer_look *look) {
+    layer_look front;
+    int looked = host_look_at_layer(session, host_layer_identity(session->layers->child), &front);
+    const cJSON *unreached = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(front.record, "session"), "unreached");
+    int is_unreached = looked && look->life == LAYER_READY && runtime_json_text(front.record, "refused") != NULL &&
+                       runtime_number_or_nan(unreached, language_of(layer)) == look->started;
+    host_end_look(&front);
+    return is_unreached;
 }
 
 int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look) {
@@ -212,12 +226,17 @@ static int let_back(cJSON *wire, const cJSON *layer, runtime_repair_state state)
            runtime_set_layer_back(wire, language_of(layer), 0);
 }
 
+static int go_on_without(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look,
+                         cJSON **refusal);
+
 int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     runtime_repair_state state = runtime_repair_of(wire, language_of(layer));
     layer_look look;
     int noted = host_look_at_layer(session, host_layer_identity(layer), &look);
     if (noted && state != RUNTIME_REPAIR_NONE) {
         noted = host_is_late(session, &look) || let_back(wire, layer, state);
+    } else if (noted && host_is_unreached(session, layer, &look)) {
+        noted = go_on_without(session, wire, layer, &look, refusal);
     } else if (noted && host_is_end_new(wire, layer, &look)) {
         int ends = host_note_end(session, wire, layer, &look);
         char why[128];
@@ -257,7 +276,7 @@ int host_has_run_failed(const launch_session *session, const cJSON *wire, const 
     runtime_session_layer read = {look->pid, look->record};
     int is_lost = look->life == LAYER_NONE
                       ? cJSON_GetObjectItemCaseSensitive(session->started, host_layer_identity(layer)) != NULL
-                      : host_is_late(session, look) ||
+                      : host_is_late(session, look) || host_is_unreached(session, layer, look) ||
                             (look->life == LAYER_READY && is_of_session && !runtime_is_layer_listening(&read));
     return host_is_end_new(wire, layer, look) ||
            (is_lost && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE);

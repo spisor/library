@@ -995,6 +995,53 @@ static void a_stuck_provider_is_ended_and_given_up(const char *kind) {
     end_world(&world);
 }
 
+/**
+ * A provider that says it is ready and then answers no connection, as one the system gives no more threads: the front
+ * door cannot do without it, so the window opens without it and has it once it was started again.
+ */
+static void a_provider_that_answers_no_connection_shuts_no_window(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "unreached");
+    tell_plugin(&world, CONSUMER, "load", "4000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    while (starts_of(&world, PROVIDER) == 0 && runtime_now_milliseconds() - since < START_TIMEOUT) {
+        runtime_pause_milliseconds(10);
+    }
+    runtime_pause_milliseconds(1000);
+    long silent = layer_pid(&world, PROVIDER_IDENTITY);
+    hold_still(silent, 1);
+    stop_telling(&world, CONSUMER, "load");
+    CHECK(has_application(&world, &only, since));
+    expect_told(&only, "could not be reached", 1, "why the window goes on without it");
+    CHECK(gone_within(silent, STOP_ALLOWANCE));
+    reached_after("a provider that answered no connection", REPAIR_MILLISECONDS);
+    CHECK(starts_of(&world, PROVIDER) == 2);
+    printf("a provider that answers no connection: the window opened after %.0f ms\n", only.started_after);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** The same as an open window has its front door started again: that is not given up for what the provider does. */
+static void a_provider_that_answers_no_connection_costs_no_front_door(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "unreached-later");
+    open_window(&world, &only, "one");
+    long silent = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, CONSUMER, "load", "2000");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    hold_still(silent, 1);
+    CHECK(gone_within(silent, 2 * REPAIR_MILLISECONDS));
+    stop_telling(&world, CONSUMER, "load");
+    reached_after("a provider silent for a new front door", 2 * REPAIR_MILLISECONDS);
+    CHECK(starts_of(&world, PROVIDER) == 2);
+    expect_told(&only, "lost its plugins", 0, "the front door did nothing wrong");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
 static void a_late_provider_comes_in_once_it_is_ready(void) {
     a_provider_ready_at_the_last_moment_shuts_no_window();
     a_layer_that_waits_for_a_slow_one_is_not_ended();
@@ -1583,6 +1630,10 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
+    }
+    if (only != NULL && strcmp(only, "unreached") == 0) {
+        a_provider_that_answers_no_connection_shuts_no_window();
+        a_provider_that_answers_no_connection_costs_no_front_door();
     }
     if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();

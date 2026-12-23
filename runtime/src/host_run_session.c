@@ -268,6 +268,23 @@ static cJSON *uncarried(const cJSON *crossings) {
     return missing;
 }
 
+/** Has what the run publishes name the start of the exporter it could not reach; 0 when memory runs out. */
+static int note_unreached(const runtime_host_run *run, const char *layer) {
+    const cJSON *import;
+    cJSON *session = cJSON_GetObjectItemCaseSensitive(planned_crossings(run), "session");
+    cJSON *unreached = member(session, "unreached") != NULL ? cJSON_GetObjectItemCaseSensitive(session, "unreached")
+                                                            : cJSON_AddObjectToObject(session, "unreached");
+    int noted = unreached != NULL;
+    cJSON_ArrayForEach(import, member(planned_crossings(run), "imports")) {
+        const cJSON *started = member(import, "started");
+        if (noted && started != NULL && strcmp(runtime_json_text(import, "layer"), layer) == 0) {
+            noted = member(unreached, layer) != NULL ||
+                    cJSON_AddNumberToObject(unreached, layer, started->valuedouble) != NULL;
+        }
+    }
+    return noted;
+}
+
 int runtime_run_crosses(const runtime_host_run *run, cJSON **warnings, cJSON **refusal) {
     const cJSON *crossings = planned_crossings(run);
     const cJSON *each;
@@ -278,9 +295,13 @@ int runtime_run_crosses(const runtime_host_run *run, cJSON **warnings, cJSON **r
     cJSON *missing = run->uncrossed ? uncarried(crossings) : runtime_missing_crossings(crossings, run->libraries);
     int crosses = missing != NULL;
     cJSON_ArrayForEach(each, missing) {
-        if (crosses && cJSON_IsTrue(member(each, "required"))) {
+        int is_required = cJSON_IsTrue(member(each, "required"));
+        if (crosses && is_required) {
             *refusal = missing_refusal(run, each);
             crosses = 0;
+        }
+        if (is_required && cJSON_IsTrue(member(each, "unreached"))) {
+            (void)note_unreached(run, runtime_json_text(each, "layer"));
         }
         crosses = crosses && add_warning(run, warnings, each);
     }

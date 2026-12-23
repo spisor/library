@@ -6,9 +6,10 @@
 /**
  * @file
  * What the layers of one session tell each other: a layer that crosses into others publishes, in every ready record of
- * its run, `session`: {listens?, imports, required, run, build, uncrossed?}, the endpoint it listens at, absent for one
+ * its run, `session`: {listens?, imports, required, run, build, uncrossed?, unreached?}, the endpoint it listens at, absent for one
  * that serves nothing, the endpoints it connected to, those of them its plugins cannot do without, what it runs, a text
- * that is another once any of that was installed anew, and true for one whose program is too old to do either. An
+ * that is another once any of that was installed anew, true for one whose program is too old to do either,
+ * and {<language>: start} of the runs it refused to serve without, as it could not reach them. An
  * endpoint is named anew for every run that listens, so it names that run, and a layer belongs to a session when the
  * endpoints it names are those the session's wire record holds.
  */

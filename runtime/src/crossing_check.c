@@ -297,6 +297,7 @@ static int add_missing(cJSON *missing, const checked_import *import, const check
                 cJSON_AddStringToObject(each, "capability", capability->capability) != NULL &&
                 cJSON_AddBoolToObject(each, "required", lists(member(planned, "required"), capability->capability)) !=
                     NULL &&
+                cJSON_AddBoolToObject(each, "unreached", !import->listed) != NULL &&
                 cJSON_AddStringToObject(each, "why", why) != NULL && cJSON_AddItemToArray(missing, each);
     if (!added) {
         cJSON_Delete(each);

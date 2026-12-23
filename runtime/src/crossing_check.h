@@ -8,8 +8,9 @@
  * endpoint with the same secret and the contracts libraries, the plan's [{binary, declaration}], publish, reads what
  * each offers and disconnects.
  *
- * @return [{layer, capability, required, why}], each capability planned to be imported that no provider there offers
- * with the contract this layer holds, why an English text; NULL when memory runs out.
+ * @return [{layer, capability, required, why, unreached}], each capability planned to be imported that no provider there offers
+ * with the contract this layer holds, why an English text and unreached whether
+ * that is as nothing was heard of the layer, which offers it perhaps; NULL when memory runs out.
  *
  * @implNote The host program only logs that it could not listen, connect or match a contract, and tells its provider
  * nothing, so the run asks the exporter itself. What it cannot see is the program's own connection failing where this

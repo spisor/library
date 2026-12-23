@@ -22,6 +22,12 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
  */
 int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 
+/**
+ * Whether the front door refused to serve as it could not reach the very run of layer that look found, which then is
+ * worth as little as one that ended: it is noted as such, and started again.
+ */
+int host_is_unreached(const launch_session *session, const cJSON *layer, const layer_look *look);
+
 /** Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end. */
 int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *look);
 
@@ -47,7 +53,7 @@ int host_note_late(const launch_session *session, cJSON *wire, const cJSON *laye
 
 /**
  * Whether layer ended by a run wire has not noted, one this launch started also when it left no record, is about to end,
- * as it listens no more where the session has it, or is late.
+ * as it listens no more where the session has it or could not be reached, or is late.
  */
 int host_has_run_failed(const launch_session *session, const cJSON *wire, const cJSON *layer, const layer_look *look);
 

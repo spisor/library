@@ -502,7 +502,7 @@ int host_has_new_end(const launch_session *session, const cJSON *wire) {
         layer_look look;
         looked = host_look_at_layer(session, host_layer_identity(layer), &look);
         ended = ended || (looked && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE &&
-                          host_is_end_new(wire, layer, &look));
+                          (host_is_end_new(wire, layer, &look) || host_is_unreached(session, layer, &look)));
         host_end_look(&look);
     }
     return looked ? ended : -1;
