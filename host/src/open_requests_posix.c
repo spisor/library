@@ -37,9 +37,10 @@ typedef struct tcp_line {
     unsigned long inode;
 } tcp_line;
 
-static int add_socket(open_sockets *sockets, unsigned long inode) {
+static int add_socket(open_sockets *sockets, unsigned long inode, int *out_of_memory) {
     unsigned long *grown = spisor_memory_reallocate(sockets->inodes, (sockets->count + 1) * sizeof *grown);
     if (grown == NULL) {
+        *out_of_memory = 1;
         return 0;
     }
     sockets->inodes = grown;
@@ -48,7 +49,7 @@ static int add_socket(open_sockets *sockets, unsigned long inode) {
 }
 
 /** Reads the sockets pid has open; 0 when they cannot be read. */
-static int read_sockets(double pid, open_sockets *sockets) {
+static int read_sockets(double pid, open_sockets *sockets, int *out_of_memory) {
     char folder[64];
     snprintf(folder, sizeof folder, "/proc/%.0f/fd", pid);
     DIR *descriptors = opendir(folder);
@@ -62,7 +63,7 @@ static int read_sockets(double pid, open_sockets *sockets) {
         ssize_t length = readlink(path, target, sizeof target - 1);
         target[length < 0 ? 0 : length] = 0;
         if (sscanf(target, "socket:[%lu]", &inode) == 1) {
-            read_all = add_socket(sockets, inode);
+            read_all = add_socket(sockets, inode, out_of_memory);
         }
     }
     if (descriptors != NULL) {
@@ -95,17 +96,14 @@ static int find_line(FILE *table, const open_sockets *sockets, unsigned port, tc
     return 0;
 }
 
-static int add_peer(cJSON *peers, const char *peer) {
-    return cJSON_GetObjectItemCaseSensitive(peers, peer) != NULL || cJSON_AddTrueToObject(peers, peer) != NULL;
-}
-
 /** Adds everyone connected by the table at path to port, where one of sockets listens; 0 when that cannot be read. */
-static int add_peers_at(cJSON *peers, const char *path, const open_sockets *sockets, unsigned port) {
+static int add_peers_at(cJSON *peers, const char *path, const open_sockets *sockets, unsigned port,
+                        int *out_of_memory) {
     FILE *connections = fopen(path, "r");
     tcp_line open;
     int added = connections != NULL;
     while (added && find_line(connections, sockets, port, &open)) {
-        added = add_peer(peers, open.peer);
+        added = host_add_peer(peers, open.peer, out_of_memory);
     }
     if (connections != NULL) {
         fclose(connections);
@@ -114,14 +112,14 @@ static int add_peers_at(cJSON *peers, const char *path, const open_sockets *sock
 }
 
 /** Adds everyone connected by the table of name to where one of sockets listens; 0 when that cannot be read. */
-static int add_peers_in(cJSON *peers, double pid, const char *name, const open_sockets *sockets) {
+static int add_peers_in(cJSON *peers, double pid, const char *name, const open_sockets *sockets, int *out_of_memory) {
     char path[64];
     tcp_line listener;
     snprintf(path, sizeof path, "/proc/%.0f/net/%s", pid, name);
     FILE *listeners = fopen(path, "r");
     int added = listeners != NULL;
     while (added && find_line(listeners, sockets, 0, &listener)) {
-        added = add_peers_at(peers, path, sockets, listener.port);
+        added = add_peers_at(peers, path, sockets, listener.port, out_of_memory);
     }
     if (listeners != NULL) {
         fclose(listeners);
@@ -130,14 +128,18 @@ static int add_peers_in(cJSON *peers, double pid, const char *name, const open_s
 }
 
 /** @implNote A system without IPv6 has no table of it. */
-cJSON *host_connected_peers(double pid) {
+cJSON *host_connected_peers(double pid, int *out_of_memory) {
     open_sockets sockets = {NULL, 0};
     cJSON *peers = cJSON_CreateObject();
-    if (peers == NULL || !read_sockets(pid, &sockets) || !add_peers_in(peers, pid, "tcp", &sockets)) {
+    *out_of_memory = peers == NULL;
+    int told = peers != NULL && read_sockets(pid, &sockets, out_of_memory) &&
+               add_peers_in(peers, pid, "tcp", &sockets, out_of_memory);
+    if (told) {
+        (void)add_peers_in(peers, pid, "tcp6", &sockets, out_of_memory);
+    }
+    if (!told || *out_of_memory) {
         cJSON_Delete(peers);
         peers = NULL;
-    } else {
-        (void)add_peers_in(peers, pid, "tcp6", &sockets);
     }
     spisor_memory_release(sockets.inodes);
     return peers;
@@ -175,7 +177,7 @@ static int is_connected(const struct tcp_sockinfo *tcp) {
     return tcp->tcpsi_state == TSI_S_ESTABLISHED || tcp->tcpsi_state == TSI_S__CLOSE_WAIT;
 }
 
-static int add_peer(cJSON *peers, const struct in_sockinfo *socket) {
+static int add_peer(cJSON *peers, const struct in_sockinfo *socket, int *out_of_memory) {
     const unsigned char *address = (const unsigned char *)&socket->insi_faddr;
     char peer[64];
     size_t used = 0;
@@ -183,21 +185,22 @@ static int add_peer(cJSON *peers, const struct in_sockinfo *socket) {
         used += (size_t)snprintf(peer + used, sizeof peer - used, "%02x", address[index]);
     }
     snprintf(peer + used, sizeof peer - used, ":%d", socket->insi_fport);
-    return cJSON_GetObjectItemCaseSensitive(peers, peer) != NULL || cJSON_AddTrueToObject(peers, peer) != NULL;
+    return host_add_peer(peers, peer, out_of_memory);
 }
 
-cJSON *host_connected_peers(double pid) {
+cJSON *host_connected_peers(double pid, int *out_of_memory) {
     int size = proc_pidinfo((int)pid, PROC_PIDLISTFDS, 0, NULL, 0);
     struct proc_fdinfo *descriptors = size <= 0 ? NULL : spisor_memory_allocate((size_t)size);
     int filled = descriptors == NULL ? 0 : proc_pidinfo((int)pid, PROC_PIDLISTFDS, 0, descriptors, size);
     size_t count = filled <= 0 ? 0 : (size_t)filled / sizeof *descriptors;
     cJSON *peers = filled <= 0 ? NULL : cJSON_CreateObject();
     int added = peers != NULL;
+    *out_of_memory = (size > 0 && descriptors == NULL) || (filled > 0 && peers == NULL);
     for (size_t index = 0; added && index < count; index++) {
         struct tcp_sockinfo tcp;
         if (read_tcp((int)pid, &descriptors[index], &tcp) && is_connected(&tcp) &&
             is_listener((int)pid, descriptors, count, tcp.tcpsi_ini.insi_lport)) {
-            added = add_peer(peers, &tcp.tcpsi_ini);
+            added = add_peer(peers, &tcp.tcpsi_ini, out_of_memory);
         }
     }
     if (!added) {
@@ -210,8 +213,9 @@ cJSON *host_connected_peers(double pid) {
 
 #else
 
-cJSON *host_connected_peers(double pid) {
+cJSON *host_connected_peers(double pid, int *out_of_memory) {
     (void)pid;
+    *out_of_memory = 0;
     return NULL;
 }
 
