@@ -668,7 +668,7 @@ sentence that claims no more than the plugin knows, `until` when a limit ends, i
 `fix` what the user can do about it. `models` are the models it offers and `provider` the name it offers them under, as
 a model map names both. An action that needs one more thing answers `{"ask": {"input", "say", "url"?}}`: an interface
 shows `say` and `url`, asks for that input and runs the action again with it added, which is how a sign-in by a pasted
-code goes.
+code goes. An action whose inputs may all be left out runs without a form, and asks this way for what it then lacks.
 
 An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
 runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.
