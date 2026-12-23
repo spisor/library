@@ -328,6 +328,8 @@ typedef struct host_world {
     const char *fixture_ready;
     const char *launch_note;
     const char *ready_timeout;
+    /** What the waits between two tries of a layer, and between its turns with the hurried runtime, are divided by. */
+    const char *hurry;
     const char *refusing_language;
     const char *front_door_language;
     const char *slow_plugin;
@@ -350,6 +352,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->fixture_ready = NULL;
     world->launch_note = NULL;
     world->ready_timeout = NULL;
+    world->hurry = NULL;
     world->refusing_language = NULL;
     world->front_door_language = NULL;
     world->slow_plugin = NULL;
@@ -411,6 +414,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->ready_timeout != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_TEST_READY_TIMEOUT", world->ready_timeout);
+    }
+    if (world->hurry != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_TEST_HURRY", world->hurry);
     }
     if (world->refusing_language != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_REFUSING", world->refusing_language);

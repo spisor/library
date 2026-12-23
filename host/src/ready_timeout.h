@@ -9,4 +9,12 @@
  */
 unsigned host_ready_timeout_milliseconds(void);
 
+/**
+ * How long a wait of milliseconds between two tries of a layer is.
+ *
+ * @implNote As long as it says, except in the test build, where SPISOR_TEST_HURRY in the environment divides it, as it
+ * does the time between two turns of a layer whose runtime was built for that (library_load.c).
+ */
+double host_wait_of(double milliseconds);
+
 #endif

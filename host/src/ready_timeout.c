@@ -6,6 +6,16 @@
 
 #define READY_TIMEOUT_MILLISECONDS 10000u
 
+double host_wait_of(double milliseconds) {
+#if defined(HOST_READY_TIMEOUT_TEST_HOOK)
+    const char *hurry = getenv("SPISOR_TEST_HURRY");
+    double divisor = hurry == NULL ? 0 : strtod(hurry, NULL);
+    return divisor > 1 ? milliseconds / divisor : milliseconds;
+#else
+    return milliseconds;
+#endif
+}
+
 unsigned host_ready_timeout_milliseconds(void) {
 #if defined(HOST_READY_TIMEOUT_TEST_HOOK)
     const char *overridden = getenv("SPISOR_TEST_READY_TIMEOUT");

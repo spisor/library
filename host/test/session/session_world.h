@@ -51,6 +51,8 @@ typedef struct window {
 } window;
 
 static unsigned short front_door_port;
+/** The `hurry` of every world installed from now on, NULL for the waits as they are shipped. */
+static const char *session_hurry;
 
 static inline struct sockaddr_in loopback(unsigned short port) {
     struct sockaddr_in address;
@@ -158,7 +160,8 @@ static inline void install_session_world_requiring(host_world *world, const char
     install_fake_application(world);
     install_base *base = &world->base;
     list_native_spisor_host(base, "1.0.0");
-    char *runtime_folder = runtime_joined(STAGED_BUNDLES_PATH, "runtime");
+    world->hurry = session_hurry;
+    char *runtime_folder = runtime_joined(session_hurry == NULL ? STAGED_BUNDLES_PATH : HURRIED_BUNDLES_PATH, "runtime");
     list_runtime_staged_in(base, runtime_folder);
     spisor_memory_release(runtime_folder);
     list_numbers_library(base);
