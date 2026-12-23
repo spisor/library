@@ -285,7 +285,14 @@ static int is_held_back(const cJSON *wire, const char *language) {
            runtime_clock_milliseconds() - ready > trial + HELD_BACK_MILLISECONDS;
 }
 
-static void tell_of_pause(launch_session *session, const char *language) {
+/** Tells a window that was not told of the layer's end before what it goes on without too. */
+static void tell_of_pause(launch_session *session, const cJSON *wire, const char *language) {
+    if (!is_told(session, language, "")) {
+        tell_line(session, runtime_json_text(runtime_repair_entry(wire, language), "text"),
+                  "; it is ready again and " JOINS_LATER);
+        await_return(session, language, JOINS_LATER);
+        return;
+    }
     char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
     const char *parts[5] = {"spisor: ", names == NULL ? "all its plugins" : names, " of ", session->loader_id,
                             " is ready and " JOINS_LATER "\n"};
@@ -298,8 +305,9 @@ void host_say_what_is_back(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
-        if (is_told(session, language, "") && is_held_back(wire, language)) {
-            tell_of_pause(session, language);
+        if (is_held_back(wire, language) && !is_told(session, language, JOINS_LATER) &&
+            !is_told(session, language, TRIED_AGAIN)) {
+            tell_of_pause(session, wire, language);
         } else if (is_to_be_tried_again(wire, language) && !is_told(session, language, TRIED_AGAIN)) {
             tell_of_next_try(session, wire, language);
         }
