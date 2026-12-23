@@ -110,7 +110,8 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     const char *asked_url = is_alone ? NULL : base_url;
     cJSON *listing = is_served ? listing_of(asked_url, listing_path) : NULL;
     models->base_url = is_served ? spisor_memory_duplicate_text(base_url) : NULL;
-    session_facts facts = {&answering, models->mapped.setting, {listing, models->known}, models->base_url, 1, settings};
+    session_facts facts = {&answering, models->mapped.setting, {listing, models->known}, models->base_url, 1, settings,
+                           host_is_handed_placeholder(environment, session->published, loader->standard)};
     int added = read && (!is_served || models->base_url != NULL) &&
                 add_limits_and_tiers(loader, &facts, asked_url, &answering, environment, warnings) &&
                 (!is_served || keep_listed(session, loader, listing, providers.awaited != NULL, models));
@@ -126,7 +127,7 @@ static int add_session(const launch_session *session, const loader_start *loader
     cJSON *refusal = NULL;
     cJSON *settings = host_settings_of(session->context, host_text(loader->registration, "home"), &refusal);
     session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0};
-    session_facts without_provider = {&answering, NULL, {NULL, NULL}, NULL, 0, settings};
+    session_facts without_provider = {&answering, NULL, {NULL, NULL}, NULL, 0, settings, 0};
     int has_provider = 0;
     int added = (settings != NULL || refusal != NULL) &&
                 host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&

@@ -16,7 +16,7 @@
     "\"window\": {\"variable\": \"ACME_WINDOW\", \"member\": \"size\", "                 \
     "\"assumed\": 60000, \"stateAs\": \"at its provider\", \"usableFrom\": 45000, \"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", \"below\": 100000, "           \
     "\"share\": 0.25, \"most\": 20000}}}, "               \
-    "\"sessionVariables\": {\"default\": %s, \"variables\": {\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}}}}}"
+    "\"sessionVariables\": {\"default\": %s, \"variables\": {\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}, \"onlyWithPlaceholder\": [\"ACME_STILL\"]}}}}"
 #define FRONT_DOOR "http://127.0.0.1:9"
 #define MAPPED "[\"m\"]"
 
@@ -26,6 +26,7 @@ typedef struct launch_case {
     int has_provider;
     const char *settings;
     const char *by_default;
+    int has_own_login;
 } launch_case;
 
 static void expect_started(launch_case given, const char *expected_json, int expected_warnings, const char *label) {
@@ -38,7 +39,8 @@ static void expect_started(launch_case given, const char *expected_json, int exp
     cJSON *warnings = cJSON_CreateArray();
     cJSON *expected = cJSON_Parse(expected_json);
     session_models models = {mapped, "m", 0, NULL, 0, 0, 0};
-    session_facts facts = {&models, NULL, {NULL, NULL}, given.has_provider ? FRONT_DOOR : NULL, given.has_provider, settings};
+    session_facts facts = {&models, NULL, {NULL, NULL}, given.has_provider ? FRONT_DOOR : NULL, given.has_provider, settings,
+                           !given.has_own_login};
     CHECK(standard != NULL && expected != NULL);
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     if (!cJSON_Compare(environment, expected, 1) || cJSON_GetArraySize(warnings) != expected_warnings) {
@@ -58,37 +60,46 @@ static void expect_started(launch_case given, const char *expected_json, int exp
 }
 
 static void a_session_with_no_provider_and_nothing_mapped_keeps_what_the_user_has(void) {
-    expect_started((launch_case){"{\"MINE\": \"1\"}", "[]", 0, "{}", "true"}, "{\"MINE\": \"1\"}", 0, "bare session");
+    expect_started((launch_case){"{\"MINE\": \"1\"}", "[]", 0, "{}", "true", 0}, "{\"MINE\": \"1\"}", 0, "bare session");
 }
 
 static void a_mapped_model_alone_adds_only_what_stands_beside_the_models(void) {
-    expect_started((launch_case){"{}", MAPPED, 0, "{}", "true"},
+    expect_started((launch_case){"{}", MAPPED, 0, "{}", "true", 0},
                    "{\"ACME_START\": \"big\"}", 0, "mapped with no provider");
 }
 
 static void a_provider_adds_the_session_variables_as_their_default_says(void) {
-    expect_started((launch_case){"{}", "[]", 1, "{}", "true"}, "{\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}", 0,
+    expect_started((launch_case){"{}", "[]", 1, "{}", "true", 0}, "{\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}", 0,
                    "on by default");
-    expect_started((launch_case){"{}", "[]", 1, "{}", "false"}, "{}", 0, "off by default");
+    expect_started((launch_case){"{}", "[]", 1, "{}", "false", 0}, "{}", 0, "off by default");
 }
 
 static void each_session_variable_has_a_setting_of_its_own(void) {
-    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_QUIET\": false}}", "true"},
+    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_QUIET\": false}}", "true", 0},
                    "{\"ACME_STILL\": \"yes\"}", 0, "one switched off");
-    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_QUIET\": true}}", "false"},
+    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_QUIET\": true}}", "false", 0},
                    "{\"ACME_QUIET\": \"1\"}", 0, "one switched on");
-    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_QUIET\": \"false\"}}", "true"},
+    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_QUIET\": \"false\"}}", "true", 0},
                    "{\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}", 1, "a setting that is no switch");
+}
+
+static void a_variable_can_hold_by_default_only_without_a_login_of_the_applications_own(void) {
+    expect_started((launch_case){"{}", "[]", 1, "{}", "true", 1}, "{\"ACME_QUIET\": \"1\"}", 0, "a login of its own");
+    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_STILL\": true}}", "true", 1},
+                   "{\"ACME_QUIET\": \"1\", \"ACME_STILL\": \"yes\"}", 0, "a login of its own, switched on");
+    expect_started((launch_case){"{}", "[]", 1, "{\"variables\": {\"ACME_STILL\": false}}", "true", 0},
+                   "{\"ACME_QUIET\": \"1\"}", 0, "no login, switched off");
+    expect_started((launch_case){"{}", "[]", 1, "{}", "false", 0}, "{}", 0, "no login, everything off by default");
 }
 
 static void a_variable_the_user_set_stands_even_when_it_is_empty(void) {
     const char *own = "{\"ACME_START\": \"mine\", \"ACME_WINDOW\": \"200000\", \"ACME_QUIET\": \"\", "
                       "\"ACME_STILL\": \"0\"}";
-    expect_started((launch_case){own, MAPPED, 1, "{}", "true"}, own, 0, "the user's own values");
+    expect_started((launch_case){own, MAPPED, 1, "{}", "true", 0}, own, 0, "the user's own values");
 }
 
 static void a_front_door_that_lists_nothing_leaves_the_assumed_window(void) {
-    expect_started((launch_case){"{}", MAPPED, 1, "{}", "false"},
+    expect_started((launch_case){"{}", MAPPED, 1, "{}", "false", 0},
                    "{\"ACME_START\": \"big\", \"ACME_WINDOW\": \"60000\", \"ACME_REPLY\": \"15000\"}", 1,
                    "no listing");
 }
@@ -108,7 +119,7 @@ static void expect_limits(const char *model_json, const char *own, const char *e
     cJSON *mapped = cJSON_Parse(MAPPED);
     cJSON *warnings = cJSON_CreateArray();
     session_models models = {mapped, "m", 0, NULL, 0, 0, 0};
-    session_facts facts = {&models, "the map", {listing, known}, FRONT_DOOR, 1, NULL};
+    session_facts facts = {&models, "the map", {listing, known}, FRONT_DOOR, 1, NULL, 1};
     char added[128];
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *window = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW"));
@@ -178,7 +189,7 @@ static void expect_unmapped(const char *ids, int has_own, const char *expected, 
     cJSON *environment = cJSON_CreateObject();
     cJSON *warnings = cJSON_CreateArray();
     session_models models = {cJSON_Parse(ids), NULL, has_own, NULL, 0, 0, 0};
-    session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL};
+    session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL, 1};
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *reply = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_REPLY"));
     snprintf(added, sizeof added, "%s %s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW")),
@@ -223,7 +234,7 @@ static void expect_open(const char *ids, int assumes, const char *expected) {
     cJSON *environment = cJSON_CreateObject();
     cJSON *warnings = cJSON_CreateArray();
     session_models models = {cJSON_Parse(ids), NULL, 0, "late", 1, 0, assumes};
-    session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL};
+    session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL, 1};
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *start = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_START"));
     const char *window = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW"));
@@ -256,6 +267,7 @@ int main(void) {
     a_mapped_model_alone_adds_only_what_stands_beside_the_models();
     a_provider_adds_the_session_variables_as_their_default_says();
     each_session_variable_has_a_setting_of_its_own();
+    a_variable_can_hold_by_default_only_without_a_login_of_the_applications_own();
     a_variable_the_user_set_stands_even_when_it_is_empty();
     a_front_door_that_lists_nothing_leaves_the_assumed_window();
     return check_summary("session_variables_test");
