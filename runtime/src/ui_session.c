@@ -313,12 +313,15 @@ static int add_model_map(cJSON *loader, const cJSON *session, const cJSON *stand
 static int add_loader(cJSON *session, const cJSON *standard) {
     static const char *const label_path[] = {"application", "label", NULL};
     static const char *const capability_path[] = {"application", "proxy", "providerCapability", NULL};
+    static const char *const own_login_path[] = {"application", "proxy", "ownLogin", "label", NULL};
     const char *label = cJSON_GetStringValue(at(standard, label_path));
     const char *capability = cJSON_GetStringValue(at(standard, capability_path));
+    const char *own_login = cJSON_GetStringValue(at(standard, own_login_path));
     cJSON *loader = label == NULL ? NULL : cJSON_AddObjectToObject(session, "loader");
     return label == NULL ||
            (loader != NULL && cJSON_AddStringToObject(loader, "application", label) != NULL &&
             (capability == NULL || cJSON_AddStringToObject(loader, "providerCapability", capability) != NULL) &&
+            (own_login == NULL || cJSON_AddStringToObject(loader, "ownLogin", own_login) != NULL) &&
             add_model_map(loader, session, standard));
 }
 

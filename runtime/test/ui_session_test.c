@@ -510,6 +510,7 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
     open_session(&home, LOADER);
     CHECK(home.status == SPISOR_OK && home.answer.loader == NULL);
     write_standard(&home, "{\"application\": {\"label\": \"An App\", \"proxy\": {\"providerCapability\": \"some.provider\", "
+                          "\"ownLogin\": {\"label\": \"Your app login\", \"variables\": []}, "
                           "\"modelVariables\": {\"tiers\": [\"big\", \"small\"]}}}, \"plugins\": [\"door\"]}");
     open_session(&home, LOADER);
     const runtime_ui_session_loader *loader = home.answer.loader;
@@ -519,13 +520,14 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
         check_text(loader->provider_capability, "some.provider", "the provider capability");
         check_text(loader->front_door, "door", "the front door");
         check_text(loader->model_map, "routes.map", "the setting of the model map");
+        check_text(loader->own_login, "Your app login", "the application's own login");
         CHECK(loader->slot_count == 2 && strcmp(loader->slots[1], "small") == 0);
     }
     write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"alpha\"]}");
     open_session(&home, LOADER);
     loader = home.answer.loader;
     CHECK(loader != NULL && loader->provider_capability == NULL && loader->front_door == NULL &&
-          loader->model_map == NULL && loader->slot_count == 0);
+          loader->model_map == NULL && loader->own_login == NULL && loader->slot_count == 0);
     finish_session_home(&home);
 }
 

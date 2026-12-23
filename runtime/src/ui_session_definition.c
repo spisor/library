@@ -160,6 +160,7 @@ static spisor_status fill_loader(runtime_ui_session_answer *answer, const cJSON 
         runtime_storage_copy(&answer->storage, runtime_json_text(loader, "providerCapability"), &filled->provider_capability) &&
         runtime_storage_copy(&answer->storage, runtime_json_text(loader, "frontDoor"), &filled->front_door) &&
         runtime_storage_copy(&answer->storage, runtime_json_text(loader, "modelMap"), &filled->model_map) &&
+        runtime_storage_copy(&answer->storage, runtime_json_text(loader, "ownLogin"), &filled->own_login) &&
         copy_slots(&answer->storage, cJSON_GetObjectItemCaseSensitive(loader, "slots"), filled);
     answer->loader = complete ? filled : NULL;
     return complete ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
