@@ -6,6 +6,7 @@
  */
 
 #include "session/session_world.h"
+#include "runtime/session.h"
 #include "text_copy.h"
 
 #define KEEPER_WORD "session"
@@ -359,6 +360,47 @@ static void a_dead_provider_nobody_noted_takes_no_other_with_it(const char *labe
     end_world(&world);
 }
 
+/** Whether a plugin inside the server is told within milliseconds that provider stands so. */
+static int is_told_within(const char *provider, runtime_session_state state, double milliseconds) {
+    char expected[64];
+    char text[256] = "";
+    double since = runtime_now_milliseconds();
+    snprintf(expected, sizeof expected, "%s %u ", provider, (unsigned)state);
+    while (strstr(text, expected) == NULL && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+        if (!hears(asks("0 told\n"), text, sizeof text)) {
+            text[0] = 0;
+        }
+    }
+    if (strstr(text, expected) == NULL) {
+        fprintf(stderr, "told \"%s\", not \"%s\"\n", text, expected);
+    }
+    return strstr(text, expected) != NULL;
+}
+
+/** A front door inside its application learns of its session what one beside it does, with its keeper and without. */
+static void a_plugin_inside_is_told_how_its_session_stands(void) {
+    host_world world;
+    server only;
+    install_keeper_world_requiring(&world, "told",
+                                   "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\"]");
+    (void)open_server(&world, &only, "one");
+    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    CHECK(is_told_within(OWN_PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_PAUSED, STOP_ALLOWANCE));
+    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_SERVES, REPAIR_MILLISECONDS));
+    long keeper = keeper_of(&world, only.process.child.pid);
+    kill_pid(keeper);
+    CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
+    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_GIVEN_UP, REPAIR_MILLISECONDS));
+    CHECK(is_told_within(OWN_PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    close_server(&only);
+    end_world(&world);
+}
+
 /** Whether another process than before runs the layer of identity within milliseconds. */
 static int is_layer_replaced(const host_world *world, const char *identity, long before, double milliseconds) {
     double since = runtime_now_milliseconds();
@@ -624,6 +666,9 @@ int main(int count, char **arguments) {
             "unnoted", "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\"]", "21 own\n");
         a_dead_provider_nobody_noted_takes_no_other_with_it(
             "unnoted-other", "[\"" CONSUMER "\", \"" PROVIDER "\", \"" LATE_PROVIDER "\"]", "21 other\n");
+    }
+    if (is_asked(only, "told")) {
+        a_plugin_inside_is_told_how_its_session_stands();
     }
     if (is_asked(only, "unread")) {
         a_keeper_nobody_reads_goes_on();

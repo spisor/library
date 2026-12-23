@@ -4,7 +4,8 @@
  * with it among its consumes it is a front door as forebay's proxy is, listening on 127.0.0.1 at the port the file
  * `<activations>.port` holds. Each connection sends `<number> [own|other]` on a line, for any provider, one beside the
  * front door or one in another process, and is answered `<twice it> <the provider's process>`, `failed <status>` when
- * the call did, or `no provider`; a number from 1000 on takes as many milliseconds to double. Connections are answered
+ * the call did, or `no provider`; `<number> told` is answered `<provider> <state>` for each the session was to run, or
+ * `untold`. A number from 1000 on takes as many milliseconds to double. Connections are answered
  * beside each other, and a front door that is deactivated finishes those it began; `<activations>.answering` is there
  * while any is. One that cannot have its port fails its activation.
  *
@@ -61,6 +62,7 @@ typedef int socket_handle;
 #include <weivel/c/host/entry.h>
 
 #include "numbers.h"
+#include "runtime/session.h"
 #include "quiet_send.h"
 #include "pause.h"
 #include "thread.h"
@@ -177,6 +179,26 @@ static void answer(weivel_c_context *context, uint32_t number, const char *where
     weivel_c_implementations_release(&found);
 }
 
+/** Answers how each provider the session was to run stands, as the scope's session tells, into text. */
+static void tell(weivel_c_context *context, char *text, size_t capacity) {
+    void *service = NULL;
+    runtime_session_question question = WEIVEL_INIT(runtime_session_question);
+    runtime_session_plugins told = WEIVEL_INIT(runtime_session_plugins);
+    question.service = CAPABILITY;
+    const runtime_session *session =
+        weivel_c_context_get_service(context, RUNTIME_SESSION_SERVICE, &service, NULL) == WEIVEL_C_STATUS_OK ? service : NULL;
+    int answered = session != NULL && session->providers_of(session->context, &question, &told, NULL) == SPISOR_OK;
+    size_t length = (size_t)snprintf(text, capacity, "%s", answered ? "" : "untold");
+    for (size_t index = 0; answered && index < told.plugin_count && length < capacity; index++) {
+        length += (size_t)snprintf(text + length, capacity - length, "%s %u ", told.plugins[index].id,
+                                   (unsigned)told.plugins[index].state);
+    }
+    if (answered) {
+        session->release_plugins(session->context, &told);
+    }
+    snprintf(text + (length < capacity - 2 ? length : capacity - 2), 2, "\n");
+}
+
 static int is_waiting(socket_handle handle) {
     fd_set reading;
     struct timeval wait = {0, POLL_MICROSECONDS};
@@ -206,11 +228,15 @@ static void serve_one(void *argument) {
     served_connection *served = argument;
     char asked[32] = "";
     char where[16] = "";
-    char text[64];
+    char text[256];
     unsigned number = 0;
     count_answering(1);
     if (recv(served->client, asked, sizeof asked - 1, 0) > 0 && sscanf(asked, "%u %15s", &number, where) > 0) {
-        answer(served->door->context, number, where[0] == 0 ? NULL : where, text, sizeof text);
+        if (strcmp(where, "told") == 0) {
+            tell(served->door->context, text, sizeof text);
+        } else {
+            answer(served->door->context, number, where[0] == 0 ? NULL : where, text, sizeof text);
+        }
         send_quietly(served->client, text, (int)strlen(text));
     }
     close_socket(served->client);
