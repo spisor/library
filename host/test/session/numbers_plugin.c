@@ -41,6 +41,7 @@ typedef SOCKET socket_handle;
 #else
 #include <arpa/inet.h>
 #include <dlfcn.h>
+#include <sys/resource.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -342,6 +343,32 @@ static void misbehave(const char *plugin) {
     }
 }
 
+/** Has this process start no thread any more after milliseconds, as on a system that has none left. */
+static void deny_threads(void *milliseconds) {
+#if !defined(_WIN32)
+    struct rlimit none;
+    runtime_pause_milliseconds(*(const long *)milliseconds);
+    if (getrlimit(RLIMIT_NPROC, &none) == 0) {
+        none.rlim_cur = 0;
+        setrlimit(RLIMIT_NPROC, &none);
+    }
+#else
+    (void)milliseconds;
+#endif
+}
+
+/** Denies this process threads as the file says: at once for 0, else that long after. */
+static void starve(const char *plugin) {
+    static long after;
+    static runtime_thread denying;
+    after = number_of(plugin, "starve");
+    if (after == 0) {
+        deny_threads(&after);
+    } else if (after != NO_NUMBER) {
+        runtime_thread_start(&denying, deny_threads, &after);
+    }
+}
+
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     const weivel_manifest *manifest = NULL;
     (void)data;
@@ -361,6 +388,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         *reason = "the front door's port is taken";
         return WEIVEL_C_ENTRY_FAILED;
     }
+    starve(manifest->import_name);
     return WEIVEL_C_ENTRY_DONE;
 }
 

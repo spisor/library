@@ -268,18 +268,18 @@ static cJSON *uncarried(const cJSON *crossings) {
     return missing;
 }
 
-/** Has what the run publishes name the start of the exporter it could not reach; 0 when memory runs out. */
-static int note_unreached(const runtime_host_run *run, const char *layer) {
+/** Has what the run publishes name, under name, the start of the exporter it got no answer of; 0 when memory runs out. */
+static int note_unheard(const runtime_host_run *run, const char *name, const char *layer) {
     const cJSON *import;
     cJSON *session = cJSON_GetObjectItemCaseSensitive(planned_crossings(run), "session");
-    cJSON *unreached = member(session, "unreached") != NULL ? cJSON_GetObjectItemCaseSensitive(session, "unreached")
-                                                            : cJSON_AddObjectToObject(session, "unreached");
-    int noted = unreached != NULL;
+    cJSON *known = cJSON_GetObjectItemCaseSensitive(session, name);
+    cJSON *unheard = known != NULL ? known : cJSON_AddObjectToObject(session, name);
+    int noted = unheard != NULL;
     cJSON_ArrayForEach(import, member(planned_crossings(run), "imports")) {
         const cJSON *started = member(import, "started");
         if (noted && started != NULL && strcmp(runtime_json_text(import, "layer"), layer) == 0) {
-            noted = member(unreached, layer) != NULL ||
-                    cJSON_AddNumberToObject(unreached, layer, started->valuedouble) != NULL;
+            noted = member(unheard, layer) != NULL ||
+                    cJSON_AddNumberToObject(unheard, layer, started->valuedouble) != NULL;
         }
     }
     return noted;
@@ -301,7 +301,8 @@ int runtime_run_crosses(const runtime_host_run *run, cJSON **warnings, cJSON **r
             crosses = 0;
         }
         if (is_required && cJSON_IsTrue(member(each, "unreached"))) {
-            (void)note_unreached(run, runtime_json_text(each, "layer"));
+            (void)note_unheard(run, cJSON_IsTrue(member(each, "own")) ? "unasked" : "unreached",
+                               runtime_json_text(each, "layer"));
         }
         crosses = crosses && add_warning(run, warnings, each);
     }

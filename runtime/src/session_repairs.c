@@ -12,13 +12,15 @@
 #define ENDS "ends"
 #define TEXT "text"
 #define ENDPOINT "endpoint"
+#define MISSED "missed"
+#define MISSED_RUN "missedRun"
 #define NOTED "noted"
 #define BUILD "build"
 #define AGAIN_STATE "again"
 #define AWAY_STATE "away"
 #define NO_STATE "none"
 
-static const char *const repair_times[] = {"due", "started", "ready", "until"};
+static const char *const repair_times[] = {"due", "started", "ready", "asked", "until"};
 
 static cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -125,17 +127,29 @@ static void forget_old_ends(cJSON *ends, double now) {
     }
 }
 
-int runtime_note_layer_end(cJSON *wire, const char *language, double now) {
-    cJSON *entry = entry_for(wire, language);
-    cJSON *ends = member(entry, ENDS);
-    ends = ends != NULL || entry == NULL ? ends : cJSON_AddArrayToObject(entry, ENDS);
-    forget_old_ends(ends, now);
-    cJSON *end = ends == NULL ? NULL : cJSON_CreateNumber(now);
-    if (end == NULL || !cJSON_AddItemToArray(ends, end)) {
-        cJSON_Delete(end);
+/** Adds now to the times at name in entry, those before the span dropped; how many there are, 0 out of memory. */
+static int add_time(cJSON *entry, const char *name, double now) {
+    cJSON *times = member(entry, name);
+    times = times != NULL || entry == NULL ? times : cJSON_AddArrayToObject(entry, name);
+    forget_old_ends(times, now);
+    cJSON *time = times == NULL ? NULL : cJSON_CreateNumber(now);
+    if (time == NULL || !cJSON_AddItemToArray(times, time)) {
+        cJSON_Delete(time);
         return 0;
     }
-    return cJSON_GetArraySize(ends);
+    return cJSON_GetArraySize(times);
+}
+
+int runtime_note_layer_end(cJSON *wire, const char *language, double now) {
+    return add_time(entry_for(wire, language), ENDS, now);
+}
+
+int runtime_note_layer_missed(cJSON *wire, const char *language, double run, double now) {
+    if (runtime_repair_time(wire, language, MISSED_RUN) != run) {
+        cJSON_DeleteItemFromObjectCaseSensitive(entry_for(wire, language), MISSED);
+    }
+    return runtime_set_repair_time(wire, language, MISSED_RUN, run) ? add_time(entry_for(wire, language), MISSED, now)
+                                                                   : 0;
 }
 
 static double nth_of(const double *growing, int count, int ends) {

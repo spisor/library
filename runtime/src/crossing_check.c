@@ -31,9 +31,13 @@
 
 typedef const weivel_standard_description *(*description_getter)(void);
 
-/** One layer imported from: its connection, 0 for none, how far it came, and why it came no further, empty for none. */
+/**
+ * One layer imported from: its connection, 0 for none, how far it came, and why it came no further, empty for none, own
+ * where that is this process's doing.
+ */
 typedef struct checked_import {
     uint64_t connection;
+    int own;
     int listed;
     int ended;
     char why[400];
@@ -248,12 +252,14 @@ static void connect_imports(crossing_check *check, const cJSON *crossings, const
         weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
         uint64_t connection = 0;
         spisor_mutex_lock(&check->lock);
-        if (weivel_standard_wire_driver_connect(check->driver, runtime_json_text(planned, "endpoint"), secret,
-                                                RUNTIME_SESSION_SECRET_BYTES, &connection,
-                                                &refusal) == WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
+        weivel_standard_wire_engine_outcome connected =
+            weivel_standard_wire_driver_connect(check->driver, runtime_json_text(planned, "endpoint"), secret,
+                                                RUNTIME_SESSION_SECRET_BYTES, &connection, &refusal);
+        if (connected == WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
             import->connection = connection;
         } else {
             import->ended = 1;
+            import->own = connected == WEIVEL_STANDARD_WIRE_ENGINE_OUT_OF_MEMORY;
             say_why(import, refusal.detail);
         }
         spisor_mutex_unlock(&check->lock);
@@ -298,6 +304,7 @@ static int add_missing(cJSON *missing, const checked_import *import, const check
                 cJSON_AddBoolToObject(each, "required", lists(member(planned, "required"), capability->capability)) !=
                     NULL &&
                 cJSON_AddBoolToObject(each, "unreached", !import->listed) != NULL &&
+                cJSON_AddBoolToObject(each, "own", import->own) != NULL &&
                 cJSON_AddStringToObject(each, "why", why) != NULL && cJSON_AddItemToArray(missing, each);
     if (!added) {
         cJSON_Delete(each);
@@ -323,6 +330,7 @@ static int reads_offers(crossing_check *check, const cJSON *crossings, const cJS
     uint8_t secret[RUNTIME_SESSION_SECRET_BYTES];
     if (!makes_driver(check)) {
         for (size_t at = 0; at < check->import_count; at++) {
+            check->imports[at].own = 1;
             say_why(&check->imports[at], NO_DRIVER);
         }
         return 1;

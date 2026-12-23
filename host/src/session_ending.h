@@ -22,11 +22,19 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
  */
 int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 
-/**
- * Whether the front door refused to serve as it could not reach the very run of layer that look found, which then is
- * worth as little as one that ended: it is noted as such, and started again.
- */
-int host_is_unreached(const launch_session *session, const cJSON *layer, const layer_look *look);
+/** Why the front door refused to serve for the very run of layer that a look found, if it did. */
+typedef enum layer_silence {
+    LAYER_ANSWERED,
+    /** That run took no connection, or listed nothing in time: left out and asked again, it is ended the second time. */
+    LAYER_UNREACHED,
+    /** The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it. */
+    LAYER_UNASKED
+} layer_silence;
+
+/** Whether the front door last seen as look refused to serve for another layer's silence, no matter what became of that. */
+int host_refused_for_silence(const layer_look *look);
+
+layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const layer_look *look);
 
 /** Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end. */
 int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *look);

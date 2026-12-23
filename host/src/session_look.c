@@ -229,7 +229,10 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     double ready = runtime_repair_time(wire, language, "ready");
     double trial = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
     double left = isnan(ready) ? trial : ready + trial - now;
-    if (due > now) {
+    double asked = runtime_repair_time(wire, language, "asked");
+    if (asked > now) {
+        snprintf(text, capacity, "; it is asked again in %g seconds", whole_seconds(asked - now));
+    } else if (due > now) {
         snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g seconds",
                  whole_seconds(due - now), whole_seconds(trial));
     } else if (left <= 0) {

@@ -243,8 +243,9 @@ new session, which keeps only the ends, so a layer that was given up is started 
 end. A launch whose layer beside the front door ends before it is ready opens without it and says so, and the layer is
 started again while the application runs as after any end, or stays away once given up or when the front door has another
 provider for all it offers. So does one that refuses to serve, and so do several at once, each leaving the next attempt
-of that launch without it, and so does one that is ready but answers the front door no connection. Only what the front
-door itself refuses, a contract that does not match included, refuses the launch. Each run's end is counted once, by its start time, and what a layer publishes as its `session`'s
+of that launch without it, and so does one that is ready but answers the front door no connection: it is left running and
+asked again after 2 seconds, and ended only when it does not answer the second time, since a busy machine is slow too. One
+the front door had no thread or memory to ask is never ended for that. Only what the front door itself refuses, a contract that does not match included, refuses the launch. Each run's end is counted once, by its start time, and what a layer publishes as its `session`'s
 `build` (what it runs and when that was installed) starts the count anew once it differs.
 
 A host program connects to each import once and tells its provider nothing of a connection, so the run looks after

@@ -246,7 +246,7 @@ static void repair_front_door(launch_session *session, cJSON *wire, const layer_
     runtime_session_place place = host_session_place(session);
     cJSON *refusal = NULL;
     int ends = 0;
-    int another = crashed ? host_has_new_end(session, wire) : 0;
+    int another = !crashed ? 0 : host_refused_for_silence(look) ? 1 : host_has_new_end(session, wire);
     int due = another < 0 ? -1 : is_front_door_due(session, wire, look, crashed && !another, &ends);
     if (due == 1 && note_others(session, wire, &refusal)) {
         session->repairing = !start_front_door(session, lock, &refusal);
@@ -331,7 +331,7 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
     if (done && isnan(started)) {
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
-        done = prove(wire, layer, joined);
+        done = now < runtime_repair_time(wire, language, "asked") || prove(wire, layer, joined);
     } else if (done && is_over(session, wire, layer, &look)) {
         host_end_looked_at(&look);
         done = host_note_beside_front(session, wire, layer, &look, refusal);

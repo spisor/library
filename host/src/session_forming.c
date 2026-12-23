@@ -502,7 +502,7 @@ int host_has_new_end(const launch_session *session, const cJSON *wire) {
         layer_look look;
         looked = host_look_at_layer(session, host_layer_identity(layer), &look);
         ended = ended || (looked && runtime_repair_of(wire, language_of(layer)) == RUNTIME_REPAIR_NONE &&
-                          (host_is_end_new(wire, layer, &look) || host_is_unreached(session, layer, &look)));
+                          (host_is_end_new(wire, layer, &look) || host_silence_of(session, layer, &look) != LAYER_ANSWERED));
         host_end_look(&look);
     }
     return looked ? ended : -1;
@@ -751,6 +751,7 @@ static int is_returning(const launch_session *session, const cJSON *wire, const 
     layer_look look;
     int ends = runtime_layer_ends(wire, language, runtime_now_milliseconds());
     int is_repaired = runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN && runtime_repair_probation(ends) == 0 &&
+                      !(runtime_repair_time(wire, language, "asked") > runtime_clock_milliseconds()) &&
                       (isnan(runtime_repair_time(wire, language, "until")) ||
                        runtime_is_repair_kept(wire, language, runtime_clock_milliseconds()));
     int returning = is_repaired && host_look_at_layer(session, host_layer_identity(layer), &look) &&

@@ -6,7 +6,8 @@
 /**
  * @file
  * What the session's wire record (session_wire.h) keeps of its layers that ended or came too late, `repairs`:
- * {<language>: {state, ends, noted?, build?, text?, endpoint?, due?, started?, ready?, until?}}, for every launch of the
+ * {<language>: {state, ends, noted?, build?, missed?, missedRun?, text?, endpoint?, due?, started?, ready?, asked?,
+ * until?}}, for every launch of the
  * loader to go on where another stopped. Whoever changes it holds the loader's launch lock. Its ends are times of
  * runtime_now_milliseconds and outlive the session; its other times are those of runtime_clock_milliseconds, which every
  * process of the machine reads alike, and go with it. What an ended run left at an endpoint is removed as the record lets
@@ -47,6 +48,12 @@ cJSON *runtime_left_out_layers(const cJSON *wire);
 /** Notes that language's layer ended at now, forgetting ends longer ago than the span; its ends, 0 out of memory. */
 int runtime_note_layer_end(cJSON *wire, const char *language, double now);
 
+/**
+ * Notes that a front door got no answer of run, the one language's layer is now, at now: how often within the span that
+ * happened to this very run; 0 when memory runs out.
+ */
+int runtime_note_layer_missed(cJSON *wire, const char *language, double run, double now);
+
 /** Forgets that language's layer ever ended, as once it ran well for long. */
 void runtime_forget_layer_ends(cJSON *wire, const char *language);
 
@@ -80,7 +87,7 @@ int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpo
 /** Has language belong to the session again, listening where its repair had it when keeps_endpoint; 0 out of memory. */
 int runtime_set_layer_back(cJSON *wire, const char *language, int keeps_endpoint);
 
-/** Sets the time named name of language's repair; 0 when memory runs out. */
+/** Sets the time named name of language's repair, `asked` being when a layer that runs is asked again; 0 when memory runs out. */
 int runtime_set_repair_time(cJSON *wire, const char *language, const char *name, double time);
 
 /** The time named name of language's repair, NaN when none is set. */
