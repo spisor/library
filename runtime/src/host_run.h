@@ -57,7 +57,7 @@ typedef struct runtime_update_check {
  * identity hosts.start answered, under which the run publishes its ready record and prunes its holders; and for an
  * ACTION run `result_path`, the file its action's result is written to, NULL for none; and for a run that crosses into
  * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without, and
- * `update_check`, the check beside its ticks.
+ * `update_check`, the check beside its ticks; and `notice`, what its start tells the user, NULL for nothing.
  */
 typedef struct runtime_host_run {
     uint32_t mode;
@@ -74,6 +74,7 @@ typedef struct runtime_host_run {
     char *result_path;
     int uncrossed;
     runtime_update_check update_check;
+    char *notice;
 } runtime_host_run;
 
 /**

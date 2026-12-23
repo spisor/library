@@ -8,6 +8,7 @@
 #include "cache_refusal.h"
 #include "config.h"
 #include "json_service.h"
+#include "loopback_port.h"
 #include "node_json_file.h"
 #include "plugin_scope.h"
 #include "registry.h"
@@ -331,4 +332,69 @@ cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refus
     *refusal = NULL;
     return cJSON_IsObject(member(member(standard, "application"), "proxy")) ? proxy_environment(run, standard, refusal)
                                                                               : cJSON_CreateObject();
+}
+
+/** Writes port to key of the plugin at manifest, for this application alone; whether it was written. */
+static spisor_status write_port(const char *manifest, const char *key, int port) {
+    runtime_plugin_scope *scope = NULL;
+    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
+    spisor_status status = runtime_plugin_scope_open(manifest, &scope, &refused);
+    cJSON *value = cJSON_CreateNumber(port);
+    cJSON *previous = NULL;
+    int secret = 0;
+    if (status == SPISOR_OK) {
+        runtime_config_request request = runtime_plugin_scope_request(scope);
+        request.key = key;
+        request.value = value;
+        request.layer = RUNTIME_SETTINGS_LAYER_APPLICATION;
+        status = value == NULL ? SPISOR_OUT_OF_MEMORY : runtime_config_set_value(&request, &previous, &secret, &refused);
+    }
+    cJSON_Delete(previous);
+    cJSON_Delete(value);
+    spisor_refusal_release(&refused);
+    runtime_plugin_scope_release(scope);
+    return status;
+}
+
+static char *moved_notice(const cJSON *manifest, const char *plugin, int taken, int port) {
+    char from[16];
+    char to[16];
+    const char *name = runtime_json_text(manifest, "displayName");
+    snprintf(from, sizeof from, "%d", taken);
+    snprintf(to, sizeof to, "%d", port);
+    const char *parts[7] = {"another program uses port ", from, ", so ", name == NULL ? plugin : name,
+                            " uses port ", to, " from now on"};
+    return runtime_cache_text(parts, 7);
+}
+
+/** Moves the port that key of the plugin at path holds to a free one when it is taken; 0 when memory runs out. */
+static int settle_port(const char *plugin, const char *path, const char *key, const cJSON *manifest, char **notice) {
+    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
+    cJSON *value = NULL;
+    spisor_status status = setting_of(path, key, &value, &refused);
+    int taken = status == SPISOR_OK && is_port(value) ? (int)value->valuedouble : 0;
+    int port = taken == 0 || runtime_is_port_free(taken) ? 0 : runtime_free_port_after(taken);
+    cJSON_Delete(value);
+    spisor_refusal_release(&refused);
+    status = status == SPISOR_OK && port != 0 ? write_port(path, key, port) : status;
+    if (status == SPISOR_OK && port != 0) {
+        *notice = moved_notice(manifest, plugin, taken, port);
+        return *notice != NULL;
+    }
+    return status != SPISOR_OUT_OF_MEMORY;
+}
+
+int runtime_settle_front_door_port(const runtime_host_run *run, char **notice) {
+    const cJSON *standard = holds_front_door(run) ? member(run->started, "standard") : NULL;
+    const char *plugin = cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0));
+    const char *path = plugin == NULL || !cJSON_IsObject(member(member(standard, "application"), "proxy"))
+                           ? NULL
+                           : located_manifest(run, plugin);
+    int out_of_memory = 0;
+    cJSON *manifest = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
+    const char *key = setting_key(listening_target(manifest));
+    *notice = NULL;
+    int settled = !out_of_memory && (key == NULL || settle_port(plugin, path, key, manifest, notice));
+    cJSON_Delete(manifest);
+    return settled;
 }

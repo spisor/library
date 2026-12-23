@@ -2,10 +2,13 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "held_port.h"
+
 #include "json_of.h"
 #include "host_fixture.h"
 #include "standard_input.h"
 #include "front_door_models.h"
+#include "loopback_port.h"
 #include "session_list.h"
 #include "session_windows.h"
 #include "session_teller.h"
@@ -286,6 +289,41 @@ static void expect_front_door_refused(started_run run, const char *refused_part,
     release_run(&run);
     stop_expecting(0, label);
     finish_base();
+}
+
+/** A listener of the test's own on a port the system picks, as the program of another user of the port has one. */
+static int taken_port(held_port *listener) {
+    int port = runtime_free_port_after(20000);
+    CHECK(port > 20000 && runtime_is_port_free(port));
+    *listener = hold_port(port);
+    CHECK(!runtime_is_port_free(port));
+    return port;
+}
+
+/**
+ * A port another program holds is no reason not to start: the front door gets the next free one, written where the
+ * application's own settings are, its application is handed that address, and the user is told once.
+ */
+static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
+    char settings[64];
+    char address[64];
+    held_port listener;
+    int port = taken_port(&listener);
+    snprintf(settings, sizeof settings, "{\"proxy\": {\"port\": %d}}", port);
+    started_run run = serving_front_door_set("front-door-port-taken", LISTENING_MANIFEST, settings);
+    cJSON *record = ready_record();
+    const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+    const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(record, "warnings"), 0));
+    snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
+    CHECK(base_url != NULL && strcmp(base_url, address) != 0);
+    CHECK(base_url != NULL && atoi(base_url + strlen("http://127.0.0.1:")) > port);
+    CHECK(told != NULL && strstr(told, "another program uses port ") != NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door whose port is taken");
+    finish_base();
+    release_port(listener);
 }
 
 /**
@@ -1650,6 +1688,7 @@ int main(void) {
     spisor_json_use_library_allocator();
     a_serve_run_started_publishes_that_it_is_ready();
     a_front_door_serve_run_publishes_its_applications_variables();
+    a_front_door_whose_port_is_taken_gets_a_free_one();
     a_front_door_with_no_port_to_hand_publishes_a_refusal();
     a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member();
     a_serve_start_whose_required_front_door_is_not_installed_is_refused();

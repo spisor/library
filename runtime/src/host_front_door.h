@@ -33,4 +33,15 @@
  */
 cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal);
 
+/**
+ * Sees to it, before the plugins of run activate, that the port its front door's setting names can be listened on: one
+ * another program holds is replaced in the settings by a free one, and *notice then says so for the user, freed. Does
+ * nothing for a layer without the front door, a loader without a proxy, a port that is no setting, and a setting that
+ * cannot be read or written, which the front door's own start refuses. 0 when memory runs out.
+ *
+ * @implNote Written to the application layer, since the portable one can be another machine's too, where the port is
+ * free. A front door this run replaces ended before the run was planned, so the port it had is free again.
+ */
+int runtime_settle_front_door_port(const runtime_host_run *run, char **notice);
+
 #endif

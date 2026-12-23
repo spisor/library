@@ -7,7 +7,7 @@ function(runtime_test_with_allocator name allocator)
     cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS" "" "")
     add_executable(${name} ${name}.c ${RUNTIME_TEST_UNPARSED_ARGUMENTS} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
     target_link_libraries(${name} PRIVATE runtime_objects ${allocator} ${runtime_secret_store_libraries}
-        ${runtime_path_entry_libraries})
+        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
     target_link_libraries(${name} PRIVATE spisor_vector_reader)
     if(RUNTIME_TEST_TEST_HOOKS)
         runtime_link_naula(${name} TEST_HOOKS)
@@ -213,7 +213,7 @@ set(runtime_install_test_objects $<TARGET_OBJECTS:runtime_install_test_hooks> $<
 add_executable(background_fixture background_fixture.c ${runtime_install_test_objects}
     $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
 target_link_libraries(background_fixture PRIVATE runtime_objects spisor_allocator ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
 runtime_link_naula(background_fixture)
 target_include_directories(background_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 spisor_strict_warnings(background_fixture)
@@ -342,7 +342,7 @@ runtime_test(host_removal_test ${runtime_install_test_objects})
 add_executable(settings_lock_test settings_lock_test.c $<TARGET_OBJECTS:runtime_secret_store>
     $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
 target_link_libraries(settings_lock_test PRIVATE runtime_objects_config_test_hooks spisor_allocator ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
 if(NOT WIN32)
     target_link_libraries(settings_lock_test PRIVATE Threads::Threads)
 endif()
