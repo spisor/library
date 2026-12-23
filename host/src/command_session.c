@@ -11,12 +11,15 @@
 #include "host_output.h"
 #include "launch_session.h"
 #include "loader_layers.h"
+#include "json_members.h"
 #include "loader_start.h"
 #include "opening_stop.h"
+#include "hosts_session.h"
 #include "own_run.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "required_plugins.h"
+#include "session_wire.h"
 #include "thread.h"
 
 #if defined(_WIN32)
@@ -29,8 +32,11 @@
 
 #define FOR_OPTION "--for"
 #define READY_LINE "ready\n"
+#define CHANGED_LINE "changed\n"
 /** How often it is looked whether the application still runs. */
 #define LOOK_MILLISECONDS 100
+/** How often it is looked whether the session has a layer it had not. */
+#define CHANGE_MILLISECONDS 1000
 
 /** Whether the application, or whoever started this process, has ended, so that nobody needs the session. */
 static volatile int unneeded;
@@ -61,19 +67,69 @@ static void await_the_end_of_application(void *argument) {
     end_the_session();
 }
 
+/** {<language>: <endpoint>} of every layer that serves others now; NULL when it cannot be told. */
+static cJSON *serving_layers(const launch_session *session) {
+    runtime_session_place place = {session->context->state, session->loader_id, NULL, NULL};
+    int out_of_memory = 0;
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    cJSON *serving = out_of_memory ? NULL : cJSON_CreateObject();
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, cJSON_GetObjectItemCaseSensitive(wire, "endpoints")) {
+        const char *endpoint = runtime_running_endpoint(wire, layer->string);
+        if (serving != NULL && endpoint != NULL && cJSON_AddStringToObject(serving, layer->string, endpoint) == NULL) {
+            cJSON_Delete(serving);
+            serving = NULL;
+        }
+    }
+    cJSON_Delete(wire);
+    return serving;
+}
+
+/** Whether now has a layer that known has not, or has at another endpoint. */
+static int is_any_new(const cJSON *known, const cJSON *now) {
+    const cJSON *layer;
+    cJSON_ArrayForEach(layer, now) {
+        const char *before = runtime_json_text(known, layer->string);
+        if (before == NULL || strcmp(before, layer->valuestring) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Writes a line when a layer serves that did not when *known was read, which is then what serves now. */
+static void say_what_changed(const launch_session *session, cJSON **known) {
+    cJSON *now = serving_layers(session);
+    if (now == NULL) {
+        return;
+    }
+    if (is_any_new(*known, now)) {
+        host_write(0, CHANGED_LINE);
+    }
+    cJSON_Delete(*known);
+    *known = now;
+}
+
 /** Holds the open session for application until something asks for its end. */
 static void keep(launch_session *session, own_run *run, double application) {
     double stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
+    double look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
+    cJSON *serving = serving_layers(session);
     host_hold_for_application(session, application);
     host_start_watching(session);
     host_write(0, READY_LINE);
     while (host_stop_code() == 0) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
+        if (runtime_clock_milliseconds() >= look_due) {
+            say_what_changed(session, &serving);
+            look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
+        }
         if (run->record != NULL && runtime_clock_milliseconds() >= stamp_due) {
             host_stamp_own_run(run);
             stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
         }
     }
+    cJSON_Delete(serving);
 }
 
 /** Starts what waits for the end of input and application, *application staying where it is until this process ends. */
@@ -135,9 +191,10 @@ static double process_id_of(const char *text) {
 
 /**
  * session <loader id> --for <process id>: forms or joins the loader's session as a launch does and holds it for an
- * application that is not this process's child, writing one line once each layer is ready, until that application or
- * this process's input ends, even while it opens, or a signal asks for its end. The entry of a loader whose front door
- * runs inside its application starts it.
+ * application that is not this process's child, until that application or this process's input ends, even while it
+ * opens, or a signal asks for its end. It writes the line `ready` once the session is open, then `changed` each time a
+ * layer serves that did not, which a front door that connected before does not reach. The entry of a loader whose front
+ * door runs inside its application starts it.
  */
 int host_command_session(int count, char **arguments) {
     double application = count == 3 && strcmp(arguments[1], FOR_OPTION) == 0 ? process_id_of(arguments[2]) : 0;

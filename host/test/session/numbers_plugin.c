@@ -5,8 +5,8 @@
  * `<activations>.port` holds. Each connection sends `<number> [own|other]` on a line, for any provider, one beside the
  * front door or one in another process, and is answered `<twice it> <the provider's process>`, `failed <status>` when
  * the call did, or `no provider`; a number from 1000 on takes as many milliseconds to double. Connections are answered
- * beside each other, and a front door that is deactivated finishes those it began. One that cannot have its port fails
- * its activation.
+ * beside each other, and a front door that is deactivated finishes those it began; `<activations>.answering` is there
+ * while any is. One that cannot have its port fails its activation.
  *
  * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
@@ -124,6 +124,13 @@ static FILE *open_beside_activations(const char *name, const char *mode) {
     return fopen(path, mode);
 }
 
+static void remove_beside_activations(const char *name) {
+    const char *activations = getenv(ACTIVATIONS_VARIABLE);
+    char path[2048];
+    snprintf(path, sizeof path, "%s.%s", activations == NULL ? "" : activations, name);
+    remove(path);
+}
+
 /** The number the file of name beside the activations holds, NO_NUMBER without one. */
 static long number_in(const char *name) {
     long number = NO_NUMBER;
@@ -178,17 +185,36 @@ static int is_waiting(socket_handle handle) {
     return select((int)handle + 1, &reading, NULL, NULL, &wait) > 0;
 }
 
+/** Counts change more connections being answered, the file beside the activations there while there is any. */
+static void count_answering(int change) {
+    static spisor_mutex lock = SPISOR_MUTEX_INIT;
+    static int answering;
+    spisor_mutex_lock(&lock);
+    answering += change;
+    if (answering == 0) {
+        remove_beside_activations("answering");
+    } else if (answering == change) {
+        FILE *file = open_beside_activations("answering", "wb");
+        if (file != NULL) {
+            fclose(file);
+        }
+    }
+    spisor_mutex_unlock(&lock);
+}
+
 static void serve_one(void *argument) {
     served_connection *served = argument;
     char asked[32] = "";
     char where[16] = "";
     char text[64];
     unsigned number = 0;
+    count_answering(1);
     if (recv(served->client, asked, sizeof asked - 1, 0) > 0 && sscanf(asked, "%u %15s", &number, where) > 0) {
         answer(served->door->context, number, where[0] == 0 ? NULL : where, text, sizeof text);
         send_quietly(served->client, text, (int)strlen(text));
     }
     close_socket(served->client);
+    count_answering(-1);
     served->finished = 1;
 }
 

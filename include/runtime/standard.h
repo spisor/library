@@ -52,10 +52,10 @@ RUNTIME_DEFINITION_API const void *runtime_standard_scope_definition_of(void);
  * of a file directly inside the state place's `results` folder, no segment of it `.` or `..`, and reads this process's
  * environment. An in-process run, as a host started inside another application's process makes, never reads or writes
  * the loader's holders and ready records, so any number of them serve at once, each in its own process: its `started`
- * publishes nothing, its `tick` stamps its run record and runs no prune, and only a stop request ends it, or a layer it
- * would import from that was started since it connected. The layer is the language-host item `<language>-host` at the
- * version its boot hint names, beside every library that hint names, and hosts' start plans the run, a SERVE run as the
- * loader's session start; an in-process one reuses the run a live run record names, as a start that is not the session
+ * publishes nothing, its `tick` stamps its run record and runs no prune, and only a stop request ends it. The layer is
+ * the language-host item `<language>-host` at the version its boot hint names, beside every library that hint names,
+ * and hosts' start plans the run, a SERVE run as the loader's session start; an in-process one reuses the run a live
+ * run record names, as a start that is not the session
  * start does, so it never switches to a scheduled version under a running host. The plan loads every hinted library
  * that has a binary but runtime itself, which the program was started with, each with the `library.json` beside it, and
  * activates every plugin of hosts' start's plan that cache's locate finds installed, in id order. An ACTION plan's

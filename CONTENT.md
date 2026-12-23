@@ -207,8 +207,7 @@ process it runs in alone, `<language> <loader id> anchor` for the run that stand
 session, or `<language> <loader id> action <plugin> <action> <input JSON>` for an ACTION run, and this
 process's environment. An in-process run, as a host started inside another application's process makes, never reads or writes the
 loader's holders and ready records, so any number of them serve at once, each in its own process; it publishes no ready
-record, its ticks run no prune, and only a stop request ends it, or a layer that was started since it connected. The
-layer is the language-host item
+record, its ticks run no prune, and only a stop request ends it. The layer is the language-host item
 `<language>-host` at the version its boot hint names, beside every library the hint names, and `hosts.start` plans the
 run, a SERVE run as the loader's session start: only the enabled plugins the catalog lists in that language, and for an
 ACTION only the action's plugin and the providers of what it consumes; a language the catalog lists no language-host
@@ -324,10 +323,11 @@ runs no plugin and connects to no layer. The host program of a layer beside the 
 there is any, since that is installed and can run where the front door's own may need a runtime only the application
 brings. The in-process run reads the session's wire record and only imports: from every layer that runs, each of which
 serves any number of such runs at once. It publishes nothing, is refused when a layer it imports from does not run, and
-looks every second at the record: once a layer its plugins would import from listens where it did not connect, as after
-a repair, it ends, for the application's entry to start it again. While a layer is away it goes on, and calls to that
-layer fail. No layer can import from the front door inside the application, so a layer with a plugin that has no other
-provider refuses to start, naming both plugins, and the session goes on without it: the anchor never waits for it,
+never ends for what becomes of the session, since only the application knows which answers still run in it: while a
+layer is away, calls to it fail. The keeper says when a layer serves that did not, one repaired or late, and the
+application then stops the run once none of its answers runs and starts the next, which reaches every layer. A process
+runs one at a time. No layer can import from the front door inside the application, so a layer with a plugin that has no
+other provider refuses to start, naming both plugins, and the session goes on without it: the anchor never waits for it,
 launch and the keeper say on stderr what to change, and as only that can bring it back it is not started again as one
 that ended is.
 
@@ -372,12 +372,13 @@ record and socket, and the next launch ends what a launcher killed hard left. Ne
 right after the last one closed takes up to 5 seconds more, until the front door that still runs has left.
 
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
-it forms or joins the session as launch does, holds it for a process it did not start, writes one line, `ready`, once
-every layer is, and looks after the session as launch does until that process or its own standard input ends, then
-closes it, also while it still opens, when no layer is left behind either. A provider that hangs costs it what it costs
-a launch: it says ready without that one, which comes in once it starts well. The entry of a loader whose front door
-runs inside its application starts one for each such process, keeping the other end of its input, so a killed
-application ends it too; when it is killed as well, the layers end once they find no holder alive.
+it forms or joins the session as launch does, holds it for a process it did not start, and looks after it as launch does
+until that process or its own standard input ends, then closes it, also while it still opens, when no layer is left
+behind either. It writes the line `ready` once the session is open, then `changed` each time a layer serves that did
+not, looking every second. A provider that is slow or hangs costs it what it costs a launch: it says ready without that
+one. The entry of a loader whose front door runs inside its application starts one for each such process, keeping the
+other end of its input, so a killed application ends it too; when it is killed as well, the layers end once they find no
+holder alive.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
 closing the application ends whatever it is at. A layer that ended is started again

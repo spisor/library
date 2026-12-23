@@ -15,6 +15,12 @@
 #define OUTER_CONSUMER "numbers-outer"
 #define OUTER_IDENTITY LOADER_ID "." THIRD_LANGUAGE
 #define HANGING_FOR "300000"
+/** The 60 seconds after which a layer that is still starting is ended, and what starting it again takes. */
+#define STUCK_MILLISECONDS (60000 + REPAIR_MILLISECONDS)
+#define LATE_PROVIDER "numbers-late"
+#define LATE_MILLISECONDS "14000"
+/** The longest a host may leave a request unanswered as another takes its place. */
+#define SWAP_MILLISECONDS 1000
 /** The 10 seconds a layer may take, and what opening takes beside it. */
 #define HANGING_OPEN_MILLISECONDS 16000
 #define ENTRY_JSON                                                                                                   \
@@ -44,6 +50,8 @@ static void install_keeper_world_requiring(host_world *world, const char *label,
                         "{\"consumes\": [\"session.numbers\"], \"provides\": [\"session.inner\"]}");
     list_numbers_plugin(world, OUTER_CONSUMER, "1.0.0", THIRD_LANGUAGE, "{\"consumes\": [\"session.inner\"]}");
     list_numbers_plugin(world, PROVIDER, "1.0.0", SECOND_LANGUAGE, PROVIDES_NUMBERS);
+    list_numbers_plugin(world, OWN_PROVIDER, "1.0.0", "c", PROVIDES_NUMBERS);
+    list_numbers_plugin(world, LATE_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
     list_staged_c_host(base);
     list_c_host_program_as(world, SECOND_LANGUAGE);
     list_c_host_program_as(world, THIRD_LANGUAGE);
@@ -85,7 +93,10 @@ static int count_starts(const server *opened, const char *word) {
 static void expect_runs(const server *opened, int expected, const char *label) {
     if (count_starts(opened, "runs") != expected) {
         char *starts = starts_of(opened);
-        fprintf(stderr, "%s: not %d runs: %s\n", label, expected, starts == NULL ? "none" : starts);
+        char *said = read_text_file(opened->process.err_path);
+        fprintf(stderr, "%s: not %d runs: %s\n%.4000s\n", label, expected, starts == NULL ? "none" : starts,
+                said == NULL ? "" : said);
+        spisor_memory_release(said);
         spisor_memory_release(starts);
         check_failures++;
     }
@@ -324,7 +335,7 @@ static void hang_provider(const host_world *world, const char *tag, const char *
     spisor_memory_release(path);
 }
 
-/** A provider that hangs holds a server up for its own 10 seconds, and serves it once it starts well. */
+/** A provider that hangs holds a server up for 10 seconds, is ended after 60, and serves once it then starts well. */
 static void a_server_opens_without_a_provider_that_hangs(const char *kind) {
     host_world world;
     server only;
@@ -338,10 +349,10 @@ static void a_server_opens_without_a_provider_that_hangs(const char *kind) {
     }
     double opened = runtime_now_milliseconds() - since;
     CHECK(opened < HANGING_OPEN_MILLISECONDS);
-    expect_said(&only, "hung as it started", "the provider that hangs");
+    expect_said(&only, "was not ready within 10 seconds", "the provider that hangs");
     hang_provider(&world, "one", kind, 0);
     since = runtime_now_milliseconds();
-    CHECK(serves_within(&only, 3 * REPAIR_MILLISECONDS, &process));
+    CHECK(serves_within(&only, STUCK_MILLISECONDS, &process));
     printf("%s: a provider hangs: the server opens after %.0f ms, answered %.0f ms after the hang ended\n", kind,
            opened, runtime_now_milliseconds() - since);
     close_server(&only);
@@ -364,6 +375,66 @@ static void a_server_killed_while_it_opens_leaves_no_process(void) {
     CHECK(gone_within(provider, STOP_ALLOWANCE));
     CHECK(gone_within(anchor, END_MILLISECONDS));
     finish_world(&world);
+}
+
+/** The longest a server left a request unanswered until its second run answered one, or milliseconds were over. */
+static double longest_silence(const server *opened, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    double answered = since;
+    double longest = 0;
+    int is_second = 0;
+    while (!is_second && runtime_now_milliseconds() - since < milliseconds) {
+        long process = 0;
+        int runs = count_starts(opened, "runs");
+        if (is_doubled("21 other\n", &process)) {
+            double now = runtime_now_milliseconds();
+            longest = now - answered > longest ? now - answered : longest;
+            answered = now;
+            is_second = runs > 1;
+        }
+        runtime_pause_milliseconds(20);
+    }
+    return longest;
+}
+
+/** An anchor answers nobody, so it is replaced as soon as a layer is ready, whatever the server answers. */
+static int is_anchor_replaced(const host_world *world, long anchor, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    long now = anchor;
+    while ((now == anchor || now == 0) && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+        now = layer_pid(world, LOADER_ID);
+    }
+    return now != anchor && now != 0;
+}
+
+/** A provider that needs longer than a server waits for it comes in later, once what another one answers is done. */
+static void a_provider_that_comes_in_late_cuts_no_answer(void) {
+    host_world world;
+    server only;
+    char text[64];
+    char expected[64];
+    long process = 0;
+    install_keeper_world_requiring(&world, "late",
+                                   "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\", \"" LATE_PROVIDER "\"]");
+    write_in(world.base.root, "one." LATE_PROVIDER ".slow", LATE_MILLISECONDS);
+    (void)open_server(&world, &only, "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    long anchor = layer_pid(&world, LOADER_ID);
+    socket_handle running = asks("9000 own\n");
+    CHECK(is_anchor_replaced(&world, anchor, 8000));
+    expect_runs(&only, 1, "a late provider, while the server still answers");
+    double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
+    printf("a provider comes in late: at most %.0f ms without an answer\n", silence);
+    CHECK(silence < SWAP_MILLISECONDS);
+    expect_runs(&only, 2, "a late provider");
+    snprintf(expected, sizeof expected, "18000 %ld\n", only.process.child.pid);
+    CHECK(hears(running, text, sizeof text) && strcmp(text, expected) == 0);
+    kill_pid(provider);
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    CHECK(is_doubled("21 other\n", &process) && process == layer_pid(&world, OUTER_IDENTITY));
+    close_server(&only);
+    end_world(&world);
 }
 
 static void a_session_for_a_process_that_does_not_run_ends(void) {
@@ -420,6 +491,9 @@ int main(int count, char **arguments) {
         a_server_opens_without_a_provider_that_hangs("slow");
         a_server_opens_without_a_provider_that_hangs("load");
         a_server_killed_while_it_opens_leaves_no_process();
+    }
+    if (is_asked(only, "late")) {
+        a_provider_that_comes_in_late_cuts_no_answer();
     }
     if (is_asked(only, "nobody")) {
         a_session_for_a_process_that_does_not_run_ends();

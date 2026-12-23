@@ -477,29 +477,11 @@ static spisor_status watch_layers(runtime_host_run *run, int64_t now, int *turn_
     return end_unheld(run, parts, 4, refusal);
 }
 
-/** Ends an in-process run once its session has a layer it did not connect to, for its next start to. */
-static spisor_status watch_joined(runtime_host_run *run, spisor_refusal *refusal) {
-    const char *language = NULL;
-    int out_of_memory = 0;
-    if (!runtime_run_has_new_layer(run, &language, &out_of_memory)) {
-        return out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-    }
-    const char *parts[3] = {"the ", language,
-                            " layer of its session was started since, and a run connects to a layer only as it starts, "
-                            "so this one ends to be started again"};
-    return end_unheld(run, parts, 3, refusal);
-}
-
-static spisor_status watch_session(runtime_host_run *run, int64_t now, int *turn_due, spisor_refusal *refusal) {
-    return run->in_process ? watch_joined(run, refusal) : watch_layers(run, now, turn_due, refusal);
-}
-
 spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_host_next_tick *next,
                                     spisor_refusal *refusal) {
     int64_t turn = timer_number(run, "recordRunMilliseconds");
     int64_t check = timer_number(run, "updateCheckMilliseconds");
-    int watches = runtime_is_run_replaceable(run) || runtime_run_joins_layers(run);
-    int64_t watch = watches ? RUNTIME_SESSION_WATCH_MILLISECONDS : 0;
+    int64_t watch = runtime_is_run_replaceable(run) && !run->in_process ? RUNTIME_SESSION_WATCH_MILLISECONDS : 0;
     int check_due = is_due(run, check, run->timers.next_check, now);
     int turn_due = is_due(run, turn, run->timers.next_turn, now);
     spisor_status status = SPISOR_OK;
@@ -508,7 +490,7 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
         return failed_unless_ok(run, refuse_untickable(run, refusal));
     }
     if (is_due(run, watch, run->timers.next_watch, now)) {
-        status = watch_session(run, now, &turn_due, refusal);
+        status = watch_layers(run, now, &turn_due, refusal);
         run->timers.next_watch = later_by(now, watch);
     }
     if (status == SPISOR_OK && turn_due) {

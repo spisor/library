@@ -66,11 +66,6 @@ static const cJSON *planned_crossings(const runtime_host_run *run) {
     return member(member(run->started, "plan"), "crossings");
 }
 
-/** The layers an in-process run would import from, as runtime_add_session_crossings plans them. */
-static const cJSON *layers_to_join(const runtime_host_run *run) {
-    return member(member(run->started, "plan"), "joined");
-}
-
 const cJSON *runtime_run_crossings(const runtime_host_run *run) {
     return run->uncrossed ? NULL : planned_crossings(run);
 }
@@ -230,25 +225,6 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
     }
     return found == EXPORTER_READY && cJSON_AddNumberToObject(import, "pid", pid) != NULL &&
            (isnan(started) || cJSON_AddNumberToObject(import, "started", started) != NULL);
-}
-
-int runtime_run_has_new_layer(const runtime_host_run *run, const char **language, int *out_of_memory) {
-    runtime_session_place place = {state_of(run), run->host_id, NULL, NULL};
-    cJSON *wire = runtime_session_wire(&place, out_of_memory);
-    const cJSON *joined;
-    *language = NULL;
-    cJSON_ArrayForEach(joined, layers_to_join(run)) {
-        const char *running = runtime_running_endpoint(wire, joined->string);
-        if (*language == NULL && running != NULL && strcmp(running, joined->valuestring) != 0) {
-            *language = joined->string;
-        }
-    }
-    cJSON_Delete(wire);
-    return *language != NULL;
-}
-
-int runtime_run_joins_layers(const runtime_host_run *run) {
-    return cJSON_GetArraySize(layers_to_join(run)) > 0;
 }
 
 int runtime_run_meets_session(runtime_host_run *run, const char *language, cJSON **refusal) {

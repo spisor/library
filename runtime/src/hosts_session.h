@@ -30,9 +30,8 @@ typedef enum runtime_session_part {
  * one, but one the session goes on without (session_repairs.h), which nothing is imported from. A later layer's start
  * takes the record as it is, imports from no layer it names no endpoint of, and is refused when others would import
  * from it though the record names it none either: the front door that runs was started without it and connects to no
- * layer later. An in-process start takes the record as it is too, and is never refused for coming late, as it is
- * started again once the session has a layer it did not connect to: its plan then also carries `joined`, {<language>:
- * <endpoint>} of every layer its plugins would import from, the endpoint empty for one that does not run. Neither it
+ * layer later. An in-process start takes the record as it is too, and is never refused for coming late: it
+ * imports from the layers that run, and its application starts it again once one more does. Neither it
  * nor its anchor serves another layer, so a layer with a plugin that has no provider but the front door's is refused,
  * naming both, and the anchor waits for none such.
  *

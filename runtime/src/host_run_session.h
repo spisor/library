@@ -63,16 +63,6 @@ typedef enum runtime_session_change {
 
 runtime_session_change runtime_run_watches_session(runtime_host_run *run, const char **lost);
 
-/** Whether run is in-process and its plugins would import from another layer, whether that runs or not. */
-int runtime_run_joins_layers(const runtime_host_run *run);
-
-/**
- * Whether a layer such a run would import from now listens where the run did not connect as it started, *language then
- * that layer's, the run's; 0 with *out_of_memory set when memory runs out. A layer that ended and is not back yet
- * counts for nothing: calls to it fail until it is.
- */
-int runtime_run_has_new_layer(const runtime_host_run *run, const char **language, int *out_of_memory);
-
 /** Whether a layer that runs imports from this one, which then stays for it. */
 int runtime_is_run_needed(const runtime_host_run *run);
 

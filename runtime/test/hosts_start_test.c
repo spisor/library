@@ -1702,7 +1702,6 @@ static void an_in_process_start_imports_from_the_session_formed_around_its_ancho
     cJSON *started = started_in_process(&refusal);
     CHECK(started != NULL && refusal == NULL);
     check_text(first_text(started, "plan/crossings/imports", "endpoint"), endpoint, "where the front door connects");
-    check_text(text_at(value_at(started, "plan/joined"), FIXTURE), endpoint, "the layer it joined");
     CHECK(cJSON_GetArraySize(value_at(started, "plan/crossings/exports")) == 0);
     cJSON_Delete(refusal);
     cJSON_Delete(started);
@@ -1713,7 +1712,7 @@ static void an_in_process_start_imports_from_the_session_formed_around_its_ancho
     finish_base();
 }
 
-/** A provider that ended is started again beside the session, so its consumer goes on and knows whom to wait for. */
+/** A provider that ended is started again beside the session, so its consumer goes on. */
 static void an_in_process_start_goes_on_without_a_layer_that_is_away(void) {
     lay_out_crossing_world("start-crossing-in-process-away", PROVIDER_CONTRACT);
     runtime_session_place place = {state, TEST_HOST, TYPESCRIPT, NULL};
@@ -1727,7 +1726,6 @@ static void an_in_process_start_goes_on_without_a_layer_that_is_away(void) {
     cJSON *started = started_in_process(&refusal);
     CHECK(started != NULL && refusal == NULL);
     CHECK(value_at(started, "plan/crossings") == NULL);
-    expect_json(value_at(started, "plan/joined"), "{\"" FIXTURE "\":\"\"}", "the layer it goes on without");
     cJSON_Delete(refusal);
     cJSON_Delete(started);
     cJSON_Delete(wire);
