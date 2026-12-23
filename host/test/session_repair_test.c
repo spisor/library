@@ -1531,7 +1531,42 @@ static void a_provider_that_cannot_be_held_shuts_no_window(void) {
     end_world(&world);
 }
 
+#if defined(_WIN32)
+
+/** Another program has the record of who holds the provider open, so for some seconds nobody can write it. */
+static void a_provider_that_serves_is_not_ended_as_a_window_cannot_hold_it(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "kept-open");
+    open_window(&world, &windows[0], "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    char *path = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".json");
+    HANDLE kept = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(kept != INVALID_HANDLE_VALUE);
+    open_window(&world, &windows[1], "two");
+    CHECK(is_met_running(provider));
+    CloseHandle(kept);
+    runtime_pause_milliseconds(4 * NOTED_MILLISECONDS);
+    CHECK(is_reachable());
+    CHECK(starts_of(&world, PROVIDER) == 1);
+    CHECK(ends_of_provider(&world) == 0);
+    close_window(&world, &windows[0]);
+    runtime_pause_milliseconds(4 * NOTED_MILLISECONDS);
+    cJSON *holders = holders_of(&world, PROVIDER_IDENTITY);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(holders, "holders")) == 2);
+    cJSON_Delete(holders);
+    CHECK(is_met_running(provider));
+    close_window(&world, &windows[1]);
+    spisor_memory_release(path);
+    end_world(&world);
+}
+
+#endif
+
 static void no_program_that_cannot_start_keeps_a_window_shut(void) {
+#if defined(_WIN32)
+    a_provider_that_serves_is_not_ended_as_a_window_cannot_hold_it();
+#endif
 #if defined(_WIN32)
     /* As a console starts programs: Windows shows a dialog for one that is no valid image unless told not to. */
     SetErrorMode(0);
@@ -1985,6 +2020,11 @@ int main(int count, char **arguments) {
     if (only != NULL && strcmp(only, "unreached") == 0) {
         no_provider_the_front_door_cannot_reach_shuts_a_window();
     }
+#if defined(_WIN32)
+    if (only != NULL && strcmp(only, "kept") == 0) {
+        a_provider_that_serves_is_not_ended_as_a_window_cannot_hold_it();
+    }
+#endif
     if (only != NULL && strcmp(only, "answers") == 0) {
         nothing_that_joins_cuts_a_running_answer();
     }

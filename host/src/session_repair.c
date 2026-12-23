@@ -503,6 +503,18 @@ static void say_what_changed(launch_session *session) {
     cJSON_Delete(wire);
 }
 
+/** Holds, for this launch and its application, what neither could hold before; tried again with the next look. */
+static void hold_what_is_unheld(launch_session *session) {
+    cJSON *refusal = NULL;
+    session->is_unheld = 0;
+    int held = host_join_layers(session, session->holder, &refusal) && join_for_application(session, &refusal);
+    cJSON_Delete(refusal);
+    session->is_unheld = session->is_unheld || !held;
+    while (!session->is_unheld && session->unheld->child != NULL) {
+        cJSON_Delete(cJSON_DetachItemViaPointer(session->unheld, session->unheld->child));
+    }
+}
+
 void host_watch_session(launch_session *session) {
     session_state found = {0, 0};
     if (!session->watched) {
@@ -525,5 +537,8 @@ void host_watch_session(launch_session *session) {
         repair_locked(session, settled);
     }
     session->repairing = session->repairing && !session->gave_up;
+    if (session->is_unheld && !session->repairing && !session->gave_up) {
+        hold_what_is_unheld(session);
+    }
     say_what_changed(session);
 }
