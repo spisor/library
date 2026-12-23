@@ -10,7 +10,8 @@
  * endpoint}], imports: [{endpoint, layer, identity, capabilities, required}], importers: [identity], required, session},
  * what the layer serves and where, where each layer it imports from listens and the identity that one publishes under,
  * the identities of the layers importing from it, whether a consumer has no other provider, and what the layer
- * publishes of itself (session_layers.h). Nothing is added for a layer that crosses into no other.
+ * publishes of itself (session_layers.h). Nothing is added for a layer that crosses into no other, but `replaceable` for
+ * a front door started while a layer was away, which gives its place to the one that has it.
  *
  * The front door's start, front 1, first settles the session: a living layer listening where the record says, that runs
  * what this start plans for it, keeps its endpoint, so the front door joins it; every other is named a new one, but one

@@ -300,7 +300,8 @@ static int add_front_door_crossings(const runtime_session_place *place, const ru
     int settled = crossings != NULL && is_settled(place, &formed, plan, crossings, refusal);
     int exports = settled && cJSON_GetArraySize(member(crossings, "exporting")) > 0;
     cJSON *wire = exports ? made_wire(place, crossings, refusal) : NULL;
-    int added = settled && (!exports || wire != NULL) && add_planned(place, &formed, plan, crossings, wire);
+    int added = settled && (!exports || wire != NULL) && add_planned(place, &formed, plan, crossings, wire) &&
+                (cJSON_GetArraySize(left_out) == 0 || cJSON_AddTrueToObject(plan, "replaceable") != NULL);
     cJSON_Delete(wire);
     cJSON_Delete(crossings);
     cJSON_Delete(left_out);

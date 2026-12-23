@@ -68,6 +68,11 @@ const cJSON *runtime_run_crossings(const runtime_host_run *run) {
     return run->uncrossed ? NULL : planned_crossings(run);
 }
 
+int runtime_is_run_replaceable(const runtime_host_run *run) {
+    return runtime_run_crossings(run) != NULL ||
+           cJSON_IsTrue(member(member(run->started, "plan"), "replaceable"));
+}
+
 const cJSON *runtime_run_session(const runtime_host_run *run) {
     return member(planned_crossings(run), "session");
 }
@@ -96,7 +101,7 @@ static int is_another_running(const cJSON *record) {
 
 /** Whether the run before this one still runs, where either crosses into other layers, as only those are replaced. */
 static int is_predecessor_running(const runtime_host_run *run, const cJSON *record) {
-    return is_another_running(record) && (runtime_run_crossings(run) != NULL || member(record, "session") != NULL);
+    return is_another_running(record) && (runtime_is_run_replaceable(run) || member(record, "session") != NULL);
 }
 
 /**

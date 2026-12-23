@@ -22,6 +22,9 @@ const cJSON *runtime_run_crossings(const runtime_host_run *run);
 /** What the run publishes of itself to the session's other layers, NULL for one planned no crossing. */
 const cJSON *runtime_run_session(const runtime_host_run *run);
 
+/** Whether another run may take this one's place, as it crosses into other layers or was started while one was away. */
+int runtime_is_run_replaceable(const runtime_host_run *run);
+
 /** Has the run go on without its crossings, its program being too old for them; 0 when memory runs out. */
 int runtime_run_uncrossed(runtime_host_run *run);
 
