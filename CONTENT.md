@@ -316,7 +316,8 @@ so, it goes on starting, uncounted, and joins once it is ready, which the window
 waited for at once, and one that waits for another is late with it, but is not held to have ended when that one did; when
 it can do without that one it is started again without it after 20 seconds. A
 provider that needs 12 seconds is there after about 15, as the front door in use leaves within 5 once it is replaced.
-One the front door can do without stays out until a new front door is started, as joining would cut a running answer.
+The window says so too when it only waits for a pause: a connection stays open for some seconds after an answer (6 between
+Claude Code and Node's server), so a turn that asks more often than that lets nothing in.
 Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
 started again. A window waits as long for a layer another window is starting again after its first end; it opens without
 one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch

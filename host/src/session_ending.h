@@ -61,8 +61,8 @@ int host_waits_for_another(const launch_session *session, const cJSON *wire, con
                            const layer_look *look);
 
 /**
- * Has the session go on without a layer that is late (session_hanging.h), which goes on starting: one the front door
- * needs joins once it is ready, any other with the next front door. No end is noted.
+ * Has the session go on without a layer that is late (session_hanging.h), which goes on starting and joins once it is
+ * ready and nobody is connected to the front door. No end is noted.
  */
 int host_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look);
 

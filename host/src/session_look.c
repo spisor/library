@@ -21,6 +21,9 @@
 
 #define ENDING_MILLISECONDS 2000
 #define POLL_MILLISECONDS 10
+/** Long enough that one which joins at once is not told to wait. */
+#define HELD_BACK_MILLISECONDS 1000
+#define JOINS_LATER "joins at the next pause of some seconds between requests, as it would cut a running one"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -232,6 +235,8 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     double asked = runtime_repair_time(wire, language, "asked");
     if (asked > now) {
         snprintf(text, capacity, "; it is asked again in %g seconds", whole_seconds(asked - now));
+    } else if (!isnan(ready) && left <= 0) {
+        snprintf(text, capacity, "; it is ready and " JOINS_LATER);
     } else if (due > now) {
         snprintf(text, capacity, "; it is started again in %g seconds and used once it ran for %g seconds",
                  whole_seconds(due - now), whole_seconds(trial));
@@ -250,11 +255,34 @@ static void await_return(launch_session *session, const char *language) {
     (void)cJSON_AddStringToObject(session->said, language, "");
 }
 
+/** Whether language's layer has been ready for a moment and only waits for the front door to be left alone. */
+static int is_held_back(const cJSON *wire, const char *language) {
+    double ready = runtime_repair_time(wire, language, "ready");
+    double trial = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
+    return runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN &&
+           runtime_clock_milliseconds() - ready > trial + HELD_BACK_MILLISECONDS;
+}
+
+static void tell_of_pause(launch_session *session, const char *language) {
+    char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
+    const char *parts[5] = {"spisor: ", names == NULL ? "all its plugins" : names, " of ", session->loader_id,
+                            " is ready and " JOINS_LATER "\n"};
+    host_tell(session, parts, 5);
+    spisor_memory_release(names);
+    cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
+    (void)cJSON_AddStringToObject(session->said, language, JOINS_LATER);
+}
+
 void host_say_what_is_back(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
-        if (!is_told(session, language, "") || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
+        int awaits = is_told(session, language, "");
+        if (awaits && is_held_back(wire, language)) {
+            tell_of_pause(session, language);
+        }
+        if ((!awaits && !is_told(session, language, JOINS_LATER)) ||
+            session->repairing || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
             continue;
         }
         char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
