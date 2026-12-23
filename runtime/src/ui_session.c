@@ -410,6 +410,7 @@ static int add_model_map(cJSON *loader, const cJSON *front_door, const cJSON *st
 static int add_loader(cJSON *session, const cJSON *standard) {
     static const char *const label_path[] = {"application", "label", NULL};
     static const char *const own_login_path[] = {"application", "proxy", "ownLogin", "label", NULL};
+    static const char *const compaction_path[] = {"application", "proxy", "modelVariables", "window", "compaction", NULL};
     const char *label = cJSON_GetStringValue(at(standard, label_path));
     const cJSON *front_door = front_door_of(session, standard);
     const char *capability = provider_capability(front_door, standard);
@@ -420,6 +421,7 @@ static int add_loader(cJSON *session, const cJSON *standard) {
            (loader != NULL && takes_own >= 0 && cJSON_AddStringToObject(loader, "application", label) != NULL &&
             (capability == NULL || cJSON_AddStringToObject(loader, "providerCapability", capability) != NULL) &&
             (own_login == NULL || cJSON_AddStringToObject(loader, "ownLogin", own_login) != NULL) &&
+            cJSON_AddBoolToObject(loader, "isShortened", at(standard, compaction_path) != NULL) != NULL &&
             add_model_map(loader, front_door, standard));
 }
 

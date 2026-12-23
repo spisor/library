@@ -1950,6 +1950,7 @@ static void print_ui_layouts(void) {
     FIELD(runtime_ui_session_loader, slots);
     FIELD(runtime_ui_session_loader, slot_count);
     FIELD(runtime_ui_session_loader, own_login);
+    FIELD(runtime_ui_session_loader, is_shortened);
     SIZE(runtime_ui_session_loader);
     FIELD(runtime_ui_session_answer, size);
     FIELD(runtime_ui_session_answer, host);
