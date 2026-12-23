@@ -1,6 +1,9 @@
 #include "session_vendor.h"
 
+#include <string.h>
+
 #include "allocation.h"
+#include "cache_installed.h"
 #include "cache_refusal.h"
 #include "json_members.h"
 #include "session_list.h"
@@ -47,21 +50,30 @@ static int name_missing(const cJSON *list, const loader_start *loader, const cJS
     return named;
 }
 
-/** What a provider the session does not have was when it began, the names of each kind, NULL for none. */
-typedef struct providers_since {
-    char *enabled;
-    char *installed;
-} providers_since;
+/** Sets *names to the providers missing from list that are installed by now, enabled or not; 0 when memory runs out. */
+static int name_installed_since(const char *cache, const cJSON *list, const char *capability, char **names) {
+    cJSON *installed = runtime_cache_installed_bundles(cache);
+    int named = installed != NULL;
+    const cJSON *id;
+    cJSON_ArrayForEach(id, member(list, "missing")) {
+        int out_of_memory = 0;
+        cJSON *entry = named ? runtime_describe_installed(cache, installed, id->string, &out_of_memory) : NULL;
+        named = named && !out_of_memory && (!runtime_session_provides(entry, capability) || add_name(names, id->string));
+        cJSON_Delete(entry);
+    }
+    cJSON_Delete(installed);
+    return named;
+}
 
-/** Sets *since to the providers enabled and installed now that list does not plan; 0 when memory runs out. */
-static int name_since(const launch_session *session, const cJSON *list, const loader_start *loader,
-                              const char *capability, providers_since *since) {
+/** Sets *names to the providers enabled and installed now that list does not name; 0 when memory runs out. */
+static int name_enabled_since(const launch_session *session, const cJSON *list, const loader_start *loader,
+                              const char *capability, char **names) {
     cJSON *described = runtime_session_describe(session->context->cache, loader->plugins, NULL);
     int named = described != NULL;
     const cJSON *entry;
     cJSON_ArrayForEach(entry, described) {
-        char **names = member(member(list, "missing"), entry->string) != NULL ? &since->installed : &since->enabled;
         named = named && (member(member(list, "planned"), entry->string) != NULL ||
+                          member(member(list, "missing"), entry->string) != NULL ||
                           !runtime_session_provides(entry, capability) || add_name(names, entry->string));
     }
     cJSON_Delete(described);
@@ -69,9 +81,12 @@ static int name_since(const launch_session *session, const cJSON *list, const lo
 }
 
 static int warn_of_missing(cJSON *warnings, const char *names, const char *loader_id) {
+    int is_one = strchr(names, ',') == NULL;
     const char *parts[4] = {names,
-                            " is enabled and not installed, so a prompt no other provider answers is refused: install it or "
-                            "disable it, then close every window of ",
+                            is_one ? " is enabled and not installed, so a prompt no other provider answers is refused: install it or "
+                                     "disable it, then close every window of "
+                                   : " are enabled and not installed, so a prompt no other provider answers is refused: install "
+                                     "them or disable them, then close every window of ",
                             loader_id, " and start again"};
     return warn_first(warnings, parts, 4);
 }
@@ -99,18 +114,20 @@ int host_warn_of_vendor(const launch_session *session, const loader_start *loade
     int out_of_memory = 0;
     cJSON *list = capability == NULL ? NULL : runtime_session_list(session->context->state, session->loader_id, &out_of_memory);
     char *missing = NULL;
-    providers_since since = {NULL, NULL};
+    char *installed_since = NULL;
+    char *enabled_since = NULL;
     int warned = !out_of_memory && (list == NULL || (name_missing(list, loader, settings, &missing) &&
-                                                     name_since(session, list, loader, capability, &since)));
+                                                     name_installed_since(session->context->cache, list, capability, &installed_since) &&
+                                                     name_enabled_since(session, list, loader, capability, &enabled_since)));
     if (warned && missing != NULL) {
         warned = warn_of_missing(warnings, missing, session->loader_id);
-    } else if (warned && since.installed != NULL) {
-        warned = warn_of_installed_since(warnings, since.installed, session->loader_id);
-    } else if (warned && since.enabled != NULL && !is_mapped && !has_any(list, capability)) {
-        warned = warn_of_vendor(warnings, since.enabled, session, loader);
+    } else if (warned && installed_since != NULL) {
+        warned = warn_of_installed_since(warnings, installed_since, session->loader_id);
+    } else if (warned && enabled_since != NULL && !is_mapped && !has_any(list, capability)) {
+        warned = warn_of_vendor(warnings, enabled_since, session, loader);
     }
-    spisor_memory_release(since.enabled);
-    spisor_memory_release(since.installed);
+    spisor_memory_release(enabled_since);
+    spisor_memory_release(installed_since);
     spisor_memory_release(missing);
     cJSON_Delete(list);
     return warned;

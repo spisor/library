@@ -23,11 +23,12 @@
 #include "process_alive.h"
 #include "session_endpoint.h"
 #include "spisor/file.h"
+#include "thread.h"
 
 #define LIST_EXTENSION ".plugins"
 #define FOLDER_FIX "remove the folder that stands there, then try again"
 #define LIST_FIX "close the program that has it open, or check that SPISOR_STATE names a writable folder, then try again"
-#define WRITE_TRIES 10
+#define WRITING_MILLISECONDS 500
 #define TRY_AGAIN_MILLISECONDS 50
 
 static const cJSON *member(const cJSON *object, const char *name) {
@@ -157,13 +158,20 @@ cJSON *runtime_session_list(const char *state, const char *host_id, int *out_of_
     return list;
 }
 
-/** @implNote On Windows a file another program has open, a scanner for a moment too, cannot be replaced. */
+/**
+ * @implNote On Windows a file another program has open, a scanner for a moment too, cannot be replaced, and one try there
+ * waits for that itself, so the time counts for all tries and not the tries.
+ */
 static spisor_status write_list(const char *path, const cJSON *list) {
     char *text = cJSON_PrintUnformatted(list);
     spisor_status status = text == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
-    for (int tried = 0; status == SPISOR_REFUSED && tried < WRITE_TRIES; tried++) {
-        runtime_pause_milliseconds(tried == 0 ? 0 : TRY_AGAIN_MILLISECONDS);
+    double until = runtime_clock_milliseconds() + WRITING_MILLISECONDS;
+    while (status == SPISOR_REFUSED) {
         status = spisor_replace_private_file(path, (const uint8_t *)text, strlen(text));
+        if (runtime_clock_milliseconds() >= until) {
+            break;
+        }
+        runtime_pause_milliseconds(status == SPISOR_REFUSED ? TRY_AGAIN_MILLISECONDS : 0);
     }
     cJSON_free(text);
     return status;
@@ -210,6 +218,19 @@ void runtime_forget_ended_lists(const char *state, const char *host_id) {
     }
     runtime_free_directory_listing(&listing);
     spisor_memory_release(folder);
+}
+
+cJSON *runtime_describe_installed(const char *cache, const cJSON *installed, const char *id, int *out_of_memory) {
+    const cJSON *versions = member(installed, id);
+    const cJSON *version = cJSON_GetArrayItem(versions, cJSON_GetArraySize(versions) - 1);
+    cJSON *run = cJSON_CreateObject();
+    int named = run != NULL && (version == NULL || cJSON_AddStringToObject(run, id, version->valuestring) != NULL);
+    cJSON *described = named ? runtime_session_describe(cache, run, NULL) : NULL;
+    cJSON *entry = cJSON_DetachItemFromObjectCaseSensitive(described, id);
+    *out_of_memory = described == NULL;
+    cJSON_Delete(described);
+    cJSON_Delete(run);
+    return entry;
 }
 
 cJSON *runtime_chosen_plugins(const cJSON *settings) {

@@ -19,6 +19,7 @@
 #include "ready_timeout.h"
 #include "session_joining.h"
 #include "session_repairs.h"
+#include "session_open.h"
 #include "session_windows.h"
 #include "terminal_question.h"
 
@@ -85,14 +86,11 @@ static void tell_of_unread_windows(const launch_session *session, const runtime_
 
 int host_is_open_elsewhere(const launch_session *session) {
     runtime_session_place place = host_session_place(session);
-    int held = host_is_held_by_others(session);
-    runtime_noted_windows noted = held != 0 ? RUNTIME_WINDOWS_CLOSED : runtime_look_at_noted_windows(&place);
-    if (noted == RUNTIME_WINDOWS_UNREADABLE) {
+    runtime_session_openness openness = runtime_look_for_windows(&place, session->holder);
+    if (openness == RUNTIME_SESSION_UNREAD) {
         tell_of_unread_windows(session, &place);
     }
-    return held != 0                                ? held
-           : noted == RUNTIME_WINDOWS_OUT_OF_MEMORY ? -1
-                                                    : noted != RUNTIME_WINDOWS_CLOSED;
+    return openness == RUNTIME_SESSION_OPENNESS_OUT_OF_MEMORY ? -1 : openness != RUNTIME_SESSION_CLOSED;
 }
 
 /** The plugins the layer of language runs, as its last run recorded them, else as the loader's settings choose them. */

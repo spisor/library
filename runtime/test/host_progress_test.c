@@ -7,6 +7,7 @@
 #include "standard_input.h"
 #include "front_door_models.h"
 #include "session_list.h"
+#include "session_windows.h"
 #include "session_teller.h"
 
 #include "child_process.h"
@@ -1488,6 +1489,38 @@ static void a_session_keeps_a_plugin_that_is_disabled_until_its_last_window(void
     finish_base();
 }
 
+/**
+ * A front door whose launch is killed as it starts is held by nobody, while a window whose launcher gave up, or one that
+ * holds another layer, is still open: it serves that session, and what it serves is not what the settings say now.
+ */
+static void a_front_door_nobody_holds_serves_the_session_of_an_open_window(void) {
+    double own = (double)current_process_id();
+    runtime_session_place place = {NULL, LOADER, LAYER_LANGUAGE, NULL};
+    char holders[96];
+    snprintf(holders, sizeof holders, "{\"holders\": [%.0f]}", own);
+    start_host_world("session-let-go");
+    place.state = state;
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    begin_a_session();
+    enable_plugins(ONLY_A);
+    CHECK(runtime_note_open_window(&place, own));
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "beside a window noted as open");
+    runtime_forget_open_window(&place, own);
+    write_in(state, "processes/" LOADER ".far.json", holders);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "beside a window that holds another layer");
+    write_in(state, "processes/" LOADER ".far.json", "{\"holders\": []}");
+    char *notes = runtime_joined(state, "wire/" LOADER ".windows");
+    CHECK(runtime_remove_tree(notes) == SPISOR_OK);
+    write_in(state, "wire/" LOADER ".windows", "no folder");
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "while nobody can tell which windows are open");
+    CHECK(remove(notes) == 0);
+    spisor_memory_release(notes);
+    expect_run_telling(serve_arguments, 2, "", NULL, "once none is open");
+    finish_base();
+}
+
 static void a_session_keeps_a_plugin_one_of_its_front_doors_ran(void) {
     start_held_host_world("session-longer");
     enable_plugins(ONLY_A);
@@ -1620,6 +1653,7 @@ int main(void) {
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
     a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_ACTIVATED, NULL, "a 1", "session-serves");
     a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_FAILED, "no key", "a 7", "session-failed");
+    a_front_door_nobody_holds_serves_the_session_of_an_open_window();
     a_session_keeps_a_plugin_that_is_disabled_until_its_last_window();
     a_session_keeps_a_plugin_one_of_its_front_doors_ran();
     a_session_whose_list_is_gone_or_broken_tells_nothing();
