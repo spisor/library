@@ -316,6 +316,25 @@ static void an_entry_the_user_had_is_never_removed(void) {
     CHECK(path_text_is(&place, users));
 }
 
+/** A link of the user's that leads to the folder has it on the PATH already. */
+static void an_entry_the_user_had_through_a_link_is_enough(void) {
+    scratch place;
+    char link[1400];
+    char command[3000];
+    fresh_scratch(&place, "user-link");
+    register_hosts(&place);
+    CHECK(spisor_make_directories(place.shims) == SPISOR_OK);
+    snprintf(link, sizeof link, "%s-link", place.shims);
+    snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" >NUL", link, place.shims);
+    for (char *at = strchr(command, '"'); *at != '\0'; at++) {
+        *at = *at == '/' ? '\\' : *at;
+    }
+    CHECK(system(command) == 0);
+    set_path_text(&place, link);
+    CHECK(apply_unneeded(&place, "alpha", place.shims));
+    CHECK(path_text_is(&place, link));
+}
+
 static void an_absent_path_is_created_and_removed_again(void) {
     scratch place;
     fresh_scratch(&place, "absent");
@@ -390,6 +409,7 @@ int main(void) {
     read_user_path(&real_before);
     two_hosts_keep_the_directory_until_the_last_is_reversed();
     an_entry_the_user_had_is_never_removed();
+    an_entry_the_user_had_through_a_link_is_enough();
     an_absent_path_is_created_and_removed_again();
     only_the_exact_entry_leaves_when_the_user_appended_after_it();
     a_repeated_apply_records_nothing();

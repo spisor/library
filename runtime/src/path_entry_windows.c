@@ -20,6 +20,7 @@
 #include "spisor/file.h"
 #include "spisor/path.h"
 #include "spisor/status.h"
+#include "same_place.h"
 #include "wide_path.h"
 #include "json_members.h"
 
@@ -270,9 +271,10 @@ static int is_same_directory(const wchar_t *entry, size_t length, void *wanted) 
         match->out_of_memory = 1;
         return 0;
     }
-    int same = runtime_change_paths_equal(narrow, match->directory);
+    int same = runtime_is_same_place(narrow, match->directory);
     spisor_memory_release(narrow);
-    return same;
+    match->out_of_memory = match->out_of_memory || same < 0;
+    return same == 1;
 }
 
 static int is_exact_entry(const wchar_t *entry, size_t length, void *wanted) {

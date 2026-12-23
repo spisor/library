@@ -24,6 +24,7 @@
 #include "paths.h"
 #include "places.h"
 #include "registry.h"
+#include "same_place.h"
 #include "shim_format.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
@@ -481,27 +482,51 @@ static char *path_directory(const char *start, size_t length, int *out_of_memory
     return directory;
 }
 
-/** The files on the PATH that start name, those that come before the shims' folder alone when is_ahead; NULL out of memory. */
+/** Whether directory is one of folders; -1 when memory runs out. */
+static int is_listed(const cJSON *folders, const char *directory) {
+    const cJSON *folder;
+    cJSON_ArrayForEach(folder, folders) {
+        int same = runtime_is_same_place(folder->valuestring, directory);
+        if (same != 0) {
+            return same;
+        }
+    }
+    return 0;
+}
+
+/** Adds what add_files_in finds in directory to files, unless it is one of folders, which it then joins; 0 out of memory. */
+static int add_files_once(cJSON *files, cJSON *folders, const char *directory, const char *name,
+                          const char *extensions) {
+    int before = cJSON_GetArraySize(files);
+    int listed = is_listed(folders, directory);
+    return listed == 1 || (listed == 0 && add_files_in(files, directory, name, extensions) &&
+                           (cJSON_GetArraySize(files) == before ||
+                            cJSON_AddItemToArray(folders, cJSON_CreateString(directory))));
+}
+
+/** The files on the PATH that start name, each once however often its folder is named, those that come before the shims' folder alone when is_ahead; NULL out of memory. */
 static cJSON *files_on_path(const cJSON *environment, const char *shims, const char *name, int is_ahead) {
     const char *search = environment_value(environment, "PATH");
     const char *extensions = environment_value(environment, "PATHEXT");
     extensions = extensions == NULL || extensions[0] == '\0' ? DEFAULT_PATH_EXTENSIONS : extensions;
     cJSON *files = cJSON_CreateArray();
-    int out_of_memory = files == NULL;
+    cJSON *folders = cJSON_CreateArray();
+    int out_of_memory = files == NULL || folders == NULL;
     int is_over = 0;
     const char *start = search == NULL ? "" : search;
     while (!is_over && !out_of_memory && *start != '\0') {
         const char *end = strchr(start, PATH_LIST_SEPARATOR);
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
         char *directory = path_directory(start, length, &out_of_memory);
-        int is_shims = directory != NULL && runtime_change_paths_equal(directory, shims);
-        is_over = is_shims && is_ahead;
-        if (directory != NULL && !is_shims) {
-            out_of_memory = !add_files_in(files, directory, name, extensions);
+        int is_shims = directory == NULL ? 0 : runtime_is_same_place(directory, shims);
+        is_over = is_shims == 1 && is_ahead;
+        if (directory != NULL && is_shims != 1) {
+            out_of_memory = is_shims < 0 || !add_files_once(files, folders, directory, name, extensions);
         }
         spisor_memory_release(directory);
         start = end == NULL ? start + length : end + 1;
     }
+    cJSON_Delete(folders);
     if (out_of_memory) {
         cJSON_Delete(files);
         return NULL;
