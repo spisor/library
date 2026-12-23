@@ -66,13 +66,15 @@ int runtime_names_plugin_in(const cJSON *catalog, const cJSON *plugins, const ch
 char *runtime_run_identity(const char *host_id, const char *language, const char *front_door);
 
 /**
- * What a host's layers stand on: the `sources` runtime_layer_sources answers, the `catalog` they hold and how many
+ * What a host's layers stand on: its `registration` and the `portable` place its settings lie over, which its `places`
+ * keep, the `sources` runtime_layer_sources answers, the `catalog` they hold and how many
  * of them are `yielding` it, the `plugins` a start of it resolves, an object of id to version, its `standard` at its
  * registered version, NULL when it carries none, and the language its `front_door` is in once
  * runtime_read_front_door has read it. Freed with runtime_free_loader_layers.
  */
 typedef struct runtime_loader_layers {
     cJSON *registration;
+    const char *portable;
     cJSON *settings;
     cJSON *sources;
     cJSON *catalog;
