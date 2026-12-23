@@ -102,7 +102,7 @@ static void expect_line(session_models models, const char *window, const char *e
     cJSON *environment = cJSON_Parse(environment_json);
     cJSON *standard = cJSON_Parse(STANDARD);
     cJSON *warnings = cJSON_Parse("[\"another\"]");
-    session_facts facts = {&models, "the setting map of door", {NULL, NULL}, "http://127.0.0.1:9", 1, NULL};
+    session_facts facts = {&models, "the setting map of door", {NULL, NULL}, "http://127.0.0.1:9", 1, NULL, 0};
     CHECK(host_warn_of_awaited(environment, standard, &facts, warnings));
     CHECK(cJSON_GetArraySize(warnings) == (expected == NULL ? 1 : 2));
     check_text(cJSON_GetStringValue(cJSON_GetArrayItem(warnings, 0)), expected == NULL ? "another" : expected, window);

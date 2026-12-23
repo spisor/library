@@ -8,7 +8,8 @@
 /**
  * What a launch knows of its session: the models that can answer it, whose smallest sets its limits, where the user maps
  * others, NULL when that is unknown, their sizes, the front door's `base_url`, NULL for none, whether a provider serves the
- * session, and the loader's settings.
+ * session, the loader's settings, and whether the application is handed the front door's placeholder, having no login of
+ * its own (host_is_handed_placeholder).
  */
 typedef struct session_facts {
     const session_models *models;
@@ -17,6 +18,7 @@ typedef struct session_facts {
     const char *base_url;
     int has_provider;
     const cJSON *settings;
+    int is_handed_placeholder;
 } session_facts;
 
 /**
@@ -35,7 +37,8 @@ int host_session_has_provider(const char *cache, const cJSON *plugins, const cJS
  *   model's own output limit nor `output.most`. A model whose window is under `usableFrom` is named in `warnings`, as is
  *   one the user did not map whose window is smaller than what else answers the session, with where to choose;
  * - when a provider serves the session, those of `sessionVariables.variables`, unless the loader's setting
- *   `variables.<name>` is false, or is not set and `sessionVariables.default` is false.
+ *   `variables.<name>` is false, or is not set and `sessionVariables.default` is false, or is not set and
+ *   `sessionVariables.onlyWithPlaceholder` names it while the application has a login of its own.
  *
  * A session with neither gets nothing. A line for the user goes into `warnings`; 0 when memory runs out.
  */

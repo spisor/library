@@ -65,6 +65,12 @@ static const char *value_of(const cJSON *environment, const char *name) {
 
 static void expect_token(const char *variables, const char *home, const char *expected, const char *label) {
     cJSON *started = started_with(variables, home);
+    cJSON *published = cJSON_Parse(PUBLISHED);
+    cJSON *standard = cJSON_Parse(STANDARD);
+    int hands = expected != NULL && strcmp(expected, "acme-placeholder") == 0;
+    CHECK(host_is_handed_placeholder(started, published, standard) == hands);
+    cJSON_Delete(standard);
+    cJSON_Delete(published);
     check_text(value_of(started, "ACME_BASE_URL"), "http://127.0.0.1:40001", label);
     if (expected != NULL) {
         check_text(value_of(started, "ACME_AUTH_TOKEN"), expected, label);

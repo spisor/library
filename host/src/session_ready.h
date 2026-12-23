@@ -25,4 +25,12 @@ cJSON *host_overlay_environment(const cJSON *base, const cJSON *published);
 cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *models,
                                     const cJSON *standard);
 
+/**
+ * Whether environment, one host_application_environment answered for published, hands the application the front door's
+ * placeholder, as it does to one without a login of its own.
+ *
+ * @implNote Read from what the launch decided and not decided once more, so the two never disagree.
+ */
+int host_is_handed_placeholder(const cJSON *environment, const cJSON *published, const cJSON *standard);
+
 #endif

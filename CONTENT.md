@@ -419,7 +419,9 @@ user's environment holds no variable of that name, an empty one included, so the
   `output.member` nor `most`, since an application keeps room for a whole reply free. A model whose window is under
   `usableFrom` is named as too small for the application.
 - **`sessionVariables.variables`**, when a provider serves the session, each switched by the loader's setting
-  `variables.<name>`, true or false, and by `sessionVariables.default` for a user who set none.
+  `variables.<name>`, true or false, and by `sessionVariables.default` for a user who set none. Those that
+  `sessionVariables.onlyWithPlaceholder` names hold by that default only for an application handed the front door's
+  placeholder, so one with a login of its own keeps what they would cost it.
 
 A provider serves the session when an enabled plugin's manifest provides `providerCapability`. A session with no provider
 and nothing mapped gets none of these. A member the standard's `modelVariables` or `sessionVariables` misspells is

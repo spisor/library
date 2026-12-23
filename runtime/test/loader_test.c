@@ -688,6 +688,9 @@ static void refuses_session_variables_no_launch_could_set(void) {
     check_session_fact(NULL, "sessionVariables", "true", "/application/proxy/sessionVariables");
     check_session_fact("sessionVariables", "default", "\"yes\"", "/application/proxy/sessionVariables/default");
     check_session_fact("sessionVariables", "variables", "{\"ACME_QUIET\": 1}", "/application/proxy/sessionVariables/variables");
+    check_session_fact("sessionVariables", "onlyWithPlaceholder", "[\"ACME_QUIET\"]", "");
+    check_session_fact("sessionVariables", "onlyWithPlaceholder", "[\"ACME_OTHER\"]", "/application/proxy/sessionVariables/onlyWithPlaceholder");
+    check_session_fact("sessionVariables", "onlyWithPlaceholder", "\"ACME_QUIET\"", "/application/proxy/sessionVariables/onlyWithPlaceholder");
     check_session_fact("modelVariables", "beside", "{\"\": \"big\"}", "/application/proxy/modelVariables/beside");
     check_session_fact("modelVariables", "window", "{\"variable\": \"\"}",
                        "/application/proxy/modelVariables/window/variable,/application/proxy/modelVariables/window/member,"

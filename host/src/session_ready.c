@@ -1,5 +1,7 @@
 #include "session_ready.h"
 
+#include <string.h>
+
 #include "own_login.h"
 #include "paths.h"
 #include "user_home.h"
@@ -42,6 +44,14 @@ cJSON *host_application_environment(const cJSON *base, const cJSON *published, c
     merged = handed == NULL ? NULL : host_overlay_environment(handed, models);
     cJSON_Delete(handed);
     return merged;
+}
+
+int host_is_handed_placeholder(const cJSON *environment, const cJSON *published, const cJSON *standard) {
+    const char *name = cJSON_GetStringValue(
+        member(member(member(member(standard, "application"), "proxy"), "placeholder"), "variable"));
+    const char *token = name == NULL ? NULL : cJSON_GetStringValue(member(published, name));
+    const char *handed = name == NULL ? NULL : runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    return token != NULL && handed != NULL && strcmp(token, handed) == 0;
 }
 
 cJSON *host_overlay_environment(const cJSON *base, const cJSON *published) {
