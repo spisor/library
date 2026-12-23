@@ -30,7 +30,8 @@ static void write_plugin(const char *id, const char *capability) {
     CHECK(spisor_replace_file(path, (const uint8_t *)manifest, strlen(manifest)) == SPISOR_OK);
 }
 
-static void expect_told(const char *list_json, const char *enabled, int is_mapped, const char *expected, const char *label) {
+static void expect_told_with(const char *list_json, const char *enabled, const char *settings_json, int is_mapped,
+                             const char *expected, const char *label) {
     host_context context;
     loader_start loader;
     cJSON *refusal = NULL;
@@ -44,7 +45,9 @@ static void expect_told(const char *list_json, const char *enabled, int is_mappe
     cJSON *warnings = cJSON_CreateArray();
     launch_session session = {.context = &context, .loader_id = "acme-loader"};
     CHECK(runtime_write_session_list(PLACE, "acme-loader", list, &refusal));
-    CHECK(host_warn_of_vendor(&session, &loader, is_mapped, warnings));
+    cJSON *settings = cJSON_Parse(settings_json);
+    CHECK(host_warn_of_vendor(&session, &loader, settings, is_mapped, warnings));
+    cJSON_Delete(settings);
     const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(warnings, 0));
     check_text(told == NULL ? "nothing" : told, expected, label);
     cJSON_Delete(warnings);
@@ -53,9 +56,16 @@ static void expect_told(const char *list_json, const char *enabled, int is_mappe
     cJSON_Delete(loader.standard);
 }
 
+static void expect_told(const char *list_json, const char *enabled, int is_mapped, const char *expected, const char *label) {
+    expect_told_with(list_json, enabled, "{}", is_mapped, expected, label);
+}
+
 #define BARE "{\"planned\": {\"door\": {\"language\": \"c\", \"provides\": [\"acme.door\"]}}, \"missing\": {}}"
 #define NEAR "{\"planned\": {\"near\": {\"language\": \"c\", \"provides\": [\"acme.provider\"]}}, \"missing\": {}}"
-#define GHOST "{\"planned\": {}, \"missing\": {\"ghost\": true}}"
+#define GHOST "{\"planned\": {\"door\": {\"language\": \"c\", \"provides\": [\"acme.door\"]}}, \"missing\": {\"ghost\": true}}"
+#define DOOR "\"door\": \"1.0.0\""
+#define ON(id) "{\"plugins\": {\"door\": {\"enabled\": true}, \"" id "\": {\"enabled\": true}}}"
+#define OFF(id) "{\"plugins\": {\"door\": {\"enabled\": true}, \"" id "\": {\"enabled\": false}}}"
 
 static void a_window_says_where_its_prompts_go(void) {
     const char *both = "{\"door\": \"1.0.0\", \"near\": \"1.0.0\", \"far\": \"1.0.0\"}";
@@ -70,11 +80,17 @@ static void a_window_says_where_its_prompts_go(void) {
                 "two enabled since");
     expect_told(BARE, both, 1, "nothing", "a model is mapped, so nothing goes there");
     expect_told(NEAR, both, 0, "nothing", "the session has a provider");
-    expect_told(GHOST, "{}", 0,
+    expect_told_with(GHOST, "{" DOOR "}", ON("ghost"), 0,
                 "ghost is enabled and not installed, so a prompt no other provider answers is refused: install it or disable "
                 "it, then close every window of acme-loader and start again",
                 "one that is not installed");
-    expect_told(GHOST, "{\"ghost\": \"1.0.0\"}", 0, "nothing", "one that was installed since");
+    expect_told_with(GHOST, "{" DOOR "}", OFF("ghost"), 0, "nothing", "one that was disabled and never installed");
+    write_plugin("ghost", "acme.provider");
+    expect_told_with(GHOST, "{" DOOR ", \"ghost\": \"1.0.0\"}", ON("ghost"), 0,
+                     "ghost was installed only after this session began, so a prompt no other provider answers is refused: close "
+                     "every window of acme-loader and start again",
+                     "one that was installed since");
+    expect_told_with(GHOST, "{" DOOR "}", OFF("ghost"), 0, "nothing", "one that was installed and disabled since");
 }
 
 static void what_a_plugin_says_cannot_touch_the_terminal(void) {
