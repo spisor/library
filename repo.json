@@ -1,7 +1,7 @@
 {
   "format": 3,
   "name": "library",
-  "description": "The C code every application runs on: the `runtime` services, the installer and the native host program.",
+  "description": "The C code that installs and runs plugins for AI tools, with the program `spisor-host`.",
   "topics": [
     "shared"
   ],

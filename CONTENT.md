@@ -1,3 +1,34 @@
+It installs a tool's plugins, starts the tool with them, and gives each plugin its settings, secrets, log and network
+access. It also holds the C conventions the other C repositories build on.
+
+## Part of
+
+- **weivel** is the plugin engine underneath: it loads plugins of several languages and lets them use each other.
+  [weivel/core](https://github.com/weivel/core) is its core.
+- **spisor** is the platform this repository implements.
+- **forebay**, an AI proxy, is what runs on it first;
+  [claude-code-loader](https://github.com/forebay/claude-code-loader) is a good place to see it used.
+
+## State
+
+Not released, and nobody has it installed yet. There is no published catalog to install from.
+
+## Build and test
+
+You need CMake, a C compiler and [naula](https://github.com/naula/naula), which checks out the other repositories at the
+commits `repo.json` names.
+
+```
+naula siblings
+cmake -S . -B build
+cmake --build build --config Debug
+ctest --test-dir build --output-on-failure -C Debug
+```
+
+## Reference
+
+The rest is for people who work on this repository or build on it.
+
 ## What this is
 
 The C conventions every spisor and forebay library shares, as one static CMake target,
