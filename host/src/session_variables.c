@@ -11,6 +11,7 @@
 #include "json_members.h"
 #include "node_json_file.h"
 #include "paths.h"
+#include "session_compaction.h"
 #include "spisor/allocation.h"
 #include "user_home.h"
 
@@ -210,7 +211,8 @@ static int add_limits(cJSON *environment, const cJSON *standard, const session_f
     } else if (!add_found_window(environment, standard, facts, &smallest, warnings)) {
         return 0;
     }
-    return add_output(environment, member(declared, "output"), &smallest);
+    return add_output(environment, member(declared, "output"), &smallest) &&
+           host_add_compaction(environment, standard, facts, warnings);
 }
 
 static int warn_of_setting(cJSON *warnings, const char *name) {

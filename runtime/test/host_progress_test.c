@@ -683,7 +683,8 @@ static void a_slot_holding_the_own_login_hands_no_model(void) {
     expect_json(read.models, "{\"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\"}",
                 "only the slot without it hands a model");
     expect_json(read.mapped.ids, "[\"m-opus\", \"m-sonnet\", \"m-haiku\"]", "the models of providers");
-    expect_json(read.mapped.own_login, "{\"opus\": true, \"sonnet\": true, \"default\": true}", "the slots holding it");
+    expect_json(read.mapped.own_login, "{\"opus\": [\"m-opus\"], \"sonnet\": [\"m-sonnet\"], \"default\": []}",
+                "the slots holding it, with the models beside it");
     CHECK(cJSON_GetArraySize(read.warnings) == 0);
     release_models(&read);
 }

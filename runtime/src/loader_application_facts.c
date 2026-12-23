@@ -154,11 +154,14 @@ static int equals_ignoring_case(const char *left, const char *right) {
 static int is_reserved_variable(const cJSON *proxy, const char *name) {
     const cJSON *variables = member(proxy, "modelVariables");
     const cJSON *window = member(variables, "window");
-    const char *reserved[6] = {"PATH", cJSON_GetStringValue(member(proxy, "baseUrlVariable")),
+    const cJSON *compaction = member(window, "compaction");
+    const char *reserved[8] = {"PATH", cJSON_GetStringValue(member(proxy, "baseUrlVariable")),
                                cJSON_GetStringValue(member(member(proxy, "placeholder"), "variable")),
                                cJSON_GetStringValue(member(variables, "model")),
                                cJSON_GetStringValue(member(window, "variable")),
-                               cJSON_GetStringValue(member(member(window, "output"), "variable"))};
+                               cJSON_GetStringValue(member(member(window, "output"), "variable")),
+                               cJSON_GetStringValue(member(compaction, "variable")),
+                               cJSON_GetStringValue(member(compaction, "percentVariable"))};
     for (size_t index = 0; index < sizeof reserved / sizeof reserved[0]; index++) {
         if (reserved[index] != NULL && equals_ignoring_case(reserved[index], name)) {
             return 1;
@@ -207,8 +210,20 @@ static void check_output(issue_list *list, const cJSON *output) {
     check_count(list, output, "most", path);
 }
 
+static void check_compaction(issue_list *list, const cJSON *compaction) {
+    static const char *const known[] = {"variable", "least", "kept", "unneededFrom", "percentVariable", "percentKept", NULL};
+    const char *path = MODEL_VARIABLES "/window/compaction";
+    check_known_members(list, compaction, known, path);
+    check_variable_name(list, compaction, "variable", path);
+    check_variable_name(list, compaction, "percentVariable", path);
+    check_count(list, compaction, "least", path);
+    check_count(list, compaction, "kept", path);
+    check_count(list, compaction, "unneededFrom", path);
+    check_count(list, compaction, "percentKept", path);
+}
+
 static void check_window(issue_list *list, const cJSON *window) {
-    static const char *const known[] = {"variable", "member", "stateAs", "assumed", "usableFrom", "output", NULL};
+    static const char *const known[] = {"variable", "member", "stateAs", "assumed", "usableFrom", "output", "compaction", NULL};
     const char *path = MODEL_VARIABLES "/window";
     check_known_members(list, window, known, path);
     check_variable_name(list, window, "variable", path);
@@ -220,6 +235,9 @@ static void check_window(issue_list *list, const cJSON *window) {
     }
     if (member(window, "output") != NULL) {
         check_output(list, member(window, "output"));
+    }
+    if (member(window, "compaction") != NULL) {
+        check_compaction(list, member(window, "compaction"));
     }
 }
 

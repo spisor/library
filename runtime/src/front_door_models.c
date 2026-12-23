@@ -216,6 +216,19 @@ static int note_mapped(const map_reading *reading, const cJSON *chain) {
     return 1;
 }
 
+/** Notes the slot of chain, which holds the application's own login, with the models beside it; 0 when memory runs out. */
+static int note_own_login(const map_reading *reading, const cJSON *chain) {
+    cJSON *beside = cJSON_AddArrayToObject(reading->mapped->own_login, chain->string);
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, chain) {
+        const char *model = spisor_model_map_is_own_login(entry) ? NULL : runtime_json_text(entry, "model");
+        if (model != NULL && runtime_is_sendable_text(model) && !cJSON_AddItemToArray(beside, cJSON_CreateString(model))) {
+            return 0;
+        }
+    }
+    return beside != NULL;
+}
+
 /** Hands one slot of the map, or warns why it was skipped; 0 when memory runs out. */
 static int hand_slot(const map_reading *reading, const cJSON *chain) {
     int is_default = strcmp(chain->string, DEFAULT_SLOT) == 0;
@@ -227,7 +240,7 @@ static int hand_slot(const map_reading *reading, const cJSON *chain) {
         return warn(reading, chain->string, " holds no list of {provider, model, name}, so it was skipped");
     }
     if (spisor_model_map_holds_own_login(chain)) {
-        return note_mapped(reading, chain) && cJSON_AddTrueToObject(reading->mapped->own_login, chain->string) != NULL;
+        return note_mapped(reading, chain) && note_own_login(reading, chain);
     }
     return note_mapped(reading, chain) &&
            (primary == NULL || hand_primary(reading, is_default ? NULL : chain->string, chain->string, primary));

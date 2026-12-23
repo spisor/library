@@ -14,7 +14,8 @@
  * is mapped, tiers `are_settled` for the whole run, since only what the user mapped may limit it and a model that joins
  * later may be smaller. `assumes` is whether nothing is known of what the awaited ones offer.
  *
- * `own_login` holds {slot: true} for each slot of the map that holds the application's own login, NULL for none. That login
+ * `own_login` holds {slot: the ids of the models beside it} for each slot of the map that holds the application's own login,
+ * NULL for none. That login
  * answers only the names the application itself asks for, so a tier that may reach it is never handed another.
  */
 typedef struct session_models {
