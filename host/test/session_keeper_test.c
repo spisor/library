@@ -21,6 +21,8 @@
 #define LATE_MILLISECONDS "14000"
 /** The longest a host may leave a request unanswered as another takes its place. */
 #define SWAP_MILLISECONDS 1000
+/** Enough for a keeper to say what changed and to look after its session once more. */
+#define SAID_MILLISECONDS 3000
 /** The 10 seconds a layer may take, and what opening takes beside it. */
 #define HANGING_OPEN_MILLISECONDS 16000
 #define ENTRY_JSON                                                                                                   \
@@ -320,6 +322,90 @@ static void a_killed_provider_comes_back_beside_one_inside(void) {
     end_world(&world);
 }
 
+static int is_noted_within(const server *opened, const char *word, int times, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (count_starts(opened, word) < times && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+    }
+    return count_starts(opened, word) >= times;
+}
+
+/**
+ * The provider and the keeper that would note its end killed, then the host started again: it starts without that one
+ * provider, and answers asked by another.
+ */
+static void a_dead_provider_nobody_noted_takes_no_other_with_it(const char *label, const char *plugins,
+                                                               const char *asked) {
+    host_world world;
+    server only;
+    long process = 0;
+    install_keeper_world_requiring(&world, label, plugins);
+    (void)open_server(&world, &only, "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    long keeper = keeper_of(&world, only.process.child.pid);
+    kill_pid(keeper);
+    CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    kill_pid(provider);
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    tell(&only, "stop");
+    CHECK(is_noted_within(&only, "runs", 2, START_TIMEOUT));
+    double since = runtime_now_milliseconds();
+    while (!is_doubled(asked, &process) && runtime_now_milliseconds() - since < STOP_ALLOWANCE) {
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(process != 0 && process != provider);
+    CHECK(count_starts(&only, "ended at once") == 0 && count_starts(&only, "ended 1") == 0);
+    close_server(&only);
+    end_world(&world);
+}
+
+/** Whether another process than before runs the layer of identity within milliseconds. */
+static int is_layer_replaced(const host_world *world, const char *identity, long before, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    long now = before;
+    while ((now == before || now == 0) && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+        now = layer_pid(world, identity);
+    }
+    return now != before && now != 0;
+}
+
+/** A keeper nobody reads repairs once, says so to nobody, and repairs again. */
+static void a_keeper_nobody_reads_goes_on(void) {
+    host_world world;
+    server only;
+    install_keeper_world(&world, "unread");
+    write_in(world.base.root, "one.unread", "");
+    long first = open_server(&world, &only, "one");
+    for (int time = 0; time < 2; time++) {
+        long provider = time == 0 ? first : layer_pid(&world, PROVIDER_IDENTITY);
+        kill_pid(provider);
+        CHECK(is_layer_replaced(&world, PROVIDER_IDENTITY, provider, REPAIR_MILLISECONDS));
+        runtime_pause_milliseconds(SAID_MILLISECONDS);
+    }
+    close_server(&only);
+    end_world(&world);
+}
+
+/** The application is served on without any keeper, though a second one that held for it too closed before. */
+static void a_second_keeper_that_closes_leaves_the_application_its_hold(void) {
+    host_world world;
+    server only;
+    long process = 0;
+    install_keeper_world(&world, "second");
+    long provider = open_server(&world, &only, "one");
+    long keeper = keeper_of(&world, only.process.child.pid);
+    tell(&only, "second");
+    CHECK(is_noted_within(&only, "was kept twice", 1, START_TIMEOUT));
+    runtime_pause_milliseconds(SAID_MILLISECONDS);
+    kill_pid(keeper);
+    CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    runtime_pause_milliseconds(END_MILLISECONDS);
+    CHECK(serves_within(&only, STOP_ALLOWANCE, &process) && process == provider);
+    close_server(&only);
+    end_world(&world);
+}
+
 /** What the server's keeper said, which writes to the server's own error stream. */
 static void expect_said(const server *opened, const char *part, const char *label) {
     char *said = read_text_file(opened->process.err_path);
@@ -421,18 +507,10 @@ static double longest_silence(const server *opened, double milliseconds) {
     return longest;
 }
 
-/** An anchor answers nobody, so it is replaced as soon as a layer is ready, whatever the server answers. */
-static int is_anchor_replaced(const host_world *world, long anchor, double milliseconds) {
-    double since = runtime_now_milliseconds();
-    long now = anchor;
-    while ((now == anchor || now == 0) && runtime_now_milliseconds() - since < milliseconds) {
-        runtime_pause_milliseconds(20);
-        now = layer_pid(world, LOADER_ID);
-    }
-    return now != anchor && now != 0;
-}
-
-/** A provider that needs longer than a server waits for it comes in later, once what another one answers is done. */
+/**
+ * A provider that needs longer than a server waits for it comes in later, once what another one answers is done. The
+ * anchor is replaced before that, as it answers nobody.
+ */
 static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     host_world world;
     server only;
@@ -446,7 +524,7 @@ static void a_provider_that_comes_in_late_cuts_no_answer(void) {
     long provider = layer_pid(&world, PROVIDER_IDENTITY);
     long anchor = layer_pid(&world, LOADER_ID);
     socket_handle running = asks("9000 own\n");
-    CHECK(is_anchor_replaced(&world, anchor, 8000));
+    CHECK(is_layer_replaced(&world, LOADER_ID, anchor, 8000));
     expect_runs(&only, 1, "a late provider, while the server still answers");
     double silence = longest_silence(&only, 2 * REPAIR_MILLISECONDS);
     printf("a provider comes in late: at most %.0f ms without an answer\n", silence);
@@ -474,6 +552,23 @@ static void a_session_for_a_process_that_does_not_run_ends(void) {
     expect_contains(run.err, "--for", "a session held for nobody");
     program_free(&run);
     CHECK(world_run(&world, &run, no_number, NULL) == 2);
+    program_free(&run);
+    end_world(&world);
+}
+
+/** An input that is over from the start is a mistake of whoever started the keeper, not its application's end. */
+static void a_keeper_without_an_input_says_so(void) {
+    host_world world;
+    program run;
+    char application[32];
+    char input[1200];
+    install_keeper_world(&world, "input");
+    write_in(world.base.root, "input", "");
+    snprintf(input, sizeof input, "%s/input", world.base.root);
+    snprintf(application, sizeof application, "%ld", (long)fixture_process_id());
+    const char *arguments[] = {KEEPER_WORD, LOADER_ID, "--for", application, NULL};
+    CHECK(world_run_reading(&world, &run, arguments, input) == 1);
+    expect_contains(run.err, "its input is closed", "a keeper without an input");
     program_free(&run);
     end_world(&world);
 }
@@ -522,6 +617,19 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "nobody")) {
         a_session_for_a_process_that_does_not_run_ends();
+        a_keeper_without_an_input_says_so();
+    }
+    if (is_asked(only, "unnoted")) {
+        a_dead_provider_nobody_noted_takes_no_other_with_it(
+            "unnoted", "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\"]", "21 own\n");
+        a_dead_provider_nobody_noted_takes_no_other_with_it(
+            "unnoted-other", "[\"" CONSUMER "\", \"" PROVIDER "\", \"" LATE_PROVIDER "\"]", "21 other\n");
+    }
+    if (is_asked(only, "unread")) {
+        a_keeper_nobody_reads_goes_on();
+    }
+    if (is_asked(only, "second")) {
+        a_second_keeper_that_closes_leaves_the_application_its_hold();
     }
     expect_user_path_unchanged(&guard);
     return check_summary("session_keeper_test");

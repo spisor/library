@@ -322,14 +322,15 @@ under the loader's identity, which applies the updates, names the endpoints and 
 runs no plugin and connects to no layer. The host program of a layer beside the front door runs it, a native one if
 there is any, since that is installed and can run where the front door's own may need a runtime only the application
 brings. The in-process run reads the session's wire record and only imports: from every layer that runs, each of which
-serves any number of such runs at once. It publishes nothing, is refused when a layer it imports from does not run, and
-never ends for what becomes of the session, since only the application knows which answers still run in it: while a
-layer is away, calls to it fail. The keeper says when a layer serves that did not, one repaired or late, and the
-application then stops the run once none of its answers runs and starts the next, which reaches every layer. A process
-runs one at a time. No layer can import from the front door inside the application, so a layer with a plugin that has no
-other provider refuses to start, naming both plugins, and the session goes on without it: the anchor never waits for it,
-launch and the keeper say on stderr what to change, and as only that can bring it back it is not started again as one
-that ended is.
+serves any number of such runs at once. It publishes nothing, starts without a layer that ended or refused, noted in the
+record or not, leaves the updates to the anchor, and never ends for what becomes of the session, since only the
+application knows which answers still run in it: while a layer is away, calls to it fail. The keeper says when a layer
+serves that did not, one repaired or late, and the application then stops the run once none of its answers runs and
+starts the next, which reaches every layer. A process runs one at a time. No layer can import from the front door inside
+the application, so a layer with a plugin that has no other provider refuses to start, naming both plugins, and the
+session goes on without it: the anchor never waits for it, launch and the keeper say on stderr what to change, and as
+only that can bring it back it is not started again as one that ended is.
+
 
 `hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
 for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE
@@ -376,9 +377,11 @@ it forms or joins the session as launch does, holds it for a process it did not 
 until that process or its own standard input ends, then closes it, also while it still opens, when no layer is left
 behind either. It writes the line `ready` once the session is open, then `changed` each time a layer serves that did
 not, looking every second. A provider that is slow or hangs costs it what it costs a launch: it says ready without that
-one. The entry of a loader whose front door runs inside its application starts one for each such process, keeping the
-other end of its input, so a killed application ends it too; when it is killed as well, the layers end once they find no
-holder alive.
+one. Nobody has to read what it writes. An input that is already over when it starts is refused. The entry of a loader
+whose front door runs inside its application starts one for each such process, keeping the other end of its input, so a
+killed application ends it too; when it is killed as well, the layers end once they find no holder alive, each known by
+its process id and when it started. Several may hold for one application: what one lets go of as it closes, another
+holds again a second later.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
 closing the application ends whatever it is at. A layer that ended is started again

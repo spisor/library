@@ -47,8 +47,7 @@
 #define LAUNCH_FIX "start the loader again with spisor-host launch"
 #define APPLICATION_FIX "start the application again"
 #define CONTRACT_FIX                                                                                          \
-    "update or reinstall the plugins and the libraries they share, so both layers hold the same versions, then " \
-    "start the loader again with spisor-host launch"
+    "update or reinstall the plugins and the libraries they share, so both layers hold the same versions, then "
 
 static cJSON *member_of(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -207,7 +206,7 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
         pid = runtime_number_or_nan(record, "pid");
         started = runtime_number_or_nan(record, "started");
         if (found == EXPORTER_STARTING && run->in_process && !is_exporter_running(record, import)) {
-            *refusal = exporter_refusal(run, language, import, "it does not run", APPLICATION_FIX);
+            *refusal = exporter_refusal(run, language, import, "it does not run", NULL);
             found = EXPORTER_FAILED;
         }
         cJSON_Delete(record);
@@ -227,10 +226,62 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
            (isnan(started) || cJSON_AddNumberToObject(import, "started", started) != NULL);
 }
 
+static void drop_text(cJSON *texts, const char *text) {
+    cJSON *each = texts == NULL ? NULL : texts->child;
+    while (each != NULL) {
+        cJSON *next = each->next;
+        if (strcmp(each->valuestring, text) == 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(texts, each));
+        }
+        each = next;
+    }
+}
+
+/** Has the run cross without import, as if its layer had been away when the run was planned. */
+static void leave_out(runtime_host_run *run, cJSON *import) {
+    cJSON *plan = member_of(run->started, "plan");
+    cJSON *crossings = member_of(plan, "crossings");
+    cJSON *imports = member_of(crossings, "imports");
+    cJSON *session = member_of(crossings, "session");
+    const char *endpoint = runtime_json_text(import, "endpoint");
+    drop_text(member_of(session, "imports"), endpoint);
+    drop_text(member_of(session, "required"), endpoint);
+    cJSON_Delete(cJSON_DetachItemViaPointer(imports, import));
+    if (imports->child == NULL) {
+        cJSON_DeleteItemFromObjectCaseSensitive(plan, "crossings");
+    }
+}
+
+/**
+ * Has a run inside its application cross to the layers that are ready, without those that ended or refused since the
+ * wire record was written, as one that is noted there is left out of the plan. 0 when memory runs out.
+ */
+static int meets_ready_layers(runtime_host_run *run, const char *language) {
+    const cJSON *crossings = runtime_run_crossings(run);
+    cJSON *import = crossings == NULL ? NULL : member(crossings, "imports")->child;
+    while (import != NULL) {
+        cJSON *next = import->next;
+        cJSON *refusal = NULL;
+        int ready = is_exporter_ready(run, language, import, &refusal);
+        int is_away = refusal != NULL;
+        cJSON_Delete(refusal);
+        if (is_away) {
+            leave_out(run, import);
+        } else if (!ready) {
+            return 0;
+        }
+        import = next;
+    }
+    return 1;
+}
+
 int runtime_run_meets_session(runtime_host_run *run, const char *language, cJSON **refusal) {
     const cJSON *crossings = runtime_run_crossings(run);
     cJSON *import;
-    int met = run->in_process || (awaits_predecessor(run) && published_planned(run, refusal));
+    if (run->in_process) {
+        return meets_ready_layers(run, language);
+    }
+    int met = awaits_predecessor(run) && published_planned(run, refusal);
     cJSON_ArrayForEach(import, member(crossings, "imports")) {
         met = met && is_exporter_ready(run, language, import, refusal);
     }
@@ -246,7 +297,10 @@ static char *missing_text(const runtime_host_run *run, const cJSON *missing, con
 
 static cJSON *missing_refusal(const runtime_host_run *run, const cJSON *missing) {
     char *text = missing_text(run, missing, ", which its plugins cannot do without: ");
-    cJSON *refusal = text == NULL ? NULL : runtime_refusal(text, CONTRACT_FIX);
+    const char *fix = !run->in_process                        ? CONTRACT_FIX LAUNCH_FIX
+                      : cJSON_IsTrue(member(missing, "unreached")) ? APPLICATION_FIX
+                                                                   : CONTRACT_FIX APPLICATION_FIX;
+    cJSON *refusal = text == NULL ? NULL : runtime_refusal(text, fix);
     spisor_memory_release(text);
     return refusal;
 }
@@ -285,6 +339,27 @@ static cJSON *uncarried(const cJSON *crossings) {
     return missing;
 }
 
+/** Whether the run got capability from another layer than the one missing names. */
+static int is_served_elsewhere(const cJSON *crossings, const cJSON *all_missing, const cJSON *missing) {
+    const char *capability = runtime_json_text(missing, "capability");
+    const cJSON *import;
+    cJSON_ArrayForEach(import, member(crossings, "imports")) {
+        const cJSON *each;
+        int serves = 0;
+        cJSON_ArrayForEach(each, member(import, "capabilities")) {
+            serves = serves || strcmp(each->valuestring, capability) == 0;
+        }
+        cJSON_ArrayForEach(each, all_missing) {
+            serves = serves && (strcmp(runtime_json_text(each, "capability"), capability) != 0 ||
+                                strcmp(runtime_json_text(each, "layer"), runtime_json_text(import, "layer")) != 0);
+        }
+        if (serves) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** Has what the run publishes name, under name, the start of the exporter it got no answer of; 0 when memory runs out. */
 static int note_unheard(const runtime_host_run *run, const char *name, const char *layer) {
     const cJSON *import;
@@ -312,7 +387,8 @@ int runtime_run_crosses(const runtime_host_run *run, cJSON **warnings, cJSON **r
     cJSON *missing = run->uncrossed ? uncarried(crossings) : runtime_missing_crossings(crossings, run->libraries);
     int crosses = missing != NULL;
     cJSON_ArrayForEach(each, missing) {
-        int is_required = cJSON_IsTrue(member(each, "required"));
+        int is_required = cJSON_IsTrue(member(each, "required")) &&
+                          !(run->in_process && is_served_elsewhere(crossings, missing, each));
         if (crosses && is_required) {
             *refusal = missing_refusal(run, each);
             crosses = 0;

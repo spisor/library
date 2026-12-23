@@ -3,8 +3,9 @@
  * An application whose front door runs inside it, as OpenCode's server is: its entry has spisor-host keep the session
  * for this process, then runs the host program of the loader's front door on threads of its own, and starts it again
  * each time it ends, and once no answer runs after the keeper said that the session changed. `<control>.end` ends the
- * application, and `<control>.stop` the host once more, removed as it is read. Each start adds a line to
- * `<control>.starts`: the host's number, and once it ended its exit code.
+ * application, and `<control>.stop` the host once more, removed as it is read. With `<control>.unread` it stops reading
+ * its keeper once that is ready, and `<control>.second`, removed too, has it start a second one and close that again.
+ * Each start adds a line to `<control>.starts`: the host's number, and once it ended its exit code.
  *
  * keeping-application <spisor-host> <runtime> <core> <language> <loader id> <control>
  */
@@ -37,10 +38,18 @@
 #define AGAIN_MILLISECONDS 200
 
 #if defined(_WIN32)
-typedef HANDLE said_end;
+typedef HANDLE pipe_end;
+#define close_end CloseHandle
 #else
-typedef int said_end;
+typedef int pipe_end;
+#define close_end close
 #endif
+
+/** One keeper of the session: where its input is held open, and where what it says is read. */
+typedef struct keeper {
+    pipe_end held;
+    pipe_end said;
+} keeper;
 
 typedef struct application {
     const char *runtime;
@@ -48,9 +57,10 @@ typedef struct application {
     const char *language;
     const char *loader_id;
     const char *control;
+    const char *spisor_host;
     unsigned starts;
-    /** Where the keeper of the session is read, and how often it said that the session changed. */
-    said_end said;
+    keeper first;
+    /** How often the first keeper said that the session changed. */
     volatile unsigned changes;
 } application;
 
@@ -91,7 +101,7 @@ static weivel_c_status log_line(void *data, const weivel_c_log_record *record) {
 
 /** Starts spisor-host to keep the session for this process, whose end it hears by its input; 1 once it said ready. */
 #if defined(_WIN32)
-static int is_session_kept(const char *spisor_host, application *self) {
+static int is_session_kept(const application *self, keeper *started_keeper) {
     SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
     HANDLE input = NULL;
     HANDLE held = NULL;
@@ -112,7 +122,7 @@ static int is_session_kept(const char *spisor_host, application *self) {
     startup.hStdInput = input;
     startup.hStdOutput = output;
     startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    snprintf(line, sizeof line, "\"%s\" session %s --for %d", spisor_host, self->loader_id, (int)process_id());
+    snprintf(line, sizeof line, "\"%s\" session %s --for %d", self->spisor_host, self->loader_id, (int)process_id());
     if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, DETACHED_PROCESS, NULL, NULL, &startup, &started)) {
         return 0;
     }
@@ -120,16 +130,17 @@ static int is_session_kept(const char *spisor_host, application *self) {
     CloseHandle(started.hProcess);
     CloseHandle(input);
     CloseHandle(output);
-    self->said = said;
+    started_keeper->held = held;
+    started_keeper->said = said;
     return ReadFile(said, word, sizeof word, &count, NULL) && count > 0;
 }
 
 static int read_said(const application *self, char *byte) {
     DWORD count = 0;
-    return ReadFile(self->said, byte, 1, &count, NULL) && count == 1;
+    return ReadFile(self->first.said, byte, 1, &count, NULL) && count == 1;
 }
 #else
-static int is_session_kept(const char *spisor_host, application *self) {
+static int is_session_kept(const application *self, keeper *started_keeper) {
     int input[2];
     int output[2];
     char holder[32];
@@ -144,17 +155,18 @@ static int is_session_kept(const char *spisor_host, application *self) {
         setsid();
         dup2(input[0], 0);
         dup2(output[1], 1);
-        execl(spisor_host, spisor_host, "session", self->loader_id, "--for", holder, (char *)NULL);
+        execl(self->spisor_host, self->spisor_host, "session", self->loader_id, "--for", holder, (char *)NULL);
         _exit(127);
     }
     close(input[0]);
     close(output[1]);
-    self->said = output[0];
+    started_keeper->held = input[1];
+    started_keeper->said = output[0];
     return read(output[0], word, sizeof word) > 0;
 }
 
 static int read_said(const application *self, char *byte) {
-    return read(self->said, byte, 1) == 1;
+    return read(self->first.said, byte, 1) == 1;
 }
 #endif
 
@@ -165,6 +177,14 @@ static void count_changes(void *argument) {
     while (read_said(self, &byte)) {
         self->changes += byte == '\n';
     }
+}
+
+/** Has a second keeper hold the session for this process and closes it again, as an entry that opens anew may. */
+static void keep_twice(application *self) {
+    keeper second;
+    int kept = is_session_kept(self, &second);
+    close_end(second.held);
+    note(self, kept ? "was kept twice" : "has no second keeper");
 }
 
 /** One run of the host program, awaited beside the control files. */
@@ -205,6 +225,9 @@ static int serve_once(application *self) {
     note(self, run.ended ? "ended at once" : "runs");
     while (!run.ended) {
         goes_on = !is_told(self, "end", 0);
+        if (is_told(self, "second", 1)) {
+            keep_twice(self);
+        }
         int is_outdated = self->changes != changes && !is_told(self, "answering", 0);
         if (!goes_on || is_outdated || is_told(self, "stop", 1)) {
             weivel_c_running_program_stop(run.program);
@@ -226,13 +249,19 @@ int main(int count, char **arguments) {
         return 2;
     }
     memset(&self, 0, sizeof self);
+    self.spisor_host = arguments[1];
     self.runtime = arguments[2];
     self.core = arguments[3];
     self.language = arguments[4];
     self.loader_id = arguments[5];
     self.control = arguments[6];
-    if (!is_session_kept(arguments[1], &self) || !runtime_thread_start(&reader, count_changes, &self)) {
+    if (!is_session_kept(&self, &self.first)) {
         note(&self, "has no session");
+        return 1;
+    }
+    if (is_told(&self, "unread", 0)) {
+        close_end(self.first.said);
+    } else if (!runtime_thread_start(&reader, count_changes, &self)) {
         return 1;
     }
     while (serve_once(&self)) {
