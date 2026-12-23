@@ -676,6 +676,28 @@ static void an_importing_layer_nobody_holds_any_more_stops_waiting(void) {
     finish_importing(&run, front);
 }
 
+/** One that runs on every system and is not this one. */
+#if defined(_WIN32)
+#define ANOTHER_PROCESS 4.0
+#else
+#define ANOTHER_PROCESS 1.0
+#endif
+
+/** One that another start took the place of ends as well, though its launch still waits: that is the reason it gives. */
+static void an_importing_layer_that_was_replaced_says_so(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    char record[256];
+    lay_out_exporting_front_door("importing-replaced");
+    cJSON *front = front_door_started();
+    double now = runtime_now_milliseconds();
+    snprintf(record, sizeof record,
+             "{\"pid\": %.0f, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%.0f]}", ANOTHER_PROCESS, now, ANOTHER_PROCESS);
+    write_in(state, "processes/" LOADER "." LAYER_LANGUAGE ".json", record);
+    started_run run = start_with(arguments, 2);
+    expect_refused(&run, WEIVEL_STATUS_REFUSED, "a newer start took the place of this one", "a replaced importer");
+    finish_importing(&run, front);
+}
+
 /** The imported capability has no provider in this layer, so an application must not start without it. */
 static void an_importing_layer_that_cannot_reach_its_exporter_publishes_why(void) {
     const weivel_standard_host *host = host_definition();
@@ -718,6 +740,7 @@ int main(void) {
     a_program_too_old_to_cross_runs_without_what_it_can_do_without();
     an_importing_layer_whose_exporter_ended_is_refused_at_once();
     an_importing_layer_nobody_holds_any_more_stops_waiting();
+    an_importing_layer_that_was_replaced_says_so();
     an_importing_layer_that_cannot_reach_its_exporter_publishes_why();
     return check_summary("standard_host_test");
 }

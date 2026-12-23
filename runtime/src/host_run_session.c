@@ -176,15 +176,17 @@ static exporter_state exporter_of(const runtime_host_run *run, const char *langu
     return cJSON_IsTrue(member(record, "planned")) ? EXPORTER_STARTING : EXPORTER_READY;
 }
 
-/** Whether anyone still holds the run, stamping it alive for whoever looks; one that cannot tell says yes. */
-static int is_still_held(const runtime_host_run *run) {
+/** Why nobody waits for the run any more, NULL while it is held, stamping it alive then; one that cannot tell says so too. */
+static const char *reason_to_stop(const runtime_host_run *run) {
     runtime_processes_prune_request prune = {state_of(run), run->run_id, (double)current_process_id(), NULL, 0, 0};
     cJSON *failure = NULL;
     cJSON *pruned = runtime_processes_prune(&prune, &failure);
-    int held = !cJSON_IsTrue(member(pruned, "exit"));
+    const char *reason = !cJSON_IsTrue(member(pruned, "exit"))      ? NULL
+                         : cJSON_IsTrue(member(pruned, "replaced")) ? "a newer start took the place of this one"
+                                                                    : "the launch that started them gave up waiting";
     cJSON_Delete(failure);
     cJSON_Delete(pruned);
-    return held;
+    return reason;
 }
 
 /** Waits for the exporter of import and keeps its process beside it, for the watch to know it by. */
@@ -202,8 +204,9 @@ static int is_exporter_ready(const runtime_host_run *run, const char *language, 
         cJSON_Delete(record);
         if (found == EXPORTER_STARTING && runtime_clock_milliseconds() - looked >= RUNTIME_SESSION_WATCH_MILLISECONDS) {
             looked = runtime_clock_milliseconds();
-            if (!is_still_held(run)) {
-                *refusal = exporter_refusal(run, language, import, "the launch that started them gave up waiting", NULL);
+            const char *reason = reason_to_stop(run);
+            if (reason != NULL) {
+                *refusal = exporter_refusal(run, language, import, reason, NULL);
                 found = EXPORTER_FAILED;
             }
         }
