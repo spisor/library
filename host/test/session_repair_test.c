@@ -35,6 +35,9 @@
 #define CRASHES_MILLISECONDS 24000
 /** Longer than the longest wait between two starts, hurried. */
 #define QUIET_MILLISECONDS 6000
+/** Longer than a front door that ends at each of its starts takes to be given up in these tests. */
+#define HALF_WRITTEN_MILLISECONDS 8000
+#define LOADER_SETTINGS "homes/" APPLICATION_ID "/config/settings.json"
 /** Well before a launch goes on without what it waits for. */
 #define INTERRUPTED_AFTER_MILLISECONDS 2500
 #define NEW_SESSIONS 3
@@ -1968,6 +1971,43 @@ static void a_layer_that_hangs_is_replaced_and_ended(const char *identity, const
     finish_world(&world);
 }
 
+static void write_loader_settings(const host_world *world, const char *text) {
+    char *path = runtime_joined(world->base.user, LOADER_SETTINGS);
+    CHECK(remove(path) == 0);
+    write_in(world->base.user, LOADER_SETTINGS, text);
+    spisor_memory_release(path);
+}
+
+/**
+ * Half written settings, as somebody saves them with a mistake, start no front door. That is no end of it: the window
+ * says once which file it is, and the front door is there soon after the file is whole.
+ */
+static void a_front_door_waits_until_the_settings_can_be_read(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "unread-settings");
+    open_reachable(&world, &only, "one");
+    char *path = runtime_joined(world.base.user, LOADER_SETTINGS);
+    char *whole = read_text_file(path);
+    write_loader_settings(&world, "{ half");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "settings.json cannot be read", REPAIR_MILLISECONDS));
+    runtime_pause_milliseconds(HALF_WRITTEN_MILLISECONDS);
+    expect_told(&only, "cannot be read", 1, "said once");
+    expect_told(&only, "lost its plugins", 0, "not given up");
+    expect_told(&only, "disabled", 0, "no plugin is blamed");
+    write_loader_settings(&world, whole);
+    double since = runtime_now_milliseconds();
+    while (!is_reachable() && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+    }
+    CHECK(is_reachable());
+    spisor_memory_release(whole);
+    spisor_memory_release(path);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
 static void closing_the_application_ends_a_repair(void) {
     host_world world;
     window only;
@@ -2532,6 +2572,9 @@ int main(int count, char **arguments) {
     if (is_asked(only, "hanging")) {
         a_layer_that_hangs_is_replaced_and_ended(PROVIDER_IDENTITY, "hanging-exporter");
         a_layer_that_hangs_is_replaced_and_ended(LOADER_ID, "hanging-front");
+    }
+    if (is_asked(only, "unread-settings")) {
+        a_front_door_waits_until_the_settings_can_be_read();
     }
     if (is_asked(only, "closing")) {
         closing_the_application_ends_a_repair();
