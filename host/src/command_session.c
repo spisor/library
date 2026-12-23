@@ -12,6 +12,7 @@
 #include "launch_session.h"
 #include "loader_layers.h"
 #include "json_members.h"
+#include "json_service.h"
 #include "loader_start.h"
 #include "opening_stop.h"
 #include "hosts_session.h"
@@ -24,10 +25,11 @@
 
 #if defined(_WIN32)
 #include <io.h>
-#define read_input(buffer, size) _read(0, buffer, size)
+#include <windows.h>
 #else
+#include <errno.h>
+#include <poll.h>
 #include <unistd.h>
-#define read_input(buffer, size) read(0, buffer, size)
 #endif
 
 #define FOR_OPTION "--for"
@@ -46,22 +48,67 @@ static void end_the_session(void) {
     host_ask_to_stop();
 }
 
+#if defined(_WIN32)
+static int is_more_input(void) {
+    char ignored[64];
+    return _read(0, ignored, sizeof ignored) > 0;
+}
+
+/** Whether nobody holds the other end of this process's input, or it is no pipe and at its end. */
+static int is_input_over(void) {
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    if (GetFileType(input) == FILE_TYPE_PIPE) {
+        return !PeekNamedPipe(input, NULL, 0, NULL, NULL, NULL);
+    }
+    return !GetConsoleMode(input, &mode) && !is_more_input();
+}
+#else
+/** Waits for more input, one that does not block included; 0 at its end. */
+static int is_more_input(void) {
+    char ignored[64];
+    for (;;) {
+        ssize_t count = read(0, ignored, sizeof ignored);
+        if (count >= 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) {
+            return count > 0;
+        }
+        struct pollfd input = {0, POLLIN, 0};
+        (void)poll(&input, 1, -1);
+    }
+}
+
+/** Whether nobody holds the other end of this process's input, or it is no pipe and at its end. */
+static int is_input_over(void) {
+    struct pollfd input = {0, POLLIN, 0};
+    return poll(&input, 1, 0) > 0 && !is_more_input();
+}
+#endif
+
 /**
  * Waits for the end of this process's input, which the system closes too when whoever holds its other end is killed.
  *
  * @implNote Read past C's streams, whose lock a thread waiting in one would hold while the process exits.
  */
 static void await_the_end_of_input(void *unused) {
-    char ignored[64];
     (void)unused;
-    while (read_input(ignored, sizeof ignored) > 0) {
+    while (is_more_input()) {
     }
     end_the_session();
 }
 
+/** The process a session is kept for, by its id and, 0 where that is not known, when it started. */
+typedef struct kept_application {
+    double id;
+    double started;
+} kept_application;
+
+static int is_application_running(const kept_application *application) {
+    return runtime_process_is_alive(application->id) &&
+           (application->started == 0 || runtime_is_process(application->id, application->started));
+}
+
 static void await_the_end_of_application(void *argument) {
-    const double *application = argument;
-    while (runtime_process_is_alive(*application)) {
+    while (is_application_running(argument)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
     end_the_session();
@@ -133,7 +180,7 @@ static void keep(launch_session *session, own_run *run, double application) {
 }
 
 /** Starts what waits for the end of input and application, *application staying where it is until this process ends. */
-static int start_waiting(double *application) {
+static int start_waiting(kept_application *application) {
     static runtime_thread input;
     static runtime_thread process;
     return runtime_thread_start(&process, await_the_end_of_application, application) &&
@@ -142,13 +189,15 @@ static int start_waiting(double *application) {
 
 static int keep_session(const host_context *context, const char *loader_id, const loader_start *loader,
                         const cJSON *layers, const cJSON *starts, double application) {
-    static double awaited;
+    static kept_application awaited;
     cJSON *refusal = NULL;
     own_run run = {NULL, NULL, NULL};
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id()};
-    awaited = application;
+    awaited.id = application;
+    awaited.started = runtime_process_start(application);
     host_take_stops();
+    host_outlive_readers();
     if (!start_waiting(&awaited)) {
         return host_refuse(NULL);
     }
@@ -182,6 +231,12 @@ static int form_for(const host_context *context, const char *loader_id, double a
     return code;
 }
 
+/** @implNote An input that is over later is the application's end, but one over from the start would keep nothing. */
+static cJSON *input_refusal(void) {
+    return runtime_refusal("session holds the layers for as long as its input stays open, and its input is closed",
+                           "start it with a pipe as its input and hold that open until the layers are not needed");
+}
+
 /** The process id text names whole, 0 for none. */
 static double process_id_of(const char *text) {
     char *end = NULL;
@@ -200,6 +255,12 @@ int host_command_session(int count, char **arguments) {
     double application = count == 3 && strcmp(arguments[1], FOR_OPTION) == 0 ? process_id_of(arguments[2]) : 0;
     if (application == 0 || arguments[0][0] == 0) {
         return host_misuse("session needs the loader id, then " FOR_OPTION " and the id of the process it is held for");
+    }
+    if (!runtime_process_is_alive(application)) {
+        return 0;
+    }
+    if (is_input_over()) {
+        return host_refuse(input_refusal());
     }
     host_context context;
     cJSON *refusal = NULL;

@@ -10,6 +10,9 @@
 /** Takes those from now on; ones this process was started to ignore stay ignored. */
 void host_take_stops(void);
 
+/** Has a write that nobody reads any more fail rather than end this process; what it starts is as before. */
+void host_outlive_readers(void);
+
 /** Asks for a stop as they do, from any thread. */
 void host_ask_to_stop(void);
 

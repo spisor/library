@@ -559,6 +559,28 @@ static void hold_what_is_unheld(launch_session *session) {
     }
 }
 
+static void hold_on(const launch_session *session, const char *identity) {
+    const char *state = session->context->state;
+    double pid = 0;
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    if (!runtime_is_held_by(state, identity, session->application)) {
+        runtime_processes_join(state, identity, session->application, &pid, &out_of_memory, &refusal);
+    }
+    cJSON_Delete(refusal);
+}
+
+/** Holds again for the application what another keeper of it let go of as that one closed. */
+static void hold_on_for_application(const launch_session *session) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, session->starts) {
+        hold_on(session, each->string);
+    }
+    cJSON_ArrayForEach(each, session->layers) {
+        hold_on(session, host_layer_identity(each));
+    }
+}
+
 void host_watch_session(launch_session *session) {
     session_state found = {0, 0};
     if (!session->watched) {
@@ -583,6 +605,9 @@ void host_watch_session(launch_session *session) {
     session->repairing = session->repairing && !session->gave_up;
     if (session->is_unheld && !session->repairing && !session->gave_up) {
         hold_what_is_unheld(session);
+    }
+    if (session->application != 0 && !session->gave_up) {
+        hold_on_for_application(session);
     }
     say_what_changed(session);
 }
