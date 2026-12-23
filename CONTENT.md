@@ -684,7 +684,8 @@ catalog plugin with none), the `problems`, and the catalog sources they were rea
 and listed under `problems` with its detail, naming its manifest, and a fix, as are sources none of which yields a
 catalog, so one broken plugin never blanks the home. For a loader it answers what that loader's `host.json` says of its
 application: its name, the capability its providers provide, and the front door's setting that maps the models it asks
-for, with their names. A row of a plugin that is not enabled holds the `displayName` and `provides` its catalog states,
+for, with their names, and what its `application.proxy.ownLogin.label` calls the application's own login, which an
+interface offers as a target beside the providers' models. A row of a plugin that is not enabled holds the `displayName` and `provides` its catalog states,
 which `spisor-host catalog build` copies from the plugin's manifest. It writes nothing, and refuses only as the host's start refuses,
 for the host itself. `ui_session_test` and `out_of_memory_ui_session_test` hold it over a home `runtime-testing` lays
 out.

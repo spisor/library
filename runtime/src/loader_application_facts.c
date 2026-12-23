@@ -59,11 +59,14 @@ static int is_text_list(const cJSON *value) {
 
 static void check_own_login(issue_list *list, const cJSON *own_login) {
     if (!cJSON_IsObject(own_login)) {
-        runtime_loader_add_issue(list, "/application/proxy/ownLogin", "ownLogin is not an object", "declare {variables} and optionally stateFile");
+        runtime_loader_add_issue(list, "/application/proxy/ownLogin", "ownLogin is not an object", "declare {variables} and optionally label and stateFile");
         return;
     }
     if (!is_text_list(member(own_login, "variables"))) {
         runtime_loader_add_issue(list, "/application/proxy/ownLogin/variables", "variables is not a list of variable names", "list the variables that carry a login of the application's own, or an empty list");
+    }
+    if (member(own_login, "label") != NULL) {
+        require_text(list, own_login, "label", "/application/proxy/ownLogin");
     }
     check_state_file(list, member(own_login, "stateFile"));
 }

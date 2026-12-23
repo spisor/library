@@ -592,6 +592,12 @@ static void refuses_blank_proxy_names_naming_each(void) {
     check_paths(state_file, "/application/proxy/ownLogin/stateFile/member", "a state file with no member");
 }
 
+static void refuses_an_own_login_called_nothing(void) {
+    cJSON *standard = standard_with_facts();
+    cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "label", "");
+    check_paths(standard, "/application/proxy/ownLogin/label", "an own login with an empty label");
+}
+
 static void accepts_own_login_with_no_state_file(void) {
     cJSON *standard = standard_with_facts();
     cJSON_DeleteItemFromObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "stateFile");
@@ -759,6 +765,7 @@ int main(void) {
     refuses_a_setting_with_no_key_or_value();
     refuses_an_entry_with_no_runs_in_process_answer();
     refuses_blank_proxy_names_naming_each();
+    refuses_an_own_login_called_nothing();
     accepts_own_login_with_no_state_file();
     accepts_declared_model_variables();
     accepts_a_proxy_declaring_no_model_variables();
