@@ -205,6 +205,18 @@ static void a_layer_installed_comes_in_though_the_session_still_runs(void) {
     end_world(&world);
 }
 
+static int awaits_told(const window *opened, const char *part, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    int told = 0;
+    while (!told && runtime_now_milliseconds() - since < milliseconds) {
+        char *text = read_text_file(opened->launcher.err_path);
+        told = times_in(text, part) > 0;
+        spisor_memory_release(text);
+        runtime_pause_milliseconds(50);
+    }
+    return told;
+}
+
 /** A provider given up and mended, with the last window closed and one opened at once. */
 static void a_mended_layer_comes_in_though_the_session_still_runs(void) {
     host_world world;
@@ -212,9 +224,11 @@ static void a_mended_layer_comes_in_though_the_session_still_runs(void) {
     long process = 0;
     install_session_world_requiring(&world, "mended-soon", EVERY_PLUGIN);
     open_reachable(&world, &windows[0], "one");
+    tell_plugin(&world, PROVIDER, "die", "0");
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
-    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    CHECK(awaits_told(&windows[0], GIVEN_UP, CRASHING_MILLISECONDS));
     expect_told(&windows[0], PROVIDER, 1, "the window names what ended");
+    stop_telling(&world, PROVIDER, "die");
     long front = layer_pid(&world, LOADER_ID);
     close_window(&world, &windows[0]);
     CHECK(is_met_running(front));
@@ -456,18 +470,6 @@ static void a_new_session_tries_a_given_up_layer_once(void) {
     close_window(&world, &windows[1]);
     close_window(&world, &windows[0]);
     end_world(&world);
-}
-
-static int awaits_told(const window *opened, const char *part, double milliseconds) {
-    double since = runtime_now_milliseconds();
-    int told = 0;
-    while (!told && runtime_now_milliseconds() - since < milliseconds) {
-        char *text = read_text_file(opened->launcher.err_path);
-        told = times_in(text, part) > 0;
-        spisor_memory_release(text);
-        runtime_pause_milliseconds(50);
-    }
-    return told;
 }
 
 /** A provider that ends so early at every start: each window opens without it and says so, and it is given up once. */
@@ -1643,8 +1645,8 @@ static void every_shape_opens(void) {
     }
 }
 
-/** Its consumer has another provider: calls to it fail at once, the others' go on, and no layer starts anew. */
-static void a_layer_nobody_has_to_have_ends_alone(void) {
+/** Its consumer has another provider: calls to it fail at once, the others' go on, and it is back once they are done. */
+static void a_layer_nobody_has_to_have_comes_back_in_a_pause(void) {
     host_world world;
     window windows[2];
     char text[64];
@@ -1661,17 +1663,22 @@ static void a_layer_nobody_has_to_have_ends_alone(void) {
     kill_pid(exporter);
     CHECK(hears(other, text, sizeof text));
     CHECK(strncmp(text, "failed ", 7) == 0 && runtime_now_milliseconds() - since < FAILURE_MILLISECONDS);
-    CHECK(hears(own, text, sizeof text) && strncmp(text, "16000 ", 6) == 0);
     CHECK(is_doubled("21\n", &process) && process == front);
     CHECK(!is_doubled("21 other\n", &process));
+    CHECK(awaits_told(&windows[0], "joins at the next pause", REPAIR_MILLISECONDS));
+    expect_told(&windows[0], "goes on for now without " PROVIDER, 1, "the window names what ended");
     CHECK(layer_pid(&world, LOADER_ID) == front);
-    expect_told(&windows[0], PROVIDER, 1, "the window names what ended");
+    CHECK(hears(own, text, sizeof text) && strncmp(text, "16000 ", 6) == 0);
+    CHECK(awaits_told(&windows[0], "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    CHECK(is_doubled("21 other\n", &process));
+    CHECK(starts_of(&world, PROVIDER) == 2);
     open_reachable(&world, &windows[1], "two");
-    CHECK(layer_pid(&world, LOADER_ID) == front);
-    expect_told(&windows[1], PROVIDER, 1, "a window opened later too");
+    expect_told(&windows[1], PROVIDER, 0, "a window opened later misses nothing");
     close_window(&world, &windows[1]);
+    long last_front = layer_pid(&world, LOADER_ID);
+    long last_exporter = layer_pid(&world, PROVIDER_IDENTITY);
     close_window(&world, &windows[0]);
-    expect_session_ended(&world, front, exporter);
+    expect_session_ended(&world, last_front, last_exporter);
     expect_no_socket_left(&world);
     open_reachable(&world, &windows[0], "again");
     CHECK(is_doubled("21 other\n", &process));
@@ -1698,8 +1705,9 @@ static void what_was_told_meanwhile_is_told_again_on_a_terminal(int terminal, co
     install_session_world_requiring(&world, label, EVERY_PLUGIN);
     world.terminal_attached = terminal;
     open_reachable(&world, &windows[0], "one");
+    tell_plugin(&world, PROVIDER, "die", "0");
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
-    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    CHECK(awaits_told(&windows[0], GIVEN_UP, CRASHING_MILLISECONDS));
     expect_told(&windows[0], PROVIDER, 1, "the window names what ended");
     open_reachable(&world, &windows[1], "two");
     expect_told(&windows[1], PROVIDER, 1, "a window opened later is told before its application starts");
@@ -2098,7 +2106,7 @@ int main(int count, char **arguments) {
         a_window_opened_while_a_layer_is_paused_is_told();
     }
     if (is_asked(only, "optional")) {
-        a_layer_nobody_has_to_have_ends_alone();
+        a_layer_nobody_has_to_have_comes_back_in_a_pause();
         what_was_told_meanwhile_is_told_again_on_a_terminal(1, "told-again");
         what_was_told_meanwhile_is_told_again_on_a_terminal(0, "told-once");
     }

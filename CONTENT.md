@@ -306,7 +306,7 @@ replaced for it. A front door that serves is replaced only while nobody is conne
 (`host/src/open_requests.h`), as that would cut the answer: the layer that is ready waits for it, for 10 minutes at most,
 which is what an application gives one answer. A window opened meanwhile says on stderr which plugins are paused, why, and when the layer is started
 again. After the fourth end within 15 minutes it stays away, but ends before a run of 10 minutes or more count no more. One whose consumers all have other providers
-stays away at the first, so no running answer of those is cut, and joins the next front door that is started. Launch
+is started again and joins as any other. Launch
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
 environment. When stderr is a terminal it says all of that once more after the application ended, which may have drawn
 over it. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
