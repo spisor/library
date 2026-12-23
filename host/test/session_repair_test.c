@@ -149,19 +149,9 @@ static void expect_version(const host_world *world, const char *identity, const 
     spisor_memory_release(run);
 }
 
-/** Has the process met under pid stand still or go on, as a hanging program or a sleeping machine's does. */
+/** Has the process met under pid stand still or go on, failing the test when it is not proven to be that. */
 static void hold_still(long pid, int still) {
-    CHECK(is_met_running(pid));
-#if defined(_WIN32)
-    typedef LONG(NTAPI * whole_process)(HANDLE);
-    HANDLE process = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, (DWORD)pid);
-    whole_process change = (whole_process)(void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll"),
-                                                                        still ? "NtSuspendProcess" : "NtResumeProcess");
-    CHECK(process != NULL && change != NULL && change(process) >= 0);
-    CloseHandle(process);
-#else
-    CHECK(kill((pid_t)pid, still ? SIGSTOP : SIGCONT) == 0);
-#endif
+    CHECK(hold_met_process(pid, still) == KNOWN_TOLD);
 }
 
 /** A provider in a language the session has no layer of is installed: windows go on opening, and it comes in later. */
@@ -1352,6 +1342,7 @@ static void a_window_opened_as_the_machine_wakes_keeps_the_session(void) {
     long front = layer_pid(&world, LOADER_ID);
     long exporter = layer_pid(&world, PROVIDER_IDENTITY);
     long launcher = windows[0].launcher.child.pid;
+    meet_process(launcher);
     meet_process(launcher);
     hold_still(launcher, 1);
     hold_still(front, 1);

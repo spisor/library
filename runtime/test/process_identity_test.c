@@ -239,6 +239,24 @@ static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
     finish_child(&never_met);
 }
 
+/** A program of the user's made to stand still would do so for ever. */
+static void a_test_holds_still_only_what_it_met(void) {
+    child_process own = start_own();
+    child_process never_met = start_own();
+    child_process stranger = start_stranger();
+    meet_process(own.pid);
+    meet_process(stranger.pid);
+    CHECK(hold_met_process(own.pid, 1) == KNOWN_TOLD);
+    CHECK(hold_met_process(own.pid, 0) == KNOWN_TOLD);
+    CHECK(hold_met_process(never_met.pid, 1) == KNOWN_NOT_PROVEN);
+    CHECK(hold_met_process(stranger.pid, 1) == KNOWN_NOT_PROVEN);
+    finish_child(&stranger);
+    finish_child(&never_met);
+    CHECK(end_met_process(own.pid) == KNOWN_ENDED);
+    CHECK(hold_met_process(own.pid, 1) == KNOWN_GONE);
+    finish_child(&own);
+}
+
 int main(void) {
     a_process_keeps_its_start_and_no_other_has_it();
     a_record_says_when_its_writer_started_and_nothing_of_another();
@@ -248,5 +266,6 @@ int main(void) {
     a_test_ends_the_process_it_met();
     a_test_knows_its_process_while_that_ends();
     a_test_leaves_what_it_cannot_prove_to_be_its_own();
+    a_test_holds_still_only_what_it_met();
     return check_summary("process_identity_test");
 }

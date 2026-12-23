@@ -21,6 +21,7 @@
 #define compare_paths _strnicmp
 #else
 #include <limits.h>
+#include <signal.h>
 #include <unistd.h>
 #define current_process_id() ((double)getpid())
 #define compare_paths strncmp
@@ -144,3 +145,38 @@ known_end end_met_process(long pid) {
     }
     return end_and_await(pid, known->started) ? KNOWN_ENDED : KNOWN_GONE;
 }
+
+#if defined(_WIN32)
+
+/** @implNote The handle is open while the proof is looked at, so the id cannot be given on before it is used. */
+static int tell_to_stand(HANDLE process, int still) {
+    typedef LONG(NTAPI * whole_process)(HANDLE);
+    whole_process change = (whole_process)(void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll"),
+                                                                        still ? "NtSuspendProcess" : "NtResumeProcess");
+    return change != NULL && change(process) >= 0;
+}
+
+known_end hold_met_process(long pid, int still) {
+    const met_process *known = met_under(pid);
+    HANDLE process = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, (DWORD)pid);
+    int runs = process != NULL && is_met_running(pid);
+    int proven = runs && known != NULL && is_proven(pid, known->started);
+    int told = proven && tell_to_stand(process, still);
+    if (process != NULL) {
+        CloseHandle(process);
+    }
+    return told ? KNOWN_TOLD : runs && !proven ? KNOWN_NOT_PROVEN : KNOWN_GONE;
+}
+
+#else
+
+/** @implNote Proof and signal stand next to each other, and an id comes round only after all others were used. */
+known_end hold_met_process(long pid, int still) {
+    const met_process *known = met_under(pid);
+    int runs = is_met_running(pid);
+    int proven = runs && known != NULL && is_proven(pid, known->started);
+    int told = proven && kill((pid_t)pid, still ? SIGSTOP : SIGCONT) == 0;
+    return told ? KNOWN_TOLD : runs && !proven ? KNOWN_NOT_PROVEN : KNOWN_GONE;
+}
+
+#endif
