@@ -116,12 +116,17 @@ static void read_text(const char *path, char *text, size_t capacity) {
     text[length < 0 ? 0 : length] = 0;
 }
 
-/** The first digits of the id the system gives each of its boots, as a number, 0 when it gives none. */
-static double boot_mark(void) {
+/**
+ * Reads the first digits of the id the system gives each of its boots, as a number, 0 on one that gives none; 0 when it
+ * gives one that cannot be read now, without which a start would pass for another's.
+ */
+static int read_boot_mark(double *mark) {
     char id[64];
     read_text(BOOT_ID_PATH, id, sizeof id);
+    int is_read = id[0] != 0;
     id[BOOT_MARK_DIGITS] = 0;
-    return (double)strtoul(id, NULL, 16);
+    *mark = (double)strtoul(id, NULL, 16);
+    return is_read || (access(BOOT_ID_PATH, F_OK) != 0 && errno == ENOENT);
 }
 
 /** What /proc says of the process after its parenthesised name, from its state on; NULL when it says nothing. */
@@ -153,7 +158,8 @@ static double process_start(double pid) {
         field = strchr(field, ' ');
         field = field == NULL ? NULL : field + 1;
     }
-    return field == NULL ? 0 : boot_mark() * TICKS_BELOW_BOOT_MARK + strtod(field, NULL);
+    double mark = 0;
+    return field == NULL || !read_boot_mark(&mark) ? 0 : mark * TICKS_BELOW_BOOT_MARK + strtod(field, NULL);
 }
 
 static int end_process(double pid, double started) {
