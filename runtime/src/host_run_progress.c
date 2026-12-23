@@ -437,7 +437,7 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
                                     spisor_refusal *refusal) {
     int64_t turn = timer_number(run, "recordRunMilliseconds");
     int64_t check = timer_number(run, "updateCheckMilliseconds");
-    int64_t watch = runtime_run_crossings(run) == NULL ? 0 : RUNTIME_SESSION_WATCH_MILLISECONDS;
+    int64_t watch = runtime_is_run_replaceable(run) ? RUNTIME_SESSION_WATCH_MILLISECONDS : 0;
     int check_due = is_due(run, check, run->timers.next_check, now);
     int turn_due = is_due(run, turn, run->timers.next_turn, now);
     spisor_status status = SPISOR_OK;
