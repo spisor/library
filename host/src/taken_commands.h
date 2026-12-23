@@ -7,9 +7,12 @@
 
 /**
  * Asks for each command name `loaders`, an install report's rows, left out because a program on the PATH holds it,
- * whether the user has it taken over, naming the program; the names answered with yes, freed, none once ask can ask
+ * whether the user has it taken over, naming the program and every file that is moved for it; the names answered with yes, freed, none once ask can ask
  * nothing. NULL when memory runs out.
  */
 cJSON *host_approve_taken_commands(const host_context *context, const cJSON *loaders, host_question ask, void *asked);
+
+/** Says on standard error of each name left out of loaders, an install report's rows, what starts it and how it is taken. */
+void host_say_names_left_out(const cJSON *loaders);
 
 #endif

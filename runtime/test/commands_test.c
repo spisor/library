@@ -489,6 +489,76 @@ static void a_name_the_user_approved_is_taken_over_and_given_back(void) {
     CHECK(is_program(program) && runtime_probe_entry(aside) == RUNTIME_ENTRY_MISSING);
 }
 
+#ifdef _WIN32
+static void place_file(const char *folder, const char *name) {
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    write_program(path, "program\n", 0);
+}
+
+static int is_there(const char *folder, const char *name) {
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    return runtime_probe_entry(path) == RUNTIME_ENTRY_OTHER;
+}
+
+static answer take_over_on(const scratch *place, const char *search, const char *name) {
+    cJSON *request = naming_request(place, "alpha", search, name, "tool");
+    cJSON_AddTrueToObject(request, "takeOver");
+    return call(COMMANDS_REQUEST, request);
+}
+
+/** What is moved is what the user was told of: each form of the program before the shims, and nothing behind them. */
+static void only_what_stands_before_the_shims_is_moved(void) {
+    scratch place;
+    char search[4000];
+    char behind[1300];
+    fresh_scratch(&place, "take-over-ahead");
+    register_host(&place, "alpha", 0);
+    snprintf(behind, sizeof behind, "%s-behind", place.programs);
+    CHECK(runtime_create_directory(behind) == RUNTIME_ENTRY_DONE);
+    place_file(place.programs, "cc");
+    place_file(place.programs, "cc.cmd");
+    place_file(place.programs, "cc.ps1");
+    place_file(place.programs, "ccx.exe");
+    place_file(behind, "cc.exe");
+    snprintf(search, sizeof search, "%s;%s;%s", place.programs, place.shims, behind);
+    cJSON *environment = cJSON_CreateObject();
+    cJSON_AddStringToObject(environment, "Path", search);
+    cJSON *files = runtime_command_files_ahead(environment, place.shims, "cc");
+    CHECK(cJSON_GetArraySize(files) == 3);
+    CHECK(strstr(cJSON_GetArrayItem(files, 0)->valuestring, "cc.cmd") != NULL);
+    cJSON_Delete(files);
+    cJSON_Delete(environment);
+    CHECK(succeeds(take_over_on(&place, search, "cc"), "take over"));
+    CHECK(!is_there(place.programs, "cc") && !is_there(place.programs, "cc.cmd") && !is_there(place.programs, "cc.ps1"));
+    CHECK(is_there(place.programs, "ccx.exe") && is_there(behind, "cc.exe"));
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(is_there(place.programs, "cc") && is_there(place.programs, "cc.cmd") && is_there(place.programs, "cc.ps1"));
+}
+
+/** A program that writes its file again answers the name again; taking it once more moves the newer file aside. */
+static void a_name_its_old_program_took_back_is_taken_again(void) {
+    scratch place;
+    char search[2500];
+    char path[1400];
+    fresh_scratch(&place, "take-over-again");
+    register_host(&place, "alpha", 0);
+    default_search(&place, search, sizeof search);
+    place_file(place.programs, "cc.cmd");
+    CHECK(succeeds(take_over_on(&place, search, "cc"), "take over"));
+    snprintf(path, sizeof path, "%s/cc.cmd", place.programs);
+    write_program(path, "newer\n", 0);
+    CHECK(requests(&place, "alpha", "cc", "cc"));
+    CHECK(is_there(place.programs, "cc.cmd"));
+    CHECK(succeeds(take_over_on(&place, search, "cc"), "take over again"));
+    CHECK(!is_there(place.programs, "cc.cmd") && has_shim(&place, "cc"));
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(is_there(place.programs, "cc.cmd") && !is_program(path));
+    CHECK(!is_there(place.programs, "cc.cmd.before-spisor"));
+}
+#endif
+
 static void a_command_of_another_host_is_never_taken_over(void) {
     scratch place;
     fresh_scratch(&place, "take-over-host");
@@ -1253,6 +1323,10 @@ int main(void) {
     a_name_another_host_holds_is_left_out_and_said();
     a_program_on_path_is_never_shadowed();
     a_name_the_user_approved_is_taken_over_and_given_back();
+#ifdef _WIN32
+    only_what_stands_before_the_shims_is_moved();
+    a_name_its_old_program_took_back_is_taken_again();
+#endif
     a_command_of_another_host_is_never_taken_over();
     a_user_rename_survives_the_next_request();
     a_user_delete_is_not_undone_by_the_next_request();

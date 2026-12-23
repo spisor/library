@@ -4,6 +4,7 @@
 
 #include "terminal_question.h"
 #include "allocation.h"
+#include "paths.h"
 #include "write_all.h"
 
 #include <stdlib.h>
@@ -37,6 +38,10 @@ static void close_terminal_file(terminal_file file) {
     CloseHandle(file);
 }
 
+static void drop_typed_before(terminal_file input) {
+    FlushConsoleInputBuffer(input);
+}
+
 host_terminal host_controlling_terminal(void) {
     host_terminal terminal = {"\\\\.\\CONIN$", "\\\\.\\CONOUT$"};
     return terminal;
@@ -44,6 +49,7 @@ host_terminal host_controlling_terminal(void) {
 
 #else
 #include <fcntl.h>
+#include <termios.h>
 #include <unistd.h>
 
 typedef int terminal_file;
@@ -59,6 +65,10 @@ static int read_byte(terminal_file file, char *byte) {
 
 static void close_terminal_file(terminal_file file) {
     close(file);
+}
+
+static void drop_typed_before(terminal_file input) {
+    tcflush(input, TCIFLUSH);
 }
 
 host_terminal host_controlling_terminal(void) {
@@ -105,10 +115,11 @@ static char *read_line(terminal_file input) {
 }
 
 char *host_ask_on_terminal(const char *question, const host_terminal *terminal) {
-    terminal_file input = open_terminal_file(terminal->input, 0);
+    terminal_file input = open_terminal_file(terminal->input, RUNTIME_HOST_IS_WINDOWS);
     if (input == NO_TERMINAL_FILE) {
         return NULL;
     }
+    drop_typed_before(input);
     terminal_file output = open_terminal_file(terminal->output, 1);
     char *answer =
         output != NO_TERMINAL_FILE && runtime_write_all(output, question, strlen(question)) ? read_line(input) : NULL;

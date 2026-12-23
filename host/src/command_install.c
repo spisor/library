@@ -101,7 +101,7 @@ static cJSON *install_ecosystem(const host_context *context, const cJSON *source
 static char *ask_on_the_terminal(const char *question, void *context) {
     (void)context;
     host_terminal terminal = host_controlling_terminal();
-    return host_ask_on_terminal(question, &terminal);
+    return host_output_is_terminal() ? host_ask_on_terminal(question, &terminal) : NULL;
 }
 
 /** Merges the methods asked for into choices; whether any was chosen. */
@@ -196,6 +196,7 @@ static int install_through(const host_context *context, const cJSON *sources, co
     }
     host_print_json(report);
     host_print_install_warnings(context, report);
+    host_say_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
     int code = refuse_undone(context, report);
     cJSON_Delete(report);
     return code;

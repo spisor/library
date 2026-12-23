@@ -70,10 +70,11 @@ static inline int status_code(int status) {
 
 /**
  * Runs spisor-host with the NULL-ended arguments in a session of its own whose controlling terminal is a new pseudo-terminal, its standard input
- * and output that terminal and its standard error the run's file; its exit code, -1 when it did not end in time, *pid
+ * and, when shows_output, its output that terminal, and the rest the run's files; its exit code, -1 when it did not end in time, *pid
  * the process it ran as.
  */
-static inline int run_in_a_terminal(host_world *world, program *run, const char *const *arguments, long *pid) {
+static inline int run_in_a_session(host_world *world, program *run, const char *const *arguments, long *pid,
+                                   int shows_output) {
     char *words[8] = {(char *)SPISOR_HOST_PATH};
     size_t count = 1;
     for (; *arguments != NULL && count < 7; arguments++) {
@@ -93,7 +94,7 @@ static inline int run_in_a_terminal(host_world *world, program *run, const char 
         int terminal = open(name, O_RDWR);
         int error = open(run->err_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         dup2(terminal, 0);
-        dup2(terminal, 1);
+        dup2(shows_output ? terminal : open(run->out_path, O_WRONLY | O_CREAT | O_TRUNC, 0600), 1);
         dup2(error, 2);
         if (chdir(world->base.root) != 0) {
             _exit(126);
@@ -124,9 +125,14 @@ static inline int run_in_a_terminal(host_world *world, program *run, const char 
     if (controller >= 0) {
         close(controller);
     }
-    run->out = copy_text("");
+    run->out = shows_output ? copy_text("") : read_text_file(run->out_path);
     run->err = read_text_file(run->err_path);
     return code;
+}
+
+/** run_in_a_session with its output shown. */
+static inline int run_in_a_terminal(host_world *world, program *run, const char *const *arguments, long *pid) {
+    return run_in_a_session(world, run, arguments, pid, 1);
 }
 #endif
 

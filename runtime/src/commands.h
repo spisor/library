@@ -15,6 +15,17 @@
 char *runtime_command_holder_on_path(const cJSON *environment, const char *shims, const char *name,
                                      int *out_of_memory);
 
+/** What a name that a program on the PATH holds is refused with. */
+#define RUNTIME_TAKE_COMMAND_FIX \
+    "install again with --take-command naming it to take it over, or leave it as it is"
+
+/**
+ * The files that start name before the shim directory's own does on the PATH environment carries, or would once it stands
+ * on it: what taking name over moves aside, an array of paths. Empty on POSIX, where the shims come first; on Windows
+ * each form of a program beside the one cmd runs too. NULL when memory runs out.
+ */
+cJSON *runtime_command_files_ahead(const cJSON *environment, const char *shims, const char *name);
+
 /** Which of the commands service's operations runtime_commands_serve serves. */
 typedef enum runtime_command_operation {
     RUNTIME_COMMAND_REQUEST,
