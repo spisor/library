@@ -489,6 +489,46 @@ static void a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_pl
     finish_session_home(&home);
 }
 
+static void write_standard(const session_home *home, const char *standard) {
+    char *path = runtime_joined(home->places.cache, "bundles/" LOADER "/1.0.0/host.json");
+    char *directory = runtime_joined(home->places.cache, "bundles/" LOADER "/1.0.0");
+    CHECK(spisor_make_directories(directory) == SPISOR_OK);
+    write_text(path, standard);
+    spisor_memory_release(directory);
+    spisor_memory_release(path);
+}
+
+#define DOOR                                                                                                       \
+    "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"settings\": {\"routes.map\": {\"type\": "  \
+    "\"structured\"}}, \"frontDoor\": {\"modelMap\": \"setting:routes.map\"}}"
+
+/** What an application is called, who provides its models and where its slots are mapped is its loader's to say. */
+static void a_loader_answers_its_application_and_where_its_models_are_mapped(void) {
+    static const char *const manifests[2] = {ALPHA, DOOR};
+    session_home home;
+    lay_out_session_home(&home, "loader-facts", LOADER, manifests, 2, NULL);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.loader == NULL);
+    write_standard(&home, "{\"application\": {\"label\": \"An App\", \"proxy\": {\"providerCapability\": \"some.provider\", "
+                          "\"modelVariables\": {\"tiers\": [\"big\", \"small\"]}}}, \"plugins\": [\"door\"]}");
+    open_session(&home, LOADER);
+    const runtime_ui_session_loader *loader = home.answer.loader;
+    CHECK(home.status == SPISOR_OK && loader != NULL);
+    if (loader != NULL) {
+        check_text(loader->application, "An App", "the application");
+        check_text(loader->provider_capability, "some.provider", "the provider capability");
+        check_text(loader->front_door, "door", "the front door");
+        check_text(loader->model_map, "routes.map", "the setting of the model map");
+        CHECK(loader->slot_count == 2 && strcmp(loader->slots[1], "small") == 0);
+    }
+    write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"alpha\"]}");
+    open_session(&home, LOADER);
+    loader = home.answer.loader;
+    CHECK(loader != NULL && loader->provider_capability == NULL && loader->front_door == NULL &&
+          loader->model_map == NULL && loader->slot_count == 0);
+    finish_session_home(&home);
+}
+
 /**
  * The interface draws without colour exactly when C does, so the session answers C's decision: NO_COLOR counts only
  * when it is set and not empty (no-color.org), and an answer whose size stops at its first shape is never written past.
@@ -550,6 +590,7 @@ int main(void) {
     a_loader_requiring_no_plugin_over_two_languages_answers_its_plugins();
     a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_plugins();
     answers_malformed_for_places_that_are_not_absolute_and_a_loader_that_is_no_host_id();
+    a_loader_answers_its_application_and_where_its_models_are_mapped();
     no_color_follows_a_no_color_that_is_set_and_not_empty();
     an_environment_naming_a_variable_twice_is_malformed();
     return check_summary("ui_session_test");

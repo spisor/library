@@ -15,7 +15,7 @@ typedef struct runtime_action_input_fault {
 
 /**
  * Whether every action of description, a manifest, declares its `inputs` as a record of each input's name to
- * {type, label?, optional?}, the type `text` or `secret`, or declares none; 0 with fault filled for the first that does not.
+ * {type, label?, help?, optional?, choices?}, the type `text`, `secret`, `choice` or `list`, or declares none; 0 with fault filled for the first that does not.
  *
  * @implNote A misspelt `secret` read as plain text would put the secret on a command line, so an unknown type is
  * refused.

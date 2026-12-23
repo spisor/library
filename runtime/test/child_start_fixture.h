@@ -20,8 +20,23 @@
 #define LAYER_VERSION "2.0.0"
 #define CHILD_CALL "\"call\":{\"service\":\"compiled\",\"method\":\"greet\"}"
 #define SECRET_INPUTS "\"inputs\":{\"endpoint\":{\"type\":\"text\"},\"key\":{\"type\":\"secret\"}}"
+#define PLACE_INPUTS                                                                               \
+    "\"inputs\":{\"name\":{\"type\":\"text\"},\"url\":{\"type\":\"text\"},"                            \
+    "\"kind\":{\"type\":\"choice\",\"choices\":[\"near\",\"far\"]},"                                   \
+    "\"tags\":{\"type\":\"list\",\"optional\":true},\"key\":{\"type\":\"secret\"}},"                     \
+    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\",\"kind\":\"kind\",\"tags\":\"tags\"}}"
+#define PLACE_SETTINGS                                                                             \
+    "\"settings\":{\"places\":{\"type\":\"structured\",\"layer\":\"portable\",\"shape\":{\"list\":{"      \
+    "\"fields\":{\"id\":\"non-empty-text\",\"url\":\"non-empty-text\",\"kind\":\"text\"},"                  \
+    "\"required\":[\"id\",\"url\"]}}}},"                                                          \
+    "\"access\":[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:places\","             \
+    "\"member\":\"url\",\"why\":\"the places it reaches\"}],"
 #define CHILD_ACTIONS                                                                              \
-    "{\"greet\":{" CHILD_CALL "},\"take-secret\":{" CHILD_CALL "," SECRET_INPUTS "},"               \
+    "{\"add-place\":{" CHILD_CALL "," PLACE_INPUTS "},\"tell-secret-place\":{" CHILD_CALL "," PLACE_INPUTS "}," \
+    "\"remove-place\":{" CHILD_CALL ",\"item\":\"name\",\"confirm\":\"Remove it?\",\"tone\":\"danger\","  \
+    "\"inputs\":{\"name\":{\"type\":\"text\"}},"                                                  \
+    "\"setting\":{\"key\":\"places\",\"remove\":{\"id\":\"name\"}}},"                             \
+    "\"greet\":{" CHILD_CALL "},\"take-secret\":{" CHILD_CALL "," SECRET_INPUTS "},"               \
     "\"tell-secret\":{" CHILD_CALL "," SECRET_INPUTS "},"               \
     "\"tell-secret-early\":{" CHILD_CALL "," SECRET_INPUTS "}}"
 
@@ -62,7 +77,7 @@ static void install_plugin_stub(void) {
     mark_installed("bundles", PLUGIN, "1.0.0");
     write_in(cache, "bundles/" PLUGIN "/1.0.0/plugin.json",
              "{\"id\":\"" PLUGIN "\",\"version\":\"1.0.0\",\"language\":\"" LANGUAGE
-             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"actions\":" CHILD_ACTIONS "}");
+             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]}," PLACE_SETTINGS "\"actions\":" CHILD_ACTIONS "}");
 }
 
 /** Copies the file at source to directory/name and records its hash and size, as an install's marker does. */

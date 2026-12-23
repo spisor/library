@@ -56,6 +56,15 @@
         "application": {
           "$ref": "#/definitions/application"
         },
+        "displayName": {
+          "description": "The plugin's own name for people, as its manifest states it.",
+          "type": "string"
+        },
+        "provides": {
+          "description": "The capabilities the plugin provides, as its manifest states them, so an interface can offer it for what it is before fetching it.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "installMethod": {
           "description": "The install method this plugin is a provider for, for example npm; an install planner matches a provider by exactly this member.",
           "type": "string",

@@ -272,7 +272,7 @@ static void renders_the_generated_settings_screen_through_the_same_path_as_a_vie
                              VIEWER_STATUS, VIEWER_STATUS_COUNT);
     check_text(text_at(screen, "plugin"), "viewer", "the plugin");
     check_text(text_at(screen, "kind"), "settings", "the kind");
-    check_text(text_at(screen, "title"), "Settings", "the title");
+    check_text(text_at(screen, "title"), "viewer settings", "the title");
     CHECK(cJSON_GetObjectItemCaseSensitive(screen, "view") == NULL);
     char fields[128] = "";
     const cJSON *node;
@@ -309,7 +309,7 @@ static void renders_a_declared_view_named_settings_as_itself_and_keeps_the_gener
         char *text = cJSON_PrintUnformatted(entry);
         cJSON *screen = rendered("viewer", text, VIEWER_STATUS, VIEWER_STATUS_COUNT);
         cJSON_free(text);
-        check_text(text_at(screen, "title"), is_settings ? "Settings" : "Declared settings", "an entry's screen");
+        check_text(text_at(screen, "title"), is_settings ? "viewer settings" : "Declared settings", "an entry's screen");
         if (is_settings) {
             check_text(text_at(screen, "kind"), "settings", "the generated kind");
             check_text(text_at(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(screen, "nodes"), 0), "component"), "form",

@@ -200,6 +200,78 @@ static void an_input_that_is_no_json_object_is_refused_without_repeating_it(void
     finish_base();
 }
 
+/** The places setting as the plugin's access store holds it, printed and freed; "null" while nothing is set. */
+static char *places_set(void) {
+    char *text = text_in(portable, "access/" PLUGIN ".json");
+    cJSON *stored = text == NULL ? NULL : cJSON_Parse(text);
+    char *printed = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(stored, "places"));
+    char *kept = spisor_copy_text(printed == NULL ? "null" : printed);
+    cJSON_free(printed);
+    cJSON_Delete(stored);
+    spisor_memory_release(text);
+    return kept;
+}
+
+static void expect_places(const char *expected, const char *label) {
+    char *set = places_set();
+    check_text(set, expected, label);
+    spisor_memory_release(set);
+}
+
+static int runs_with(const char *action, const char *input, const char *refusal) {
+    runtime_processes_run_action_argument argument = action_argument(action);
+    argument.input = input;
+    run_answer ran = run(&argument);
+    int as_expected = refusal == NULL ? ran.status == SPISOR_OK && ran.answer.exit_code == 0
+                                      : ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL &&
+                                            strstr(ran.refusal.detail, refusal) != NULL;
+    if (!as_expected) {
+        fprintf(stderr, "%s with %s answered %d: %s\n", action, input, (int)ran.status,
+                ran.refusal.detail == NULL ? "" : ran.refusal.detail);
+    }
+    release_run(&ran);
+    return as_expected;
+}
+
+#define NEAR_PLACE "{\"id\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"near\",\"tags\":[\"x\",\"y z\"]}"
+#define ADD_NEAR "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"near\",\"tags\":\"x, y z,,\",\"key\":\"" SECRET "\"}"
+
+/** An action's setting is the user's change of a list, made before its call, and its secret never gets there. */
+static void an_action_adds_to_and_removes_from_the_list_its_setting_names(void) {
+    start_child_world("setting");
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    expect_places("[" NEAR_PLACE "]", "the place added");
+    CHECK(runs_with("add-place", ADD_NEAR, "already one called mine"));
+    CHECK(runs_with("add-place", "{\"name\":\"MINE\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"k\"}",
+                    "already one called MINE"));
+    CHECK(runs_with("add-place", "{\"name\":\"other\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"k\"}", NULL));
+    CHECK(runs_with("remove-place", "{\"name\":\"other\"}", NULL));
+    expect_places("[" NEAR_PLACE "]", "the other place removed");
+    CHECK(runs_with("remove-place", "{\"name\":\"other\"}", "none called other"));
+    finish_base();
+}
+
+static void an_action_that_fails_takes_back_what_it_added(void) {
+    start_child_world("setting-undone");
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    runtime_processes_run_action_argument argument = action_argument("tell-secret-place");
+    argument.input = "{\"name\":\"bad\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"" SECRET "\"}";
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3);
+    release_run(&ran);
+    expect_places("[" NEAR_PLACE "]", "the places after a failed add");
+    finish_base();
+}
+
+static void a_choice_that_is_none_is_refused_and_changes_nothing(void) {
+    start_child_world("choice");
+    CHECK(runs_with("add-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"middle\",\"key\":\"k\"}",
+                    "the input kind cannot be middle"));
+    CHECK(!exists_in(scratch, "report.json"));
+    expect_places("null", "the places");
+    finish_base();
+}
+
 #if defined(_WIN32)
 /** A crash's NTSTATUS stays the unsigned code Windows reports, and its sentence names it in hex as well. */
 static void a_crashed_run_answers_its_exit_code_unsigned(void) {
@@ -752,6 +824,9 @@ int main(int count, char **arguments) {
     a_failure_cut_inside_a_secret_answers_none_of_it();
     an_action_missing_an_input_it_needs_is_refused_naming_it();
     an_input_that_is_no_json_object_is_refused_without_repeating_it();
+    an_action_adds_to_and_removes_from_the_list_its_setting_names();
+    an_action_that_fails_takes_back_what_it_added();
+    a_choice_that_is_none_is_refused_and_changes_nothing();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();
 #if defined(_WIN32)

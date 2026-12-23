@@ -83,7 +83,7 @@ static const char *handed(void) {
 }
 
 static int takes_secret(int count, char **arguments) {
-    return count == ACTION_ARGUMENTS && strcmp(arguments[6], "take-secret") == 0;
+    return count == ACTION_ARGUMENTS && (strcmp(arguments[6], "take-secret") == 0 || strcmp(arguments[6], "add-place") == 0);
 }
 
 static void report(int count, char **arguments) {
@@ -220,10 +220,11 @@ int main(int count, char **arguments) {
     if (strcmp(action, "greet") == 0) {
         return write_result(result, "\"hello\"");
     }
-    if (strcmp(action, "take-secret") == 0) {
+    if (strcmp(action, "take-secret") == 0 || strcmp(action, "add-place") == 0 ||
+        strcmp(action, "remove-place") == 0) {
         return write_result(result, "\"taken\"");
     }
-    if (strcmp(action, "tell-secret") == 0) {
+    if (strcmp(action, "tell-secret") == 0 || strcmp(action, "tell-secret-place") == 0) {
         fprintf(stderr, "refused %s\n", handed());
         return 3;
     }

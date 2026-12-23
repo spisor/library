@@ -24,6 +24,8 @@ typedef struct catalog_input {
     char *install_method;
     char *runtime;
     char *language;
+    /** What a plugin's manifest says of it to a catalog's reader, {displayName?, provides?}; NULL for any other. */
+    cJSON *about;
 } catalog_input;
 
 /** The inputs a catalog build lists, in the order given. */

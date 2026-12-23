@@ -170,7 +170,10 @@ static int add_settings(cJSON *entries, const customised_plugin *plugin) {
     if (!cJSON_IsObject(settings) || settings->child == NULL) {
         return 1;
     }
-    return add_entry(entries, id_of(plugin->description), "settings", SETTINGS_ENTRY_ID, RUNTIME_UI_SETTINGS_TITLE, 0);
+    char *title = runtime_ui_settings_title(plugin->description);
+    int added = title != NULL && add_entry(entries, id_of(plugin->description), "settings", SETTINGS_ENTRY_ID, title, 0);
+    spisor_memory_release(title);
+    return added;
 }
 
 static int add_actions(cJSON *entries, const customised_plugin *plugin) {

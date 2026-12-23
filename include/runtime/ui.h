@@ -427,6 +427,22 @@ typedef struct runtime_ui_session_plugin {
 } runtime_ui_session_plugin;
 
 /**
+ * What a loader says of its application for its home: the application's name as `application`; the capability its
+ * providers provide as `provider_capability`, NULL for a loader that has none; and where the user maps what the
+ * application asks for to their models, NULL when it cannot be mapped: `front_door`, the plugin whose setting
+ * `model_map` holds the map, spisor/model_map.h's shape, and the `slots` the application asks for by name, none when
+ * it names none. Part of an answer, so it has no size.
+ */
+typedef struct runtime_ui_session_loader {
+    const char *application;
+    const char *provider_capability;
+    const char *front_door;
+    const char *model_map;
+    const char *const *slots;
+    size_t slot_count;
+} runtime_ui_session_loader;
+
+/**
  * What the interface draws a host's home from: the `host` whose plugins it holds; those `plugins`, each that host's
  * settings enable with a version installed, in id order; their `descriptions` as one list in that order, as navigation
  * and the screens take them; the host's `ui` settings, a record; the three groups plugin_list takes, each a list of
@@ -437,7 +453,9 @@ typedef struct runtime_ui_session_plugin {
  * one with the id `catalog` and no version when no catalog source yields a catalog; and the catalog `sources` the
  * groups were read from, those spisor-host's settings name; and when its size reaches it `no_color`, 1 when the
  * environment sets NO_COLOR to a value that is not empty, as no-color.org defines it and every colour C draws follows,
- * so the interface draws without colour exactly when C does. First shape ends at `storage`.
+ * so the interface draws without colour exactly when C does; and when its size reaches it the `loader`, NULL for a host
+ * that is none or whose standard cannot be read. An `available` or `detected` row also holds the `displayName` and the
+ * list `provides` its catalog states for the plugin, each left out when it states none. First shape ends at `storage`.
  */
 typedef struct runtime_ui_session_answer {
     uint32_t size;
@@ -454,6 +472,7 @@ typedef struct runtime_ui_session_answer {
     size_t source_count;
     void *storage;
     uint32_t no_color;
+    const runtime_ui_session_loader *loader;
 } runtime_ui_session_answer;
 
 /**

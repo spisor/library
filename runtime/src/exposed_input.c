@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "action_declaration.h"
 #include "action_inputs.h"
 #include "allocation.h"
 #include "cache_refusal.h"
@@ -81,7 +82,7 @@ static cJSON *member_refusal(const cJSON *description, const char *action, const
 cJSON *runtime_exposed_input_refusal(const cJSON *description, const char *action, const cJSON *input,
                                      int *out_of_memory) {
     runtime_action_input_fault fault;
-    int readable = runtime_are_action_inputs(description, &fault);
+    int readable = runtime_are_actions(description, &fault);
     int declared = declares(description, action);
     cJSON *refusal = NULL;
     *out_of_memory = 0;

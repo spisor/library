@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "action_inputs.h"
+#include "action_declaration.h"
 #include "config.h"
 #include "config_conversion.h"
 #include "merge.h"
@@ -276,7 +276,7 @@ static spisor_status check_access_settings(const runtime_scope_manifest *manifes
 static spisor_status check_actions(const cJSON *description, const char *path, spisor_refusal *refusal) {
     runtime_action_input_fault fault;
     char problem[PROBLEM_BYTES];
-    if (runtime_are_action_inputs(description, &fault)) {
+    if (runtime_are_actions(description, &fault)) {
         return SPISOR_OK;
     }
     snprintf(problem, sizeof problem, "declares the action \"%s\"%s%s%s %s", fault.action,
