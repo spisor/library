@@ -9,7 +9,8 @@
  * or, with planned 1 and the rest NULL, that its run is planned and recorded, so a later layer may start beside it.
  * session is what a layer crossing into others tells them of itself (session_layers.h) and warnings an array of texts
  * the launch shows its user, NULL for none, beside any of them. waits is 1 beside a refusal of a layer that only came too
- * late for the session that runs, which goes on without it.
+ * late for the session that runs, which goes on without it. asks_entry is 1 when the front door lets in only who has the
+ * session's secret, which a launch adds to the address in environment (session_entry.h).
  */
 typedef struct runtime_processes_publication {
     const char *state;
@@ -22,11 +23,12 @@ typedef struct runtime_processes_publication {
     const cJSON *session;
     const cJSON *warnings;
     int waits;
+    int asks_entry;
 } runtime_processes_publication;
 
 /**
  * processes' ready: publishes the publication by writing state/processes/<host_id>.ready.json whole, as {pid, started,
- * publishedAt, environment} for a ready host, {pid, started, publishedAt, refused, fix, waits?} for a refused one and
+ * publishedAt, environment, asksEntry?} for a ready host, {pid, started, publishedAt, refused, fix, waits?} for a refused one and
  * {pid, started, publishedAt, planned: true} for a planned one, started what runtime_process_start answers of pid, absent
  * where it answers nothing, and publishedAt the time it was written in milliseconds, with session and warnings when the
  * publication carries them. A host publishes on every start, so a launch can tell a host that has nothing to publish

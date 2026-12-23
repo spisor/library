@@ -113,6 +113,13 @@ typedef struct runtime_session_setting {
     void *storage;
 } runtime_session_setting;
 
+/** The secret, 64 hexadecimal digits. First shape ends at `storage`. */
+typedef struct runtime_session_entry {
+    uint32_t size;
+    const char *secret;
+    void *storage;
+} runtime_session_entry;
+
 /** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */
 typedef struct runtime_session {
     uint32_t size;
@@ -150,6 +157,19 @@ typedef struct runtime_session {
     spisor_status (*setting)(void *context, const runtime_session_setting_question *argument,
                              runtime_session_setting *answer, spisor_refusal *refusal);
     void (*release_setting)(void *context, runtime_session_setting *answer);
+    /**
+     * What the windows of the session put before every path they ask the front door for: `/<secret>/v1/...`. Only the
+     * loader's front door is told, and only when its manifest says `"frontDoor": {"entry": "path"}`, upon which a launch hands
+     * its application the address with it. A front door asks for it before every request, since one session may follow on
+     * another while it runs, refuses every request without it, and opens to nobody when it is refused the secret itself. It
+     * keeps the secret out of every log, error text and request it sends on.
+     * @blocking it reads the file the session keeps it in, which only the user may read.
+     *
+     * @return OK; MALFORMED for an answer that is not empty; REFUSED for any other plugin, outside a session, when it
+     * cannot be drawn or kept, and once the scope was released; OUT_OF_MEMORY.
+     */
+    spisor_status (*entry)(void *context, runtime_session_entry *answer, spisor_refusal *refusal);
+    void (*release_entry)(void *context, runtime_session_entry *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_session;
 

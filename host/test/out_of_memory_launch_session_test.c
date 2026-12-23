@@ -61,7 +61,7 @@ static void run_layer_as(const char *identity, double pid, const cJSON *session)
     char *path = runtime_holders_path(state, identity, ".json", &problem);
     double self = (double)current_process_id();
     runtime_holders_record record = {pid, runtime_now_milliseconds(), 5000, &self, 1, NAN};
-    runtime_processes_publication publication = {state, identity, pid, NULL, NULL, NULL, 0, session, NULL, 0};
+    runtime_processes_publication publication = {state, identity, pid, NULL, NULL, NULL, 0, session, NULL, 0, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
     CHECK(runtime_processes_ready(&publication, &refusal));

@@ -382,6 +382,7 @@ static void publish_refusal(const host_request *request, const char *run_id, con
                                                      0,
                                                      session,
                                                      NULL,
+                                                     0,
                                                      0};
         cJSON *unpublished = NULL;
         runtime_processes_ready(&publication, &unpublished);

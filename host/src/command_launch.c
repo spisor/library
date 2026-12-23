@@ -196,7 +196,7 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     if (!opened) {
         return host_refuse_printably(refusal);
     }
-    launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, 1, 0};
+    launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, 1, 0};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? host_refuse_printably(refusal) : run_application(&session, binary, arguments, environment);
     host_take_stops();

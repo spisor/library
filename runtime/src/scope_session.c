@@ -16,6 +16,7 @@
 #define PLUGINS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_plugins, storage)
 #define SETTING_QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting_question, key)
 #define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, storage)
+#define ENTRY_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, storage)
 #define SWITCHED_OFF_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_switched_off, storage)
 
 static int is_awaited(uint32_t state) {
@@ -242,6 +243,47 @@ static void release_setting(void *context, runtime_session_setting *answer) {
     runtime_plugin_scope_drop_answer(context, kept);
 }
 
+static spisor_status entry(const runtime_plugin_scope *scope, runtime_session_entry *answer, spisor_refusal *refusal) {
+    if (!SPISOR_IS_EMPTY_ANSWER(answer, ENTRY_SHAPE)) {
+        return spisor_refuse_shape(refusal, "session's entry");
+    }
+    cJSON *refused = NULL;
+    cJSON *told = runtime_session_ask_entry(scope->manifest.id, &refused);
+    if (told == NULL) {
+        return runtime_refuse_json(refusal, refused);
+    }
+    char *secret = spisor_memory_duplicate_text(told->valuestring);
+    spisor_overwrite(told->valuestring, strlen(told->valuestring));
+    cJSON_Delete(told);
+    answer->secret = secret;
+    answer->storage = secret;
+    return secret == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+static spisor_status entered_entry(void *context, runtime_session_entry *answer, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
+        status = entry(context, answer, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, status == SPISOR_OK ? answer->storage : NULL, before, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static void release_entry(void *context, runtime_session_entry *answer) {
+    if (answer == NULL || !spisor_has_shape(answer->size, ENTRY_SHAPE)) {
+        return;
+    }
+    char *kept = answer->storage;
+    if (kept != NULL) {
+        spisor_overwrite(kept, strlen(kept));
+    }
+    spisor_memory_release(kept);
+    SPISOR_CLEAR_ANSWER(answer, ENTRY_SHAPE);
+    runtime_plugin_scope_drop_answer(context, kept);
+}
+
 void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     runtime_session *session = &scope->session;
     session->size = (uint32_t)sizeof *session;
@@ -252,6 +294,8 @@ void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     session->release_switched_off = release_switched_off;
     session->setting = entered_setting;
     session->release_setting = release_setting;
+    session->entry = entered_entry;
+    session->release_entry = release_entry;
     session->release_refusal = runtime_plugin_scope_release_spisor_refusal;
     weivel_standard_scope_service *service = &scope->services[scope->service_count++];
     service->id = RUNTIME_SESSION_SERVICE;

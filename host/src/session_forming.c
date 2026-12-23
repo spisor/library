@@ -22,6 +22,7 @@
 #include "processes_holders.h"
 #include "ready_timeout.h"
 #include "session_ending.h"
+#include "session_entry.h"
 #include "session_hanging.h"
 #include "session_list.h"
 #include "session_repairs.h"
@@ -636,11 +637,15 @@ static int begin_anew(launch_session *session, cJSON *wire, cJSON **refusal) {
     return runtime_forget_session_wire(&place, refusal);
 }
 
-/** Begins the list of what the session runs, as this window is its first; 0 with *refusal set or out of memory. */
+/**
+ * Begins the list of what the session runs, as this window is its first, and has the windows before lose their way in; 0
+ * with *refusal set or out of memory.
+ */
 static int begin_list(const launch_session *session, int *is_other, cJSON **refusal) {
     cJSON *argument = host_places_argument(session->context);
     int begun = argument != NULL &&
-                runtime_begin_session_list(member(argument, "places"), session->loader_id, is_other, refusal);
+                runtime_begin_session_list(member(argument, "places"), session->loader_id, is_other, refusal) &&
+                runtime_renew_entry(session->context->state, session->loader_id, refusal);
     cJSON_Delete(argument);
     return begun;
 }
@@ -744,6 +749,7 @@ static cJSON *read_published(launch_session *session, int warns) {
                                                              &out_of_memory);
         if (layer == session->layers->child && !out_of_memory) {
             environment = environment_in(record);
+            session->asks_entry = cJSON_IsTrue(member(record, "asksEntry"));
         }
         session->watched = session->watched || left_out || member(record, "session") != NULL;
         if (warns) {

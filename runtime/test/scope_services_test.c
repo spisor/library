@@ -308,6 +308,13 @@ static void a_scope_refuses_an_id_no_cache_folder_can_carry(void) {
     spisor_memory_release(manifest);
 }
 
+static cJSON *tell_entry_of(const char *plugin, cJSON **refusal) {
+    char secret[64];
+    (void)refusal;
+    snprintf(secret, sizeof secret, "the secret of %s", plugin);
+    return cJSON_CreateString(secret);
+}
+
 static cJSON *tell_of_two(const char *service, cJSON **refusal) {
     (void)refusal;
     CHECK(strcmp(service, "acme.provider") == 0);
@@ -350,7 +357,7 @@ static void a_scope_tells_what_its_session_was_to_run(void) {
     runtime_session_switched_off off = SPISOR_INIT(runtime_session_switched_off);
     CHECK(session->switched_off(session->context, &off, &refusal) == SPISOR_REFUSED && off.storage == NULL);
     session->release_refusal(session->context, &refusal);
-    runtime_session_told_by(tell_of_two, tell_one_is_off);
+    runtime_session_told_by(tell_of_two, tell_one_is_off, tell_entry_of);
     CHECK(session->switched_off(session->context, &off, &refusal) == SPISOR_OK && off.id_count == 1);
     CHECK(off.id_count == 1 && strcmp(off.ids[0], "far") == 0 && strcmp(off.unread, "it is gone") == 0);
     CHECK(session->switched_off(session->context, &off, NULL) == SPISOR_MALFORMED);
@@ -365,10 +372,27 @@ static void a_scope_tells_what_its_session_was_to_run(void) {
         CHECK(strcmp(far->reason, "it is late fix:  [1mwait") == 0);
         CHECK(new->is_next_session && !new->is_awaited && !new->is_serving);
     }
-    runtime_session_told_by(NULL, NULL);
+    runtime_session_told_by(NULL, NULL, NULL);
     release_scope(&scope);
     session->release_plugins(session->context, &answer);
     CHECK(answer.storage == NULL && answer.plugins == NULL && answer.plugin_count == 0);
+}
+
+/** @implNote The asker's own id comes from its manifest, so no plugin can ask as another. */
+static void a_scope_asks_for_the_secret_as_the_plugin_it_is(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    runtime_session_entry answer = SPISOR_INIT(runtime_session_entry);
+    CHECK(open_scope(place.manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_session *session = session_of(&scope);
+    CHECK(session->entry(session->context, &answer, NULL) == SPISOR_REFUSED && answer.storage == NULL);
+    runtime_session_told_by(tell_of_two, tell_one_is_off, tell_entry_of);
+    CHECK(session->entry(session->context, &answer, NULL) == SPISOR_OK);
+    check_text(answer.secret == NULL ? "none" : answer.secret, "the secret of viewer", "the secret");
+    CHECK(session->entry(session->context, &answer, NULL) == SPISOR_MALFORMED);
+    session->release_entry(session->context, &answer);
+    CHECK(answer.secret == NULL && answer.storage == NULL);
+    runtime_session_told_by(NULL, NULL, NULL);
+    release_scope(&scope);
 }
 
 /** Requires what the setting `theme` is told as, or that its file is in doubt, `unread` being a part of why. */
@@ -417,6 +441,7 @@ int main(void) {
     start_scope_place(&place, "scope-services", "secrets");
     a_scope_tells_what_its_session_was_to_run();
     a_scope_tells_a_setting_only_while_its_file_says_it_for_sure();
+    a_scope_asks_for_the_secret_as_the_plugin_it_is();
     secrets_round_trip_for_the_plugin_alone();
     secrets_refuse_what_runtime_cannot_keep();
     paths_answer_the_plugins_own_folders();

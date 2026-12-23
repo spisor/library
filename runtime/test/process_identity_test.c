@@ -116,7 +116,7 @@ static void finish_child(child_process *child) {
 }
 
 static int names_a_start(const char *state, double pid) {
-    runtime_processes_publication publication = {state, "fixture", pid, NULL, NULL, NULL, 1, NULL, NULL, 0};
+    runtime_processes_publication publication = {state, "fixture", pid, NULL, NULL, NULL, 1, NULL, NULL, 0, 0};
     int out_of_memory = 0;
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
