@@ -6,6 +6,8 @@
  * its window is told.
  */
 
+#include <math.h>
+
 #include "session/session_world.h"
 #include "process_alive.h"
 
@@ -1421,6 +1423,9 @@ static void a_client_that_is_done_asking_gets_its_answer_whole(void) {
 /**
  * Has the provider be ready for almost as long as an answer is waited for; again when a window wrote over it, until that
  * stays or the provider joined for it.
+ *
+ * @implNote In whole milliseconds: cJSON takes a text that is off by the last bit for the number, which is then never
+ * found again.
  */
 static void age_what_is_ready(const host_world *world, double milliseconds) {
     double since = runtime_now_milliseconds();
@@ -1432,7 +1437,7 @@ static void age_what_is_ready(const host_world *world, double milliseconds) {
         cJSON *repair = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(wire, "repairs"), SECOND_LANGUAGE);
         cJSON *ready = cJSON_GetObjectItemCaseSensitive(repair, "ready");
         has_joined = aged != 0 && wire != NULL && ready == NULL;
-        aged = aged == 0 && ready != NULL ? ready->valuedouble - milliseconds : aged;
+        aged = aged == 0 && ready != NULL ? floor(ready->valuedouble - milliseconds) : aged;
         stays = ready != NULL && ready->valuedouble == aged ? stays + 1 : 0;
         if (stays == 0 && ready != NULL) {
             cJSON_SetNumberValue(ready, aged);
