@@ -446,6 +446,32 @@ static void the_groups_split_the_catalog_by_what_runs_and_what_is_cached(void) {
     finish_session_home(&home);
 }
 
+static int is_switched_off(const spisor_value *rows, size_t index) {
+    const spisor_value *off = spisor_value_member(&rows->items[index], "switchedOff", strlen("switchedOff"));
+    return off != NULL && off->kind == SPISOR_VALUE_BOOLEAN && off->boolean;
+}
+
+/** One the user switched off has to be found again, with its name, though no catalog lists it any more. */
+static void a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists(void) {
+    static const char *const manifests[2] = {ALPHA, BETA};
+    session_home home;
+    cJSON *refusal = NULL;
+    cJSON *disabled = cJSON_CreateFalse();
+    cJSON *index = parsed("{\"format\": 2, \"items\": {}}");
+    lay_out_session_home(&home, "switched-off", LOADER, manifests, 2, NULL);
+    CHECK(runtime_set_ecosystem_setting(home.home.answer.home, home.places.portable, "plugins.beta.enabled", disabled,
+                                        RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal));
+    write_catalog_index(index);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.detected->count == 1);
+    check_text(row_id(home.answer.detected, 0), "beta", "the plugin switched off");
+    CHECK(is_switched_off(home.answer.detected, 0));
+    cJSON_Delete(index);
+    cJSON_Delete(disabled);
+    cJSON_Delete(refusal);
+    finish_session_home(&home);
+}
+
 static void expect_both_plugins_answered(const session_home *home, const char *label) {
     if (home->status != SPISOR_OK || home->answer.plugin_count != 2) {
         fprintf(stderr, "%s: expected both plugins, got status %d, %zu plugins and \"%s\"\n", label, (int)home->status,
@@ -498,20 +524,42 @@ static void write_standard(const session_home *home, const char *standard) {
     spisor_memory_release(path);
 }
 
-#define DOOR                                                                                                       \
+#define DOOR(shape)                                                                                                     \
     "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"settings\": {\"routes.map\": {\"type\": "  \
-    "\"structured\"}}, \"frontDoor\": {\"modelMap\": \"setting:routes.map\"}}"
+    "\"structured\"" shape "}}, \"frontDoor\": {\"modelMap\": \"setting:routes.map\"}}"
+#define MODEL_FIELDS "{\"fields\": {\"provider\": \"text\"}, \"required\": [\"provider\"]}"
+#define OWN_FIELDS "{\"fields\": {\"ownLogin\": \"on\"}, \"required\": [\"ownLogin\"]}"
+#define PROXY_STANDARD                                                                                             \
+    "{\"application\": {\"label\": \"An App\", \"proxy\": {\"providerCapability\": \"some.provider\", "              \
+    "\"ownLogin\": {\"label\": \"Your app login\", \"variables\": []}, "                                            \
+    "\"modelVariables\": {\"tiers\": [\"big\", \"small\"]}}}, \"plugins\": [\"door\"]}"
+
+/** The login is offered only where the front door's map can hold it, since choosing it is refused elsewhere. */
+static void the_own_login_is_named_only_where_the_front_door_takes_it(void) {
+    static const char *const doors[3] = {DOOR(""), DOOR(", \"shape\": {\"record\": {\"list\": " MODEL_FIELDS "}}"),
+                                         DOOR(", \"shape\": {\"record\": {\"list\": {\"any\": [" OWN_FIELDS ", " MODEL_FIELDS
+                                              "]}}}")};
+    for (int index = 0; index < 3; index++) {
+        session_home home;
+        char label[32];
+        snprintf(label, sizeof label, "own-login-%d", index);
+        lay_out_session_home(&home, label, LOADER, &doors[index], 1, NULL);
+        write_standard(&home, PROXY_STANDARD);
+        open_session(&home, LOADER);
+        const runtime_ui_session_loader *loader = home.answer.loader;
+        CHECK(home.status == SPISOR_OK && loader != NULL && (loader->own_login != NULL) == (index == 2));
+        finish_session_home(&home);
+    }
+}
 
 /** What an application is called, who provides its models and where its slots are mapped is its loader's to say. */
 static void a_loader_answers_its_application_and_where_its_models_are_mapped(void) {
-    static const char *const manifests[2] = {ALPHA, DOOR};
+    static const char *const manifests[2] = {ALPHA, DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
     session_home home;
     lay_out_session_home(&home, "loader-facts", LOADER, manifests, 2, NULL);
     open_session(&home, LOADER);
     CHECK(home.status == SPISOR_OK && home.answer.loader == NULL);
-    write_standard(&home, "{\"application\": {\"label\": \"An App\", \"proxy\": {\"providerCapability\": \"some.provider\", "
-                          "\"ownLogin\": {\"label\": \"Your app login\", \"variables\": []}, "
-                          "\"modelVariables\": {\"tiers\": [\"big\", \"small\"]}}}, \"plugins\": [\"door\"]}");
+    write_standard(&home, PROXY_STANDARD);
     open_session(&home, LOADER);
     const runtime_ui_session_loader *loader = home.answer.loader;
     CHECK(home.status == SPISOR_OK && loader != NULL);
@@ -619,6 +667,8 @@ int main(void) {
     a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_plugins();
     answers_malformed_for_places_that_are_not_absolute_and_a_loader_that_is_no_host_id();
     a_loader_answers_its_application_and_where_its_models_are_mapped();
+    the_own_login_is_named_only_where_the_front_door_takes_it();
+    a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists();
     a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes();
     no_color_follows_a_no_color_that_is_set_and_not_empty();
     an_environment_naming_a_variable_twice_is_malformed();

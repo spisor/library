@@ -432,7 +432,7 @@ typedef struct runtime_ui_session_plugin {
  * NULL; and where the user maps what the application asks for to their models, NULL when it cannot be mapped:
  * `front_door`, the plugin whose setting `model_map` holds the map, spisor/model_map.h's shape, and the `slots` the
  * application asks for by name, none when it names none; and what the application's own login is called as `own_login`,
- * which a map may name as a target, NULL when the loader calls it nothing. Part of an answer, so it has no size.
+ * which a map may name as a target, NULL when the loader calls it nothing or the front door's map does not take it. Part of an answer, so it has no size.
  */
 typedef struct runtime_ui_session_loader {
     const char *application;
@@ -457,7 +457,9 @@ typedef struct runtime_ui_session_loader {
  * environment sets NO_COLOR to a value that is not empty, as no-color.org defines it and every colour C draws follows,
  * so the interface draws without colour exactly when C does; and when its size reaches it the `loader`, NULL for a host
  * that is none or whose standard cannot be read. An `available` or `detected` row also holds the `displayName` and the
- * list `provides` its catalog states for the plugin, each left out when it states none. First shape ends at `storage`.
+ * list `provides` its catalog states for the plugin, each left out when it states none; and a plugin the user switched
+ * off, its enabled false, is a `detected` row with `switchedOff` true, whatever a catalog lists, told of by its manifest.
+ * First shape ends at `storage`.
  */
 typedef struct runtime_ui_session_answer {
     uint32_t size;

@@ -20,4 +20,7 @@ cJSON *runtime_plugin_candidates(const cJSON *settings, const cJSON *defaults);
  */
 cJSON *runtime_pinned_candidates(const cJSON *ids, const cJSON *settings);
 
+/** Whether settings set the plugin's enabled to false, which one never chosen does not have. */
+int runtime_is_switched_off(const cJSON *settings, const char *id);
+
 #endif

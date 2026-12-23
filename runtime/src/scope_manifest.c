@@ -101,6 +101,11 @@ static spisor_status check_declaration(const cJSON *declaration, const char *pat
         return refuse_setting(refusal, path, declaration->string, "as something other than a record",
                               "declare each setting as a record, such as {\"type\": \"text\"}");
     }
+    const cJSON *advanced = cJSON_GetObjectItemCaseSensitive(declaration, "advanced");
+    if (advanced != NULL && !cJSON_IsBool(advanced)) {
+        return refuse_setting(refusal, path, declaration->string, "with an advanced that is neither true nor false",
+                              "write advanced as true for a setting few users need, or leave it out");
+    }
     if (layer != NULL && !(cJSON_IsString(layer) && runtime_is_settings_layer_name(layer->valuestring))) {
         return refuse_layer(refusal, path, declaration->string, layer);
     }
