@@ -16,6 +16,9 @@
  */
 int host_is_late(const launch_session *session, const layer_look *look);
 
+/** Whether it has been starting for so long that one that waits for it goes on without it when it can. */
+int host_is_overdue(const launch_session *session, const layer_look *look);
+
 /** Whether it has been starting for so long that it is taken to be stuck, and ended. */
 int host_is_stuck(const launch_session *session, const layer_look *look);
 

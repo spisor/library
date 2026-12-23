@@ -920,7 +920,7 @@ static void a_layer_that_waits_for_a_slow_one_is_not_ended(void) {
     window only;
     session_shape both = {"chain", 2, 0, 0};
     install_chain(&world, "chain");
-    tell_plugin(&world, THIRD_PROVIDER, "slow", "5000");
+    tell_plugin(&world, THIRD_PROVIDER, "slow", "3000");
     double since = runtime_now_milliseconds();
     start_window(&world, &only, "one");
     CHECK(has_application(&world, &only, since));
@@ -934,8 +934,8 @@ static void a_layer_that_waits_for_a_slow_one_is_not_ended(void) {
     finish_world(&world);
 }
 
-/** The end of the one that never gets ready is its own alone: the one that waited for it comes in, nothing held against it. */
-static void a_layer_that_waited_for_a_stuck_one_has_no_end(void) {
+/** One that can do without what it waits for comes in without it long before that is given up, nothing held against it. */
+static void a_layer_goes_on_without_a_stuck_one_it_can_do_without(void) {
     host_world world;
     window only;
     session_shape both = {"chain-stuck", 2, 0, 0};
@@ -946,12 +946,14 @@ static void a_layer_that_waited_for_a_stuck_one_has_no_end(void) {
     start_window(&world, &only, "one");
     CHECK(has_application(&world, &only, since));
     reached_after("beside a stuck one", 2 * REPAIR_MILLISECONDS);
+    long stuck_ones[MOST_HUNG];
+    CHECK(hung_processes(&world, THIRD_PROVIDER, stuck_ones, MOST_HUNG) == 1 && is_met_running(stuck_ones[0]));
     cJSON *wire = json_in(world.base.state, "wire/" LOADER_ID ".json");
     cJSON *repairs = cJSON_GetObjectItemCaseSensitive(wire, "repairs");
     cJSON *waited = cJSON_GetObjectItemCaseSensitive(repairs, SECOND_LANGUAGE);
     cJSON *stuck = cJSON_GetObjectItemCaseSensitive(repairs, THIRD_LANGUAGE);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(waited, "ends")) == 0);
-    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stuck, "ends")) > 0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(stuck, "ends")) == 0);
     cJSON_Delete(wire);
     close_window(&world, &only);
     end_shape(&world, &both);
@@ -1341,7 +1343,7 @@ static void nothing_that_joins_cuts_a_running_answer(void) {
 static void a_late_provider_comes_in_once_it_is_ready(void) {
     a_provider_ready_at_the_last_moment_shuts_no_window();
     a_layer_that_waits_for_a_slow_one_is_not_ended();
-    a_layer_that_waited_for_a_stuck_one_has_no_end();
+    a_layer_goes_on_without_a_stuck_one_it_can_do_without();
     closing_one_window_leaves_the_other_its_provider(0);
     closing_one_window_leaves_the_other_its_provider(1);
     a_slow_provider_is_never_given_up_for_short_windows();
