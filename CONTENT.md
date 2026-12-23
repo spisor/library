@@ -699,6 +699,8 @@ is made by `run_action` and by `spisor-host action`, on the word of the user who
 when the call fails, so an endpoint whose key was refused is not left behind; a `remove` is refused when it finds none. No
 input that is a secret may be named in it.
 
+A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
+
 A change of an access setting needs the user's word for the very address: `action_reach` answers what a run would let the
 plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
 `run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
