@@ -403,7 +403,8 @@ clients that never pause would keep the layer out for ever. A window opened mean
 again. After the fourth end within 15 minutes it stays away, but ends before a run of 10 minutes or more count no more. One whose consumers all have other providers
 is started again and joins as any other. Launch
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
-environment. When stderr is a terminal it says all of that once more after the application ended, which may have drawn
+environment. A front door that refuses to start as the settings cannot be read has not ended: launch names the file once
+and starts it again every 2 seconds until it can. When stderr is a terminal it says all of that once more after the application ended, which may have drawn
 over it. A window whose front door was given up holds no layer any more, but is noted as open under
 `<state>/wire/<loader id>.windows` (`runtime/src/session_windows.h`), so the next window joins its session: one is begun
 anew only once every window is closed, which the launch and a front door that starts ask in one place
