@@ -1418,13 +1418,20 @@ static void a_client_that_is_done_asking_gets_its_answer_whole(void) {
     close_shape(&world, &only, &shape);
 }
 
-/** Has the provider be ready for almost as long as an answer is waited for; again when a window wrote over it. */
+/**
+ * Has the provider be ready for almost as long as an answer is waited for; again when a window wrote over it, until that
+ * stays or the provider joined for it.
+ */
 static void age_what_is_ready(const host_world *world, double milliseconds) {
+    double since = runtime_now_milliseconds();
     double aged = 0;
-    for (int stays = 0; stays < 3;) {
+    int stays = 0;
+    int has_joined = 0;
+    while (stays < 3 && !has_joined && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
         cJSON *wire = json_in(world->base.state, "wire/" LOADER_ID ".json");
         cJSON *repair = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(wire, "repairs"), SECOND_LANGUAGE);
         cJSON *ready = cJSON_GetObjectItemCaseSensitive(repair, "ready");
+        has_joined = aged != 0 && wire != NULL && ready == NULL;
         aged = aged == 0 && ready != NULL ? ready->valuedouble - milliseconds : aged;
         stays = ready != NULL && ready->valuedouble == aged ? stays + 1 : 0;
         if (stays == 0 && ready != NULL) {
@@ -1436,6 +1443,7 @@ static void age_what_is_ready(const host_world *world, double milliseconds) {
         cJSON_Delete(wire);
         runtime_pause_milliseconds(150);
     }
+    CHECK(stays == 3 || has_joined);
 }
 
 /** The provider has waited for a pause for 10 minutes, the answer that runs then began seconds ago. */
