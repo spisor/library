@@ -150,12 +150,22 @@ static cJSON *two_doors_refusal(const char *first, const char *second) {
                                            "enable plugins of one language only, then install the loader again");
 }
 
+/** @implNote Settings that cannot be read name no catalog source either, so the plugin is only blamed when they can. */
+static cJSON *no_door_refusal(const runtime_loader_layers *layers, const char *plugin) {
+    cJSON *unread = NULL;
+    cJSON *settings = runtime_sure_ecosystem_settings(runtime_json_text(layers->registration, "home"), layers->portable,
+                                                      &unread);
+    cJSON *refusal = settings == NULL ? unread : doorless_refusal(plugin);
+    cJSON_Delete(settings);
+    return refusal;
+}
+
 int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal) {
     const cJSON *required = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(layers->standard, "plugins"), 0);
     const cJSON *plugin;
     if (cJSON_IsString(required)) {
         layers->front_door = runtime_plugin_language(layers->catalog, required->valuestring);
-        *refusal = layers->front_door == NULL ? doorless_refusal(required->valuestring) : NULL;
+        *refusal = layers->front_door == NULL ? no_door_refusal(layers, required->valuestring) : NULL;
         return layers->front_door != NULL;
     }
     cJSON_ArrayForEach(plugin, layers->plugins) {
@@ -176,6 +186,7 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
     int out_of_memory = 0;
     memset(layers, 0, sizeof *layers);
     *refusal = NULL;
+    layers->portable = runtime_json_text(places, "portable");
     layers->registration = runtime_usable_registration(runtime_json_text(places, "state"), host_id, refusal);
     layers->settings = layers->registration == NULL
                            ? NULL
