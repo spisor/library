@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "session_list.h"
 
 #include <stdio.h>
@@ -14,13 +18,17 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "node_json_file.h"
+#include "pause.h"
 #include "plugin_choices.h"
 #include "process_alive.h"
 #include "session_endpoint.h"
 #include "spisor/file.h"
 
 #define LIST_EXTENSION ".plugins"
-#define LIST_FIX "check that SPISOR_STATE names a writable folder, then try again"
+#define FOLDER_FIX "remove the folder that stands there, then try again"
+#define LIST_FIX "close the program that has it open, or check that SPISOR_STATE names a writable folder, then try again"
+#define WRITE_TRIES 10
+#define TRY_AGAIN_MILLISECONDS 50
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -128,7 +136,8 @@ static char *list_path(const char *state, const char *host_id) {
 
 static int is_session_list(const cJSON *list) {
     const cJSON *entry;
-    int shaped = cJSON_IsObject(member(list, "planned")) && cJSON_IsObject(member(list, "missing"));
+    int shaped = cJSON_GetArraySize(member(list, "planned")) > 0 && cJSON_IsObject(member(list, "planned")) &&
+                 cJSON_IsObject(member(list, "missing"));
     cJSON_ArrayForEach(entry, member(list, "planned")) {
         shaped = shaped && (runtime_json_text(entry, "unread") != NULL ||
                             (runtime_json_text(entry, "language") != NULL && cJSON_IsArray(member(entry, "provides"))));
@@ -148,10 +157,14 @@ cJSON *runtime_session_list(const char *state, const char *host_id, int *out_of_
     return list;
 }
 
+/** @implNote On Windows a file another program has open, a scanner for a moment too, cannot be replaced. */
 static spisor_status write_list(const char *path, const cJSON *list) {
     char *text = cJSON_PrintUnformatted(list);
-    spisor_status status = text == NULL ? SPISOR_OUT_OF_MEMORY
-                                        : spisor_replace_private_file(path, (const uint8_t *)text, strlen(text));
+    spisor_status status = text == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
+    for (int tried = 0; status == SPISOR_REFUSED && tried < WRITE_TRIES; tried++) {
+        runtime_pause_milliseconds(tried == 0 ? 0 : TRY_AGAIN_MILLISECONDS);
+        status = spisor_replace_private_file(path, (const uint8_t *)text, strlen(text));
+    }
     cJSON_free(text);
     return status;
 }
@@ -164,7 +177,7 @@ int runtime_write_session_list(const char *state, const char *host_id, const cJS
     spisor_status status = made ? write_list(path, list) : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"what the session runs could not be written at ", path};
-        *refusal = runtime_cache_refusal(parts, 2, LIST_FIX);
+        *refusal = runtime_cache_refusal(parts, 2, runtime_probe_entry(path) == RUNTIME_ENTRY_DIRECTORY ? FOLDER_FIX : LIST_FIX);
     }
     spisor_memory_release(path);
     spisor_memory_release(folder);
