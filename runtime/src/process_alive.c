@@ -44,6 +44,10 @@
 #define STAT_CAPACITY 1024
 /** Field 22 of /proc/<pid>/stat is the start, counted in clock ticks since boot; field 3 is the state. */
 #define START_FIELD_AFTER_STATE 19
+#define BOOT_ID_PATH "/proc/sys/kernel/random/boot_id"
+#define BOOT_MARK_DIGITS 4
+/** Above the ticks of 21 years at the usual 100 a second; with a mark of 16 bits a double still holds it exactly. */
+#define TICKS_BELOW_BOOT_MARK 68719476736.0
 #elif defined(__APPLE__)
 #define MICROSECONDS_PER_SECOND 1000000.0
 #endif
@@ -103,16 +107,28 @@ static int end_process(double pid, double started) {
 
 #elif defined(__linux__)
 
-/** What /proc says of the process after its parenthesised name, from its state on; NULL when it says nothing. */
-static const char *read_state(double pid, char *text, size_t capacity) {
-    char path[64];
-    snprintf(path, sizeof path, "/proc/%.0f/stat", pid);
+static void read_text(const char *path, char *text, size_t capacity) {
     int file = open(path, O_RDONLY | O_CLOEXEC);
     ssize_t length = file < 0 ? 0 : read(file, text, capacity - 1);
     if (file >= 0) {
         close(file);
     }
     text[length < 0 ? 0 : length] = 0;
+}
+
+/** The first digits of the id the system gives each of its boots, as a number, 0 when it gives none. */
+static double boot_mark(void) {
+    char id[64];
+    read_text(BOOT_ID_PATH, id, sizeof id);
+    id[BOOT_MARK_DIGITS] = 0;
+    return (double)strtoul(id, NULL, 16);
+}
+
+/** What /proc says of the process after its parenthesised name, from its state on; NULL when it says nothing. */
+static const char *read_state(double pid, char *text, size_t capacity) {
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%.0f/stat", pid);
+    read_text(path, text, capacity);
     const char *name_end = strrchr(text, ')');
     return name_end != NULL && name_end[1] == ' ' ? name_end + 2 : NULL;
 }
@@ -137,7 +153,7 @@ static double process_start(double pid) {
         field = strchr(field, ' ');
         field = field == NULL ? NULL : field + 1;
     }
-    return field == NULL ? 0 : strtod(field, NULL);
+    return field == NULL ? 0 : boot_mark() * TICKS_BELOW_BOOT_MARK + strtod(field, NULL);
 }
 
 static int end_process(double pid, double started) {

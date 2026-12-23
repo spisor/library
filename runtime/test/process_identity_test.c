@@ -257,6 +257,15 @@ static void a_test_holds_still_only_what_it_met(void) {
     finish_child(&own);
 }
 
+/** Linux counts a start from the boot, so without the boot in it one of today would pass for the same tick of yesterday. */
+static void a_start_is_told_from_the_same_tick_of_another_boot(void) {
+#if defined(__linux__)
+    double ticks_of_twenty_years = 20.0 * 366 * 24 * 60 * 60 * (double)sysconf(_SC_CLK_TCK);
+    double started = runtime_process_start((double)current_process_id());
+    CHECK(started > ticks_of_twenty_years && started < 4503599627370496.0 && floor(started) == started);
+#endif
+}
+
 int main(void) {
     a_process_keeps_its_start_and_no_other_has_it();
     a_record_says_when_its_writer_started_and_nothing_of_another();
@@ -266,6 +275,7 @@ int main(void) {
     a_test_ends_the_process_it_met();
     a_test_knows_its_process_while_that_ends();
     a_test_leaves_what_it_cannot_prove_to_be_its_own();
+    a_start_is_told_from_the_same_tick_of_another_boot();
     a_test_holds_still_only_what_it_met();
     return check_summary("process_identity_test");
 }

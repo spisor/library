@@ -13,7 +13,8 @@
 int runtime_process_is_alive(double pid);
 
 /**
- * When the running process pid started, in a count of the system's own that never changes while it runs: with pid it
+ * When the running process pid started, in a count of the system's own that never changes while it runs
+ * and, where that begins anew with each boot, says which boot: with pid it
  * says who a process is, where the id alone is given on once its process ended. 0 when none runs or it cannot be told.
  */
 double runtime_process_start(double pid);
