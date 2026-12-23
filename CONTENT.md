@@ -1252,7 +1252,8 @@ install whose `interface` setting is `none`, or whose catalog lists none, starts
 
 A command name another program holds is left out of an install and named in its report (`refusedCommands`) and on
 standard error, with the file that starts it. On a terminal `spisor-host install` asks for each such name whether to take
-it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. It
+it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. A
+folder the PATH names twice, however each is written or linked, counts once (`runtime/src/same_place.h`). It
 asks only where its standard output is a terminal, since a program run without a window has a console nobody sees, and
 what was typed before the question answers nothing.
 
