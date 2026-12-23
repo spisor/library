@@ -1,6 +1,7 @@
 #ifndef RUNTIME_TEST_CHILD_PROCESS_H
 #define RUNTIME_TEST_CHILD_PROCESS_H
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -78,6 +80,12 @@ static inline void release_child(child_process *child) {
 
 #else
 
+/**
+ * Answers once the child runs its program or ended without one.
+ *
+ * @implNote Until then it is a copy of this test, by its image too, so a stranger would be taken for one of this build's.
+ * Its end of the pipe closes with the start of the program.
+ */
 static inline child_process start_child(const char *executable, const char *const *arguments, size_t count,
                                         int suspended, void *thread) {
     (void)suspended;
@@ -89,11 +97,21 @@ static inline child_process start_child(const char *executable, const char *cons
         values[index + 1] = (char *)arguments[index];
     }
     values[count + 1 < 63 ? count + 1 : 63] = NULL;
+    int started[2] = {-1, -1};
+    char none = 0;
+    if (pipe(started) == 0) {
+        fcntl(started[0], F_SETFD, FD_CLOEXEC);
+        fcntl(started[1], F_SETFD, FD_CLOEXEC);
+    }
     pid_t pid = fork();
     if (pid == 0) {
         execv(executable, values);
         _exit(127);
     }
+    close(started[1]);
+    while (pid > 0 && read(started[0], &none, 1) < 0 && errno == EINTR) {
+    }
+    close(started[0]);
     child.pid = pid > 0 ? (long)pid : 0;
     return child;
 }
