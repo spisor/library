@@ -31,6 +31,8 @@
  * older than that is one it only keeps open.
  */
 #define ANSWER_MILLISECONDS (10 * 60 * 1000.0)
+/** How long it waits at all, as clients that connect anew for each request and never pause would keep it out for ever. */
+#define PAUSE_MILLISECONDS (20 * 60 * 1000.0)
 #define GIVEN_UP_FIX "close the application and start it again"
 
 static const char *language_of(const cJSON *layer) {
@@ -300,7 +302,8 @@ static int is_answering(launch_session *session, double ready) {
     int is_well = host_look_at_layer(session, host_layer_identity(front_of(session)), &look) && look.life == LAYER_READY;
     double pid = look.pid;
     host_end_look(&look);
-    return is_well && host_has_young_requests(pid, &session->connected, ready, ANSWER_MILLISECONDS);
+    return is_well && runtime_clock_milliseconds() - ready < PAUSE_MILLISECONDS &&
+           host_has_young_requests(pid, &session->connected, ready, ANSWER_MILLISECONDS);
 }
 
 static double front_door_run(const launch_session *session) {
