@@ -93,8 +93,18 @@ static int name_tier(cJSON *environment, const tier_question *question, const ch
            add_tier_variable(environment, runtime_json_text(question->variables, "tierModelName"), tier, model);
 }
 
+static int holds_own_login(const session_models *models) {
+    return cJSON_GetArraySize(models->own_login) > 0;
+}
+
+/** Whether what answers tier may be the own login, by its own slot, matched whatever its case, or by the default one. */
+static int may_reach_own_login(const session_models *models, const char *tier) {
+    return cJSON_GetObjectItem(models->own_login, tier) != NULL ||
+           cJSON_GetObjectItemCaseSensitive(models->own_login, "default") != NULL;
+}
+
 static int is_left_open(const session_models *models) {
-    return models->awaited != NULL && models->fallback == NULL;
+    return models->awaited != NULL && models->fallback == NULL && !holds_own_login(models);
 }
 
 static int note_answering(session_models *models, const char *model) {
@@ -139,9 +149,10 @@ int host_add_unmapped_tiers(cJSON *environment, const cJSON *standard, const cha
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
     tier_question question = {variables, base_url, sizes, models};
     const cJSON *tier;
+    models->has_own = models->has_own || holds_own_login(models);
     cJSON_ArrayForEach(tier, member(variables, "tiers")) {
         char *name = runtime_tier_variable(runtime_json_text(variables, "tierModel"), tier->valuestring);
-        int is_left_out = name != NULL && !is_set(environment, name);
+        int is_left_out = name != NULL && !is_set(environment, name) && !may_reach_own_login(models, tier->valuestring);
         int failed = name == NULL ||
                      (is_left_out && !add_answering_model(environment, &question, tier->valuestring));
         spisor_memory_release(name);

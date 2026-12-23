@@ -105,7 +105,7 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     session_providers providers = {NULL, 0};
     int read = read_providers(session, loader, &providers);
     session_models answering = {models->mapped.ids, runtime_fallback_model(&models->mapped, member(variables, "tiers")), 0,
-                                providers.awaited, 0, 0, 0};
+                                providers.awaited, 0, 0, 0, models->mapped.own_login};
     int is_alone = providers.awaited != NULL && !providers.has_ready && answering.fallback == NULL;
     const char *asked_url = is_alone ? NULL : base_url;
     cJSON *listing = is_served ? listing_of(asked_url, listing_path) : NULL;
@@ -121,19 +121,25 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     return added;
 }
 
+static int is_anything_mapped(const runtime_mapped_models *mapped) {
+    return cJSON_GetArraySize(mapped->ids) > 0 || cJSON_GetArraySize(mapped->own_login) > 0;
+}
+
 /** Adds to environment what the standard declares for this session; 0 when memory runs out. */
 static int add_session(const launch_session *session, const loader_start *loader, launch_models *models,
                        cJSON *environment, cJSON *warnings) {
     cJSON *refusal = NULL;
     cJSON *settings = host_settings_of(session->context, host_text(loader->registration, "home"), &refusal);
-    session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0};
+    session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0, models->mapped.own_login};
     session_facts without_provider = {&answering, NULL, {NULL, NULL}, NULL, 0, settings, 0};
     int has_provider = 0;
     int added = (settings != NULL || refusal != NULL) &&
                 host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&
                 (has_provider ? add_asked(session, loader, settings, models, environment, warnings)
                               : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
-                host_warn_of_vendor(session, loader, settings, cJSON_GetArraySize(models->mapped.ids) > 0, warnings);
+                host_warn_of_vendor(session, loader, settings, is_anything_mapped(&models->mapped), warnings) &&
+                (!host_is_handed_placeholder(environment, session->published, loader->standard) ||
+                 host_warn_of_missing_login(loader->standard, models->mapped.own_login, warnings));
     cJSON_Delete(refusal);
     cJSON_Delete(settings);
     return added;
@@ -158,7 +164,7 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
                                cJSON **refusal) {
     cJSON *users = host_users_environment(session->context->environment);
     cJSON *warnings = cJSON_CreateArray();
-    *models = (launch_models){{NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, 1, 0};
+    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, 1, 0};
     int ready = users != NULL && warnings != NULL && models->known != NULL && runtime_mapped_models_init(&models->mapped);
     cJSON *environment = ready ? with_mapped_models(session, loader, users, models, warnings, refusal) : NULL;
     int added = environment != NULL && add_session(session, loader, models, environment, warnings);
@@ -175,7 +181,7 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
 /** Has the models that answer the tiers by now, whoever joined since included, be those of *models; 0 when memory runs out. */
 static int ask_tiers_again(const loader_start *loader, const cJSON *listing, launch_models *models) {
     cJSON *ignored = cJSON_CreateObject();
-    session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0};
+    session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0, models->mapped.own_login};
     runtime_model_sizes sizes = {listing, NULL};
     int asked = ignored != NULL && answering.ids != NULL &&
                 host_add_unmapped_tiers(ignored, loader->standard, models->base_url, &sizes, &answering);

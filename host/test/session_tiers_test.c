@@ -49,7 +49,7 @@ static void each_tier_left_out_is_handed_the_model_that_answers_it(void) {
     char base_url[64];
     snprintf(base_url, sizeof base_url, "http://127.0.0.1:%u", (unsigned)http_fixture_port(front_door));
     runtime_model_sizes sizes = {NULL, NULL};
-    session_models models = {mapped, NULL, 0, NULL, 0, 0, 0};
+    session_models models = {mapped, NULL, 0, NULL, 0, 0, 0, NULL};
     CHECK(host_add_unmapped_tiers(environment, standard, base_url, &sizes, &models));
     CHECK(models.has_own);
     expect_json_equal(environment, "{\"ACME_BIG_MODEL\": \"mapped\", \"ACME_SET_MODEL\": \"mine\", "
@@ -79,7 +79,7 @@ static void expect_handed(const char *limits, const char *model, const char *exp
                                  "{\"id\": \"terse\", \"size\": 1000000, \"reply\": 8191}, {\"id\": \"open\", \"size\": 1000000}, "
                                  "{\"id\": \"silent\"}, {\"id\": \"spare\", \"size\": 1000}]}");
     runtime_model_sizes sizes = {listing, NULL};
-    session_models models = {cJSON_Parse("[\"chosen\", \"spare\"]"), "chosen", 0, "late", 0, 0, 0};
+    session_models models = {cJSON_Parse("[\"chosen\", \"spare\"]"), "chosen", 0, "late", 0, 0, 0, NULL};
     CHECK(host_add_unmapped_tiers(environment, standard, base_url, &sizes, &models));
     const char *handed = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_MIDDLE_MODEL"));
     const char *named = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_MIDDLE_NAME"));
@@ -121,7 +121,7 @@ static void a_tier_is_left_to_the_front_door_while_a_provider_may_still_join(voi
     cJSON *standard = cJSON_Parse(STANDARD);
     cJSON *environment = cJSON_Parse("{\"ACME_BIG_MODEL\": \"mine\", \"ACME_SET_MODEL\": \"mine\"}");
     runtime_model_sizes sizes = {NULL, NULL};
-    session_models models = {cJSON_CreateArray(), NULL, 0, "late", 0, 0, 0};
+    session_models models = {cJSON_CreateArray(), NULL, 0, "late", 0, 0, 0, NULL};
     CHECK(host_add_unmapped_tiers(environment, standard, base_url, &sizes, &models));
     expect_json_equal(environment, "{\"ACME_BIG_MODEL\": \"mine\", \"ACME_SET_MODEL\": \"mine\", "
                                    "\"ACME_MIDDLE_MODEL\": \"middle\", \"ACME_MIDDLE_NAME\": \"middle\", "
@@ -136,11 +136,41 @@ static void a_tier_is_left_to_the_front_door_while_a_provider_may_still_join(voi
     spisor_memory_release(http_fixture_stop(front_door));
 }
 
+static void expect_tiers(const char *own_login_json, const char *awaited, const char *expected, const char *label) {
+    http_route routes[1] = {answering("/models/middle", 200, "{\"id\": \"local\"}")};
+    http_fixture *front_door = http_fixture_start(routes, 1);
+    char base_url[64];
+    snprintf(base_url, sizeof base_url, "http://127.0.0.1:%u", (unsigned)http_fixture_port(front_door));
+    cJSON *standard = cJSON_Parse(STANDARD);
+    cJSON *environment = cJSON_CreateObject();
+    cJSON *own_login = cJSON_Parse(own_login_json);
+    runtime_model_sizes sizes = {NULL, NULL};
+    session_models models = {cJSON_CreateArray(), NULL, 0, awaited, 0, 0, 0, own_login};
+    CHECK(host_add_unmapped_tiers(environment, standard, base_url, &sizes, &models));
+    expect_json_equal(environment, expected, label);
+    CHECK(models.has_own && !models.is_open);
+    cJSON_Delete(models.ids);
+    cJSON_Delete(own_login);
+    cJSON_Delete(environment);
+    cJSON_Delete(standard);
+    char *asked = http_fixture_stop(front_door);
+    CHECK(strstr(asked, "/models/big") == NULL);
+    spisor_memory_release(asked);
+}
+
+/** A tier that may reach the own login keeps the application's name for it, the only one that login answers. */
+static void a_tier_that_may_reach_the_own_login_is_left_to_the_application(void) {
+    const char *middle = "{\"ACME_MIDDLE_MODEL\": \"local\", \"ACME_MIDDLE_NAME\": \"local\"}";
+    expect_tiers("{\"Big\": true}", NULL, middle, "its own slot, whatever the case");
+    expect_tiers("{\"big\": true}", "late", middle, "no tier under its own name while a provider is late");
+    expect_tiers("{\"default\": true}", NULL, "{}", "the default slot answers every tier left out");
+}
+
 static void with_no_provider_there_yet_every_tier_is_left_open_unasked(void) {
     cJSON *standard = cJSON_Parse(STANDARD);
     cJSON *environment = cJSON_Parse("{\"ACME_SET_MODEL\": \"mine\"}");
     runtime_model_sizes sizes = {NULL, NULL};
-    session_models models = {cJSON_CreateArray(), NULL, 0, "late", 0, 0, 0};
+    session_models models = {cJSON_CreateArray(), NULL, 0, "late", 0, 0, 0, NULL};
     CHECK(host_add_unmapped_tiers(environment, standard, NULL, &sizes, &models));
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_SMALL_MODEL")), "small", "a tier");
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_SET_MODEL")), "mine", "the user's");
@@ -165,6 +195,7 @@ static void a_listing_is_read_only_from_a_success_holding_json(void) {
 }
 
 int main(void) {
+    a_tier_that_may_reach_the_own_login_is_left_to_the_application();
     with_no_provider_there_yet_every_tier_is_left_open_unasked();
     a_tier_is_left_to_the_front_door_while_a_provider_may_still_join();
     a_model_nobody_mapped_answers_only_when_it_reaches_the_limits_of_the_session();

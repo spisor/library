@@ -350,7 +350,10 @@ reason, so a map edited while the front door serves reaches the next launch. A s
 `include/spisor/model_map.h`'s, which forebay-library's routing reads too and which `SPISOR_MODEL_MAP_SHAPE` states as
 the `shape` the setting holding it declares, `model_map_shape_test` holding both to one verdict on every vector of
 `test/vectors/model-map.json`: an object of tiers and `default` to chains,
-each a list of `{provider, model, name?}`, served first entry first. Each tier hands its first entry's model and, as
+each a list of `{provider, model, name?}`, or `{ownLogin: true}` for the application's own service on the login the
+application sends, served first entry first. A slot that holds the own login at any place is handed no model, nor is what
+answers it asked for: that login answers only the names the application itself asks for. An application without a login is
+told so at the start. Each other tier hands its first entry's model and, as
 its name, the stored `name`, else the model id, since the catalog's name needs the plugin; `default` hands its model
 under `model`. A stored model the catalog no longer holds is handed as stored, and the proxy's resolve decides what
 serves it. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value

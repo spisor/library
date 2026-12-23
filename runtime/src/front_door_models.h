@@ -13,13 +13,15 @@ typedef struct runtime_front_door_places {
 
 /**
  * What a launch learns of the user's model map: every model id of it that can be sent, each once, {slot: the model its
- * first entry names} for each slot handed, and where the map is kept, as the user is told it, freed, NULL when no map
- * was looked for. Made with runtime_mapped_models_init, ended with runtime_mapped_models_end.
+ * first entry names} for each slot handed, where the map is kept, as the user is told it, freed, NULL when no map was
+ * looked for, and {slot: true} for each slot that holds the application's own login, whose models are never handed.
+ * Made with runtime_mapped_models_init, ended with runtime_mapped_models_end.
  */
 typedef struct runtime_mapped_models {
     cJSON *ids;
     cJSON *primaries;
     char *setting;
+    cJSON *own_login;
 } runtime_mapped_models;
 
 /** 1, or 0 when memory runs out, *mapped to be ended either way. */
@@ -42,8 +44,9 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
  * (spisor/model_map.h) in the setting its front door, the standard's first required plugin at the version a live run
  * of loader_id runs, declares as `frontDoor.modelMap`, `setting:<key>`, merged from the loader's home over the
  * portable place over the plugin's defaults. Each tier's primary entry hands its model and, as the name, its stored
- * `name`, else the model id; the `default` slot's primary hands its model under `model`. A setting holding nothing
- * hands nothing. *mapped, made by the caller, is filled, a fallback's model included, unless a fault below keeps it from
+ * `name`, else the model id; the `default` slot's primary hands its model under `model`. A slot holding the application's
+ * own login hands nothing, since that login answers only the names the application itself asks for. A setting holding
+ * nothing hands nothing. *mapped, made by the caller, is filled, a fallback's model included, unless a fault below keeps it from
  * being sent.
  *
  * A fault in the map never stops the application starting: a map that is no object, a tier that is not letters,
