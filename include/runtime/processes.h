@@ -206,7 +206,7 @@ typedef struct runtime_processes_run_action_argument {
 /**
  * How the action's run ended: its `exit_code`, never negative, a Windows code as the unsigned number Windows reports;
  * the `result` its action answered, NULL when the run wrote none; and `failure`, NULL exactly when the exit code is 0,
- * else the end of what the run wrote to its standard error, at most its last 4096 bytes, starting where a character
+ * else the reason its plugin's action failed with, or without one the end of what the run wrote to its standard error, at most its last 4096 bytes, starting where a character
  * does, each byte that is no UTF-8 and each NUL as U+FFFD, trimmed, or a sentence naming the exit code when it wrote
  * nothing, on Windows also in hex for a code at or above 0x80000000; and `cancelled`, 1 when the argument's cancel
  * stopped the run, its exit code then the stop's, ERROR_CANCELLED on Windows and 128 + SIGKILL elsewhere, its result
@@ -319,7 +319,7 @@ typedef struct runtime_processes_definition {
      * device, and its standard input too unless the action declares a secret, which it then reads there; its standard
      * error taken for `failure`, each secret of 8 characters or more in it replaced by `<name>`; its
      * environment the argument's, and on Windows CREATE_NO_WINDOW, so a caller with no console opens no console window.
-     * Once the child exits the result file is read when it exited 0, and deleted whatever happened. Safe to call from
+     * Once the child exits the result file is read, for its result or why it failed, and deleted whatever happened. Safe to call from
      * several threads at once, each call naming a result file of its own. With a cancel, the child runs in a job object
      * of its own on Windows and leads a process group of its own elsewhere, so a request stops it and every process it
      * started that stayed in that job or group, and the run answers once they are stopped. A descendant that asks to

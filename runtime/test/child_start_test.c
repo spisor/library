@@ -139,6 +139,17 @@ static void a_secret_input_reaches_the_child_through_its_standard_input_and_no_a
     finish_base();
 }
 
+/** A plugin's own words stand before what its run logged, since a log line says nothing to who asked for the action. */
+static void a_failure_the_run_gives_a_reason_for_answers_that_reason(void) {
+    start_child_world("fail-with-reason");
+    runtime_processes_run_action_argument argument = action_argument("fail-with-reason");
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 1 && ran.answer.result == NULL);
+    check_text(ran.answer.failure, "the plugin said why", "the reason");
+    release_run(&ran);
+    finish_base();
+}
+
 static void a_failure_that_repeats_a_secret_answers_its_name_instead(void) {
     start_child_world("secret-told");
     runtime_processes_run_action_argument argument = action_argument("tell-secret");
@@ -820,6 +831,7 @@ int main(int count, char **arguments) {
     greet_answers_hello_and_leaves_no_result_file();
     a_failing_action_answers_its_exit_code_and_what_it_wrote_to_standard_error();
     a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument();
+    a_failure_the_run_gives_a_reason_for_answers_that_reason();
     a_failure_that_repeats_a_secret_answers_its_name_instead();
     a_failure_cut_inside_a_secret_answers_none_of_it();
     an_action_missing_an_input_it_needs_is_refused_naming_it();

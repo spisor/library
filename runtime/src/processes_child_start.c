@@ -143,6 +143,17 @@ static int hide_secrets(char **errors, const cJSON *secrets) {
     return hidden != NULL;
 }
 
+/** Replaces *errors by the reason the failed run wrote to result, when it wrote one; 0 when memory runs out. */
+static int prefer_reason(char **errors, const char *result) {
+    int out_of_memory = 0;
+    char *reason = runtime_take_failure(result, &out_of_memory);
+    if (reason != NULL) {
+        spisor_memory_release(*errors);
+        *errors = reason;
+    }
+    return !out_of_memory;
+}
+
 /** errors without the blanks around it, else a sentence naming exit_code when nothing is left, freed; NULL out of memory. */
 static char *failure_of(const char *errors, int64_t exit_code) {
     const char *start = errors == NULL ? "" : errors;
@@ -223,7 +234,9 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
                                      cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe};
     int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
-    char *text = runtime_take_result(result, ran && exit_code == 0 && !cancelled ? 0 : 1, &out_of_memory);
+    int failed = ran && exit_code != 0 && !cancelled;
+    char *text = failed ? NULL : runtime_take_result(result, ran && !cancelled ? 0 : 1, &out_of_memory);
+    out_of_memory = (failed && !prefer_reason(&errors, result)) || out_of_memory;
     out_of_memory = !hide_secrets(&errors, secrets) || out_of_memory;
     cJSON *answer = NULL;
     if (!ran && problem != NULL) {
