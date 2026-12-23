@@ -113,11 +113,16 @@ typedef struct runtime_session_setting {
     void *storage;
 } runtime_session_setting;
 
-/** The secret, 64 hexadecimal digits. First shape ends at `storage`. */
+/**
+ * The secret, 64 hexadecimal digits, and the last few of the sessions `earlier`, the latest first, which let nobody in and only
+ * tell a window left over from another program. First shape ends at `storage`.
+ */
 typedef struct runtime_session_entry {
     uint32_t size;
     const char *secret;
     void *storage;
+    const char *const *earlier;
+    size_t earlier_count;
 } runtime_session_entry;
 
 /** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */

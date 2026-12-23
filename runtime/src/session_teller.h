@@ -18,7 +18,7 @@ typedef cJSON *(*runtime_session_tell)(const char *service, cJSON **refusal);
 /** {ids: [id], unread?} of the session's plugins that are switched off, as session.h has it; NULL as runtime_session_tell. */
 typedef cJSON *(*runtime_session_tell_switched_off)(cJSON **refusal);
 
-/** The session's secret (session_entry.h) as a text, for the front door that asks for it alone; NULL as runtime_session_tell. */
+/** {secret, earlier: [secret]} of the session (session_entry.h), for the front door that asks for it alone; NULL as runtime_session_tell. */
 typedef cJSON *(*runtime_session_tell_entry)(const char *plugin, cJSON **refusal);
 
 /** Has these three answer from now on, NULL for nobody; returns once no call into those before runs. */

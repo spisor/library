@@ -418,6 +418,8 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_entry, size);
     FIELD(runtime_session_entry, secret);
     FIELD(runtime_session_entry, storage);
+    FIELD(runtime_session_entry, earlier);
+    FIELD(runtime_session_entry, earlier_count);
     SIZE(runtime_session_entry);
     FIELD(runtime_session, size);
     FIELD(runtime_session, context);
