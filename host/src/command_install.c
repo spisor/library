@@ -196,8 +196,9 @@ static int install_through(const host_context *context, const cJSON *sources, co
     }
     host_print_json(report);
     host_print_install_warnings(context, report);
-    host_say_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
-    int code = refuse_undone(context, report);
+    int untaken = host_report_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"), approved);
+    int undone = refuse_undone(context, report);
+    int code = undone != HOST_EXIT_DONE ? undone : untaken;
     cJSON_Delete(report);
     return code;
 }

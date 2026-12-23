@@ -983,6 +983,7 @@ static int remove_shim(command_call *call, const char *name) {
 }
 
 #define TAKE_OVER_FIX RUNTIME_TAKE_COMMAND_FIX
+#define OTHER_COMMAND_FIX "rename or delete that command first, or leave it as it is"
 
 /** Whether the host moved a file aside from path that its removal puts back. */
 static int has_moved(const command_call *call, const char *path) {
@@ -1046,7 +1047,7 @@ static int clear_the_way(command_call *call, const char *name) {
 /** Makes the requested name the call's: free, or, once the user approved it, held by nothing but files on the PATH. */
 static int claim_name(command_call *call, const char *requested) {
     char *holder = NULL;
-    int claimed = look_for_holder(call, requested, TAKE_OVER_FIX, &holder);
+    int claimed = look_for_holder(call, requested, OTHER_COMMAND_FIX, &holder);
     if (claimed && holder != NULL) {
         claimed = call->request->take_over ? clear_the_way(call, requested)
                                            : refuse_held(call, TAKE_OVER_FIX, requested, holder);

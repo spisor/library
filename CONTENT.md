@@ -1259,7 +1259,8 @@ what was typed before the question answers nothing.
 
 `spisor-host install --catalog <path or url>` prints its report on standard output and exits 1 when something stayed
 undone, each on standard error with its fix: a plugin or host it could not install, and an application that is not
-installed and was not found, that nothing here can install, or whose install failed. An application left out with
+installed and was not found, that nothing here can install, or whose install failed, and a command name the user wanted
+taken that something else still holds. An application left out with
 `--application <id>=skip`, or by choosing skip on the terminal, counts as done.
 
 `spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>]
