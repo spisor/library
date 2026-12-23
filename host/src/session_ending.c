@@ -9,6 +9,7 @@
 #include "cache_refusal.h"
 #include "file_times.h"
 #include "json_members.h"
+#include "open_requests.h"
 #include "session_endpoint.h"
 #include "session_hanging.h"
 #include "session_repairs.h"
@@ -279,6 +280,14 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
     return noted;
 }
 
+static int is_front_door_answering(const launch_session *session) {
+    layer_look look;
+    int looked = host_look_at_layer(session, host_layer_identity(session->layers->child), &look);
+    int answers = looked && look.life == LAYER_READY && host_has_open_requests(look.pid) == 1;
+    host_end_look(&look);
+    return answers;
+}
+
 int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal) {
     const char *language = language_of(layer);
     const char *endpoint = session_endpoint(wire, language);
@@ -291,7 +300,7 @@ int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer
     if (noted && (look.life == LAYER_ENDED ? host_is_end_new(wire, layer, &look) : !runs)) {
         int needed = is_needed(session, endpoint);
         int is_first = ran_well(&look) || runtime_layer_ends(wire, language, runtime_now_milliseconds()) == 0;
-        noted = needed == 1 && is_first
+        noted = needed == 1 && is_first && !is_front_door_answering(session)
                     ? host_note_end(session, wire, layer, &look)
                     : needed >= 0 && host_note_beside_front(session, wire, layer, &look, refusal);
     }

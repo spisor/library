@@ -1211,6 +1211,69 @@ static void no_provider_the_front_door_cannot_reach_shuts_a_window(void) {
     a_front_door_without_threads_costs_no_provider();
 }
 
+#define LONG_ANSWER_MILLISECONDS 20000
+
+/** Waits for the answer to what was asked over running, 20 seconds long, and expects it whole. */
+static void expect_long_answer(socket_handle running, const char *what) {
+    char text[64] = "";
+    if (!hears(running, text, sizeof text) || strncmp(text, "40000 ", 6) != 0) {
+        fprintf(stderr, "%s: the running answer was cut, \"%s\"\n", what, text);
+        check_failures++;
+    }
+}
+
+/** A user's first prompt runs through the provider that is there while the slow one gets ready: it is answered whole. */
+static void a_late_provider_cuts_no_running_answer(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    session_shape shape = {"late-answer", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", "4000");
+    open_reachable(&world, &only, "one");
+    CHECK(starts_of(&world, PROVIDER) == 1);
+    long front = layer_pid(&world, LOADER_ID);
+    socket_handle running = asks("20000 other\n");
+    double since = runtime_now_milliseconds();
+    runtime_pause_milliseconds(LONG_ANSWER_MILLISECONDS / 2);
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    CHECK(is_doubled("21 other\n", &process));
+    expect_long_answer(running, "a late provider");
+    printf("a late provider: the running answer took %.0f ms\n", runtime_now_milliseconds() - since);
+    CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    CHECK(repaired_after() >= 0);
+    close_window(&world, &only);
+    end_shape(&world, &shape);
+    finish_world(&world);
+}
+
+/** A window opened right after a provider ended does not cut what another one answers the window that is open. */
+static void a_window_that_opens_cuts_no_running_answer(void) {
+    host_world world;
+    window windows[2];
+    session_shape shape = {"open-answer", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    open_reachable(&world, &windows[0], "one");
+    long ended = pid_beside(&world, 0);
+    socket_handle running = asks("20000 other\n");
+    runtime_pause_milliseconds(500);
+    kill_pid(ended);
+    CHECK(gone_within(ended, STOP_ALLOWANCE));
+    open_reachable(&world, &windows[1], "two");
+    expect_long_answer(running, "a window opened after an end");
+    close_window(&world, &windows[1]);
+    CHECK(repaired_after() >= 0);
+    close_window(&world, &windows[0]);
+    end_shape(&world, &shape);
+    finish_world(&world);
+}
+
+static void nothing_that_joins_cuts_a_running_answer(void) {
+    a_late_provider_cuts_no_running_answer();
+    a_window_that_opens_cuts_no_running_answer();
+}
+
 static void a_late_provider_comes_in_once_it_is_ready(void) {
     a_provider_ready_at_the_last_moment_shuts_no_window();
     a_layer_that_waits_for_a_slow_one_is_not_ended();
@@ -1832,6 +1895,9 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
         no_provider_the_front_door_cannot_reach_shuts_a_window();
+    }
+    if (only != NULL && strcmp(only, "answers") == 0) {
+        nothing_that_joins_cuts_a_running_answer();
     }
     if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();
