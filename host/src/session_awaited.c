@@ -110,12 +110,33 @@ static int warn_of_settled(cJSON *warnings, const session_facts *facts) {
     return warn_first(warnings, parts, 3);
 }
 
+/** Whether a model stands beside the application's own login in any slot. */
+static int is_any_beside_login(const cJSON *own_login) {
+    const cJSON *beside;
+    cJSON_ArrayForEach(beside, own_login) {
+        if (cJSON_GetArraySize(beside) > 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Says whose service answers meanwhile, as the user pays for that with their own login. */
+static int warn_of_login_meanwhile(cJSON *warnings, const session_facts *facts) {
+    const char *parts[3] = {facts->models->awaited, " is not there yet, so until it has joined your own login answers the models set to "
+                            "both: wait with your first prompt, or take the login out of ", facts->map_setting};
+    return warn_first(warnings, parts, 3);
+}
+
 int host_warn_of_awaited(const cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
     const char *name = runtime_json_text(member(variables, "window"), "variable");
     const char *tokens = name == NULL ? NULL : runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
     if (facts->models->awaited == NULL || facts->map_setting == NULL) {
         return 1;
+    }
+    if (is_any_beside_login(facts->models->own_login) && !warn_of_login_meanwhile(warnings, facts)) {
+        return 0;
     }
     if (facts->models->is_open && tokens != NULL) {
         int is_assumed = facts->models->assumes && host_token_count(environment, name) == count_of(member(variables, "window"), "assumed");

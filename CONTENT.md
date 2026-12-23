@@ -419,7 +419,8 @@ user's environment holds no variable of that name, an empty one included, so the
   `<cache>/hosts/<loader id>/sizes.json`, asked for once more when the application ends if one was missing, so the
   first starts beside a slow provider assume a size until one session outlives its answer. A kept size no model can have,
   from a damaged file, is ignored.
-- **The reply limit.** A window under `window.output.below`, the user's own included (`64k` and `1m` are numbers), also
+- **The reply limit**, unless a slot holds the application's own login, whose replies it would shorten too: the front door
+  then lowers the reply for whoever has a small model. A window under `window.output.below`, the user's own included (`64k` and `1m` are numbers), also
   gets `window.output.variable`: `share` of the window, never over what the listing holds for that model under
   `output.member` nor `most`, since an application keeps room for a whole reply free. A model whose window is under
   `usableFrom` is named as too small for the application.

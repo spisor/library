@@ -74,6 +74,29 @@ static shortening shortening_for(const cJSON *window, const runtime_smallest_mod
     return found;
 }
 
+static int warn(cJSON *warnings, const char *const *parts, size_t count) {
+    char *warning = runtime_cache_text(parts, count);
+    int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
+    spisor_memory_release(warning);
+    return added;
+}
+
+/** From how many tokens on a conversation is shortened, with the percentage the user set, 0 for none. */
+static double end_of(const shortening *found, const cJSON *declared, double users_percent) {
+    double most = found->window - number(declared, "kept");
+    double share = floor(users_percent * (found->window - number(declared, "percentKept")) / 100);
+    return users_percent > 0 && share < most ? share : found->percent > 0 && users_percent == 0 ? found->most : most;
+}
+
+/** Says that the percentage the user set lets a conversation outgrow the model id, and which one does not. */
+static int warn_of_percent(cJSON *warnings, const char *variable, const char *id, double percent) {
+    char most[32];
+    const char *parts[7] = {"a conversation on your own login can outgrow ", id, ", which then cannot take over from it, as you set ",
+                            variable, ": set it to ", most, " or less, or put a model with a larger context there"};
+    snprintf(most, sizeof most, "%.0f", percent);
+    return warn(warnings, parts, 7);
+}
+
 static int warn_of_shortening(cJSON *warnings, const cJSON *standard, const char *variable, const char *id, double most) {
     char tokens[32];
     const char *parts[8] = {runtime_json_text(member(standard, "application"), "label"),
@@ -81,10 +104,7 @@ static int warn_of_shortening(cJSON *warnings, const cJSON *standard, const char
                             " can take over from it: for longer ones put a model with a larger context there, or set ", variable,
                             " yourself"};
     snprintf(tokens, sizeof tokens, "%.0f", most < 1000 ? most : floor(most / 1000) * 1000);
-    char *warning = runtime_cache_text(parts, 8);
-    int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
-    spisor_memory_release(warning);
-    return added;
+    return warn(warnings, parts, 8);
 }
 
 int host_add_compaction(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
@@ -102,7 +122,10 @@ int host_add_compaction(cJSON *environment, const cJSON *standard, const session
     if (smallest.id == NULL || found.window >= number(declared, "unneededFrom")) {
         return 1;
     }
+    const char *percent_variable = runtime_json_text(declared, "percentVariable");
+    double end = end_of(&found, declared, host_token_count(environment, percent_variable));
     return add_count(environment, variable, found.window) &&
-           (found.percent == 0 || add_count(environment, runtime_json_text(declared, "percentVariable"), found.percent)) &&
-           warn_of_shortening(warnings, standard, variable, smallest.id, found.most);
+           (found.percent == 0 || add_count(environment, percent_variable, found.percent)) &&
+           (end > found.most ? warn_of_percent(warnings, percent_variable, smallest.id, found.percent)
+                             : warn_of_shortening(warnings, standard, variable, smallest.id, end));
 }

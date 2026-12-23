@@ -199,6 +199,10 @@ static int add_found_window(cJSON *environment, const cJSON *standard, const ses
            warn_of_unusable(warnings, standard, declared, smallest);
 }
 
+/**
+ * @implNote The variable for the reply holds for every model the application asks for, its own on the user's login too, so it
+ * is not handed where that login answers: the front door lowers the reply for whoever has a small model there.
+ */
 static int add_limits(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *declared = member(member(proxy_of(standard), "modelVariables"), "window");
     const char *name = runtime_json_text(declared, "variable");
@@ -211,7 +215,7 @@ static int add_limits(cJSON *environment, const cJSON *standard, const session_f
     } else if (!add_found_window(environment, standard, facts, &smallest, warnings)) {
         return 0;
     }
-    return add_output(environment, member(declared, "output"), &smallest) &&
+    return (cJSON_GetArraySize(facts->models->own_login) > 0 || add_output(environment, member(declared, "output"), &smallest)) &&
            host_add_compaction(environment, standard, facts, warnings);
 }
 
