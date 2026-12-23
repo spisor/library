@@ -203,8 +203,8 @@ static void a_scope_answers_its_plugin_a_described_http(void) {
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     char *manifest = plugin_manifest("described", SETTING_ACCESS, "http://127.0.0.1:1", "");
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
-    CHECK(scope.service_count == 1 && scope.services != NULL);
-    if (scope.services != NULL && scope.service_count == 1) {
+    CHECK(scope.service_count == 2 && scope.services != NULL);
+    if (scope.services != NULL && scope.service_count == 2) {
         const weivel_standard_scope_service *service = &scope.services[0];
         const runtime_http *http = service->definition;
         CHECK(strcmp(service->id, RUNTIME_HTTP_SERVICE) == 0 && http != NULL);

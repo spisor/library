@@ -6,7 +6,7 @@
 /**
  * @file
  * What the session's wire record (session_wire.h) keeps of its layers that ended or came too late, `repairs`:
- * {<language>: {state, ends, noted?, build?, missed?, unasked?, missedRun?, text?, endpoint?, due?, started?, ready?, asked?,
+ * {<language>: {state, ends, noted?, build?, missed?, unasked?, missedRun?, cause?, why?, text?, endpoint?, due?, started?, ready?, asked?,
  * until?, replaces?}}, for every launch of the loader to go on where another stopped. `replaces` is the run of the front
  * door that another was to take the place of for the layer to join, kept once that failed. Whoever changes it holds the loader's launch lock. Its ends are times of
  * runtime_now_milliseconds and outlive the session; its other times are those of runtime_clock_milliseconds, which every
@@ -22,6 +22,15 @@ typedef enum runtime_repair_state {
     /** The session goes on without it, and the user is told text. */
     RUNTIME_REPAIR_AWAY
 } runtime_repair_state;
+
+/** Why a layer is away. */
+typedef enum runtime_absence_cause {
+    /** It ended, or was not reached, too often. */
+    RUNTIME_ABSENT_GIVEN_UP,
+    RUNTIME_ABSENT_COULD_NOT_START,
+    /** The session goes on without it for another reason, as one that came too late for it. */
+    RUNTIME_ABSENT_LEFT_OUT
+} runtime_absence_cause;
 
 /** How often a layer may end within RUNTIME_REPAIR_SPAN_MILLISECONDS and still be started again. */
 #define RUNTIME_REPAIR_MOST_ENDS 3
@@ -82,8 +91,20 @@ double runtime_repair_pause(int ends);
 /** How long after being ready a layer started after its last of ends has to last before the session relies on it. */
 double runtime_repair_probation(int ends);
 
-/** Has language away, text saying to the user why; 0 when memory runs out. */
-int runtime_set_layer_away(cJSON *wire, const char *language, const char *text);
+/** Has language away for cause, text saying to the user why; 0 when memory runs out. */
+int runtime_set_layer_away(cJSON *wire, const char *language, runtime_absence_cause cause, const char *text);
+
+/**
+ * Keeps in few words why language's layer is away or started again, `ended 4 times`, for whoever tells it in a sentence of
+ * its own; every new state forgets it. 0 when memory runs out.
+ */
+int runtime_set_layer_why(cJSON *wire, const char *language, const char *why);
+
+/** What runtime_set_layer_why kept, NULL for nothing. */
+const char *runtime_layer_why(const cJSON *wire, const char *language);
+
+/** Why language's layer is away. */
+runtime_absence_cause runtime_layer_cause(const cJSON *wire, const char *language);
 
 /** Has language started again at endpoint no earlier than due, text saying why it is not there; 0 out of memory. */
 int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, const char *text, double due);

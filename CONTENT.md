@@ -184,7 +184,7 @@ off the include path.
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
-| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `session` (`include/runtime/session.h`): `providers_of` |
 
 25 services, 121 operations.
 
@@ -264,7 +264,7 @@ plan's size holds neither is refused when a consumer on either side has no other
 them, which the launch says.
 
 The record's `repairs` keep what became of the layers the session lost or never had (`runtime/src/session_repairs.h`):
-each such layer is *away*, with the text the user is told, or *started again* beside the session at an endpoint of its
+each such layer is *away*, with the text the user is told and its cause (given up, could not start or left out), or *started again* beside the session at an endpoint of its
 own, and how often it ended is remembered for 15 minutes. A front door's start imports from none of them. A layer whose
 session's front door was started without it, as when its first plugin was installed while a window was open, refuses to
 start with `waits` beside its refusal, since the front door connects to no layer later. What an ended run left at its
@@ -289,6 +289,28 @@ says that a launch repairs the layer or gave it up. When none says so it ends, s
 connection rather than answered without its provider and without a word. A run nobody holds
 stays while a layer importing from it runs, so in an ordinary close the importer leaves first and an application opened
 again before the exporter left joins that one.
+
+A plugin learns which others its session was to run from its scope's `session` (`include/runtime/session.h`), since the
+host hands it only the ones that are there. `providers_of` names every plugin that provides a capability or a service,
+with its state as the call finds it and the reason the window was told. Which there are belongs to the session and not
+to a run of it, since a front door that is replaced reads settings the user may have changed beside an open window. A
+plugin of the run's own layer stands as its activation went, never as a ready record says, which in an application is
+its anchor's (`runtime/src/session_view.h`). One of another layer stands as `repairs` and the layer's own look say
+(`runtime/src/session_standing.h`, `runtime/src/layer_look.h`, by which the launch judges too): a repair counts only
+while somebody renews it, and a layer that is ready serves only once this run is connected to it. What cannot be read
+is refused, never answered as none. A reason is for the user's screen, since it can hold paths and a plugin's own
+words.
+
+The first launch of a session writes that list beside the wire record (`runtime/src/session_list.h`), what each enabled
+plugin provides and which are not installed, and every later launch and every run takes it over until the last window
+closed. A plugin disabled meanwhile stays in it and is *left out* once nothing runs it. One enabled since is *enabled
+since*, and joins the list when a front door of the session runs it. One that was enabled and not installed is refused
+until it is installed, and *left out* from then on; disabled without ever having been installed it was never part of
+the session. A list that is gone or cannot be read while somebody holds the session is refused. A front door inside its
+application keeps the list under its own process, which is the window there; were that file removed, the next host in
+the process would begin anew. A launch whose window is the first replaces what still runs of a session that was to run
+other plugins. It says which enabled plugins are not installed and, for a session without a provider, that prompts go
+to the application's own service although one was enabled since (`host/src/session_vendor.h`).
 
 `hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
 for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE
@@ -513,8 +535,8 @@ paths, log's `write` and secrets' `set` and `remove` without calling them, and t
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
 
-Beside the four, a scope answers its plugin one further service, `http` (`include/runtime/http.h`), made for that
-plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no library
+Beside the four, a scope answers its plugin `session`, told of with the session above, and `http`
+(`include/runtime/http.h`), made for that plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no library
 declares it and no function answers it. It sends a plugin's HTTPS requests, and its plain http ones to this machine,
 through intisy/download, the one client every request in runtime takes. `open` refuses, before anything is sent, a url
 whose origin (scheme, host and port, the scheme's own port standing in for none) is not the origin of one of the
@@ -553,8 +575,8 @@ transfer and waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESP
 chunk left untaken holds its transfer no longer than the request's deadline or idle limit, after which the transfer is
 cut off, so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer
 still running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is
-freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log and
-`http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
+freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log,
+`session` and `http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
 waits until every call already running has left before it frees anything; a call started after the release began
 answers REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
 release drops it, so the scope and the definitions its answers are released through live until the last answer is

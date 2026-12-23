@@ -11,18 +11,18 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-double host_run_of(const layer_look *look) {
+double host_run_of(const runtime_layer_look *look) {
     double started = runtime_number_or_nan(look->record, "started");
     double run = isnan(started) ? runtime_number_or_nan(look->record, "pid") : started;
     return isnan(run) ? 0 : run;
 }
 
-int host_is_unreached_by(const layer_look *front, const char *language) {
+int host_is_unreached_by(const runtime_layer_look *front, const char *language) {
     return member(member(member(front->record, "session"), "without"), language) != NULL;
 }
 
 /** Whether the ready layer last seen as look imports from endpoint. */
-static int imports(const layer_look *look, const char *endpoint) {
+static int imports(const runtime_layer_look *look, const char *endpoint) {
     const cJSON *import;
     cJSON_ArrayForEach(import, member(member(look->record, "session"), "imports")) {
         if (look->life == LAYER_READY && cJSON_IsString(import) && strcmp(import->valuestring, endpoint) == 0) {
@@ -40,11 +40,11 @@ int host_is_reached(const launch_session *session, const cJSON *wire, const cJSO
     int serves = 0;
     int reached = endpoint == NULL;
     cJSON_ArrayForEach(other, session->layers) {
-        layer_look look;
-        host_look_at_layer(session, host_layer_identity(other), &look);
+        runtime_layer_look look;
+        runtime_look_at_layer(session->context->state, host_layer_identity(other), &look);
         serves = serves || (other == front && look.life == LAYER_READY);
         reached = reached || (imports(&look, endpoint) && !host_is_unreached_by(&look, language));
-        host_end_look(&look);
+        runtime_end_look(&look);
     }
     return serves && reached;
 }
@@ -52,13 +52,13 @@ int host_is_reached(const launch_session *session, const cJSON *wire, const cJSO
 int host_has_not_joined(const launch_session *session, const cJSON *wire, const cJSON *layer) {
     const char *language = runtime_json_text(layer, "language");
     double replaces = runtime_repair_time(wire, language, "replaces");
-    layer_look front;
+    runtime_layer_look front;
     if (runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
         return 0;
     }
-    int serves = host_look_at_layer(session, host_layer_identity(session->layers->child), &front) &&
+    int serves = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &front) &&
                  front.life == LAYER_READY;
     int has_not = serves && (host_run_of(&front) == replaces || host_is_unreached_by(&front, language));
-    host_end_look(&front);
+    runtime_end_look(&front);
     return has_not;
 }

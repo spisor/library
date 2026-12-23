@@ -15,6 +15,7 @@
 #include "held_secrets.h"
 #include "host_front_door.h"
 #include "host_run_session.h"
+#include "session_view.h"
 #include "log.h"
 #include "platform_key.h"
 #include "processes.h"
@@ -188,6 +189,9 @@ spisor_status runtime_host_run_started(runtime_host_run *run, const weivel_stand
                                   "host's started was not told one outcome per plugin of the plan, in its order",
                                   "pass each plugin's outcome, naming the manifest the plan named and its state");
         return failed_unless_ok(run, status);
+    }
+    if (!runtime_session_view_activated(run, outcomes, outcome_count)) {
+        return failed_unless_ok(run, SPISOR_OUT_OF_MEMORY);
     }
     status = run->mode == WEIVEL_STANDARD_HOST_SERVE && !run->in_process ? publish_serving(run, outcomes, refusal)
                                                                           : SPISOR_OK;

@@ -10,6 +10,8 @@
 #define REPAIRS "repairs"
 #define STATE "state"
 #define ENDS "ends"
+#define CAUSE "cause"
+#define WHY "why"
 #define TEXT "text"
 #define ENDPOINT "endpoint"
 #define MISSED "missed"
@@ -20,6 +22,8 @@
 #define AGAIN_STATE "again"
 #define AWAY_STATE "away"
 #define NO_STATE "none"
+
+static const char *const absence_causes[] = {"given up", "could not start", "left out"};
 
 static const char *const repair_times[] = {"due", "started", "ready", "asked", "until", "replaces"};
 
@@ -100,7 +104,8 @@ static int enter(cJSON *wire, const char *language, const char *state, const cha
     for (size_t index = 0; entry != NULL && index < sizeof repair_times / sizeof *repair_times; index++) {
         cJSON_DeleteItemFromObjectCaseSensitive(entry, repair_times[index]);
     }
-    return entry != NULL && set_text(entry, STATE, state) && set_text(entry, TEXT, text) &&
+    return entry != NULL && set_text(entry, STATE, state) && set_text(entry, CAUSE, NULL) &&
+           set_text(entry, WHY, NULL) && set_text(entry, TEXT, text) &&
            set_endpoint(entry, ENDPOINT, endpoint);
 }
 
@@ -178,8 +183,25 @@ double runtime_repair_probation(int ends) {
     return nth_of(probations, RUNTIME_REPAIR_MOST_ENDS, ends);
 }
 
-int runtime_set_layer_away(cJSON *wire, const char *language, const char *text) {
-    return enter(wire, language, AWAY_STATE, text, NULL);
+int runtime_set_layer_away(cJSON *wire, const char *language, runtime_absence_cause cause, const char *text) {
+    return enter(wire, language, AWAY_STATE, text, NULL) &&
+           set_text(entry_for(wire, language), CAUSE, absence_causes[cause]);
+}
+
+int runtime_set_layer_why(cJSON *wire, const char *language, const char *why) {
+    return set_text(entry_for(wire, language), WHY, why);
+}
+
+const char *runtime_layer_why(const cJSON *wire, const char *language) {
+    return runtime_json_text(runtime_repair_entry(wire, language), WHY);
+}
+
+runtime_absence_cause runtime_layer_cause(const cJSON *wire, const char *language) {
+    const char *cause = runtime_json_text(runtime_repair_entry(wire, language), CAUSE);
+    return cause != NULL && strcmp(cause, absence_causes[RUNTIME_ABSENT_GIVEN_UP]) == 0 ? RUNTIME_ABSENT_GIVEN_UP
+           : cause != NULL && strcmp(cause, absence_causes[RUNTIME_ABSENT_COULD_NOT_START]) == 0
+               ? RUNTIME_ABSENT_COULD_NOT_START
+               : RUNTIME_ABSENT_LEFT_OUT;
 }
 
 int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, const char *text, double due) {

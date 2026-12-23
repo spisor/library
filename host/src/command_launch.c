@@ -173,7 +173,7 @@ static int run_application(launch_session *session, const char *binary, const cJ
     int exit_code = 1;
     int ran = host_run_application(binary, arguments, environment, &watch, &exit_code, &refusal);
     host_finish_own_run(&watched.run);
-    return ran ? exit_code : host_refuse(refusal);
+    return ran ? exit_code : host_refuse_printably(refusal);
 }
 
 static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
@@ -193,11 +193,11 @@ static int run_held(const host_context *context, const char *loader_id, const lo
         return stopped;
     }
     if (!opened) {
-        return host_refuse(refusal);
+        return host_refuse_printably(refusal);
     }
     launch_models models = {{NULL, NULL, NULL}, NULL, NULL, 1, 0};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
-    int code = environment == NULL ? host_refuse(refusal) : run_application(&session, binary, arguments, environment);
+    int code = environment == NULL ? host_refuse_printably(refusal) : run_application(&session, binary, arguments, environment);
     host_take_stops();
     host_learn_sizes(&session, loader, &models);
     host_end_launch_models(&models);
@@ -224,7 +224,7 @@ static int launch(const host_context *context, const char *loader_id, int count,
     cJSON *layers = NULL;
     cJSON *starts = required ? starts_of(context, loader_id, &loader, &layers, &refusal) : NULL;
     cJSON *passed = starts == NULL ? NULL : application_arguments(count, arguments);
-    int code = passed == NULL ? host_refuse(refusal) : run_held(context, loader_id, &loader, layers, binary, starts, passed);
+    int code = passed == NULL ? host_refuse_printably(refusal) : run_held(context, loader_id, &loader, layers, binary, starts, passed);
     cJSON_Delete(passed);
     cJSON_Delete(starts);
     cJSON_Delete(layers);
@@ -241,7 +241,7 @@ int host_command_launch(int count, char **arguments) {
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? launch(&context, arguments[0], count - 1, arguments + 1)
-                                                    : host_refuse(refusal);
+                                                    : host_refuse_printably(refusal);
     host_close_context(&context);
     return code;
 }

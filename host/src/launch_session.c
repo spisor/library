@@ -119,10 +119,11 @@ void host_hold_for_application(launch_session *session, double application) {
         session->application = application;
     }
     if (!held) {
-        const char *parts[3] = {"spisor could not hold the background hosts for the application: ",
-                                refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message"),
-                                "\nfix: " HOLD_FIX "\n"};
-        host_tell(session, parts, 3);
+        const char *parts[2] = {"spisor could not hold the background hosts for the application: ",
+                                refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message")};
+        const char *fix[1] = {"fix: " HOLD_FIX};
+        host_tell(session, parts, 2);
+        host_tell(session, fix, 1);
     }
     cJSON_Delete(refusal);
 }
