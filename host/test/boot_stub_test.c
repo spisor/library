@@ -231,7 +231,7 @@ static int records_no_spisor_host(const void *context) {
 /** Holds the background host for this test's own pid, with no host process recorded yet, as a launcher would. */
 static void hold_for_this_test(const host_world *world) {
     char text[256];
-    snprintf(text, sizeof text, "{\"pid\":null,\"aliveAt\":null,\"checkMilliseconds\":%d,\"holders\":[%d]}",
+    snprintf(text, sizeof text, "{\"pid\":null,\"aliveAt\":null,\"checkMilliseconds\":%d,\"holders\":[%d],\"holderStarts\":[0]}",
              INTERVAL_MILLISECONDS, (int)fixture_process_id());
     write_in(world->base.state, "processes/" BACKGROUND_ID ".json", text);
 }

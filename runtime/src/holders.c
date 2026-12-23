@@ -74,9 +74,21 @@ static int every_holder_is_pid(const cJSON *holders) {
     return 1;
 }
 
+static int every_start_is_number(const cJSON *starts) {
+    const cJSON *start;
+    cJSON_ArrayForEach(start, starts) {
+        if (!cJSON_IsNumber(start)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int is_holders_record(const cJSON *value) {
     const cJSON *holders = cJSON_GetObjectItemCaseSensitive(value, "holders");
-    return cJSON_IsObject(value) && cJSON_IsArray(holders) && every_holder_is_pid(holders);
+    const cJSON *starts = cJSON_GetObjectItemCaseSensitive(value, "holderStarts");
+    return cJSON_IsObject(value) && cJSON_IsArray(holders) && every_holder_is_pid(holders) && cJSON_IsArray(starts) &&
+           cJSON_GetArraySize(starts) == cJSON_GetArraySize(holders) && every_start_is_number(starts);
 }
 
 static int append_holder(runtime_holders_record *record, double holder, double start) {
@@ -98,17 +110,16 @@ static int append_holder(runtime_holders_record *record, double holder, double s
 static int copy_record(const cJSON *value, runtime_holders_record *record) {
     const cJSON *pid = cJSON_GetObjectItemCaseSensitive(value, "pid");
     const cJSON *holders = cJSON_GetObjectItemCaseSensitive(value, "holders");
-    const cJSON *starts = cJSON_GetObjectItemCaseSensitive(value, "holderStarts");
-    const cJSON *start = starts == NULL ? NULL : starts->child;
+    const cJSON *start = cJSON_GetObjectItemCaseSensitive(value, "holderStarts")->child;
     record->pid = is_pid(pid) ? pid->valuedouble : NAN;
     record->alive_at = runtime_number_or_nan(value, "aliveAt");
     record->check_milliseconds = runtime_number_or_nan(value, "checkMilliseconds");
     record->process_start = runtime_number_or_nan(value, "processStart");
     for (const cJSON *holder = holders->child; holder != NULL; holder = holder->next) {
-        if (!append_holder(record, holder->valuedouble, cJSON_IsNumber(start) ? start->valuedouble : 0)) {
+        if (!append_holder(record, holder->valuedouble, start->valuedouble)) {
             return 0;
         }
-        start = start == NULL ? NULL : start->next;
+        start = start->next;
     }
     return 1;
 }
@@ -134,11 +145,12 @@ static cJSON *number_or_null(double value) {
     return isnan(value) ? cJSON_CreateNull() : cJSON_CreateNumber(value);
 }
 
+/** Adds the count numbers as name, all 0 for NULL; 0 when memory runs out. */
 static int add_numbers(cJSON *object, const char *name, const double *numbers, size_t count) {
     cJSON *array = cJSON_AddArrayToObject(object, name);
     int added = array != NULL;
     for (size_t index = 0; added && index < count; index++) {
-        cJSON *number = cJSON_CreateNumber(numbers[index]);
+        cJSON *number = cJSON_CreateNumber(numbers == NULL ? 0 : numbers[index]);
         added = number != NULL && cJSON_AddItemToArray(array, number);
         if (!added) {
             cJSON_Delete(number);
@@ -147,23 +159,13 @@ static int add_numbers(cJSON *object, const char *name, const double *numbers, s
     return added;
 }
 
-static int is_any_start_known(const runtime_holders_record *record) {
-    for (size_t index = 0; record->holder_starts != NULL && index < record->count; index++) {
-        if (record->holder_starts[index] > 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 static cJSON *record_tree(const runtime_holders_record *record) {
     cJSON *object = cJSON_CreateObject();
     int built = object != NULL && runtime_add_owned(object, "pid", number_or_null(record->pid)) &&
                 runtime_add_owned(object, "aliveAt", number_or_null(record->alive_at)) &&
                 runtime_add_owned(object, "checkMilliseconds", number_or_null(record->check_milliseconds)) &&
                 add_numbers(object, "holders", record->holders, record->count) &&
-                (!is_any_start_known(record) ||
-                 add_numbers(object, "holderStarts", record->holder_starts, record->count));
+                add_numbers(object, "holderStarts", record->holder_starts, record->count);
     if (!isnan(record->pid) && !isnan(record->process_start)) {
         built = built && cJSON_AddNumberToObject(object, "processStart", record->process_start) != NULL;
     }

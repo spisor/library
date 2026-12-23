@@ -827,7 +827,7 @@ static void prepare_processes(void) {
     keep_run_path(base.state, "bundles/runs/" BACKGROUND_HOST "/gone.json");
     live_stamp = runtime_now_milliseconds();
     snprintf(prepared_holders, sizeof prepared_holders,
-             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%d,%.0f]}\n",
+             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%d,%.0f],\"holderStarts\":[0,0]}\n",
              (int)fixture_process_id(), live_stamp, (int)fixture_process_id(), GONE_PID);
     write_in(base.state, "processes/" BACKGROUND_HOST ".json", prepared_holders);
     snprintf(live_record, sizeof live_record, "bundles/runs/%s/%d.1-1.json", BACKGROUND_HOST,

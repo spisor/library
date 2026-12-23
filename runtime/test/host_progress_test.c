@@ -1378,12 +1378,13 @@ static child_process start_sleeper(void) {
     return start_child(RUNTIME_BACKGROUND_FIXTURE_PATH, arguments, 1, 0, NULL);
 }
 
-/** Records `pid` as the loader's host, stamped alive at `alive_at`, held by `holders`, a JSON array. */
+/** Records `pid` as the loader's host, stamped alive at `alive_at`, held by `holders`, a JSON array of one at most. */
 static void record_the_host(long pid, int64_t alive_at, const char *holders) {
     char record[200];
     char *path = processes_file(".json");
-    snprintf(record, sizeof record, "{\"pid\":%ld,\"aliveAt\":%lld,\"checkMilliseconds\":%lld,\"holders\":%s}\n",
-             pid, (long long)alive_at, (long long)TURN, holders);
+    snprintf(record, sizeof record,
+             "{\"pid\":%ld,\"aliveAt\":%lld,\"checkMilliseconds\":%lld,\"holders\":%s,\"holderStarts\":%s}\n", pid,
+             (long long)alive_at, (long long)TURN, holders, strcmp(holders, "[]") == 0 ? "[]" : "[0]");
     write_file(path, record);
     spisor_memory_release(path);
 }
@@ -1621,7 +1622,7 @@ static void a_front_door_nobody_holds_serves_the_session_of_an_open_window(void)
     double own = (double)current_process_id();
     runtime_session_place place = {NULL, LOADER, LAYER_LANGUAGE, NULL};
     char holders[96];
-    snprintf(holders, sizeof holders, "{\"holders\": [%.0f]}", own);
+    snprintf(holders, sizeof holders, "{\"holders\": [%.0f], \"holderStarts\": [0]}", own);
     start_host_world("session-let-go");
     place.state = state;
     list_plugin_in("n", LAYER_LANGUAGE);
@@ -1634,7 +1635,7 @@ static void a_front_door_nobody_holds_serves_the_session_of_an_open_window(void)
     runtime_forget_open_window(&place, own);
     write_in(state, "processes/" LOADER ".far.json", holders);
     expect_run_telling(serve_arguments, 2, "n 8", NULL, "beside a window that holds another layer");
-    write_in(state, "processes/" LOADER ".far.json", "{\"holders\": []}");
+    write_in(state, "processes/" LOADER ".far.json", "{\"holders\": [], \"holderStarts\": []}");
     char *notes = runtime_joined(state, "wire/" LOADER ".windows");
     CHECK(runtime_remove_tree(notes) == SPISOR_OK);
     write_in(state, "wire/" LOADER ".windows", "no folder");

@@ -107,8 +107,13 @@ static void finish_case(void) {
 
 static void write_record(const char *pid, const char *alive_at, const char *check, const char *holders) {
     char text[512];
-    snprintf(text, sizeof text, "{\"pid\":%s,\"aliveAt\":%s,\"checkMilliseconds\":%s,\"holders\":%s}\n", pid, alive_at,
-             check, holders);
+    char starts[256] = "0";
+    for (const char *comma = strchr(holders, ','); comma != NULL; comma = strchr(comma + 1, ',')) {
+        strcat(starts, ",0");
+    }
+    snprintf(text, sizeof text,
+             "{\"pid\":%s,\"aliveAt\":%s,\"checkMilliseconds\":%s,\"holders\":%s,\"holderStarts\":[%s]}\n", pid,
+             alive_at, check, holders, strcmp(holders, "[]") == 0 ? "" : starts);
     write_text("processes/" HOST ".json", text);
 }
 
@@ -240,7 +245,9 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     CHECK(back.pid == 41 && back.alive_at == 1000 && back.check_milliseconds == 200 && holders_are(&back, holders, 2));
     runtime_free_holders(&back);
     char *text = read_text("processes/" HOST ".json");
-    check_text(text, "{\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9]}\n", "holders file");
+    check_text(text,
+               "{\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
+               "holders file");
     spisor_memory_release(text);
     finish_case();
 }
@@ -252,7 +259,9 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
     only_pid.pid = 41;
     CHECK(runtime_write_holders(path, &only_pid) == SPISOR_OK);
     char *text = read_text("processes/" HOST ".json");
-    check_text(text, "{\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[]}\n", "pid only");
+    check_text(text,
+               "{\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
+               "pid only");
     spisor_memory_release(text);
     runtime_holders_record none = runtime_no_holders();
     CHECK(runtime_write_holders(path, &none) == SPISOR_OK);
@@ -263,8 +272,13 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
 
 static void it_reads_a_file_that_is_not_a_holders_record_as_empty(void) {
     fresh_state("not-a-record");
-    const char *texts[4] = {"{ not json", "{\"pid\":41,\"holders\":[0]}", "{\"pid\":41,\"holders\":[1.5]}", "[1]"};
-    for (size_t index = 0; index < 4; index++) {
+    const char *texts[6] = {"{ not json",
+                            "{\"pid\":41,\"holders\":[0],\"holderStarts\":[0]}",
+                            "{\"pid\":41,\"holders\":[1.5],\"holderStarts\":[0]}",
+                            "[1]",
+                            "{\"pid\":41,\"holders\":[7]}",
+                            "{\"pid\":41,\"holders\":[7],\"holderStarts\":[]}"};
+    for (size_t index = 0; index < 6; index++) {
         write_text("processes/" HOST ".json", texts[index]);
         runtime_holders_record record = read_record();
         CHECK(isnan(record.pid) && record.count == 0);

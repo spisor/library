@@ -2324,7 +2324,7 @@ static void give_id_on(const host_world *world, const char *identity, long pid) 
     char *folder = runtime_joined(world->base.state, "processes");
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
     snprintf(name, sizeof name, "processes/%s.json", identity);
-    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"holders\":[]}\n", pid,
+    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"holders\":[],\"holderStarts\":[]}\n", pid,
              runtime_now_milliseconds());
     write_in(world->base.state, name, text);
     spisor_memory_release(folder);

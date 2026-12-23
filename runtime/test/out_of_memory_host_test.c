@@ -427,7 +427,7 @@ static void run_importer(const start_case *each, uint64_t attempt, int *failed, 
     uint32_t exit_code = 0;
     char *held = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".json");
     char holders[64];
-    snprintf(holders, sizeof holders, "{\"holders\":[%d]}", (int)current_process_id());
+    snprintf(holders, sizeof holders, "{\"holders\":[%d],\"holderStarts\":[0]}", (int)current_process_id());
     write_file(held, holders);
     keep_front_door_alive();
     start_empty(&plan, sizeof plan);
