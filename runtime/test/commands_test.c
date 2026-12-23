@@ -415,8 +415,12 @@ static void a_name_another_host_holds_is_left_out_and_said(void) {
     CHECK(reverse_host(&place, "beta"));
 }
 
+/** The program's path as a refusal names it, in the system's own separators. */
 static void program_path(const scratch *place, const char *name, char *path, size_t size) {
     snprintf(path, size, "%s/%s" PROGRAM_SUFFIX, place->programs, name);
+    for (char *at = path; RUNTIME_ON_WINDOWS && *at != '\0'; at++) {
+        *at = *at == '/' ? '\\' : *at;
+    }
 }
 
 static void a_program_on_path_is_never_shadowed(void) {
