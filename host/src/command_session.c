@@ -102,13 +102,9 @@ typedef struct kept_application {
     double started;
 } kept_application;
 
-static int is_application_running(const kept_application *application) {
-    return runtime_process_is_alive(application->id) &&
-           (application->started == 0 || runtime_is_process(application->id, application->started));
-}
-
 static void await_the_end_of_application(void *argument) {
-    while (is_application_running(argument)) {
+    const kept_application *application = argument;
+    while (runtime_may_be_process(application->id, application->started)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
     end_the_session();

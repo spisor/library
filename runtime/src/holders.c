@@ -267,9 +267,8 @@ void runtime_free_holders_draft(runtime_holders_draft *draft) {
 }
 
 static int is_holder_running(const runtime_holders_record *record, size_t index) {
-    double start = record->holder_starts == NULL ? 0 : record->holder_starts[index];
-    return runtime_process_is_alive(record->holders[index]) &&
-           (!(start > 0) || runtime_is_process(record->holders[index], start));
+    return runtime_may_be_process(record->holders[index],
+                                  record->holder_starts == NULL ? 0 : record->holder_starts[index]);
 }
 
 void runtime_keep_live_holders(runtime_holders_record *record, double dropped) {

@@ -30,6 +30,9 @@
 #else
 #include <fcntl.h>
 #include <pthread.h>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #define current_process_id() getpid()
@@ -682,6 +685,26 @@ static void it_does_not_take_another_process_for_a_holder_that_had_its_id(void) 
     cJSON_Delete(pruned.tree);
     finish_case();
 }
+
+#if defined(__linux__)
+/** A process out of file descriptors reads no start, which says nothing of whether the holder is another by now. */
+static void it_keeps_a_holder_whose_start_cannot_be_read_now(void) {
+    runtime_holders_record record = runtime_no_holders();
+    struct rlimit before;
+    struct rlimit none;
+    CHECK(runtime_add_holder(&record, self_pid()) && record.holder_starts[0] > 0);
+    CHECK(getrlimit(RLIMIT_NOFILE, &before) == 0);
+    none = before;
+    none.rlim_cur = 0;
+    CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    double read = runtime_process_start(self_pid());
+    runtime_keep_live_holders(&record, NAN);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0);
+    CHECK(read == 0);
+    CHECK(record.count == 1);
+    runtime_free_holders(&record);
+}
+#endif
 
 static void it_starts_a_new_process_when_the_recorded_one_is_dead(void) {
     fresh_state("recorded-dead");
@@ -1388,6 +1411,9 @@ int main(void) {
     it_starts_one_process_for_two_holders_and_stamps_it_alive();
     it_only_drops_the_holder_on_release_and_never_signals_the_host();
     it_does_not_take_another_process_for_a_holder_that_had_its_id();
+#if defined(__linux__)
+    it_keeps_a_holder_whose_start_cannot_be_read_now();
+#endif
     it_starts_a_new_process_when_the_recorded_one_is_dead();
     it_starts_a_fresh_host_when_the_recorded_pid_is_alive_but_its_stamp_is_stale();
     it_keeps_a_host_whose_stamp_is_fresh();

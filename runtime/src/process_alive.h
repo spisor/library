@@ -23,6 +23,12 @@ double runtime_process_start(double pid);
 int runtime_is_process(double pid, double started);
 
 /**
+ * Whether pid runs and is not known to be another process than the one that started at `started`, 0 for not known: one
+ * whose start cannot be read at the moment counts as that one, so nothing ends under it.
+ */
+int runtime_may_be_process(double pid, double started);
+
+/**
  * Ends the process pid hard when it is the one that started at `started`; 1 when it was told to end. `started` is one
  * the process wrote in its own record, or the start that made it answered, never one looked up by pid to end it.
  *
