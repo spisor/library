@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_hint.h"
 #include "cache_folders.h"
 #include "cache_marker.h"
@@ -270,8 +271,22 @@ static spisor_status copy_tree(const char *from, const char *to, const char *pre
     return status;
 }
 
+/** Has the home's active set, made when there is none, hold what is installed as id at version, as an install does. */
+static spisor_status hold_in_set(const char *cache, const char *id, const char *version) {
+    int out_of_memory = 0;
+    char *problem = NULL;
+    cJSON *read = runtime_read_active_set(cache, &out_of_memory);
+    cJSON *set = read != NULL || out_of_memory ? read : cJSON_CreateObject();
+    int held = set != NULL && runtime_put_active_bundle(set, cache, id, version, &out_of_memory) &&
+               runtime_replace_active_set(cache, set, &problem);
+    spisor_status status = held ? SPISOR_OK : problem == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
+    spisor_memory_release(problem);
+    cJSON_Delete(set);
+    return status;
+}
+
 /** Installs the staged item's folder as its version in the cache, marked with every file it holds. */
-static spisor_status place_item(const runtime_testing_prepared_item *item, spisor_refusal *refusal) {
+static spisor_status place_item(const char *cache, const runtime_testing_prepared_item *item, spisor_refusal *refusal) {
     cJSON *hashes = cJSON_CreateObject();
     cJSON *sizes = cJSON_CreateObject();
     spisor_status status = SPISOR_OUT_OF_MEMORY;
@@ -280,6 +295,9 @@ static spisor_status place_item(const runtime_testing_prepared_item *item, spiso
     }
     if (status == SPISOR_OK) {
         status = runtime_cache_write_marker(item->bundle, hashes, sizes);
+    }
+    if (status == SPISOR_OK) {
+        status = hold_in_set(cache, item->id, item->version);
     }
     cJSON_Delete(sizes);
     cJSON_Delete(hashes);
@@ -387,7 +405,11 @@ static spisor_status set_settings(const runtime_testing_layout *layout, const ru
 
 spisor_status runtime_testing_place_install(const runtime_testing_layout *layout,
                                             const runtime_testing_prepared_install *install, spisor_refusal *refusal) {
-    spisor_status status = written(place_bundle(install), "a plugin's bundle cannot be written", refusal);
+    spisor_status placed = place_bundle(install);
+    if (placed == SPISOR_OK) {
+        placed = hold_in_set(layout->cache, install->id, install->version);
+    }
+    spisor_status status = written(placed, "a plugin's bundle cannot be written", refusal);
     return status == SPISOR_OK ? set_settings(layout, install, refusal) : status;
 }
 
@@ -480,7 +502,7 @@ spisor_status runtime_testing_write_home(const runtime_testing_prepared_home *ho
         status = hint_libraries(home, refusal);
     }
     for (size_t index = 0; status == SPISOR_OK && index < home->item_count; index++) {
-        status = place_item(&home->items[index], refusal);
+        status = place_item(home->layout.cache, &home->items[index], refusal);
     }
     for (size_t index = 0; status == SPISOR_OK && index < home->install_count; index++) {
         status = runtime_testing_place_install(&home->layout, &home->installs[index], refusal);

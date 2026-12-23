@@ -1,4 +1,5 @@
 #include "install_ecosystem.h"
+#include "active_set.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -11,16 +12,19 @@
 #include "catalog_time.h"
 #include "file_times.h"
 #include "hosts_layers.h"
+#include "install_draft.h"
 #include "install_entries.h"
+#include "install_finish.h"
 #include "install_gate.h"
 #include "install_hosts.h"
 #include "install_items.h"
-#include "install_references.h"
+#include "install_loaders.h"
 #include "install_report.h"
 #include "install_run.h"
 #include "install_settings.h"
 #include "required_plugins.h"
 #include "install_support.h"
+#include "updates_catalog.h"
 #include "json_service.h"
 #include "platform_key.h"
 #include "plugin_choices.h"
@@ -39,10 +43,12 @@ typedef struct ecosystem {
     runtime_install_run run;
     runtime_install_settings settings;
     char *home;
+    const cJSON *sources;
     const cJSON *defaults;
     const cJSON *requested;
     cJSON *values;
-    cJSON *running;
+    /** What is left to do once the set is in use, as install_finish.h says. */
+    cJSON *unfinished;
     runtime_install_ecosystem_taker take;
     void *taken;
 } ecosystem;
@@ -150,19 +156,12 @@ static int read_catalog(ecosystem *install, const cJSON *sources, cJSON **refusa
     return install->run.catalog != NULL;
 }
 
-static runtime_install_items items_of(ecosystem *install) {
-    runtime_install_items items = {&install->run, install->values, install->running};
-    return items;
+static const cJSON *item_of(const ecosystem *install, const char *id) {
+    return runtime_updates_item(install->run.catalog, id);
 }
 
-static int install_referenced(ecosystem *install, const cJSON *target, const char *kind) {
-    runtime_install_items items = items_of(install);
-    return runtime_install_referenced(&items, RUNTIME_ECOSYSTEM_HOST_ID, target, kind);
-}
-
-static int install_pinned(ecosystem *install, const char *const *ids, size_t count, const char *kind) {
-    runtime_install_items items = items_of(install);
-    return runtime_install_pinned(&items, ids, count, kind);
+static int is_in_draft(const ecosystem *install, const char *id) {
+    return runtime_active_version(install->run.draft, id) != NULL;
 }
 
 /** Whether the catalog lists id as an item of a kind other than plugin, as a pin on a host or a library does. */
@@ -238,37 +237,11 @@ static int needs_enabling(const ecosystem *install, const char *id, const cJSON 
     return (asked || !runtime_install_holds(mentioned, id)) && !runtime_plugin_enabled(install->values, id);
 }
 
-/** Reports refusal, which it deletes, under each of ids; 0 when memory ran out. */
-static int report_each_refused(ecosystem *install, const cJSON *ids, cJSON *refusal) {
-    int reported = runtime_is_refusal(refusal);
-    for (const cJSON *id = ids->child; reported && id != NULL; id = id->next) {
-        reported = runtime_install_report_unavailable(install->run.report, id->valuestring,
-                                                      runtime_json_text(refusal, "message"),
-                                                      runtime_json_text(refusal, "fix"));
-    }
-    cJSON_Delete(refusal);
-    return reported;
-}
-
-/**
- * @implNote One write enables every plugin this install enables, after all of them are installed: which plugins to
- * install is read from the settings, so a repeat after a failure must find them as this install found them or as it
- * left them, never with only some of the plugins enabled.
- */
-static int enable_all(ecosystem *install, const cJSON *enabling) {
-    if (cJSON_GetArraySize(enabling) == 0) {
-        return 1;
-    }
-    cJSON *refusal = NULL;
-    if (!runtime_install_enable_plugins(&install->settings, enabling, "portable", &refusal)) {
-        return report_each_refused(install, enabling, refusal);
-    }
-    cJSON *enabled = cJSON_GetObjectItemCaseSensitive(install->run.report, "enabled");
-    int reported = 1;
-    for (const cJSON *id = enabling->child; reported && id != NULL; id = id->next) {
-        reported = runtime_install_add_text(enabled, id->valuestring);
-    }
-    return reported;
+/** Notes id among the plugins to enable once the set is in use; 0 when memory runs out. */
+static int note_enabling(ecosystem *install, const char *id) {
+    cJSON *enabling = cJSON_GetObjectItemCaseSensitive(install->unfinished, "enable");
+    enabling = enabling != NULL ? enabling : cJSON_AddArrayToObject(install->unfinished, "enable");
+    return enabling != NULL && runtime_install_add_text(enabling, id);
 }
 
 /**
@@ -286,58 +259,75 @@ static int is_hosted(ecosystem *install, const char *id, int *out_of_memory) {
     return hosted && !*out_of_memory;
 }
 
-static int install_plugins(ecosystem *install) {
+/** Stores the plugin of target {id, pin?} when its language has a host; 0 only when memory runs out. */
+static int store_plugin(ecosystem *install, const cJSON *target) {
+    int out_of_memory = 0;
+    if (!is_hosted(install, runtime_json_text(target, "id"), &out_of_memory)) {
+        install->run.is_incomplete = 1;
+        return !out_of_memory;
+    }
+    runtime_install_drafted(&install->run, target, "plugin", &out_of_memory);
+    return !out_of_memory;
+}
+
+static int store_plugins(ecosystem *install) {
     cJSON *targets = plugin_targets(install);
     cJSON *mentioned = targets == NULL ? NULL : mentioned_plugins(install->values, install->run.catalog);
-    cJSON *enabling = mentioned == NULL ? NULL : cJSON_CreateArray();
-    int installed = enabling != NULL;
-    for (const cJSON *target = installed ? targets->child : NULL; installed && target != NULL; target = target->next) {
+    int stored = mentioned != NULL;
+    const cJSON *target;
+    cJSON_ArrayForEach(target, targets) {
         const char *id = runtime_json_text(target, "id");
-        int out_of_memory = 0;
-        if (!is_hosted(install, id, &out_of_memory)) {
-            installed = !out_of_memory;
-            continue;
-        }
-        installed = install_referenced(install, target, "plugin") &&
-                    (!cJSON_HasObjectItem(install->running, id) || !needs_enabling(install, id, mentioned) ||
-                     runtime_install_add_text(enabling, id));
+        stored = stored && store_plugin(install, target) &&
+                 (!is_in_draft(install, id) || !needs_enabling(install, id, mentioned) || note_enabling(install, id));
     }
-    installed = installed && enable_all(install, enabling);
-    cJSON_Delete(enabling);
     cJSON_Delete(mentioned);
     cJSON_Delete(targets);
-    return installed;
+    return stored;
 }
 
-static int record_sources(ecosystem *install, const cJSON *sources) {
-    cJSON *refusal = NULL;
-    return runtime_install_record_sources(&install->settings, sources, &refusal) ||
-           (refusal != NULL && runtime_install_report_refusal(install->run.report, "catalog", refusal));
+static int is_text(const char *text, const char *expected) {
+    return text != NULL && strcmp(text, expected) == 0;
 }
 
-static int write_hint(ecosystem *install, const char *host_id, const char *const *libraries, size_t count) {
-    runtime_install_items items = items_of(install);
-    return runtime_install_write_hint(&items, host_id, libraries, count);
-}
-
-static int register_ecosystem_host(ecosystem *install) {
-    const char *version = runtime_json_text(install->running, RUNTIME_ECOSYSTEM_HOST_ID);
-    cJSON *refusal = NULL;
-    const char *libraries[1] = {RUNTIME_LIBRARY_ID};
-    if (version != NULL && !runtime_install_register_own_host(install->run.places, RUNTIME_ECOSYSTEM_HOST_ID, version, NULL, &refusal) &&
-        !(refusal != NULL && runtime_install_report_refusal(install->run.report, RUNTIME_ECOSYSTEM_HOST_ID, refusal))) {
-        return 0;
+/** Stores id, in use already and of kind, as the catalog lists it now; 0 only when memory runs out. */
+static int store_again(ecosystem *install, const char *id, const char *kind) {
+    if (!is_text(kind, "plugin")) {
+        return runtime_install_pinned_one(&install->run, id, kind);
     }
-    return write_hint(install, RUNTIME_ECOSYSTEM_HOST_ID, libraries, 1);
+    int out_of_memory = 0;
+    if (!is_hosted(install, id, &out_of_memory)) {
+        install->run.is_incomplete = 1;
+        return !out_of_memory;
+    }
+    return runtime_install_pinned_one(&install->run, id, kind);
+}
+
+/**
+ * Stores every other plugin, language host, interface and library in use, so that the whole set moves together and none
+ * is left at a version written for the hosts before.
+ *
+ * @implNote What only names what each host boots, as a set without items does, says nothing of an interface or a
+ * language host no plugin here needs, so those are left out unless the draft holds what they boot.
+ */
+static int store_in_use(ecosystem *install) {
+    const cJSON *used;
+    int stored = 1;
+    cJSON_ArrayForEach(used, install->run.in_use) {
+        const char *kind = runtime_json_text(item_of(install, used->string), "kind");
+        int is_booted = cJSON_HasObjectItem(cJSON_GetObjectItemCaseSensitive(install->run.draft, "hosts"),
+                                            used->string);
+        int is_wanted = is_text(kind, "plugin") || is_text(kind, "library") ||
+                        (is_booted && (is_text(kind, "language-host") || is_text(kind, "interface")));
+        if (stored && is_wanted && !cJSON_HasObjectItem(install->run.stored, used->string)) {
+            stored = store_again(install, used->string, kind);
+        }
+    }
+    return stored;
 }
 
 static const char *item_member(const ecosystem *install, const char *id, const char *member) {
     return runtime_json_text(
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(install->run.catalog, "items"), id), member);
-}
-
-static int is_text(const char *text, const char *expected) {
-    return text != NULL && strcmp(text, expected) == 0;
 }
 
 /**
@@ -356,8 +346,8 @@ static int add_language(const ecosystem *install, cJSON *languages, const char *
 }
 
 /**
- * The languages whose host this install installs: each one a plugin installed now or a loader's required plugin is
- * written in, as an array of texts; NULL when memory runs out.
+ * The languages whose host this install stores: each one a plugin of the draft is written in, as an array of texts;
+ * NULL when memory runs out.
  *
  * @implNote A loader's in-process entry runs its front door's layer, the language of its first required plugin or
  * else of the plugins it enables, so its host comes with that plugin and an entry needs no host of its own.
@@ -365,13 +355,9 @@ static int add_language(const ecosystem *install, cJSON *languages, const char *
 static cJSON *hosted_languages(const ecosystem *install) {
     cJSON *languages = cJSON_CreateArray();
     int built = languages != NULL;
-    for (const cJSON *version = built ? install->running->child : NULL; built && version != NULL;
-         version = version->next) {
-        built = add_language(install, languages, runtime_plugin_language(install->run.catalog, version->string));
-    }
-    for (const cJSON *plugin = built ? install->run.required_plugins->child : NULL; built && plugin != NULL;
-         plugin = plugin->next) {
-        built = add_language(install, languages, runtime_plugin_language(install->run.catalog, plugin->string));
+    const cJSON *item;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(install->run.draft, "items")) {
+        built = built && add_language(install, languages, runtime_plugin_language(install->run.catalog, item->string));
     }
     if (!built) {
         cJSON_Delete(languages);
@@ -380,16 +366,17 @@ static cJSON *hosted_languages(const ecosystem *install) {
     return languages;
 }
 
-/** Whether a host installed now, a language host or a background host, starts on the JavaScript runtime. */
-static int starts_javascript(const ecosystem *install, const cJSON *background) {
-    for (const cJSON *version = install->running->child; version != NULL; version = version->next) {
-        if (is_text(item_member(install, version->string, "kind"), "language-host") &&
-            is_text(item_member(install, version->string, "runtime"), RUNTIME_LAYER_JAVASCRIPT)) {
+/** Whether a host of the draft, a language host or a background host, starts on the JavaScript runtime. */
+static int starts_javascript(const ecosystem *install) {
+    const cJSON *item;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(install->run.draft, "items")) {
+        if (is_text(item_member(install, item->string, "kind"), "language-host") &&
+            is_text(item_member(install, item->string, "runtime"), RUNTIME_LAYER_JAVASCRIPT)) {
             return 1;
         }
     }
-    for (const cJSON *id = background->child; id != NULL; id = id->next) {
-        if (is_text(item_member(install, id->valuestring, "runtime"), RUNTIME_LAYER_JAVASCRIPT)) {
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(install->unfinished, "background")) {
+        if (is_text(item_member(install, runtime_json_text(item, "id"), "runtime"), RUNTIME_LAYER_JAVASCRIPT)) {
             return 1;
         }
     }
@@ -397,28 +384,28 @@ static int starts_javascript(const ecosystem *install, const cJSON *background) 
 }
 
 /**
- * @implNote A language's host and forebay-library come only with a plugin written in that language. forebay-library comes with every language host because any plugin
- * it runs may consume the services the host offers from it.
+ * @implNote A language's host and forebay-library come only with a plugin written in that language. forebay-library
+ * comes with every language host because any plugin it runs may consume the services the host offers from it.
  */
-static int install_language_hosts(ecosystem *install) {
-    static const char *const library_ids[1] = {RUNTIME_FOREBAY_LIBRARY_ID};
+static int store_language_hosts(ecosystem *install) {
     cJSON *languages = hosted_languages(install);
-    int installed = languages != NULL &&
-                    (cJSON_GetArraySize(languages) == 0 || install_pinned(install, library_ids, 1, "library"));
-    for (const cJSON *language = installed ? languages->child : NULL; installed && language != NULL;
-         language = language->next) {
-        runtime_install_items items = items_of(install);
-        installed = runtime_install_language_host(&items, language->valuestring);
+    int stored = languages != NULL && (cJSON_GetArraySize(languages) == 0 ||
+                                       runtime_install_pinned_one(&install->run, RUNTIME_FOREBAY_LIBRARY_ID,
+                                                                  "library"));
+    const cJSON *language;
+    cJSON_ArrayForEach(language, languages) {
+        stored = stored && runtime_install_language_host(&install->run, language->valuestring);
     }
     cJSON_Delete(languages);
-    return installed;
+    return stored;
 }
 
-/** Has the next start boot what this install stored, then acquires Node, whose pin the hosts hinted now carry. */
-static int switch_to_stored(ecosystem *install, const cJSON *background) {
-    runtime_install_items items = items_of(install);
-    return runtime_install_switch_hints(&items) &&
-           (!starts_javascript(install, background) || runtime_install_acquire_javascript(&install->run));
+/** Finds the Node the hosts of the draft pin when one starts on it, noting it to be used once they are in use. */
+static int store_javascript(ecosystem *install) {
+    return !starts_javascript(install) ||
+           (runtime_install_acquire_javascript(&install->run) &&
+            runtime_install_copy_into(install->unfinished, "javascript",
+                                      cJSON_GetObjectItemCaseSensitive(install->run.report, "javascript")));
 }
 
 /** Reports that two interface items or more are listed and none is chosen, naming each; 0 when memory runs out. */
@@ -437,22 +424,22 @@ static int report_unchosen(ecosystem *install, const cJSON *ids) {
     return reported;
 }
 
-/** Installs the interface item id and writes its hint; 0 only when memory runs out. */
-static int install_chosen_interface(ecosystem *install, const char *id) {
+/** Stores the interface item id, which boots runtime; 0 only when memory runs out. */
+static int store_chosen_interface(ecosystem *install, const char *id) {
     static const char *const libraries[1] = {RUNTIME_LIBRARY_ID};
-    const char *ids[1] = {id};
-    return install_pinned(install, ids, 1, "interface") && write_hint(install, id, libraries, 1);
+    return runtime_install_pinned_one(&install->run, id, "interface") &&
+           runtime_draft_boot(&install->run, id, libraries, 1);
 }
 
 /**
- * Installs the interface spisor-host's `interface` setting names, none for `none`, else the catalog's one interface
+ * Stores the interface spisor-host's `interface` setting names, none for `none`, else the catalog's one interface
  * item; an install with none is headless. 0 only when memory runs out.
  */
 static int install_interface(ecosystem *install) {
     runtime_interface_choice choice = runtime_choose_interface(install->values, install->run.catalog);
     int done = choice.kind == RUNTIME_INTERFACE_HEADLESS;
     if (choice.kind == RUNTIME_INTERFACE_CHOSEN) {
-        done = install_chosen_interface(install, choice.id);
+        done = store_chosen_interface(install, choice.id);
     } else if (choice.kind == RUNTIME_INTERFACE_UNCHOSEN) {
         done = report_unchosen(install, choice.listed);
     }
@@ -460,47 +447,59 @@ static int install_interface(ecosystem *install) {
     return done;
 }
 
-static int record_run(ecosystem *install) {
-    cJSON *refusal = NULL;
-    return runtime_install_replace_run(install->run.state, RUNTIME_ECOSYSTEM_HOST_ID, install->running, &refusal) ||
-           (refusal != NULL && runtime_install_report_refusal(install->run.report, RUNTIME_ECOSYSTEM_HOST_ID, refusal));
-}
-
 static int take_report(ecosystem *install) {
     return install->take == NULL || install->take(install->run.report, install->taken) == SPISOR_OK;
 }
 
-static int unavailable_count(const ecosystem *install) {
-    return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(install->run.report, "unavailable"));
+/** Has the set keep only what is left, with the report taken first, and taken again when a refusal adds to it. */
+static int settle_taken(ecosystem *install, const cJSON *left) {
+    cJSON *refusal = NULL;
+    return take_report(install) &&
+           (runtime_settle_unfinished(&install->run, install->unfinished, left, &refusal) ||
+            (refusal != NULL &&
+             runtime_install_report_refusal(install->run.report, RUNTIME_ECOSYSTEM_HOST_ID, refusal) &&
+             take_report(install)));
 }
 
-/** Records the run with the report taken first, and taken again when the record's refusal adds to it. */
-static int record_run_taken(ecosystem *install) {
-    int before = unavailable_count(install);
-    return take_report(install) && record_run(install) && (unavailable_count(install) == before || take_report(install));
+/** Does what stands in the set as unfinished, now that it is in use. */
+static int finish(ecosystem *install) {
+    cJSON *left = NULL;
+    int finished = runtime_finish_steps(&install->run, install->unfinished, &left) && settle_taken(install, left);
+    cJSON_Delete(left);
+    return finished;
 }
 
-static int install_all(ecosystem *install, const cJSON *sources, cJSON **refusal) {
-    static const char *const host_ids[1] = {RUNTIME_ECOSYSTEM_HOST_ID};
-    static const char *const library_ids[1] = {RUNTIME_LIBRARY_ID};
-    install->values = read_catalog(install, sources, refusal)
+/** Stores every item of the set beside the installed ones, none of which is touched; 0 only when memory runs out. */
+static int store_all(ecosystem *install) {
+    static const char *const libraries[1] = {RUNTIME_LIBRARY_ID};
+    runtime_install_run *run = &install->run;
+    return runtime_install_pinned_one(run, RUNTIME_ECOSYSTEM_HOST_ID, "host") &&
+           runtime_install_pinned_one(run, RUNTIME_LIBRARY_ID, "library") &&
+           runtime_draft_boot(run, RUNTIME_ECOSYSTEM_HOST_ID, libraries, 1) && store_plugins(install) &&
+           runtime_install_store_loaders(run, install->unfinished) && store_in_use(install) &&
+           store_language_hosts(install) && install_interface(install) && store_javascript(install);
+}
+
+/** Notes what every finish needs from this call: the sources, the applications settled and the names approved. */
+static int note_call(ecosystem *install) {
+    return runtime_install_copy_into(install->unfinished, "sources", install->sources) &&
+           runtime_install_copy_into(install->unfinished, "applications",
+                                     cJSON_GetObjectItemCaseSensitive(install->run.report, "applications")) &&
+           runtime_install_copy_into(install->unfinished, "approvedCommands", install->run.approved_commands);
+}
+
+static int install_all(ecosystem *install, cJSON **refusal) {
+    install->values = read_catalog(install, install->sources, refusal)
                           ? runtime_install_settings_values(&install->settings, 1, 1, refusal)
                           : NULL;
-    if (install->values == NULL || !runtime_may_install(&install->run, install->values, refusal) ||
-        !runtime_install_resolve_applications(&install->run, refusal)) {
+    install->run.values = install->values;
+    if (install->values == NULL || !runtime_may_install(&install->run, refusal) ||
+        !runtime_start_draft(&install->run, refusal) ||
+        !runtime_install_resolve_applications(&install->run, refusal) || !note_call(install) || !store_all(install)) {
         return 0;
     }
-    install->run.hints = cJSON_CreateObject();
-    if (install->run.hints == NULL || !install_pinned(install, host_ids, 1, "host") ||
-        !install_pinned(install, library_ids, 1, "library") || !install_plugins(install) ||
-        !record_sources(install, sources) || !register_ecosystem_host(install)) {
-        return 0;
-    }
-    cJSON *background = runtime_install_loaders(&install->run);
-    int done = background != NULL && install_language_hosts(install) && install_interface(install) &&
-               switch_to_stored(install, background) && record_run_taken(install);
-    cJSON_Delete(background);
-    return done;
+    runtime_switch outcome = runtime_switch_to_draft(&install->run, install->unfinished);
+    return outcome == RUNTIME_SWITCHED ? finish(install) : outcome == RUNTIME_STAYED && take_report(install);
 }
 
 static int read_request(const runtime_install_ecosystem_request *request, ecosystem *install) {
@@ -559,22 +558,19 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     install.settings.home = install.home;
     install.settings.portable = install.run.portable;
     install.settings.state = install.run.state;
+    install.sources = request->sources;
     install.run.report = runtime_install_new_report();
-    install.running = cJSON_CreateObject();
-    install.run.required_plugins = cJSON_CreateObject();
-    int done = install.home != NULL && install.run.report != NULL && install.running != NULL &&
-               install.run.required_plugins != NULL &&
-               install_all(&install, request->sources, refusal);
+    install.unfinished = cJSON_CreateObject();
+    int done = install.home != NULL && install.run.report != NULL && install.unfinished != NULL &&
+               install_all(&install, refusal);
     cJSON *report = done ? install.run.report : NULL;
     if (!done) {
         cJSON_Delete(install.run.report);
     }
-    cJSON_Delete(install.running);
-    cJSON_Delete(install.run.required_plugins);
-    cJSON_Delete(install.run.hints);
+    runtime_end_draft(&install.run);
+    cJSON_Delete(install.unfinished);
     cJSON_Delete(install.values);
     cJSON_Delete(install.run.catalog);
     spisor_memory_release(install.home);
     return report;
 }
-

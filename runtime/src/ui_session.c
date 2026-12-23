@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_locate.h"
 #include "cache_refusal.h"
 #include "catalog_answer.h"
@@ -15,9 +15,11 @@
 #include "setting_value.h"
 #include "allocation.h"
 #include "spisor/definition.h"
+#include "front_door_choices.h"
 #include "json_members.h"
 
 #define MANIFEST_FIX "repair the manifest, or install the plugin again"
+#define LEFT_OUT_FIX "nothing has to be done; switch it off for this application to take this line away"
 #define NOT_INSTALLED_FIX "install it"
 #define UNDESCRIBED_DETAIL "it cannot be drawn, and what refused it gave no reason"
 #define UNDESCRIBED_FIX "install it again"
@@ -223,6 +225,24 @@ static int add_uninstalled(cJSON *problems, const runtime_loader_layers *layers)
     return added;
 }
 
+/** Adds to problems each enabled plugin that is the front door of another application; 0 when memory runs out. */
+static int add_left_out(cJSON *problems, const runtime_loader_layers *layers) {
+    const cJSON *choice;
+    cJSON_ArrayForEach(choice, cJSON_GetObjectItemCaseSensitive(layers->settings, "plugins")) {
+        if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, RUNTIME_LEFT_OUT))) {
+            continue;
+        }
+        const char *parts[2] = {choice->string, " serves another application and runs only in its sessions"};
+        char *detail = runtime_cache_text(parts, 2);
+        int added = detail != NULL && add_problem(problems, choice->string, NULL, detail, LEFT_OUT_FIX);
+        spisor_memory_release(detail);
+        if (!added) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static const cJSON *items_of(const cJSON *catalog) {
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(catalog, "items");
     return cJSON_IsObject(items) ? items->child : NULL;
@@ -302,7 +322,7 @@ static int add_groups(cJSON *session, const cJSON *plugins, const cJSON *problem
     cJSON *detected = cJSON_AddArrayToObject(session, "detected");
     cJSON *available = cJSON_AddArrayToObject(session, "available");
     int groups = installed != NULL && detected != NULL && available != NULL;
-    cJSON *cached = groups ? runtime_cache_installed_bundles(cache) : NULL;
+    cJSON *cached = groups ? runtime_active_versions(cache, layers->settings, layers->catalog) : NULL;
     const cJSON *plugin;
     const cJSON *item;
     int added = cached != NULL;
@@ -432,7 +452,7 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
     cJSON *problems = cJSON_CreateArray();
     int built = session != NULL && problems != NULL &&
                 add_plugins(session, problems, layers, cache, runtime_json_text(places, "portable")) &&
-                add_uninstalled(problems, layers) &&
+                add_uninstalled(problems, layers) && add_left_out(problems, layers) &&
                 cJSON_AddStringToObject(session, "host", host_id) != NULL &&
                 cJSON_AddStringToObject(session, "home", runtime_json_text(layers->registration, "home")) != NULL &&
                 runtime_add_owned(session, "places", cJSON_Duplicate(places, 1)) &&

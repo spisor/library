@@ -192,7 +192,8 @@ set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_
 
 set(runtime_cache_sources src/active_set.c src/boot_hint.c src/cache.c src/cache_damaged.c src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c src/cache_refusal.c src/cache_store.c src/cache_sweep.c
-    src/host_references.c src/node_json_file.c src/platform_key.c src/process_alive.c src/run_records.c src/run_result.c
+    src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c src/process_alive.c
+    src/run_records.c src/run_result.c
     src/alive_stamp.c src/definition_host_target.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)
@@ -209,7 +210,8 @@ set_target_properties(runtime_cache_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
     set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/action_setting.c src/exposed_input.c src/ready_inputs.c src/session_list.c src/session_open.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
     src/front_door_choices.c src/front_door_listing.c src/front_door_models.c src/front_door_window.c
-    src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c src/updates_recorded.c src/updates_rollback.c src/version_map.c)
+    src/active_versions.c src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c
+    src/updates_recorded.c src/updates_rollback.c src/version_map.c)
 add_library(runtime_updates OBJECT ${runtime_updates_sources})
 target_link_libraries(runtime_updates PUBLIC runtime_objects)
 target_include_directories(runtime_updates PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -266,7 +268,7 @@ spisor_strict_warnings(runtime_ui)
 
 set(runtime_install_sources src/boot_place.c src/boot_stub.c src/install_application.c src/install_applications.c
     src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/install_hosts.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
-    src/install_references.c
+    src/install_draft.c src/install_finish.c src/install_in_use.c src/install_references.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
     src/action_cancel.c src/process_run.c src/utf8_text.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 if(NOT WIN32)

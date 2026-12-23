@@ -75,7 +75,7 @@ static void start_world(const char *label) {
     list_language_host("fixture-one", "native");
     list_plugin("a", "1.0.0", "1.0.0");
     write_catalog();
-    mark_installed("bundles", "a", "1.0.0");
+    use("a", "1.0.0");
 }
 
 static void write_tree(const char *base, const char *rest, cJSON *tree) {
@@ -473,8 +473,7 @@ static void the_identity_version_is_the_one_the_plan_runs(void) {
     start_world("start-identity-version");
     register_test_host("1.0.0");
     enable_plugin_a();
-    record_references(TEST_HOST, "{\"run\":{\"" TEST_HOST "\":\"1.0.0\"},\"next\":{\"" TEST_HOST "\":\"2.0.0\"}}");
-    mark_installed("bundles", TEST_HOST, "2.0.0");
+    use(TEST_HOST, "2.0.0");
     catalog_answer started = start_host(1);
     expect_success(started, "identity version");
     check_text(text_at(value_at(started.tree, "plan/run"), TEST_HOST), "2.0.0", "switched run");
@@ -499,30 +498,20 @@ static cJSON *start_in_process(void) {
 
 /**
  * A second in-process host in one home, as a second OpenCode starts, reuses the run the first recorded while the
- * first's run record is live, and leaves a version scheduled since then for the next session start to apply.
+ * first's run record is live, whatever the set in use holds by then.
  */
-static void a_second_in_process_start_reuses_the_live_run_beside_a_scheduled_version(void) {
+static void a_second_in_process_start_reuses_the_live_run_beside_a_newer_set(void) {
     start_world("start-in-process-twice");
     register_test_host("1.0.0");
     enable_plugin_a();
-    record_references(TEST_HOST, "{\"run\":{\"" TEST_HOST "\":\"1.0.0\"},\"next\":{}}");
-    mark_installed("bundles", TEST_HOST, "2.0.0");
+    use(TEST_HOST, "1.0.0");
     cJSON *first = start_in_process();
     CHECK(cJSON_IsFalse(value_at(first, "reusedRecordedRun")));
-    check_text(text_at(value_at(first, "plan/run"), TEST_HOST), "1.0.0", "the first runs the recorded version");
-    cJSON *scheduled = cJSON_CreateObject();
-    cJSON_AddItemToObject(scheduled, "run", cJSON_Duplicate(value_at(first, "plan/run"), 1));
-    cJSON_AddItemToObject(scheduled, "next", parsed("{\"" TEST_HOST "\":\"2.0.0\"}"));
-    char *references = cJSON_PrintUnformatted(scheduled);
-    record_references(TEST_HOST, references);
-    cJSON_free(references);
-    cJSON_Delete(scheduled);
+    check_text(text_at(value_at(first, "plan/run"), TEST_HOST), "1.0.0", "the first runs the version in use");
+    use(TEST_HOST, "2.0.0");
     cJSON *second = start_in_process();
     CHECK(cJSON_IsTrue(value_at(second, "reusedRecordedRun")));
     check_text(text_at(value_at(second, "plan/run"), TEST_HOST), "1.0.0", "the second reuses the running version");
-    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
-    expect_json(recorded.next, "{\"" TEST_HOST "\":\"2.0.0\"}", "the scheduled version left for a session start");
-    runtime_free_host_references(&recorded);
     cJSON_Delete(first);
     cJSON_Delete(second);
     finish_base();
@@ -564,7 +553,7 @@ static void install_granted_plugin(const char *id, const char *language, const c
     list_plugin(id, "1.0.0", "1.0.0");
     cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog_items, id);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(language));
-    mark_installed("bundles", id, "1.0.0");
+    use(id, "1.0.0");
     snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"1.0.0\",\"capabilities\":%s%s%s%s%s}", id,
              capabilities, actions == NULL ? "" : ",\"actions\":", actions == NULL ? "" : actions,
              access == NULL ? "" : ",\"access\":", access == NULL ? "" : access);
@@ -831,8 +820,8 @@ static void an_action_start_of_a_consumer_plans_its_provider_too(void) {
 /** A window runs the proxy and plugin-stub at 0.9.0, 1.0.0 of both waits, and the provider was installed since. */
 static char *lay_out_open_window(const char *label) {
     lay_out_proxy_world(label);
-    mark_installed("bundles", "proxy", "0.9.0");
-    mark_installed("bundles", "plugin-stub", "0.9.0");
+    use("proxy", "0.9.0");
+    use("plugin-stub", "0.9.0");
     record_references(TEST_HOST, SESSION_REFERENCES);
     cJSON *run = parsed(SESSION_RUN);
     char *live = written_run_record(state, TEST_HOST, run, RUNTIME_DEFAULT_CHECK_MILLISECONDS);
@@ -1017,8 +1006,7 @@ static void an_action_of_a_plugin_in_the_other_layer_is_refused_naming_its_layer
  */
 static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     lay_out_two_layers("start-one-apply");
-    record_references(TEST_HOST, "{\"run\":{\"" TEST_HOST "\":\"1.0.0\"},\"next\":{\"" TEST_HOST "\":\"2.0.0\"}}");
-    mark_installed("bundles", TEST_HOST, "2.0.0");
+    record_references(TEST_HOST, "{\"run\":{\"scripted\":\"0.9.0\"},\"next\":{}}");
     catalog_answer front = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
     expect_success(front, "the front door's session start");
     CHECK(is_false_at(front.tree, "reusedRecordedRun"));
@@ -1034,7 +1022,7 @@ static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     check_text(text_at(value_at(other, "plan/run"), "fixture-one-host"), "3.0.0", "its own layer item");
     expect_member_json(other, "plan/plugins", "{\"compiled\":\"1.0.0\"}", "its own layer's plugins");
     runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
-    expect_json(recorded.rollback, "{\"" TEST_HOST "\":\"1.0.0\"}", "the front door's rollback kept");
+    expect_json(recorded.rollback, "{\"scripted\":\"0.9.0\"}", "the front door's rollback kept");
     check_text(text_at(recorded.run, "typescript-host"), "2.0.0", "the front door's run kept");
     runtime_free_host_references(&recorded);
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(other, "plan"));
@@ -1949,7 +1937,7 @@ int main(void) {
     a_non_session_start_answers_no_timers();
     a_start_writes_no_hint_for_the_registered_host();
     the_identity_version_is_the_one_the_plan_runs();
-    a_second_in_process_start_reuses_the_live_run_beside_a_scheduled_version();
+    a_second_in_process_start_reuses_the_live_run_beside_a_newer_set();
     a_refused_session_start_publishes_its_refusal();
     a_refused_non_session_start_publishes_nothing();
     a_session_start_applies_updates();

@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_refusal.h"
 #include "config.h"
 #include "registry.h"
@@ -79,8 +79,8 @@ static cJSON *not_enabled(const char *portable, const char *id, const char *load
 int runtime_check_required_plugins(const char *cache, const char *portable, const char *loader_id,
                                    const char *loader_home, const cJSON *standard, cJSON **refusal) {
     const cJSON *required = cJSON_GetObjectItemCaseSensitive(standard, "plugins");
-    cJSON *bundles = runtime_cache_installed_bundles(cache);
     cJSON *settings = runtime_ecosystem_settings_values(loader_home, portable, refusal);
+    cJSON *bundles = settings == NULL ? NULL : runtime_active_versions(cache, settings, NULL);
     int fine = bundles != NULL && settings != NULL;
     for (const cJSON *id = fine && required != NULL ? required->child : NULL; fine && id != NULL; id = id->next) {
         plugin_presence presence = presence_of(cache, bundles, id->valuestring);

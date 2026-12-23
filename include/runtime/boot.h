@@ -2,12 +2,11 @@
 #define RUNTIME_PUBLIC_BOOT_H
 
 /**
- * @file
- * runtime's `boot` service: the boot hint cache/hosts/<host id>.json that names the libraries and the host version
- * the next start of a host boots, and the native executable that version runs as. A size-prefixed struct is read only
- * up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the call; what an answer or a refusal
- * points at is the provider's until the release for its kind. A place is a directory's path, a host id a plain file
- * name, and a platform a key such as linux-x64, this machine's for NULL.
+ * @file runtime's `boot` service: the boot hint, what cache/hosts/spisor-host.json, the one record of the set in use,
+ * names as the libraries and the version each host boots, and the native executable that version runs as. A
+ * size-prefixed struct is read only up to its `size`. Text the caller hands in is NUL-terminated UTF-8 borrowed for the
+ * call; what an answer or a refusal points at is the provider's until the release for its kind. A place is a
+ * directory's path, a host id a plain file name, and a platform a key such as linux-x64, this machine's for NULL.
  */
 
 #include <stddef.h>

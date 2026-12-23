@@ -11,6 +11,7 @@
 #include "host_path.h"
 #include "install_run.h"
 #include "json_members.h"
+#include "json_service.h"
 #include "node_json_file.h"
 #include "spisor/file.h"
 #include "spisor/json_write.h"
@@ -103,15 +104,89 @@ char *runtime_content_of(const char *directory, int *out_of_memory) {
     return content;
 }
 
-int runtime_holds_active_bundle(const char *cache, const cJSON *set, const char *id, int *out_of_memory) {
+/** Puts {version, content} for id into set's items; 0 when memory runs out. */
+static int put_item(cJSON *set, const char *id, const char *version, const char *content) {
+    cJSON *items = cJSON_GetObjectItemCaseSensitive(set, "items");
+    items = items != NULL ? items : cJSON_AddObjectToObject(set, "items");
+    cJSON *item = items == NULL ? NULL : cJSON_CreateObject();
+    int built = item != NULL && cJSON_AddStringToObject(item, "version", version) != NULL &&
+                cJSON_AddStringToObject(item, "content", content) != NULL;
+    if (!built) {
+        cJSON_Delete(item);
+        return 0;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(items, id);
+    return runtime_add_owned(items, id, item);
+}
+
+/** The content of cache/libraries/<id>/<version>/<platform>, as runtime_content_of. */
+static char *library_content(const char *cache, const char *id, const char *version, const char *platform,
+                             int *out_of_memory) {
+    const char *segments[5] = {cache, "libraries", id, version, platform};
+    char *directory = runtime_joined_segments(segments, 5);
+    char *content = directory == NULL ? NULL : runtime_content_of(directory, out_of_memory);
+    *out_of_memory = *out_of_memory || directory == NULL;
+    spisor_memory_release(directory);
+    return content;
+}
+
+/** The content of id at version, a bundle or, with platform not NULL, a library; NULL when neither is installed. */
+static char *installed_content(const char *cache, const char *id, const char *version, const char *platform,
+                               int *out_of_memory) {
+    *out_of_memory = 0;
+    char *directory = runtime_cache_bundle_directory(cache, id, version, out_of_memory);
+    if (directory == NULL) {
+        return NULL;
+    }
+    char *content = runtime_content_of(directory, out_of_memory);
+    spisor_memory_release(directory);
+    return content != NULL || *out_of_memory || platform == NULL
+               ? content
+               : library_content(cache, id, version, platform, out_of_memory);
+}
+
+int runtime_put_active_item(cJSON *set, const char *cache, const char *id, const char *version, const char *platform,
+                            int *out_of_memory) {
+    char *content = installed_content(cache, id, version, platform, out_of_memory);
+    int put = content != NULL && put_item(set, id, version, content);
+    *out_of_memory = *out_of_memory || (content != NULL && !put);
+    spisor_memory_release(content);
+    return put;
+}
+
+int runtime_put_active_bundle(cJSON *set, const char *cache, const char *id, const char *version, int *out_of_memory) {
+    return runtime_put_active_item(set, cache, id, version, NULL, out_of_memory);
+}
+
+spisor_status runtime_activate_bundle(const char *cache, const char *id, const char *version) {
+    int out_of_memory = 0;
+    char *problem = NULL;
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
+    if (set == NULL) {
+        return out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    }
+    spisor_status status = SPISOR_OK;
+    if (!runtime_put_active_bundle(set, cache, id, version, &out_of_memory)) {
+        status = out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
+    } else if (!runtime_replace_active_set(cache, set, &problem)) {
+        status = problem == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
+    }
+    spisor_memory_release(problem);
+    cJSON_Delete(set);
+    return status;
+}
+
+int runtime_holds_active_item(const char *cache, const cJSON *set, const char *id, const char *platform,
+                              int *out_of_memory) {
     const char *version = runtime_active_version(set, id);
     const char *recorded = runtime_json_text(item_of(set, id), "content");
-    char *directory = version == NULL ? NULL : runtime_cache_bundle_directory(cache, id, version, out_of_memory);
-    int out_of_memory_reading = 0;
-    char *content = directory == NULL ? NULL : runtime_content_of(directory, &out_of_memory_reading);
+    *out_of_memory = 0;
+    char *content = version == NULL ? NULL : installed_content(cache, id, version, platform, out_of_memory);
     int held = content != NULL && recorded != NULL && strcmp(content, recorded) == 0;
-    *out_of_memory = *out_of_memory || out_of_memory_reading;
     spisor_memory_release(content);
-    spisor_memory_release(directory);
     return held;
+}
+
+int runtime_holds_active_bundle(const char *cache, const cJSON *set, const char *id, int *out_of_memory) {
+    return runtime_holds_active_item(cache, set, id, NULL, out_of_memory);
 }

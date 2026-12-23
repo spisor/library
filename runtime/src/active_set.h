@@ -2,6 +2,7 @@
 #define RUNTIME_ACTIVE_SET_H
 
 #include "cJSON.h"
+#include "spisor/status.h"
 
 /**
  * @file
@@ -38,6 +39,23 @@ const char *runtime_active_version(const cJSON *set, const char *id);
  * names. NULL when nothing is installed there, and NULL with *out_of_memory set when memory runs out.
  */
 char *runtime_content_of(const char *directory, int *out_of_memory);
+
+/** Has set hold the bundle id at version with the content installed; 0 when it is not installed or out of memory. */
+int runtime_put_active_bundle(cJSON *set, const char *cache, const char *id, const char *version, int *out_of_memory);
+
+/** runtime_put_active_bundle of an item that may also be a library, installed for platform. */
+int runtime_put_active_item(cJSON *set, const char *cache, const char *id, const char *version, const char *platform,
+                            int *out_of_memory);
+
+/** Whether the version of the item id that set names is installed, for platform, with the content it names. */
+int runtime_holds_active_item(const char *cache, const cJSON *set, const char *id, const char *platform,
+                              int *out_of_memory);
+
+/**
+ * Has the record hold the bundle id at version from now on. OK also where there is no record, which is then left so;
+ * REFUSED when it cannot be written, or version is not installed; OUT_OF_MEMORY. The caller holds the registry lock.
+ */
+spisor_status runtime_activate_bundle(const char *cache, const char *id, const char *version);
 
 /** Whether the version of the plugin or host id that the set names is installed with the content it names. */
 int runtime_holds_active_bundle(const char *cache, const cJSON *set, const char *id, int *out_of_memory);

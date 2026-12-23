@@ -1,5 +1,7 @@
 #include "install_ecosystem.h"
 
+#include <string.h>
+
 #include "install_run.h"
 #include "install_support.h"
 #include "json_service.h"
@@ -10,18 +12,13 @@
 
 cJSON *runtime_install_register_loader(const cJSON *places, const cJSON *environment, const char *id,
                                        const char *version, cJSON **refusal) {
-    runtime_install_run run = {places,
-                               runtime_install_place(places, "portable"),
-                               runtime_install_place(places, "state"),
-                               runtime_install_place(places, "cache"),
-                               environment,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL};
+    runtime_install_run run;
+    memset(&run, 0, sizeof run);
+    run.places = places;
+    run.portable = runtime_install_place(places, "portable");
+    run.state = runtime_install_place(places, "state");
+    run.cache = runtime_install_place(places, "cache");
+    run.environment = environment;
     *refusal = NULL;
     if (run.portable == NULL || run.state == NULL || run.cache == NULL || !cJSON_IsObject(environment) || id == NULL ||
         id[0] == 0 || version == NULL || version[0] == 0) {

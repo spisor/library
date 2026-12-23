@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_stub.h"
 #include "host_output.h"
 #include "install_run.h"
@@ -129,6 +130,19 @@ void host_start_own_run(own_run *run, const host_context *context) {
     if (run->version != NULL && run->record == NULL) {
         report(run->version, " could not be recorded as running");
     }
+}
+
+int host_is_own_run_current(const own_run *run, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *set = run->version == NULL ? NULL : runtime_read_active_set(run->context->cache, &out_of_memory);
+    const char *installed = runtime_active_version(set, RUNTIME_ECOSYSTEM_HOST_ID);
+    int current = installed == NULL || strcmp(installed, run->version) == 0;
+    if (!current) {
+        const char *parts[1] = {"an update replaced the installed versions while this start began"};
+        *refusal = host_refusal_of(parts, 1, "start it again");
+    }
+    cJSON_Delete(set);
+    return current && !out_of_memory;
 }
 
 void host_stamp_own_run(own_run *run) {

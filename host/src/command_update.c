@@ -1,24 +1,75 @@
+#include "allocation.h"
 #include "catalog_time.h"
 #include "file_times.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_definition.h"
 #include "host_output.h"
+#include "install_hosts.h"
+#include "install_run.h"
 
-#define UPDATE_FIX "see each one's fix under refused above, then update again"
+#define UPDATE_FIX "see each one's fix under unavailable and refused above, then update again"
 
-/** updates.run, which checks every registered host and updates each method-installed application; prints {checks, applications, refused}. */
+/**
+ * The catalog sources spisor-host's settings hold; an empty array for none, NULL with *refusal set or out of memory.
+ */
+static cJSON *recorded_sources(const host_context *context, cJSON **refusal) {
+    char *home = runtime_install_own_home(context->state, RUNTIME_ECOSYSTEM_HOST_ID);
+    cJSON *settings = home == NULL ? NULL : host_settings_of(context, home, refusal);
+    cJSON *sources = cJSON_DetachItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(settings, "catalog"),
+                                                             "sources");
+    if (settings != NULL && !cJSON_IsArray(sources)) {
+        cJSON_Delete(sources);
+        sources = cJSON_CreateArray();
+    }
+    cJSON_Delete(settings);
+    spisor_memory_release(home);
+    return sources;
+}
+
+/** Installs what the recorded sources list now, as one set; *report is NULL when there are none. 0 when refused. */
+static int install_listed(const host_context *context, cJSON **report, cJSON **refusal) {
+    cJSON *sources = recorded_sources(context, refusal);
+    host_ecosystem_call call = {context->portable, context->state, context->cache, context->environment, sources,
+                                NULL, NULL, NULL};
+    int is_listed = cJSON_GetArraySize(sources) > 0;
+    *report = is_listed ? host_install_ecosystem(&call, refusal) : NULL;
+    int installed = sources != NULL && (!is_listed || *report != NULL);
+    cJSON_Delete(sources);
+    return installed;
+}
+
+/**
+ * updates.run at the current time, which checks every registered host and updates each method-installed application.
+ */
+static cJSON *run_updates(const host_context *context, cJSON **refusal) {
+    char now[RUNTIME_CATALOG_TIME_SIZE];
+    return runtime_catalog_format_time(runtime_now_milliseconds(), now)
+               ? host_update_run(context->portable, context->state, context->cache, now, refusal)
+               : NULL;
+}
+
+static int is_refusing(const cJSON *answer, const char *name) {
+    return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(answer, name)) > 0;
+}
+
+/** Switches to the set the catalog lists, then runs updates.run; prints {install?, checks, applications, refused}. */
 static int update_everything(const host_context *context) {
     cJSON *refusal = NULL;
-    char now[RUNTIME_CATALOG_TIME_SIZE];
-    cJSON *summary = runtime_catalog_format_time(runtime_now_milliseconds(), now)
-                         ? host_update_run(context->portable, context->state, context->cache, now, &refusal)
-                         : NULL;
-    if (summary == NULL) {
+    cJSON *report = NULL;
+    if (!install_listed(context, &report, &refusal)) {
         return host_refuse(refusal);
     }
+    cJSON *summary = run_updates(context, &refusal);
+    if (summary == NULL) {
+        cJSON_Delete(report);
+        return host_refuse(refusal);
+    }
+    int refused = is_refusing(summary, "refused") || is_refusing(report, "unavailable");
+    if (report != NULL) {
+        cJSON_AddItemToObject(summary, "install", report);
+    }
     host_print_json(summary);
-    int refused = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(summary, "refused")) > 0;
     cJSON_Delete(summary);
     if (!refused) {
         return HOST_EXIT_DONE;

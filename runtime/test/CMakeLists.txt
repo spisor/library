@@ -182,11 +182,6 @@ runtime_test(cache_test $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime
 runtime_test(cache_deploy_test $<TARGET_OBJECTS:runtime_cache_test_hooks> $<TARGET_OBJECTS:runtime_catalog>
     $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_secret_store>)
 
-foreach(name cache_locate_test cache_id_key_test)
-    runtime_test(${name} TEST_HOOKS $<TARGET_OBJECTS:runtime_updates> $<TARGET_OBJECTS:runtime_processes>
-        $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch_test_hooks>
-        $<TARGET_OBJECTS:runtime_secret_store>)
-endforeach()
 
 set(runtime_processes_test_objects $<TARGET_OBJECTS:runtime_processes> $<TARGET_OBJECTS:runtime_cache>
     $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>
@@ -197,7 +192,6 @@ foreach(name loader_test entry_template_test detect_test lists_test)
     runtime_test(${name} ${runtime_hosts_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
-runtime_test(front_door_window_test ${runtime_hosts_test_objects} $<TARGET_OBJECTS:runtime_updates>)
 
 add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
@@ -310,7 +304,7 @@ if(WIN32)
     target_link_libraries(host_tick_threads_test PRIVATE Ws2_32)
 endif()
 foreach(name install_test install_warnings_test install_methods_test install_entries_test install_applications_test
-        hosts_test)
+        install_switch_test hosts_test)
     runtime_test(${name} ${runtime_install_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     if(WIN32)
@@ -318,6 +312,10 @@ foreach(name install_test install_warnings_test install_methods_test install_ent
     endif()
 endforeach()
 # They acquire a Node pinned at a file url, which install takes only while a test lets the transport take plain http.
+foreach(name cache_locate_test cache_id_key_test)
+    runtime_test(${name} TEST_HOOKS ${runtime_install_test_objects})
+endforeach()
+runtime_test(front_door_window_test ${runtime_install_test_objects})
 foreach(name install_runtime_test install_ecosystem_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)

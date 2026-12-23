@@ -135,26 +135,18 @@ static void run_to_end(host_world *world, const char *tag) {
     program_free(&launcher);
 }
 
-static void runs_the_loader_version_its_references_schedule_keeping_the_one_it_ran_for_rollback(void) {
+static void runs_and_registers_the_loader_version_in_use(void) {
     host_world world;
     install_launch_world(&world, "launch", "switch", 0);
-    schedule_second_loader(&world);
+    use_second_loader(&world);
     run_to_end(&world, "switching");
     cJSON *switched = references_of(&world, LOADER_ID);
     check_text(text_at(cJSON_GetObjectItemCaseSensitive(switched, "run"), LOADER_ID), "2.0.0", "switched run");
-    expect_json(cJSON_GetObjectItemCaseSensitive(switched, "rollback"), "{\"" LOADER_ID "\":\"1.0.0\"}", "rollback kept");
-    CHECK(text_at(cJSON_GetObjectItemCaseSensitive(switched, "next"), LOADER_ID) == NULL);
     cJSON *registration = registration_in(&world, LOADER_ID);
     check_text(text_at(registration, "version"), "2.0.0", "registered version");
     sweep(&world);
-    CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0"));
-    run_to_end(&world, "later");
-    cJSON *later = references_of(&world, LOADER_ID);
-    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(later, "rollback"), LOADER_ID) == NULL);
-    sweep(&world);
     CHECK(!exists_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0"));
     CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/2.0.0"));
-    cJSON_Delete(later);
     cJSON_Delete(registration);
     cJSON_Delete(switched);
     finish_world(&world);
@@ -822,7 +814,7 @@ int main(void) {
     shares_one_background_process_between_two_launchers();
     keeps_the_application_and_its_background_host_after_a_hard_killed_launcher();
     refuses_an_application_that_is_not_on_the_path_leaving_nothing_held();
-    runs_the_loader_version_its_references_schedule_keeping_the_one_it_ran_for_rollback();
+    runs_and_registers_the_loader_version_in_use();
 #if defined(_WIN32)
     gives_the_application_no_console_window_when_the_launcher_has_no_console();
 #else

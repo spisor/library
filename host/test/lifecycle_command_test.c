@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "recorded_hints.h"
 
 static int run_command(host_world *world, program *run, const char *const *arguments) {
     return world_run(world, run, arguments, NULL);
@@ -57,9 +58,12 @@ static void checks_every_host_for_updates_and_updates_an_application_through_its
                        "version"),
                "2.0.0", "the application updated through fake");
     expect_json(cJSON_GetObjectItemCaseSensitive(summary, "refused"), "[]", "nothing refused");
-    cJSON *references = references_of(&world, LOADER_ID);
-    check_text(text_at(cJSON_GetObjectItemCaseSensitive(references, "next"), LOADER_ID), "1.1.0", "scheduled for the next start");
-    cJSON_Delete(references);
+    cJSON *registration = registration_in(&world, LOADER_ID);
+    check_text(text_at(registration, "version"), "1.1.0", "the loader registered at the newer version");
+    cJSON_Delete(registration);
+    cJSON *set = recorded_set(world.base.cache);
+    check_text(cJSON_GetStringValue(value_at(set, "items/" LOADER_ID "/version")), "1.1.0", "and in use at it");
+    cJSON_Delete(set);
     cJSON_Delete(summary);
     program_free(&run);
     finish_world(&world);
@@ -139,36 +143,23 @@ static void break_home_of(const host_world *world, const char *id) {
     cJSON_Delete(registration);
 }
 
-static void records_a_host_whose_settings_are_refused_under_refused_and_checks_the_rest(void) {
+/** An update registers every host again, so it is what mends a registration or an install that was stopped. */
+static void mends_a_registration_whose_home_is_none(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "loader-settings", 0);
+    install_launch_world(&world, "lifecycle", "broken-homes", 0);
     break_home_of(&world, LOADER_ID);
-    program run;
-    const char *arguments[] = {"update", NULL};
-    CHECK(run_command(&world, &run, arguments) == 1);
-    cJSON *summary = parsed(run.out);
-    const cJSON *checks = cJSON_GetObjectItemCaseSensitive(summary, "checks");
-    CHECK(cJSON_HasObjectItem(checks, "spisor-host"));
-    CHECK(!cJSON_HasObjectItem(checks, LOADER_ID));
-    const cJSON *refused = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(summary, "refused"), 0);
-    check_text(text_at(refused, "id"), LOADER_ID, "the loader is refused");
-    expect_contains(text_at(refused, "message"), "the home is empty or not an absolute path", "with its settings refusal");
-    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(summary, "refused")) == 1);
-    cJSON_Delete(summary);
-    program_free(&run);
-    finish_world(&world);
-}
-
-static void refuses_the_whole_update_when_spisor_host_s_settings_are_refused(void) {
-    host_world world;
-    install_launch_world(&world, "lifecycle", "ecosystem-settings", 0);
     break_home_of(&world, "spisor-host");
     program run;
     const char *arguments[] = {"update", NULL};
-    CHECK(run_command(&world, &run, arguments) == 1);
-    check_text(run.out, "", "no summary");
-    expect_contains(run.err, "the home is empty or not an absolute path", "names the refusal");
-    expect_contains(run.err, "fix: ", "with its fix");
+    CHECK(run_command(&world, &run, arguments) == 0);
+    cJSON *summary = parsed(run.out);
+    const cJSON *checks = cJSON_GetObjectItemCaseSensitive(summary, "checks");
+    CHECK(cJSON_HasObjectItem(checks, "spisor-host") && cJSON_HasObjectItem(checks, LOADER_ID));
+    expect_json(cJSON_GetObjectItemCaseSensitive(summary, "refused"), "[]", "nothing refused");
+    cJSON *registration = registration_in(&world, LOADER_ID);
+    CHECK(text_at(registration, "home") != NULL && strcmp(text_at(registration, "home"), "relative-home") != 0);
+    cJSON_Delete(registration);
+    cJSON_Delete(summary);
     program_free(&run);
     finish_world(&world);
 }
@@ -180,8 +171,7 @@ int main(void) {
     checks_every_host_for_updates_and_updates_an_application_through_its_recorded_method();
     removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs();
     reports_a_marker_that_records_no_sizes_and_update_repairs_it();
-    records_a_host_whose_settings_are_refused_under_refused_and_checks_the_rest();
-    refuses_the_whole_update_when_spisor_host_s_settings_are_refused();
+    mends_a_registration_whose_home_is_none();
     expect_user_path_unchanged(&guard);
     return check_summary("lifecycle_command_test");
 }

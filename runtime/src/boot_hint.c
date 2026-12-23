@@ -330,12 +330,28 @@ int runtime_write_boot_hint(const char *cache, const char *host_id, const cJSON 
     return written;
 }
 
+/** Takes host_id out of the rows of the unfinished member name, so that no later start registers it again. */
+static void forget_unfinished(cJSON *set, const char *name, const char *host_id) {
+    cJSON *rows = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "unfinished"), name);
+    cJSON *row = rows == NULL ? NULL : rows->child;
+    while (row != NULL) {
+        cJSON *next = row->next;
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "id"));
+        if (id != NULL && strcmp(id, host_id) == 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(rows, row));
+        }
+        row = next;
+    }
+}
+
 int runtime_forget_boot_hint(const char *cache, const char *host_id, char **problem) {
     int out_of_memory = 0;
     int hintable = runtime_is_hintable(cache, host_id, problem);
     cJSON *set = hintable ? runtime_read_active_set(cache, &out_of_memory) : NULL;
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "hosts"), host_id);
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "items"), host_id);
+    forget_unfinished(set, "loaders", host_id);
+    forget_unfinished(set, "background", host_id);
     if (strcmp(host_id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(set, "host");
     }
@@ -344,17 +360,3 @@ int runtime_forget_boot_hint(const char *cache, const char *host_id, char **prob
     return forgotten;
 }
 
-spisor_status runtime_hint_host_version(const char *cache, const char *host_id, const char *version) {
-    int out_of_memory;
-    cJSON *hint = runtime_read_boot_hint(cache, host_id, &out_of_memory);
-    if (hint == NULL) {
-        return out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-    }
-    char *problem = NULL;
-    int written = runtime_write_boot_hint(cache, host_id, cJSON_GetObjectItemCaseSensitive(hint, "libraries"),
-                                          version, &problem);
-    spisor_status status = written ? SPISOR_OK : problem == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
-    spisor_memory_release(problem);
-    cJSON_Delete(hint);
-    return status;
-}

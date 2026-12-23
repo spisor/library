@@ -138,7 +138,8 @@ static cJSON *ecosystem_sources(const char *catalog) {
     return sources;
 }
 
-static int install(const proof_host *host, const char *catalog, char **plugins, int plugin_count) {
+static cJSON *installed(const proof_host *host, const char *catalog, char **plugins, int plugin_count,
+                        cJSON **refusal) {
     cJSON *sources = ecosystem_sources(catalog);
     cJSON *choices = cJSON_CreateObject();
     cJSON *requested = cJSON_CreateArray();
@@ -147,11 +148,16 @@ static int install(const proof_host *host, const char *catalog, char **plugins, 
     }
     host_ecosystem_call call = {host->places.portable, host->state, host->cache, host->environment, sources, choices,
                                 requested, NULL};
-    cJSON *refusal = NULL;
-    cJSON *report = host_install_ecosystem(&call, &refusal);
+    cJSON *report = host_install_ecosystem(&call, refusal);
     cJSON_Delete(requested);
     cJSON_Delete(choices);
     cJSON_Delete(sources);
+    return report;
+}
+
+static int install(const proof_host *host, const char *catalog, char **plugins, int plugin_count) {
+    cJSON *refusal = NULL;
+    cJSON *report = installed(host, catalog, plugins, plugin_count, &refusal);
     if (report == NULL) {
         return refuse(refusal);
     }
@@ -180,11 +186,14 @@ static int status(const proof_host *host) {
     return code;
 }
 
-static int update(const proof_host *host) {
+static int update(const proof_host *host, const char *catalog) {
     char now[RUNTIME_CATALOG_TIME_SIZE];
     runtime_catalog_format_time(runtime_now_milliseconds(), now);
     cJSON *refusal = NULL;
-    cJSON *summary = host_update_run(host->places.portable, host->state, host->cache, now, &refusal);
+    cJSON *report = installed(host, catalog, NULL, 0, &refusal);
+    cJSON *summary =
+        report == NULL ? NULL : host_update_run(host->places.portable, host->state, host->cache, now, &refusal);
+    cJSON_Delete(report);
     if (summary == NULL) {
         return refuse(refusal);
     }
@@ -220,13 +229,14 @@ static int answer(const proof_host *host, int count, char **arguments) {
     if (count == 2 && strcmp(arguments[1], "status") == 0) {
         return status(host);
     }
-    if (count == 2 && strcmp(arguments[1], "update") == 0) {
-        return update(host);
+    if (count == 3 && strcmp(arguments[1], "update") == 0) {
+        return update(host, arguments[2]);
     }
     if (count == 3 && strcmp(arguments[1], "remove") == 0) {
         return remove_host(host, arguments[2]);
     }
-    fputs("usage: lifecycle-proof-host install <catalog> <plugin>... | status | update | remove <id>\n", stderr);
+    fputs("usage: lifecycle-proof-host install <catalog> <plugin>... | status | update <catalog> | remove <id>\n",
+          stderr);
     return 2;
 }
 

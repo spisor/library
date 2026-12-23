@@ -43,8 +43,6 @@ typedef struct updates_request {
     size_t running_count;
     runtime_item_version *damaged;
     size_t damaged_count;
-    const char **libraries;
-    size_t library_count;
 } updates_request;
 
 /** The members of a JSON object of texts as id and version pairs, which the caller frees. */
@@ -77,7 +75,6 @@ static inline runtime_updates_default *updates_defaults_of(const cJSON *object, 
 
 static inline void updates_request_read(const cJSON *request, updates_request *read) {
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(request, "places");
-    const cJSON *libraries = cJSON_GetObjectItemCaseSensitive(request, "libraries");
     const cJSON *problems = cJSON_GetObjectItemCaseSensitive(request, "problems");
     const cJSON *entry;
     memset(read, 0, sizeof *read);
@@ -97,14 +94,6 @@ static inline void updates_request_read(const cJSON *request, updates_request *r
         read->damaged[read->damaged_count].id = runtime_json_text(entry, "id");
         read->damaged[read->damaged_count++].version = runtime_json_text(entry, "version");
     }
-    if (cJSON_IsArray(libraries)) {
-        read->libraries = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(libraries) + 1,
-                sizeof *read->libraries);
-        CHECK(read->libraries != NULL);
-        cJSON_ArrayForEach(entry, libraries) {
-            read->libraries[read->library_count++] = cJSON_GetStringValue(entry);
-        }
-    }
 }
 
 static inline void updates_request_free(updates_request *read) {
@@ -112,7 +101,6 @@ static inline void updates_request_free(updates_request *read) {
     spisor_memory_release(read->defaults);
     spisor_memory_release(read->running);
     spisor_memory_release(read->damaged);
-    spisor_memory_release((void *)read->libraries);
 }
 
 static inline void updates_add_text(cJSON *object, const char *name, const char *text) {
@@ -189,9 +177,6 @@ static inline spisor_status updates_apply_call(const runtime_updates_definition 
     argument.default_count = read->default_count;
     argument.running = read->running;
     argument.running_count = read->running_count;
-    argument.writes_boot_hint = cJSON_HasObjectItem(request, "libraries") ? 1 : 0;
-    argument.libraries = read->libraries;
-    argument.library_count = read->library_count;
     argument.platform = runtime_json_text(request, "platform");
     status = updates->apply(updates->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {

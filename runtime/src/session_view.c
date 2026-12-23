@@ -16,7 +16,7 @@
 #endif
 
 #include "allocation.h"
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_refusal.h"
 #include "config.h"
 #include "host_run_session.h"
@@ -183,7 +183,7 @@ static cJSON *meant_to_run(const cJSON *run, const settings_now *now, cJSON **re
     const char *cache = runtime_json_text(member(run, "places"), "cache");
     const cJSON *list = member(run, "list");
     cJSON *meant = cJSON_Duplicate(member(list, "planned"), 1);
-    cJSON *installed = runtime_cache_installed_bundles(cache);
+    cJSON *installed = runtime_active_versions(cache, now->layers.settings, now->layers.catalog);
     int built = meant != NULL && installed != NULL;
     const cJSON *id;
     cJSON_ArrayForEach(id, member(list, "missing")) {

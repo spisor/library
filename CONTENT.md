@@ -1014,14 +1014,14 @@ when `chosen` is not in `installedProviders`, the first `catalog` entry whose `i
 The caller orders `catalog`, so earlier marketplaces take precedence.
 
 `install.plugins` is what a row of an interface's Plugins screen installs: given the places, a host id, or none for
-spisor-host, and plugin ids, it reads the catalog as that host's layers read it, with no source checked, installs each
-plugin at the host's pin or the catalog's latest, references it for that host and enables it in that host's own
-application layer, so no other loader and no shared portable setting changes. A plugin's language host installs only
-while its hint names no version, on the runtime and forebay-library spisor-host runs, with Node when it runs on
-JavaScript. A plugin the catalog does not list, or whose language it lists no host for, is refused before anything is
-written. `install.ecosystem` stays the whole install: every source checked, every application's loader installed, and
-plugins enabled in the portable layer every host reads. `install_plugins_test` and `out_of_memory_install_plugins_test`
-hold it over an installed ecosystem with two loaders.
+spisor-host, and plugin ids, it reads the catalog as that host's layers read it, with no source checked, stores each
+plugin at the host's pin or the catalog's latest, adds it to the set in use, references it for that host and enables it
+in that host's own application layer, so no other loader and no shared portable setting changes. The host of its
+language comes with it only while the set holds none, with forebay-library, and with Node when it runs on JavaScript. A
+plugin the catalog does not list, or whose language it lists no host for, is refused before anything is written, and so
+is every one while the catalog lists newer hosts than the set holds. `install.ecosystem` stays the whole install: every
+source checked, every application's loader installed, and plugins enabled in the portable layer every host reads.
+`install_plugins_test` and `out_of_memory_install_plugins_test` hold it over an installed ecosystem with two loaders.
 
 ### The portable layer
 
@@ -1117,14 +1117,38 @@ listed with the files it had. They need only what each
 OS ships: curl, `sha256sum` or `shasum`, and awk on macOS and Linux (a Linux without curl is told to
 install it), PowerShell on Windows.
 
-A new set is stored beside the installed one, each version in its own folder, and nothing boots it until all of it is
-there: only then are the boot hints written, one after the other, and every host hinted before boots the same `runtime` from
-then on, one the catalog does not list too. When a part could not be stored the installed set stays in use, and the
-report says so. The processes of one state share its records, and no version reads what an older one wrote, so an install
-that would replace `spisor-host` or `runtime` is refused while anything of the state runs, naming the loaders whose
-windows are to be closed (`runtime/src/install_gate.h`); it sees them by their run records, which a running process
-stamps. One that replaces neither, as for another plugin, installs beside open windows. The catalog installed from is put
-first in `catalog.sources`, since an earlier source wins an item and the next update would else go back to an older one.
+**One record names what is in use**: `<cache>/hosts/spisor-host.json` holds every host, library, language host, loader
+and plugin by version and content (`runtime/src/active_set.h`), and everything that starts takes its versions from
+there, never the newest on disk. An install works in three parts:
+
+1. It stores every item beside the installed ones, each version in its own folder. Nothing that runs reads any of it.
+2. It takes the registry lock, which a start takes to record its run, looks once more that nothing runs, checks that
+   every item is there and whole, and replaces that one record. A part that could not be stored, or a window that opened
+   meanwhile, means no switch: the installed set stays as it was, and the report names the part.
+3. It does what is left: the catalog put first in `catalog.sources`, since an earlier source wins an item and the next
+   update would else go back to an older one; the plugins enabled; the hosts registered with their commands and entries.
+   The record keeps what is left as `unfinished` until it is done, so whatever starts next, a command or an
+   application's own entry, finishes an install that was stopped, without the network (`runtime/src/install_finish.h`).
+   The commands and entries of the version before stand until theirs are replaced, and `spisor-host update` tries again
+   what was refused.
+
+So an install stopped at any moment leaves the set before or the new one, never a part of each. The set before stays on
+disk until another one takes the place of this one, and installing from its catalog again is the same switch backwards.
+A spisor-host before 0.2.0 cannot read the record, so a catalog that lists one is refused, and its own `install.sh`
+installs it.
+
+The processes of one state share its records, and no version reads what an older one wrote, so an install that would
+replace a host or a library is refused while anything of the state runs, naming the application whose windows are to be
+closed (`runtime/src/install_gate.h`); it sees them by their run records, which a running process stamps. One that
+replaces none, as for another plugin, installs beside open windows. A start that began before a switch and records its
+run after it is refused, to be started again.
+
+A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
+the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
+nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
+does, then runs `updates.run`. A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
+installed, and an install takes it into the set; a pin that is neither listed nor installed means no switch, and the
+report names the pin.
 
 No catalog is published yet, so a run without one is refused. Pass a local one built by
 `spisor-host catalog build`:

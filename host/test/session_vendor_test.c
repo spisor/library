@@ -1,7 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "check.h"
+#include "recorded_hints.h"
 #include "scratch_directory.h"
 #include "session_list.h"
 #include "session_look.h"
@@ -28,6 +30,11 @@ static void write_plugin(const char *id, const char *capability) {
              capability);
     snprintf(path, sizeof path, "%s/plugin.json", folder);
     CHECK(spisor_replace_file(path, (const uint8_t *)manifest, strlen(manifest)) == SPISOR_OK);
+    int out_of_memory = 0;
+    cJSON *set = recorded_set(PLACE);
+    CHECK(runtime_put_active_bundle(set, PLACE, id, "1.0.0", &out_of_memory));
+    write_recorded_set(PLACE, set);
+    cJSON_Delete(set);
 }
 
 static void expect_told_with(const char *list_json, const char *enabled, const char *settings_json, int is_mapped,

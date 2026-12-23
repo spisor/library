@@ -582,6 +582,18 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
     finish_session_home(&home);
 }
 
+/** The session of a loader that requires another front door leaves it out, which the plugin list says. */
+static void a_front_door_of_another_application_is_said_to_be_left_out(void) {
+    static const char *const manifests[2] = {ALPHA, DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
+    session_home home;
+    lay_out_session_home(&home, "left-out", LOADER, manifests, 2, NULL);
+    write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"alpha\"]}");
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1);
+    expect_one_problem(&home, "door", NULL, "serves another application and runs only in its sessions");
+    finish_session_home(&home);
+}
+
 #define ASKING_DOOR(consumed)                                                                                       \
     "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"capabilities\": {\"consumes\": [" consumed "]}}"
 
@@ -664,6 +676,7 @@ int main(void) {
     an_unreadable_manifest_is_a_problem_saying_it_cannot_be_read();
     a_manifest_its_scope_refuses_is_a_problem_naming_it();
     an_enabled_plugin_with_no_version_installed_is_a_problem_not_available();
+    a_front_door_of_another_application_is_said_to_be_left_out();
     sources_that_yield_no_catalog_are_one_problem_and_the_plugins_still_answer();
     the_groups_split_the_catalog_by_what_runs_and_what_is_cached();
     a_loader_requiring_no_plugin_over_two_languages_answers_its_plugins();

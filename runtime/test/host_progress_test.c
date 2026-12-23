@@ -486,25 +486,20 @@ static void a_front_door_hands_the_standard_its_start_read(void) {
     finish_base();
 }
 
-/**
- * The start's gate passes on any intact version of the front door, while its plan runs the one the catalog resolves, so
- * a damaged resolved version leaves the front door unlocated at started.
- */
-static void a_front_door_whose_planned_version_is_damaged_publishes_a_refusal(void) {
+/** The version in use is the only one a start runs, so a damaged one is refused before anything starts. */
+static void a_front_door_whose_version_in_use_is_damaged_refuses_the_start(void) {
     started_run run;
-    start_held_host_world("front-door-planned-version-damaged");
+    start_held_host_world("front-door-version-damaged");
     install_plugin("a", LISTENING_MANIFEST);
-    install_plugin("a", "{\"id\": \"a\", \"version\": \"2.0.0\", \"language\": \"typescript\", "
-                        "\"entry\": \"index.js\"}");
-    write_in(cache, "bundles/a/2.0.0/index.js", "damaged beyond its recorded size");
+    write_in(cache, "bundles/a/1.0.0/index.js", "damaged beyond its recorded size");
     write_loader_standard(PROXY_STANDARD);
     write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
-    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count == 0);
-    CHECK(tell_started(NULL, 0, NULL) == WEIVEL_STATUS_OK);
-    expect_front_door_refused(run, "a, the front door of " LOADER ", could not be located",
-                              "run spisor-host install --catalog <path or url> again",
-                              "a front door whose planned version is damaged");
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    expect_detail(&run.refusal, "the plugin a that " LOADER " requires is not installed",
+                  "a front door whose version in use is damaged");
+    release_run(&run);
+    finish_base();
 }
 
 /**
@@ -1786,7 +1781,7 @@ int main(void) {
     a_front_door_port_setting_that_is_not_set_publishes_a_refusal();
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();
     a_front_door_hands_the_standard_its_start_read();
-    a_front_door_whose_planned_version_is_damaged_publishes_a_refusal();
+    a_front_door_whose_version_in_use_is_damaged_refuses_the_start();
     a_front_door_port_is_never_one_its_plugin_wrote();
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();

@@ -155,7 +155,7 @@ static void refuses_a_start_that_names_no_host(void) {
     finish_world(&world);
 }
 
-/** What two updates leave while a launch runs: the hint names another version and no references name this one. */
+/** What two updates leave while a launch runs: the set holds another version and no references name this one. */
 static void update_twice_under_a_running_launch(host_world *world) {
     char *first = runtime_joined(world->base.cache, "bundles/spisor-host/1.0.0");
     char *second = runtime_joined(world->base.cache, "bundles/spisor-host/2.0.0");
@@ -164,6 +164,7 @@ static void update_twice_under_a_running_launch(host_world *world) {
     cJSON_ReplaceItemInObjectCaseSensitive(hint, "host", cJSON_CreateString("2.0.0"));
     char *text = cJSON_PrintUnformatted(hint);
     record_hint(world->base.cache, "spisor-host", text);
+    hold_in_set(world, "spisor-host", "2.0.0");
     char *references = runtime_joined(world->base.state, "bundles/spisor-host.json");
     CHECK(runtime_remove_file_entry(references) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(references);

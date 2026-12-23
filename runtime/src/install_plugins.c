@@ -3,15 +3,17 @@
 
 #include <string.h>
 
-#include "boot_hint.h"
-#include "cache_installed.h"
+#include "active_set.h"
+#include "active_versions.h"
 #include "cache_refusal.h"
-#include "host_references.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
+#include "install_draft.h"
 #include "install_hosts.h"
 #include "install_items.h"
+#include "install_references.h"
 #include "install_report.h"
+#include "install_runtime.h"
 #include "install_settings.h"
 #include "required_plugins.h"
 #include "install_support.h"
@@ -23,7 +25,8 @@
 #define UNLISTED_FIX                                                                                           \
     "check the catalog sources with spisor-host install, or add a source listing the plugin to spisor-host's " \
     "settings, then install it again"
-#define UNHINTED_FIX "install the ecosystem with spisor-host install, then install the plugin again"
+#define UNINSTALLED_FIX "install the ecosystem with spisor-host install, then install the plugin again"
+#define NEWER_FIX "close every window, run spisor-host update, then install the plugin again"
 
 /** One install of plugins for a host: the run every step shares and what the host's layers stand on. */
 typedef struct plugins_install {
@@ -32,7 +35,6 @@ typedef struct plugins_install {
     const char *host_id;
     const cJSON *plugins;
     cJSON *own_values;
-    cJSON *installed;
 } plugins_install;
 
 static int is_text(const char *text, const char *expected) {
@@ -68,16 +70,20 @@ static int are_installable(const cJSON *catalog, const cJSON *plugins, cJSON **r
     return 1;
 }
 
-/** Installs each plugin at its pin or latest, referenced for the host, into install->installed; 0 on OOM. */
-static int install_each(plugins_install *install) {
-    cJSON *targets = runtime_pinned_candidates(install->plugins, install->layers.settings);
-    runtime_install_items items = {&install->run, install->layers.settings, install->installed};
-    int installed = targets != NULL;
-    for (const cJSON *target = installed ? targets->child : NULL; installed && target != NULL; target = target->next) {
-        installed = runtime_install_referenced(&items, install->host_id, target, "plugin");
+/** Whether plugin id is one asked for that this call stored. */
+static int is_installed(const plugins_install *install, const char *id) {
+    return cJSON_HasObjectItem(install->run.stored, id);
+}
+
+/** Stores each plugin at the pin the host's settings hold for it, else the latest; 0 only when memory runs out. */
+static int store_each(plugins_install *install) {
+    const cJSON *id;
+    int stored = 1;
+    install->run.values = install->layers.settings;
+    cJSON_ArrayForEach(id, install->plugins) {
+        stored = stored && runtime_install_pinned_one(&install->run, id->valuestring, "plugin");
     }
-    cJSON_Delete(targets);
-    return installed;
+    return stored;
 }
 
 /** Reports refusal, which it deletes, under each of ids; 0 when memory ran out. */
@@ -95,12 +101,13 @@ static int report_each_refused(plugins_install *install, const cJSON *ids, cJSON
 /** The plugins installed now that the host's settings do not enable yet, as an array of ids; NULL on OOM. */
 static cJSON *not_yet_enabled(const plugins_install *install) {
     cJSON *ids = cJSON_CreateArray();
-    for (const cJSON *version = ids == NULL ? NULL : install->installed->child; version != NULL;
-         version = version->next) {
-        if (!runtime_plugin_enabled(install->layers.settings, version->string) &&
-            !runtime_install_add_text(ids, version->string)) {
+    const cJSON *id;
+    cJSON_ArrayForEach(id, install->plugins) {
+        if (ids != NULL && is_installed(install, id->valuestring) && !runtime_install_holds(ids, id->valuestring) &&
+            !runtime_plugin_enabled(install->layers.settings, id->valuestring) &&
+            !runtime_install_add_text(ids, id->valuestring)) {
             cJSON_Delete(ids);
-            return NULL;
+            ids = NULL;
         }
     }
     return ids;
@@ -132,123 +139,105 @@ static int enable_installed(plugins_install *install) {
     return done;
 }
 
-/** Whether language's host item has a hint naming the version it runs; -1 when memory runs out. */
-static int is_hinted(const char *cache, const char *language) {
+/** Whether the set, with what this call stored, holds the host item of language; -1 when memory runs out. */
+static int is_hosted(const plugins_install *install, const char *language) {
     char *host_id = runtime_language_host_id(language);
-    int out_of_memory = host_id == NULL;
-    cJSON *hint = host_id == NULL ? NULL : runtime_read_boot_hint(cache, host_id, &out_of_memory);
-    int hinted = runtime_json_text(hint, "host") != NULL;
-    cJSON_Delete(hint);
+    int hosted = host_id == NULL ? -1 : runtime_active_version(install->run.draft, host_id) != NULL;
     spisor_memory_release(host_id);
-    return out_of_memory ? -1 : hinted;
-}
-
-/** The languages of the plugins installed now whose host item no hint names yet, as an array; NULL on OOM. */
-static cJSON *unhinted_languages(const plugins_install *install) {
-    cJSON *languages = cJSON_CreateArray();
-    int built = languages != NULL;
-    for (const cJSON *version = built ? install->installed->child : NULL; built && version != NULL;
-         version = version->next) {
-        const char *language = runtime_plugin_language(install->run.catalog, version->string);
-        int hinted = language == NULL || runtime_install_holds(languages, language) ? 1
-                                                                                      : is_hinted(install->run.cache,
-                                                                                                  language);
-        built = hinted == 1 || (hinted == 0 && runtime_install_add_text(languages, language));
-    }
-    if (!built) {
-        cJSON_Delete(languages);
-        return NULL;
-    }
-    return languages;
+    return hosted;
 }
 
 /**
- * Whether the cache holds library at the version running names for this platform; 0 when it names none or the cache
- * holds no such version, -1 when memory runs out.
+ * Stores the host of the language plugin id is written in, unless the set holds it, beside forebay-library and with the
+ * Node it pins when it runs on JavaScript; 0 only when memory runs out.
  */
-static int holds_running_library(const plugins_install *install, const cJSON *running, const char *library) {
-    const char *version = runtime_json_text(running, library);
-    cJSON *installed = version == NULL ? NULL
-                                       : runtime_cache_installed_libraries(install->run.cache, install->run.platform);
-    int held = installed != NULL &&
-               runtime_install_holds(cJSON_GetObjectItemCaseSensitive(installed, library), version);
-    cJSON_Delete(installed);
-    return version != NULL && installed == NULL ? -1 : held;
-}
-
-/**
- * Reports language's host unavailable since the cache lacks the version of library spisor-host runs, or spisor-host
- * runs none; 0 when memory runs out.
- */
-static int report_missing_library(plugins_install *install, const char *language, const cJSON *running,
-                                  const char *library) {
-    const char *version = runtime_json_text(running, library);
-    char *host_id = runtime_language_host_id(language);
-    const char *parts[6] = {host_id, " cannot be hinted: spisor-host runs ", library, " ",
-                            version == NULL ? "at no version" : version,
-                            version == NULL ? "" : ", which the cache does not hold"};
-    char *message = host_id == NULL ? NULL : runtime_cache_text(parts, 6);
-    int reported = message != NULL &&
-                   runtime_install_report_unavailable(install->run.report, host_id, message, UNHINTED_FIX);
-    spisor_memory_release(message);
-    spisor_memory_release(host_id);
-    return reported;
-}
-
-/**
- * Installs language's host, once each library its hint names is in the cache at the version spisor-host runs, else
- * reports it unavailable having written no hint; 0 only when memory runs out.
- */
-static int install_language_host_on(plugins_install *install, runtime_install_items *items, const char *language) {
-    static const char *const library_ids[1] = {RUNTIME_FOREBAY_LIBRARY_ID};
-    const char *library = RUNTIME_LIBRARY_ID;
-    int held = holds_running_library(install, items->running, library);
-    if (held == 1) {
-        library = RUNTIME_FOREBAY_LIBRARY_ID;
-        if (!cJSON_HasObjectItem(items->running, library) &&
-            !runtime_install_pinned(items, library_ids, 1, "library")) {
-            return 0;
-        }
-        held = holds_running_library(install, items->running, library);
+static int store_host_of(plugins_install *install, const char *id) {
+    runtime_install_run *run = &install->run;
+    const char *language = runtime_plugin_language(run->catalog, id);
+    int hosted = language == NULL || !is_installed(install, id) ? 1 : is_hosted(install, language);
+    if (hosted != 0) {
+        return hosted == 1;
     }
-    if (held == -1) {
+    if (runtime_active_version(run->draft, RUNTIME_FOREBAY_LIBRARY_ID) == NULL &&
+        !runtime_install_pinned_one(run, RUNTIME_FOREBAY_LIBRARY_ID, "library")) {
         return 0;
     }
-    return held == 1 ? runtime_install_language_host(items, language)
-                     : report_missing_library(install, language, items->running, library);
+    int out_of_memory = 0;
+    const cJSON *host = runtime_language_host_item(run->catalog, language, &out_of_memory);
+    return !out_of_memory && runtime_install_language_host(run, language) &&
+           (!is_text(runtime_json_text(host, "runtime"), RUNTIME_LAYER_JAVASCRIPT) ||
+            cJSON_HasObjectItem(run->report, "javascript") || runtime_install_acquire_javascript(run));
 }
 
-/** Whether language's host, installed now as running holds, runs on JavaScript. */
-static int runs_on_javascript(const plugins_install *install, const cJSON *running, const char *language) {
-    char *host_id = runtime_language_host_id(language);
-    int javascript = host_id != NULL && cJSON_HasObjectItem(running, host_id) &&
-                     is_text(runtime_json_text(catalog_item(install->run.catalog, host_id), "runtime"),
-                             RUNTIME_LAYER_JAVASCRIPT);
-    spisor_memory_release(host_id);
-    return javascript;
-}
-
-/**
- * Installs and hints each language host the plugins installed now need and no hint names yet, on what spisor-host
- * runs, then the pinned Node when one of them runs on JavaScript; 0 only when memory runs out.
- */
-static int install_language_hosts(plugins_install *install) {
-    cJSON *languages = unhinted_languages(install);
-    runtime_host_references references = runtime_read_host_references(install->run.state, RUNTIME_ECOSYSTEM_HOST_ID);
-    runtime_install_items items = {&install->run, install->own_values, references.run};
-    int javascript = 0;
-    int done = languages != NULL && references.run != NULL;
-    for (const cJSON *language = done ? languages->child : NULL; done && language != NULL; language = language->next) {
-        done = install_language_host_on(install, &items, language->valuestring);
-        javascript = javascript || runs_on_javascript(install, references.run, language->valuestring);
+static int store_language_hosts(plugins_install *install) {
+    const cJSON *id;
+    int stored = 1;
+    install->run.values = install->own_values;
+    cJSON_ArrayForEach(id, install->plugins) {
+        stored = stored && store_host_of(install, id->valuestring);
     }
-    runtime_free_host_references(&references);
-    cJSON_Delete(languages);
-    return done && (!javascript || runtime_install_acquire_javascript(&install->run));
+    return stored;
+}
+
+/** The version of each plugin asked for that was stored; NULL when memory runs out. */
+static cJSON *stored_plugins(const plugins_install *install) {
+    cJSON *versions = cJSON_CreateObject();
+    const cJSON *id;
+    cJSON_ArrayForEach(id, install->plugins) {
+        const cJSON *stored = cJSON_GetObjectItemCaseSensitive(install->run.stored, id->valuestring);
+        if (versions != NULL && !cJSON_HasObjectItem(versions, id->valuestring) &&
+            !runtime_install_copy_into(versions, id->valuestring, stored)) {
+            cJSON_Delete(versions);
+            versions = NULL;
+        }
+    }
+    return versions;
+}
+
+/** References what was stored for the host, has the hosts run with the Node found, and enables the plugins. */
+static int settle(plugins_install *install) {
+    runtime_install_run *run = &install->run;
+    const cJSON *found = cJSON_GetObjectItemCaseSensitive(run->report, "javascript");
+    cJSON *refusal = NULL;
+    int settled = found == NULL || runtime_use_javascript(run->cache, found, &refusal) ||
+                  (refusal != NULL && runtime_install_report_refusal(run->report, "node", refusal));
+    refusal = NULL;
+    cJSON *plugins = settled ? stored_plugins(install) : NULL;
+    settled = plugins != NULL &&
+              (runtime_install_reference_versions(run->state, install->host_id, plugins, &refusal) ||
+               (refusal != NULL && runtime_install_report_refusal(run->report, install->host_id, refusal)));
+    cJSON_Delete(plugins);
+    return settled && enable_installed(install);
 }
 
 static int install_all(plugins_install *install) {
-    return install_each(install) && enable_installed(install) && install_language_hosts(install);
+    if (!store_each(install) || !store_language_hosts(install)) {
+        return 0;
+    }
+    if (install->run.stored->child == NULL) {
+        return 1;
+    }
+    runtime_switch outcome = runtime_extend_set(&install->run);
+    return outcome == RUNTIME_SWITCHED ? settle(install) : outcome == RUNTIME_STAYED;
+}
+
+/**
+ * Whether the set in use can take a plugin from the catalog: 0 with *refusal set when there is none that names its
+ * items, or the catalog lists a newer one, whose plugins are written for its own hosts; with it NULL when memory runs
+ * out.
+ */
+static int is_extensible(const plugins_install *install, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(install->run.cache, &out_of_memory);
+    int has_items = cJSON_GetObjectItemCaseSensitive(set, "items") != NULL;
+    int alone = has_items && runtime_updates_plugins_alone(set, install->run.catalog);
+    cJSON_Delete(set);
+    if (!alone && !out_of_memory) {
+        *refusal = has_items ? runtime_refusal("the catalog lists newer hosts than the installed ones, and its plugins "
+                                               "are written for those", NEWER_FIX)
+                             : runtime_refusal("nothing is installed yet that could run a plugin", UNINSTALLED_FIX);
+    }
+    return alone;
 }
 
 /** Reads what the install stands on, writing nothing; 0 with *refusal set, or with none when memory runs out. */
@@ -258,8 +247,10 @@ static int read_layers(plugins_install *install, cJSON **refusal) {
     int read = own_home != NULL && runtime_read_loader_layers(install->run.places, install->host_id, &install->layers,
                                                               refusal);
     install->run.catalog = install->layers.catalog;
-    read = read && are_installable(install->run.catalog, install->plugins, refusal);
-    install->own_values = read ? runtime_install_settings_values(&own, 1, 1, refusal) : NULL;
+    install->own_values = read && are_installable(install->run.catalog, install->plugins, refusal) &&
+                                  is_extensible(install, refusal)
+                              ? runtime_install_settings_values(&own, 1, 1, refusal)
+                              : NULL;
     spisor_memory_release(own_home);
     return install->own_values != NULL;
 }
@@ -291,14 +282,14 @@ cJSON *runtime_install_plugins(const runtime_install_plugins_request *request, c
                                    "<value>}, \"host\": \"<host id>\", \"plugins\": [<plugin id>]}");
         return NULL;
     }
-    install.installed = cJSON_CreateObject();
-    install.run.report = install.installed == NULL ? NULL : runtime_install_new_report();
-    int done = install.run.report != NULL && read_layers(&install, refusal) && install_all(&install);
+    install.run.report = runtime_install_new_report();
+    int done = install.run.report != NULL && read_layers(&install, refusal) &&
+               runtime_start_draft(&install.run, refusal) && install_all(&install);
     cJSON *report = done ? install.run.report : NULL;
     if (!done) {
         cJSON_Delete(install.run.report);
     }
-    cJSON_Delete(install.installed);
+    runtime_end_draft(&install.run);
     cJSON_Delete(install.own_values);
     runtime_free_loader_layers(&install.layers);
     return report;

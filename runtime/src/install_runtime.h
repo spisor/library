@@ -4,11 +4,19 @@
 #include "cJSON.h"
 
 /**
- * The JavaScript runtime for platform, as install's runtime answers it; NULL with *refusal set when no installed item
- * started on JavaScript carries a Node pin, two pin different Nodes, or there is none to reuse and the pin cannot be
- * acquired, and NULL alone when memory ran out, then never acquiring one. environment is the PATH the runtime is looked for on.
+ * The JavaScript runtime for platform that the hosts of set, active_set.h's, pin, as install's runtime answers it,
+ * without having any host run with it; NULL with *refusal set when no such host started on JavaScript carries a Node
+ * pin, two pin different Nodes, or there is none to reuse and the pin cannot be acquired, and NULL alone when memory
+ * ran out, then never acquiring one. environment is the PATH the runtime is looked for on.
  */
-cJSON *runtime_acquire_javascript(const char *cache, const char *platform, const cJSON *environment, cJSON **refusal);
+cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *platform, const cJSON *environment,
+                               cJSON **refusal);
+
+/**
+ * Records found, runtime_find_javascript's, as the runtime every host started on JavaScript runs with, and removes
+ * every other acquired version; 1, or 0 with *refusal set, or with it NULL when memory runs out.
+ */
+int runtime_use_javascript(const char *cache, const cJSON *found, cJSON **refusal);
 
 /**
  * The executable of the JavaScript runtime <cache>/runtimes/javascript.json records, freed. When

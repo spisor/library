@@ -53,7 +53,7 @@ static void install_plugin_in(const char *id, const char *language, const char *
     list_plugin(id, "1.0.0", "1.0.0");
     cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog_items, id);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(language));
-    mark_installed("bundles", id, "1.0.0");
+    use(id, "1.0.0");
     snprintf(manifest, sizeof manifest,
              "{\"id\":\"%s\",\"version\":\"1.0.0\",\"language\":\"%s\",\"capabilities\":" NO_CAPABILITIES "%s%s}",
              id, language, actions == NULL ? "" : ",\"actions\":", actions == NULL ? "" : actions);

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "cache_locate.h"
 #include "cache_folders.h"
 #include "cache_refusal.h"
@@ -17,6 +18,7 @@
 #include "host_references.h"
 #include "hosts_crossings.h"
 #include "hosts_session.h"
+#include "install_finish.h"
 #include "json_service.h"
 #include "node_json_file.h"
 #include "paths.h"
@@ -87,7 +89,8 @@ static cJSON *identity_of(const cJSON *registration) {
                 cJSON_AddStringToObject(identity, "version", runtime_json_text(registration, "version")) != NULL &&
                 cJSON_AddStringToObject(identity, "home", runtime_json_text(registration, "home")) != NULL &&
                 cJSON_AddBoolToObject(identity, "requiresCommand",
-                                      cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration, "requiresCommand"))) != NULL &&
+                                      cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(registration,
+                                                                                    "requiresCommand"))) != NULL &&
                 (!cJSON_IsObject(application) ||
                  runtime_add_owned(identity, "application", cJSON_Duplicate(application, 1)));
     if (!built) {
@@ -119,13 +122,49 @@ static cJSON *running_of(const runtime_hosts_start_request *start, const char *h
     return running;
 }
 
+/**
+ * Whether the host is registered at the version in use although unfinished says that an install could not be finished:
+ * 0 with *refusal saying why it is not, and with it NULL when memory runs out.
+ */
+static int is_registered_as_installed(const start_context *context, const cJSON *registration,
+                                      const cJSON *unfinished, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(context->cache, &out_of_memory);
+    const char *active = runtime_active_version(set, context->argument.host_id);
+    const char *registered = runtime_json_text(registration, "version");
+    int same = active == NULL || registered == NULL || strcmp(active, registered) == 0;
+    if (!same) {
+        const char *parts[4] = {"the last update of ", context->argument.host_id, " is not finished: ",
+                                runtime_json_text(unfinished, "message")};
+        *refusal = runtime_cache_refusal(parts, 4, "close every window, then run spisor-host update");
+    }
+    cJSON_Delete(set);
+    return same && !out_of_memory;
+}
+
+/** The host's registration, once an install that was stopped is finished; NULL with *refusal set or out of memory. */
+static cJSON *finished_registration(const start_context *context, cJSON **refusal) {
+    cJSON *unfinished = NULL;
+    if (!runtime_finish_install(context->places, context->argument.environment, &unfinished) && unfinished == NULL) {
+        return NULL;
+    }
+    cJSON *registration = runtime_usable_registration(context->state, context->argument.host_id, refusal);
+    if (registration != NULL && unfinished != NULL && !is_registered_as_installed(context, registration, unfinished,
+                                                                                  refusal)) {
+        cJSON_Delete(registration);
+        registration = NULL;
+    }
+    cJSON_Delete(unfinished);
+    return registration;
+}
+
 static int prepare(start_context *context, cJSON **refusal) {
     context->places = runtime_places_of_environment(context->argument.environment, refusal);
     context->state = runtime_json_nonempty_text(context->places, "state");
     context->cache = runtime_json_nonempty_text(context->places, "cache");
     context->portable = runtime_json_nonempty_text(context->places, "portable");
     cJSON *registration =
-        context->places == NULL ? NULL : runtime_usable_registration(context->state, context->argument.host_id, refusal);
+        context->places == NULL ? NULL : finished_registration(context, refusal);
     context->identity = registration == NULL ? NULL : identity_of(registration);
     cJSON_Delete(registration);
     context->settings = context->identity == NULL
@@ -149,7 +188,7 @@ static runtime_updates_target updates_target(const start_context *context) {
 }
 
 static cJSON *applied(const start_context *context, cJSON **refusal) {
-    runtime_updates_apply_request request = {updates_target(context), context->settings, NULL, context->running, NULL};
+    runtime_updates_apply_request request = {updates_target(context), context->settings, NULL, context->running};
     return runtime_updates_apply(&request, refusal);
 }
 
@@ -286,7 +325,7 @@ static cJSON *run_to_reuse(const start_context *context, const cJSON *recorded, 
  * since the last start. The check and the apply are not one step, and need not be: updates.apply holds
  * the registry lock from reading the references to writing them, so a session starting in between applies
  * first, and this apply finds the scheduled version consumed and switches nothing (updates_test,
- * it_converges_two_starts_of_one_host_that_race_on_its_scheduled_version).
+ * it_converges_two_starts_of_one_host_that_race_on_a_newer_plugin).
  */
 static cJSON *recorded_or_applied(const start_context *context, int *reused, cJSON **refusal) {
     runtime_updates_target target = updates_target(context);

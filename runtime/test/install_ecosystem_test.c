@@ -145,7 +145,7 @@ static void leaves_a_plugin_the_user_disabled_disabled(void) {
     cJSON_Delete(install_defaults(&base, ""));
     set_portable(&base, "plugins.announcer.enabled", cJSON_CreateFalse());
     cJSON *report = install_defaults(&base, "");
-    CHECK(!runtime_install_holds(cJSON_GetObjectItemCaseSensitive(report, "cached"), "announcer@1.0.0"));
+    expect_member(report, "enabled", "[]", "nothing enabled");
     cJSON *settings = ecosystem_settings(&base, 1, 1);
     expect_member(settings, "plugins", "{\"announcer\":{\"enabled\":false},\"viewer\":{\"enabled\":true}}", "still disabled");
     cJSON_Delete(settings);
@@ -201,7 +201,8 @@ static void installs_and_enables_a_plugin_asked_for_by_name(void) {
     expect_member(report, "installed", "[{\"id\":\"announcer\",\"version\":\"1.0.0\"}]", "requested installed");
     expect_member(report, "enabled", "[\"announcer\"]", "requested enabled");
     cJSON *settings = ecosystem_settings(&base, 1, 1);
-    expect_member(settings, "plugins", "{\"viewer\":{\"enabled\":true},\"announcer\":{\"enabled\":true}}", "both enabled");
+    expect_member(settings, "plugins", "{\"viewer\":{\"enabled\":true},\"announcer\":{\"enabled\":true}}",
+                  "both enabled");
     cJSON_Delete(settings);
     cJSON_Delete(report);
     finish_install_base(&base);
@@ -234,7 +235,8 @@ static void keeps_the_versions_the_host_scheduled_for_its_next_start(void) {
     finish_install_base(&base);
 }
 
-static void records_as_run_only_what_this_install_installed(void) {
+/** It moves on with the hosts it is written for, so that enabling it again needs no install. */
+static void keeps_a_disabled_plugin_in_the_set(void) {
     install_base base;
     start_install_base(&base, "ecosystem", "run-replaced");
     list_ecosystem(&base);
@@ -242,8 +244,10 @@ static void records_as_run_only_what_this_install_installed(void) {
     set_portable(&base, "plugins.viewer.enabled", cJSON_CreateFalse());
     cJSON_Delete(install_defaults(&base, ""));
     cJSON *references = json_in(base.state, "bundles/spisor-host.json");
-    expect_member(references, "run", "{\"spisor-host\":\"1.0.0\",\"runtime\":\"0.1.0\",\"announcer\":\"1.0.0\",\"forebay-library\":\"0.1.2\",\"fixture-one-host\":\"1.0.0\"}",
-                  "a disabled plugin leaves run");
+    expect_member(references, "run",
+                  "{\"spisor-host\":\"1.0.0\",\"runtime\":\"0.1.0\",\"announcer\":\"1.0.0\",\"viewer\":\"1.0.0\","
+                  "\"forebay-library\":\"0.1.2\",\"fixture-one-host\":\"1.0.0\"}",
+                  "a disabled plugin stays in run");
     cJSON_Delete(references);
     finish_install_base(&base);
 }
@@ -356,7 +360,8 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
     start_install_base(&base, "ecosystem", "open-window");
     install_and_list_newer(&base);
     open_a_window(&base);
-    expect_refused(install_with(&base, "{}", NULL), "still running: some-loader", "an install beside an open window");
+    expect_refused(install_with(&base, "{}", NULL), "an open window of some-loader still runs",
+                   "an install beside an open window");
     CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
     expect_hint(&base, "spisor-host", OLD_HOST_HINT, "the window's set still boots");
     char *record = runtime_joined(base.state, "bundles/runs/some-loader/window.json");
@@ -375,7 +380,8 @@ static void installs_beside_an_open_window_what_it_does_not_replace(void) {
     open_a_window(&base);
     list_plugin(&base, "later", "1.0.0", "fixture-one");
     write_catalog(&base);
-    cJSON *report = expect_report(install_with(&base, "{\"requested\": [\"later\"]}", NULL), "a plugin beside a window");
+    cJSON *report = expect_report(install_with(&base, "{\"requested\": [\"later\"]}", NULL),
+                                  "a plugin beside a window");
     expect_member(report, "enabled", "[\"later\"]", "enabled beside a window");
     cJSON_Delete(report);
     finish_install_base(&base);
@@ -1072,7 +1078,7 @@ int main(int argc, char **argv) {
     installs_and_enables_a_plugin_asked_for_by_name();
     enables_a_plugin_asked_for_by_name_even_when_the_user_turned_it_off();
     keeps_the_versions_the_host_scheduled_for_its_next_start();
-    records_as_run_only_what_this_install_installed();
+    keeps_a_disabled_plugin_in_the_set();
     records_a_local_source_in_the_application_layer_never_the_portable_one();
     puts_the_source_installed_from_first_and_keeps_the_others();
     refuses_other_files_under_an_installed_version_having_changed_nothing();

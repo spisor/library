@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_call.h"
 #include "cache.h"
 #include "cache_call.h"
@@ -261,6 +262,30 @@ static inline void mark_installed(const char *root, const char *id, const char *
         snprintf(rest, sizeof rest, "bundles/%s/%s/.stored.json", id, version);
     }
     write_in(cache, rest, "{\"files\":{}}");
+}
+
+/** Has the active set hold the installed bundle id at version, as an install leaves it. */
+static inline void activate(const char *id, const char *version) {
+    int out_of_memory = 0;
+    cJSON *set = recorded_set(cache);
+    CHECK(runtime_put_active_bundle(set, cache, id, version, &out_of_memory));
+    if (cJSON_GetObjectItemCaseSensitive(set, "libraries") == NULL) {
+        cJSON_AddObjectToObject(set, "libraries");
+    }
+    write_recorded_set(cache, set);
+    cJSON_Delete(set);
+}
+
+/** Installs the bundle id at version, which the active set then holds. */
+static inline void use(const char *id, const char *version) {
+    mark_installed("bundles", id, version);
+    activate(id, version);
+}
+
+static inline void expect_active(const char *id, const char *version, const char *label) {
+    cJSON *set = recorded_set(cache);
+    check_text(runtime_active_version(set, id), version, label);
+    cJSON_Delete(set);
 }
 
 static inline void record_references(const char *host, const char *json) {

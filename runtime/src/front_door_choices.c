@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_locate.h"
 #include "catalog_semver.h"
 #include "hosts_layers.h"
@@ -24,7 +24,7 @@ static int is_required(const cJSON *standard, const char *id) {
     return 0;
 }
 
-/** The pin when it is installed, else the newest version installed; NULL for none. */
+/** The pin when a start may run it, else the newest it may; NULL for none. */
 static const char *version_to_run(const cJSON *versions, const char *pin) {
     const char *newest = NULL;
     const cJSON *version;
@@ -67,7 +67,9 @@ static int drop_front_doors(cJSON *settings, const cJSON *candidates, const cJSO
                                   : version_to_run(member(installed, id), runtime_json_text(candidate, "pin"));
         int out_of_memory = 0;
         if (version != NULL && is_front_door(cache, id, version, &out_of_memory)) {
-            cJSON_DeleteItemFromObjectCaseSensitive(member(member(settings, "plugins"), id), "enabled");
+            cJSON *choice = member(member(settings, "plugins"), id);
+            cJSON_DeleteItemFromObjectCaseSensitive(choice, "enabled");
+            out_of_memory = cJSON_AddTrueToObject(choice, RUNTIME_LEFT_OUT) == NULL;
         }
         if (out_of_memory) {
             return 0;
@@ -82,7 +84,7 @@ cJSON *runtime_settings_of_standard(const cJSON *settings, const cJSON *standard
         return own;
     }
     cJSON *candidates = runtime_plugin_candidates(own, NULL);
-    cJSON *installed = candidates == NULL ? NULL : runtime_cache_installed_bundles(cache);
+    cJSON *installed = candidates == NULL ? NULL : runtime_active_versions(cache, own, NULL);
     if (installed == NULL || !drop_front_doors(own, candidates, standard, installed, cache)) {
         cJSON_Delete(own);
         own = NULL;

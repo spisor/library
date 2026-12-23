@@ -13,28 +13,24 @@
 
 /**
  * What a start applies: settings, the host's settings values or NULL; defaults, an object of binding to plugin or
- * NULL; running, an object of the ids the start runs beside its plugins to their versions, or NULL; libraries, an
- * array of the ids of the libraries the host boots with, or NULL when the start writes no boot hint.
+ * NULL; and running, an object of the ids the start runs beside its plugins to their versions, or NULL.
  */
 typedef struct runtime_updates_apply_request {
     runtime_updates_target target;
     const cJSON *settings;
     const cJSON *defaults;
     const cJSON *running;
-    const cJSON *libraries;
 } runtime_updates_apply_request;
 
 /**
- * updates' apply, what a start of the target's host does before it runs anything: switches hostId to the version its
- * references schedule once that is installed intact, keeping the one switched from as rollback until a later start;
- * resolves the plugins the settings and defaults choose, from installed versions only; records run, next and rollback
- * in state/bundles/<hostId>.json and this start's own run record; and answers {plugins, run, next, rollback,
- * unrecorded, runRecord}. A plugin whose version changed keeps the one it ran before as its rollback too, and a plugin
- * a rollback moved away from a version keeps the version rolled back to while that one is still what resolves.
- * unrecorded lists, as {message, fix}, what the start could not record without that stopping it, such as a boot hint
- * that could not be written. running names the other versions the start runs beside its plugins, such as the libraries
- * it loaded. With libraries, the ids of the libraries the host boots with, it also resolves those for the next start,
- * schedules a changed one, and records them in hostId's boot hint with the host version it runs.
+ * updates' apply, what a start of the target's host does before it runs anything: takes the host and the plugins the
+ * settings and defaults choose at the versions of the active set, a plugin at the catalog's latest once it may move by
+ * itself and is installed, which the set then holds (runtime_updates_plugins_alone); records run, next and rollback in
+ * state/bundles/<hostId>.json and this start's own run record; and answers {plugins, run, next, rollback, unrecorded,
+ * runRecord}. A plugin whose version changed keeps the one it ran before as its rollback too, and a plugin a rollback
+ * moved away from a version keeps the version rolled back to while that one is still what resolves. unrecorded lists,
+ * as {message, fix}, what the start could not record without that stopping it, such as an active set that could not be
+ * written. running names the other versions the start runs beside its plugins, such as the libraries it loaded.
  *
  * @implNote The references are read, changed and written under the registry lock (cache.sweep holds the
  * same one), so a concurrent check's next is never lost. A fetched version switches on the next start,
@@ -57,13 +53,11 @@ typedef struct runtime_updates_check_request {
 /**
  * updates' check: checks every catalog
  * source the settings name, at most once per updates.intervalHours (24 by default) for an https one;
- * schedules as next in hostId's references every damaged version problems names, every newer version of a
- * plugin the settings choose, and the version hostId and spisor-host are held to; installs each; switches
- * the boot hint of a host it switches to once that is installed; sweeps the cache; and answers {checked,
- * fetched, refused, removed}.
+ * schedules as next in hostId's references every damaged version problems names and every newer version of a plugin the
+ * settings choose that may move by itself; installs each; sweeps the cache; and answers {checked, fetched, refused,
+ * removed}. A newer host or library is named in refused and never fetched: spisor-host update switches the whole set.
  *
  * A version a rollback moved away from is not scheduled again until the catalog's latest is another one.
- * A boot hint that could not be switched is reported in refused beside the version's fetched entry.
  *
  * @implNote next is recorded under the registry lock before anything is fetched, so no sweep takes a
  * version still arriving, and the downloads themselves hold no lock, so no start or registration waits

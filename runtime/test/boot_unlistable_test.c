@@ -58,22 +58,6 @@ static void a_boot_write_refuses_a_library_folder_it_cannot_list(void) {
     finish_base();
 }
 
-static void an_apply_reports_a_library_folder_it_cannot_list_as_unrecorded(void) {
-    start_base("unlistable-apply");
-    list_library("runtime", "0.1.0", "0.1.0");
-    write_catalog();
-    char *folder = unlistable_library("runtime", "0.1.0");
-    catalog_answer started = apply_with(HOST, settings_with("{}"),
-                                        "{\"running\":{\"" HOST "\":\"1.0.0\",\"runtime\":\"0.1.0\"},"
-                                        "\"libraries\":[\"runtime\"]}");
-    expect_success(started, "apply");
-    const cJSON *unrecorded = cJSON_GetArrayItem(value_at(started.tree, "unrecorded"), 0);
-    expect_could_not_list(text_at(unrecorded, "message"), folder, "apply unrecorded");
-    make_listable(folder);
-    cJSON_Delete(started.tree);
-    spisor_memory_release(folder);
-    finish_base();
-}
 #endif
 
 int main(void) {
@@ -86,7 +70,6 @@ int main(void) {
         return SKIPPED;
     }
     a_boot_write_refuses_a_library_folder_it_cannot_list();
-    an_apply_reports_a_library_folder_it_cannot_list_as_unrecorded();
     return check_summary("boot_unlistable_test");
 #endif
 }

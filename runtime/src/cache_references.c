@@ -9,6 +9,7 @@
 #include "cache_folders.h"
 #include "cache_refusal.h"
 #include "host_references.h"
+#include "install_holds.h"
 #include "install_run.h"
 #include "node_json_file.h"
 #include "run_records.h"
@@ -124,10 +125,21 @@ static int add_live_runs(cJSON *referenced, const char *state, double now) {
     return added;
 }
 
+static int add_installs(cJSON *referenced, const char *state, double now) {
+    cJSON *installs = runtime_held_versions(state, now);
+    int added = installs != NULL;
+    const cJSON *held;
+    cJSON_ArrayForEach(held, installs) {
+        added = added && add_version_map(referenced, held);
+    }
+    cJSON_Delete(installs);
+    return added;
+}
+
 cJSON *runtime_cache_referenced(const char *cache, const char *state, double now) {
     cJSON *referenced = cJSON_CreateObject();
     if (referenced == NULL || !add_active_set(referenced, cache) || !add_references(referenced, state) ||
-        !add_live_runs(referenced, state, now)) {
+        !add_live_runs(referenced, state, now) || !add_installs(referenced, state, now)) {
         cJSON_Delete(referenced);
         return NULL;
     }

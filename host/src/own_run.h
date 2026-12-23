@@ -1,6 +1,7 @@
 #ifndef HOST_OWN_RUN_H
 #define HOST_OWN_RUN_H
 
+#include "cJSON.h"
 #include "host_context.h"
 
 /** How often a long-running command stamps the record of the spisor-host version it runs. */
@@ -22,6 +23,9 @@ typedef struct own_run {
  * every HOST_OWN_RUN_INTERVAL_MILLISECONDS, or the sweep counts it dead after three intervals.
  */
 void host_start_own_run(own_run *run, const host_context *context);
+
+/** Whether the version run records is still the one installed; 0 with *refusal saying to start again, or NULL. */
+int host_is_own_run_current(const own_run *run, cJSON **refusal);
 
 void host_stamp_own_run(own_run *run);
 
