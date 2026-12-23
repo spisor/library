@@ -315,6 +315,11 @@ static cJSON *tell_of_two(const char *service, cJSON **refusal) {
                        "{\"id\": \"new\", \"state\": 9, \"reason\": \"enabled\"}]");
 }
 
+static cJSON *tell_one_is_off(cJSON **refusal) {
+    (void)refusal;
+    return cJSON_Parse("{\"ids\": [\"far\"], \"unread\": \"it is\\ngone\"}");
+}
+
 static const runtime_session *session_of(const weivel_standard_scope *scope) {
     for (size_t index = 0; index < scope->service_count; index++) {
         if (strcmp(scope->services[index].id, RUNTIME_SESSION_SERVICE) == 0) {
@@ -342,7 +347,15 @@ static void a_scope_tells_what_its_session_was_to_run(void) {
     CHECK(session->providers_of(session->context, &question, &answer, &refusal) == SPISOR_REFUSED);
     CHECK(refusal.detail != NULL && answer.storage == NULL);
     session->release_refusal(session->context, &refusal);
-    runtime_session_told_by(tell_of_two);
+    runtime_session_switched_off off = SPISOR_INIT(runtime_session_switched_off);
+    CHECK(session->switched_off(session->context, &off, &refusal) == SPISOR_REFUSED && off.storage == NULL);
+    session->release_refusal(session->context, &refusal);
+    runtime_session_told_by(tell_of_two, tell_one_is_off);
+    CHECK(session->switched_off(session->context, &off, &refusal) == SPISOR_OK && off.id_count == 1);
+    CHECK(off.id_count == 1 && strcmp(off.ids[0], "far") == 0 && strcmp(off.unread, "it is gone") == 0);
+    CHECK(session->switched_off(session->context, &off, NULL) == SPISOR_MALFORMED);
+    session->release_switched_off(session->context, &off);
+    CHECK(off.storage == NULL && off.ids == NULL && off.id_count == 0 && off.unread == NULL);
     CHECK(session->providers_of(session->context, &question, &answer, &refusal) == SPISOR_OK && answer.plugin_count == 2);
     if (answer.plugin_count == 2) {
         const runtime_session_plugin *far = &answer.plugins[0];
@@ -352,7 +365,7 @@ static void a_scope_tells_what_its_session_was_to_run(void) {
         CHECK(strcmp(far->reason, "it is late fix:  [1mwait") == 0);
         CHECK(new->is_next_session && !new->is_awaited && !new->is_serving);
     }
-    runtime_session_told_by(NULL);
+    runtime_session_told_by(NULL, NULL);
     release_scope(&scope);
     session->release_plugins(session->context, &answer);
     CHECK(answer.storage == NULL && answer.plugins == NULL && answer.plugin_count == 0);

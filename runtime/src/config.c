@@ -1302,6 +1302,53 @@ cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable,
     return values;
 }
 
+static cJSON *unsure_refusal(const char *file, const char *what) {
+    size_t size = strlen(file) + strlen(what) + 1;
+    char *message = spisor_memory_allocate(size);
+    if (message == NULL) {
+        return NULL;
+    }
+    snprintf(message, size, "%s%s", file, what);
+    cJSON *refusal = runtime_refusal(message, "repair the file, or put it back");
+    spisor_memory_release(message);
+    return refusal;
+}
+
+static int is_doubtful(const settings_file *file) {
+    return file->state != SPISOR_JSON_FILE_ABSENT && object_tree(file) == NULL;
+}
+
+/** Whether the settings the files hold can be told for sure; 0 with *refusal set, or with it NULL when memory runs out. */
+static int are_sure(const config_targets *targets, const layer_files *files, cJSON **refusal) {
+    int is_gone = files->application.state == SPISOR_JSON_FILE_ABSENT && files->portable.state == SPISOR_JSON_FILE_ABSENT;
+    if (ran_out_reading(files)) {
+        return 0;
+    }
+    if (is_gone || is_doubtful(&files->application)) {
+        *refusal = unsure_refusal(targets->application.file, is_gone ? " is gone" : " cannot be read");
+        return 0;
+    }
+    if (is_doubtful(&files->portable)) {
+        *refusal = unsure_refusal(targets->portable.file, " cannot be read");
+        return 0;
+    }
+    return 1;
+}
+
+cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
+    runtime_config_request request = runtime_config_request_of(home, portable);
+    config_targets targets;
+    *refusal = NULL;
+    if (locate_targets(&request, &targets) != LOCATED) {
+        return NULL;
+    }
+    layer_files files = read_layers(&targets);
+    cJSON *merged = are_sure(&targets, &files, refusal) ? merged_layers(&request, NULL, &files) : NULL;
+    free_layers(&files);
+    free_targets(&targets);
+    return merged;
+}
+
 static int set_ecosystem_setting(runtime_config_request *request, const char *key, const cJSON *value, uint32_t layer,
                                  cJSON **refusal) {
     spisor_refusal refused = SPISOR_INIT(spisor_refusal);

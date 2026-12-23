@@ -40,13 +40,15 @@ typedef enum runtime_session_state {
     /** It takes no part in this session for another reason. */
     RUNTIME_SESSION_LEFT_OUT = 8,
     /** Enabled or installed after the session began, which keeps what it began with. */
-    RUNTIME_SESSION_ENABLED_SINCE = 9
+    RUNTIME_SESSION_ENABLED_SINCE = 9,
+    /** It runs, but the user switched it off since the session began: nothing new is to be asked of it. */
+    RUNTIME_SESSION_SWITCHED_OFF = 10
 } runtime_session_state;
 
 /**
  * One plugin: its `id`, its `state`, and what a caller that needs no more reads of it:
  * `is_serving`, `is_awaited`, 1 for one that may come without anybody doing something, `is_next_session`, 1 for one
- * enabled since. `reason` is one line for the user's screen, in the words the window was told where it was told any. It
+ * enabled since, `is_switched_off`, 1 for one that runs and is to be asked nothing new. `reason` is one line for the user's screen, in the words the window was told where it was told any. It
  * may hold paths and a plugin's own words, so it is sent to nobody else.
  */
 typedef struct runtime_session_plugin {
@@ -56,6 +58,7 @@ typedef struct runtime_session_plugin {
     uint32_t is_serving;
     uint32_t is_awaited;
     uint32_t is_next_session;
+    uint32_t is_switched_off;
     const char *reason;
 } runtime_session_plugin;
 
@@ -79,6 +82,19 @@ typedef struct runtime_session_plugins {
     void *storage;
 } runtime_session_plugins;
 
+/**
+ * The `ids` of the plugins the loader's settings do not enable now, whatever became of them: those the settings name, and
+ * those of the session they name no more, each once. `unread` says why the settings cannot be read, for the user's screen, the ids then being what they last said, and is NULL when
+ * they can. First shape ends at `storage`.
+ */
+typedef struct runtime_session_switched_off {
+    uint32_t size;
+    const char *const *ids;
+    size_t id_count;
+    const char *unread;
+    void *storage;
+} runtime_session_switched_off;
+
 /** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */
 typedef struct runtime_session {
     uint32_t size;
@@ -94,6 +110,15 @@ typedef struct runtime_session {
     spisor_status (*providers_of)(void *context, const runtime_session_question *argument,
                                   runtime_session_plugins *answer, spisor_refusal *refusal);
     void (*release_plugins)(void *context, runtime_session_plugins *answer);
+    /**
+     * Which plugins the user switched off, for a consumer to ask before each thing it asks of one: a plugin may serve on
+     * after that, since the session keeps its process. @blocking it reads the loader's settings and nothing else.
+     *
+     * @return OK; MALFORMED for an answer that is not empty; REFUSED outside a session, as in an action's run, and once the
+     * scope was released; OUT_OF_MEMORY.
+     */
+    spisor_status (*switched_off)(void *context, runtime_session_switched_off *answer, spisor_refusal *refusal);
+    void (*release_switched_off)(void *context, runtime_session_switched_off *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_session;
 

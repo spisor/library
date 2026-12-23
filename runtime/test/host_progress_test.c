@@ -1549,6 +1549,53 @@ static void a_session_keeps_a_plugin_that_is_disabled_until_its_last_window(void
     finish_base();
 }
 
+/** Requires that these plugins, `a, b`, are told as switched off, and whether the settings were read. */
+static void expect_switched_off(const char *expected, int is_read, const char *label) {
+    cJSON *refusal = NULL;
+    cJSON *told = runtime_session_ask_switched_off(&refusal);
+    char text[128] = "";
+    const cJSON *id;
+    cJSON_ArrayForEach(id, cJSON_GetObjectItemCaseSensitive(told, "ids")) {
+        size_t used = strlen(text);
+        snprintf(text + used, sizeof text - used, "%s%s", used == 0 ? "" : ", ", id->valuestring);
+    }
+    CHECK(told != NULL && refusal == NULL);
+    check_text(text, expected, label);
+    CHECK((text_at(told, "unread") == NULL) == is_read);
+    cJSON_Delete(told);
+    cJSON_Delete(refusal);
+}
+
+/** What the user switches is told to the run that goes on, and settings nobody can read switch nothing. */
+static void a_run_tells_what_is_switched_off_while_it_serves(void) {
+    start_host_world("switched-off");
+    install_plugin("a", TELLING_MANIFEST("a"));
+    started_run run = start_one(in_process_arguments, 3);
+    weivel_standard_host_outcome outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    expect_switched_off("", 1, "as it began");
+    enable_plugins("{\"plugins\": {\"a\": {\"enabled\": false}, \"other\": {\"enabled\": false}}}");
+    expect_switched_off("a, other", 1, "switched off");
+    expect_session("a 10", NULL, "how it stands");
+    write_in(application_home, "config/settings.json", "{\"plugins\": {\"a\": {\"ena");
+    expect_switched_off("a, other", 0, "settings cut short after it was switched off");
+    expect_session("a 10", NULL, "how it stands with them cut short");
+    enable_plugins(ONLY_A);
+    expect_switched_off("", 1, "switched on again");
+    expect_session("a 1", NULL, "how it stands again");
+    write_in(application_home, "config/settings.json", "");
+    expect_switched_off("", 0, "settings cut short while it was on");
+    expect_session("a 1", NULL, "how it stands meanwhile");
+    write_in(portable, "settings.json", "{}");
+    enable_plugins("{\"plugins\": {}}");
+    expect_switched_off("", 0, "settings that lost every plugin");
+    enable_plugins("{\"plugins\": {\"other\": {\"enabled\": true}}}");
+    expect_switched_off("a", 1, "named by the settings no more");
+    release_run(&run);
+    stop_expecting(0, "switched-off");
+    finish_base();
+}
+
 /**
  * A front door whose launch is killed as it starts is held by nobody, while a window whose launcher gave up, or one that
  * holds another layer, is still open: it serves that session, and what it serves is not what the settings say now.
@@ -1717,6 +1764,7 @@ int main(void) {
     a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_FAILED, "no key", "a 7", "session-failed");
     a_front_door_nobody_holds_serves_the_session_of_an_open_window();
     a_session_keeps_a_plugin_that_is_disabled_until_its_last_window();
+    a_run_tells_what_is_switched_off_while_it_serves();
     a_session_keeps_a_plugin_one_of_its_front_doors_ran();
     a_session_whose_list_is_gone_or_broken_tells_nothing();
     a_session_inside_its_application_keeps_a_plugin_too();

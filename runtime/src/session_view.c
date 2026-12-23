@@ -18,11 +18,14 @@
 #include "allocation.h"
 #include "cache_installed.h"
 #include "cache_refusal.h"
+#include "config.h"
 #include "host_run_session.h"
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "process_alive.h"
+#include "registry.h"
+#include "required_plugins.h"
 #include "session_list.h"
 #include "session_open.h"
 #include "session_standing.h"
@@ -31,14 +34,15 @@
 
 #define ENABLED_FIX "install it or disable it, then close every window and start again"
 #define UNREAD_FIX "close every window and start again"
+#define NO_PLUGIN_NAMED "the loader's settings name no plugin any more"
 #define NO_LIST "the list of what this session was to run is gone or cannot be read"
 #define NOT_INSTALLED_THEN "it was not installed when this session began"
 #define DISABLED_SINCE "it was disabled while this session was open"
 
 /**
  * The run's session as its plugins ask about it, under `lock`: `run`, {places, loader, language, own, list, connected?,
- * failed?, active?, frontDoor?} (session_list.h, session_standing.h), or in place of the list `unread` saying why it
- * could not be read.
+ * failed?, active?, frontDoor?, switchedOff} (session_list.h, session_standing.h), or in place of the list `unread` saying why it
+ * could not be read. `switchedOff` is [id] as the settings said when they could last be read.
  */
 static struct {
     spisor_mutex lock;
@@ -62,21 +66,82 @@ static void replace_run(cJSON *run) {
     cJSON_Delete(replaced);
 }
 
-/** What the loader's settings say now: `chosen`, {id: true} of what they enable, both NULL when they cannot be read. */
+static int is_among(const cJSON *ids, const char *id) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, ids) {
+        if (strcmp(each->valuestring, id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Adds {id: true} of the ids of plugins that are not switched off; 0 when memory runs out. */
+static int add_switched_on(cJSON *chosen, const cJSON *plugins, const cJSON *switched_off) {
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, plugins) {
+        if (!is_among(switched_off, plugin->string) && cJSON_AddTrueToObject(chosen, plugin->string) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** {id: true} of the plugins of the session that the settings enabled when they could last be read; NULL out of memory. */
+static cJSON *last_chosen(const cJSON *run) {
+    const cJSON *switched_off = member(run, "switchedOff");
+    const cJSON *list = member(run, "list");
+    cJSON *chosen = cJSON_CreateObject();
+    if (chosen != NULL && (!add_switched_on(chosen, member(list, "planned"), switched_off) ||
+                           !add_switched_on(chosen, member(list, "missing"), switched_off))) {
+        cJSON_Delete(chosen);
+        return NULL;
+    }
+    return chosen;
+}
+
+/** What the loader's settings say now, `chosen` being {id: true} of what they enable, or did when they could be read. */
 typedef struct settings_now {
     runtime_loader_layers layers;
     cJSON *chosen;
 } settings_now;
+
+/**
+ * The loader's settings; NULL with *refusal set when what they say is not sure, or out of memory.
+ *
+ * @implNote Those of a session name its front door at least, so settings without a plugin lost the file that did.
+ */
+static cJSON *sure_settings(const cJSON *run, cJSON **refusal) {
+    const cJSON *places = member(run, "places");
+    cJSON *registration = runtime_usable_registration(runtime_json_text(places, "state"), runtime_json_text(run, "loader"), refusal);
+    cJSON *settings = registration == NULL ? NULL
+                                           : runtime_sure_ecosystem_settings(runtime_json_text(registration, "home"),
+                                                                             runtime_json_text(places, "portable"), refusal);
+    cJSON_Delete(registration);
+    if (settings != NULL && cJSON_GetArraySize(member(settings, "plugins")) == 0) {
+        const char *parts[1] = {NO_PLUGIN_NAMED};
+        *refusal = runtime_cache_refusal(parts, 1, UNREAD_FIX);
+        cJSON_Delete(settings);
+        return NULL;
+    }
+    return settings;
+}
 
 /** 0 when memory runs out. */
 static int read_settings(const cJSON *run, settings_now *now) {
     cJSON *unread = NULL;
     memset(now, 0, sizeof *now);
     int is_read = runtime_read_loader_layers(member(run, "places"), runtime_json_text(run, "loader"), &now->layers, &unread);
-    int is_refused = unread != NULL;
+    if (is_read) {
+        cJSON *settings = sure_settings(run, &unread);
+        now->chosen = settings == NULL ? NULL : runtime_chosen_plugins(settings);
+        cJSON_Delete(settings);
+    }
+    if (now->chosen == NULL && unread != NULL) {
+        now->chosen = last_chosen(run);
+    }
     cJSON_Delete(unread);
-    now->chosen = is_read ? runtime_chosen_plugins(now->layers.settings) : NULL;
-    return is_read ? now->chosen != NULL : is_refused;
+    return now->chosen != NULL;
 }
 
 static void free_settings(settings_now *now) {
@@ -95,7 +160,7 @@ static cJSON *missing_refusal(const char *id) {
  */
 static int add_missing(cJSON *meant, const char *cache, const char *id, const settings_now *now, const cJSON *installed,
                        cJSON **refusal) {
-    int is_chosen = now->chosen == NULL || member(now->chosen, id) != NULL;
+    int is_chosen = member(now->chosen, id) != NULL;
     int out_of_memory = 0;
     cJSON *entry = runtime_describe_installed(cache, installed, id, &out_of_memory);
     if (entry == NULL) {
@@ -163,6 +228,70 @@ static cJSON *tell(const char *service, cJSON **refusal) {
     spisor_mutex_unlock(&served.lock);
     cJSON *told = run == NULL ? NULL : tell_of(run, service, refusal);
     cJSON_Delete(run);
+    return told;
+}
+
+/** Adds the ids of plugins, an object by id, that settings do not enable, each once; 0 when memory runs out. */
+static int add_disabled(cJSON *ids, const cJSON *plugins, const cJSON *settings) {
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, plugins) {
+        if (runtime_plugin_enabled(settings, plugin->string) || is_among(ids, plugin->string)) {
+            continue;
+        }
+        cJSON *id = cJSON_CreateString(plugin->string);
+        if (id == NULL || !cJSON_AddItemToArray(ids, id)) {
+            cJSON_Delete(id);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** [id] of the plugins that settings name, or the session has, and that settings do not enable; NULL when memory runs out. */
+static cJSON *disabled_in(const cJSON *settings, const cJSON *list) {
+    cJSON *ids = cJSON_CreateArray();
+    const cJSON *named = member(settings, "plugins");
+    if (ids != NULL && (!add_disabled(ids, cJSON_IsObject(named) ? named : NULL, settings) ||
+                        !add_disabled(ids, member(list, "planned"), settings) ||
+                        !add_disabled(ids, member(list, "missing"), settings))) {
+        cJSON_Delete(ids);
+        return NULL;
+    }
+    return ids;
+}
+
+/**
+ * {ids, unread?} of run, what the settings say now noted in it; NULL when memory runs out.
+ *
+ * @implNote Settings that cannot be read, as while an editor writes them, switch nothing on or off: what they last said
+ * holds, and whoever asks is told so.
+ */
+static cJSON *note_switched_off(cJSON *run) {
+    cJSON *refusal = NULL;
+    cJSON *settings = sure_settings(run, &refusal);
+    cJSON *ids = settings == NULL ? NULL : disabled_in(settings, member(run, "list"));
+    const char *unread = runtime_json_text(refusal, "message");
+    cJSON *told = ids == NULL && unread == NULL ? NULL : cJSON_CreateObject();
+    int built = told != NULL && (unread == NULL || cJSON_AddStringToObject(told, "unread", unread) != NULL);
+    cJSON_Delete(settings);
+    cJSON_Delete(refusal);
+    if (ids != NULL) {
+        cJSON_DeleteItemFromObjectCaseSensitive(run, "switchedOff");
+        built = runtime_add_owned(run, "switchedOff", ids) && built;
+    }
+    if (!built || !add_copy(told, "ids", member(run, "switchedOff"))) {
+        cJSON_Delete(told);
+        return NULL;
+    }
+    return told;
+}
+
+/** @implNote Read under the lock, so of two that ask at once none notes what the settings said before the other. */
+static cJSON *tell_switched_off(cJSON **refusal) {
+    (void)refusal;
+    spisor_mutex_lock(&served.lock);
+    cJSON *told = served.run == NULL ? NULL : note_switched_off(served.run);
+    spisor_mutex_unlock(&served.lock);
     return told;
 }
 
@@ -276,7 +405,7 @@ static int add_own(cJSON *served_run, const runtime_host_run *run) {
 /** The members of served.run a run has from its start on; NULL when memory runs out. */
 static cJSON *described(const runtime_host_run *run, const char *language) {
     cJSON *served_run = cJSON_CreateObject();
-    int built = served_run != NULL && add_copy(served_run, "places", member(run->started, "places")) &&
+    int built = served_run != NULL && cJSON_AddArrayToObject(served_run, "switchedOff") != NULL && add_copy(served_run, "places", member(run->started, "places")) &&
                 cJSON_AddStringToObject(served_run, "loader", run->host_id) != NULL &&
                 cJSON_AddStringToObject(served_run, "language", language) != NULL &&
                 add_copy(served_run, "connected", runtime_run_session(run)) && add_own(served_run, run) &&
@@ -296,8 +425,14 @@ int runtime_session_view_open(const runtime_host_run *run, const char *language)
     if (served_run == NULL) {
         return 0;
     }
+    cJSON *at_first = note_switched_off(served_run);
+    if (at_first == NULL) {
+        cJSON_Delete(served_run);
+        return 0;
+    }
+    cJSON_Delete(at_first);
     replace_run(served_run);
-    runtime_session_told_by(tell);
+    runtime_session_told_by(tell, tell_switched_off);
     return 1;
 }
 
@@ -335,6 +470,6 @@ int runtime_session_view_activated(const runtime_host_run *run, const weivel_sta
 }
 
 void runtime_session_view_close(void) {
-    runtime_session_told_by(NULL);
+    runtime_session_told_by(NULL, NULL);
     replace_run(NULL);
 }

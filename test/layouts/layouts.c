@@ -390,6 +390,7 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_plugin, is_serving);
     FIELD(runtime_session_plugin, is_awaited);
     FIELD(runtime_session_plugin, is_next_session);
+    FIELD(runtime_session_plugin, is_switched_off);
     FIELD(runtime_session_plugin, reason);
     SIZE(runtime_session_plugin);
     FIELD(runtime_session_question, size);
@@ -400,10 +401,18 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_plugins, plugin_count);
     FIELD(runtime_session_plugins, storage);
     SIZE(runtime_session_plugins);
+    FIELD(runtime_session_switched_off, size);
+    FIELD(runtime_session_switched_off, ids);
+    FIELD(runtime_session_switched_off, id_count);
+    FIELD(runtime_session_switched_off, unread);
+    FIELD(runtime_session_switched_off, storage);
+    SIZE(runtime_session_switched_off);
     FIELD(runtime_session, size);
     FIELD(runtime_session, context);
     FIELD(runtime_session, providers_of);
     FIELD(runtime_session, release_plugins);
+    FIELD(runtime_session, switched_off);
+    FIELD(runtime_session, release_switched_off);
     FIELD(runtime_session, release_refusal);
     SIZE(runtime_session);
 }

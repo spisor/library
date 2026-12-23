@@ -243,12 +243,12 @@ static void a_plugin_disabled_since_stays_in_the_list(void) {
                 "a front door started since, without a record");
     write_wire(wire);
     write_layer("\"session\": {\"listens\": \"" LISTENS "\"}");
-    expect_told((asking){BOTH, NULL, CONNECTED, 1, NULL, NULL, without}, "here 1, there 1", NULL, "both still run");
+    expect_told((asking){BOTH, NULL, CONNECTED, 1, NULL, NULL, without}, "here 10, there 10", NULL, "both still run");
     write_layer("\"session\": {\"listens\": \"" LISTENS "\", \"run\": {\"plugins\": {\"door\": \"1.0.0\"}}}");
     expect_told((asking){BOTH, NULL, CONNECTED, 1, NULL, NULL, NULL}, "here 1, there 8", NULL, "a layer that runs without it");
     CHECK(runtime_set_layer_again(wire, "far", LISTENS, "it is late", now) && runtime_set_layer_why(wire, "far", "is late"));
     write_wire(wire);
-    expect_told((asking){BOTH, NULL, CONNECTED, 1, NULL, NULL, without}, "here 1, there 8", NULL, "disabled while it starts");
+    expect_told((asking){BOTH, NULL, CONNECTED, 1, NULL, NULL, without}, "here 10, there 8", NULL, "disabled while it starts");
     cJSON_Delete(wire);
 }
 

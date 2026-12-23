@@ -299,12 +299,14 @@ plugin of the run's own layer stands as its activation went, never as a ready re
 its anchor's (`runtime/src/session_view.h`). One of another layer stands as `repairs` and the layer's own look say
 (`runtime/src/session_standing.h`, `runtime/src/layer_look.h`, by which the launch judges too): a repair counts only
 while somebody renews it, and a layer that is ready serves only once this run is connected to it. What cannot be read
-is refused, never answered as none. A reason is for the user's screen, since it can hold paths and a plugin's own
+is refused, never answered as none. A plugin serves on after the user switched it off, so whoever asks others for something
+asks `switched_off` first, which reads the loader's settings alone. Settings that cannot be read, or name no plugin at all,
+switch nothing on or off: what they last said holds, and the answer says why. A reason is for the user's screen, since it can hold paths and a plugin's own
 words.
 
 The first launch of a session writes that list beside the wire record (`runtime/src/session_list.h`), what each enabled
 plugin provides and which are not installed, and every later launch and every run takes it over until the last window
-closed. A plugin disabled meanwhile stays in it and is *left out* once nothing runs it. One enabled since is *enabled
+closed. A plugin disabled meanwhile stays in it, *switched off* while it runs and *left out* once nothing runs it. One enabled since is *enabled
 since*, and joins the list when a front door of the session runs it. One that was enabled and not installed is refused
 until it is installed, and *left out* from then on; disabled without ever having been installed it was never part of
 the session. A list that is gone or cannot be read while somebody holds the session is refused. A front door inside its

@@ -116,6 +116,12 @@ spisor_status runtime_config_settings_file(const runtime_config_request *request
  */
 cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable, cJSON **refusal);
 
+/**
+ * As runtime_ecosystem_settings_values, but refused, naming the file, when one of the files cannot be read, and when there
+ * is none, where the values would read as if nothing had been set.
+ */
+cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal);
+
 /** Writes one ecosystem setting as settings' set writes it; 1, or 0 with *refusal set as above. */
 int runtime_set_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
                                   uint32_t layer, cJSON **refusal);

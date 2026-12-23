@@ -21,6 +21,7 @@
 #define UNREAD_FIX "install it again or disable it, then close every window and start again"
 #define ENABLED_SINCE "it was enabled after this session began"
 #define DISABLED_SINCE "it was disabled while this session was open"
+#define SWITCHED_OFF "it is switched off"
 #define NOT_RUN "this session goes on without it"
 #define NO_SESSION_FIX "close every window and start again"
 /** How long a layer that ended counts as looked after without a word of it, as whoever watches looks every second. */
@@ -225,9 +226,10 @@ static int add_planned(const runtime_session_view *view, const cJSON *wire, cons
     standing found = is_own         ? standing_here(view, id)
                      : wire == NULL ? as_told(RUNTIME_SESSION_LEFT_OUT, DISABLED_SINCE)
                                     : standing_beside(view, wire, language, id);
-    if (is_disabled && found.state != RUNTIME_SESSION_SERVES) {
+    if (is_disabled) {
+        int runs = found.state == RUNTIME_SESSION_SERVES;
         spisor_memory_release(found.reason);
-        found = as_told(RUNTIME_SESSION_LEFT_OUT, DISABLED_SINCE);
+        found = runs ? as_told(RUNTIME_SESSION_SWITCHED_OFF, SWITCHED_OFF) : as_told(RUNTIME_SESSION_LEFT_OUT, DISABLED_SINCE);
     }
     return add_standing(told, id, found);
 }
