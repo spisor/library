@@ -581,7 +581,7 @@ typedef struct handed_models {
 static handed_models read_models(const char *standard_json) {
     runtime_front_door_places places = {cache, state, portable, application_home};
     cJSON *standard = parsed(standard_json);
-    handed_models read = {0, cJSON_CreateObject(), {NULL, NULL, NULL}, cJSON_CreateArray(), NULL};
+    handed_models read = {0, cJSON_CreateObject(), {NULL, NULL, NULL, NULL}, cJSON_CreateArray(), NULL};
     CHECK(runtime_mapped_models_init(&read.mapped));
     read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, &read.mapped, read.warnings, &read.refusal);
     cJSON_Delete(standard);
@@ -666,6 +666,25 @@ static void a_launch_answers_every_model_of_the_stored_map_once(void) {
         MODELS_STANDARD);
     expect_json(read.mapped.ids, "[\"m-opus\", \"m-haiku\", \"m-later\"]", "every mapped model");
     check_text(read.mapped.setting, "the setting routing.modelMap of a", "where the map is");
+    release_models(&read);
+}
+
+/**
+ * A slot that holds the application's own login anywhere hands no model, since the application must then ask for its own;
+ * the models of the providers in it count as mapped, since a request can still reach them.
+ */
+static void a_slot_holding_the_own_login_hands_no_model(void) {
+    handed_models read = models_at_launch(
+        "own-login", MODEL_MAP_MANIFEST,
+        MAP_SETTING("{\"opus\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"m-opus\"}], "
+                    "\"sonnet\": [{\"provider\": \"q\", \"model\": \"m-sonnet\"}, {\"ownLogin\": true}], "
+                    "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}], \"default\": [{\"ownLogin\": true}]}"),
+        MODELS_STANDARD);
+    expect_json(read.models, "{\"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\"}",
+                "only the slot without it hands a model");
+    expect_json(read.mapped.ids, "[\"m-opus\", \"m-sonnet\", \"m-haiku\"]", "the models of providers");
+    expect_json(read.mapped.own_login, "{\"opus\": true, \"sonnet\": true, \"default\": true}", "the slots holding it");
+    CHECK(cJSON_GetArraySize(read.warnings) == 0);
     release_models(&read);
 }
 
@@ -1644,6 +1663,7 @@ int main(void) {
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
     a_launch_answers_every_model_of_the_stored_map_once();
+    a_slot_holding_the_own_login_hands_no_model();
     the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();

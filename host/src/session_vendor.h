@@ -17,4 +17,10 @@
 int host_warn_of_vendor(const launch_session *session, const loader_start *loader, const cJSON *settings, int is_mapped,
                         cJSON *warnings);
 
+/**
+ * Tells in warnings, ahead of the others, that the application of standard, which has no login of its own, has none of the
+ * slots in `own_login` answered by it; nothing for no slot. 0 when memory runs out.
+ */
+int host_warn_of_missing_login(const cJSON *standard, const cJSON *own_login, cJSON *warnings);
+
 #endif
