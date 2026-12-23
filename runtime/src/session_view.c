@@ -23,8 +23,8 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "process_alive.h"
-#include "session_layers.h"
 #include "session_list.h"
+#include "session_open.h"
 #include "session_standing.h"
 #include "session_teller.h"
 #include "thread.h"
@@ -89,28 +89,15 @@ static cJSON *missing_refusal(const char *id) {
     return runtime_cache_refusal(parts, 2, ENABLED_FIX);
 }
 
-/** What the plugin id provides as it is installed in version, NULL for NULL or for one without a manifest, or out of memory. */
-static cJSON *described_alone(const char *cache, const char *id, const cJSON *version, int *out_of_memory) {
-    cJSON *run = cJSON_CreateObject();
-    cJSON *described = add_copy(run, id, version) ? runtime_session_describe(cache, run, NULL) : NULL;
-    cJSON *entry = cJSON_DetachItemFromObjectCaseSensitive(described, id);
-    *out_of_memory = described == NULL;
-    cJSON_Delete(described);
-    cJSON_Delete(run);
-    return entry;
-}
-
 /**
  * Adds to meant one that was enabled and not installed as the session began; 0 with *refusal set while nobody can tell
  * what it provides, or out of memory. One that is disabled by now and was never installed is no part of it.
  */
 static int add_missing(cJSON *meant, const char *cache, const char *id, const settings_now *now, const cJSON *installed,
                        cJSON **refusal) {
-    const cJSON *versions = member(installed, id);
-    const cJSON *version = versions == NULL ? NULL : cJSON_GetArrayItem(versions, cJSON_GetArraySize(versions) - 1);
     int is_chosen = now->chosen == NULL || member(now->chosen, id) != NULL;
     int out_of_memory = 0;
-    cJSON *entry = described_alone(cache, id, version, &out_of_memory);
+    cJSON *entry = runtime_describe_installed(cache, installed, id, &out_of_memory);
     if (entry == NULL) {
         *refusal = is_chosen && !out_of_memory ? missing_refusal(id) : NULL;
         return !is_chosen && !out_of_memory;
@@ -192,9 +179,9 @@ static char *name_inside(const runtime_host_run *run) {
  * The list of the session run serves, whether or not it is kept by whoever holds the session; NULL with *refusal set when
  * it cannot be read, or with it NULL when memory runs out.
  *
- * @implNote A run nobody holds begins a session of its own and soon ends, so only a held one without a list lost it. One
- * inside its application is held by nobody as well, and there the process is the window: a host it loads again goes on
- * with the list the one before it kept under the process.
+ * @implNote A run beside no open window begins a session of its own and soon ends, so only one beside a window without a
+ * list lost it. One inside its application is held by nobody as well, and there the process is the window: a host it loads
+ * again goes on with the list the one before it kept under the process.
  */
 static cJSON *list_of(const runtime_host_run *run, int *is_kept, cJSON **refusal) {
     const cJSON *places = member(run->started, "places");
@@ -203,12 +190,16 @@ static cJSON *list_of(const runtime_host_run *run, int *is_kept, cJSON **refusal
     char *inside = run->in_process ? name_inside(run) : NULL;
     cJSON *list = inside == NULL ? NULL : runtime_session_list(state, inside, &out_of_memory);
     spisor_memory_release(inside);
-    int held = list != NULL || out_of_memory ? 0 : runtime_is_held_by_others(state, run->run_id, 0);
-    *is_kept = held == 1;
-    if (list != NULL || out_of_memory || held < 0) {
+    if (list != NULL || out_of_memory) {
         return list;
     }
-    if (!held) {
+    runtime_session_place place = {state, run->host_id, NULL, NULL};
+    runtime_session_openness openness = runtime_look_for_windows(&place, 0);
+    if (openness == RUNTIME_SESSION_OPENNESS_OUT_OF_MEMORY) {
+        return NULL;
+    }
+    *is_kept = openness != RUNTIME_SESSION_CLOSED;
+    if (!*is_kept) {
         return runtime_new_session_list(places, run->host_id, refusal);
     }
     list = runtime_session_list(state, run->host_id, &out_of_memory);

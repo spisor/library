@@ -20,8 +20,8 @@
 cJSON *runtime_session_list(const char *state, const char *host_id, int *out_of_memory);
 
 /**
- * Writes list, trying for half a second when something stands in its way; 0 with *refusal set when it cannot be written, or with it NULL
- * when memory runs out.
+ * Writes list, trying again until half a second passed when something stands in its way; 0 with *refusal set when it
+ * cannot be written, or with it NULL when memory runs out.
  */
 int runtime_write_session_list(const char *state, const char *host_id, const cJSON *list, cJSON **refusal);
 
@@ -55,6 +55,12 @@ int runtime_extend_session_list(cJSON *list, const char *cache, const cJSON *run
  * its hosts and libraries beside its plugins. NULL when memory runs out.
  */
 cJSON *runtime_session_describe(const char *cache, const cJSON *run, const cJSON *chosen);
+
+/**
+ * What the plugin id provides in the last of its versions in `installed` (runtime_cache_installed_bundles), as
+ * runtime_session_describe tells it; NULL for one that is not installed, or with *out_of_memory set.
+ */
+cJSON *runtime_describe_installed(const char *cache, const cJSON *installed, const char *id, int *out_of_memory);
 
 /** {id: true} of the plugins settings enable; NULL when memory runs out. */
 cJSON *runtime_chosen_plugins(const cJSON *settings);

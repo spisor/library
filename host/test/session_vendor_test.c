@@ -69,6 +69,8 @@ static void expect_told(const char *list_json, const char *enabled, int is_mappe
 
 static void a_window_says_where_its_prompts_go(void) {
     const char *both = "{\"door\": \"1.0.0\", \"near\": \"1.0.0\", \"far\": \"1.0.0\"}";
+    const char *installed_since = "ghost was installed only after this session began, so a prompt no other provider answers is "
+                                  "refused: close every window of acme-loader and start again";
     start_empty_directory(PLACE);
     write_plugin("door", "acme.door");
     write_plugin("near", "acme.provider");
@@ -87,10 +89,15 @@ static void a_window_says_where_its_prompts_go(void) {
     expect_told_with(GHOST, "{" DOOR "}", OFF("ghost"), 0, "nothing", "one that was disabled and never installed");
     write_plugin("ghost", "acme.provider");
     expect_told_with(GHOST, "{" DOOR ", \"ghost\": \"1.0.0\"}", ON("ghost"), 0,
-                     "ghost was installed only after this session began, so a prompt no other provider answers is refused: close "
-                     "every window of acme-loader and start again",
-                     "one that was installed since");
-    expect_told_with(GHOST, "{" DOOR "}", OFF("ghost"), 0, "nothing", "one that was installed and disabled since");
+                     installed_since, "one that was installed since");
+    expect_told_with(GHOST, "{" DOOR "}", OFF("ghost"), 0, installed_since, "one that was installed and disabled since");
+    expect_told_with(GHOST, "{" DOOR ", \"far\": \"1.0.0\"}", OFF("ghost"), 0, installed_since,
+                     "the same with another enabled since, whose prompts do not go to the application's own service");
+    expect_told_with("{\"planned\": {\"door\": {\"language\": \"c\", \"provides\": []}}, \"missing\": {\"one\": true, \"two\": true}}",
+                     "{" DOOR "}", "{\"plugins\": {\"one\": {\"enabled\": true}, \"two\": {\"enabled\": true}}}", 0,
+                     "one, two are enabled and not installed, so a prompt no other provider answers is refused: install them or "
+                     "disable them, then close every window of acme-loader and start again",
+                     "two that are not installed");
 }
 
 static void what_a_plugin_says_cannot_touch_the_terminal(void) {
