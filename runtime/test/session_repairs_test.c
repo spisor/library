@@ -46,6 +46,20 @@ static void ends_are_counted_within_their_span(void) {
     cJSON_Delete(wire);
 }
 
+/** The tries of one that never serves may lie far apart, each having waited for the front door to be left alone. */
+static void misses_are_counted_until_the_layer_serves(void) {
+    static const double run = 7;
+    cJSON *wire = wire_naming("one");
+    for (int missed = 1; missed <= RUNTIME_REPAIR_MOST_ENDS + 1; missed++) {
+        double now = NOW + missed * 2 * RUNTIME_REPAIR_SPAN_MILLISECONDS;
+        CHECK(runtime_note_layer_missed(wire, LANGUAGE, run, 0, now) == missed);
+    }
+    CHECK(runtime_forget_layer_missed(wire, LANGUAGE));
+    CHECK(runtime_note_layer_missed(wire, LANGUAGE, run, 0, NOW) == 1);
+    CHECK(runtime_note_layer_missed(wire, LANGUAGE, run + 1, 0, NOW) == 1);
+    cJSON_Delete(wire);
+}
+
 static void each_further_end_waits_longer(void) {
     CHECK(runtime_repair_pause(1) == 0 && runtime_repair_probation(1) == 0);
     for (int ends = 1; ends < RUNTIME_REPAIR_MOST_ENDS; ends++) {
@@ -176,6 +190,7 @@ static void what_an_ended_run_left_goes_with_its_endpoint(void) {
 
 int main(void) {
     ends_are_counted_within_their_span();
+    misses_are_counted_until_the_layer_serves();
     each_further_end_waits_longer();
     a_layer_started_again_joins_with_its_endpoint();
     a_layer_that_stays_away_says_why();
