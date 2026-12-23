@@ -52,14 +52,19 @@ static int read_state(host_terminal_state *state) {
     return isatty(STDOUT_FILENO) && tcgetattr(STDIN_FILENO, &state->settings) == 0;
 }
 
+/** What drawing turns off; the system changes others itself, as a Mac sets PENDIN. */
+#define DRAWN_FLAGS ((tcflag_t)(ECHO | ICANON | ISIG | IEXTEN))
+
 static int is_same(const host_terminal_state *left, const host_terminal_state *right) {
     return left->settings.c_iflag == right->settings.c_iflag && left->settings.c_oflag == right->settings.c_oflag &&
-           left->settings.c_lflag == right->settings.c_lflag;
+           (left->settings.c_lflag & DRAWN_FLAGS) == (right->settings.c_lflag & DRAWN_FLAGS);
 }
 
+/** @implNote TCSAFLUSH would first wait until the terminal has read what was written, on a Mac for one that never does. */
 static void put_back(const host_terminal_state *kept) {
     runtime_write_all(STDOUT_FILENO, LEAVE_DRAWING, sizeof LEAVE_DRAWING - 1);
-    tcsetattr(STDIN_FILENO, TCSAFLUSH, &kept->settings);
+    tcflush(STDIN_FILENO, TCIFLUSH);
+    tcsetattr(STDIN_FILENO, TCSANOW, &kept->settings);
 }
 #endif
 

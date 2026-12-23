@@ -3,7 +3,11 @@
 
 #include <string.h>
 
-/** @file A port of 127.0.0.1 a test listens on, as another program would. */
+/**
+ * @file
+ * A port of 127.0.0.1 a test listens on, as another program would.
+ * A test including it defines _DARWIN_C_SOURCE on Apple first.
+ */
 
 #if defined(_WIN32)
 #include <winsock2.h>

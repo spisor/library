@@ -30,6 +30,14 @@ static void draw_on_it(void) {
     CHECK(tcsetattr(0, TCSANOW, &settings) == 0);
 }
 
+/** Changes a flag no interface does, as a Mac sets PENDIN itself once a terminal reads by line again. */
+static void mark_as_the_system_does(void) {
+    struct termios settings;
+    CHECK(tcgetattr(0, &settings) == 0);
+    settings.c_lflag ^= (tcflag_t)NOFLSH;
+    CHECK(tcsetattr(0, TCSANOW, &settings) == 0);
+}
+
 static int shows_typing(void) {
     struct termios settings;
     return tcgetattr(0, &settings) == 0 && (settings.c_lflag & ECHO) != 0 && (settings.c_lflag & ICANON) != 0;
@@ -53,7 +61,9 @@ int main(void) {
     host_restore_terminal(kept);
     CHECK(shows_typing());
     CHECK(was_told(controller, "\033[?1049l"));
-    host_restore_terminal(host_keep_terminal());
+    kept = host_keep_terminal();
+    mark_as_the_system_does();
+    host_restore_terminal(kept);
     CHECK(shows_typing() && !was_told(controller, "\033"));
     dup2(open("/dev/null", O_RDWR), 0);
     CHECK(host_keep_terminal() == NULL);
