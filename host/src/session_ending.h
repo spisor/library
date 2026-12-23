@@ -18,7 +18,8 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
 
 /**
  * Notes, for a launch joining a front door that is connected to its layers, a layer of them that ended: one its callers
- * need is started with a new front door at once, since the window waits for it, unless it ended before.
+ * need is started with a new front door at once, since the window waits for it, unless it ended before or the front door
+ * is answering someone, which that would cut.
  */
 int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer, cJSON **refusal);
 

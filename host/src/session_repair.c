@@ -9,6 +9,7 @@
 #include "host_holds.h"
 #include "host_start.h"
 #include "json_members.h"
+#include "open_requests.h"
 #include "processes.h"
 #include "ready_timeout.h"
 #include "runtime/hosts.h"
@@ -23,6 +24,11 @@
 #define LOCK_MILLISECONDS 2000.0
 /** How many looks, WATCH_MILLISECONDS apart, find a layer that runs silent or apart before it counts as ended. */
 #define LOOKS_BEFORE_ENDED 3
+/**
+ * How long a layer that is ready waits for the front door's answers to end, as it is replaced for the layer to join: what
+ * an application waits for one answer by default, so a connection older than that is one it only keeps open.
+ */
+#define ANSWER_MILLISECONDS (10 * 60 * 1000.0)
 #define GIVEN_UP_FIX "close the application and start it again"
 
 static const char *language_of(const cJSON *layer) {
@@ -285,8 +291,17 @@ static int start_beside(launch_session *session, cJSON *wire, const cJSON *layer
     return noted && join_for_application(session, refusal);
 }
 
-/** Lets a ready layer serve the session once it lasted long enough, *joined then set. */
-static int prove(cJSON *wire, const cJSON *layer, int *joined) {
+/** Whether the front door is to be left alone for what it answers, the layer it would be replaced for ready since then. */
+static int is_answering(const launch_session *session, double ready) {
+    layer_look look;
+    int is_well = host_look_at_layer(session, host_layer_identity(front_of(session)), &look) && look.life == LAYER_READY;
+    double pid = look.pid;
+    host_end_look(&look);
+    return is_well && runtime_clock_milliseconds() - ready < ANSWER_MILLISECONDS && host_has_open_requests(pid) == 1;
+}
+
+/** Lets a ready layer serve the session once it lasted long enough and no answer is cut for it, *joined then set. */
+static int prove(const launch_session *session, cJSON *wire, const cJSON *layer, int *joined) {
     const char *language = language_of(layer);
     double now = runtime_clock_milliseconds();
     double ready = runtime_repair_time(wire, language, "ready");
@@ -296,7 +311,8 @@ static int prove(cJSON *wire, const cJSON *layer, int *joined) {
             return 0;
         }
     }
-    *joined = now - ready >= runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
+    double probation = runtime_repair_probation(runtime_layer_ends(wire, language, runtime_now_milliseconds()));
+    *joined = now - ready >= probation && !is_answering(session, ready);
     return !*joined || runtime_set_layer_back(wire, language, 1);
 }
 
@@ -331,7 +347,7 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
     if (done && isnan(started)) {
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
-        done = now < runtime_repair_time(wire, language, "asked") || prove(wire, layer, joined);
+        done = now < runtime_repair_time(wire, language, "asked") || prove(session, wire, layer, joined);
     } else if (done && is_over(session, wire, layer, &look)) {
         host_end_looked_at(&look);
         done = host_note_beside_front(session, wire, layer, &look, refusal);
