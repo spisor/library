@@ -391,8 +391,8 @@ killed application ends it too; when it is killed as well, the layers end once t
 its process id and when it started. Several may hold for one application: what one lets go of as it closes, another
 holds again a second later.
 
-While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
-closing the application ends whatever it is at. A layer that ended is started again
+While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), one of
+a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again
 beside the front door, which is replaced only once the new one is ready, as it connects to a layer once; from the
 second end on the layer waits 2, then 8 seconds to be started, and has to last 5, then 20 before the front door is
 replaced for it. A front door that serves is replaced only while nobody is connected to it

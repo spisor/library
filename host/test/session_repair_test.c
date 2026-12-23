@@ -2159,6 +2159,69 @@ static void a_front_door_that_crashes_for_ever_is_given_up(void) {
 }
 
 /** A front door that is being replaced hangs up on whom it took last: who asks it then goes on. */
+/** Kills the front door and waits for another that answers in its place, said to be the times-th time. */
+static void expect_front_door_back(const host_world *world, int times) {
+    long ended = layer_pid(world, LOADER_ID);
+    double since = runtime_now_milliseconds();
+    kill_pid(ended);
+    CHECK(gone_within(ended, STOP_ALLOWANCE));
+    while (layer_pid(world, LOADER_ID) == ended && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(layer_pid(world, LOADER_ID) != ended && awaits(is_front_door_ready, world, REPAIR_MILLISECONDS));
+    CHECK(is_reachable());
+    printf("a front door alone was back %.0f ms after end %d\n", runtime_now_milliseconds() - since, times);
+}
+
+/** A session of a front door and no other layer, as one with no provider is, is watched as any other. */
+static void a_front_door_alone_is_started_again(void) {
+    host_world world;
+    window windows[3];
+    install_session_world_requiring(&world, "alone", ONLY_CONSUMER);
+    open_reachable(&world, &windows[0], "one");
+    open_reachable(&world, &windows[1], "two");
+    for (int times = 1; times < MOST_STARTS; times++) {
+        expect_front_door_back(&world, times);
+    }
+    CHECK(starts_of(&world, CONSUMER) == MOST_STARTS);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&windows[0], "lost its plugins", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(&windows[1], "lost its plugins", REPAIR_MILLISECONDS));
+    CHECK(!is_reachable());
+    open_reachable(&world, &windows[2], "three");
+    long front = layer_pid(&world, LOADER_ID);
+    close_window(&world, &windows[2]);
+    runtime_pause_milliseconds(QUIET_MILLISECONDS);
+    CHECK(is_reachable() && layer_pid(&world, LOADER_ID) == front);
+    close_window(&world, &windows[1]);
+    CHECK(is_reachable());
+    close_window(&world, &windows[0]);
+    CHECK(gone_within(front, END_MILLISECONDS));
+    open_reachable(&world, &windows[0], "after");
+    front = layer_pid(&world, LOADER_ID);
+    close_window(&world, &windows[0]);
+    CHECK(gone_within(front, END_MILLISECONDS));
+    end_world(&world);
+}
+
+static void a_front_door_alone_that_crashes_for_ever_is_given_up(void) {
+    host_world world;
+    window only;
+    install_session_world_requiring(&world, "alone-crashing", ONLY_CONSUMER);
+    open_reachable(&world, &only, "one");
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    runtime_pause_milliseconds(QUIET_MILLISECONDS);
+    CHECK(starts_of(&world, CONSUMER) == MOST_STARTS);
+    expect_told(&only, "lost its plugins", 1, "the window is told");
+    stop_telling(&world, CONSUMER, "crash");
+    close_window(&world, &only);
+    open_reachable(&world, &only, "again");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
 static void asking_who_hung_up_ends_nobody(void) {
     struct sockaddr_in address = loopback(free_port());
     socket_handle listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -2494,6 +2557,10 @@ int main(int count, char **arguments) {
         a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
         a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
         a_repair_brings_in_a_layer_no_window_knew();
+    }
+    if (is_asked(only, "alone")) {
+        a_front_door_alone_is_started_again();
+        a_front_door_alone_that_crashes_for_ever_is_given_up();
     }
     if (is_asked(only, "reopening")) {
         a_layer_installed_comes_in_though_the_session_still_runs();
