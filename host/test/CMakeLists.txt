@@ -302,4 +302,10 @@ host_executable(secret_answers_test secret_answers_test secret_answers_test.c $<
     ${host_test_runtime_objects})
 target_include_directories(secret_answers_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 add_test(NAME host_secret_answers_test COMMAND secret_answers_test)
+if(NOT WIN32)
+    host_executable(terminal_state_test terminal_state_test terminal_state_test.c $<TARGET_OBJECTS:host_objects>
+        ${host_test_runtime_objects})
+    target_include_directories(terminal_state_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    add_test(NAME host_terminal_state_test COMMAND terminal_state_test)
+endif()
 set_tests_properties(host_secret_answers_test PROPERTIES SKIP_RETURN_CODE 77)
