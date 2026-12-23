@@ -139,6 +139,20 @@ static spisor_status publish_refused(const runtime_host_run *run, const cJSON *r
                                      runtime_json_text(refused, "fix"), refusal);
 }
 
+/** Adds what the run's start tells the user to *warnings, made when there are none; 0 when memory runs out. */
+static int add_notice(const runtime_host_run *run, cJSON **warnings) {
+    if (run->notice == NULL) {
+        return 1;
+    }
+    *warnings = *warnings == NULL ? cJSON_CreateArray() : *warnings;
+    cJSON *notice = cJSON_CreateString(run->notice);
+    if (*warnings == NULL || !cJSON_AddItemToArray(*warnings, notice)) {
+        cJSON_Delete(notice);
+        return 0;
+    }
+    return 1;
+}
+
 /**
  * Publishes a SERVE run's ready record: ready, with the environment its front door hands the application, when every
  * plugin activated and every layer it imports from offers what its plugins cannot do without, else a refusal naming
@@ -155,7 +169,9 @@ static spisor_status publish_serving(const runtime_host_run *run, const weivel_s
     if (stopped != NULL) {
         return publish_not_started(run, stopped, plugin_id, refusal);
     }
-    environment = runtime_run_crosses(run, &warnings, &unserved) ? runtime_front_door_environment(run, &unserved) : NULL;
+    environment = runtime_run_crosses(run, &warnings, &unserved) && add_notice(run, &warnings)
+                      ? runtime_front_door_environment(run, &unserved)
+                      : NULL;
     status = environment != NULL ? publish(run, environment, warnings, NULL, NULL, refusal)
                                  : publish_refused(run, unserved, refusal);
     cJSON_Delete(unserved);

@@ -61,10 +61,12 @@ if(WIN32)
     set(runtime_path_entry_source src/path_entry_windows.c)
     set(runtime_path_entry_test_source src/path_entry_windows.c)
     set(runtime_path_entry_libraries Advapi32 User32)
+    set(runtime_loopback_port_libraries Ws2_32)
 else()
     set(runtime_path_entry_source src/path_entry_posix.c)
     set(runtime_path_entry_test_source src/path_entry_posix.c)
     set(runtime_path_entry_libraries "")
+    set(runtime_loopback_port_libraries "")
 endif()
 add_library(runtime_path_entry OBJECT ${runtime_path_entry_source})
 target_include_directories(runtime_path_entry PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -322,7 +324,7 @@ set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TR
     SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING)
 
 add_library(runtime_standard_host OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
-    src/host_run_session.c src/host_front_door.c src/session_standing.c src/session_view.c
+    src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
     src/standard_host.c)
 target_link_libraries(runtime_standard_host PUBLIC runtime_objects weivel_standard)
 target_include_directories(runtime_standard_host PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -394,7 +396,7 @@ function(runtime_shared_library target)
     target_compile_definitions(${target} PRIVATE RUNTIME_BUILDING)
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(${target} PRIVATE spisor_library spisor_allocator ${runtime_secret_store_libraries}
-        ${runtime_path_entry_libraries} ${runtime_random_libraries})
+        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries} ${runtime_random_libraries})
     runtime_link_naula(${target} ${naula_hooks})
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -501,4 +503,4 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 set_property(GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})

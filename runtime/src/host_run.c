@@ -14,6 +14,7 @@
 #include "held_secrets.h"
 #include "secret_pipe.h"
 #include "catalog_patterns.h"
+#include "host_front_door.h"
 #include "host_references.h"
 #include "host_run_session.h"
 #include "hosts_start.h"
@@ -288,6 +289,7 @@ static void free_run(runtime_host_run *run) {
     spisor_memory_release(run->run_id);
     spisor_memory_release(run->host_id);
     spisor_memory_release(run->result_path);
+    spisor_memory_release(run->notice);
     spisor_memory_release(run);
 }
 
@@ -333,6 +335,15 @@ static int is_session_told(const runtime_host_run *run, const char *language) {
     return 0;
 }
 
+/** Has the front door's port ready for it to listen on; 0 when memory runs out, the scopes then ended. */
+static int is_port_settled(runtime_host_run *run, const host_request *request) {
+    if (!serves_beside_layers(request) || runtime_settle_front_door_port(run, &run->notice)) {
+        return 1;
+    }
+    runtime_scopes_end();
+    return 0;
+}
+
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
     const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
@@ -346,7 +357,8 @@ static int planned(runtime_host_run *run, const host_request *request, const cJS
     }
     return located && (request->mode != WEIVEL_STANDARD_HOST_ACTION || run->action != NULL) &&
            (!serves_beside_layers(request) || runtime_run_meets_session(run, request->language, refusal)) &&
-           scopes_began(request, run->started, refusal) && is_session_told(run, request->language);
+           scopes_began(request, run->started, refusal) && is_port_settled(run, request) &&
+           is_session_told(run, request->language);
 }
 
 /**
