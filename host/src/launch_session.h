@@ -19,10 +19,10 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before. The rest is the session's own, empty to begin with: `renewed`, the layers as a
  * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id: true}
- * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `waited_enough`, whether
- * its last attempt ended as a layer was late; `home`, the loader's, whose logs a
- * refusal names; `left_out`, {host id: true} of the
- * layers the session goes on without; `published`, the environment the front door published; `said`, {language: text} of
+ * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `unheld`,
+ * {host id: true} of layers that run but that this launch cannot hold, and `is_unheld`, whether its watch tries again to
+ * hold what it or its application could not; `waited_enough`, whether its last attempt ended as a layer was late;
+ * `home`, the loader's, whose logs a refusal names; `left_out`, {host id: true} of the layers it goes on without; `published`, the environment the front door published; `said`, {language: text} of
  * what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front door that a layer
  * started since has to be connected to, 0 for none; `lateness`, whether a layer came too late for a front door nobody else
  * holds; `told_before`, what the user was told before the application runs, and `told`, what since, NULL before; whether
@@ -42,6 +42,8 @@ typedef struct launch_session {
     cJSON *started;
     double opened;
     int waited_enough;
+    cJSON *unheld;
+    int is_unheld;
     cJSON *left_out;
     cJSON *published;
     cJSON *said;

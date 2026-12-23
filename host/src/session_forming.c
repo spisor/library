@@ -146,6 +146,7 @@ int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
             cJSON_Delete(*refusal);
             *refusal = NULL;
             pid = 0;
+            session->is_unheld = 1;
         }
         if (out_of_memory || *refusal != NULL || !keep_pid(session, layer, pid)) {
             return 0;
@@ -374,6 +375,22 @@ static int expect_new_run(launch_session *session, const cJSON *layer, cJSON **r
 }
 
 /**
+ * Whether layer runs all the same, so that this window alone goes on without holding it, noted for its next attempt: it
+ * serves the others, and this one through their front door.
+ */
+static int is_left_unheld(launch_session *session, const cJSON *layer) {
+    const char *identity = host_layer_identity(layer);
+    layer_look look;
+    int runs = layer != session->layers->child && host_look_at_layer(session, identity, &look) &&
+               (look.life == LAYER_READY || look.life == LAYER_STARTING);
+    if (layer != session->layers->child) {
+        host_end_look(&look);
+    }
+    session->waited_enough = session->waited_enough || runs;
+    return runs && (member(session->unheld, identity) != NULL || cJSON_AddTrueToObject(session->unheld, identity) != NULL);
+}
+
+/**
  * Has the next attempt go on without layer, whose program could not be started for *refusal; always 0, for the attempt
  * that met it, with *refusal then NULL when memory runs out.
  */
@@ -402,7 +419,7 @@ static int hold_layers(launch_session *session, double deadline, cJSON **refusal
         held = is_left_out(session, layer) ||
                (find_replaced(session, layer, &replaced) && expect_new_run(session, layer, refusal) &&
                 (host_hold_layer(session, layer, replaced, refusal) ||
-                 leave_out_unstartable(session, layer, refusal)) &&
+                 (!is_left_unheld(session, layer) && leave_out_unstartable(session, layer, refusal))) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));
     }
     return held;
@@ -416,7 +433,9 @@ static int read_left_out(launch_session *session) {
     cJSON *left_out = out_of_memory ? NULL : cJSON_CreateObject();
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
-        if (left_out != NULL && runtime_repair_of(wire, language_of(layer)) != RUNTIME_REPAIR_NONE &&
+        int is_out = runtime_repair_of(wire, language_of(layer)) != RUNTIME_REPAIR_NONE ||
+                     member(session->unheld, host_layer_identity(layer)) != NULL;
+        if (left_out != NULL && is_out &&
             cJSON_AddTrueToObject(left_out, host_layer_identity(layer)) == NULL) {
             cJSON_Delete(left_out);
             left_out = NULL;
