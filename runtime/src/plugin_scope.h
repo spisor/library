@@ -72,6 +72,8 @@ typedef struct runtime_plugin_scope {
     runtime_http http;
     runtime_routes routes;
     runtime_session session;
+    /** The settings files `session`'s `setting` saw last (runtime_config_sure_value), under a lock of that file's. */
+    int settings_seen;
     weivel_standard_scope_service services[3];
     size_t service_count;
     runtime_scope_responses responses;

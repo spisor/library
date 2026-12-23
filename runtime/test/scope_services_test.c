@@ -371,10 +371,52 @@ static void a_scope_tells_what_its_session_was_to_run(void) {
     CHECK(answer.storage == NULL && answer.plugins == NULL && answer.plugin_count == 0);
 }
 
+/** Requires what the setting `theme` is told as, or that its file is in doubt, `unread` being a part of why. */
+static void expect_setting(const runtime_session *session, const char *json, const char *unread, const char *label) {
+    runtime_session_setting_question question = SPISOR_INIT(runtime_session_setting_question);
+    runtime_session_setting answer = SPISOR_INIT(runtime_session_setting);
+    question.key = "theme";
+    CHECK(session->setting(session->context, &question, &answer, NULL) == SPISOR_OK);
+    check_text(answer.json == NULL ? "none" : answer.json, json, label);
+    if ((answer.unread == NULL) != (unread == NULL) || (unread != NULL && !holds(answer.unread, unread))) {
+        fprintf(stderr, "%s: unread is \"%s\"\n", label, answer.unread == NULL ? "(null)" : answer.unread);
+        check_failures++;
+    }
+    session->release_setting(session->context, &answer);
+    CHECK(answer.storage == NULL && answer.json == NULL && answer.unread == NULL);
+}
+
+/** @implNote A file cut short reads as nothing through `weivel.config`, which would undo what the user chose. */
+static void a_scope_tells_a_setting_only_while_its_file_says_it_for_sure(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    runtime_session_setting_question question = SPISOR_INIT(runtime_session_setting_question);
+    runtime_session_setting answer = SPISOR_INIT(runtime_session_setting);
+    char *manifest = write_manifest(&place, "sure.json", "{\"id\": \"sure\", \"config\": {\"name\": \"sure\", "
+                                                         "\"defaults\": {\"theme\": \"plain\"}}}");
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_session *session = session_of(&scope);
+    CHECK(session->setting(session->context, &question, &answer, NULL) == SPISOR_MALFORMED);
+    expect_setting(session, "\"plain\"", NULL, "the default, no file being there");
+    char *file = touch_file(place.config, "sure.json", "{\"theme\": {\"of\": [1, \"b\"]}}", 0644);
+    expect_setting(session, "{\"of\":[1,\"b\"]}", NULL, "what the user set");
+    spisor_memory_release(touch_file(place.config, "sure.json", "{\"theme\": {\"o", 0644));
+    expect_setting(session, "none", "sure.json cannot be read", "a file cut short");
+    spisor_memory_release(touch_file(place.config, "sure.json", "", 0644));
+    expect_setting(session, "none", "sure.json cannot be read", "an empty file");
+    CHECK(remove(file) == 0);
+    expect_setting(session, "none", "sure.json is gone", "a file that was there");
+    spisor_memory_release(touch_file(place.config, "sure.json", "{\"theme\": null}", 0644));
+    expect_setting(session, "null", NULL, "a value of null");
+    release_scope(&scope);
+    spisor_memory_release(file);
+    spisor_memory_release(manifest);
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     start_scope_place(&place, "scope-services", "secrets");
     a_scope_tells_what_its_session_was_to_run();
+    a_scope_tells_a_setting_only_while_its_file_says_it_for_sure();
     secrets_round_trip_for_the_plugin_alone();
     secrets_refuse_what_runtime_cannot_keep();
     paths_answer_the_plugins_own_folders();

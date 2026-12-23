@@ -407,12 +407,22 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_switched_off, unread);
     FIELD(runtime_session_switched_off, storage);
     SIZE(runtime_session_switched_off);
+    FIELD(runtime_session_setting_question, size);
+    FIELD(runtime_session_setting_question, key);
+    SIZE(runtime_session_setting_question);
+    FIELD(runtime_session_setting, size);
+    FIELD(runtime_session_setting, json);
+    FIELD(runtime_session_setting, unread);
+    FIELD(runtime_session_setting, storage);
+    SIZE(runtime_session_setting);
     FIELD(runtime_session, size);
     FIELD(runtime_session, context);
     FIELD(runtime_session, providers_of);
     FIELD(runtime_session, release_plugins);
     FIELD(runtime_session, switched_off);
     FIELD(runtime_session, release_switched_off);
+    FIELD(runtime_session, setting);
+    FIELD(runtime_session, release_setting);
     FIELD(runtime_session, release_refusal);
     SIZE(runtime_session);
 }

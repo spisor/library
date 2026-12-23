@@ -169,10 +169,10 @@ static int set_variable(const map_reading *reading, const char *name, const char
 }
 
 /**
- * Hands one slot's primary: under the tier's two variables for a tier, under `model` for the default slot (slot NULL),
- * or a warning when its value cannot be sent or a variable it names is already set. 0 when memory runs out.
+ * Hands one slot: the name it is `asked` by, under the tier's first variable or, for the default slot (slot NULL), under
+ * `model`, and its primary's name to show under the tier's second; or a warning when its value cannot be sent or a variable it names is already set. 0 when memory runs out.
  */
-static int hand_primary(const map_reading *reading, const char *slot, const char *shown, const cJSON *primary) {
+static int hand_primary(const map_reading *reading, const char *slot, const char *asked, const cJSON *primary) {
     const char *model = runtime_json_text(primary, "model");
     const char *stored_name = runtime_json_text(primary, "name");
     const char *name = stored_name != NULL && stored_name[0] != '\0' ? stored_name : model;
@@ -180,13 +180,13 @@ static int hand_primary(const map_reading *reading, const char *slot, const char
     char *name_variable = slot == NULL ? NULL : variable_for(runtime_json_text(reading->variables, "tierModelName"), slot);
     int handed;
     if (!runtime_is_sendable_text(model) || (name_variable != NULL && !runtime_is_sendable_text(name))) {
-        handed = warn(reading, shown, " holds a model or name with a control character or a space at either end, "
+        handed = warn(reading, asked, " holds a model or name with a control character or a space at either end, "
                                       "so it was skipped");
     } else if (is_claimed(reading, model_variable) || is_claimed(reading, name_variable)) {
-        handed = warn(reading, shown, " names a variable an earlier tier already set, so it was skipped");
+        handed = warn(reading, asked, " names a variable an earlier tier already set, so it was skipped");
     } else {
-        handed = set_variable(reading, model_variable, model) && set_variable(reading, name_variable, name) &&
-                 cJSON_AddStringToObject(reading->mapped->primaries, shown, model) != NULL;
+        handed = set_variable(reading, model_variable, asked) && set_variable(reading, name_variable, name) &&
+                 cJSON_AddStringToObject(reading->mapped->primaries, asked, model) != NULL;
     }
     spisor_memory_release(name_variable);
     spisor_memory_release(model_variable);
@@ -299,17 +299,19 @@ void runtime_mapped_models_end(runtime_mapped_models *mapped) {
     spisor_memory_release(mapped->setting);
 }
 
-const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers) {
-    const char *model = runtime_json_text(mapped->primaries, DEFAULT_SLOT);
+const char *runtime_fallback_slot(const runtime_mapped_models *mapped, const cJSON *tiers) {
+    const cJSON *primary = member(mapped->primaries, DEFAULT_SLOT);
     const cJSON *tier;
     cJSON_ArrayForEach(tier, tiers) {
-        model = model == NULL ? runtime_json_text(mapped->primaries, tier->valuestring) : model;
+        primary = primary == NULL ? member(mapped->primaries, tier->valuestring) : primary;
     }
-    if (model != NULL) {
-        return model;
-    }
-    const cJSON *first = mapped->primaries->child == NULL ? mapped->ids->child : mapped->primaries->child;
-    return cJSON_GetStringValue(first);
+    primary = primary == NULL ? mapped->primaries->child : primary;
+    return primary == NULL ? NULL : primary->string;
+}
+
+const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers) {
+    const char *slot = runtime_fallback_slot(mapped, tiers);
+    return slot == NULL ? cJSON_GetStringValue(mapped->ids->child) : runtime_json_text(mapped->primaries, slot);
 }
 
 int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,

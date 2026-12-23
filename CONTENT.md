@@ -302,7 +302,9 @@ its anchor's (`runtime/src/session_view.h`). One of another layer stands as `rep
 while somebody renews it, and a layer that is ready serves only once this run is connected to it. What cannot be read
 is refused, never answered as none. A plugin serves on after the user switched it off, so whoever asks others for something
 asks `switched_off` first, which reads the loader's settings alone. Settings that cannot be read, or name no plugin at all,
-switch nothing on or off: what they last said holds, and the answer says why. A reason is for the user's screen, since it can hold paths and a plugin's own
+switch nothing on or off: what they last said holds, and the answer says why. `setting` answers one of the plugin's own
+settings as it stands, for a plugin that takes a change while windows are open, and says so when a file is cut short or went
+since, where `weivel.config` would read as if the user had set nothing. A reason is for the user's screen, since it can hold paths and a plugin's own
 words.
 
 A plugin whose manifest declares `frontDoor` is a loader's front door, and runs only in the sessions of the loaders whose
@@ -416,17 +418,17 @@ the next target answers; a file that is missing or unclear, and a system named i
 decides this in its own environment, since one run serves every launch holding it. When the proxy declares `modelVariables`
 (`tierModel` and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), launch also reads
 the stored model map in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`, for the same
-reason, so a map edited while the front door serves reaches the next launch. A stored model map has one shape,
+reason. A stored model map has one shape,
 `include/spisor/model_map.h`'s, which forebay-library's routing reads too and which `SPISOR_MODEL_MAP_SHAPE` states as
 the `shape` the setting holding it declares, `model_map_shape_test` holding both to one verdict on every vector of
 `test/vectors/model-map.json`: an object of tiers and `default` to chains,
 each a list of `{provider, model, name?}`, or `{ownLogin: true}` for the application's own service on the login the
 application sends, served first entry first. A slot that holds the own login at any place is handed no model, nor is what
 answers it asked for: that login answers only the names the application itself asks for. An application without a login is
-told so at the start. Each other tier hands its first entry's model and, as
-its name, the stored `name`, else the model id, since the catalog's name needs the plugin; `default` hands its model
-under `model`. A stored model the catalog no longer holds is handed as stored, and the proxy's resolve decides what
-serves it. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
+told so at the start. Each other tier is handed its own name, `opus` as `opus`, and to show the first entry's stored
+`name`, else the model id, since the catalog's name needs the plugin; `default` is handed `default` under `model`. The
+front door answers such a name with what the map holds at that request, so an open window follows a map changed since,
+which it could not by a model's id; what it shows, and its limits, stay those of its start. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
 with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
 on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
 
@@ -435,10 +437,10 @@ user's environment holds no variable of that name, an empty one included, so the
 
 - **The tiers left out of the map.** An application keeps the sizes of its own models for a name it knows, whatever
   answers it. So when a provider serves the session, launch asks the front door for each of `modelVariables.tiers` the map
-  gave no model, a GET of `listing`, `/` and the tier answering the `{id, ...}` its own routing would serve, and hands
-  that. Where the user mapped anything, only the mapped models set the session's limits below, and what answers a tier
-  left out is handed only when its window and output limit are known to reach them; else the tier gets the model mapped
-  for the default slot, or that of the first mapped of `tiers`. Where nothing is mapped, the models handed set the limits,
+  gave no model, a GET of `listing`, `/` and the tier answering the `{id, ...}` its own routing would serve. The tier is
+  handed its own name, and to show that model; while a provider is awaited it is handed the model itself. Where the user mapped anything, only the mapped models set the session's limits below, and what answers a tier
+  left out is handed only when its window and output limit are known to reach them; else the tier gets the name
+  of the default slot, or of the first mapped of `tiers`, and what that slot shows. Where nothing is mapped, the models handed set the limits,
   and one that holds back what else answers is named, with the setting to map a tier in. A tier nothing answers, or
   a model whose id begins with `ownModels`, is left to the application. A tier is handed at the start alone, so what a
   provider lists later than its layer is ready counts from the next start.
