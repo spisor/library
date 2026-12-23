@@ -50,8 +50,8 @@ int runtime_note_layer_end(cJSON *wire, const char *language, double now);
 
 /**
  * Notes that a front door got no answer of run, the one language's layer is now, at now, or, with was_asked 0, had not
- * what it takes to ask it: how often that very thing befell this very run within the span and since it last served; 0
- * when memory runs out.
+ * what it takes to ask it: how often that very thing befell this very run since it last served, however long ago; 0 when
+ * memory runs out.
  */
 int runtime_note_layer_missed(cJSON *wire, const char *language, double run, int was_asked, double now);
 

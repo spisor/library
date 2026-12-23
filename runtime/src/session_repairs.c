@@ -128,11 +128,10 @@ static void forget_old_ends(cJSON *ends, double now) {
     }
 }
 
-/** Adds now to the times at name in entry, those before the span dropped; how many there are, 0 out of memory. */
+/** Adds now to the times at name in entry; how many there are, 0 out of memory. */
 static int add_time(cJSON *entry, const char *name, double now) {
     cJSON *times = member(entry, name);
     times = times != NULL || entry == NULL ? times : cJSON_AddArrayToObject(entry, name);
-    forget_old_ends(times, now);
     cJSON *time = times == NULL ? NULL : cJSON_CreateNumber(now);
     if (time == NULL || !cJSON_AddItemToArray(times, time)) {
         cJSON_Delete(time);
@@ -142,7 +141,9 @@ static int add_time(cJSON *entry, const char *name, double now) {
 }
 
 int runtime_note_layer_end(cJSON *wire, const char *language, double now) {
-    return add_time(entry_for(wire, language), ENDS, now);
+    cJSON *entry = entry_for(wire, language);
+    forget_old_ends(member(entry, ENDS), now);
+    return add_time(entry, ENDS, now);
 }
 
 int runtime_forget_layer_missed(cJSON *wire, const char *language) {
@@ -204,6 +205,7 @@ int runtime_keep_only_ends(cJSON *wire, double now) {
     int kept = 1;
     while (kept && entry != NULL) {
         cJSON *next = entry->next;
+        runtime_forget_layer_missed(wire, entry->string);
         kept = enter(wire, entry->string, NO_STATE, NULL, NULL);
         if (kept && runtime_layer_ends(wire, entry->string, now) == 0) {
             cJSON_Delete(cJSON_DetachItemViaPointer(member(wire, REPAIRS), entry));
