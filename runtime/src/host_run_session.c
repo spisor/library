@@ -177,7 +177,7 @@ static exporter_state exporter_of(const runtime_host_run *run, const char *langu
     return cJSON_IsTrue(member(record, "planned")) ? EXPORTER_STARTING : EXPORTER_READY;
 }
 
-/** Why nobody waits for the run any more, NULL while it is held, stamping it alive then; one that cannot tell says so too. */
+/** Why nobody waits for the run any more; NULL while it is held, stamping it alive then, and when that cannot be told. */
 static const char *reason_to_stop(const runtime_host_run *run) {
     runtime_processes_prune_request prune = {state_of(run), run->run_id, (double)current_process_id(), NULL, 0, 0};
     cJSON *failure = NULL;

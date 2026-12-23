@@ -494,7 +494,7 @@ static int is_listed(const cJSON *folders, const char *directory) {
     return 0;
 }
 
-/** Adds what add_files_in finds in directory to files, unless it is one of folders, which it then joins; 0 out of memory. */
+/** Adds what add_files_in finds in directory, which joins folders for it, unless it is one of them; 0 out of memory. */
 static int add_files_once(cJSON *files, cJSON *folders, const char *directory, const char *name,
                           const char *extensions) {
     int before = cJSON_GetArraySize(files);
@@ -504,7 +504,10 @@ static int add_files_once(cJSON *files, cJSON *folders, const char *directory, c
                             cJSON_AddItemToArray(folders, cJSON_CreateString(directory))));
 }
 
-/** The files on the PATH that start name, each once however often its folder is named, those that come before the shims' folder alone when is_ahead; NULL out of memory. */
+/**
+ * The files on the PATH that start name, each once however often its folder is named, those that come before the shims'
+ * folder alone when is_ahead; NULL out of memory.
+ */
 static cJSON *files_on_path(const cJSON *environment, const char *shims, const char *name, int is_ahead) {
     const char *search = environment_value(environment, "PATH");
     const char *extensions = environment_value(environment, "PATHEXT");

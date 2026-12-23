@@ -277,8 +277,8 @@ static int waits_for_settings(const launch_session *session, const runtime_layer
 
 /**
  * Notes that the front door ended, unless another layer's end is why: 1 when it is due to be started, 0 when its pause
- * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0. One that waits for
- * settings that can be read has not ended.
+ * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0. One that waits
+ * for settings that can be read has not ended.
  */
 static int is_front_door_due(const launch_session *session, cJSON *wire, const runtime_layer_look *look, int crashed,
                              int *ends) {
