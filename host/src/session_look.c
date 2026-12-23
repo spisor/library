@@ -18,6 +18,7 @@
 #include "process_alive.h"
 #include "session_joining.h"
 #include "session_repairs.h"
+#include "session_windows.h"
 #include "terminal_question.h"
 
 #define ENDING_MILLISECONDS 2000
@@ -138,6 +139,12 @@ int host_is_held_by_others(const launch_session *session) {
         held = held || others;
     }
     return held;
+}
+
+int host_is_open_elsewhere(const launch_session *session) {
+    runtime_session_place place = host_session_place(session);
+    int held = host_is_held_by_others(session);
+    return held != 0 ? held : runtime_is_noted_window_open(&place);
 }
 
 /** The plugins the layer of language runs, as its last run recorded them, else as the loader's settings choose them. */

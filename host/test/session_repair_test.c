@@ -2073,6 +2073,80 @@ static void a_front_door_that_crashes_for_ever_is_given_up(void) {
     end_world(&world);
 }
 
+/** What a session is told from another by, as each draws one of its own; freed. */
+static char *secret_of_session(const host_world *world) {
+    cJSON *wire = json_in(world->base.state, "wire/" LOADER_ID ".json");
+    char *secret = copy_text(text_at(wire, "secret") == NULL ? "" : text_at(wire, "secret"));
+    cJSON_Delete(wire);
+    return secret;
+}
+
+/** Has the front door end until the launcher of the window that is open gives it up and holds no layer any more. */
+static void give_front_door_up(const host_world *world, const window *opened) {
+    tell_plugin(world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(world, LOADER_ID));
+    CHECK(awaits_told(opened, "lost its plugins", CRASHING_MILLISECONDS));
+    stop_telling(world, CONSUMER, "crash");
+    CHECK(gone_within(layer_pid(world, PROVIDER_IDENTITY), END_MILLISECONDS));
+}
+
+static void expect_session(const host_world *world, const char *secret, int is_same, const char *when) {
+    char *now = secret_of_session(world);
+    if ((strcmp(now, secret) == 0) != is_same) {
+        fprintf(stderr, "%s: the session %s\n", when, is_same ? "was begun anew" : "went on");
+        check_failures++;
+    }
+    spisor_memory_release(now);
+}
+
+/** Ends the application of a window whose launcher is gone, waiting until its process is. */
+static void end_left_application(const host_world *world, const window *left) {
+    cJSON *start = application_start(world, left->tag);
+    const cJSON *pid = cJSON_GetObjectItemCaseSensitive(start, "pid");
+    CHECK(cJSON_IsNumber(pid));
+    if (cJSON_IsNumber(pid)) {
+        meet_process((long)pid->valuedouble);
+        CHECK(is_met_running((long)pid->valuedouble));
+        release_application(world, left->tag);
+        CHECK(gone_within((long)pid->valuedouble, STOP_ALLOWANCE));
+    }
+    cJSON_Delete(start);
+}
+
+/**
+ * A window stays open though its launcher gave up, or was killed after that and only the application is left: the next
+ * window joins its session, and one is begun anew once all are closed.
+ */
+static void a_window_whose_launcher_gave_up_is_still_open(int is_launcher_killed) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, is_launcher_killed ? "gave-up-killed" : "gave-up");
+    open_window(&world, &windows[0], "one");
+    char *secret = secret_of_session(&world);
+    give_front_door_up(&world, &windows[0]);
+    if (is_launcher_killed) {
+        kill_child(&windows[0].launcher.child);
+        release_child(&windows[0].launcher.child);
+    }
+    open_reachable(&world, &windows[1], "two");
+    expect_session(&world, secret, 1, "a window beside one that gave up");
+    close_window(&world, &windows[1]);
+    long front = layer_pid(&world, LOADER_ID);
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    if (is_launcher_killed) {
+        expect_session_ended(&world, front, provider);
+        end_left_application(&world, &windows[0]);
+    } else {
+        close_window(&world, &windows[0]);
+        expect_session_ended(&world, front, provider);
+    }
+    open_window(&world, &windows[0], "after");
+    expect_session(&world, secret, 0, "a window after all were closed");
+    close_window(&world, &windows[0]);
+    spisor_memory_release(secret);
+    end_world(&world);
+}
+
 /** A repair reads the layers again, so a plugin installed since, in a language this window knows no layer of, runs. */
 static void a_repair_brings_in_a_layer_no_window_knew(void) {
     host_world world;
@@ -2243,6 +2317,10 @@ int main(int count, char **arguments) {
         a_layer_that_crashes_for_ever_is_given_up("1500", "crashing");
         a_layer_that_crashes_for_ever_is_given_up("0", "crashing-at-once");
         a_front_door_that_crashes_for_ever_is_given_up();
+    }
+    if (is_asked(only, "gave-up")) {
+        a_window_whose_launcher_gave_up_is_still_open(0);
+        a_window_whose_launcher_gave_up_is_still_open(1);
     }
     if (is_asked(only, "early")) {
         a_window_opens_though_a_provider_ends_early("die", "0", "ends-before-ready");

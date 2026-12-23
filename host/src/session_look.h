@@ -44,6 +44,12 @@ void host_end_look(layer_look *look);
 /** Whether any other launch or application still running holds a layer of the session; -1 when memory runs out. */
 int host_is_held_by_others(const launch_session *session);
 
+/**
+ * Whether any other window of the session is open, holding its layers or not, as one whose launcher gave up; -1 when
+ * memory runs out. A session is begun anew only when none is.
+ */
+int host_is_open_elsewhere(const launch_session *session);
+
 /** Whether a layer that was looked at runs, and listens and connects where wire has the session's layers. */
 int host_is_look_whole(const layer_look *look, const char *language, const cJSON *wire);
 

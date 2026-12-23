@@ -178,6 +178,9 @@ void host_close_session(launch_session *session) {
         release_for(session, session->application);
     }
     release_for(session, session->holder);
+    if (session->gave_up) {
+        host_forget_as_open(session);
+    }
     host_end_unready(session);
     free_session(session);
 }
