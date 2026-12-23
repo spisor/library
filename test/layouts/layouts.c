@@ -646,6 +646,7 @@ static void print_commands_layouts(void) {
     FIELD(runtime_command_argument, argument_count);
     FIELD(runtime_command_argument, environment);
     FIELD(runtime_command_argument, environment_count);
+    FIELD(runtime_command_argument, take_over);
     SIZE(runtime_command_argument);
     FIELD(runtime_commands_rename_argument, size);
     FIELD(runtime_commands_rename_argument, state);
@@ -1212,6 +1213,8 @@ static void print_install_layouts(void) {
     FIELD(runtime_install_ecosystem_argument, requested);
     FIELD(runtime_install_ecosystem_argument, requested_count);
     FIELD(runtime_install_ecosystem_argument, platform);
+    FIELD(runtime_install_ecosystem_argument, approved_commands);
+    FIELD(runtime_install_ecosystem_argument, approved_command_count);
     SIZE(runtime_install_ecosystem_argument);
     FIELD(runtime_install_unavailable, id);
     FIELD(runtime_install_unavailable, detail);
@@ -1932,6 +1935,14 @@ static void print_ui_layouts(void) {
     FIELD(runtime_ui_session_plugin, description);
     FIELD(runtime_ui_session_plugin, config);
     SIZE(runtime_ui_session_plugin);
+    FIELD(runtime_ui_session_loader, application);
+    FIELD(runtime_ui_session_loader, provider_capability);
+    FIELD(runtime_ui_session_loader, front_door);
+    FIELD(runtime_ui_session_loader, model_map);
+    FIELD(runtime_ui_session_loader, slots);
+    FIELD(runtime_ui_session_loader, slot_count);
+    FIELD(runtime_ui_session_loader, own_login);
+    SIZE(runtime_ui_session_loader);
     FIELD(runtime_ui_session_answer, size);
     FIELD(runtime_ui_session_answer, host);
     FIELD(runtime_ui_session_answer, plugins);
@@ -1946,6 +1957,7 @@ static void print_ui_layouts(void) {
     FIELD(runtime_ui_session_answer, source_count);
     FIELD(runtime_ui_session_answer, storage);
     FIELD(runtime_ui_session_answer, no_color);
+    FIELD(runtime_ui_session_answer, loader);
     SIZE(runtime_ui_session_answer);
     FIELD(runtime_ui_definition, size);
     FIELD(runtime_ui_definition, context);
