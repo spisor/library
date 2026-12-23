@@ -68,7 +68,7 @@ static int add_enabled(cJSON *candidates, const cJSON *settings) {
     return added;
 }
 
-static int is_disabled(const cJSON *settings, const char *id) {
+int runtime_is_switched_off(const cJSON *settings, const char *id) {
     return cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(choice_of(settings, id), "enabled"));
 }
 
@@ -103,7 +103,7 @@ static int add_defaults(cJSON *candidates, const cJSON *settings, const cJSON *d
     }
     for (index = 0; added && index < count; index++) {
         const char *id = sorted[index]->string;
-        if (!is_candidate(candidates, id) && !is_disabled(settings, id)) {
+        if (!is_candidate(candidates, id) && !runtime_is_switched_off(settings, id)) {
             added = add_candidate(candidates, id, settings);
         }
     }
