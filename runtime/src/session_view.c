@@ -335,13 +335,33 @@ static char *entry_of(const cJSON *run, char *known, cJSON **refusal) {
     return secret;
 }
 
+/** {secret, earlier: [secret]}, or NULL when memory runs out. */
+static cJSON *told_entries(const char *secret, const runtime_earlier_entries *earlier) {
+    cJSON *told = cJSON_CreateObject();
+    cJSON *before = told == NULL || cJSON_AddStringToObject(told, "secret", secret) == NULL
+                        ? NULL
+                        : cJSON_AddArrayToObject(told, "earlier");
+    int is_whole = before != NULL;
+    for (size_t index = 0; is_whole && index < earlier->count; index++) {
+        is_whole = cJSON_AddItemToArray(before, cJSON_CreateString(earlier->secrets[index]));
+    }
+    if (!is_whole) {
+        cJSON_Delete(told);
+        return NULL;
+    }
+    return told;
+}
+
 static cJSON *tell_entry(const char *plugin, cJSON **refusal) {
     spisor_mutex_lock(&served.lock);
     const char *front_door = runtime_json_text(served.run, "entryOf");
     int is_asked_by_it = front_door != NULL && strcmp(front_door, plugin) == 0;
     char *secret = is_asked_by_it ? entry_of(served.run, served.entry, refusal) : NULL;
+    runtime_earlier_entries earlier;
+    int is_read = secret != NULL && runtime_read_earlier_entries(runtime_json_text(member(served.run, "places"), "state"),
+                                                                 runtime_json_text(served.run, "loader"), &earlier);
     spisor_mutex_unlock(&served.lock);
-    cJSON *told = secret == NULL ? NULL : cJSON_CreateString(secret);
+    cJSON *told = is_read ? told_entries(secret, &earlier) : NULL;
     runtime_free_entry(secret);
     if (!is_asked_by_it) {
         *refusal = not_front_door_refusal();

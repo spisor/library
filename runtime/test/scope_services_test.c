@@ -309,10 +309,10 @@ static void a_scope_refuses_an_id_no_cache_folder_can_carry(void) {
 }
 
 static cJSON *tell_entry_of(const char *plugin, cJSON **refusal) {
-    char secret[64];
+    char told[128];
     (void)refusal;
-    snprintf(secret, sizeof secret, "the secret of %s", plugin);
-    return cJSON_CreateString(secret);
+    snprintf(told, sizeof told, "{\"secret\": \"the secret of %s\", \"earlier\": [\"the last\", \"one before\"]}", plugin);
+    return cJSON_Parse(told);
 }
 
 static cJSON *tell_of_two(const char *service, cJSON **refusal) {
@@ -388,9 +388,10 @@ static void a_scope_asks_for_the_secret_as_the_plugin_it_is(void) {
     runtime_session_told_by(tell_of_two, tell_one_is_off, tell_entry_of);
     CHECK(session->entry(session->context, &answer, NULL) == SPISOR_OK);
     check_text(answer.secret == NULL ? "none" : answer.secret, "the secret of viewer", "the secret");
+    CHECK(answer.earlier_count == 2 && strcmp(answer.earlier[1], "one before") == 0);
     CHECK(session->entry(session->context, &answer, NULL) == SPISOR_MALFORMED);
     session->release_entry(session->context, &answer);
-    CHECK(answer.secret == NULL && answer.storage == NULL);
+    CHECK(answer.secret == NULL && answer.storage == NULL && answer.earlier == NULL && answer.earlier_count == 0);
     runtime_session_told_by(NULL, NULL, NULL);
     release_scope(&scope);
 }

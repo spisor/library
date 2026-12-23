@@ -545,7 +545,8 @@ so the plugin reports nothing, and hands the application the token that setting 
 only the windows of its session: it is told a secret (`include/runtime/session.h`, `entry`), its record says `asksEntry`, and
 a launch hands the application `http://127.0.0.1:<port>/<secret>`. The secret is in `<state>/wire/<loader id>.entry`, which only
 the user may read (`runtime/src/session_entry.h`), one for all windows of a session; a front door started again keeps it, and
-the first window of the next session has another drawn. No record, message or log holds it, a front door that cannot be told
+the first window of the next session has another drawn. The last eight are kept beside it, so a front door can tell a window left
+over from another program, and removing the loader deletes them all. No record, message or log holds it, a front door that cannot be told
 it does not start, and a launch that finds none refuses. Any other layer, and a loader with no proxy,
 publishes an empty environment (S-114). `tick` is a
 SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers

@@ -625,7 +625,7 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
 static char *told_entry(const char *plugin) {
     cJSON *refusal = NULL;
     cJSON *told = runtime_session_ask_entry(plugin, &refusal);
-    char *secret = told == NULL ? NULL : spisor_memory_duplicate_text(told->valuestring);
+    char *secret = told == NULL ? NULL : spisor_memory_duplicate_text(cJSON_GetObjectItemCaseSensitive(told, "secret")->valuestring);
     CHECK((told == NULL) == (refusal != NULL));
     cJSON_Delete(refusal);
     cJSON_Delete(told);
@@ -661,6 +661,10 @@ static void a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it(void
     runtime_free_entry(kept);
     kept = runtime_read_entry(state, LOADER, &out_of_memory);
     expect_told(kept == NULL ? "" : kept, "the next session's");
+    cJSON *told = runtime_session_ask_entry("a", &refusal);
+    const cJSON *earlier = cJSON_GetObjectItemCaseSensitive(told, "earlier");
+    CHECK(cJSON_GetArraySize(earlier) == 1 && earlier->child->valuestring != NULL && strlen(earlier->child->valuestring) == RUNTIME_ENTRY_DIGITS);
+    cJSON_Delete(told);
     CHECK(first == NULL || kept == NULL || strcmp(first, kept) != 0);
     runtime_free_entry(kept);
     runtime_free_entry(first);

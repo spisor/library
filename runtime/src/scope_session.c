@@ -1,11 +1,13 @@
 #include "plugin_scope.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "allocation.h"
 #include "definition_support.h"
 #include "json_members.h"
 #include "sendable_text.h"
+#include "session_entry.h"
 #include "session_teller.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
@@ -17,6 +19,7 @@
 #define SETTING_QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting_question, key)
 #define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, storage)
 #define ENTRY_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, storage)
+#define ENTRY_EARLIER_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, earlier_count)
 #define SWITCHED_OFF_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_switched_off, storage)
 
 static int is_awaited(uint32_t state) {
@@ -243,6 +246,46 @@ static void release_setting(void *context, runtime_session_setting *answer) {
     runtime_plugin_scope_drop_answer(context, kept);
 }
 
+/** What an entry answer points into: the secret, and the earlier ones with their list. */
+typedef struct entry_block {
+    const char *listed[RUNTIME_EARLIER_ENTRIES];
+    char earlier[RUNTIME_EARLIER_ENTRIES][RUNTIME_ENTRY_DIGITS + 1];
+    char secret[RUNTIME_ENTRY_DIGITS + 1];
+} entry_block;
+
+static size_t entry_shape(const runtime_session_entry *answer) {
+    return spisor_has_shape(answer->size, ENTRY_EARLIER_SHAPE) ? ENTRY_EARLIER_SHAPE : ENTRY_SHAPE;
+}
+
+/** Takes the earlier secrets into the block; answers how many. */
+static size_t take_earlier(entry_block *block, const cJSON *earlier) {
+    size_t count = 0;
+    const cJSON *secret = NULL;
+    cJSON_ArrayForEach(secret, earlier) {
+        if (count < RUNTIME_EARLIER_ENTRIES) {
+            snprintf(block->earlier[count], sizeof block->earlier[count], "%s", secret->valuestring);
+            block->listed[count] = block->earlier[count];
+            count++;
+        }
+    }
+    return count;
+}
+
+static spisor_status fill_entry(const cJSON *told, runtime_session_entry *answer) {
+    entry_block *block = spisor_memory_allocate_zeroed(1, sizeof *block);
+    if (block == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    snprintf(block->secret, sizeof block->secret, "%s", runtime_json_text(told, "secret"));
+    answer->secret = block->secret;
+    answer->storage = block;
+    if (entry_shape(answer) == ENTRY_EARLIER_SHAPE) {
+        answer->earlier_count = take_earlier(block, cJSON_GetObjectItemCaseSensitive(told, "earlier"));
+        answer->earlier = block->listed;
+    }
+    return SPISOR_OK;
+}
+
 static spisor_status entry(const runtime_plugin_scope *scope, runtime_session_entry *answer, spisor_refusal *refusal) {
     if (!SPISOR_IS_EMPTY_ANSWER(answer, ENTRY_SHAPE)) {
         return spisor_refuse_shape(refusal, "session's entry");
@@ -252,12 +295,11 @@ static spisor_status entry(const runtime_plugin_scope *scope, runtime_session_en
     if (told == NULL) {
         return runtime_refuse_json(refusal, refused);
     }
-    char *secret = spisor_memory_duplicate_text(told->valuestring);
-    spisor_overwrite(told->valuestring, strlen(told->valuestring));
+    spisor_status status = fill_entry(told, answer);
+    char *secret = cJSON_GetObjectItemCaseSensitive(told, "secret")->valuestring;
+    spisor_overwrite(secret, strlen(secret));
     cJSON_Delete(told);
-    answer->secret = secret;
-    answer->storage = secret;
-    return secret == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    return status;
 }
 
 static spisor_status entered_entry(void *context, runtime_session_entry *answer, spisor_refusal *refusal) {
@@ -275,12 +317,12 @@ static void release_entry(void *context, runtime_session_entry *answer) {
     if (answer == NULL || !spisor_has_shape(answer->size, ENTRY_SHAPE)) {
         return;
     }
-    char *kept = answer->storage;
+    void *kept = answer->storage;
     if (kept != NULL) {
-        spisor_overwrite(kept, strlen(kept));
+        spisor_overwrite(kept, sizeof(entry_block));
     }
     spisor_memory_release(kept);
-    SPISOR_CLEAR_ANSWER(answer, ENTRY_SHAPE);
+    SPISOR_CLEAR_ANSWER(answer, entry_shape(answer));
     runtime_plugin_scope_drop_answer(context, kept);
 }
 

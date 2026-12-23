@@ -28,6 +28,7 @@
 #include "platform_key.h"
 #include "processes.h"
 #include "registry.h"
+#include "session_entry.h"
 #include "run_records.h"
 #include "service_scratch.h"
 #include "recorded_hints.h"
@@ -404,8 +405,11 @@ static void removes_a_host_by_reversing_its_changes_and_then_forgetting_it(void)
     char *changed = joined_path(place.base, "changed.txt");
     apply_file_change(&place, changed);
     CHECK(spisor_probe_file(changed) == SPISOR_FILE_PRESENT);
+    cJSON *refusal = NULL;
+    int out_of_memory = 0;
+    CHECK(runtime_make_entry(place.state, HOST_ID, &refusal));
     catalog_answer answer = remove_host(&place, HOST_ID);
-    CHECK(answer.status == SPISOR_OK);
+    CHECK(answer.status == SPISOR_OK && runtime_read_entry(place.state, HOST_ID, &out_of_memory) == NULL);
     cJSON *expected = parsed("{\"reversed\": 1, \"drifted\": [], \"forgotten\": true}");
     check_same(answer.tree, expected, "the removal");
     cJSON_Delete(expected);

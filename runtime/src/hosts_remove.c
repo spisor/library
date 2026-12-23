@@ -16,6 +16,7 @@
 #include "json_service.h"
 #include "paths.h"
 #include "registry.h"
+#include "session_entry.h"
 #include "spisor/file.h"
 #include "cJSON.h"
 #include "spisor/path.h"
@@ -151,6 +152,10 @@ static cJSON *remove_recorded_and_forget(const removal *request, cJSON *answer, 
 static cJSON *remove_host(const removal *request, cJSON **refusal) {
     cJSON *answer = runtime_changes_reverse(request->state, request->id, refusal);
     if (answer == NULL) {
+        return NULL;
+    }
+    if (!runtime_remove_entries(request->state, request->id, refusal)) {
+        cJSON_Delete(answer);
         return NULL;
     }
     spisor_status holders = remove_holders(request);

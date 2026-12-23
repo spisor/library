@@ -45,6 +45,27 @@ static void a_secret_is_drawn_once_and_anew_for_the_next_session(void) {
     runtime_free_entry(next);
 }
 
+/** A window left over from a session is known by the secret it still asks with, for the last few sessions. */
+static void the_secrets_of_the_last_sessions_are_kept_until_the_host_goes(void) {
+    cJSON *refusal = NULL;
+    runtime_earlier_entries earlier;
+    char *ended = NULL;
+    start_empty_directory(PLACE);
+    CHECK(runtime_read_earlier_entries(PLACE, LOADER, &earlier) && earlier.count == 0);
+    CHECK(runtime_make_entry(PLACE, LOADER, &refusal));
+    for (int session = 0; session < RUNTIME_EARLIER_ENTRIES + 2; session++) {
+        runtime_free_entry(ended);
+        ended = read_entry();
+        CHECK(runtime_renew_entry(PLACE, LOADER, &refusal) && refusal == NULL);
+    }
+    CHECK(runtime_read_earlier_entries(PLACE, LOADER, &earlier) && earlier.count == RUNTIME_EARLIER_ENTRIES);
+    check_text(earlier.secrets[0], ended == NULL ? "none" : ended, "the latest comes first");
+    runtime_free_entry(ended);
+    CHECK(runtime_remove_entries(PLACE, LOADER, &refusal) && refusal == NULL && read_entry() == NULL);
+    CHECK(runtime_read_earlier_entries(PLACE, LOADER, &earlier) && earlier.count == 0);
+    CHECK(spisor_probe_file(ENTRY) == SPISOR_FILE_MISSING && runtime_remove_entries(PLACE, LOADER, &refusal));
+}
+
 static void only_the_user_may_read_it(void) {
 #if !defined(_WIN32)
     struct stat folder;
@@ -90,6 +111,7 @@ int main(void) {
     only_the_user_may_read_it();
     a_file_of_another_shape_holds_no_secret();
     one_that_cannot_be_kept_is_refused_without_it();
+    the_secrets_of_the_last_sessions_are_kept_until_the_host_goes();
     an_address_holds_it_as_the_first_part_of_its_path();
     return check_summary("session_entry_test");
 }
