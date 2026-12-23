@@ -482,6 +482,11 @@ check refused are written as a warning to the loader's own log. `finished` recor
 or its holders' word and for an action that answered, 1 for an action that threw or never ran and for a run a call of
 which failed before it ended.
 
+When another program listens on that port as a run of the front door starts, the run takes the next free one, writes it to
+the setting in the application's own layer, since the portable one can be another machine's too, and has the launch tell
+the user (`runtime/src/host_front_door.h`). A setting an access entry names as a `port` takes a whole number from 1 to
+65535 and nothing else.
+
 `standard_host_test` holds each argument form and refusal of a start, `host_progress_test` the ready record, the
 timers, an in-process run beside another host, a dead recorded host, the exit codes and every call out of its order,
 `host_tick_threads_test` a plugin's `config.get` through its scope while another thread's tick waits on a stalled
@@ -655,13 +660,18 @@ apply and refused with the manifest when it has another shape:
 | `answers` | `items` for the one action that lists what the plugin manages, such as its accounts |
 | `item` | the input that takes the id of the listed item the action runs on, so it is offered at each item and not on its own |
 | `states` | the states of an item it is offered for, every state when left out |
-| `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out |
+| `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out; an `add` may not take the `item`, whose id is the plugin's own word |
 
 `setting` is there because a plugin may not write a setting that names what it may reach (an access setting): the change
 is made by `run_action` and by `spisor-host action`, on the word of the user who runs the action, before its call. An
 `add` is refused when the list holds a record with the same first member already, letter case aside, and is taken back
 when the call fails, so an endpoint whose key was refused is not left behind; a `remove` is refused when it finds none. No
 input that is a secret may be named in it.
+
+A change of an access setting needs the user's word for the very address: `action_reach` answers what a run would let the
+plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
+`run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
+`--allow <address>` without one.
 
 An action that `answers` items answers `{"items": [...], "provider"?, "models"?: [{"id", "name"?}]}`. An item is `{"id",
 "label"?, "state", "said"?, "until"?, "fix"?}`: `state` is `ready`, `limited`, `paused`, `problem` or `unused`, `said` one
@@ -688,7 +698,10 @@ application: its name, the capability its providers provide (the only one its fr
 names none), and the front door's setting that maps the models it asks
 for, with their names, and what its `application.proxy.ownLogin.label` calls the application's own login, which an
 interface offers as a target beside the providers' models. A row of a plugin that is not enabled holds the `displayName` and `provides` its catalog states,
-which `spisor-host catalog build` copies from the plugin's manifest. It writes nothing, and refuses only as the host's start refuses,
+which `spisor-host catalog build` copies from the plugin's manifest. A plugin the user switched off (`enabled` false) and
+that is installed is a `detected` row with `switchedOff`, whatever a catalog lists, so an interface can offer to switch it
+on. The application's own login is named only where the shape the front door declares for its model map takes
+`{"ownLogin": true}`. It writes nothing, and refuses only as the host's start refuses,
 for the host itself. `ui_session_test` and `out_of_memory_ui_session_test` hold it over a home `runtime-testing` lays
 out.
 
@@ -892,8 +905,12 @@ several names, and one that is held is left out and said (`refusedCommands`) whi
 for `cc` where the C compiler is installed never shadows it. Only a host that requires a command and got none is refused.
 A name held by a program on the `PATH` is taken over only with `take_over`, which its caller sets once the user approved
 that one name; one held by another host's command never is. Where the shims come first on the `PATH`, on POSIX, the
-program stays as it is; on Windows, where they come last, each file starting the name is moved to its own name with
-`.before-spisor` after it, a `moved-file` change that removing the host reverses.
+program stays as it is. On Windows they come last, so each file that starts the name before them is moved to its own name
+with `.before-spisor` after it, a `moved-file` change that removing the host reverses: every form of the program there
+(`cc.cmd`, `cc.ps1` and the `cc` without an extension that Git Bash starts), and nothing behind the shims.
+`runtime_command_files_ahead` answers these files, which is how `spisor-host install` names each before it asks. A program
+that writes its file again answers the name again: the next install says so, and taking the name once more moves the newer
+file over the one kept.
 `request`, `rename` and `add` refuse a call whose `environment` carries no `PATH` string (`Path` on
 Windows matches too), since without one every name would look free.
 A host asking again for a name it requested is answered with that entry as it stands, and its
@@ -1106,16 +1123,19 @@ print has 0x7F and U+0080 to U+009F escaped as well.
 What a loader's commands run is `spisor-host open <loader> [words]`. Without a word, in a terminal, it shows the interface
 over that loader; when the interface ends with the exit code 90 (`RUNTIME_INTERFACE_START_EXIT`), which is how it says
 that the user chose to start the application, the application runs in the same terminal and its exit code is the
-command's. With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
+command's. An interface that was killed left the terminal as it drew on it, so `open` puts that back as it was
+(`host/src/terminal_state.h`). With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
 words are read here first: `--` hands everything after it to the application, and a word of the loader's
 `pathCommands.words` belongs to the loader, followed by nothing, by `providers`, `accounts`, `models` or `settings` to
 open the interface there, or by `action <plugin> <action> ...`. Without a terminal, in a script, in a pipe or in CI, a
 bare command is the application's too, since nobody could leave an interface there, and the loader's word is refused. An
 install whose `interface` setting is `none`, or whose catalog lists none, starts the application.
 
-A command name another program holds is left out of an install and named in its report. On a terminal
-`spisor-host install` then asks for each such name whether to take it over, and only a yes does; `--take-command <name>`
-says so without a terminal.
+A command name another program holds is left out of an install and named in its report (`refusedCommands`) and on
+standard error, with the file that starts it. On a terminal `spisor-host install` asks for each such name whether to take
+it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. It
+asks only where its standard output is a terminal, since a program run without a window has a console nobody sees, and
+what was typed before the question answers nothing.
 
 `spisor-host install --catalog <path or url>` prints its report on standard output and exits 1 when something stayed
 undone, each on standard error with its fix: a plugin or host it could not install, and an application that is not
