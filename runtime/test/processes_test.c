@@ -22,6 +22,7 @@
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "pause.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -44,6 +45,7 @@
 #define ALLOWANCE (4 * INTERVAL)
 #define FIXTURE RUNTIME_BACKGROUND_FIXTURE_PATH
 #define DAY_MILLISECONDS 86400000.0
+#define LOCK_TURNS 600
 
 static char state[1024];
 static double detached[64];
@@ -503,6 +505,51 @@ static void it_waits_for_a_fresh_lock_a_live_process_holds(void) {
     spisor_memory_release(path);
     CHECK(wait_until(has_entered, NULL, 5000));
     join_thread(waiting);
+    finish_case();
+}
+
+static void expect_empty_folder(const char *rest) {
+    char *folder = joined(state, rest);
+    runtime_directory_listing listing;
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK && listing.count == 0);
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+}
+
+typedef struct lock_reader {
+    char *path;
+    volatile int stops;
+    int empties;
+} lock_reader;
+
+static void read_lock_over_and_over(void *argument) {
+    lock_reader *reader = argument;
+    while (!reader->stops) {
+        size_t length = 0;
+        spisor_read_outcome outcome = SPISOR_READ_FAILED;
+        uint8_t *bytes = spisor_read_file_reporting(reader->path, &length, &outcome);
+        reader->empties += bytes != NULL && length == 0;
+        spisor_memory_release(bytes);
+    }
+}
+
+/** A process may be ended at any moment, and an empty lock names nobody, so all would wait until it is old. */
+static void its_lock_names_its_holder_from_the_moment_it_stands(void) {
+    fresh_state("lock-whole");
+    runtime_thread thread;
+    lock_reader reader = {lock_path(), 0, 0};
+    CHECK(runtime_thread_start(&thread, read_lock_over_and_over, &reader));
+    for (int turn = 0; turn < LOCK_TURNS; turn++) {
+        runtime_unlock_holders(take_lock());
+    }
+    reader.stops = 1;
+    runtime_thread_join(&thread);
+    if (reader.empties > 0) {
+        fprintf(stderr, "a lock that names nobody was read %d times\n", reader.empties);
+        check_failures++;
+    }
+    expect_empty_folder("processes");
+    spisor_memory_release(reader.path);
     finish_case();
 }
 
@@ -1398,6 +1445,7 @@ int main(void) {
     it_takes_a_lock_older_than_ten_seconds_even_when_its_process_is_alive();
     it_leaves_a_lock_that_is_no_longer_its_own();
     it_waits_for_a_fresh_lock_a_live_process_holds();
+    its_lock_names_its_holder_from_the_moment_it_stands();
     it_waits_for_an_empty_lock_until_it_is_ten_seconds_old();
 #if defined(_WIN32)
     it_waits_for_a_lock_whose_name_is_still_being_deleted();

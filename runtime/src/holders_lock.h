@@ -13,12 +13,12 @@ typedef struct runtime_holders_guard runtime_holders_guard;
  * before it counts as stale, so a lock that can never be read or taken refuses rather than waits for ever. Release
  * with runtime_unlock_holders.
  *
- * @implNote The lock is a file created only if absent, holding the locker's pid, a space and a token of its own. A lock whose pid is not
- * alive, or that is older than ten seconds, is stale and taken: it is moved aside, and put back by a
- * hard link (which refuses to replace a newer lock) when what was moved is not the lock judged. An
- * empty lock is judged by its age alone, since its creator may not have written its token yet. The age is judged at
- * now plus how long this call has waited, so a lock that ages while it waits is still taken; the wait itself is a
- * timeout on the clock.
+ * @implNote The lock is a file that stands whole at once, by a hard link that never replaces one, holding the locker's
+ * pid, a space and a token of its own. A lock whose pid is not alive, or that is older than ten seconds, is stale and
+ * taken: it is moved aside, and put back the same way when what was moved is not the lock judged. Only a file system
+ * without links can show an empty lock, which is judged by its age alone, as its creator may still write its token.
+ * The age is judged at now plus how long this call has waited, so a lock that ages while it waits is still taken; the
+ * wait itself is a timeout on the clock.
  */
 spisor_status runtime_lock_holders(const char *path, double now, runtime_holders_guard **guard);
 
