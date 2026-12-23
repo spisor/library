@@ -53,10 +53,11 @@ The C conventions every spisor and forebay library shares, as one static CMake t
   `spisor_library` carries no allocator itself: each final binary links exactly one of `spisor_allocator` and the
   test-only `spisor_allocator_counting`, and the configure refuses anything else.
 - **Setting shapes** (`spisor/setting_shape.h`): the closed vocabulary a setting's `shape` is written in, `"text"`,
-  `"non-empty-text"`, `"number"`, `"toggle"`, `{"list": S}`, `{"record": S}` and
+  `"non-empty-text"`, `"number"`, `"toggle"`, `"on"` (a toggle that is true), `{"any": [S]}` (one of several),
+  `{"list": S}`, `{"record": S}` and
   `{"fields": {name: S}, "required": [name]}`, growing only by appending; `spisor_shape_is_readable` refuses anything
   else, and `spisor_shape_holds` checks a value, naming the place inside it that does not hold. It is no JSON Schema:
-  no patterns, ranges, unions or references.
+  no patterns, ranges or references.
 - **JSON reading** is naula's (`naula/json.h`): `naula_json_parse_keeping_last_value` reads one whole JSON
   document exactly as `JSON.parse` reads it, for the files a library keeps on disk; the library keeps no reader of its
   own. Nothing crosses a library's boundary as JSON.
