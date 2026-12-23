@@ -12,7 +12,8 @@
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
  * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. While its library is
  * loaded it hangs for the milliseconds `<activations>.<plugin id>.load` holds, its id read from the folder it was
- * installed in, its process then noted in `<activations>.<plugin id>.processes`, as for one that starts slowly.
+ * installed in, its process then noted in `<activations>.<plugin id>.processes`, as for one that starts slowly. On Linux
+ * nobody else is told what its process has open when `<activations>.<plugin id>.hidden` is there.
  */
 
 #if defined(__linux__)
@@ -42,6 +43,9 @@ typedef SOCKET socket_handle;
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <sys/resource.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -343,6 +347,16 @@ static void misbehave(const char *plugin) {
     }
 }
 
+static void hide(const char *plugin) {
+#if defined(__linux__)
+    if (number_of(plugin, "hidden") != NO_NUMBER) {
+        prctl(PR_SET_DUMPABLE, 0);
+    }
+#else
+    (void)plugin;
+#endif
+}
+
 /** Lets this process start threads or none, as on a system that has none left. */
 static void allow_threads(int allowed) {
 #if !defined(_WIN32)
@@ -399,6 +413,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         return WEIVEL_C_ENTRY_FAILED;
     }
     starve(manifest->import_name);
+    hide(manifest->import_name);
     return WEIVEL_C_ENTRY_DONE;
 }
 

@@ -4,6 +4,7 @@
 #include <ws2ipdef.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <stdio.h>
 
 #include "allocation.h"
 
@@ -30,42 +31,75 @@ static void *tcp_table(ULONG family) {
     return table;
 }
 
-static int has_open_ipv4(const MIB_TCPTABLE_OWNER_PID *table, DWORD pid) {
+/** A client that is done sending may still read its answer. */
+static int is_connected(DWORD state) {
+    return state == MIB_TCP_STATE_ESTAB || state == MIB_TCP_STATE_CLOSE_WAIT;
+}
+
+/** Adds whoever is connected at address, of length bytes, and port to peers; 0 when memory runs out. */
+static int add_peer(cJSON *peers, const void *address, size_t length, DWORD port) {
+    char peer[64];
+    size_t used = 0;
+    for (size_t index = 0; index < length; index++) {
+        used += (size_t)snprintf(peer + used, sizeof peer - used, "%02x", ((const unsigned char *)address)[index]);
+    }
+    snprintf(peer + used, sizeof peer - used, ":%lu", (unsigned long)port);
+    return cJSON_GetObjectItemCaseSensitive(peers, peer) != NULL || cJSON_AddTrueToObject(peers, peer) != NULL;
+}
+
+static int is_ipv4_listener(const MIB_TCPTABLE_OWNER_PID *table, DWORD pid, DWORD port) {
     for (DWORD index = 0; index < table->dwNumEntries; index++) {
-        const MIB_TCPROW_OWNER_PID *open = &table->table[index];
-        for (DWORD other = 0; open->dwOwningPid == pid && open->dwState == MIB_TCP_STATE_ESTAB && other < table->dwNumEntries;
-             other++) {
-            const MIB_TCPROW_OWNER_PID *listener = &table->table[other];
-            if (listener->dwOwningPid == pid && listener->dwState == MIB_TCP_STATE_LISTEN &&
-                listener->dwLocalPort == open->dwLocalPort) {
-                return 1;
-            }
+        const MIB_TCPROW_OWNER_PID *row = &table->table[index];
+        if (row->dwOwningPid == pid && row->dwState == MIB_TCP_STATE_LISTEN && row->dwLocalPort == port) {
+            return 1;
         }
     }
     return 0;
 }
 
-static int has_open_ipv6(const MIB_TCP6TABLE_OWNER_PID *table, DWORD pid) {
+static int add_ipv4_peers(cJSON *peers, const MIB_TCPTABLE_OWNER_PID *table, DWORD pid) {
+    int added = 1;
+    for (DWORD index = 0; added && index < table->dwNumEntries; index++) {
+        const MIB_TCPROW_OWNER_PID *row = &table->table[index];
+        if (row->dwOwningPid == pid && is_connected(row->dwState) && is_ipv4_listener(table, pid, row->dwLocalPort)) {
+            added = add_peer(peers, &row->dwRemoteAddr, sizeof row->dwRemoteAddr, row->dwRemotePort);
+        }
+    }
+    return added;
+}
+
+static int is_ipv6_listener(const MIB_TCP6TABLE_OWNER_PID *table, DWORD pid, DWORD port) {
     for (DWORD index = 0; index < table->dwNumEntries; index++) {
-        const MIB_TCP6ROW_OWNER_PID *open = &table->table[index];
-        for (DWORD other = 0; open->dwOwningPid == pid && open->dwState == MIB_TCP_STATE_ESTAB && other < table->dwNumEntries;
-             other++) {
-            const MIB_TCP6ROW_OWNER_PID *listener = &table->table[other];
-            if (listener->dwOwningPid == pid && listener->dwState == MIB_TCP_STATE_LISTEN &&
-                listener->dwLocalPort == open->dwLocalPort) {
-                return 1;
-            }
+        const MIB_TCP6ROW_OWNER_PID *row = &table->table[index];
+        if (row->dwOwningPid == pid && row->dwState == MIB_TCP_STATE_LISTEN && row->dwLocalPort == port) {
+            return 1;
         }
     }
     return 0;
 }
 
-int host_has_open_requests(double pid) {
+static int add_ipv6_peers(cJSON *peers, const MIB_TCP6TABLE_OWNER_PID *table, DWORD pid) {
+    int added = 1;
+    for (DWORD index = 0; added && index < table->dwNumEntries; index++) {
+        const MIB_TCP6ROW_OWNER_PID *row = &table->table[index];
+        if (row->dwOwningPid == pid && is_connected(row->dwState) && is_ipv6_listener(table, pid, row->dwLocalPort)) {
+            added = add_peer(peers, row->ucRemoteAddr, sizeof row->ucRemoteAddr, row->dwRemotePort);
+        }
+    }
+    return added;
+}
+
+cJSON *host_connected_peers(double pid) {
     MIB_TCPTABLE_OWNER_PID *ipv4 = tcp_table(AF_INET);
     MIB_TCP6TABLE_OWNER_PID *ipv6 = tcp_table(AF_INET6);
-    int open = (ipv4 != NULL && has_open_ipv4(ipv4, (DWORD)pid)) || (ipv6 != NULL && has_open_ipv6(ipv6, (DWORD)pid));
-    int is_told = ipv4 != NULL;
+    cJSON *peers = ipv4 == NULL ? NULL : cJSON_CreateObject();
+    int added = peers != NULL && add_ipv4_peers(peers, ipv4, (DWORD)pid) &&
+                (ipv6 == NULL || add_ipv6_peers(peers, ipv6, (DWORD)pid));
+    if (!added) {
+        cJSON_Delete(peers);
+        peers = NULL;
+    }
     spisor_memory_release(ipv4);
     spisor_memory_release(ipv6);
-    return open ? 1 : is_told ? 0 : -1;
+    return peers;
 }

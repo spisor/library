@@ -26,8 +26,9 @@
 /** How many looks, WATCH_MILLISECONDS apart, find a layer that runs silent or apart before it counts as ended. */
 #define LOOKS_BEFORE_ENDED 3
 /**
- * How long a layer that is ready waits for the front door's answers to end, as it is replaced for the layer to join: what
- * an application waits for one answer by default, so a connection older than that is one it only keeps open.
+ * How long a layer that is ready waits for whoever is connected to the front door, each from when it was first seen, as
+ * the front door is replaced for the layer to join: what an application waits for one answer by default, so a connection
+ * older than that is one it only keeps open.
  */
 #define ANSWER_MILLISECONDS (10 * 60 * 1000.0)
 #define GIVEN_UP_FIX "close the application and start it again"
@@ -294,12 +295,12 @@ static int start_beside(launch_session *session, cJSON *wire, const cJSON *layer
 }
 
 /** Whether the front door is to be left alone for what it answers, the layer it would be replaced for ready since then. */
-static int is_answering(const launch_session *session, double ready) {
+static int is_answering(launch_session *session, double ready) {
     layer_look look;
     int is_well = host_look_at_layer(session, host_layer_identity(front_of(session)), &look) && look.life == LAYER_READY;
     double pid = look.pid;
     host_end_look(&look);
-    return is_well && runtime_clock_milliseconds() - ready < ANSWER_MILLISECONDS && host_has_open_requests(pid) == 1;
+    return is_well && host_has_young_requests(pid, &session->connected, ready, ANSWER_MILLISECONDS);
 }
 
 static double front_door_run(const launch_session *session) {
@@ -311,7 +312,7 @@ static double front_door_run(const launch_session *session) {
 }
 
 /** Lets a ready layer serve the session once it lasted long enough and no answer is cut for it, *joined then set. */
-static int prove(const launch_session *session, cJSON *wire, const cJSON *layer, int *joined) {
+static int prove(launch_session *session, cJSON *wire, const cJSON *layer, int *joined) {
     const char *language = language_of(layer);
     double now = runtime_clock_milliseconds();
     double ready = runtime_repair_time(wire, language, "ready");

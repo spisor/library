@@ -27,7 +27,8 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * why the last repair failed; `outdated`, the process of a front door that a layer started since has to be connected to,
  * 0 for none; `lateness`, whether a layer came too late for a front door nobody else holds; `told_before`, what the user
  * was told before the application runs, and `told`, what since, NULL before; whether there is anything to watch; and how
- * its watch stands.
+ * its watch stands. `connected`, {peer: when it was first seen} of who is connected to the front door, as
+ * host_has_young_requests keeps it, NULL before.
  */
 typedef struct launch_session {
     const host_context *context;
@@ -52,6 +53,7 @@ typedef struct launch_session {
     session_lateness lateness;
     cJSON *told_before;
     cJSON *told;
+    cJSON *connected;
     int watched;
     int gave_up;
     int repairing;

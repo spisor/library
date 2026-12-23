@@ -1359,7 +1359,96 @@ static void a_late_provider_nobody_has_to_have_joins_in_a_pause(void) {
     finish_world(&world);
 }
 
+/** Opens a window without the provider, which is ready 4 seconds after its start and then waits for a pause. */
+static void open_without_late(host_world *world, window *only) {
+    world->ready_timeout = SHORT_WAIT;
+    tell_plugin(world, PROVIDER, "slow", "4000");
+    open_reachable(world, only, "one");
+}
+
+static void close_shape(host_world *world, window *only, const session_shape *shape) {
+    close_window(world, only);
+    end_shape(world, shape);
+    finish_world(world);
+}
+
+/** Some clients end their side of the connection once they asked, and read the answer after that. */
+static void a_client_that_is_done_asking_gets_its_answer_whole(void) {
+    host_world world;
+    window only;
+    session_shape shape = {"done-asking", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    open_without_late(&world, &only);
+    socket_handle running = asks("20000 other\n");
+#if defined(_WIN32)
+    CHECK(shutdown(running, SD_SEND) == 0);
+#else
+    CHECK(shutdown(running, SHUT_WR) == 0);
+#endif
+    expect_long_answer(running, "a client that is done asking");
+    CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    close_shape(&world, &only, &shape);
+}
+
+/** Has the provider be ready for almost as long as an answer is waited for; again when a window wrote over it. */
+static void age_what_is_ready(const host_world *world, double milliseconds) {
+    double aged = 0;
+    for (int stays = 0; stays < 3;) {
+        cJSON *wire = json_in(world->base.state, "wire/" LOADER_ID ".json");
+        cJSON *repair = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(wire, "repairs"), SECOND_LANGUAGE);
+        cJSON *ready = cJSON_GetObjectItemCaseSensitive(repair, "ready");
+        aged = aged == 0 && ready != NULL ? ready->valuedouble - milliseconds : aged;
+        stays = ready != NULL && ready->valuedouble == aged ? stays + 1 : 0;
+        if (stays == 0 && ready != NULL) {
+            cJSON_SetNumberValue(ready, aged);
+            char *text = cJSON_PrintUnformatted(wire);
+            write_in(world->base.state, "wire/" LOADER_ID ".json", text);
+            cJSON_free(text);
+        }
+        cJSON_Delete(wire);
+        runtime_pause_milliseconds(150);
+    }
+}
+
+/** The provider has waited for a pause for 10 minutes, the answer that runs then began seconds ago. */
+static void a_young_answer_is_whole_however_long_a_provider_waits(void) {
+    host_world world;
+    window only;
+    session_shape shape = {"never-pauses", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    open_without_late(&world, &only);
+    socket_handle running = asks("20000 other\n");
+    CHECK(awaits_told(&only, "joins at the next pause", REPAIR_MILLISECONDS));
+    age_what_is_ready(&world, 10 * 60 * 1000.0 - 5000);
+    expect_long_answer(running, "a young answer");
+    CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    close_shape(&world, &only, &shape);
+}
+
+/** Nobody can look at what the front door has open, so it is taken to answer. */
+static void a_front_door_nobody_can_look_into_is_taken_to_answer(void) {
+#if CAN_DENY_THREADS
+    if (is_denied_nothing()) {
+        return;
+    }
+    host_world world;
+    window only;
+    session_shape shape = {"hidden", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    tell_plugin(&world, CONSUMER, "hidden", "1");
+    open_without_late(&world, &only);
+    expect_long_answer(asks("20000 other\n"), "a front door nobody can look into");
+    expect_told(&only, "joins at the next pause", 1, "what the provider waits for");
+    close_shape(&world, &only, &shape);
+#else
+    fputs("a_front_door_nobody_can_look_into: staged on Linux, where a process can forbid it\n", stderr);
+#endif
+}
+
 static void nothing_that_joins_cuts_a_running_answer(void) {
+    a_client_that_is_done_asking_gets_its_answer_whole();
+    a_young_answer_is_whole_however_long_a_provider_waits();
+    a_front_door_nobody_can_look_into_is_taken_to_answer();
     a_late_provider_nobody_has_to_have_joins_in_a_pause();
     a_late_provider_cuts_no_running_answer();
     a_window_that_opens_cuts_no_running_answer();

@@ -303,8 +303,9 @@ closing the application ends whatever it is at. A layer that ended is started ag
 beside the front door, which is replaced only once the new one is ready, as it connects to a layer once; from the
 second end on the layer waits 2, then 8 seconds to be started, and has to last 5, then 20 before the front door is
 replaced for it. A front door that serves is replaced only while nobody is connected to it
-(`host/src/open_requests.h`), as that would cut the answer: the layer that is ready waits for it, for 10 minutes at most,
-which is what an application gives one answer. A window opened meanwhile says on stderr which plugins are paused, why, and when the layer is started
+(`host/src/open_requests.h`), as that would cut the answer: the layer that is ready waits for each connection, for 10 minutes at
+most from when it was first seen, which is what an application gives one answer, and as long when the system does not say
+who is connected. A window opened meanwhile says on stderr which plugins are paused, why, and when the layer is started
 again. After the fourth end within 15 minutes it stays away, but ends before a run of 10 minutes or more count no more. One whose consumers all have other providers
 is started again and joins as any other. Launch
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
