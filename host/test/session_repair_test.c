@@ -305,11 +305,27 @@ static void a_layer_that_crashes_for_ever_is_given_up(const char *milliseconds, 
     end_world(&world);
 }
 
+/** Whether the front door that runs has said that it is ready, which it does a moment after it answers. */
+static int is_front_door_ready(const host_world *world) {
+    cJSON *record = json_in(world->base.state, "processes/" LOADER_ID ".ready.json");
+    const cJSON *pid = cJSON_GetObjectItemCaseSensitive(record, "pid");
+    int is_ready = cJSON_IsNumber(pid) && (long)pid->valuedouble == layer_pid(world, LOADER_ID) &&
+                   !cJSON_HasObjectItem(record, "planned");
+    cJSON_Delete(record);
+    return is_ready;
+}
+
+/** Until the repair is over, so that what ends next is not started by it once more, uncounted. */
 static void end_provider_and_await_repair(const host_world *world) {
     long ended = layer_pid(world, PROVIDER_IDENTITY);
     kill_pid(ended);
     CHECK(gone_within(ended, STOP_ALLOWANCE));
     CHECK(repaired_after() >= 0);
+    double since = runtime_now_milliseconds();
+    while (!is_front_door_ready(world) && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(is_front_door_ready(world));
 }
 
 /** Writes what the session's records hold, for one that was to tell the window of plugin and did not. */
@@ -864,8 +880,9 @@ static int is_denied_nothing(void) {
 #define CAN_DENY_THREADS 0
 #endif
 
-#define SHORT_WAIT "2000"
-#define SHORT_WAIT_MILLISECONDS 2000
+/** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
+#define SHORT_WAIT "3000"
+#define SHORT_WAIT_MILLISECONDS 3000
 
 /** Has window reach the provider within milliseconds, answering after how long it did. */
 static double reached_after(const char *what, double milliseconds) {
@@ -931,7 +948,7 @@ static void a_layer_that_waits_for_a_slow_one_is_not_ended(void) {
     window only;
     session_shape both = {"chain", 2, 0, 0};
     install_chain(&world, "chain");
-    tell_plugin(&world, THIRD_PROVIDER, "slow", "3000");
+    tell_plugin(&world, THIRD_PROVIDER, "slow", "4500");
     double since = runtime_now_milliseconds();
     start_window(&world, &only, "one");
     CHECK(has_application(&world, &only, since));
@@ -951,7 +968,7 @@ static void a_layer_goes_on_without_a_stuck_one_it_can_do_without(void) {
     window only;
     session_shape both = {"chain-stuck", 2, 0, 0};
     install_chain(&world, "chain-stuck");
-    world.ready_timeout = "1500";
+    world.ready_timeout = "2500";
     tell_plugin(&world, THIRD_PROVIDER, "slow", HANGING_FOR);
     double since = runtime_now_milliseconds();
     start_window(&world, &only, "one");
@@ -1001,7 +1018,7 @@ static void a_slow_provider_is_never_given_up_for_short_windows(void) {
     window each;
     install_session_world(&world, "short-windows");
     world.ready_timeout = SHORT_WAIT;
-    tell_plugin(&world, PROVIDER, "slow", "5000");
+    tell_plugin(&world, PROVIDER, "slow", "6000");
     for (int index = 0; index < 6; index++) {
         char tag[32];
         snprintf(tag, sizeof tag, "short-%d", index);
@@ -1022,12 +1039,12 @@ static void a_stuck_provider_is_ended_and_given_up(const char *kind) {
     host_world world;
     window only;
     install_session_world(&world, kind);
-    world.ready_timeout = "1000";
+    world.ready_timeout = "2500";
     tell_plugin(&world, PROVIDER, kind, HANGING_FOR);
     open_reachable(&world, &only, "one");
-    expect_told(&only, "was not ready within 1 seconds", 1, "the window says what it goes on without");
+    expect_told(&only, "was not ready within 2.5 seconds", 1, "the window says what it goes on without");
     CHECK(awaits_told(&only, GIVEN_UP, 2 * CRASHING_MILLISECONDS));
-    expect_told(&only, "was not ready within 6 seconds", 1, "why it is given up");
+    expect_told(&only, "was not ready within 15 seconds", 1, "why it is given up");
     long pids[MOST_HUNG];
     CHECK(hung_processes(&world, PROVIDER, pids, MOST_HUNG) == MOST_STARTS);
     expect_no_hung_process(&world, PROVIDER, kind);
@@ -1307,7 +1324,7 @@ static void a_late_provider_cuts_no_running_answer(void) {
     session_shape shape = {"late-answer", 1, 1, 0};
     install_shape(&world, &shape, 0);
     world.ready_timeout = SHORT_WAIT;
-    tell_plugin(&world, PROVIDER, "slow", "4000");
+    tell_plugin(&world, PROVIDER, "slow", "5000");
     open_reachable(&world, &only, "one");
     CHECK(starts_of(&world, PROVIDER) == 1);
     long front = layer_pid(&world, LOADER_ID);
@@ -1354,9 +1371,9 @@ static void a_late_provider_nobody_has_to_have_joins_in_a_pause(void) {
     session_shape shape = {"late-optional", 1, 0, 1};
     install_shape(&world, &shape, 0);
     world.ready_timeout = SHORT_WAIT;
-    tell_plugin(&world, PROVIDER, "slow", "4000");
+    tell_plugin(&world, PROVIDER, "slow", "5000");
     open_reachable(&world, &only, "one");
-    expect_told(&only, "was not ready within 2 seconds", 1, "why the window goes on without it");
+    expect_told(&only, "was not ready within 3 seconds", 1, "why the window goes on without it");
     socket_handle running = asks("20000 own\n");
     CHECK(awaits_told(&only, "joins at the next pause", REPAIR_MILLISECONDS));
     expect_long_answer(running, "a late provider nobody has to have");
@@ -1368,10 +1385,10 @@ static void a_late_provider_nobody_has_to_have_joins_in_a_pause(void) {
     finish_world(&world);
 }
 
-/** Opens a window without the provider, which is ready 4 seconds after its start and then waits for a pause. */
+/** Opens a window without the provider, which is ready 5 seconds after its start and then waits for a pause. */
 static void open_without_late(host_world *world, window *only) {
     world->ready_timeout = SHORT_WAIT;
-    tell_plugin(world, PROVIDER, "slow", "4000");
+    tell_plugin(world, PROVIDER, "slow", "5000");
     open_reachable(world, only, "one");
 }
 
@@ -1452,7 +1469,8 @@ static void a_provider_does_not_wait_for_ever_for_a_pause(void) {
     }
     CHECK(is_in);
     while (asked > 0) {
-        close_socket(running[--asked]);
+        char text[64];
+        (void)hears(running[--asked], text, sizeof text);
     }
     close_shape(&world, &only, &shape);
 }
@@ -1639,7 +1657,7 @@ static void a_provider_is_said_to_be_there_only_once_it_is(int comes_back) {
     session_shape shape = {"unjoined", 1, 0, 1};
     install_shape(&world, &shape, comes_back);
     world.ready_timeout = SHORT_WAIT;
-    tell_plugin(&world, PROVIDER, "slow", "4000");
+    tell_plugin(&world, PROVIDER, "slow", "5000");
     open_reachable(&world, &only, "one");
     long front = layer_pid(&world, LOADER_ID);
     move_front_program(&world, 1);
@@ -1676,7 +1694,7 @@ static void a_provider_the_new_front_door_did_not_reach_is_tried_again(void) {
     session_shape shape = {"joined-deaf", 1, 0, 1};
     install_shape(&world, &shape, 0);
     world.ready_timeout = SHORT_WAIT;
-    tell_plugin(&world, PROVIDER, "slow", "4000");
+    tell_plugin(&world, PROVIDER, "slow", "5000");
     tell_plugin(&world, PROVIDER, "starve", "1000");
     open_reachable(&world, &only, "one");
     long front = layer_pid(&world, LOADER_ID);
@@ -1777,7 +1795,10 @@ static void a_provider_that_cannot_be_held_shuts_no_window(void) {
 static void a_provider_that_serves_is_not_ended_as_a_window_cannot_hold_it(void) {
     host_world world;
     window windows[2];
+    /* The provider cannot write that it runs either, which the hurried ones have to do more often. */
+    session_hurry = NULL;
     install_session_world(&world, "kept-open");
+    session_hurry = HURRY;
     open_window(&world, &windows[0], "one");
     long provider = layer_pid(&world, PROVIDER_IDENTITY);
     char *path = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".json");
@@ -2081,6 +2102,24 @@ static void a_front_door_that_crashes_for_ever_is_given_up(void) {
     end_world(&world);
 }
 
+/** A front door that is being replaced hangs up on whom it took last: who asks it then goes on. */
+static void asking_who_hung_up_ends_nobody(void) {
+    struct sockaddr_in address = loopback(free_port());
+    socket_handle listener = socket(AF_INET, SOCK_STREAM, 0);
+    socket_handle client = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(bind(listener, (struct sockaddr *)&address, sizeof address) == 0 && listen(listener, 1) == 0);
+    CHECK(connect(client, (struct sockaddr *)&address, sizeof address) == 0);
+    close_socket(accept(listener, NULL, NULL));
+    int sent = 1;
+    for (int turn = 0; sent && turn < 100; turn++) {
+        sent = send_quietly(client, "21\n", 3);
+        runtime_pause_milliseconds(10);
+    }
+    CHECK(!sent);
+    close_socket(client);
+    close_socket(listener);
+}
+
 /** What a session is told from another by, as each draws one of its own; freed. */
 static char *secret_of_session(const host_world *world) {
     cJSON *wire = json_in(world->base.state, "wire/" LOADER_ID ".json");
@@ -2342,6 +2381,9 @@ int main(int count, char **arguments) {
 #endif
     guard_user_path(&guard);
     session_hurry = HURRY;
+    if (is_asked(only, "hung-up")) {
+        asking_who_hung_up_ends_nobody();
+    }
     if (is_asked(only, "installed")) {
         a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
         a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
