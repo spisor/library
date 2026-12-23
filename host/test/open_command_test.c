@@ -246,6 +246,22 @@ static void a_taken_name_is_taken_over_once_named(void) {
     finish_world(&world);
 }
 
+/** Told to take a command it cannot, the install says so by its exit code too, and everything else is installed. */
+static void a_command_that_could_not_be_taken_is_an_install_left_undone(void) {
+    host_world world;
+    program run;
+    cJSON_Delete(install_two_commands(&world, "untaken"));
+    write_in(world.base.state, "bin/" FIRST_COMMAND EXECUTABLE_ENDING, "not of spisor\n");
+    char *index = index_path_of(&world.base);
+    const char *arguments[] = {"install", "--catalog", index, "--take-command", FIRST_COMMAND, NULL};
+    expect_exit(world_run(&world, &run, arguments, NULL), 1, &run, "a command that could not be taken");
+    expect_contains(run.err, FIRST_COMMAND " does not start " LOADER_ID, "says which one");
+    CHECK(has_command(&world, SECOND_COMMAND));
+    spisor_memory_release(index);
+    program_free(&run);
+    finish_world(&world);
+}
+
 typedef struct scripted {
     const char *answer;
     char question[1024];
@@ -355,6 +371,7 @@ int main(void) {
     the_loaders_word_without_a_terminal_is_refused_and_never_waits();
     a_taken_name_is_left_out_and_said_and_the_other_works();
     a_taken_name_is_taken_over_once_named();
+    a_command_that_could_not_be_taken_is_an_install_left_undone();
     only_a_yes_for_that_name_approves_taking_it();
 #if !defined(_WIN32)
     nothing_is_asked_where_nobody_sees_it();
