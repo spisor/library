@@ -296,6 +296,30 @@ static void a_killed_provider_is_served_again_by_another(void) {
     end_world(&world);
 }
 
+/** A provider that ended comes back too when the application has another inside it, as an anchor's place cuts nothing. */
+static void a_killed_provider_comes_back_beside_one_inside(void) {
+    host_world world;
+    server only;
+    long process = 0;
+    install_keeper_world_requiring(&world, "beside",
+                                   "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\"]");
+    (void)open_server(&world, &only, "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    CHECK(is_doubled("21 other\n", &process) && process == provider);
+    kill_pid(provider);
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    double since = runtime_now_milliseconds();
+    int is_back = 0;
+    while (!is_back && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+        is_back = is_doubled("21 other\n", &process) && process != provider;
+    }
+    CHECK(is_back);
+    meet_process(process);
+    close_server(&only);
+    end_world(&world);
+}
+
 /** What the server's keeper said, which writes to the server's own error stream. */
 static void expect_said(const server *opened, const char *part, const char *label) {
     char *said = read_text_file(opened->process.err_path);
@@ -483,6 +507,7 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "provider")) {
         a_killed_provider_is_served_again_by_another();
+        a_killed_provider_comes_back_beside_one_inside();
     }
     if (is_asked(only, "inside")) {
         a_layer_that_needs_a_plugin_inside_is_left_out_and_the_rest_serves();
