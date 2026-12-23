@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 #include "check.h"
 #include "directory_tree.h"
 #include "json_members.h"
@@ -83,7 +87,30 @@ static void what_stands_in_its_way_for_a_moment_is_waited_for(void) {
     cJSON_Delete(refusal);
 }
 
+#if defined(_WIN32)
+/** One try waits by itself for a file another program has open, so the tries together must not take that many times over. */
+static void a_list_held_open_is_refused_soon(void) {
+    cJSON *refusal = NULL;
+    start_empty_directory(PLACE);
+    CHECK(writes(DOOR, &refusal));
+    HANDLE held = CreateFileA(LIST, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    double started = runtime_clock_milliseconds();
+    CHECK(!writes(DOOR, &refusal));
+    double took = runtime_clock_milliseconds() - started;
+    if (took > 4000) {
+        fprintf(stderr, "a held list was refused after %.0f ms\n", took);
+        check_failures++;
+    }
+    CloseHandle(held);
+    cJSON_Delete(refusal);
+}
+#endif
+
 int main(void) {
+#if defined(_WIN32)
+    a_list_held_open_is_refused_soon();
+#endif
     a_list_that_plans_nothing_is_none();
     a_folder_in_its_place_is_refused_saying_what_to_do();
     what_stands_in_its_way_for_a_moment_is_waited_for();
