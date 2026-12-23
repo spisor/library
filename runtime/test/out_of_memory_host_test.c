@@ -5,6 +5,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "host_fixture.h"
+#include "loopback_port.h"
 #include "json_of.h"
 #include "run_records.h"
 #include "spisor/json_allocation.h"
@@ -534,6 +535,7 @@ static void every_failure_of_a_secret_action(void) {
 static void every_failure_of_one_layer(void) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
+    char port_setting[64];
     char result_path[2048];
     const char *const with_result[7] = {LAYER_LANGUAGE, LOADER, "action", "a", "greet", "{\"name\": \"you\"}",
                                         result_path};
@@ -551,7 +553,8 @@ static void every_failure_of_one_layer(void) {
          PROXY_STANDARD}};
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
-    write_in(portable, "plugins/a/config.json", "{\"proxy\": {\"port\": 43123}}");
+    snprintf(port_setting, sizeof port_setting, "{\"proxy\": {\"port\": %d}}", runtime_free_port_after(20000));
+    write_in(portable, "plugins/a/config.json", port_setting);
     list_plugin("a", "1.1.0", "1.1.0");
     write_catalog();
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {

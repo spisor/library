@@ -211,13 +211,36 @@ static void write_loader_standard(const char *standard) {
     write_in(cache, "bundles/" LOADER "/1.0.0/host.json", standard);
 }
 
+#define NAMED_PORT "43123"
+
+/**
+ * text with a port free on this machine in the place of NAMED_PORT, the same in every call and as long, in one of two
+ * buffers in turn.
+ */
+static const char *ported(const char *text) {
+    static char buffers[2][4096];
+    static char port[8];
+    static size_t turn;
+    char *buffer = buffers[turn++ % 2];
+    if (port[0] == 0) {
+        snprintf(port, sizeof port, "%d", runtime_free_port_after(20000 + (int)current_process_id() % 20000));
+    }
+    CHECK(strlen(port) == strlen(NAMED_PORT));
+    snprintf(buffer, sizeof buffers[0], "%s", text);
+    for (char *at = strstr(buffer, NAMED_PORT); at != NULL; at = strstr(at, NAMED_PORT)) {
+        memcpy(at, port, strlen(port));
+        at += strlen(port);
+    }
+    return buffer;
+}
+
 /**
  * Writes the user's settings of `a` as its host keeps them: the access settings in its portable access store, the rest
  * in its portable settings file. Each file reads only its own part, so both take the whole text.
  */
 static void write_user_settings(const char *settings) {
-    write_in(portable, "plugins/a/config.json", settings);
-    write_in(portable, "access/a.json", settings);
+    write_in(portable, "plugins/a/config.json", ported(settings));
+    write_in(portable, "access/a.json", ported(settings));
 }
 
 /**
@@ -229,7 +252,7 @@ static started_run serving_with_standard(const char *label, const char *manifest
     weivel_standard_host_outcome outcome;
     started_run run;
     start_held_host_world(label);
-    install_plugin("a", manifest);
+    install_plugin("a", ported(manifest));
     write_loader_standard(standard);
     write_user_settings(settings);
     run = start_one(serve_arguments, 2);
@@ -252,8 +275,8 @@ static void expect_front_door_environment(const char *manifest, const char *labe
     started_run run = serving_front_door(label, manifest);
     cJSON *record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 label);
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
     cJSON_Delete(record);
@@ -385,7 +408,7 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     list_plugin_in("z", LAYER_LANGUAGE);
     write_loader_standard("{\"plugins\": [\"z\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                           "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
     expect_detail(&run.refusal, "the plugin z that " LOADER " requires is not installed",
@@ -447,15 +470,15 @@ static void a_front_door_hands_the_standard_its_start_read(void) {
     start_held_host_world("front-door-standard-read-once");
     install_plugin("a", LISTENING_MANIFEST);
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_one(serve_arguments, 2);
     write_loader_standard("{");
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "the standard the start read");
     cJSON_Delete(record);
     release_run(&run);
@@ -475,7 +498,7 @@ static void a_front_door_whose_planned_version_is_damaged_publishes_a_refusal(vo
                         "\"entry\": \"index.js\"}");
     write_in(cache, "bundles/a/2.0.0/index.js", "damaged beyond its recorded size");
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count == 0);
     CHECK(tell_started(NULL, 0, NULL) == WEIVEL_STATUS_OK);
@@ -495,15 +518,15 @@ static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
     start_held_host_world("front-door-home-port");
     install_plugin("a", LISTENING_MANIFEST);
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     write_in(application_home, "config/a.json", "{\"proxy\": {\"port\": 34000}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "a port the home sets over the portable one");
     cJSON_Delete(record);
     release_run(&run);
@@ -516,7 +539,7 @@ static void expect_placeholder_handed(const char *settings, const char *standard
                                       const char *label) {
     started_run run = serving_with_standard(label, LISTENING_MANIFEST, settings, standard);
     cJSON *record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), expected, label);
+    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), ported(expected), label);
     cJSON_Delete(record);
     release_run(&run);
     stop_expecting(0, label);
