@@ -10,7 +10,8 @@
  * it, every later one of the session and every run takes it over, and it ends with the last window.
  *
  * It is {planned: {id: {language, provides} | {unread}}, missing: {id: true}}: `planned` what each plugin provides,
- * capabilities and services alike, or why that cannot be told, and `missing` those that were enabled and not installed.
+ * capabilities and services alike, or why that cannot be told, and `missing` those that were enabled and not installed. A
+ * list that plans nothing is none, since every session runs its front door.
  *
  * @implNote Written under the loader's launch lock, which a launch holds while the runs it starts plan themselves.
  */
@@ -18,7 +19,10 @@
 /** The list of host_id's session; NULL when there is none or it is not of that shape, or with *out_of_memory set. */
 cJSON *runtime_session_list(const char *state, const char *host_id, int *out_of_memory);
 
-/** Writes list; 0 with *refusal set when it cannot be written, or with it NULL when memory runs out. */
+/**
+ * Writes list, trying for half a second when something stands in its way; 0 with *refusal set when it cannot be written, or with it NULL
+ * when memory runs out.
+ */
 int runtime_write_session_list(const char *state, const char *host_id, const cJSON *list, cJSON **refusal);
 
 /**
