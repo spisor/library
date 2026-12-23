@@ -313,6 +313,28 @@ static void no_address_is_added_or_removed_that_was_not_agreed_to(void) {
     finish_base();
 }
 
+/** An address no request could go to is refused before anybody is asked to allow it. */
+static void an_address_that_is_none_is_refused_before_it_is_asked_for(void) {
+    start_child_world("setting-address");
+    runtime_processes_run_action_argument argument = action_argument("add-place");
+    static const char *const wrong[] = {"htp://wrong", "wrong", "http://nas.test/v1"};
+    for (size_t index = 0; index < 3; index++) {
+        char input[200];
+        runtime_processes_reach_answer answer = SPISOR_INIT(runtime_processes_reach_answer);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        snprintf(input, sizeof input, "{\"name\":\"mine\",\"url\":\"%s\",\"kind\":\"near\",\"key\":\"k\"}",
+                 wrong[index]);
+        argument.input = input;
+        CHECK(processes()->action_reach(NULL, &argument, &answer, &refusal) == SPISOR_REFUSED);
+        CHECK(refusal.detail != NULL && strstr(refusal.detail, "the address is ") == refusal.detail);
+        CHECK(refusal.fix != NULL && strstr(refusal.fix, "nothing was saved") != NULL);
+        processes()->release_reach_answer(NULL, &answer);
+        spisor_refusal_release(&refusal);
+    }
+    expect_places("null", "the places after wrong addresses");
+    finish_base();
+}
+
 #define HOSTILE_PAUSE                                                                                  \
     "{\"pause\":{\"label\":\"Pause\"," CHILD_CALL ",\"item\":\"account\","                            \
     "\"inputs\":{\"account\":{\"type\":\"text\"},\"note\":{\"type\":\"text\",\"optional\":true}}," \
@@ -910,6 +932,7 @@ int main(int count, char **arguments) {
     an_input_that_is_no_json_object_is_refused_without_repeating_it();
     an_action_adds_to_and_removes_from_the_list_its_setting_names();
     no_address_is_added_or_removed_that_was_not_agreed_to();
+    an_address_that_is_none_is_refused_before_it_is_asked_for();
     a_plugin_grants_itself_no_address_through_an_item_it_listed();
     an_action_that_fails_takes_back_what_it_added();
     a_choice_that_is_none_is_refused_and_changes_nothing();

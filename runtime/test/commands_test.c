@@ -540,7 +540,70 @@ static void only_what_stands_before_the_shims_is_moved(void) {
     CHECK(is_there(place.programs, "cc") && is_there(place.programs, "cc.cmd") && is_there(place.programs, "cc.ps1"));
 }
 
-/** A program that writes its file again answers the name again; taking it once more moves the newer file aside. */
+/** Whether file, in folder, holds content. */
+static int holds(const char *folder, const char *file, const char *content) {
+    char path[1400];
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    snprintf(path, sizeof path, "%s/%s", folder, file);
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
+    int same = bytes != NULL && length == strlen(content) && memcmp(bytes, content, length) == 0;
+    spisor_memory_release(bytes);
+    return same;
+}
+
+static void take_after_writing(const scratch *place, const char *search, const char *content) {
+    char path[1400];
+    snprintf(path, sizeof path, "%s/cc.cmd", place->programs);
+    write_program(path, content, 0);
+    CHECK(succeeds(take_over_on(place, search, "cc"), "take over"));
+    CHECK(!is_there(place->programs, "cc.cmd") && has_shim(place, "cc"));
+}
+
+/** Removes the host, whose answer names each file it left. */
+static void expect_the_newer_ones_named(const scratch *place) {
+    changes_result removed = changes_reverse_call(place->state, "alpha");
+    const cJSON *drifted = cJSON_GetObjectItemCaseSensitive(removed.tree, "drifted");
+    CHECK(removed.status == SPISOR_OK && cJSON_GetArraySize(drifted) == 2);
+    char *told = cJSON_PrintUnformatted(drifted);
+    CHECK(told != NULL && strstr(told, "cc.cmd.before-spisor-2") != NULL &&
+          strstr(told, "cc.cmd.before-spisor-3") != NULL);
+    cJSON_free(told);
+    cJSON_Delete(removed.tree);
+}
+
+/** Every file moved is the user's: the first comes back with the host's removal, and the newer ones stay and are named. */
+static void every_file_a_name_was_taken_from_is_kept(void) {
+    scratch place;
+    char search[2500];
+    fresh_scratch(&place, "take-over-every");
+    register_host(&place, "alpha", 0);
+    default_search(&place, search, sizeof search);
+    take_after_writing(&place, search, "first\n");
+    take_after_writing(&place, search, "second\n");
+    take_after_writing(&place, search, "third\n");
+    expect_the_newer_ones_named(&place);
+    CHECK(holds(place.programs, "cc.cmd", "first\n"));
+    CHECK(holds(place.programs, "cc.cmd.before-spisor-2", "second\n"));
+    CHECK(holds(place.programs, "cc.cmd.before-spisor-3", "third\n"));
+}
+
+/** What an earlier install left aside is never written over. */
+static void a_file_kept_before_is_left_as_it_is(void) {
+    scratch place;
+    char search[2500];
+    char kept[1400];
+    fresh_scratch(&place, "take-over-left");
+    register_host(&place, "alpha", 0);
+    default_search(&place, search, sizeof search);
+    snprintf(kept, sizeof kept, "%s/cc.cmd.before-spisor", place.programs);
+    write_program(kept, "left\n", 0);
+    take_after_writing(&place, search, "first\n");
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(holds(place.programs, "cc.cmd", "first\n") && holds(place.programs, "cc.cmd.before-spisor", "left\n"));
+}
+
+/** A program that writes its file again answers the name again, until it is taken once more. */
 static void a_name_its_old_program_took_back_is_taken_again(void) {
     scratch place;
     char search[2500];
@@ -556,9 +619,6 @@ static void a_name_its_old_program_took_back_is_taken_again(void) {
     CHECK(is_there(place.programs, "cc.cmd"));
     CHECK(succeeds(take_over_on(&place, search, "cc"), "take over again"));
     CHECK(!is_there(place.programs, "cc.cmd") && has_shim(&place, "cc"));
-    CHECK(reverse_host(&place, "alpha"));
-    CHECK(is_there(place.programs, "cc.cmd") && !is_program(path));
-    CHECK(!is_there(place.programs, "cc.cmd.before-spisor"));
 }
 #endif
 
@@ -1328,6 +1388,8 @@ int main(void) {
     a_name_the_user_approved_is_taken_over_and_given_back();
 #ifdef _WIN32
     only_what_stands_before_the_shims_is_moved();
+    every_file_a_name_was_taken_from_is_kept();
+    a_file_kept_before_is_left_as_it_is();
     a_name_its_old_program_took_back_is_taken_again();
 #endif
     a_command_of_another_host_is_never_taken_over();

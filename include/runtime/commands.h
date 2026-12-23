@@ -101,7 +101,8 @@ typedef struct runtime_commands_definition {
      * Gives the host the command it asks for under that very name, refused naming what holds it when that is an active
      * command of any host, something already in the shim folder, or a program on the PATH the user did not approve
      * taking over. A program taken over stays as it is where the shim folder comes first on the PATH, and on Windows,
-     * where it comes last, is moved to its own name with `.before-spisor` after it, which removing the host undoes. An entry the
+     * where it comes last, is moved to its own name with `.before-spisor` after it, which removing the host undoes;
+     * one its program wrote again since is moved to a name of its own and stays there. An entry the
      * host already has for the requested name is answered as it stands, whatever the user did to it, and a target or
      * arguments that changed rewrite its shim in place. A host only matches entries it requested itself, so a command
      * the user added is never taken over.

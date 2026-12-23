@@ -34,6 +34,8 @@
 
 #define COMMAND_NAME_LIMIT 64
 #define ASIDE_SUFFIX ".before-spisor"
+/** What a dash and the number of a later file kept aside take. */
+#define ASIDE_NUMBER_SIZE 12
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
 #define DEFAULT_PATH_EXTENSIONS ".COM;.EXE;.BAT;.CMD"
@@ -957,43 +959,42 @@ static int remove_shim(command_call *call, const char *name) {
 
 #define TAKE_OVER_FIX RUNTIME_TAKE_COMMAND_FIX
 
-/** The name the host's record keeps the file moved from path under, borrowed; NULL when it moved none from there. */
-static const char *kept_aside(const command_call *call, const char *path) {
+/** Whether the host moved a file aside from path that its removal puts back. */
+static int has_moved(const command_call *call, const char *path) {
     const cJSON *change;
     cJSON_ArrayForEach(change, cJSON_GetObjectItemCaseSensitive(call->registration, "changes")) {
         const char *kind = runtime_json_text(change, "kind");
-        const char *moved = kind != NULL && strcmp(kind, "moved-file") == 0 ? runtime_json_text(change, "path") : NULL;
-        if (moved != NULL && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "reversed")) &&
-            runtime_change_paths_equal(moved, path)) {
-            return runtime_json_text(change, "aside");
+        if (kind != NULL && strcmp(kind, "moved-file") == 0 &&
+            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "reversed")) &&
+            runtime_change_paths_equal(runtime_json_text(change, "path"), path)) {
+            return 1;
         }
     }
-    return NULL;
+    return 0;
 }
 
-/** Moves holder over the file its program had there before, under the record of that one, so the newer comes back. */
-static int move_over_kept(command_call *call, const char *holder, const char *aside) {
-    spisor_status moved = runtime_move_file_over(holder, aside);
-    if (moved == SPISOR_OK) {
-        return 1;
-    }
-    return moved == SPISOR_OUT_OF_MEMORY
-               ? out_of_memory(call)
-               : refuse(call, "fix the cause and ask for the command again", "%s could not be moved aside", holder);
-}
-
-static int move_aside(command_call *call, const char *holder) {
-    const char *kept = kept_aside(call, holder);
-    if (kept != NULL) {
-        return move_over_kept(call, holder, kept);
-    }
-    cJSON *change = change_of("moved-file", "path", holder);
-    size_t size = strlen(holder) + sizeof ASIDE_SUFFIX;
+/** The first name beside holder that nothing stands under, freed; NULL when memory runs out. */
+static char *free_aside(const char *holder) {
+    size_t size = strlen(holder) + sizeof ASIDE_SUFFIX + ASIDE_NUMBER_SIZE;
     char *aside = spisor_memory_allocate(size);
-    if (aside != NULL) {
-        snprintf(aside, size, "%s" ASIDE_SUFFIX, holder);
+    runtime_entry_kind found = RUNTIME_ENTRY_OTHER;
+    for (unsigned number = 1; aside != NULL && found != RUNTIME_ENTRY_MISSING; number++) {
+        snprintf(aside, size, number == 1 ? "%s" ASIDE_SUFFIX : "%s" ASIDE_SUFFIX "-%u", holder, number);
+        found = runtime_probe_entry(aside);
+        if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+            spisor_memory_release(aside);
+            return NULL;
+        }
     }
-    if (change != NULL && (aside == NULL || cJSON_AddStringToObject(change, "aside", aside) == NULL)) {
+    return aside;
+}
+
+/** Moves holder aside: the first file from its place comes back with the host's removal, every newer one stays aside. */
+static int move_aside(command_call *call, const char *holder) {
+    cJSON *change = change_of("moved-file", "path", holder);
+    char *aside = free_aside(holder);
+    if (change != NULL && (aside == NULL || cJSON_AddStringToObject(change, "aside", aside) == NULL ||
+                           (has_moved(call, holder) && cJSON_AddTrueToObject(change, "stays") == NULL))) {
         cJSON_Delete(change);
         change = NULL;
     }

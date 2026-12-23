@@ -9,19 +9,12 @@
 #include "json_members.h"
 #include "network_entry.h"
 #include "text_append.h"
+#include "url_fault.h"
 #include "download/origin.h"
 #include "spisor/definition.h"
 
 #define ANY_TARGET "any"
-#define URL_FAULT "neither an https url nor plain http to this machine or a private address"
-#define PLAIN_NAME_FAULT                                                                                          \
-    "plain http to a name or to the internet: use https, or for a device in your own network write its address, as in " \
-    "http://192.168.1.5, since a name can lead elsewhere"
-#define PROXY_FAULT "no http url"
-#define METADATA_REASON                                                                                             \
-    "where a cloud machine hands out its own credentials, so no request goes there, listed or not"
-#define METADATA_FAULT "an address " METADATA_REASON
-#define METADATA_DETAIL "%s may not %s %s: that is an address " METADATA_REASON
+#define METADATA_DETAIL "%s may not %s %s: that is an address " RUNTIME_METADATA_REASON
 #define METADATA_FIX "name the server itself, not this address"
 #define PRIVATE_FIX                                                                                                 \
     "for %s, list %s yourself in a setting its plugin.json names as a network access of mode connect: other devices "  \
@@ -31,34 +24,6 @@
     "declare it in %s's plugin.json under access, as {\"kind\": \"network\", \"mode\": \"connect\", \"target\": " \
     "\"setting:<key>\"} with that setting holding %s, and with a \"member\" when the setting is a list of records "    \
     "holding it there, or with %s itself as the target"
-
-/**
- * Whether `url` is a plain http url.
- *
- * @implNote intisy/download tunnels only through an `http://host:port` proxy, so a proxy target of any other scheme
- * could never carry a request and allows nothing.
- */
-static int is_http_url(const char *url) {
-    char origin[DOWNLOAD_ORIGIN_TEXT_SIZE];
-    return download_origin_text(url, origin, sizeof origin) && strncmp(origin, "http://", 7) == 0;
-}
-
-static const char *fault_of_url(const char *url) {
-    if (download_is_metadata_url(url)) {
-        return METADATA_FAULT;
-    }
-    if (download_may_request(url) || download_travels_in_clear(url)) {
-        return NULL;
-    }
-    return is_http_url(url) ? PLAIN_NAME_FAULT : URL_FAULT;
-}
-
-static const char *fault_of_proxy(const char *url) {
-    if (download_is_metadata_url(url)) {
-        return METADATA_FAULT;
-    }
-    return is_http_url(url) ? NULL : PROXY_FAULT;
-}
 
 /**
  * What a url is checked for, and by which entries: those of `mode`. `fault_of` judges what a setting holds and
@@ -71,9 +36,9 @@ typedef struct access_purpose {
     int takes_any;
 } access_purpose;
 
-static const access_purpose REACHING = {RUNTIME_CONNECT_MODE, fault_of_url, download_may_request, 0};
-static const access_purpose SENDING_THROUGH = {RUNTIME_CONNECT_MODE, fault_of_proxy, download_may_request, 0};
-static const access_purpose ROUTING_THROUGH = {RUNTIME_PROXY_MODE, fault_of_proxy, is_http_url, 1};
+static const access_purpose REACHING = {RUNTIME_CONNECT_MODE, runtime_fault_of_url, download_may_request, 0};
+static const access_purpose SENDING_THROUGH = {RUNTIME_CONNECT_MODE, runtime_fault_of_proxy, download_may_request, 0};
+static const access_purpose ROUTING_THROUGH = {RUNTIME_PROXY_MODE, runtime_fault_of_proxy, runtime_is_http_url, 1};
 
 /** The setting a network entry names, its `key` NULL when its target is a literal one or none. */
 static runtime_access_setting setting_of(const cJSON *entry, const access_purpose *purpose) {

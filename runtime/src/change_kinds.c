@@ -84,9 +84,11 @@ static const char *file_defect(const cJSON *change) {
 }
 
 static const char *moved_file_defect(const cJSON *change) {
-    return is_absolute_member(change, "path") && is_absolute_member(change, "aside")
-               ? NULL
-               : "a moved-file change needs an absolute path and an absolute aside to move it to";
+    const cJSON *stays = cJSON_GetObjectItemCaseSensitive(change, "stays");
+    if (!is_absolute_member(change, "path") || !is_absolute_member(change, "aside")) {
+        return "a moved-file change needs an absolute path and an absolute aside to move it to";
+    }
+    return stays == NULL || cJSON_IsBool(stays) ? NULL : "a moved-file change's stays is not a boolean";
 }
 
 static const char *profile_line_defect(const cJSON *change) {
@@ -235,8 +237,11 @@ int runtime_change_repeats(const cJSON *record, const cJSON *change) {
     if (!same_member(record, change, "kind")) {
         return 0;
     }
-    if (is_kind(change, "file") || is_kind(change, "moved-file")) {
+    if (is_kind(change, "file")) {
         return same_path_member(record, change, "path");
+    }
+    if (is_kind(change, "moved-file")) {
+        return same_path_member(record, change, "path") && same_path_member(record, change, "aside");
     }
     if (is_kind(change, "json-key")) {
         return same_path_member(record, change, "file") &&
@@ -450,7 +455,7 @@ static runtime_change_reversal reverse_file(const cJSON *record, runtime_change_
 }
 
 static runtime_change_step prepare_moved_file(const cJSON *change, cJSON **record, runtime_change_note *note) {
-    static const char *const members[] = {"path", "aside"};
+    static const char *const members[] = {"path", "aside", "stays"};
     const char *path = runtime_json_text(change, "path");
     const char *aside = runtime_json_text(change, "aside");
     runtime_entry_kind found = runtime_probe_entry(path);
@@ -464,7 +469,8 @@ static runtime_change_step prepare_moved_file(const cJSON *change, cJSON **recor
     if (kept != RUNTIME_ENTRY_MISSING) {
         return refuse(note, "something already stands where the file would be kept; nothing was moved", aside);
     }
-    *record = runtime_change_record_with(change, members, 2);
+    int stays = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "stays"));
+    *record = runtime_change_record_with(change, members, stays ? 3 : 2);
     return *record != NULL ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
 }
 
@@ -488,6 +494,10 @@ static runtime_change_reversal reverse_moved_file(const cJSON *record, runtime_c
     }
     if (kept == RUNTIME_ENTRY_MISSING) {
         return RUNTIME_CHANGE_REVERSED;
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "stays"))) {
+        write_note(note, "a file written there after the first one was moved aside is kept: %s", aside);
+        return RUNTIME_CHANGE_DRIFTED;
     }
     if (found != RUNTIME_ENTRY_MISSING) {
         write_note(note, "another file now stands where one was moved aside; the old one was left: %s", aside);

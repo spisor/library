@@ -701,7 +701,8 @@ input that is a secret may be named in it.
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
 
-A change of an access setting needs the user's word for the very address: `action_reach` answers what a run would let the
+An address to add that no request could go to is refused first, as `http` would refuse it. A change of an access setting
+needs the user's word for the very address: `action_reach` answers what a run would let the
 plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
 `run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
 `--allow <address>` without one.
@@ -856,7 +857,7 @@ equal so, ignoring ASCII case on Windows:
 | kind | the change carries | the record keeps | reversal |
 |---|---|---|---|
 | `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes | deletes what stands at `path`, a link itself and never its target; a directory there is left and reported |
-| `moved-file` | `path`, `aside` | `path`, `aside` | moves the file back from `aside`; when another file stands at `path` by then, both are left and it is reported. Only `commands` makes one |
+| `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
 | `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
 | `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
@@ -943,7 +944,8 @@ with `.before-spisor` after it, a `moved-file` change that removing the host rev
 (`cc.cmd`, `cc.ps1` and the `cc` without an extension that Git Bash starts), and nothing behind the shims.
 `runtime_command_files_ahead` answers these files, which is how `spisor-host install` names each before it asks. A program
 that writes its file again answers the name again: the next install says so, and taking the name once more moves the newer
-file over the one kept.
+file aside too, to the first free of `.before-spisor-2`, `-3` and so on, as a change that `stays`. No file moved is ever
+written over: removing the host puts back the one that was there first and names where each newer one lies.
 `request`, `rename` and `add` refuse a call whose `environment` carries no `PATH` string (`Path` on
 Windows matches too), since without one every name would look free.
 A host asking again for a name it requested is answered with that entry as it stands, and its

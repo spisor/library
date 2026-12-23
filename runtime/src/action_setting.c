@@ -10,6 +10,7 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "places.h"
+#include "url_fault.h"
 
 /** Where the action's setting is read and written: the plugin's request over the host's own home. */
 typedef struct setting_place {
@@ -215,6 +216,29 @@ static int add_reach(char **reach, const cJSON *value) {
     return longer != NULL;
 }
 
+/** Whether a request could go to value, which the access entry reads; 0 with *refusal set, NULL when memory runs out. */
+static int check_address(const cJSON *entry, const cJSON *value, cJSON **refusal) {
+    const char *fault = cJSON_IsString(value) ? runtime_entry_fault(entry, value->valuestring) : NULL;
+    const char *parts[2] = {"the address is ", fault};
+    if (fault != NULL) {
+        *refusal = runtime_cache_refusal(parts, 2, "correct it and send it again, since nothing was saved");
+    }
+    return fault == NULL;
+}
+
+/** Checks every address of record, a record of key, by the access entries that read it. */
+static int check_addresses(const cJSON *description, const char *key, const cJSON *record, cJSON **refusal) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, member(description, "access")) {
+        const char *name = runtime_json_text(entry, "member");
+        const cJSON *value = name == NULL ? record : member(record, name);
+        if (reads_setting(entry, key) && !check_address(entry, value, refusal)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /** Adds to *reach what each access entry of the description reads of record, a record of key; 0 out of memory. */
 static int reach_of(const cJSON *description, const char *key, const cJSON *record, char **reach) {
     const cJSON *entry;
@@ -251,7 +275,8 @@ int runtime_action_reach(const runtime_action_change *change, char **reach, cJSO
     }
     if (add != NULL) {
         cJSON *record = record_of(add, change->input);
-        int named = record != NULL && reach_of(change->description, key, record, reach);
+        int named = record != NULL && check_addresses(change->description, key, record, refusal) &&
+                    reach_of(change->description, key, record, reach);
         cJSON_Delete(record);
         return named;
     }

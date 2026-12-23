@@ -26,7 +26,8 @@ typedef struct runtime_action_change {
 /**
  * What of the places the plugin may reach the change adds or takes out, in *reach, freed: the values in the records it
  * changes that an access entry of the manifest reads, with commas between them, NULL for a change of a setting that
- * no access entry names. 0 as runtime_make_action_change.
+ * no access entry names. 0 as runtime_make_action_change, and for an address to add that no request could go to, so
+ * nobody is asked to allow one.
  */
 int runtime_action_reach(const runtime_action_change *change, char **reach, cJSON **refusal);
 
