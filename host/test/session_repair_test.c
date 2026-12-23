@@ -32,6 +32,8 @@
 #define CRASHES_MILLISECONDS 24000
 /** Longer than the longest wait between two starts, hurried. */
 #define QUIET_MILLISECONDS 6000
+/** Well before a launch goes on without what it waits for. */
+#define INTERRUPTED_AFTER_MILLISECONDS 2500
 #define NEW_SESSIONS 3
 #define EARLY_ENDS 3
 #define MOST_HUNG 16
@@ -2284,6 +2286,18 @@ typedef struct reused_id {
     int is_interrupted;
 } reused_id;
 
+/** Whether the application starts in that time; once it runs, Ctrl+C is its own, as Windows gives it the whole console. */
+static int opens_within(const host_world *world, const window *opened, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    cJSON *start = NULL;
+    while ((start = application_start(world, opened->tag)) == NULL && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+    }
+    int opens = start != NULL;
+    cJSON_Delete(start);
+    return opens;
+}
+
 static void a_launch_never_ends_a_process_that_got_a_layer_s_id(const reused_id *reused) {
     host_world world;
     window only;
@@ -2293,11 +2307,11 @@ static void a_launch_never_ends_a_process_that_got_a_layer_s_id(const reused_id 
     give_id_on(&world, reused->identity, other.pid);
     double since = runtime_now_milliseconds();
     start_window(&world, &only, "only");
-    if (reused->is_interrupted) {
-        runtime_pause_milliseconds(2500);
+    int is_open = reused->is_interrupted && opens_within(&world, &only, INTERRUPTED_AFTER_MILLISECONDS);
+    if (reused->is_interrupted && !is_open) {
         interrupt_launcher(&only);
     }
-    int opened = has_application(&world, &only, since);
+    int opened = is_open || has_application(&world, &only, since);
     runtime_pause_milliseconds(500);
     if (!runtime_is_process((double)other.pid, started)) {
         fprintf(stderr, "%s: the process that got the layer's id was ended\n", reused->label);
