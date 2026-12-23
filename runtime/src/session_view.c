@@ -20,6 +20,7 @@
 #include "cache_refusal.h"
 #include "config.h"
 #include "host_run_session.h"
+#include "front_door_choices.h"
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
@@ -134,7 +135,11 @@ static int read_settings(const cJSON *run, settings_now *now) {
     int is_read = runtime_read_loader_layers(member(run, "places"), runtime_json_text(run, "loader"), &now->layers, &unread);
     if (is_read) {
         cJSON *settings = sure_settings(run, &unread);
-        now->chosen = settings == NULL ? NULL : runtime_chosen_plugins(settings);
+        cJSON *own = settings == NULL ? NULL
+                                      : runtime_settings_of_standard(settings, now->layers.standard,
+                                                                     runtime_json_text(member(run, "places"), "cache"));
+        now->chosen = own == NULL ? NULL : runtime_chosen_plugins(own);
+        cJSON_Delete(own);
         cJSON_Delete(settings);
     }
     if (now->chosen == NULL && unread != NULL) {

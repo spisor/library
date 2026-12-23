@@ -16,6 +16,7 @@
 #include "hosts_crossings.h"
 #include "processes_ready.h"
 #include "session_endpoint.h"
+#include "session_list.h"
 #include "session_repairs.h"
 #include "session_wire.h"
 #include "text_copy.h"
@@ -599,6 +600,70 @@ static void lay_out_two_layers(const char *label) {
     install_layered_plugin("compiled", FIXTURE, NO_CAPABILITIES, NULL);
     write_catalog();
     write_settings(application_home, "{\"plugins\":{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}}");
+}
+
+static void install_front_door(const char *id) {
+    char rest[512];
+    char manifest[512];
+    install_layered_plugin(id, TYPESCRIPT, NO_CAPABILITIES, NULL);
+    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"1.0.0\",\"frontDoor\":{}}", id);
+    snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", id);
+    write_in(cache, rest, manifest);
+}
+
+/** Two front doors and plugin a, all enabled for every loader, the loader requiring what `required` names. */
+static void lay_out_two_front_doors(const char *label, const char *required) {
+    char standard[256];
+    start_world(label);
+    register_test_host("1.0.0");
+    snprintf(standard, sizeof standard, "{\"plugins\":%s}", required);
+    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", standard);
+    install_front_door("mine");
+    install_front_door("theirs");
+    write_catalog();
+    write_settings(application_home, "{}");
+    write_in(portable, "settings.json", "{\"plugins\":{\"mine\":{\"enabled\":true},\"theirs\":{\"enabled\":true},"
+                                        "\"a\":{\"enabled\":true}}}");
+}
+
+static void expect_plugins(int session, const char *expected, const char *label) {
+    catalog_answer started = start_host(session);
+    expect_success(started, label);
+    expect_member_json(started.tree, "plan/plugins", expected, label);
+    cJSON_Delete(started.tree);
+}
+
+static void a_front_door_the_loader_does_not_require_is_in_no_session_of_it(void) {
+    lay_out_two_front_doors("start-other-door", "[\"mine\"]");
+    expect_plugins(1, "{\"a\":\"1.0.0\",\"mine\":\"1.0.0\"}", "a session start beside another loader's front door");
+    expect_references(TEST_HOST,
+                      "{\"run\":{\"test-host\":\"1.0.0\",\"typescript-host\":\"2.0.0\",\"runtime\":\"0.1.0\","
+                      "\"a\":\"1.0.0\",\"mine\":\"1.0.0\"},\"next\":{}}",
+                      "no reference to another loader's front door");
+    cJSON *places = cJSON_CreateObject();
+    cJSON_AddStringToObject(places, "state", state);
+    cJSON_AddStringToObject(places, "cache", cache);
+    cJSON_AddStringToObject(places, "portable", portable);
+    cJSON *refusal = NULL;
+    cJSON *list = runtime_new_session_list(places, TEST_HOST, &refusal);
+    CHECK(value_at(list, "planned/mine") != NULL && value_at(list, "planned/theirs") == NULL);
+    expect_member_json(list, "missing", "{}", "another loader's front door is not missing either");
+    cJSON_Delete(refusal);
+    cJSON_Delete(list);
+    cJSON_Delete(places);
+    finish_base();
+}
+
+static void a_front_door_two_loaders_require_runs_in_both(void) {
+    lay_out_two_front_doors("start-both-doors", "[\"mine\",\"theirs\"]");
+    expect_plugins(1, "{\"a\":\"1.0.0\",\"mine\":\"1.0.0\",\"theirs\":\"1.0.0\"}", "a loader requiring both");
+    finish_base();
+}
+
+static void a_front_door_no_loader_requires_runs_nowhere(void) {
+    lay_out_two_front_doors("start-no-door", "[]");
+    expect_plugins(1, "{\"a\":\"1.0.0\"}", "a loader requiring none");
+    finish_base();
 }
 
 static void a_run_identity_may_carry_its_layer_after_a_dot(void) {
@@ -1842,6 +1907,9 @@ int main(void) {
     an_action_of_a_plugin_in_the_other_layer_is_refused_naming_its_layer();
     a_run_identity_may_carry_its_layer_after_a_dot();
     each_layer_plans_only_the_plugins_of_its_language();
+    a_front_door_the_loader_does_not_require_is_in_no_session_of_it();
+    a_front_door_two_loaders_require_runs_in_both();
+    a_front_door_no_loader_requires_runs_nowhere();
     the_front_door_imports_a_provider_of_another_layer_whose_contract_both_layers_load();
     each_session_crosses_through_an_endpoint_and_a_secret_of_its_own();
     a_consumer_imports_another_layer_s_provider_beside_one_of_its_own_language();

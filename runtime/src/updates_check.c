@@ -12,6 +12,7 @@
 #include "cache_sweep.h"
 #include "catalog_answer.h"
 #include "catalog_time.h"
+#include "front_door_choices.h"
 #include "host_references.h"
 #include "install_run.h"
 #include "json_service.h"
@@ -186,9 +187,12 @@ static cJSON *kept_hosts(const runtime_updates_check_request *request) {
     return hosts;
 }
 
-static cJSON *plugin_fetches(const runtime_updates_check_request *request, const cJSON *catalog, cJSON **refusal) {
-    cJSON *candidates =
-        runtime_plugin_candidates(settings_of(request), request->defaults);
+/** What the host at version, NULL for one not known, would fetch of the plugins its settings enable. */
+static cJSON *plugin_fetches(const runtime_updates_check_request *request, const char *version, const cJSON *catalog,
+                             cJSON **refusal) {
+    cJSON *settings = runtime_settings_of_loader(settings_of(request), request->target.cache, request->target.host_id,
+                                                 version);
+    cJSON *candidates = settings == NULL ? NULL : runtime_plugin_candidates(settings, request->defaults);
     cJSON *installed = runtime_cache_installed_bundles(request->target.cache);
     cJSON *resolved = candidates == NULL || installed == NULL
                           ? NULL
@@ -197,12 +201,14 @@ static cJSON *plugin_fetches(const runtime_updates_check_request *request, const
     cJSON_Delete(resolved);
     cJSON_Delete(installed);
     cJSON_Delete(candidates);
+    cJSON_Delete(settings);
     return fetch;
 }
 
 static int plan_targets(const runtime_updates_check_request *request, check_plan *plan, cJSON **refusal) {
     runtime_host_references recorded = runtime_read_host_references(request->target.state, request->target.host_id);
-    cJSON *fetch = plugin_fetches(request, plan->catalog, refusal);
+    cJSON *fetch = plugin_fetches(request, runtime_map_version(recorded.run, request->target.host_id), plan->catalog,
+                                  refusal);
     plan->hosts = kept_hosts(request);
     plan->targets = cJSON_CreateArray();
     plan->rolled_back_from = recorded.rolled_back_from;

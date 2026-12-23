@@ -13,6 +13,7 @@
 #include "catalog_patterns.h"
 #include "config.h"
 #include "file_times.h"
+#include "front_door_choices.h"
 #include "host_references.h"
 #include "hosts_crossings.h"
 #include "hosts_session.h"
@@ -258,7 +259,12 @@ static cJSON *run_to_reuse(const start_context *context, const cJSON *recorded, 
         return run;
     }
     cJSON *catalog = NULL;
-    cJSON *resolution = runtime_updates_resolve_plugins(context->settings, NULL, context->cache, &catalog, refusal);
+    cJSON *settings = runtime_settings_of_loader(context->settings, context->cache, context->argument.host_id,
+                                                 runtime_json_text(context->identity, "version"));
+    cJSON *resolution = settings == NULL ? NULL
+                                         : runtime_updates_resolve_plugins(settings, NULL, context->cache, &catalog,
+                                                                           refusal);
+    cJSON_Delete(settings);
     if (resolution == NULL ||
         !add_installed_since(run, cJSON_GetObjectItemCaseSensitive(resolution, "run"), plugin)) {
         cJSON_Delete(run);

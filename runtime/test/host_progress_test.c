@@ -854,7 +854,7 @@ static void a_layer_not_holding_the_front_door_publishes_an_empty_environment(vo
     install_plugin("n", "{\"id\": \"n\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", "
                         "\"entry\": \"index.js\"}");
     enable_plugins("{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}");
-    write_loader_standard("{\"plugins\": [\"n\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+    write_loader_standard("{\"plugins\": [\"n\", \"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                           "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);

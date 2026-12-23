@@ -5,6 +5,7 @@
 #include "allocation.h"
 #include "cache_installed.h"
 #include "cache_refusal.h"
+#include "front_door_choices.h"
 #include "host_references.h"
 #include "json_service.h"
 #include "plugin_choices.h"
@@ -32,12 +33,6 @@ typedef struct start_record {
     cJSON *unrecorded;
 } start_record;
 
-static int plan_start(const runtime_updates_apply_request *request, start_plan *plan, cJSON **refusal) {
-    plan->plugins = runtime_updates_resolve_plugins(request->settings, request->defaults, request->target.cache,
-                                                    &plan->catalog, refusal);
-    return plan->plugins != NULL;
-}
-
 static void free_plan(start_plan *plan) {
     cJSON_Delete(plan->catalog);
     cJSON_Delete(plan->plugins);
@@ -46,6 +41,17 @@ static void free_plan(start_plan *plan) {
 static const cJSON *running_of(const runtime_updates_apply_request *request) {
     const cJSON *running = request->running;
     return cJSON_IsObject(running) ? running : NULL;
+}
+
+static int plan_start(const runtime_updates_apply_request *request, start_plan *plan, cJSON **refusal) {
+    const runtime_updates_target *target = &request->target;
+    cJSON *settings = runtime_settings_of_loader(request->settings, target->cache, target->host_id,
+                                                 runtime_map_version(running_of(request), target->host_id));
+    plan->plugins = settings == NULL ? NULL
+                                     : runtime_updates_resolve_plugins(settings, request->defaults, target->cache,
+                                                                       &plan->catalog, refusal);
+    cJSON_Delete(settings);
+    return plan->plugins != NULL;
 }
 
 static int start_references(const runtime_host_references *recorded, start_record *record) {

@@ -8,6 +8,7 @@
 #include "cache_refusal.h"
 #include "catalog.h"
 #include "config.h"
+#include "front_door_choices.h"
 #include "install_run.h"
 #include "json_service.h"
 #include "node_json_file.h"
@@ -169,6 +170,16 @@ int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal) {
     return 1;
 }
 
+/** The settings of the loader layers are read of, as its standard reads them; NULL as settings_of refuses. */
+static cJSON *own_settings(const cJSON *places, const runtime_loader_layers *layers, cJSON **refusal) {
+    cJSON *settings = settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
+    cJSON *own = settings == NULL ? NULL
+                                  : runtime_settings_of_standard(settings, layers->standard,
+                                                                 runtime_json_text(places, "cache"));
+    cJSON_Delete(settings);
+    return own;
+}
+
 int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime_loader_layers *layers,
                                cJSON **refusal) {
     const char *cache = runtime_json_text(places, "cache");
@@ -177,9 +188,9 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
     memset(layers, 0, sizeof *layers);
     *refusal = NULL;
     layers->registration = runtime_usable_registration(runtime_json_text(places, "state"), host_id, refusal);
-    layers->settings = layers->registration == NULL
-                           ? NULL
-                           : settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
+    layers->standard = runtime_loader_standard(cache, host_id, runtime_json_text(layers->registration, "version"),
+                                               &out_of_memory);
+    layers->settings = layers->registration == NULL || out_of_memory ? NULL : own_settings(places, layers, refusal);
     layers->resolved = layers->settings == NULL
                            ? NULL
                            : runtime_updates_resolve_plugins(layers->settings, NULL, cache, &resolving, refusal);
@@ -192,11 +203,7 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
     layers->catalog = layers->sources == NULL ? NULL
                                               : runtime_catalog_current_counted(layers->sources, cache,
                                                                                 &layers->yielding, refusal);
-    layers->standard = layers->catalog == NULL
-                           ? NULL
-                           : runtime_loader_standard(cache, host_id, runtime_json_text(layers->registration, "version"),
-                                                     &out_of_memory);
-    if (layers->catalog == NULL || out_of_memory) {
+    if (layers->catalog == NULL) {
         runtime_free_loader_layers(layers);
         return 0;
     }

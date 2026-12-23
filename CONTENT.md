@@ -305,6 +305,12 @@ asks `switched_off` first, which reads the loader's settings alone. Settings tha
 switch nothing on or off: what they last said holds, and the answer says why. A reason is for the user's screen, since it can hold paths and a plugin's own
 words.
 
+A plugin whose manifest declares `frontDoor` is a loader's front door, and runs only in the sessions of the loaders whose
+standard requires it, however the settings enable it (`runtime/src/front_door_choices.h`): the portable settings are every
+loader's, and one loader's proxy would else listen in another's application. Such a plugin is neither missing there nor
+said to be enabled since. One that two loaders require runs in both, and one that no loader requires in none. The manifest
+alone decides, so it stays right once the loader that required it is removed.
+
 The first launch of a session writes that list beside the wire record (`runtime/src/session_list.h`), what each enabled
 plugin provides and which are not installed, and every later launch and every run takes it over until the last window
 closed. A plugin disabled meanwhile stays in it, *switched off* while it runs and *left out* once nothing runs it. One enabled since is *enabled
