@@ -218,15 +218,31 @@ static int warn_of_setting(cJSON *warnings, const char *name) {
     return warn(warnings, parts, 3);
 }
 
-static int add_switched(cJSON *environment, const cJSON *declared, const cJSON *settings, cJSON *warnings) {
+static int is_named_in(const cJSON *names, const char *name) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, names) {
+        if (cJSON_IsString(each) && strcmp(each->valuestring, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether the variable is set for a user whose settings do not name it. */
+static int is_set_by_default(const cJSON *declared, const char *name, const session_facts *facts) {
+    return cJSON_IsTrue(member(declared, "default")) &&
+           (facts->is_handed_placeholder || !is_named_in(member(declared, "onlyWithPlaceholder"), name));
+}
+
+static int add_switched(cJSON *environment, const cJSON *declared, const session_facts *facts, cJSON *warnings) {
     const cJSON *variable;
     cJSON_ArrayForEach(variable, member(declared, "variables")) {
-        const cJSON *chosen = member(member(settings, SETTING_RECORD), variable->string);
+        const cJSON *chosen = member(member(facts->settings, SETTING_RECORD), variable->string);
         if (chosen != NULL && !cJSON_IsBool(chosen) && !warn_of_setting(warnings, variable->string)) {
             return 0;
         }
-        if (cJSON_IsTrue(cJSON_IsBool(chosen) ? chosen : member(declared, "default")) &&
-            !add_unless_set(environment, variable->string, variable->valuestring)) {
+        int is_on = cJSON_IsBool(chosen) ? cJSON_IsTrue(chosen) : is_set_by_default(declared, variable->string, facts);
+        if (is_on && !add_unless_set(environment, variable->string, variable->valuestring)) {
             return 0;
         }
     }
@@ -243,5 +259,5 @@ int host_add_session_variables(cJSON *environment, const cJSON *standard, const 
         return 1;
     }
     return (!is_mapped || add_limits(environment, standard, facts, warnings)) &&
-           add_switched(environment, member(proxy, "sessionVariables"), facts->settings, warnings);
+           add_switched(environment, member(proxy, "sessionVariables"), facts, warnings);
 }

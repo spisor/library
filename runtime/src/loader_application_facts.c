@@ -297,14 +297,38 @@ static void check_provider_capability(issue_list *list, const cJSON *proxy) {
     }
 }
 
+/** Whether names is an array of names of variables. */
+static int are_names_of(const cJSON *names, const cJSON *variables) {
+    int valid = cJSON_IsArray(names);
+    const cJSON *name;
+    cJSON_ArrayForEach(name, names) {
+        valid = valid && cJSON_IsString(name) && member(variables, name->valuestring) != NULL;
+    }
+    return valid;
+}
+
+static void check_placeholder_names(issue_list *list, const cJSON *proxy, const cJSON *declared) {
+    const cJSON *names = member(declared, "onlyWithPlaceholder");
+    if (names == NULL) {
+        return;
+    }
+    if (!are_names_of(names, member(declared, "variables"))) {
+        runtime_loader_add_issue(list, SESSION_VARIABLES "/onlyWithPlaceholder", "this is not a list of names out of variables",
+                                 "name the variables that are set by default only for an application handed the placeholder");
+    } else if (member(proxy, "placeholder") == NULL) {
+        runtime_loader_add_issue(list, SESSION_VARIABLES "/onlyWithPlaceholder", "the proxy declares no placeholder",
+                                 "declare application.proxy.placeholder, or leave onlyWithPlaceholder out");
+    }
+}
+
 static void check_session_variables(issue_list *list, const cJSON *proxy) {
-    static const char *const known[] = {"default", "variables", NULL};
+    static const char *const known[] = {"default", "variables", "onlyWithPlaceholder", NULL};
     const cJSON *declared = member(proxy, "sessionVariables");
     if (declared == NULL) {
         return;
     }
     if (!cJSON_IsObject(declared)) {
-        runtime_loader_add_issue(list, SESSION_VARIABLES, "sessionVariables is not an object", "declare {default, variables}, or leave sessionVariables out");
+        runtime_loader_add_issue(list, SESSION_VARIABLES, "sessionVariables is not an object", "declare {default, variables, onlyWithPlaceholder?}, or leave sessionVariables out");
         return;
     }
     check_known_members(list, declared, known, SESSION_VARIABLES);
@@ -312,6 +336,7 @@ static void check_session_variables(issue_list *list, const cJSON *proxy) {
         runtime_loader_add_issue(list, SESSION_VARIABLES "/default", "default is not a boolean", "say whether the variables are set for a user who chose nothing");
     }
     check_fixed_variables(list, proxy, member(declared, "variables"), SESSION_VARIABLES "/variables");
+    check_placeholder_names(list, proxy, declared);
 }
 
 static void check_proxy(issue_list *list, const cJSON *proxy) {
