@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <stdio.h>
 #include <string.h>
 
 #include "check.h"
@@ -43,12 +44,24 @@ static void a_list_that_plans_nothing_is_none(void) {
     CHECK(writes("{\"planned\": {}, \"missing\": {\"ghost\": true}}", &refusal) && !is_read_as_a_list());
 }
 
+/** Writes the message naming LIST as this system writes a path. */
+static void write_message(char *message, size_t size) {
+    snprintf(message, size, "what the session runs could not be written at " LIST);
+#if defined(_WIN32)
+    for (char *at = strstr(message, LIST); at != NULL && *at != '\0'; at++) {
+        *at = *at == '/' ? '\\' : *at;
+    }
+#endif
+}
+
 static void a_folder_in_its_place_is_refused_saying_what_to_do(void) {
+    char message[1024];
     cJSON *refusal = NULL;
+    write_message(message, sizeof message);
     start_empty_directory(PLACE);
     CHECK(spisor_make_directories(LIST) == SPISOR_OK);
     CHECK(!writes(DOOR, &refusal));
-    check_text(runtime_json_text(refusal, "message"), "what the session runs could not be written at " LIST, "the message");
+    check_text(runtime_json_text(refusal, "message"), message, "the message");
     check_text(runtime_json_text(refusal, "fix"), "remove the folder that stands there, then try again", "the fix");
     cJSON_Delete(refusal);
 }
