@@ -26,6 +26,7 @@
 #include "registry.h"
 #include "run_result.h"
 #include "scope_host.h"
+#include "session_view.h"
 #include "naula/json.h"
 #include "spisor/path.h"
 #include "ui.h"
@@ -323,6 +324,15 @@ static int serves_beside_layers(const host_request *request) {
     return request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process;
 }
 
+/** Lets the plugins ask about the run's session; 0 when memory runs out, the scopes then ended. */
+static int is_session_told(const runtime_host_run *run, const char *language) {
+    if (runtime_session_view_open(run, language)) {
+        return 1;
+    }
+    runtime_scopes_end();
+    return 0;
+}
+
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
     const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
@@ -336,7 +346,7 @@ static int planned(runtime_host_run *run, const host_request *request, const cJS
     }
     return located && (request->mode != WEIVEL_STANDARD_HOST_ACTION || run->action != NULL) &&
            (!serves_beside_layers(request) || runtime_run_meets_session(run, request->language, refusal)) &&
-           scopes_began(request, run->started, refusal);
+           scopes_began(request, run->started, refusal) && is_session_told(run, request->language);
 }
 
 /**
@@ -455,6 +465,7 @@ void runtime_host_run_end(runtime_host_run *run) {
     if (run->update_check.started) {
         runtime_thread_join(&run->update_check.thread);
     }
+    runtime_session_view_close();
     runtime_scopes_end();
     runtime_forget_held_secrets();
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));

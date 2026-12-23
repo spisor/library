@@ -15,6 +15,7 @@
 #include "session_ready.h"
 #include "session_tiers.h"
 #include "session_variables.h"
+#include "session_vendor.h"
 
 #define LISTING_DEADLINE_MILLISECONDS 10000
 #define LEARNING_DEADLINE_MILLISECONDS 3000
@@ -31,14 +32,11 @@ static const cJSON *variables_of(const loader_start *loader) {
     return member(proxy_of(loader), "modelVariables");
 }
 
-/** Tells the user each warning, what a name from elsewhere holds made visible. */
 static void tell_warnings(const launch_session *session, const cJSON *warnings) {
     const cJSON *warning;
     cJSON_ArrayForEach(warning, warnings) {
-        char *shown = host_printable(warning->valuestring);
-        const char *parts[3] = {"spisor: ", shown == NULL ? "" : shown, "\n"};
-        host_tell(session, parts, 3);
-        spisor_memory_release(shown);
+        const char *parts[2] = {"spisor: ", warning->valuestring};
+        host_tell(session, parts, 2);
     }
 }
 
@@ -133,7 +131,8 @@ static int add_session(const launch_session *session, const loader_start *loader
     int added = (settings != NULL || refusal != NULL) &&
                 host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&
                 (has_provider ? add_asked(session, loader, settings, models, environment, warnings)
-                              : host_add_session_variables(environment, loader->standard, &without_provider, warnings));
+                              : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
+                host_warn_of_vendor(session, loader, cJSON_GetArraySize(models->mapped.ids) > 0, warnings);
     cJSON_Delete(refusal);
     cJSON_Delete(settings);
     return added;

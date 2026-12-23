@@ -205,7 +205,7 @@ target_compile_definitions(runtime_cache_test_hooks PRIVATE SPISOR_CACHE_TEST_HO
 spisor_strict_warnings(runtime_cache_test_hooks)
 set_target_properties(runtime_cache_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/exposed_input.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
+set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/exposed_input.c src/session_list.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
     src/front_door_listing.c src/front_door_models.c src/front_door_window.c
     src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c src/updates_recorded.c src/updates_rollback.c src/version_map.c)
 add_library(runtime_updates OBJECT ${runtime_updates_sources})
@@ -215,7 +215,7 @@ set_target_properties(runtime_updates PROPERTIES POSITION_INDEPENDENT_CODE ON C_
 spisor_strict_warnings(runtime_updates)
 
 set(runtime_processes_sources src/holders.c src/holders_lock.c src/process_start.c src/processes.c
-    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/session_layers.c src/session_repairs.c)
+    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/layer_look.c src/session_layers.c src/session_repairs.c)
 if(WIN32)
     list(APPEND runtime_processes_sources src/command_line_windows.c src/session_endpoint_windows.c
         src/windows_process.c)
@@ -285,13 +285,13 @@ set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRU
 
 set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
-    src/standard_scope.c src/scope_http.c src/scope_routes.c src/http_access.c
+    src/standard_scope.c src/scope_http.c src/scope_routes.c src/scope_session.c src/session_teller.c src/http_access.c
     src/access_setting.c src/http_transfer.c)
 function(runtime_standard_objects target)
     add_library(${target} OBJECT ${runtime_standard_sources})
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-    # No function answers runtime_http or runtime_routes, so their descriptions are not exported: a scope hands each
+    # No function answers runtime_http, runtime_routes or runtime_session, so their descriptions are not exported: a scope hands each
     # over beside its definition.
     weivel_describe(${target}
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/http.h
@@ -305,6 +305,12 @@ function(runtime_standard_objects target)
         STATUS spisor_status
         REFUSAL spisor_refusal
         SERVICE runtime_routes SYMBOL runtime_routes_description)
+    weivel_describe(${target}
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/session.h
+        PREFIX runtime_session_described_
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        SERVICE runtime_session SYMBOL runtime_session_description)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     spisor_strict_warnings(${target})
 endfunction()
@@ -316,7 +322,7 @@ set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TR
     SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING)
 
 add_library(runtime_standard_host OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
-    src/host_run_session.c src/host_front_door.c
+    src/host_run_session.c src/host_front_door.c src/session_standing.c src/session_view.c
     src/standard_host.c)
 target_link_libraries(runtime_standard_host PUBLIC runtime_objects weivel_standard)
 target_include_directories(runtime_standard_host PRIVATE ${PROJECT_SOURCE_DIR}/src)

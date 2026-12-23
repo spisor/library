@@ -248,7 +248,7 @@ static void settle_log(void) {
 }
 
 static const runtime_http *http_of(const weivel_standard_scope *scope) {
-    return scope->services != NULL && scope->service_count == 1 ? scope->services[0].definition : NULL;
+    return scope->services != NULL && scope->service_count == 2 ? scope->services[0].definition : NULL;
 }
 
 static spisor_status run_http_refused(void) {
