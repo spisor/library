@@ -87,10 +87,10 @@ static int add_tier_variable(cJSON *environment, const char *name_template, cons
     return added;
 }
 
-/** Sets tier's variables to model unless they are set; 0 when memory runs out. */
-static int name_tier(cJSON *environment, const tier_question *question, const char *tier, const char *model) {
-    return add_tier_variable(environment, runtime_json_text(question->variables, "tierModel"), tier, model) &&
-           add_tier_variable(environment, runtime_json_text(question->variables, "tierModelName"), tier, model);
+/** Sets tier's variables unless they are set, to what it is asked by and what is shown; 0 when memory runs out. */
+static int name_tier(cJSON *environment, const tier_question *question, const char *tier, const char *asked, const char *shown) {
+    return add_tier_variable(environment, runtime_json_text(question->variables, "tierModel"), tier, asked) &&
+           add_tier_variable(environment, runtime_json_text(question->variables, "tierModelName"), tier, shown);
 }
 
 static int holds_own_login(const session_models *models) {
@@ -114,15 +114,25 @@ static int note_answering(session_models *models, const char *model) {
 /** Leaves tier to the front door, what answers it now, NULL for nothing, counting all the same. */
 static int leave_open(cJSON *environment, const tier_question *question, const char *tier, const char *answering) {
     question->models->is_open = 1;
-    return name_tier(environment, question, tier, tier) &&
+    return name_tier(environment, question, tier, tier, tier) &&
            (answering == NULL || note_answering(question->models, answering));
 }
 
-/** Hands tier one model, which joins those that answer when the user mapped none; 0 when memory runs out. */
-static int hand_tier(cJSON *environment, const tier_question *question, const char *tier, const char *model) {
+/** What the front door is asked by for tier, which `answering` answers now, so that model does. */
+static const char *asked_by(const session_models *models, const char *tier, const char *answering, const char *model) {
+    int is_fallback = models->fallback != NULL && strcmp(model, models->fallback) == 0;
+    if (strcmp(model, answering) == 0 && models->awaited == NULL) {
+        return tier;
+    }
+    return is_fallback && models->fallback_slot != NULL ? models->fallback_slot : model;
+}
+
+/** Has model answer tier, which joins those that answer when the user mapped none; 0 when memory runs out. */
+static int hand_tier(cJSON *environment, const tier_question *question, const char *tier, const char *answering) {
     session_models *models = question->models;
+    const char *model = model_to_hand(environment, question, answering);
     models->are_settled = models->awaited != NULL;
-    return name_tier(environment, question, tier, model) &&
+    return name_tier(environment, question, tier, asked_by(models, tier, answering, model), model) &&
            (models->fallback != NULL || note_answering(models, model));
 }
 
@@ -138,7 +148,7 @@ static int add_answering_model(cJSON *environment, const tier_question *question
     } else if (is_left_open(question->models)) {
         added = leave_open(environment, question, tier, model != NULL && runtime_is_sendable_text(model) ? model : NULL);
     } else if (model != NULL && runtime_is_sendable_text(model)) {
-        added = hand_tier(environment, question, tier, model_to_hand(environment, question, model));
+        added = hand_tier(environment, question, tier, model);
     }
     cJSON_Delete(answer);
     return added;

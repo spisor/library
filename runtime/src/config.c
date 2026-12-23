@@ -1335,6 +1335,67 @@ static int are_sure(const config_targets *targets, const layer_files *files, cJS
     return 1;
 }
 
+static int present_in(const layer_files *files) {
+    return (files->application.state != SPISOR_JSON_FILE_ABSENT ? RUNTIME_SAW_APPLICATION_SETTINGS : 0) |
+           (files->portable.state != SPISOR_JSON_FILE_ABSENT ? RUNTIME_SAW_PORTABLE_SETTINGS : 0);
+}
+
+static spisor_status refuse_doubt(const char *file, const char *what, spisor_refusal *refusal) {
+    char detail[2048];
+    snprintf(detail, sizeof detail, "%s%s", file, what);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "repair the file, or put it back");
+}
+
+/** Refuses the files as what the user wants now, naming the one in doubt; OK for files that are sure. */
+static spisor_status check_sure(const config_targets *targets, const layer_files *files, int seen, spisor_refusal *refusal) {
+    int gone = seen & ~present_in(files);
+    if (ran_out_reading(files)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (gone != 0) {
+        return refuse_doubt((gone & RUNTIME_SAW_APPLICATION_SETTINGS) != 0 ? targets->application.file : targets->portable.file,
+                            " is gone", refusal);
+    }
+    if (is_doubtful(&files->application) || is_doubtful(&files->portable)) {
+        return refuse_doubt(is_doubtful(&files->application) ? targets->application.file : targets->portable.file,
+                            " cannot be read", refusal);
+    }
+    return SPISOR_OK;
+}
+
+/** The value in files that are sure; NULL for none, *failed set when memory ran out. */
+static cJSON *value_in(const runtime_config_request *request, const layer_files *files, int *failed) {
+    cJSON *merged = merged_layers(request, defaults_of(request), files);
+    *failed = merged == NULL;
+    cJSON *value = merged == NULL ? NULL : copy_at(request, merged, request->key, failed);
+    cJSON_Delete(merged);
+    return value;
+}
+
+spisor_status runtime_config_sure_value(const runtime_config_request *request, int *seen, cJSON **value,
+                                        spisor_refusal *refusal) {
+    config_targets targets;
+    int failed = 0;
+    *value = NULL;
+    if (request->key == NULL || has_empty_segment(request->key)) {
+        return refuse_key(refusal);
+    }
+    spisor_status status = locate_or_refuse(request, &targets, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    layer_files files = read_layers(&targets);
+    status = check_sure(&targets, &files, *seen, refusal);
+    if (status == SPISOR_OK) {
+        *seen = present_in(&files);
+        *value = value_in(request, &files, &failed);
+        status = failed ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    }
+    free_layers(&files);
+    free_targets(&targets);
+    return status;
+}
+
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     config_targets targets;

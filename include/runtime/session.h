@@ -95,6 +95,24 @@ typedef struct runtime_session_switched_off {
     void *storage;
 } runtime_session_switched_off;
 
+/** The key of one of the asking plugin's own settings, such as `routing.modelMap`. First shape ends at `key`. */
+typedef struct runtime_session_setting_question {
+    uint32_t size;
+    const char *key;
+} runtime_session_setting_question;
+
+/**
+ * The setting as JSON text, its default included, NULL for one that has no value. `unread` says why it cannot be told, for the
+ * user's screen, `json` then being NULL and what the plugin was told last still to hold, and is NULL when it can. First
+ * shape ends at `storage`.
+ */
+typedef struct runtime_session_setting {
+    uint32_t size;
+    const char *json;
+    const char *unread;
+    void *storage;
+} runtime_session_setting;
+
 /** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */
 typedef struct runtime_session {
     uint32_t size;
@@ -119,6 +137,19 @@ typedef struct runtime_session {
      */
     spisor_status (*switched_off)(void *context, runtime_session_switched_off *answer, spisor_refusal *refusal);
     void (*release_switched_off)(void *context, runtime_session_switched_off *answer);
+    /**
+     * One setting as it stands at the call, for a plugin that takes a change while windows are open. It differs from
+     * `weivel.config` in one thing: that reads a settings file that is cut short, as while an editor writes it, or gone as if
+     * it said nothing, which would undo the user's choice. Here a file that cannot be read, and one that was there at an
+     * earlier call of this scope and is no more, leaves the setting `unread`. A declared secret has no value here.
+     * @blocking it reads the plugin's settings files.
+     *
+     * @return OK; MALFORMED for a question without a key or an answer that is not empty; REFUSED once the scope was
+     * released; OUT_OF_MEMORY.
+     */
+    spisor_status (*setting)(void *context, const runtime_session_setting_question *argument,
+                             runtime_session_setting *answer, spisor_refusal *refusal);
+    void (*release_setting)(void *context, runtime_session_setting *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_session;
 

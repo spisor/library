@@ -105,7 +105,8 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     session_providers providers = {NULL, 0};
     int read = read_providers(session, loader, &providers);
     session_models answering = {models->mapped.ids, runtime_fallback_model(&models->mapped, member(variables, "tiers")), 0,
-                                providers.awaited, 0, 0, 0, models->mapped.own_login};
+                                providers.awaited, 0, 0, 0, models->mapped.own_login,
+                                runtime_fallback_slot(&models->mapped, member(variables, "tiers"))};
     int is_alone = providers.awaited != NULL && !providers.has_ready && answering.fallback == NULL;
     const char *asked_url = is_alone ? NULL : base_url;
     cJSON *listing = is_served ? listing_of(asked_url, listing_path) : NULL;
@@ -130,7 +131,7 @@ static int add_session(const launch_session *session, const loader_start *loader
                        cJSON *environment, cJSON *warnings) {
     cJSON *refusal = NULL;
     cJSON *settings = host_settings_of(session->context, host_text(loader->registration, "home"), &refusal);
-    session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0, models->mapped.own_login};
+    session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0, models->mapped.own_login, NULL};
     session_facts without_provider = {&answering, NULL, {NULL, NULL}, NULL, 0, settings, 0};
     int has_provider = 0;
     int added = (settings != NULL || refusal != NULL) &&
@@ -181,7 +182,7 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
 /** Has the models that answer the tiers by now, whoever joined since included, be those of *models; 0 when memory runs out. */
 static int ask_tiers_again(const loader_start *loader, const cJSON *listing, launch_models *models) {
     cJSON *ignored = cJSON_CreateObject();
-    session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0, models->mapped.own_login};
+    session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0, models->mapped.own_login, NULL};
     runtime_model_sizes sizes = {listing, NULL};
     int asked = ignored != NULL && answering.ids != NULL &&
                 host_add_unmapped_tiers(ignored, loader->standard, models->base_url, &sizes, &answering);

@@ -122,6 +122,17 @@ cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable,
  */
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal);
 
+/** The settings files a reader saw, for it to know one that went: a sum of these. */
+enum { RUNTIME_SAW_APPLICATION_SETTINGS = 1, RUNTIME_SAW_PORTABLE_SETTINGS = 2 };
+
+/**
+ * The value of request's key as runtime_config_get_value answers it but for a secret, NULL for none, when the files say for sure:
+ * each can be read, and each of those `*seen` names is there. *seen is then what is there. OK; REFUSED, naming the file;
+ * MALFORMED for a request without a usable key, name or place; OUT_OF_MEMORY.
+ */
+spisor_status runtime_config_sure_value(const runtime_config_request *request, int *seen, cJSON **value,
+                                        spisor_refusal *refusal);
+
 /** Writes one ecosystem setting as settings' set writes it; 1, or 0 with *refusal set as above. */
 int runtime_set_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
                                   uint32_t layer, cJSON **refusal);

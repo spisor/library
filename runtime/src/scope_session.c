@@ -9,9 +9,13 @@
 #include "session_teller.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
+#include "text_copy.h"
+#include "thread.h"
 
 #define QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_question, service)
 #define PLUGINS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_plugins, storage)
+#define SETTING_QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting_question, key)
+#define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, storage)
 #define SWITCHED_OFF_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_switched_off, storage)
 
 static int is_awaited(uint32_t state) {
@@ -167,6 +171,77 @@ static void release_switched_off(void *context, runtime_session_switched_off *an
     runtime_plugin_scope_drop_answer(context, kept);
 }
 
+/** Fills the answer with a copy of `json` or of `unread`, one of them set or neither. */
+static spisor_status fill_setting(const char *json, const char *unread, runtime_session_setting *answer) {
+    const char *said = json != NULL ? json : unread;
+    char *kept = said == NULL ? NULL : spisor_memory_duplicate_text(said);
+    if (said != NULL && kept == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (json == NULL && kept != NULL) {
+        keep_to_one_line(kept);
+    }
+    answer->json = json != NULL ? kept : NULL;
+    answer->unread = json != NULL ? NULL : kept;
+    answer->storage = kept;
+    return SPISOR_OK;
+}
+
+static spisor_status answer_value(const cJSON *value, runtime_session_setting *answer) {
+    char *json = value == NULL ? NULL : cJSON_PrintUnformatted(value);
+    spisor_status status = value != NULL && json == NULL ? SPISOR_OUT_OF_MEMORY : fill_setting(json, NULL, answer);
+    cJSON_free(json);
+    return status;
+}
+
+/** @implNote One at a time, so an older reading never replaces what a newer one saw. */
+static spisor_mutex settings_lock = SPISOR_MUTEX_INIT;
+
+static spisor_status setting(runtime_plugin_scope *scope, const runtime_session_setting_question *question,
+                             runtime_session_setting *answer, spisor_refusal *refusal) {
+    if (question == NULL || !spisor_has_shape(question->size, SETTING_QUESTION_SHAPE) || question->key == NULL ||
+        question->key[0] == '\0' || !SPISOR_IS_EMPTY_ANSWER(answer, SETTING_SHAPE)) {
+        return spisor_refuse_shape(refusal, "session's setting");
+    }
+    runtime_config_request request = runtime_plugin_scope_request(scope);
+    spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
+    cJSON *value = NULL;
+    request.key = question->key;
+    spisor_mutex_lock(&settings_lock);
+    spisor_status status = runtime_config_sure_value(&request, &scope->settings_seen, &value, &doubt);
+    spisor_mutex_unlock(&settings_lock);
+    if (status == SPISOR_OK) {
+        status = answer_value(value, answer);
+    } else if (status != SPISOR_OUT_OF_MEMORY) {
+        status = fill_setting(NULL, doubt.detail == NULL ? "the settings cannot be read" : doubt.detail, answer);
+    }
+    spisor_refusal_release(&doubt);
+    cJSON_Delete(value);
+    return status;
+}
+
+static spisor_status entered_setting(void *context, const runtime_session_setting_question *question,
+                                     runtime_session_setting *answer, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
+        status = setting(context, question, answer, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, status == SPISOR_OK ? answer->storage : NULL, before, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static void release_setting(void *context, runtime_session_setting *answer) {
+    if (answer == NULL || !spisor_has_shape(answer->size, SETTING_SHAPE)) {
+        return;
+    }
+    void *kept = answer->storage;
+    spisor_memory_release(kept);
+    SPISOR_CLEAR_ANSWER(answer, SETTING_SHAPE);
+    runtime_plugin_scope_drop_answer(context, kept);
+}
+
 void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     runtime_session *session = &scope->session;
     session->size = (uint32_t)sizeof *session;
@@ -175,6 +250,8 @@ void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     session->release_plugins = release_plugins;
     session->switched_off = entered_switched_off;
     session->release_switched_off = release_switched_off;
+    session->setting = entered_setting;
+    session->release_setting = release_setting;
     session->release_refusal = runtime_plugin_scope_release_spisor_refusal;
     weivel_standard_scope_service *service = &scope->services[scope->service_count++];
     service->id = RUNTIME_SESSION_SERVICE;
