@@ -39,4 +39,12 @@ int host_run_child(const char *executable, const cJSON *arguments, const cJSON *
  */
 cJSON *host_replace_process(const char *executable, const cJSON *arguments, const host_child_watch *watch);
 
+#if defined(_WIN32)
+/**
+ * Has Windows show no dialog for what this process or a background host it starts cannot load or run, which nobody may be
+ * there to close; the application is started with the error mode this process was given.
+ */
+void host_take_errors_silently(void);
+#endif
+
 #endif

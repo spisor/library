@@ -25,6 +25,9 @@
 #include "processes_ready.h"
 #include "scratch_directory.h"
 #include "session_layers.h"
+#include "allocation.h"
+#include "file_times.h"
+#include "spisor/file.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -266,6 +269,30 @@ static void a_start_is_told_from_the_same_tick_of_another_boot(void) {
 #endif
 }
 
+/** As on a user's PC, where Windows shows a dialog for such a program and waits for someone to close it. */
+static void a_program_that_is_none_is_refused_at_once(void) {
+#if defined(_WIN32)
+    static const char path[] = RUNTIME_SCRATCH_PATH "/no-program.exe";
+    static const char text[] = "no program here";
+    runtime_detached_start start = {path, NULL, NULL, RUNTIME_SCRATCH_PATH, RUNTIME_DETACHED_NO_CONSOLE};
+    runtime_detached_host host;
+    char *problem = NULL;
+    UINT mode = SetErrorMode(0);
+    CHECK(spisor_replace_file(path, (const uint8_t *)text, sizeof text - 1) == SPISOR_OK);
+    double since = runtime_now_milliseconds();
+    CHECK(!runtime_start_detached(&start, &host, &problem));
+    if (problem == NULL || strstr(problem, "Windows error ") == NULL) {
+        fprintf(stderr, "a program that is none was refused with \"%s\"\n", problem == NULL ? "" : problem);
+        check_failures++;
+    }
+    CHECK(runtime_now_milliseconds() - since < 5000);
+    CHECK(GetThreadErrorMode() == 0);
+    SetErrorMode(mode);
+    spisor_memory_release(problem);
+    remove(path);
+#endif
+}
+
 int main(void) {
     a_process_keeps_its_start_and_no_other_has_it();
     a_record_says_when_its_writer_started_and_nothing_of_another();
@@ -276,6 +303,7 @@ int main(void) {
     a_test_knows_its_process_while_that_ends();
     a_test_leaves_what_it_cannot_prove_to_be_its_own();
     a_start_is_told_from_the_same_tick_of_another_boot();
+    a_program_that_is_none_is_refused_at_once();
     a_test_holds_still_only_what_it_met();
     return check_summary("process_identity_test");
 }

@@ -265,8 +265,8 @@ static int create(const wchar_t *application, wchar_t *line, windows_run *run, P
     startup.StartupInfo.hStdOutput = run->errors_captured ? run->null : taken;
     startup.StartupInfo.hStdError = run->errors_captured ? taken : run->null;
     startup.lpAttributeList = run->attributes;
-    return CreateProcessW(application, line, NULL, NULL, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
-                          information) != 0;
+    return runtime_windows_create_process(application, line, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
+                                          information);
 }
 
 /**

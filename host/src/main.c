@@ -10,6 +10,7 @@
 
 #if defined(_WIN32)
 #include "host_arguments.h"
+#include "host_child.h"
 #endif
 
 typedef int (*host_command)(int count, char **arguments);
@@ -58,6 +59,7 @@ int host_run_command_line(int count, char **arguments) {
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
+    host_take_errors_silently();
     spisor_json_use_library_allocator();
     char **arguments = host_utf8_arguments(count, wide);
     if (arguments == NULL) {

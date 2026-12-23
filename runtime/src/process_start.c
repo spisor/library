@@ -110,8 +110,8 @@ static int create_process(windows_start *prepared, DWORD flags, PROCESS_INFORMAT
     startup.StartupInfo.hStdOutput = prepared->null;
     startup.StartupInfo.hStdError = prepared->null;
     startup.lpAttributeList = prepared->attributes;
-    return CreateProcessW(prepared->application, prepared->line, NULL, NULL, TRUE, flags, prepared->environment,
-                          prepared->directory, &startup.StartupInfo, information) != 0;
+    return runtime_windows_create_process(prepared->application, prepared->line, TRUE, flags, prepared->environment,
+                                          prepared->directory, &startup.StartupInfo, information);
 }
 
 static char *windows_problem(const char *executable, DWORD error) {

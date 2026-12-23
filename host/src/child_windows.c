@@ -71,6 +71,16 @@ static DWORD inheritable_streams(const HANDLE streams[3], HANDLE handles[3]) {
     return count;
 }
 
+/** The error mode this process was started with, which the application gets, and whether it was changed since. */
+static UINT given_mode;
+static int is_mode_taken;
+
+void host_take_errors_silently(void) {
+    given_mode = SetErrorMode(SEM_FAILCRITICALERRORS);
+    SetErrorMode(given_mode | SEM_FAILCRITICALERRORS);
+    is_mode_taken = 1;
+}
+
 /**
  * Starts the child with flags, the console of this process and only its standard streams, its input secrets when they are
  * not NULL; 1 on success.
@@ -91,9 +101,15 @@ static int create(const wchar_t *application, wchar_t *line, wchar_t *block, con
     startup.StartupInfo.hStdError = streams[2];
     startup.lpAttributeList = attributes;
     DWORD flags = EXTENDED_STARTUPINFO_PRESENT | (block != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) | extra_flags;
-    int created = attributes != NULL &&
-                  CreateProcessW(application, line, NULL, NULL, count > 0, flags, block, NULL, &startup.StartupInfo, information);
+    UINT own_mode = is_mode_taken ? SetErrorMode(given_mode) : 0;
+    int created = attributes != NULL && runtime_windows_create_process(application, line, count > 0, flags, block, NULL,
+                                                                       &startup.StartupInfo, information);
+    DWORD error = GetLastError();
+    if (is_mode_taken) {
+        SetErrorMode(own_mode);
+    }
     runtime_windows_free_handle_list(attributes);
+    SetLastError(error);
     return created;
 }
 
