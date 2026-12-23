@@ -123,7 +123,12 @@ cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable,
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal);
 
 /** The settings files a reader saw, for it to know one that went: a sum of these. */
-enum { RUNTIME_SAW_APPLICATION_SETTINGS = 1, RUNTIME_SAW_PORTABLE_SETTINGS = 2 };
+enum {
+    RUNTIME_SAW_APPLICATION_SETTINGS = 1,
+    RUNTIME_SAW_PORTABLE_SETTINGS = 2,
+    RUNTIME_SAW_APPLICATION_ACCESS = 4,
+    RUNTIME_SAW_PORTABLE_ACCESS = 8
+};
 
 /**
  * The value of request's key as runtime_config_get_value answers it but for a secret, NULL for none, when the files say for sure:

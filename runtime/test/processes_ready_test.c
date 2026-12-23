@@ -163,7 +163,7 @@ static void it_replaces_the_record_of_an_earlier_pid(void) {
 }
 
 static void publish_planned_as(double pid) {
-    runtime_processes_publication publication = {state, HOST, pid, NULL, NULL, NULL, 1, NULL, NULL, 0};
+    runtime_processes_publication publication = {state, HOST, pid, NULL, NULL, NULL, 1, NULL, NULL, 0, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
     cJSON_Delete(refusal);

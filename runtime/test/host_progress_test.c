@@ -11,6 +11,7 @@
 #include "standard_input.h"
 #include "front_door_models.h"
 #include "loopback_port.h"
+#include "session_entry.h"
 #include "session_list.h"
 #include "session_windows.h"
 #include "session_teller.h"
@@ -612,6 +613,76 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
             "set proxy.placeholderAuthorization of a to \"Bearer \" followed by the placeholder token" TOKEN_FIX_END,
             labels[index]);
     }
+}
+
+#define GUARDED_MANIFEST                                                                                          \
+    "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                       \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                          \
+    "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"entry\": \"path\"}, "                          \
+    "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
+
+/** The secret the front door a is told, freed with runtime_free_entry; NULL when it is refused. */
+static char *told_entry(const char *plugin) {
+    cJSON *refusal = NULL;
+    cJSON *told = runtime_session_ask_entry(plugin, &refusal);
+    char *secret = told == NULL ? NULL : spisor_memory_duplicate_text(told->valuestring);
+    CHECK((told == NULL) == (refusal != NULL));
+    cJSON_Delete(refusal);
+    cJSON_Delete(told);
+    return secret;
+}
+
+static void expect_told(const char *expected, const char *label) {
+    char *told = told_entry("a");
+    check_text(told == NULL ? "refused" : told, expected, label);
+    runtime_free_entry(told);
+}
+
+/**
+ * A front door that asks for the session's secret is told it and nobody else is, the record a launch reads says that it
+ * asks and not what the secret is, and one that is gone is not drawn anew under windows that have it.
+ */
+static void a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it(void) {
+    started_run run = serving_with_standard("front-door-entry", GUARDED_MANIFEST, "{}", PROXY_STANDARD);
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    char *entry_file = runtime_joined(state, "wire/" LOADER ".entry");
+    char *first = told_entry("a");
+    cJSON *record = ready_record();
+    char *printed = cJSON_PrintUnformatted(record);
+    CHECK(first != NULL && told_entry("b") == NULL);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "asksEntry")));
+    CHECK(first == NULL || strstr(printed, first) == NULL);
+    char *kept = runtime_read_entry(state, LOADER, &out_of_memory);
+    check_text(kept == NULL ? "none" : kept, first == NULL ? "" : first, "what a launch reads");
+    CHECK(remove(entry_file) == 0);
+    expect_told(first == NULL ? "" : first, "a secret whose file went");
+    CHECK(runtime_make_entry(state, LOADER, &refusal) && runtime_renew_entry(state, LOADER, &refusal));
+    runtime_free_entry(kept);
+    kept = runtime_read_entry(state, LOADER, &out_of_memory);
+    expect_told(kept == NULL ? "" : kept, "the next session's");
+    CHECK(first == NULL || kept == NULL || strcmp(first, kept) != 0);
+    runtime_free_entry(kept);
+    runtime_free_entry(first);
+    cJSON_free(printed);
+    cJSON_Delete(record);
+    spisor_memory_release(entry_file);
+    release_run(&run);
+    stop_expecting(0, "a front door that asks for the secret");
+    CHECK(told_entry("a") == NULL);
+    finish_base();
+}
+
+/** One that does not ask for it gets none, so nothing hands its application an address it does not know. */
+static void a_front_door_that_asks_for_no_secret_is_told_none(void) {
+    started_run run = serving_with_standard("front-door-open", LISTENING_MANIFEST, PORT_SETTING, PROXY_STANDARD);
+    cJSON *record = ready_record();
+    CHECK(told_entry("a") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "asksEntry") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door that asks for no secret");
+    finish_base();
 }
 
 #define MODELS_STANDARD                                                                                          \
@@ -1791,6 +1862,8 @@ int main(void) {
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
+    a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it();
+    a_front_door_that_asks_for_no_secret_is_told_none();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
     a_launch_answers_every_model_of_the_stored_map_once();
     a_slot_holding_the_own_login_hands_no_model();

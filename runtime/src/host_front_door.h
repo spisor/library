@@ -34,6 +34,15 @@
 cJSON *runtime_front_door_environment(const runtime_host_run *run, cJSON **refusal);
 
 /**
+ * Fills *asks with whether the run holds a front door that lets in only who has the session's secret (session_entry.h), as
+ * its manifest says with `frontDoor.entry`, `path`, the only way there is; 0 when memory runs out.
+ */
+int runtime_front_door_asks_entry(const runtime_host_run *run, int *asks);
+
+/** The id of the loader's front door in the run, borrowed; NULL for a run without it or a loader without a proxy. */
+const char *runtime_front_door_of(const runtime_host_run *run);
+
+/**
  * Sees to it, before the plugins of run activate, that the port its front door's setting names can be listened on: one
  * another program holds is replaced in the settings by a free one, and *notice then says so for the user, freed. Does
  * nothing for a layer without the front door, a loader without a proxy, a port that is no setting, and a setting that

@@ -415,6 +415,10 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_setting, unread);
     FIELD(runtime_session_setting, storage);
     SIZE(runtime_session_setting);
+    FIELD(runtime_session_entry, size);
+    FIELD(runtime_session_entry, secret);
+    FIELD(runtime_session_entry, storage);
+    SIZE(runtime_session_entry);
     FIELD(runtime_session, size);
     FIELD(runtime_session, context);
     FIELD(runtime_session, providers_of);
@@ -423,6 +427,8 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session, release_switched_off);
     FIELD(runtime_session, setting);
     FIELD(runtime_session, release_setting);
+    FIELD(runtime_session, entry);
+    FIELD(runtime_session, release_entry);
     FIELD(runtime_session, release_refusal);
     SIZE(runtime_session);
 }

@@ -1335,9 +1335,24 @@ static int are_sure(const config_targets *targets, const layer_files *files, cJS
     return 1;
 }
 
-static int present_in(const layer_files *files) {
-    return (files->application.state != SPISOR_JSON_FILE_ABSENT ? RUNTIME_SAW_APPLICATION_SETTINGS : 0) |
-           (files->portable.state != SPISOR_JSON_FILE_ABSENT ? RUNTIME_SAW_PORTABLE_SETTINGS : 0);
+/** One settings file, the bit that says a reader saw it, and where it is. */
+typedef struct sighted_file {
+    int bit;
+    const settings_file *file;
+    const char *path;
+} sighted_file;
+
+#define SIGHTED_FILES 4
+
+static void sight(const config_targets *targets, const layer_files *files, sighted_file sighted[SIGHTED_FILES]) {
+    sighted[0] = (sighted_file){RUNTIME_SAW_APPLICATION_SETTINGS, &files->application, targets->application.file};
+    sighted[1] = (sighted_file){RUNTIME_SAW_PORTABLE_SETTINGS, &files->portable, targets->portable.file};
+    sighted[2] = (sighted_file){RUNTIME_SAW_APPLICATION_ACCESS, &files->access_application, targets->access_application.file};
+    sighted[3] = (sighted_file){RUNTIME_SAW_PORTABLE_ACCESS, &files->access_portable, targets->access_portable.file};
+}
+
+static int is_there(const sighted_file *sighted) {
+    return sighted->path != NULL && sighted->file->state != SPISOR_JSON_FILE_ABSENT;
 }
 
 static spisor_status refuse_doubt(const char *file, const char *what, spisor_refusal *refusal) {
@@ -1346,20 +1361,25 @@ static spisor_status refuse_doubt(const char *file, const char *what, spisor_ref
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "repair the file, or put it back");
 }
 
-/** Refuses the files as what the user wants now, naming the one in doubt; OK for files that are sure. */
-static spisor_status check_sure(const config_targets *targets, const layer_files *files, int seen, spisor_refusal *refusal) {
-    int gone = seen & ~present_in(files);
+/** Refuses the files as what the user wants now, naming the one in doubt; OK for files that are sure, *seen then what is there. */
+static spisor_status check_sure(const config_targets *targets, const layer_files *files, int *seen, spisor_refusal *refusal) {
+    sighted_file sighted[SIGHTED_FILES];
+    int there = 0;
     if (ran_out_reading(files)) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    if (gone != 0) {
-        return refuse_doubt((gone & RUNTIME_SAW_APPLICATION_SETTINGS) != 0 ? targets->application.file : targets->portable.file,
-                            " is gone", refusal);
+    sight(targets, files, sighted);
+    for (size_t index = 0; index < SIGHTED_FILES; index++) {
+        int is_present = is_there(&sighted[index]);
+        if (!is_present && (*seen & sighted[index].bit) != 0) {
+            return refuse_doubt(sighted[index].path, " is gone", refusal);
+        }
+        if (is_present && is_doubtful(sighted[index].file)) {
+            return refuse_doubt(sighted[index].path, " cannot be read", refusal);
+        }
+        there |= is_present ? sighted[index].bit : 0;
     }
-    if (is_doubtful(&files->application) || is_doubtful(&files->portable)) {
-        return refuse_doubt(is_doubtful(&files->application) ? targets->application.file : targets->portable.file,
-                            " cannot be read", refusal);
-    }
+    *seen = there;
     return SPISOR_OK;
 }
 
@@ -1385,9 +1405,8 @@ spisor_status runtime_config_sure_value(const runtime_config_request *request, i
         return status;
     }
     layer_files files = read_layers(&targets);
-    status = check_sure(&targets, &files, *seen, refusal);
+    status = check_sure(&targets, &files, seen, refusal);
     if (status == SPISOR_OK) {
-        *seen = present_in(&files);
         *value = value_in(request, &files, &failed);
         status = failed ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
     }

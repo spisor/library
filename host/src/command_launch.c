@@ -103,7 +103,7 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     if (!opened) {
         return host_refuse_printably(refusal);
     }
-    launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, 1, 0};
+    launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, 1, 0};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? host_refuse_printably(refusal) : run_application(&session, run, binary, arguments,
                                                                                       environment);

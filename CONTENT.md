@@ -541,7 +541,12 @@ door of a loader whose standard, as its `hosts.start` read it, declares `applica
 mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
 `frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
 so the plugin reports nothing, and hands the application the token that setting holds after the standard's
-`authorizationPrefix`, so the placeholder has one owner (S-126). Any other layer, and a loader with no proxy,
+`authorizationPrefix`, so the placeholder has one owner (S-126). A front door that says `frontDoor.entry`, `path`, lets in
+only the windows of its session: it is told a secret (`include/runtime/session.h`, `entry`), its record says `asksEntry`, and
+a launch hands the application `http://127.0.0.1:<port>/<secret>`. The secret is in `<state>/wire/<loader id>.entry`, which only
+the user may read (`runtime/src/session_entry.h`), one for all windows of a session; a front door started again keeps it, and
+the first window of the next session has another drawn. No record, message or log holds it, a front door that cannot be told
+it does not start, and a launch that finds none refuses. Any other layer, and a loader with no proxy,
 publishes an empty environment (S-114). `tick` is a
 SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions

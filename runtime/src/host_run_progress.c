@@ -109,9 +109,14 @@ static const weivel_standard_host_outcome *first_not_activated(const runtime_hos
 static spisor_status publish(const runtime_host_run *run, const cJSON *environment, const cJSON *warnings,
                              const char *refused, const char *fix, spisor_refusal *refusal) {
     cJSON *json_refusal = NULL;
+    int asks_entry = 0;
+    if (!runtime_front_door_asks_entry(run, &asks_entry)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(),
                                                  environment, refused, fix, 0,
-                                                 runtime_run_session(run), warnings, 0};
+                                                 runtime_run_session(run), warnings, 0,
+                                                 environment != NULL && asks_entry};
     return runtime_processes_ready(&publication, &json_refusal) ? SPISOR_OK
                                                                 : runtime_refuse_json(refusal, json_refusal);
 }

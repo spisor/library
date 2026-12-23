@@ -86,7 +86,7 @@ int runtime_run_uncrossed(runtime_host_run *run) {
 
 void runtime_publish_run_refusal(const runtime_host_run *run, const char *message, const char *fix) {
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(), NULL, message,
-                                                 fix, 0, runtime_run_session(run), NULL, 0};
+                                                 fix, 0, runtime_run_session(run), NULL, 0, 0};
     cJSON *unpublished = NULL;
     if (run->mode == WEIVEL_STANDARD_HOST_SERVE && !run->in_process) {
         runtime_processes_ready(&publication, &unpublished);
@@ -139,7 +139,7 @@ static int awaits_predecessor(const runtime_host_run *run) {
 
 static int published_planned(const runtime_host_run *run, cJSON **refusal) {
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(), NULL, NULL,
-                                                 NULL, 1, runtime_run_session(run), NULL, 0};
+                                                 NULL, 1, runtime_run_session(run), NULL, 0, 0};
     return runtime_processes_ready(&publication, refusal);
 }
 

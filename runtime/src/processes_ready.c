@@ -76,6 +76,7 @@ static cJSON *record_of(const runtime_processes_publication *publication) {
                 (!publication->planned || cJSON_AddTrueToObject(record, "planned") != NULL) &&
                 (!publication->waits || cJSON_AddTrueToObject(record, "waits") != NULL) &&
                 (publication->waits != RUNTIME_WAITS_FOR_PLUGINS || cJSON_AddTrueToObject(record, "stays") != NULL) &&
+                (!publication->asks_entry || cJSON_AddTrueToObject(record, "asksEntry") != NULL) &&
                 runtime_json_add_text(record, "refused", publication->refused) &&
                 runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication) &&
                 add_copy(record, "session", publication->session) && add_copy(record, "warnings", publication->warnings);
@@ -123,6 +124,7 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(refusal, "stays"))
             ? RUNTIME_WAITS_FOR_PLUGINS
             : cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(refusal, "waits")),
+        0,
     };
     cJSON *publication_refused = NULL;
     int published = publication.refused != NULL && publication.fix != NULL &&
