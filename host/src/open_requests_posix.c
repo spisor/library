@@ -18,6 +18,8 @@
 #include <unistd.h>
 
 #define ESTABLISHED 0x01
+/** The client is done sending, but may still read its answer. */
+#define CLOSE_WAIT 0x08
 #define LISTENING 0x0A
 #define LINE_CAPACITY 512
 
@@ -27,9 +29,10 @@ typedef struct open_sockets {
     size_t count;
 } open_sockets;
 
-/** One line of /proc/net/tcp: the port of this side, the connection's state and its socket. */
+/** One line of /proc/net/tcp: the port of this side, who is at the other, the connection's state and its socket. */
 typedef struct tcp_line {
     unsigned port;
+    char peer[48];
     unsigned state;
     unsigned long inode;
 } tcp_line;
@@ -77,49 +80,67 @@ static int has_socket(const open_sockets *sockets, unsigned long inode) {
     return 0;
 }
 
-/** The next line of table about one of sockets in state, at port or, for 0, at any; 0 when there is none. */
-static int find_line(FILE *table, const open_sockets *sockets, unsigned state, unsigned port, tcp_line *found) {
+/** The next line of table about one of sockets that listens, or for port not 0 is connected there; 0 for none. */
+static int find_line(FILE *table, const open_sockets *sockets, unsigned port, tcp_line *found) {
     char line[LINE_CAPACITY];
     while (fgets(line, sizeof line, table) != NULL) {
-        if (sscanf(line, "%*d: %*[0-9A-Fa-f]:%x %*[0-9A-Fa-f]:%*x %x %*s %*s %*s %*u %*u %lu", &found->port, &found->state,
-                   &found->inode) == 3 &&
-            found->state == state && (port == 0 || found->port == port) && has_socket(sockets, found->inode)) {
+        if (sscanf(line, "%*d: %*[0-9A-Fa-f]:%x %47s %x %*s %*s %*s %*u %*u %lu", &found->port, found->peer, &found->state,
+                   &found->inode) == 4 &&
+            (port == 0 ? found->state == LISTENING
+                       : found->port == port && (found->state == ESTABLISHED || found->state == CLOSE_WAIT)) &&
+            has_socket(sockets, found->inode)) {
             return 1;
         }
     }
     return 0;
 }
 
-/** Whether a connection stands at a port of the table where one of sockets listens; -1 when it cannot be read. */
-static int has_open_in(double pid, const char *name, const open_sockets *sockets) {
-    char path[64];
-    tcp_line listener;
-    tcp_line open;
-    int is_open = 0;
-    snprintf(path, sizeof path, "/proc/%.0f/net/%s", pid, name);
-    FILE *listeners = fopen(path, "r");
-    if (listeners == NULL) {
-        return -1;
-    }
-    while (!is_open && find_line(listeners, sockets, LISTENING, 0, &listener)) {
-        FILE *connections = fopen(path, "r");
-        is_open = connections != NULL && find_line(connections, sockets, ESTABLISHED, listener.port, &open);
-        if (connections != NULL) {
-            fclose(connections);
-        }
-    }
-    fclose(listeners);
-    return is_open;
+static int add_peer(cJSON *peers, const char *peer) {
+    return cJSON_GetObjectItemCaseSensitive(peers, peer) != NULL || cJSON_AddTrueToObject(peers, peer) != NULL;
 }
 
-int host_has_open_requests(double pid) {
+/** Adds everyone connected by the table at path to port, where one of sockets listens; 0 when that cannot be read. */
+static int add_peers_at(cJSON *peers, const char *path, const open_sockets *sockets, unsigned port) {
+    FILE *connections = fopen(path, "r");
+    tcp_line open;
+    int added = connections != NULL;
+    while (added && find_line(connections, sockets, port, &open)) {
+        added = add_peer(peers, open.peer);
+    }
+    if (connections != NULL) {
+        fclose(connections);
+    }
+    return added;
+}
+
+/** Adds everyone connected by the table of name to where one of sockets listens; 0 when that cannot be read. */
+static int add_peers_in(cJSON *peers, double pid, const char *name, const open_sockets *sockets) {
+    char path[64];
+    tcp_line listener;
+    snprintf(path, sizeof path, "/proc/%.0f/net/%s", pid, name);
+    FILE *listeners = fopen(path, "r");
+    int added = listeners != NULL;
+    while (added && find_line(listeners, sockets, 0, &listener)) {
+        added = add_peers_at(peers, path, sockets, listener.port);
+    }
+    if (listeners != NULL) {
+        fclose(listeners);
+    }
+    return added;
+}
+
+/** @implNote A system without IPv6 has no table of it. */
+cJSON *host_connected_peers(double pid) {
     open_sockets sockets = {NULL, 0};
-    int open = read_sockets(pid, &sockets) ? has_open_in(pid, "tcp", &sockets) : -1;
-    if (open == 0 && has_open_in(pid, "tcp6", &sockets) == 1) {
-        open = 1;
+    cJSON *peers = cJSON_CreateObject();
+    if (peers == NULL || !read_sockets(pid, &sockets) || !add_peers_in(peers, pid, "tcp", &sockets)) {
+        cJSON_Delete(peers);
+        peers = NULL;
+    } else {
+        (void)add_peers_in(peers, pid, "tcp6", &sockets);
     }
     spisor_memory_release(sockets.inodes);
-    return open;
+    return peers;
 }
 
 #elif defined(__APPLE__)
@@ -127,51 +148,71 @@ int host_has_open_requests(double pid) {
 #include <libproc.h>
 #include <sys/proc_info.h>
 
-/** The port of this side and the state of descriptor of pid when it is a TCP socket; 0 when it is none. */
-static int read_tcp(int pid, const struct proc_fdinfo *descriptor, int *port, int *state) {
+/** Reads descriptor of pid as a TCP socket; 0 when it is none. */
+static int read_tcp(int pid, const struct proc_fdinfo *descriptor, struct tcp_sockinfo *read) {
     struct socket_fdinfo found;
     if (descriptor->proc_fdtype != PROX_FDTYPE_SOCKET ||
         proc_pidfdinfo(pid, descriptor->proc_fd, PROC_PIDFDSOCKETINFO, &found, (int)sizeof found) != (int)sizeof found ||
         found.psi.soi_kind != SOCKINFO_TCP) {
         return 0;
     }
-    *port = found.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport;
-    *state = found.psi.soi_proto.pri_tcp.tcpsi_state;
+    *read = found.psi.soi_proto.pri_tcp;
     return 1;
 }
 
-static int has_state_at(int pid, const struct proc_fdinfo *descriptors, size_t count, int wanted, int at) {
+static int is_listener(int pid, const struct proc_fdinfo *descriptors, size_t count, int port) {
     for (size_t index = 0; index < count; index++) {
-        int port = 0;
-        int state = 0;
-        if (read_tcp(pid, &descriptors[index], &port, &state) && state == wanted && port == at) {
+        struct tcp_sockinfo tcp;
+        if (read_tcp(pid, &descriptors[index], &tcp) && tcp.tcpsi_state == TSI_S_LISTEN && tcp.tcpsi_ini.insi_lport == port) {
             return 1;
         }
     }
     return 0;
 }
 
-int host_has_open_requests(double pid) {
+/** A client that is done sending may still read its answer. */
+static int is_connected(const struct tcp_sockinfo *tcp) {
+    return tcp->tcpsi_state == TSI_S_ESTABLISHED || tcp->tcpsi_state == TSI_S__CLOSE_WAIT;
+}
+
+static int add_peer(cJSON *peers, const struct in_sockinfo *socket) {
+    const unsigned char *address = (const unsigned char *)&socket->insi_faddr;
+    char peer[64];
+    size_t used = 0;
+    for (size_t index = 0; index < sizeof socket->insi_faddr; index++) {
+        used += (size_t)snprintf(peer + used, sizeof peer - used, "%02x", address[index]);
+    }
+    snprintf(peer + used, sizeof peer - used, ":%d", socket->insi_fport);
+    return cJSON_GetObjectItemCaseSensitive(peers, peer) != NULL || cJSON_AddTrueToObject(peers, peer) != NULL;
+}
+
+cJSON *host_connected_peers(double pid) {
     int size = proc_pidinfo((int)pid, PROC_PIDLISTFDS, 0, NULL, 0);
     struct proc_fdinfo *descriptors = size <= 0 ? NULL : spisor_memory_allocate((size_t)size);
     int filled = descriptors == NULL ? 0 : proc_pidinfo((int)pid, PROC_PIDLISTFDS, 0, descriptors, size);
     size_t count = filled <= 0 ? 0 : (size_t)filled / sizeof *descriptors;
-    int open = filled <= 0 ? -1 : 0;
-    for (size_t index = 0; open == 0 && index < count; index++) {
-        int port = 0;
-        int state = 0;
-        open = read_tcp((int)pid, &descriptors[index], &port, &state) && state == TSI_S_ESTABLISHED &&
-               has_state_at((int)pid, descriptors, count, TSI_S_LISTEN, port);
+    cJSON *peers = filled <= 0 ? NULL : cJSON_CreateObject();
+    int added = peers != NULL;
+    for (size_t index = 0; added && index < count; index++) {
+        struct tcp_sockinfo tcp;
+        if (read_tcp((int)pid, &descriptors[index], &tcp) && is_connected(&tcp) &&
+            is_listener((int)pid, descriptors, count, tcp.tcpsi_ini.insi_lport)) {
+            added = add_peer(peers, &tcp.tcpsi_ini);
+        }
+    }
+    if (!added) {
+        cJSON_Delete(peers);
+        peers = NULL;
     }
     spisor_memory_release(descriptors);
-    return open;
+    return peers;
 }
 
 #else
 
-int host_has_open_requests(double pid) {
+cJSON *host_connected_peers(double pid) {
     (void)pid;
-    return -1;
+    return NULL;
 }
 
 #endif

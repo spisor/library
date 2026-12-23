@@ -40,6 +40,7 @@ static void free_session(launch_session *session) {
     cJSON_Delete(session->pids);
     cJSON_Delete(session->started);
     cJSON_Delete(session->unheld);
+    cJSON_Delete(session->connected);
     cJSON_Delete(session->left_out);
     cJSON_Delete(session->published);
     cJSON_Delete(session->said);
@@ -51,6 +52,7 @@ static void free_session(launch_session *session) {
     session->pids = NULL;
     session->started = NULL;
     session->unheld = NULL;
+    session->connected = NULL;
     session->left_out = NULL;
     session->published = NULL;
     session->said = NULL;

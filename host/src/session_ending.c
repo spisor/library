@@ -266,7 +266,7 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
 static int is_front_door_answering(const launch_session *session) {
     layer_look look;
     int looked = host_look_at_layer(session, host_layer_identity(session->layers->child), &look);
-    int answers = looked && look.life == LAYER_READY && host_has_open_requests(look.pid) == 1;
+    int answers = looked && look.life == LAYER_READY && host_has_open_requests(look.pid);
     host_end_look(&look);
     return answers;
 }
