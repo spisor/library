@@ -16,7 +16,7 @@ endif()
 
 add_library(host_objects OBJECT ${host_sources} ${host_platform_sources})
 target_include_directories(host_objects PUBLIC src ${PROJECT_SOURCE_DIR}/runtime/src PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(host_objects PUBLIC runtime_objects $<$<BOOL:${WIN32}>:Iphlpapi>)
+target_link_libraries(host_objects PUBLIC runtime_objects)
 spisor_strict_warnings(host_objects)
 
 
@@ -53,6 +53,10 @@ set(host_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime
 
 # Called from a consumer's folder too, by spisor_add_host_proof, so it names the library's folders and libraries
 # without the caller's scope.
+if(WIN32)
+    set_property(GLOBAL APPEND PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES Iphlpapi)
+endif()
+
 function(host_executable target output_name)
     cmake_parse_arguments(PARSE_ARGV 2 HOST "TEST_HOOKS" "" "")
     add_executable(${target} ${HOST_UNPARSED_ARGUMENTS})
