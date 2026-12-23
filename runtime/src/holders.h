@@ -11,7 +11,8 @@
  * when the host last said it runs, in epoch milliseconds, and check_milliseconds how often it says so;
  * pid, alive_at and check_milliseconds are NaN where the file records null. process_start is when pid started, as what
  * started it answered while it held it (process_start.h), 0 or NaN when that is not known: by it a process that got the
- * id since is told apart, and by it alone may pid be ended before it wrote a record of its own.
+ * id since is told apart, and by it alone may pid be ended before it wrote a record of its own. holder_starts says the
+ * same of each holder, 0 where it is not known, NULL for none known: a holder counts as long as it is that process.
  */
 typedef struct runtime_holders_record {
     double pid;
@@ -20,6 +21,7 @@ typedef struct runtime_holders_record {
     double *holders;
     size_t count;
     double process_start;
+    double *holder_starts;
 } runtime_holders_record;
 
 /** A record naming no process and no holder. */
@@ -40,15 +42,18 @@ char *runtime_holders_path(const char *state, const char *host_id, const char *e
 char *runtime_processes_folder(const char *state);
 
 /**
- * What the holders file at path records, into *record: no holders when there is no file or it is not
- * a holders record, an object whose holders are all whole numbers above zero. 0 when memory runs out.
+ * What value, a holders file read, records, into *record: no holders when it is NULL or not a holders record, an object
+ * whose holders are all whole numbers above zero. 0 when memory runs out.
  */
+int runtime_holders_of(const cJSON *value, runtime_holders_record *record);
+
+/** What the holders file at path records, as runtime_holders_of; no holders when there is no file. */
 int runtime_read_holders(const char *path, runtime_holders_record *record);
 
 /**
- * Records record at path as JSON.stringify({pid, aliveAt, checkMilliseconds, holders, processStart?}) and a newline,
- * removing the file once it names neither a process nor a holder. OK; REFUSED when the file cannot be written or
- * removed; OUT_OF_MEMORY, having written nothing.
+ * Records record at path as JSON.stringify({pid, aliveAt, checkMilliseconds, holders, holderStarts?, processStart?})
+ * and a newline, removing the file once it names neither a process nor a holder. OK; REFUSED when the file cannot be
+ * written or removed; OUT_OF_MEMORY, having written nothing.
  *
  * @implNote Replaced at once, so a reader never sees half a record.
  */

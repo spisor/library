@@ -231,7 +231,7 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_holders_record none = read_record();
     CHECK(isnan(none.pid) && isnan(none.alive_at) && isnan(none.check_milliseconds) && none.count == 0);
     double holders[2] = {7, 9};
-    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN};
+    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN, NULL};
     char *path = joined(state, "processes/" HOST ".json");
     CHECK(spisor_make_directories(state) == SPISOR_OK);
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
@@ -652,6 +652,20 @@ static void it_only_drops_the_holder_on_release_and_never_signals_the_host(void)
     runtime_free_holders(&record);
     kill_child(&other);
     release_child(&other);
+    finish_case();
+}
+
+/** A holder whose id another process has by now ended, so what it held is not held by that other one. */
+static void it_does_not_take_another_process_for_a_holder_that_had_its_id(void) {
+    fresh_state("holder-id-given-on");
+    char text[256];
+    snprintf(text, sizeof text,
+             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":200,\"holders\":[%.0f],\"holderStarts\":[%.0f]}\n",
+             self_pid(), runtime_now_milliseconds(), self_pid(), runtime_process_start(self_pid()) + 1);
+    write_text("processes/" HOST ".json", text);
+    catalog_answer pruned = prune(self_pid(), runtime_now_milliseconds());
+    CHECK(answered_flag(&pruned, "exit") == 1);
+    cJSON_Delete(pruned.tree);
     finish_case();
 }
 
@@ -1359,6 +1373,7 @@ int main(void) {
     it_tells_this_process_alive_and_an_exited_one_dead();
     it_starts_one_process_for_two_holders_and_stamps_it_alive();
     it_only_drops_the_holder_on_release_and_never_signals_the_host();
+    it_does_not_take_another_process_for_a_holder_that_had_its_id();
     it_starts_a_new_process_when_the_recorded_one_is_dead();
     it_starts_a_fresh_host_when_the_recorded_pid_is_alive_but_its_stamp_is_stale();
     it_keeps_a_host_whose_stamp_is_fresh();

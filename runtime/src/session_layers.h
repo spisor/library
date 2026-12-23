@@ -47,6 +47,9 @@ int runtime_find_unspoken_start(const char *state, const char *identity, runtime
 /** Whether a process still running, other than holder, holds the layer of identity; -1 when memory runs out. */
 int runtime_is_held_by_others(const char *state, const char *identity, double holder);
 
+/** Whether the running process holder holds the layer of identity, or no layer of it is recorded; 1 out of memory. */
+int runtime_is_held_by(const char *state, const char *identity, double holder);
+
 void runtime_free_session_layer(runtime_session_layer *layer);
 
 /**

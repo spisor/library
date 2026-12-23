@@ -1427,7 +1427,7 @@ static void run_layer(const char *identity, const cJSON *started) {
     char *problem = NULL;
     char *path = runtime_holders_path(state, identity, ".json", &problem);
     double self = (double)current_process_id();
-    runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1, NAN};
+    runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1, NAN, NULL};
     runtime_processes_publication publication = {
         state, identity, self, NULL, NULL, NULL, 1, value_at(started, "plan/crossings/session"), NULL, 0};
     cJSON *refusal = NULL;
