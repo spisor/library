@@ -248,6 +248,13 @@ static inline char *read_text_file(const char *path) {
 static inline int program_finish(program *run, unsigned milliseconds) {
     if (!program_wait(run, milliseconds)) {
         fprintf(stderr, "a program did not exit within %u ms and was killed\n", milliseconds);
+#if defined(__linux__)
+        char look[300];
+        snprintf(look, sizeof look, "ps -eo pid,ppid,etimes,stat,args >&2; sudo gdb -p %ld -batch -ex 'thread apply all bt 30' >&2", (long)run->child.pid);
+        if (system(look) != 0) {
+            fprintf(stderr, "no look at it\n");
+        }
+#endif
         kill_child(&run->child);
         run->exit_code = -1;
     }
