@@ -736,16 +736,16 @@ static cJSON *read_published(launch_session *session, int warns) {
     if (cJSON_GetArraySize(session->layers) == 0) {
         return cJSON_CreateObject();
     }
+    session->watched = 1;
     cJSON_ArrayForEach(layer, session->layers) {
         int out_of_memory = 0;
-        int left_out = is_left_out(session, layer);
-        cJSON *record = left_out ? NULL
-                                 : runtime_read_ready_record(session->context->state, host_layer_identity(layer),
-                                                             &out_of_memory);
+        cJSON *record = is_left_out(session, layer)
+                            ? NULL
+                            : runtime_read_ready_record(session->context->state, host_layer_identity(layer),
+                                                        &out_of_memory);
         if (layer == session->layers->child && !out_of_memory) {
             environment = environment_in(record);
         }
-        session->watched = session->watched || left_out || member(record, "session") != NULL;
         if (warns) {
             write_warnings(record);
         }
