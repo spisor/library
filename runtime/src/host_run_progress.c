@@ -420,8 +420,14 @@ static spisor_status finish_check_beside(runtime_host_run *run) {
     return check->status;
 }
 
-/** Checks for updates: beside the ticks for a run that crosses into other layers, in the tick for any other. */
+/**
+ * Checks for updates: beside the ticks for a run that crosses into other layers, in the tick for any other. A run
+ * inside an application leaves them to the anchor, since its stop would wait for the check, and the application with it.
+ */
 static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
+    if (run->in_process) {
+        return SPISOR_OK;
+    }
     if (runtime_run_crossings(run) == NULL) {
         return check_updates(run, now, refusal);
     }

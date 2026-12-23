@@ -1433,6 +1433,23 @@ static void in_process_runs_serve_beside_another_host_and_leave_the_loaders_reco
     release_child(&other);
 }
 
+/** Updates are the anchor's, so an application that stops the host inside it waits for no catalog. */
+static void an_in_process_run_checks_for_no_update(void) {
+    weivel_standard_host_outcome outcome;
+    started_run run;
+    start_host_world("in-process-update");
+    run = start_one(in_process_arguments, 3);
+    outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    publish_plugin("1.1.0");
+    expect_tick(NOW, NOW + TURN, "an in-process run's first tick beside an update");
+    expect_tick(NOW + CHECK_INTERVAL, NOW + CHECK_INTERVAL + TURN, "an in-process run's tick a check later");
+    CHECK(!is_installed("1.1.0"));
+    release_run(&run);
+    stop_expecting(0, "an in-process run beside an update");
+    finish_base();
+}
+
 /**
  * An in-process start hosts.start refuses, here for a loader registered at no version, leaves the loader's ready
  * record as it was, since a launch reading it waits on another process.
@@ -1769,6 +1786,7 @@ int main(void) {
     a_session_whose_list_is_gone_or_broken_tells_nothing();
     a_session_inside_its_application_keeps_a_plugin_too();
     a_run_refuses_while_an_enabled_plugin_is_not_installed();
+    an_in_process_run_checks_for_no_update();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
     a_record_naming_a_live_pid_with_a_stale_stamp_lets_a_serve_run_keep_ticking();
     a_refused_in_process_start_leaves_the_ready_record_alone();
