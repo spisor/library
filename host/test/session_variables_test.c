@@ -138,6 +138,29 @@ static void expect_limits(const char *model_json, const char *own, const char *e
     cJSON_Delete(listing);
 }
 
+/** The variable for the reply would hold for the application's own model on the user's login too. */
+static void the_own_login_is_told_of_no_shorter_reply(void) {
+    cJSON *own_login = cJSON_Parse("{\"haiku\": []}");
+    cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"m\", \"size\": 50000, \"reply\": 9000}]}");
+    char standard_json[1024];
+    snprintf(standard_json, sizeof standard_json, STANDARD, "false");
+    cJSON *standard = cJSON_Parse(standard_json);
+    cJSON *mapped = cJSON_Parse(MAPPED);
+    cJSON *environment = cJSON_CreateObject();
+    cJSON *warnings = cJSON_CreateArray();
+    session_models models = {mapped, "m", 0, NULL, 0, 0, 0, own_login};
+    session_facts facts = {&models, "the map", {listing, NULL}, FRONT_DOOR, 1, NULL, 1};
+    CHECK(host_add_session_variables(environment, standard, &facts, warnings));
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW")), "50000", "the window");
+    CHECK(cJSON_GetObjectItemCaseSensitive(environment, "ACME_REPLY") == NULL);
+    cJSON_Delete(warnings);
+    cJSON_Delete(environment);
+    cJSON_Delete(mapped);
+    cJSON_Delete(standard);
+    cJSON_Delete(listing);
+    cJSON_Delete(own_login);
+}
+
 static void a_small_window_leaves_room_by_a_shorter_reply(void) {
     expect_limits("{\"id\": \"m\", \"size\": 64000}", "", "64000 16000", NULL);
     expect_limits("{\"id\": \"m\", \"size\": 64000, \"reply\": 8192}", "", "64000 8192", NULL);
@@ -310,10 +333,15 @@ static void nothing_shortens_a_conversation_that_needs_it_not(void) {
     expect_shortened("{\"opus\": []}", "{}", "none none", "nothing");
     expect_shortened("{\"opus\": [\"huge\"]}", "{}", "none none", "nothing");
     expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_SHORTEN\": \"900000\"}", "900000 none", "nothing");
-    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_PERCENT\": \"30\"}", "100000 30", TOLD("small", "36000"));
+    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_PERCENT\": \"30\"}", "100000 30", TOLD("small", "24000"));
+    expect_shortened("{\"opus\": [\"small\"]}", "{\"ACME_PERCENT\": \"70\"}", "100000 70",
+                     "a conversation on your own login can outgrow small, which then cannot take over from it, as you set "
+                     "ACME_PERCENT: set it to 45 or less, or put a model with a larger context there");
+    expect_shortened("{\"opus\": [\"even\"]}", "{\"ACME_PERCENT\": \"50\"}", "170000 50", TOLD("even", "75000"));
 }
 
 int main(void) {
+    the_own_login_is_told_of_no_shorter_reply();
     a_conversation_on_the_own_login_stays_short_enough_for_who_takes_over();
     nothing_shortens_a_conversation_that_needs_it_not();
     what_a_late_provider_offers_counts_with_the_assumed_window_until_it_is_known();
