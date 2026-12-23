@@ -479,7 +479,7 @@ static void repair_locked(launch_session *session, int settled) {
     cJSON_Delete(refusal);
 }
 
-/** Writes that the layers of a whole session serve again, wire as it was read without the lock telling whether to. */
+/** Writes which layers serve the front door again, wire as it was read without the lock telling whether to. */
 static void forget_silences(launch_session *session, cJSON *wire) {
     runtime_session_place place = host_session_place(session);
     cJSON *refusal = NULL;
@@ -512,7 +512,7 @@ void host_watch_session(launch_session *session) {
     }
     cJSON *wire = wire_of(session);
     int judged = wire != NULL && judge_session(session, wire, &found);
-    if (judged && !found.broken && !found.doubtful) {
+    if (judged) {
         forget_silences(session, wire);
     }
     cJSON_Delete(wire);

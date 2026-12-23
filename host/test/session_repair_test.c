@@ -1220,7 +1220,51 @@ static void a_provider_that_served_starts_its_misses_anew(void) {
 
 #endif
 
+/** The misses of a provider that serves are forgotten though another layer is started again all the while. */
+static void a_miss_is_forgotten_beside_a_layer_under_repair(void) {
+    host_world world;
+    window only;
+    session_shape shape = {"miss-beside", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    open_reachable(&world, &only, "one");
+    for (int index = 0; index < 2; index++) {
+        long ended = pid_beside(&world, 1);
+        kill_pid(ended);
+        CHECK(gone_within(ended, STOP_ALLOWANCE));
+        if (index == 0) {
+            double since = runtime_now_milliseconds();
+            while (pid_beside(&world, 1) == ended && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+                runtime_pause_milliseconds(50);
+            }
+            CHECK(is_reachable());
+            runtime_pause_milliseconds(3 * NOTED_MILLISECONDS);
+        }
+    }
+    runtime_pause_milliseconds(NOTED_MILLISECONDS);
+    cJSON *wire = json_in(world.base.state, "wire/" LOADER_ID ".json");
+    cJSON *repairs = cJSON_GetObjectItemCaseSensitive(wire, "repairs");
+    cJSON *other = cJSON_GetObjectItemCaseSensitive(repairs, THIRD_LANGUAGE);
+    check_text(text_at(other, "state"), "again", "the other layer is under repair");
+    cJSON_DeleteItemFromObjectCaseSensitive(repairs, SECOND_LANGUAGE);
+    cJSON *missed = cJSON_AddObjectToObject(repairs, SECOND_LANGUAGE);
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(missed, "missed"), cJSON_CreateNumber(runtime_now_milliseconds()));
+    char *text = cJSON_PrintUnformatted(wire);
+    write_in(world.base.state, "wire/" LOADER_ID ".json", text);
+    runtime_pause_milliseconds(NOTED_MILLISECONDS);
+    cJSON *later = json_in(world.base.state, "wire/" LOADER_ID ".json");
+    repairs = cJSON_GetObjectItemCaseSensitive(later, "repairs");
+    check_text(text_at(cJSON_GetObjectItemCaseSensitive(repairs, THIRD_LANGUAGE), "state"), "again", "and still is");
+    CHECK(!cJSON_HasObjectItem(cJSON_GetObjectItemCaseSensitive(repairs, SECOND_LANGUAGE), "missed"));
+    cJSON_free(text);
+    cJSON_Delete(later);
+    cJSON_Delete(wire);
+    close_window(&world, &only);
+    end_shape(&world, &shape);
+    finish_world(&world);
+}
+
 static void no_provider_the_front_door_cannot_reach_shuts_a_window(void) {
+    a_miss_is_forgotten_beside_a_layer_under_repair();
 #if CAN_DENY_THREADS
     a_lack_of_the_front_door_is_no_miss_of_the_provider();
     a_provider_that_served_starts_its_misses_anew();
