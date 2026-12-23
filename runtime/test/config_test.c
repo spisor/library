@@ -1239,6 +1239,22 @@ static void an_access_setting_is_set_into_the_store_and_never_a_settings_file(vo
     expect_access_value(&home, NULL, "proxy.port", "8080", "get reads proxy.port from the store");
 }
 
+/** A port no program can listen on is refused where it is set, and not first by a start that fails. */
+static void a_setting_named_as_a_port_takes_only_a_port(void) {
+    static const char *const refused[] = {"99999999", "0", "-1", "80.5"};
+    scratch_home home;
+    fresh_home(&home, "access-port");
+    for (size_t index = 0; index < sizeof refused / sizeof *refused; index++) {
+        answer set = layered_set(access_request(&home, NULL), "portable", "proxy.port", refused[index]);
+        expect_refused(&set, refused[index]);
+        expect_message_names(&set, "from 1 to 65535", "the refusal says what a port is");
+        finish(&set);
+    }
+    char *stored = access_store_text(&home, 1);
+    CHECK(stored == NULL || strstr(stored, "port") == NULL);
+    spisor_memory_release(stored);
+}
+
 /** A value at an access setting in a settings file, even one named twice, is ignored; the store wins over defaults. */
 static void a_settings_file_value_at_an_access_setting_is_ignored(void) {
     scratch_home home;
@@ -1339,7 +1355,7 @@ static void whoever_saves_or_shows_a_url_in_clear_is_told(void) {
     expect_saved_note(&home, "net.api", "[\"https://a.example\",\"http://10.0.0.1\"]", "net.api[1]");
     expect_saved_note(&home, "net.api", "null", NULL);
     expect_saved_note(&home, "proxies", "[\"http://192.168.1.9:3128\"]", NULL);
-    expect_saved_note(&home, "port", "\"http://192.168.1.9:3128\"", NULL);
+    expect_saved_note(&home, "port", "3128", NULL);
     expect_saved_note(&home, "other", "\"http://192.168.1.9:3128\"", NULL);
 }
 
@@ -1437,6 +1453,7 @@ int main(void) {
     an_access_setting_is_set_into_the_store_and_never_a_settings_file();
     a_settings_file_value_at_an_access_setting_is_ignored();
     a_set_above_an_access_setting_reaching_it_is_refused();
+    a_setting_named_as_a_port_takes_only_a_port();
     a_twice_named_access_setting_with_no_default_is_ignored();
     whoever_saves_or_shows_a_url_in_clear_is_told();
     only_what_the_user_saved_is_told_of();
