@@ -292,6 +292,28 @@ static void end_provider_and_await_repair(const host_world *world) {
     CHECK(repaired_after() >= 0);
 }
 
+/** Writes what the session's records hold, for one that was to tell the window of plugin and did not. */
+static void tell_session_unless_told(const host_world *world, const window *opened, const char *plugin) {
+    static const char *const files[] = {"wire/" LOADER_ID ".json", "processes/" LOADER_ID ".ready.json",
+                                        "processes/" PROVIDER_IDENTITY ".ready.json",
+                                        "processes/" PROVIDER_IDENTITY ".json"};
+    char *told = read_text_file(opened->launcher.err_path);
+    int is_told = times_in(told, plugin) > 0;
+    spisor_memory_release(told);
+    if (is_told) {
+        return;
+    }
+    fprintf(stderr, "not told of %s: the window opened after %.0f ms, now %.0f, activated %u times\n", plugin,
+            opened->started_after, runtime_now_milliseconds(), (unsigned)starts_of(world, plugin));
+    for (size_t index = 0; index < sizeof files / sizeof *files; index++) {
+        char *path = runtime_joined(world->base.state, files[index]);
+        char *text = read_text_file(path);
+        fprintf(stderr, "%s: %s\n", files[index], text);
+        spisor_memory_release(text);
+        spisor_memory_release(path);
+    }
+}
+
 /** A second end pauses the provider, and a window opened meanwhile is told so, but one after a long good run is a first. */
 static void a_window_opened_while_a_layer_is_paused_is_told(void) {
     host_world world;
@@ -303,6 +325,7 @@ static void a_window_opened_while_a_layer_is_paused_is_told(void) {
     kill_pid(ended);
     CHECK(gone_within(ended, STOP_ALLOWANCE));
     open_reachable(&world, &windows[1], "two");
+    tell_session_unless_told(&world, &windows[1], PROVIDER);
     expect_told(&windows[1], PROVIDER, 1, "the window names the plugin that is paused");
     expect_told(&windows[1], "started again", 1, "and when it is tried again");
     expect_told(&windows[1], "ended 2 times", 1, "and why");
@@ -815,6 +838,13 @@ static void no_hanging_provider_keeps_a_window_shut(void) {
     a_slow_provider_comes_in_later();
 }
 
+/** RLIMIT_NPROC, by which threads are denied, counts them on Linux alone; elsewhere it counts processes. */
+#if defined(__linux__)
+#define CAN_DENY_THREADS 1
+#else
+#define CAN_DENY_THREADS 0
+#endif
+
 #define SHORT_WAIT "2000"
 #define SHORT_WAIT_MILLISECONDS 2000
 
@@ -1031,7 +1061,7 @@ static void a_provider_that_was_only_slow_to_answer_is_not_ended(void) {
 
 /** It says it lives, but has no thread for a connection: ended the second time the front door asks in vain. */
 static void a_provider_that_answers_no_connection_twice_is_started_again(void) {
-#if !defined(_WIN32)
+#if CAN_DENY_THREADS
     host_world world;
     window only;
     install_session_world(&world, "unreached");
@@ -1053,7 +1083,7 @@ static void a_provider_that_answers_no_connection_twice_is_started_again(void) {
     close_window(&world, &only);
     end_world(&world);
 #else
-    fputs("a_provider_that_answers_no_connection_twice: staged where a process can be denied threads\n", stderr);
+    fputs("a_provider_that_answers_no_connection_twice: staged on Linux, which counts threads as processes\n", stderr);
 #endif
 }
 
@@ -1078,7 +1108,7 @@ static void a_provider_that_answers_no_connection_costs_no_front_door(void) {
 
 /** The front door has no thread to connect with: the provider is well, so it is neither ended nor counted for that. */
 static void a_front_door_without_threads_costs_no_provider(void) {
-#if !defined(_WIN32)
+#if CAN_DENY_THREADS
     host_world world;
     window only;
     install_session_world(&world, "no-threads");
@@ -1096,11 +1126,11 @@ static void a_front_door_without_threads_costs_no_provider(void) {
     close_window(&world, &only);
     end_world(&world);
 #else
-    fputs("a_front_door_without_threads_costs_no_provider: staged where a process can be denied threads\n", stderr);
+    fputs("a_front_door_without_threads_costs_no_provider: staged on Linux, which counts threads as processes\n", stderr);
 #endif
 }
 
-#if !defined(_WIN32)
+#if CAN_DENY_THREADS
 
 /** Waits until a front door says that the provider did not answer it. */
 static void await_miss(const host_world *world) {
@@ -1171,7 +1201,7 @@ static void a_provider_that_served_starts_its_misses_anew(void) {
 #endif
 
 static void no_provider_the_front_door_cannot_reach_shuts_a_window(void) {
-#if !defined(_WIN32)
+#if CAN_DENY_THREADS
     a_lack_of_the_front_door_is_no_miss_of_the_provider();
     a_provider_that_served_starts_its_misses_anew();
 #endif
@@ -1325,7 +1355,36 @@ static void a_front_door_without_its_program_refuses_the_launch(void) {
     finish_world(&world);
 }
 
+/** What says who holds the provider cannot be written, as while a process that stands still has it open. */
+static void a_provider_that_cannot_be_held_shuts_no_window(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "unheld");
+    char *path = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".json/in-the-way");
+    CHECK(spisor_make_directories(path) == SPISOR_OK);
+    for (int index = 0; index < 2; index++) {
+        open_reachable(&world, &windows[index], index == 0 ? "first" : "beside");
+        CHECK(windows[index].started_after < OPENING_MILLISECONDS);
+        CHECK(awaits_told(&windows[index], "could not be used", REPAIR_MILLISECONDS));
+    }
+    char *folder = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".json");
+    CHECK(runtime_remove_tree(folder) == SPISOR_OK);
+    spisor_memory_release(folder);
+    spisor_memory_release(path);
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    CHECK(gone_within(layer_pid(&world, LOADER_ID), END_MILLISECONDS));
+    open_window(&world, &windows[0], "again");
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
 static void no_program_that_cannot_start_keeps_a_window_shut(void) {
+#if defined(_WIN32)
+    /* As a console starts programs: Windows shows a dialog for one that is no valid image unless told not to. */
+    SetErrorMode(0);
+#endif
+    a_provider_that_cannot_be_held_shuts_no_window();
     static const session_shape shapes[] = {{"taken", 1, 0, 0}, {"taken-optional", 1, 0, 1}, {"taken-healthy", 1, 1, 0}};
     for (size_t index = 0; index < sizeof shapes / sizeof *shapes; index++) {
         for (int how = 0; how < TAKEN_PROGRAMS; how++) {

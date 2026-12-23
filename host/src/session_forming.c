@@ -142,6 +142,11 @@ int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
         double pid = 0;
         runtime_processes_join(session->context->state, host_layer_identity(layer), holder, &pid, &out_of_memory,
                                refusal);
+        if (*refusal != NULL && layer != session->layers->child) {
+            cJSON_Delete(*refusal);
+            *refusal = NULL;
+            pid = 0;
+        }
         if (out_of_memory || *refusal != NULL || !keep_pid(session, layer, pid)) {
             return 0;
         }
@@ -310,6 +315,22 @@ static int have_arrived(launch_session *session, int count, layer_goal goal, con
     return arrived;
 }
 
+/** Whether a layer beside the front door is still starting, so the time was not the front door's alone. */
+static int is_any_beside_starting(const launch_session *session) {
+    for (const cJSON *layer = session->layers->child->next; layer != NULL; layer = layer->next) {
+        layer_look look;
+        if (is_left_out(session, layer)) {
+            continue;
+        }
+        int starts = host_look_at_layer(session, host_layer_identity(layer), &look) && look.life == LAYER_STARTING;
+        host_end_look(&look);
+        if (starts) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int await_layers(launch_session *session, int count, layer_goal goal, double deadline, cJSON **refusal) {
     const char *waited = NULL;
     int arrived = have_arrived(session, count, goal, &waited, refusal);
@@ -318,6 +339,7 @@ static int await_layers(launch_session *session, int count, layer_goal goal, dou
         arrived = have_arrived(session, count, goal, &waited, refusal);
     }
     if (arrived == 0 && !host_is_stopping(session)) {
+        session->waited_enough = is_any_beside_starting(session);
         *refusal = timeout_refusal(session, waited);
     }
     return arrived == 1;

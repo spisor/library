@@ -22,7 +22,10 @@ double host_forming_milliseconds(const launch_session *session);
 /** Takes the loader's launch lock before deadline; NULL with *refusal set, or stopped or out of memory. */
 spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal);
 
-/** Makes holder a holder of each layer that runs, starting none; 0 with *refusal set or out of memory. */
+/**
+ * Makes holder a holder of each layer that runs, starting none; 0 with *refusal set or out of memory. One beside the
+ * front door that cannot be held is taken for one that does not run, so its next start says why.
+ */
 int host_join_layers(launch_session *session, double holder, cJSON **refusal);
 
 /** Holds layer, a new process taking the place of the one replaced, 0 for none; 0 as a hold refuses. */
