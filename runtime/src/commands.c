@@ -384,15 +384,22 @@ static int ends_with_extension(const char *name, const char *extension, size_t e
     return 1;
 }
 
-/** The file name with the first `length` characters of extension in directory; NULL when there is none. */
+/**
+ * The file name with the first `length` characters of extension in directory; NULL when there is none.
+ *
+ * @implNote The extension is written small, as files have it: PATHEXT lists them large, and the user is told this path.
+ */
 static char *extension_file(const char *directory, const char *name, const char *extension, size_t length,
                             int *out_of_memory) {
     char file_name[RUNTIME_COMMAND_NAME_SIZE + 64];
     *out_of_memory = 0;
-    if (length == 0 || length > 32) {
+    if (length > 32) {
         return NULL;
     }
     snprintf(file_name, sizeof file_name, "%s%.*s", name, (int)length, extension);
+    for (char *letter = file_name + strlen(name); *letter != '\0'; letter++) {
+        *letter = folded(*letter);
+    }
     char *path = runtime_joined(directory, file_name);
     if (is_file_entry(path, out_of_memory)) {
         return path;
@@ -409,7 +416,7 @@ static char *holder_in(const char *directory, const char *name, const char *exte
     while (*start != '\0') {
         const char *end = strchr(start, ';');
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
-        char *holder = extension_file(directory, name, start, length, out_of_memory);
+        char *holder = length == 0 ? NULL : extension_file(directory, name, start, length, out_of_memory);
         if (holder != NULL || *out_of_memory) {
             return holder;
         }
