@@ -289,7 +289,7 @@ The window says so too when it only waits for a pause: a connection stays open f
 Claude Code and Node's server), so a turn that asks more often than that lets nothing in.
 That a layer is there is only said once the front door that serves reached it. When the front door could not be started
 again for it, the old one goes on, the window says when that is tried again, and after four failures that the layer
-stays out until every window is closed.
+stays out until every window is closed. The same goes for one that a front door did not reach and goes on without.
 Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
 started again. A window waits as long for a layer another window is starting again after its first end; it opens without
 one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch

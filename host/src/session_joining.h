@@ -14,7 +14,7 @@ int host_is_unreached_by(const layer_look *front, const char *language);
 /** Whether the front door is ready and it, or a layer beside it, is connected to layer, when anything is to be. */
 int host_is_reached(const launch_session *session, const cJSON *wire, const cJSON *layer);
 
-/** Whether layer was to join by a new front door, but the old one still serves or the new one did not reach it. */
+/** Whether the ready front door did not reach layer, or is still the one that was to give way for layer to join. */
 int host_has_not_joined(const launch_session *session, const cJSON *wire, const cJSON *layer);
 
 #endif
