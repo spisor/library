@@ -223,7 +223,9 @@ static void a_test_knows_its_process_while_that_ends(void) {
     }
 }
 
+/** @implNote Windows soon gives the id of an ended process on, and one met under it before is gone, not unproven. */
 static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
+    forget_met_processes();
     child_process never_met = start_own();
     child_process stranger = start_stranger();
     CHECK(end_met_process(never_met.pid) == KNOWN_NOT_PROVEN);
@@ -244,6 +246,7 @@ static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
 
 /** A program of the user's made to stand still would do so for ever. */
 static void a_test_holds_still_only_what_it_met(void) {
+    forget_met_processes();
     child_process own = start_own();
     child_process never_met = start_own();
     child_process stranger = start_stranger();

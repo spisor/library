@@ -49,6 +49,10 @@ static met_process *met_under(long pid) {
     return NULL;
 }
 
+void forget_met_processes(void) {
+    met_count = 0;
+}
+
 int is_met_running(long pid) {
     const met_process *known = met_under(pid);
     return known == NULL ? runtime_process_is_alive((double)pid) : runtime_is_process((double)pid, known->started);

@@ -25,6 +25,9 @@ typedef enum known_end {
 /** Notes who has pid now, as soon as a test reads the id; who was met before under it gives way to this build's alone. */
 void meet_process(long pid);
 
+/** Forgets every process met, each then as good as never met, so that none is ended or held still any more. */
+void forget_met_processes(void);
+
 /** Whether the process met under pid still runs; an id never met is judged by the id alone. */
 int is_met_running(long pid);
 
