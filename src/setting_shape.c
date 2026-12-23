@@ -3,11 +3,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#define SHAPE_COUNT 4
-#define A_SHAPE "a shape: text, non-empty-text, number, toggle, or a record of list, record or fields"
+#define SHAPE_COUNT 5
+#define A_SHAPE "a shape: text, non-empty-text, number, toggle, on, or a record of any, list, record or fields"
 
-static const char *const SHAPE_NAMES[SHAPE_COUNT] = {"text", "non-empty-text", "number", "toggle"};
-static const char *const SHAPE_EXPECTED[SHAPE_COUNT] = {"text", "non-empty text", "a number", "a toggle"};
+static const char *const SHAPE_NAMES[SHAPE_COUNT] = {"text", "non-empty-text", "number", "toggle", "on"};
+static const char *const SHAPE_EXPECTED[SHAPE_COUNT] = {"text", "non-empty text", "a number", "a toggle",
+                                                          "a toggle that is on"};
 
 typedef struct shape_walk {
     spisor_shape_fault *fault;
@@ -156,10 +157,31 @@ static int are_readable_fields(const cJSON *shape, const cJSON *fields, shape_wa
     return are_readable_required(cJSON_GetObjectItemCaseSensitive(shape, "required"), fields, walk);
 }
 
+static int are_readable_choices(const cJSON *choices, shape_walk *walk) {
+    size_t before = enter_member(walk, "any");
+    const cJSON *choice;
+    int index = 0;
+    if (!cJSON_IsArray(choices) || choices->child == NULL) {
+        return fail(walk, "a list of shapes", cJSON_IsArray(choices) ? "an empty list" : spisor_shape_found(choices));
+    }
+    cJSON_ArrayForEach(choice, choices) {
+        size_t inside = enter_index(walk, index++);
+        if (!is_readable(choice, walk)) {
+            return 0;
+        }
+        leave(walk, inside);
+    }
+    leave(walk, before);
+    return 1;
+}
+
 static int is_readable(const cJSON *shape, shape_walk *walk) {
     const cJSON *inner;
     if (named_shape(shape) >= 0) {
         return 1;
+    }
+    if ((inner = only_member(shape, "any")) != NULL) {
+        return are_readable_choices(inner, walk);
     }
     if ((inner = only_member(shape, "list")) != NULL) {
         return is_readable_inside(inner, "list", walk);
@@ -178,8 +200,17 @@ int spisor_shape_is_readable(const cJSON *shape, spisor_shape_fault *fault) {
     return is_readable(shape, &walk);
 }
 
+/** The last shape an `any` lists, NULL when shape is none. */
+static const cJSON *last_choice(const cJSON *shape) {
+    const cJSON *choices = only_member(shape, "any");
+    return cJSON_GetArrayItem(choices, cJSON_GetArraySize(choices) - 1);
+}
+
 /** What a value of shape is, as a fault's `expected` names it. */
 static const char *expected_of(const cJSON *shape) {
+    while (last_choice(shape) != NULL) {
+        shape = last_choice(shape);
+    }
     int named = named_shape(shape);
     if (named >= 0) {
         return SHAPE_EXPECTED[named];
@@ -191,7 +222,8 @@ static int holds_named(int named, const cJSON *value, shape_walk *walk) {
     int held = named == 0   ? cJSON_IsString(value)
                : named == 1 ? cJSON_IsString(value) && value->valuestring[0] != '\0'
                : named == 2 ? cJSON_IsNumber(value)
-                            : cJSON_IsBool(value);
+               : named == 3 ? cJSON_IsBool(value)
+                            : cJSON_IsTrue(value);
     return held || fail(walk, SHAPE_EXPECTED[named], spisor_shape_found(value));
 }
 
@@ -203,6 +235,18 @@ static int holds_inside(const cJSON *shape, const cJSON *value, size_t before, s
         leave(walk, before);
     }
     return held;
+}
+
+static int holds_any(const cJSON *choices, const cJSON *value, shape_walk *walk) {
+    size_t before = walk->length;
+    const cJSON *choice;
+    cJSON_ArrayForEach(choice, choices) {
+        leave(walk, before);
+        if (holds(choice, value, walk)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int holds_list(const cJSON *element, const cJSON *value, shape_walk *walk) {
@@ -257,6 +301,9 @@ static int holds(const cJSON *shape, const cJSON *value, shape_walk *walk) {
     const cJSON *inner;
     if (named >= 0) {
         return holds_named(named, value, walk);
+    }
+    if ((inner = only_member(shape, "any")) != NULL && inner->child != NULL) {
+        return holds_any(inner, value, walk);
     }
     if ((inner = only_member(shape, "list")) != NULL) {
         return holds_list(inner, value, walk);
