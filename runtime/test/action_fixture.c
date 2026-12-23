@@ -238,6 +238,10 @@ int main(int count, char **arguments) {
     if (strcmp(action, "garbage") == 0) {
         return write_result(result, "not json");
     }
+    if (strcmp(action, "fail-with-reason") == 0) {
+        fputs("a line of the log\n", stderr);
+        return write_result(result, "\"the plugin said why\"") == 0 ? 1 : 2;
+    }
     if (strcmp(action, "fail") == 0) {
         fputs("  the fixture's action failed\n", stderr);
         return 3;

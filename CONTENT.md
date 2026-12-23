@@ -431,7 +431,8 @@ answers that decision as `no_color`, so the interface draws without colour exact
 bits from the OS's random source, so two processes sharing a pid and a state place never share a name, and never one
 something already stands at; it starts the child with its standard output on the null device, and its standard input too unless the action takes a
 secret, the environment given and, on Windows, `CREATE_NO_WINDOW`, waits for it, then reads the result file and deletes it,
-whatever happened once the child ran. A failed run's `failure` is the last 4096 bytes of its standard error, where its
+whatever happened once the child ran. A failed run's `failure` is the reason its plugin's action failed with, and without one the last 4096 bytes of its
+standard error, where its
 error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exitCode` is never negative, a Windows code
 being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
 `run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
