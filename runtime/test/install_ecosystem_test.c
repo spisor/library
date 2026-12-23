@@ -261,7 +261,16 @@ static void records_a_local_source_in_the_application_layer_never_the_portable_o
     finish_install_base(&base);
 }
 
-static void appends_a_source_not_yet_listed_and_never_replaces_the_ones_that_are(void) {
+static void expect_sources(const install_base *base, const char *first, const char *second, const char *label) {
+    cJSON *settings = ecosystem_settings(base, 1, 1);
+    const cJSON *sources = value_at(settings, "catalog/sources");
+    CHECK(cJSON_GetArraySize(sources) == 2);
+    check_text(text_at(cJSON_GetArrayItem(sources, 0), "path"), first, label);
+    check_text(text_at(cJSON_GetArrayItem(sources, 1), "path"), second, label);
+    cJSON_Delete(settings);
+}
+
+static void puts_the_source_installed_from_first_and_keeps_the_others(void) {
     install_base base;
     start_install_base(&base, "ecosystem", "append");
     list_ecosystem(&base);
@@ -273,18 +282,141 @@ static void appends_a_source_not_yet_listed_and_never_replaces_the_ones_that_are
     char *second_json = cJSON_PrintUnformatted(quoted);
     snprintf(argument, sizeof argument, "{\"sources\": [{\"kind\": \"local\", \"path\": %s}]}", second_json);
     cJSON_Delete(expect_report(install_with(&base, argument, NULL), "second source"));
-    cJSON_Delete(install_defaults(&base, ""));
-    cJSON *settings = ecosystem_settings(&base, 1, 1);
-    const cJSON *sources = value_at(settings, "catalog/sources");
     char *first = index_path_of(&base);
-    CHECK(cJSON_GetArraySize(sources) == 2);
-    check_text(text_at(cJSON_GetArrayItem(sources, 0), "path"), first, "first kept first");
-    check_text(text_at(cJSON_GetArrayItem(sources, 1), "path"), second, "second appended");
+    expect_sources(&base, second, first, "after the second source");
+    cJSON_Delete(install_defaults(&base, ""));
+    expect_sources(&base, first, second, "after the first source again");
     spisor_memory_release(first);
-    cJSON_Delete(settings);
     cJSON_free(second_json);
     cJSON_Delete(quoted);
     spisor_memory_release(second);
+    finish_install_base(&base);
+}
+
+static void expect_refused(catalog_answer answer, const char *part, const char *label) {
+    const char *message = text_at(answer.tree, "message");
+    if (answer.status != SPISOR_REFUSED || message == NULL || strstr(message, part) == NULL) {
+        fprintf(stderr, "%s: expected a refusal saying \"%s\", got status %d and %s\n", label, part, (int)answer.status,
+                message == NULL ? "no message" : message);
+        check_failures++;
+    }
+    cJSON_Delete(answer.tree);
+}
+
+/** The ecosystem at the versions list_ecosystem lists, then the foundation listed at newer ones. */
+static void install_and_list_newer(install_base *base) {
+    list_ecosystem(base);
+    cJSON_Delete(install_defaults(base, ""));
+    list_host(base, "spisor-host", "1.1.0", "native", NULL);
+    list_library(base, "runtime", "0.2.0");
+    write_catalog(base);
+}
+
+static void expect_hint(const install_base *base, const char *rest, const char *expected, const char *label) {
+    cJSON *hint = json_in(base->cache, rest);
+    cJSON *versions = hinted_versions(hint);
+    expect_json(versions, expected, label);
+    cJSON_Delete(versions);
+    cJSON_Delete(hint);
+}
+
+#define OLD_HOST_HINT "{\"libraries\":{\"runtime\":\"0.1.0\"},\"host\":\"1.0.0\"}"
+#define NEW_HOST_HINT "{\"libraries\":{\"runtime\":\"0.2.0\"},\"host\":\"1.1.0\"}"
+
+static void refuses_other_files_under_an_installed_version_having_changed_nothing(void) {
+    install_base base;
+    char library[256];
+    start_install_base(&base, "ecosystem", "other-files");
+    install_and_list_newer(&base);
+    list_file(&base, catalog_item(&base, "viewer", "plugin", "fixture-one", "1.0.0"), "viewer", "1.0.0", "plugin.json",
+              "{\"id\": \"viewer\", \"rebuilt\": true}", 0);
+    write_catalog(&base);
+    expect_refused(install_with(&base, "{}", NULL), "viewer@1.0.0", "other files under viewer 1.0.0");
+    snprintf(library, sizeof library, "libraries/runtime/0.2.0/%s/library.bin", runtime_platform_key());
+    CHECK(!exists_in(base.cache, library) && !exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
+    expect_hint(&base, "hosts/spisor-host.json", OLD_HOST_HINT, "the old set still boots");
+    char *manifest = text_in(base.cache, "bundles/viewer/1.0.0/plugin.json");
+    CHECK(manifest != NULL && strstr(manifest, "rebuilt") == NULL);
+    spisor_memory_release(manifest);
+    finish_install_base(&base);
+}
+
+/** The run record of a window of loader some-loader that this process keeps open. */
+static void open_a_window(const install_base *base) {
+    char record[512];
+    snprintf(record, sizeof record,
+             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"run\": {\"some-loader\": \"1.0.0\"}}",
+             (int)fixture_process_id(), runtime_now_milliseconds());
+    write_in(base->state, "bundles/runs/some-loader/window.json", record);
+}
+
+static void refuses_to_replace_what_an_open_window_runs(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "open-window");
+    install_and_list_newer(&base);
+    open_a_window(&base);
+    expect_refused(install_with(&base, "{}", NULL), "still running: some-loader", "an install beside an open window");
+    CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
+    expect_hint(&base, "hosts/spisor-host.json", OLD_HOST_HINT, "the window's set still boots");
+    char *record = runtime_joined(base.state, "bundles/runs/some-loader/window.json");
+    spisor_remove_file_in_place(record);
+    spisor_memory_release(record);
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "once it is closed"));
+    expect_hint(&base, "hosts/spisor-host.json", NEW_HOST_HINT, "the new set boots");
+    finish_install_base(&base);
+}
+
+static void installs_beside_an_open_window_what_it_does_not_replace(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "beside-window");
+    list_ecosystem(&base);
+    cJSON_Delete(install_defaults(&base, ""));
+    open_a_window(&base);
+    list_plugin(&base, "later", "1.0.0", "fixture-one");
+    write_catalog(&base);
+    cJSON *report = expect_report(install_with(&base, "{\"requested\": [\"later\"]}", NULL), "a plugin beside a window");
+    expect_member(report, "enabled", "[\"later\"]", "enabled beside a window");
+    cJSON_Delete(report);
+    finish_install_base(&base);
+}
+
+static void has_every_host_boot_the_new_set_and_keeps_the_old_one(void) {
+    install_base base;
+    char library[256];
+    start_install_base(&base, "ecosystem", "every-host");
+    install_and_list_newer(&base);
+    cJSON_DeleteItemFromObjectCaseSensitive(base.items, "fixture-one-host");
+    cJSON_DeleteItemFromObjectCaseSensitive(base.items, "announcer");
+    cJSON_DeleteItemFromObjectCaseSensitive(base.items, "viewer");
+    write_catalog(&base);
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a catalog without the language's host"));
+    expect_hint(&base, "hosts/spisor-host.json", NEW_HOST_HINT, "spisor-host");
+    expect_hint(&base, "hosts/fixture-one-host.json",
+                "{\"libraries\":{\"runtime\":\"0.2.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}",
+                "a host the catalog does not list");
+    snprintf(library, sizeof library, "libraries/runtime/0.1.0/%s/library.bin", runtime_platform_key());
+    CHECK(exists_in(base.cache, library) && exists_in(base.cache, "bundles/spisor-host/1.0.0/host.json"));
+    finish_install_base(&base);
+}
+
+static void keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "half-stored");
+    install_and_list_newer(&base);
+    list_language_host(&base, "fixture-one", "native", "1.1.0", "{\"entry\": \"program\", \"runtime\": \"native\"}");
+    write_catalog(&base);
+    char *served = runtime_joined(base.catalog, "files/fixture-one-host/1.1.0/host.json");
+    spisor_remove_file_in_place(served);
+    spisor_memory_release(served);
+    cJSON *report = expect_report(install_with(&base, "{}", NULL), "a set that is not whole");
+    char *unavailable = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(report, "unavailable"));
+    CHECK(unavailable != NULL && strstr(unavailable, "the installed ones stay in use") != NULL);
+    cJSON_free(unavailable);
+    cJSON_Delete(report);
+    expect_hint(&base, "hosts/spisor-host.json", OLD_HOST_HINT, "spisor-host stays");
+    expect_hint(&base, "hosts/fixture-one-host.json",
+                "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}",
+                "the language's host stays");
     finish_install_base(&base);
 }
 
@@ -941,7 +1073,12 @@ int main(int argc, char **argv) {
     keeps_the_versions_the_host_scheduled_for_its_next_start();
     records_as_run_only_what_this_install_installed();
     records_a_local_source_in_the_application_layer_never_the_portable_one();
-    appends_a_source_not_yet_listed_and_never_replaces_the_ones_that_are();
+    puts_the_source_installed_from_first_and_keeps_the_others();
+    refuses_other_files_under_an_installed_version_having_changed_nothing();
+    refuses_to_replace_what_an_open_window_runs();
+    installs_beside_an_open_window_what_it_does_not_replace();
+    has_every_host_boot_the_new_set_and_keeps_the_old_one();
+    keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored();
     registers_the_host_at_install_keeping_its_provenance_on_a_later_install();
     installs_beside_a_cache_laid_out_under_the_old_names();
     records_an_https_source_in_the_portable_layer_even_when_its_check_fails();

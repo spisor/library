@@ -17,6 +17,8 @@ typedef struct runtime_install_run {
     cJSON *required_plugins;
     /** The command names the user approved taking from what holds them, an array of texts, or NULL for none. */
     const cJSON *approved_commands;
+    /** The boot hints to write once every file is stored (runtime_install_switch_hints), or NULL to write each at once. */
+    cJSON *hints;
 } runtime_install_run;
 
 /**

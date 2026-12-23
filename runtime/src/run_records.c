@@ -198,6 +198,29 @@ cJSON *runtime_live_runs(const char *state, double now) {
     return runs;
 }
 
+cJSON *runtime_running_hosts(const char *state, double now) {
+    const char *segments[3] = {state, "bundles", "runs"};
+    cJSON *hosts = runtime_cache_folder_names(segments, 3);
+    cJSON *running = hosts == NULL ? NULL : cJSON_CreateArray();
+    while (running != NULL && hosts->child != NULL) {
+        cJSON *host = cJSON_DetachItemViaPointer(hosts, hosts->child);
+        cJSON *runs = cJSON_CreateArray();
+        int read = runs != NULL && add_host_runs(runs, state, host->valuestring, now);
+        if (read && runs->child != NULL) {
+            cJSON_AddItemToArray(running, host);
+        } else {
+            cJSON_Delete(host);
+        }
+        cJSON_Delete(runs);
+        if (!read) {
+            cJSON_Delete(running);
+            running = NULL;
+        }
+    }
+    cJSON_Delete(hosts);
+    return running;
+}
+
 spisor_status runtime_remove_run_records(const char *state, const char *host_id) {
     char *folder = runs_folder(state, host_id);
     spisor_status removed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(folder);

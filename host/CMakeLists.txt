@@ -101,7 +101,7 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.1.0)
+set(SPISOR_HOST_VERSION 0.2.0)
 
 if(WIN32)
     set(stage_bundle_platform_sources src/host_arguments.c)

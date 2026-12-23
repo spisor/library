@@ -14,6 +14,9 @@ typedef enum runtime_cache_presence {
     RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY = 2
 } runtime_cache_presence;
 
+/** {<file>: <SHA-256>} as directory's completion marker names them; NULL for no readable marker, or out of memory. */
+cJSON *runtime_cache_marked_hashes(const char *directory, int *out_of_memory);
+
 /** Whether directory holds a readable completion marker, without re-hashing the files it names. */
 runtime_cache_presence runtime_cache_has_marker(const char *directory);
 

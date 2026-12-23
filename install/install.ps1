@@ -334,9 +334,25 @@ function Get-HostFiles([string]$Catalog, [string]$Platform) {
     return @{ Version = $found.Version; Files = $files }
 }
 
+<#
+.NOTES
+A version number never stands for two contents: what is installed whole is never overwritten by other files.
+#>
+function Assert-SameFiles([string]$Directory, $Listing) {
+    $marker = Join-Path $Directory $InstallMarker
+    if (-not (Test-Path -LiteralPath $marker)) { return }
+    try { $installed = Get-Field (ConvertFrom-CatalogText ([System.IO.File]::ReadAllText($marker))) 'files' } catch { return }
+    foreach ($file in $Listing.Files) {
+        if ((Get-Field $installed $file.Key) -cne $file.Sha256) {
+            Stop-Install "the catalog lists other files as $HostId@$($Listing.Version) than are installed as it" 'nothing was changed: install from the catalog it came from, or from one that gives the changed files a version number of their own'
+        }
+    }
+}
+
 function Install-HostBuild([string]$Cache, [string]$Catalog, [string]$Platform) {
     $listing = Get-HostFiles $Catalog $Platform
     $directory = Join-Path $Cache "bundles\$HostId\$($listing.Version)"
+    Assert-SameFiles $directory $listing
     foreach ($file in $listing.Files) {
         $target = Join-Path $directory ($file.Key -replace '/', '\')
         if (Test-Sha256 $target $file.Sha256) { continue }

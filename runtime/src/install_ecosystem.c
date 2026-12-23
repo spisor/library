@@ -12,6 +12,7 @@
 #include "file_times.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
+#include "install_gate.h"
 #include "install_hosts.h"
 #include "install_items.h"
 #include "install_references.h"
@@ -396,12 +397,10 @@ static int starts_javascript(const ecosystem *install, const cJSON *background) 
 }
 
 /**
- * @implNote A language's host and forebay-library come only with a plugin written in that language, and Node only
- * with something this install would start on it. forebay-library comes with every language host because any plugin
- * it runs may consume the services the host offers from it. Node is acquired after the hosts' hints are written, since
- * the host.json of each, which its hint names, carries the Node pin.
+ * @implNote A language's host and forebay-library come only with a plugin written in that language. forebay-library comes with every language host because any plugin
+ * it runs may consume the services the host offers from it.
  */
-static int install_language_hosts(ecosystem *install, const cJSON *background) {
+static int install_language_hosts(ecosystem *install) {
     static const char *const library_ids[1] = {RUNTIME_FOREBAY_LIBRARY_ID};
     cJSON *languages = hosted_languages(install);
     int installed = languages != NULL &&
@@ -412,7 +411,14 @@ static int install_language_hosts(ecosystem *install, const cJSON *background) {
         installed = runtime_install_language_host(&items, language->valuestring);
     }
     cJSON_Delete(languages);
-    return installed && (!starts_javascript(install, background) || runtime_install_acquire_javascript(&install->run));
+    return installed;
+}
+
+/** Has the next start boot what this install stored, then acquires Node, whose pin the hosts hinted now carry. */
+static int switch_to_stored(ecosystem *install, const cJSON *background) {
+    runtime_install_items items = items_of(install);
+    return runtime_install_switch_hints(&items) &&
+           (!starts_javascript(install, background) || runtime_install_acquire_javascript(&install->run));
 }
 
 /** Reports that two interface items or more are listed and none is chosen, naming each; 0 when memory runs out. */
@@ -477,18 +483,22 @@ static int record_run_taken(ecosystem *install) {
 static int install_all(ecosystem *install, const cJSON *sources, cJSON **refusal) {
     static const char *const host_ids[1] = {RUNTIME_ECOSYSTEM_HOST_ID};
     static const char *const library_ids[1] = {RUNTIME_LIBRARY_ID};
-    if (!read_catalog(install, sources, refusal) || !runtime_install_resolve_applications(&install->run, refusal)) {
+    install->values = read_catalog(install, sources, refusal)
+                          ? runtime_install_settings_values(&install->settings, 1, 1, refusal)
+                          : NULL;
+    if (install->values == NULL || !runtime_may_install(&install->run, install->values, refusal) ||
+        !runtime_install_resolve_applications(&install->run, refusal)) {
         return 0;
     }
-    install->values = runtime_install_settings_values(&install->settings, 1, 1, refusal);
-    if (install->values == NULL || !install_pinned(install, host_ids, 1, "host") ||
+    install->run.hints = cJSON_CreateObject();
+    if (install->run.hints == NULL || !install_pinned(install, host_ids, 1, "host") ||
         !install_pinned(install, library_ids, 1, "library") || !install_plugins(install) ||
         !record_sources(install, sources) || !register_ecosystem_host(install)) {
         return 0;
     }
     cJSON *background = runtime_install_loaders(&install->run);
-    int done = background != NULL && install_language_hosts(install, background) && install_interface(install) &&
-               record_run_taken(install);
+    int done = background != NULL && install_language_hosts(install) && install_interface(install) &&
+               switch_to_stored(install, background) && record_run_taken(install);
     cJSON_Delete(background);
     return done;
 }
@@ -561,6 +571,7 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     }
     cJSON_Delete(install.running);
     cJSON_Delete(install.run.required_plugins);
+    cJSON_Delete(install.run.hints);
     cJSON_Delete(install.values);
     cJSON_Delete(install.run.catalog);
     spisor_memory_release(install.home);

@@ -2,6 +2,7 @@
 #include "allocation.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "cache_marker.h"
 #include "cache_plan.h"
@@ -10,6 +11,10 @@
 #include "spisor/file.h"
 
 #define UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
+
+#define OTHER_FILES_FIX                                                                                                \
+    "nothing was changed: install from the catalog it came from, or from one that gives the changed files a version "  \
+    "number of their own"
 
 typedef struct install_record {
     cJSON *fetched;
@@ -110,6 +115,44 @@ void runtime_cache_free_installation(runtime_cache_installation *installation) {
     spisor_memory_release(installation);
 }
 
+static int lists_the_files(const runtime_cache_plan *plan, const cJSON *hashes) {
+    int listed = (size_t)cJSON_GetArraySize(hashes) == plan->count;
+    for (size_t index = 0; listed && index < plan->count; index++) {
+        const cJSON *installed = cJSON_GetObjectItemCaseSensitive(hashes, plan->placements[index].key);
+        const cJSON *offered = cJSON_GetObjectItemCaseSensitive(plan->placements[index].reference, "sha256");
+        listed = installed != NULL && strcmp(installed->valuestring, offered->valuestring) == 0;
+    }
+    return listed;
+}
+
+/** 0 with *refusal set when what plan places is installed with other files, or with it NULL when memory runs out. */
+static int is_plan_as_installed(const runtime_cache_plan *plan, const char *id, const char *version, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *hashes = runtime_cache_marked_hashes(plan->directory, &out_of_memory);
+    int same = !out_of_memory && (hashes == NULL || lists_the_files(plan, hashes));
+    cJSON_Delete(hashes);
+    if (!same && !out_of_memory) {
+        const char *parts[5] = {"the catalog lists other files as ", id, "@", version, " than are installed as it"};
+        *refusal = runtime_cache_refusal(parts, 5, OTHER_FILES_FIX);
+    }
+    return same;
+}
+
+int runtime_cache_is_as_installed(const char *cache, const char *id, const cJSON *item, const char *version,
+                                  const char *platform, cJSON **refusal) {
+    runtime_cache_plan plan;
+    *refusal = NULL;
+    if (!runtime_cache_plan_install(cache, id, item, version, platform, &plan, refusal)) {
+        int is_unplanned = *refusal != NULL;
+        cJSON_Delete(*refusal);
+        *refusal = NULL;
+        return is_unplanned;
+    }
+    int same = is_plan_as_installed(&plan, id, version, refusal);
+    runtime_cache_free_plan(&plan);
+    return same;
+}
+
 static int store_planned(runtime_cache_installation *installation, cJSON **refusal) {
     install_record *record = &installation->record;
     *record = (install_record){cJSON_CreateArray(), cJSON_CreateArray(), cJSON_CreateObject(), cJSON_CreateObject()};
@@ -135,7 +178,7 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
         spisor_memory_release(installation);
         return NULL;
     }
-    if (!store_planned(installation, refusal)) {
+    if (!is_plan_as_installed(&installation->plan, id, version, refusal) || !store_planned(installation, refusal)) {
         runtime_cache_free_installation(installation);
         return NULL;
     }

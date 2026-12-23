@@ -94,40 +94,63 @@ static int same_source(const cJSON *left, const cJSON *right) {
            strcmp(left_value, right_value) == 0;
 }
 
-/** Whether entries, read as catalog.sources reads a list, names source; -1 when memory runs out. */
-static int is_listed(const cJSON *entries, const cJSON *source) {
+/** The sources entries name, as catalog.sources reads a list; NULL when memory runs out. */
+static cJSON *read_sources(const cJSON *entries) {
     cJSON *settings = cJSON_CreateObject();
     cJSON *catalog = settings == NULL ? NULL : cJSON_AddObjectToObject(settings, "catalog");
-    if (catalog == NULL || !runtime_install_copy_into(catalog, "sources", entries)) {
-        cJSON_Delete(settings);
-        return -1;
-    }
-    cJSON *read = runtime_catalog_sources(settings);
-    cJSON_Delete(settings);
-    int listed = read == NULL ? -1 : 0;
-    const cJSON *sources = cJSON_GetObjectItemCaseSensitive(read, "sources");
-    for (const cJSON *listed_source = sources == NULL ? NULL : sources->child; listed == 0 && listed_source != NULL;
-         listed_source = listed_source->next) {
-        listed = same_source(listed_source, source);
-    }
+    cJSON *read = catalog == NULL || !runtime_install_copy_into(catalog, "sources", entries)
+                      ? NULL
+                      : runtime_catalog_sources(settings);
+    cJSON *sources = cJSON_DetachItemFromObjectCaseSensitive(read, "sources");
     cJSON_Delete(read);
-    return listed;
+    cJSON_Delete(settings);
+    return sources;
 }
 
-static int append_to(const runtime_install_settings *settings, const char *layer, const cJSON *base, const cJSON *source,
-                     cJSON **refusal) {
-    int listed = is_listed(base, source);
-    if (listed != 0) {
-        return listed == 1;
-    }
-    cJSON *entries = cJSON_Duplicate(base, 1);
-    cJSON *copy = cJSON_Duplicate(source, 1);
-    if (entries == NULL || copy == NULL || !cJSON_AddItemToArray(entries, copy)) {
+/** Whether entry alone names source; -1 when memory runs out. */
+static int is_entry_of(const cJSON *entry, const cJSON *source) {
+    cJSON *alone = cJSON_CreateArray();
+    cJSON *copy = cJSON_Duplicate(entry, 1);
+    if (alone == NULL || copy == NULL || !cJSON_AddItemToArray(alone, copy)) {
         cJSON_Delete(copy);
-        cJSON_Delete(entries);
-        return 0;
+        cJSON_Delete(alone);
+        return -1;
     }
-    return runtime_install_settings_set(settings, SOURCES_KEY, entries, layer, refusal);
+    cJSON *read = read_sources(alone);
+    int is_entry = read == NULL ? -1 : same_source(read->child, source);
+    cJSON_Delete(read);
+    cJSON_Delete(alone);
+    return is_entry;
+}
+
+/** source, then every entry that does not name it; NULL when memory runs out. */
+static cJSON *with_first(const cJSON *entries, const cJSON *source) {
+    cJSON *sources = cJSON_CreateArray();
+    cJSON *first = cJSON_Duplicate(source, 1);
+    int built = sources != NULL && first != NULL && cJSON_AddItemToArray(sources, first);
+    if (!built) {
+        cJSON_Delete(first);
+    }
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, entries) {
+        int is_source = built ? is_entry_of(entry, source) : -1;
+        cJSON *copy = is_source == 0 ? cJSON_Duplicate(entry, 1) : NULL;
+        built = is_source == 1 || (copy != NULL && cJSON_AddItemToArray(sources, copy));
+        if (!built) {
+            cJSON_Delete(copy);
+            break;
+        }
+    }
+    if (!built) {
+        cJSON_Delete(sources);
+        return NULL;
+    }
+    return sources;
+}
+
+static int put_first(const runtime_install_settings *settings, const char *layer, const cJSON *base,
+                     const cJSON *source, cJSON **refusal) {
+    return runtime_install_settings_set(settings, SOURCES_KEY, with_first(base, source), layer, refusal);
 }
 
 static int is_local(const cJSON *source) {
@@ -141,24 +164,24 @@ static int record_one(const runtime_install_settings *settings, const cJSON *sou
     cJSON *empty = cJSON_CreateArray();
     int recorded = empty != NULL;
     if (recorded && is_local(source)) {
-        recorded = append_to(settings, "application", application != NULL ? application : merged, source, refusal);
+        recorded = put_first(settings, "application", application != NULL ? application : merged, source, refusal);
     } else if (recorded) {
-        recorded = append_to(settings, "portable", portable != NULL ? portable : empty, source, refusal) &&
-                   (application == NULL || append_to(settings, "application", application, source, refusal));
+        recorded = put_first(settings, "portable", portable != NULL ? portable : empty, source, refusal) &&
+                   (application == NULL || put_first(settings, "application", application, source, refusal));
     }
     cJSON_Delete(empty);
     return recorded;
 }
 
-static int record_unlisted(const runtime_install_settings *settings, const cJSON *source, cJSON **refusal) {
+static int record_source(const runtime_install_settings *settings, const cJSON *source, cJSON **refusal) {
     cJSON *merged = runtime_install_settings_values(settings, 1, 1, refusal);
     cJSON *application = merged == NULL ? NULL : runtime_install_settings_values(settings, 1, 0, refusal);
     cJSON *portable = application == NULL ? NULL : runtime_install_settings_values(settings, 0, 1, refusal);
     cJSON *empty = cJSON_CreateArray();
     const cJSON *merged_list = listed_in(merged);
-    int listed = portable == NULL || empty == NULL ? -1 : is_listed(merged_list == NULL ? empty : merged_list, source);
-    int recorded = listed == 1 || (listed == 0 && record_one(settings, source, merged_list == NULL ? empty : merged_list,
-                                                             listed_in(application), listed_in(portable), refusal));
+    int recorded = portable != NULL && empty != NULL &&
+                   record_one(settings, source, merged_list == NULL ? empty : merged_list, listed_in(application),
+                              listed_in(portable), refusal);
     cJSON_Delete(empty);
     cJSON_Delete(portable);
     cJSON_Delete(application);
@@ -166,11 +189,30 @@ static int record_unlisted(const runtime_install_settings *settings, const cJSON
     return recorded;
 }
 
-int runtime_install_record_sources(const runtime_install_settings *settings, const cJSON *sources, cJSON **refusal) {
-    for (const cJSON *source = sources->child; source != NULL; source = source->next) {
-        if (!record_unlisted(settings, source, refusal)) {
-            return 0;
-        }
+/** Whether the merged settings list sources first, in their order; -1 with *refusal set, or NULL out of memory. */
+static int are_first(const runtime_install_settings *settings, const cJSON *sources, cJSON **refusal) {
+    cJSON *merged = runtime_install_settings_values(settings, 1, 1, refusal);
+    cJSON *empty = cJSON_CreateArray();
+    const cJSON *entries = listed_in(merged);
+    cJSON *read = merged == NULL || empty == NULL ? NULL : read_sources(entries == NULL ? empty : entries);
+    const cJSON *listed = read == NULL ? NULL : read->child;
+    int first = read == NULL ? -1 : 1;
+    const cJSON *source;
+    cJSON_ArrayForEach(source, sources) {
+        first = first == 1 ? listed != NULL && same_source(listed, source) : first;
+        listed = listed == NULL ? NULL : listed->next;
     }
-    return 1;
+    cJSON_Delete(read);
+    cJSON_Delete(empty);
+    cJSON_Delete(merged);
+    return first;
+}
+
+int runtime_install_record_sources(const runtime_install_settings *settings, const cJSON *sources, cJSON **refusal) {
+    int first = are_first(settings, sources, refusal);
+    int recorded = first != -1;
+    for (int index = cJSON_GetArraySize(sources) - 1; first == 0 && recorded && index >= 0; index--) {
+        recorded = record_source(settings, cJSON_GetArrayItem(sources, index), refusal);
+    }
+    return recorded;
 }

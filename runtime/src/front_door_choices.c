@@ -39,7 +39,7 @@ static const char *version_to_run(const cJSON *versions, const char *pin) {
     return newest;
 }
 
-/** Whether the manifest of plugin id at version declares it a front door; 0 with *out_of_memory set when memory runs out. */
+/** Whether the manifest of plugin id at version declares it a front door; 0 with *out_of_memory set out of memory. */
 static int is_front_door(const char *cache, const char *id, const char *version, int *out_of_memory) {
     cJSON *plugin = cJSON_CreateObject();
     cJSON *located = plugin == NULL || cJSON_AddStringToObject(plugin, id, version) == NULL

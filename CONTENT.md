@@ -1109,9 +1109,22 @@ runs. Each reads the catalog it is given, fetches the latest `spisor-host` build
 (the `spisor-host` executable, `spisor-boot`, and on Windows `runtime-launcher.exe`) into
 `<cache>/bundles/spisor-host/<version>/`, every file checked against its size and SHA-256, and runs
 that `spisor-host install --catalog=<catalog>` with the rest of its arguments, which installs
-everything else. A file already there with its hash is not fetched again. They need only what each
+everything else. A file already there with its hash is not fetched again. **A version number never stands for two
+contents**: a version that was installed whole and that the catalog lists with other files is refused before anything is
+stored, by the scripts for `spisor-host` and by `spisor-host install` for every item of the catalog; one whose bytes on
+disk changed is repaired. So every change of an item's files needs a new version number, and a build that did not change is
+listed with the files it had. They need only what each
 OS ships: curl, `sha256sum` or `shasum`, and awk on macOS and Linux (a Linux without curl is told to
 install it), PowerShell on Windows.
+
+A new set is stored beside the installed one, each version in its own folder, and nothing boots it until all of it is
+there: only then are the boot hints written, one after the other, and every host hinted before boots the same `runtime` from
+then on, one the catalog does not list too. When a part could not be stored the installed set stays in use, and the
+report says so. The processes of one state share its records, and no version reads what an older one wrote, so an install
+that would replace `spisor-host` or `runtime` is refused while anything of the state runs, naming the loaders whose
+windows are to be closed (`runtime/src/install_gate.h`); it sees them by their run records, which a running process
+stamps. One that replaces neither, as for another plugin, installs beside open windows. The catalog installed from is put
+first in `catalog.sources`, since an earlier source wins an item and the next update would else go back to an older one.
 
 No catalog is published yet, so a run without one is refused. Pass a local one built by
 `spisor-host catalog build`:

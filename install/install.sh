@@ -404,6 +404,17 @@ fetch_verified() {
   TEMPORARY=''
 }
 
+# A version number never stands for two contents: what is installed whole is never overwritten by other files.
+refuse_other_files() {
+  marker="$VERSION_DIRECTORY/.installed.json"
+  [ -f "$marker" ] || return 0
+  while IFS="$tab" read -r key url sha256 size; do
+    LISTED="\"$key\": \"$sha256\"" awk 'index($0, ENVIRON["LISTED"]) { found = 1 } END { exit !found }' "$marker" || refuse "the catalog lists other files as $HOST_ID@$HOST_VERSION than are installed as it" 'nothing was changed: install from the catalog it came from, or from one that gives the changed files a version number of their own'
+  done <<EOF
+$files
+EOF
+}
+
 fetch_host() {
   read_catalog_index
   listing=$(INDEX_FILE=$INDEX CATALOG=$CATALOG LC_ALL=C awk -v remote="$REMOTE" -v directory="${CATALOG_ROOT:-}" -v host="$HOST_ID" -v platform="$PLATFORM" \
@@ -414,6 +425,7 @@ fetch_host() {
   HOST_VERSION=${listing%%"$newline"*}
   files=${listing#*"$newline"}
   VERSION_DIRECTORY="$CACHE/bundles/$HOST_ID/$HOST_VERSION"
+  refuse_other_files
   while IFS="$tab" read -r key url sha256 size; do
     [ "$REMOTE" = 1 ] || url="$CATALOG_DIRECTORY/$url"
     target="$VERSION_DIRECTORY/$key"

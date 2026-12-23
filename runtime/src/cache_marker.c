@@ -68,7 +68,7 @@ static cJSON *recorded_hashes(const char *path, int *out_of_memory) {
     return hashes;
 }
 
-static cJSON *hashes_in(const char *directory, int *out_of_memory) {
+cJSON *runtime_cache_marked_hashes(const char *directory, int *out_of_memory) {
     char *path = marker_path(directory);
     cJSON *hashes = path == NULL ? NULL : recorded_hashes(path, out_of_memory);
     *out_of_memory = path == NULL || *out_of_memory;
@@ -78,7 +78,7 @@ static cJSON *hashes_in(const char *directory, int *out_of_memory) {
 
 runtime_cache_presence runtime_cache_has_marker(const char *directory) {
     int out_of_memory = 0;
-    cJSON *hashes = hashes_in(directory, &out_of_memory);
+    cJSON *hashes = runtime_cache_marked_hashes(directory, &out_of_memory);
     runtime_cache_presence presence = out_of_memory     ? RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY
                                       : hashes != NULL ? RUNTIME_CACHE_PRESENT
                                                        : RUNTIME_CACHE_NOT_PRESENT;
@@ -117,7 +117,7 @@ static runtime_cache_presence names_present_files(const char *directory, const c
 
 runtime_cache_presence runtime_cache_has_files(const char *directory) {
     int out_of_memory = 0;
-    cJSON *hashes = hashes_in(directory, &out_of_memory);
+    cJSON *hashes = runtime_cache_marked_hashes(directory, &out_of_memory);
     runtime_cache_presence presence = out_of_memory ? RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY
                                       : hashes == NULL
                                           ? RUNTIME_CACHE_NOT_PRESENT

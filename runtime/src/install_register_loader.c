@@ -20,6 +20,7 @@ cJSON *runtime_install_register_loader(const cJSON *places, const cJSON *environ
                                NULL,
                                NULL,
                                NULL,
+                               NULL,
                                NULL};
     *refusal = NULL;
     if (run.portable == NULL || run.state == NULL || run.cache == NULL || !cJSON_IsObject(environment) || id == NULL ||

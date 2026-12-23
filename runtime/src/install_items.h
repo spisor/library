@@ -30,10 +30,18 @@ int runtime_install_pinned(runtime_install_items *items, const char *const *ids,
 
 /**
  * Records the libraries, at the versions running holds, and the host version the next start of host_id boots, when
- * running holds that host; 0 only when memory runs out, a refused write being reported.
+ * running holds that host; 0 only when memory runs out, a refused write being reported. A run that collects its hints
+ * writes none here.
  */
 int runtime_install_write_hint(runtime_install_items *items, const char *host_id, const char *const *libraries,
                                size_t count);
+
+/**
+ * Writes the hints the run collected, and has every other host hinted before boot the same libraries, so that no two
+ * processes of a session run different ones. Where a set was installed before and part of the new one could not be
+ * stored, it writes none and reports that the installed set stays. 0 only when memory runs out.
+ */
+int runtime_install_switch_hints(runtime_install_items *items);
 
 /**
  * Installs language's host item `<language>-host` for spisor-host and hints it with the runtime and forebay-library
