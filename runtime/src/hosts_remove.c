@@ -79,15 +79,13 @@ static spisor_status remove_holders(const removal *request) {
     return removed;
 }
 
-/** Deletes the host's boot hint, so the sweep no longer keeps the libraries it names; OK when none is left. */
+/** Takes the host out of the active set, so the sweep no longer keeps the libraries it names; OK when none is left. */
 static spisor_status remove_boot_hint(const removal *request) {
     char *problem = NULL;
-    char *hint = runtime_boot_hint_path(request->cache, request->id, &problem);
-    spisor_status removed = hint != NULL      ? removed_entry(runtime_remove_file_entry(hint))
-                            : problem == NULL ? SPISOR_OUT_OF_MEMORY
-                                              : SPISOR_REFUSED;
+    spisor_status removed = runtime_forget_boot_hint(request->cache, request->id, &problem) ? SPISOR_OK
+                            : problem == NULL                                              ? SPISOR_OUT_OF_MEMORY
+                                                                                           : SPISOR_REFUSED;
     spisor_memory_release(problem);
-    spisor_memory_release(hint);
     return removed;
 }
 

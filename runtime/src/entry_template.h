@@ -8,7 +8,9 @@ typedef struct runtime_entry_values {
     const char *loader_id;
     const char *boot;
     const char *booted_host;
+    /** The record of what is in use, where the front door's language host stands under `hosts` as language_host. */
     const char *hint;
+    const char *language_host;
     const char *bundles;
 } runtime_entry_values;
 

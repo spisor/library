@@ -1,6 +1,7 @@
 #include "host_fixture.h"
 #include "host_output.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #include "holders.h"
 #include "processes.h"
@@ -69,7 +70,7 @@ static void refuses_a_swept_version_with_the_reinstall_fix(void) {
 static void refuses_with_the_reinstall_fix_when_there_is_no_hint_never_guessing_a_version(void) {
     host_world world;
     install_boot_world(&world, "no-hint");
-    write_in(world.base.cache, "hosts/spisor-host.json", "{ not json");
+    record_hint(world.base.cache, "spisor-host", "{ not json");
     program run;
     const char *arguments[] = {"spisor-host", "status", NULL};
     CHECK(run_boot(&world, &run, arguments) == 1);
@@ -130,7 +131,7 @@ static void exits_with_the_code_refused_exit_names_for_its_own_refusal_and_for_w
     CHECK(run_boot(&world, &run, booted) == 3);
     expect_contains(run.err, "interface", "the booted host's refusal is printed");
     program_free(&run);
-    write_in(world.base.cache, "hosts/spisor-host.json", "{ not json");
+    record_hint(world.base.cache, "spisor-host", "{ not json");
     const char *own[] = {"spisor-host", "--refused-exit", "3", "status", NULL};
     CHECK(run_boot(&world, &run, own) == 3);
     expect_contains(run.err, "no host version is recorded for spisor-host", "the stub's own refusal");
@@ -159,10 +160,10 @@ static void update_twice_under_a_running_launch(host_world *world) {
     char *first = runtime_joined(world->base.cache, "bundles/spisor-host/1.0.0");
     char *second = runtime_joined(world->base.cache, "bundles/spisor-host/2.0.0");
     copy_tree(first, second);
-    cJSON *hint = json_in(world->base.cache, "hosts/spisor-host.json");
+    cJSON *hint = recorded_hint(world->base.cache, "spisor-host");
     cJSON_ReplaceItemInObjectCaseSensitive(hint, "host", cJSON_CreateString("2.0.0"));
     char *text = cJSON_PrintUnformatted(hint);
-    write_in(world->base.cache, "hosts/spisor-host.json", text);
+    record_hint(world->base.cache, "spisor-host", text);
     char *references = runtime_joined(world->base.state, "bundles/spisor-host.json");
     CHECK(runtime_remove_file_entry(references) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(references);

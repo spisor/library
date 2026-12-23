@@ -46,7 +46,7 @@ static int is_checked_host(const char *cache, const char *host_id, cJSON **refus
     }
     if (!runtime_is_plain_host_id(host_id)) {
         char *problem = NULL;
-        spisor_memory_release(runtime_boot_hint_path(cache, host_id, &problem));
+        (void)runtime_is_hintable(cache, host_id, &problem);
         refuse_problem(problem, RUNTIME_PLAIN_HOST_ID_FIX, refusal);
         return 0;
     }

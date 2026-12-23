@@ -30,6 +30,7 @@
 #include "registry.h"
 #include "run_records.h"
 #include "service_scratch.h"
+#include "recorded_hints.h"
 
 #define HOST_ID "fixture-host"
 #ifdef _WIN32
@@ -616,17 +617,12 @@ static void deletes_the_boot_hint_of_the_host_and_leaves_another_hosts(void) {
     CHECK(runtime_write_boot_hint(place.cache, HOST_ID, libraries, "1.0.0", &problem));
     CHECK(runtime_write_boot_hint(place.cache, "other-host", libraries, "1.0.0", &problem));
     cJSON_Delete(libraries);
-    char *hint = runtime_boot_hint_path(place.cache, HOST_ID, &problem);
-    char *other = runtime_boot_hint_path(place.cache, "other-host", &problem);
-    CHECK(hint != NULL && spisor_probe_file(hint) == SPISOR_FILE_PRESENT && other != NULL);
+    CHECK(has_hint(place.cache, HOST_ID));
     catalog_answer answer = remove_host(&place, HOST_ID);
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
-    CHECK(spisor_probe_file(hint) != SPISOR_FILE_PRESENT);
-    CHECK(spisor_probe_file(other) == SPISOR_FILE_PRESENT);
+    CHECK(!has_hint(place.cache, HOST_ID) && has_hint(place.cache, "other-host"));
     spisor_memory_release(problem);
-    spisor_memory_release(other);
-    spisor_memory_release(hint);
     discard(&place);
 }
 

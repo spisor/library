@@ -8,6 +8,7 @@
 #include "session/session_world.h"
 #include "runtime/session.h"
 #include "text_copy.h"
+#include "recorded_hints.h"
 
 #define KEEPER_WORD "session"
 #define RESTARTS 40
@@ -107,7 +108,7 @@ static void expect_runs(const server *opened, int expected, const char *label) {
 
 /** The runtime binary a layer of c is hinted to load. */
 static char *hinted_runtime(const host_world *world) {
-    cJSON *hint = json_in(world->base.cache, "hosts/c-host.json");
+    cJSON *hint = recorded_hint(world->base.cache, "c-host");
     const cJSON *libraries = cJSON_GetObjectItemCaseSensitive(hint, "libraries");
     char *binary = spisor_copy_text(text_at(cJSON_GetObjectItemCaseSensitive(libraries, "runtime"), "binary"));
     cJSON_Delete(hint);

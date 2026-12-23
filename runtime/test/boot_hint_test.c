@@ -1,5 +1,6 @@
 #include "updates_fixture.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #include "cache_place.h"
 #include "hosts_lock.h"
@@ -175,7 +176,7 @@ static void expect_refused_folder(const char *const *files, size_t count, const 
     char *folder = library_folder("runtime", "0.1.0", "linux-x64");
     expect_cache_refusal(written, SPISOR_REFUSED, folder, label);
     expect_fix(written, REINSTALL_FIX, label);
-    CHECK(!exists_in(cache, "hosts/spisor-host.json"));
+    CHECK(!has_hint(cache, "spisor-host"));
     cJSON_Delete(written.tree);
     spisor_memory_release(folder);
 }
@@ -218,7 +219,7 @@ static void it_refuses_a_library_folder_whose_binary_is_a_symlink(void) {
     if (create_link_or_skip(link, target)) {
         catalog_answer written = write_hint_on(HOST, "{\"runtime\":\"0.1.0\"}", "1.0.0", "linux-x64");
         expect_cache_refusal(written, SPISOR_REFUSED, folder, "a symlink is no binary");
-        CHECK(!exists_in(cache, "hosts/spisor-host.json"));
+        CHECK(!has_hint(cache, "spisor-host"));
         cJSON_Delete(written.tree);
     }
     spisor_memory_release(link);

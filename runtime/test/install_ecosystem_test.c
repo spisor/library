@@ -1,6 +1,7 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
 #include "hooks.h"
+#include "recorded_hints.h"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -70,7 +71,7 @@ static void installs_the_host_the_runtime_and_the_defaults_and_records_them(void
     cJSON *references = json_in(base.state, "bundles/spisor-host.json");
     expect_member(references, "run",
                   "{\"spisor-host\":\"1.0.0\",\"runtime\":\"0.1.0\",\"announcer\":\"1.0.0\",\"viewer\":\"1.0.0\",\"forebay-library\":\"0.1.2\",\"fixture-one-host\":\"1.0.0\"}", "run");
-    cJSON *hint = json_in(base.cache, "hosts/spisor-host.json");
+    cJSON *hint = recorded_hint(base.cache, "spisor-host");
     cJSON *versions = hinted_versions(hint);
     expect_json(versions, "{\"libraries\":{\"runtime\":\"0.1.0\"},\"host\":\"1.0.0\"}", "boot hint");
     cJSON_Delete(versions);
@@ -112,7 +113,7 @@ static void records_the_binary_of_a_declared_c_library_in_the_boot_hint(void) {
     list_plugin(&base, "viewer", "1.0.0", "fixture-one");
     write_catalog(&base);
     cJSON_Delete(install_defaults(&base, ""));
-    cJSON *hint = json_in(base.cache, "hosts/spisor-host.json");
+    cJSON *hint = recorded_hint(base.cache, "spisor-host");
     const char *directory = text_at(value_at(hint, "libraries/runtime"), "directory");
     const char *binary = text_at(value_at(hint, "libraries/runtime"), "binary");
     char *expected = directory == NULL ? NULL : runtime_joined(directory, runtime_binary_name());
@@ -182,7 +183,7 @@ static void honours_a_pin_on_the_runtime_and_records_it_for_the_next_start(void)
     set_portable(&base, "plugins.runtime.pin", cJSON_CreateString("0.0.9"));
     cJSON *report = install_defaults(&base, "");
     expect_member(report, "installed", "[{\"id\":\"runtime\",\"version\":\"0.0.9\"}]", "pinned runtime");
-    cJSON *hint = json_in(base.cache, "hosts/spisor-host.json");
+    cJSON *hint = recorded_hint(base.cache, "spisor-host");
     cJSON *versions = hinted_versions(hint);
     expect_member(versions, "libraries", "{\"runtime\":\"0.0.9\"}", "hinted runtime");
     cJSON_Delete(versions);
@@ -312,8 +313,8 @@ static void install_and_list_newer(install_base *base) {
     write_catalog(base);
 }
 
-static void expect_hint(const install_base *base, const char *rest, const char *expected, const char *label) {
-    cJSON *hint = json_in(base->cache, rest);
+static void expect_hint(const install_base *base, const char *host, const char *expected, const char *label) {
+    cJSON *hint = recorded_hint(base->cache, host);
     cJSON *versions = hinted_versions(hint);
     expect_json(versions, expected, label);
     cJSON_Delete(versions);
@@ -334,7 +335,7 @@ static void refuses_other_files_under_an_installed_version_having_changed_nothin
     expect_refused(install_with(&base, "{}", NULL), "viewer@1.0.0", "other files under viewer 1.0.0");
     snprintf(library, sizeof library, "libraries/runtime/0.2.0/%s/library.bin", runtime_platform_key());
     CHECK(!exists_in(base.cache, library) && !exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
-    expect_hint(&base, "hosts/spisor-host.json", OLD_HOST_HINT, "the old set still boots");
+    expect_hint(&base, "spisor-host", OLD_HOST_HINT, "the old set still boots");
     char *manifest = text_in(base.cache, "bundles/viewer/1.0.0/plugin.json");
     CHECK(manifest != NULL && strstr(manifest, "rebuilt") == NULL);
     spisor_memory_release(manifest);
@@ -357,12 +358,12 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
     open_a_window(&base);
     expect_refused(install_with(&base, "{}", NULL), "still running: some-loader", "an install beside an open window");
     CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
-    expect_hint(&base, "hosts/spisor-host.json", OLD_HOST_HINT, "the window's set still boots");
+    expect_hint(&base, "spisor-host", OLD_HOST_HINT, "the window's set still boots");
     char *record = runtime_joined(base.state, "bundles/runs/some-loader/window.json");
     spisor_remove_file_in_place(record);
     spisor_memory_release(record);
     cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "once it is closed"));
-    expect_hint(&base, "hosts/spisor-host.json", NEW_HOST_HINT, "the new set boots");
+    expect_hint(&base, "spisor-host", NEW_HOST_HINT, "the new set boots");
     finish_install_base(&base);
 }
 
@@ -390,8 +391,8 @@ static void has_every_host_boot_the_new_set_and_keeps_the_old_one(void) {
     cJSON_DeleteItemFromObjectCaseSensitive(base.items, "viewer");
     write_catalog(&base);
     cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a catalog without the language's host"));
-    expect_hint(&base, "hosts/spisor-host.json", NEW_HOST_HINT, "spisor-host");
-    expect_hint(&base, "hosts/fixture-one-host.json",
+    expect_hint(&base, "spisor-host", NEW_HOST_HINT, "spisor-host");
+    expect_hint(&base, "fixture-one-host",
                 "{\"libraries\":{\"runtime\":\"0.2.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}",
                 "a host the catalog does not list");
     snprintf(library, sizeof library, "libraries/runtime/0.1.0/%s/library.bin", runtime_platform_key());
@@ -413,8 +414,8 @@ static void keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored(vo
     CHECK(unavailable != NULL && strstr(unavailable, "the installed ones stay in use") != NULL);
     cJSON_free(unavailable);
     cJSON_Delete(report);
-    expect_hint(&base, "hosts/spisor-host.json", OLD_HOST_HINT, "spisor-host stays");
-    expect_hint(&base, "hosts/fixture-one-host.json",
+    expect_hint(&base, "spisor-host", OLD_HOST_HINT, "spisor-host stays");
+    expect_hint(&base, "fixture-one-host",
                 "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}",
                 "the language's host stays");
     finish_install_base(&base);
@@ -675,7 +676,7 @@ static void acquires_the_javascript_runtime_and_its_host_for_a_javascript_plugin
     CHECK(javascript != NULL && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(javascript, "fetched")) &&
           spisor_probe_file(text_at(javascript, "executable")) == SPISOR_FILE_PRESENT);
     check_text(text_at(javascript, "version"), "1.2.3", "the version typescript-host's host.json pins");
-    cJSON *hint = json_in(base.cache, "hosts/typescript-host.json");
+    cJSON *hint = recorded_hint(base.cache, "typescript-host");
     cJSON *versions = hinted_versions(hint);
     expect_json(versions, "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}", "typescript-host hint");
     cJSON_Delete(versions);
@@ -726,7 +727,7 @@ static void installs_and_hints_the_catalogs_one_interface(void) {
                          "[\"announcer\",\"fixture-one-host\",\"forebay-library\",\"runtime\",\"spisor-host\","
                          "\"spisor-interface\",\"viewer\"]",
                          "the interface installed with the ecosystem");
-    cJSON *hint = json_in(base.cache, "hosts/spisor-interface.json");
+    cJSON *hint = recorded_hint(base.cache, "spisor-interface");
     check_text(text_at(hint, "host"), "0.1.0", "the interface hinted at its version");
     CHECK(value_at(hint, "libraries/runtime") != NULL);
     cJSON_Delete(hint);
@@ -742,7 +743,7 @@ static void installs_no_interface_when_the_setting_says_none(void) {
     write_catalog(&base);
     set_portable(&base, "interface", cJSON_CreateString("none"));
     cJSON *report = install_defaults(&base, "");
-    CHECK(!exists_in(base.cache, "bundles/spisor-interface") && !exists_in(base.cache, "hosts/spisor-interface.json"));
+    CHECK(!exists_in(base.cache, "bundles/spisor-interface") && !has_hint(base.cache, "spisor-interface"));
     expect_member(report, "unavailable", "[]", "a headless install reports nothing");
     cJSON_Delete(report);
     finish_install_base(&base);
@@ -791,9 +792,9 @@ static void installs_the_interface_and_no_host_item_when_no_plugin_is_enabled(vo
     write_catalog(&base);
     cJSON *report = expect_report(install_with(&base, "{\"defaults\": []}", NULL), "no plugin");
     expect_installed_ids(report, "[\"runtime\",\"spisor-host\",\"spisor-interface\"]", "the interface alone");
-    cJSON *hint = json_in(base.cache, "hosts/spisor-interface.json");
+    cJSON *hint = recorded_hint(base.cache, "spisor-interface");
     check_text(text_at(hint, "host"), "0.1.0", "the interface hinted");
-    CHECK(!exists_in(base.cache, "bundles/fixture-one-host") && !exists_in(base.cache, "hosts/fixture-one-host.json"));
+    CHECK(!exists_in(base.cache, "bundles/fixture-one-host") && !has_hint(base.cache, "fixture-one-host"));
     cJSON_Delete(hint);
     cJSON_Delete(report);
     finish_install_base(&base);
@@ -811,9 +812,9 @@ static void installs_the_host_of_an_enabled_plugin_s_language_and_no_other(void)
     cJSON *report = expect_report(install_with(&base, "{\"defaults\": [\"carved\"]}", NULL), "rust");
     expect_installed_ids(report, "[\"carved\",\"forebay-library\",\"runtime\",\"rust-host\",\"spisor-host\"]",
                          "the rust plugin and its host");
-    cJSON *hint = json_in(base.cache, "hosts/rust-host.json");
+    cJSON *hint = recorded_hint(base.cache, "rust-host");
     check_text(text_at(hint, "host"), "1.0.0", "rust-host hinted");
-    CHECK(!exists_in(base.cache, "bundles/typescript-host") && !exists_in(base.cache, "hosts/typescript-host.json"));
+    CHECK(!exists_in(base.cache, "bundles/typescript-host") && !has_hint(base.cache, "typescript-host"));
     CHECK(!exists_in(base.cache, "bundles/fixture-one-host"));
     cJSON_Delete(hint);
     cJSON_Delete(report);

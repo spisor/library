@@ -9,7 +9,7 @@
 
 #define PATH_LIMIT 128
 #define ROOTS_FIX "start it at {{home}} or {{entryRoot}}, with / between segments and no .. segment, so removal can reverse it"
-#define KNOWN_FIX "use only home, entryRoot, loaderId, boot, bootedHost, hint and bundles, each as {{name}} or {{json:name}}"
+#define KNOWN_FIX "use only home, entryRoot, loaderId, boot, bootedHost, hint, languageHost and bundles, each as {{name}} or {{json:name}}"
 
 static const char *const ROOTS[] = {"{{home}}", "{{entryRoot}}"};
 

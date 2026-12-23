@@ -23,6 +23,7 @@ static const placeholder PLACEHOLDERS[] = {
     {"boot", offsetof(runtime_entry_values, boot)},
     {"bootedHost", offsetof(runtime_entry_values, booted_host)},
     {"hint", offsetof(runtime_entry_values, hint)},
+    {"languageHost", offsetof(runtime_entry_values, language_host)},
     {"bundles", offsetof(runtime_entry_values, bundles)},
 };
 

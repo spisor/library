@@ -331,7 +331,7 @@ static void writes_one_declared_text_file_gone_with_the_directory_it_created(voi
     cJSON_Delete(answer.tree);
     expect_tree(home, "[\"plugins\",\"plugins/spisor-" LOADER_ID ".js\",\"sample.json\"]", "inprocess tree");
     char *source = text_in(home, "plugins/spisor-" LOADER_ID ".js");
-    char *hint = runtime_joined(base.cache, "hosts/typescript-host.json");
+    char *hint = runtime_joined(base.cache, "hosts/spisor-host.json");
     cJSON *quoted = cJSON_CreateString(hint);
     char *hint_json = cJSON_PrintUnformatted(quoted);
     char line[2048];
@@ -363,7 +363,7 @@ static void names_the_hint_of_the_front_doors_language_host(void) {
     }
     cJSON_Delete(answer.tree);
     char *source = text_in(home, "plugins/spisor-" LOADER_ID ".js");
-    char *hint = runtime_joined(base.cache, "hosts/fixture-one-host.json");
+    char *hint = runtime_joined(base.cache, "hosts/spisor-host.json");
     cJSON *quoted = cJSON_CreateString(hint);
     char *hint_json = cJSON_PrintUnformatted(quoted);
     char line[2048];

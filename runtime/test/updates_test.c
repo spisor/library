@@ -1,5 +1,6 @@
 #include "updates_fixture.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #include "fetch_file.h"
 #include "file_times.h"
@@ -327,7 +328,7 @@ static void it_writes_the_boot_hint_only_when_asked_whatever_libraries_it_is_giv
     start_base("hint-asked");
     write_catalog();
     CHECK(apply_hinting(0, none, 0) == SPISOR_OK);
-    CHECK(!exists_in(cache, "hosts/" SPISOR_HOST ".json"));
+    CHECK(!has_hint(cache, SPISOR_HOST));
     CHECK(apply_hinting(1, NULL, 0) == SPISOR_OK);
     expect_hinted_versions(SPISOR_HOST, "{\"libraries\":{},\"host\":\"1.0.0\"}", "a hint naming no library");
     finish_base();
@@ -339,7 +340,7 @@ static void it_refuses_libraries_given_without_the_hint_and_a_flag_other_than_0_
     write_catalog();
     CHECK(apply_hinting(0, libraries, 1) == SPISOR_MALFORMED);
     CHECK(apply_hinting(2, NULL, 0) == SPISOR_MALFORMED);
-    CHECK(!exists_in(cache, "hosts/" SPISOR_HOST ".json"));
+    CHECK(!has_hint(cache, SPISOR_HOST));
     finish_base();
 }
 
@@ -349,7 +350,7 @@ static void it_writes_no_hint_while_a_library_the_host_boots_with_is_not_install
     write_catalog();
     catalog_answer started = apply_booted();
     expect_success(started, "missing library");
-    CHECK(!exists_in(cache, "hosts/" SPISOR_HOST ".json"));
+    CHECK(!has_hint(cache, SPISOR_HOST));
     remove_run_record(started);
     cJSON_Delete(started.tree);
     finish_base();

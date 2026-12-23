@@ -1,11 +1,11 @@
 #include "install_items.h"
+#include "active_set.h"
 #include "allocation.h"
 
 #include <string.h>
 
 #include "boot.h"
 #include "boot_hint.h"
-#include "cache_folders.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
 #include "install_references.h"
@@ -131,15 +131,15 @@ static int collect_earlier(runtime_install_items *items, const char *host_id) {
 
 /** Collects each host hinted before that this run installed nothing of; 0 when memory runs out. */
 static int collect_every_earlier(runtime_install_items *items) {
-    const char *segments[2] = {items->run->cache, "hosts"};
-    cJSON *files = runtime_cache_json_names(segments, 2);
-    int collected = files != NULL;
-    for (cJSON *file = collected ? files->child : NULL; collected && file != NULL; file = file->next) {
-        file->valuestring[strlen(file->valuestring) - strlen(RUNTIME_JSON_EXTENSION)] = 0;
-        collected = cJSON_HasObjectItem(items->run->hints, file->valuestring) ||
-                    collect_earlier(items, file->valuestring);
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(items->run->cache, &out_of_memory);
+    int collected = !out_of_memory;
+    const cJSON *host;
+    cJSON_ArrayForEach(host, cJSON_GetObjectItemCaseSensitive(set, "hosts")) {
+        collected = collected && (cJSON_HasObjectItem(items->run->hints, host->string) ||
+                                  collect_earlier(items, host->string));
     }
-    cJSON_Delete(files);
+    cJSON_Delete(set);
     return collected;
 }
 

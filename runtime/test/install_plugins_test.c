@@ -1,5 +1,6 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -271,26 +272,26 @@ static void no_host_installs_for_spisor_host_alone(void) {
 static void installs_and_hints_the_language_host_a_plugin_needs_only_while_it_has_none(void) {
     install_base base;
     prepare_world(&base, "language-host");
-    CHECK(!exists_in(base.cache, "hosts/fixture-two-host.json"));
+    CHECK(!has_hint(base.cache, "fixture-two-host"));
     plugins_result first = install_one(&base, CLAUDE, "other");
     expect_answered(&first, "the first install");
     expect_json(value_at(first.answer, "installed"), "[\"other\", \"fixture-two-host\"]", "the first install");
     expect_json(value_at(first.answer, "unavailable"), "[]", "the first install's unavailable");
-    cJSON *hint = json_in(base.cache, "hosts/fixture-two-host.json");
+    cJSON *hint = recorded_hint(base.cache, "fixture-two-host");
     expect_json(value_at(hint, "host"), "\"1.0.0\"", "fixture-two-host's hinted version");
     expect_json(value_at(hint, "libraries/runtime/version"), "\"0.1.0\"", "the runtime fixture-two-host runs on");
     expect_json(value_at(hint, "libraries/forebay-library/version"), "\"0.1.2\"", "its forebay-library");
     cJSON *references = json_in(base.state, "bundles/spisor-host.json");
     expect_json(value_at(references, "run/fixture-two-host"), "\"1.0.0\"", "spisor-host's reference to the host");
     expect_session_plugins(&base, CLAUDE, "[\"announcer\", \"other\"]", "claude's next session");
-    char *hint_before = text_in(base.cache, "hosts/fixture-two-host.json");
+    char *hint_before = hint_text_of(base.cache, "fixture-two-host");
     plugins_result second = install_one(&base, CLAUDE, "other");
     expect_answered(&second, "the second install");
     expect_json(second.answer,
                 "{\"installed\": [], \"unavailable\": [], \"cached\": [\"other@2.0.0\"], \"enabled\": [], "
                 "\"javascript\": false}",
                 "the second install answer");
-    expect_same_text(hint_before, text_in(base.cache, "hosts/fixture-two-host.json"), "fixture-two-host's hint");
+    expect_same_text(hint_before, hint_text_of(base.cache, "fixture-two-host"), "fixture-two-host's hint");
     cJSON_Delete(references);
     cJSON_Delete(hint);
     cJSON_Delete(second.answer);
@@ -337,7 +338,7 @@ static void a_language_host_whose_runtime_the_cache_lacks_is_reported_and_never_
     expect_answered(&result, "an install over a stale runtime");
     expect_json(value_at(result.answer, "installed"), "[\"other\"]", "the stale install's installed");
     expect_json(value_at(result.answer, "unavailable"), "[\"fixture-two-host\"]", "the stale install's unavailable");
-    CHECK(!exists_in(base.cache, "hosts/fixture-two-host.json"));
+    CHECK(!has_hint(base.cache, "fixture-two-host"));
     cJSON *references = json_in(base.state, "bundles/spisor-host.json");
     CHECK(value_at(references, "run/fixture-two-host") == NULL);
     cJSON_Delete(references);

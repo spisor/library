@@ -5,6 +5,7 @@
 #include "hosts_call.h"
 #include "spisor/allocation.h"
 #include "updates_fixture.h"
+#include "recorded_hints.h"
 
 #include "host_references.h"
 #include "hosts_start.h"
@@ -463,7 +464,7 @@ static void a_start_writes_no_hint_for_the_registered_host(void) {
     enable_plugin_a();
     catalog_answer started = start_host(1);
     expect_success(started, "no hint");
-    CHECK(!exists_in(cache, "hosts/" TEST_HOST ".json"));
+    CHECK(!has_hint(cache, TEST_HOST));
     cJSON_Delete(started.tree);
     finish_base();
 }

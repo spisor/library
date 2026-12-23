@@ -9,7 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_hint.h"
+#include "install_run.h"
 #include "boot_resolve.h"
 #include "cache_refusal.h"
 #include "catalog_semver.h"
@@ -726,50 +728,43 @@ static int same_pin(const cJSON *first, const cJSON *second) {
                          cJSON_GetObjectItemCaseSensitive(second, "node"), 1);
 }
 
-/** The id a hint file of the hosts folder is named for, NULL for an entry that is no hint file; freed. */
-static char *hinted_id(const runtime_directory_entry *entry, int *out_of_memory) {
-    size_t length = strlen(entry->name);
-    size_t suffix = strlen(".json");
-    if (!entry->is_file || length <= suffix || strcmp(entry->name + length - suffix, ".json") != 0) {
-        return NULL;
+/** Takes the pin of host_id's manifest, the first one found, refusing one that pins another Node than it does. */
+static void take_pin(const char *cache, const char *host_id, cJSON **chosen, char **id, int *out_of_memory,
+                     cJSON **refusal) {
+    cJSON *manifest = hinted_manifest(cache, host_id, out_of_memory, refusal);
+    if (pins_node(manifest) && *chosen != NULL && !same_pin(*chosen, manifest)) {
+        *refusal = disagreeing_refusal(*id, *chosen, host_id, manifest);
+        *out_of_memory = *refusal == NULL;
+    } else if (pins_node(manifest) && *chosen == NULL) {
+        *chosen = manifest;
+        manifest = NULL;
+        *id = runtime_catalog_copy(host_id);
+        *out_of_memory = *id == NULL;
     }
-    char *id = runtime_catalog_copy_bytes(entry->name, length - suffix);
-    *out_of_memory = id == NULL;
-    return id;
+    cJSON_Delete(manifest);
 }
 
 /**
  * The host.json carrying the Node pin, that of every hinted item started on JavaScript that carries one, and in *id
- * that item's id; NULL with *refusal set when none does, two pin different Nodes or the hosts folder cannot be read,
- * or with it NULL when memory runs out.
+ * that item's id; NULL with *refusal set when none does or two pin different Nodes, or with it NULL when memory runs
+ * out.
  */
 static cJSON *pinning_manifest(const char *cache, char **id, cJSON **refusal) {
-    const char *segments[2] = {cache, "hosts"};
-    char *folder = runtime_joined_segments(segments, 2);
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
-    int out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
     cJSON *chosen = NULL;
     *id = NULL;
-    if (listed == SPISOR_REFUSED) {
-        *refusal = refused("the hosts folder that names every installed item cannot be read: ", folder, PIN_FIX);
+    if (!out_of_memory) {
+        take_pin(cache, RUNTIME_ECOSYSTEM_HOST_ID, &chosen, id, &out_of_memory, refusal);
     }
-    for (size_t index = 0; listed == SPISOR_OK && !out_of_memory && *refusal == NULL && index < listing.count; index++) {
-        char *each = hinted_id(&listing.entries[index], &out_of_memory);
-        cJSON *manifest = each == NULL ? NULL : hinted_manifest(cache, each, &out_of_memory, refusal);
-        if (pins_node(manifest) && chosen != NULL && !same_pin(chosen, manifest)) {
-            *refusal = disagreeing_refusal(*id, chosen, each, manifest);
-            out_of_memory = *refusal == NULL;
-        } else if (pins_node(manifest) && chosen == NULL) {
-            chosen = manifest;
-            *id = each;
-            manifest = NULL;
-            each = NULL;
+    const cJSON *host;
+    cJSON_ArrayForEach(host, cJSON_GetObjectItemCaseSensitive(set, "hosts")) {
+        if (!out_of_memory && *refusal == NULL) {
+            take_pin(cache, host->string, &chosen, id, &out_of_memory, refusal);
         }
-        cJSON_Delete(manifest);
-        spisor_memory_release(each);
     }
-    if (listed == SPISOR_OK && !out_of_memory && *refusal == NULL && chosen == NULL) {
+    cJSON_Delete(set);
+    if (!out_of_memory && *refusal == NULL && chosen == NULL) {
         *refusal = runtime_refusal("no installed item started on JavaScript carries a Node pin in its host.json",
                                    PIN_FIX);
     }
@@ -779,8 +774,6 @@ static cJSON *pinning_manifest(const char *cache, char **id, cJSON **refusal) {
         spisor_memory_release(*id);
         *id = NULL;
     }
-    runtime_free_directory_listing(&listing);
-    spisor_memory_release(folder);
     return chosen;
 }
 

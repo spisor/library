@@ -1,5 +1,6 @@
 #include "updates_fixture.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #include "cache_place.h"
 
@@ -50,7 +51,7 @@ static void a_boot_write_refuses_a_library_folder_it_cannot_list(void) {
     catalog_answer written = boot_call(BOOT_WRITE, argument);
     CHECK(written.status == SPISOR_REFUSED);
     expect_could_not_list(text_at(written.tree, "message"), folder, "boot.write");
-    CHECK(!exists_in(cache, "hosts/" HOST ".json"));
+    CHECK(!has_hint(cache, HOST));
     make_listable(folder);
     cJSON_Delete(written.tree);
     spisor_memory_release(folder);

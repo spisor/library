@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "allocation.h"
 #include "boot_stub.h"
 #include "cache_refusal.h"
@@ -46,6 +47,7 @@ typedef struct entry_context {
     char *entry_root;
     char *boot;
     char *hint;
+    char *language_host;
     char *bundles;
     runtime_entry_values values;
 } entry_context;
@@ -55,29 +57,27 @@ static void finish_context(entry_context *context) {
     spisor_memory_release(context->entry_root);
     spisor_memory_release(context->boot);
     spisor_memory_release(context->hint);
+    spisor_memory_release(context->language_host);
     spisor_memory_release(context->bundles);
 }
 
 /**
- * Sets the hint and bundles of the front door's language host, `<language>-host`, or both empty for a loader naming
- * no language, whose entry names neither, as runtime_install_entry refuses one first; 0 when memory runs out.
+ * Sets the front door's language host, `<language>-host`, its bundles and the file its hint is in, all empty for a loader
+ * naming no language, whose entry names none, as runtime_install_entry refuses one first; 0 when memory runs out.
  */
 static int start_layer_paths(entry_context *context, const entry_loader *loader) {
     const char *suffix[2] = {loader->language, "-host"};
-    const char *hint_suffix[2] = {loader->language, "-host.json"};
-    char *layer_id = loader->language == NULL ? NULL : runtime_cache_text(suffix, 2);
-    char *hint_name = loader->language == NULL ? NULL : runtime_cache_text(hint_suffix, 2);
-    const char *hint_segments[3] = {loader->cache, "hosts", hint_name};
-    const char *bundle_segments[3] = {loader->cache, "bundles", layer_id};
-    context->hint = loader->language == NULL ? runtime_catalog_copy("")
-                    : hint_name == NULL      ? NULL
-                                             : runtime_joined_segments(hint_segments, 3);
-    context->bundles = loader->language == NULL ? runtime_catalog_copy("")
-                       : layer_id == NULL       ? NULL
-                                                : runtime_joined_segments(bundle_segments, 3);
-    spisor_memory_release(hint_name);
-    spisor_memory_release(layer_id);
-    return context->hint != NULL && context->bundles != NULL;
+    if (loader->language == NULL) {
+        context->hint = runtime_catalog_copy("");
+        context->language_host = runtime_catalog_copy("");
+        context->bundles = runtime_catalog_copy("");
+    } else {
+        context->language_host = runtime_cache_text(suffix, 2);
+        const char *bundle_segments[3] = {loader->cache, "bundles", context->language_host};
+        context->hint = runtime_active_set_path(loader->cache);
+        context->bundles = context->language_host == NULL ? NULL : runtime_joined_segments(bundle_segments, 3);
+    }
+    return context->hint != NULL && context->language_host != NULL && context->bundles != NULL;
 }
 
 static int start_context(entry_context *context, const entry_loader *loader) {
@@ -88,7 +88,7 @@ static int start_context(entry_context *context, const entry_loader *loader) {
     context->boot = runtime_boot_stub_path(loader->cache);
     int laid_out = start_layer_paths(context, loader);
     runtime_entry_values values = {loader->home, context->entry_root, loader->id, context->boot,
-                                   RUNTIME_ECOSYSTEM_HOST_ID, context->hint, context->bundles};
+                                   RUNTIME_ECOSYSTEM_HOST_ID, context->hint, context->language_host, context->bundles};
     context->values = values;
     return laid_out && context->entries != NULL && context->entry_root != NULL && context->boot != NULL;
 }

@@ -1,4 +1,5 @@
 #include "install_fixture.h"
+#include "recorded_hints.h"
 
 #include <stdint.h>
 
@@ -299,7 +300,7 @@ static spisor_status run_register_loader(void) {
 
 /** typescript-host 1.0.0 installed and hinted, its host.json pinning Node version at url with sha256. */
 static void install_node_pin(const char *version, const char *url, const char *sha256) {
-    write_in(base.cache, "hosts/typescript-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "typescript-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
     char *manifest = typescript_host_json(version, "22.18.0", url, sha256);
     write_in(base.cache, "bundles/typescript-host/1.0.0/host.json", manifest);
     spisor_memory_release(manifest);
@@ -550,7 +551,7 @@ static void prepare_rollback(void) {
     start_install_base(&base, "operations", "rollback");
     mark_version("bundles/spisor-host/1.0.0/.stored.json");
     mark_version("bundles/spisor-host/2.0.0/.stored.json");
-    write_in(base.cache, "hosts/spisor-host.json", "{\"libraries\":{},\"host\":\"2.0.0\"}");
+    record_hint(base.cache, "spisor-host", "{\"libraries\":{},\"host\":\"2.0.0\"}");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
     write_in(base.state, "bundles/spisor-host.json",
              "{\"run\":{\"spisor-host\":\"2.0.0\"},\"next\":{},\"rollback\":{\"spisor-host\":\"1.0.0\"}}");
@@ -715,7 +716,7 @@ static void prepare_boot(void) {
              UNREACHABLE_SHA256, stub, UNREACHABLE_SHA256, executable, stub);
     write_in(base.cache, "bundles/spisor-host/1.0.0/.stored.json", marker);
     mark_library("runtime", "0.1.0");
-    write_in(base.cache, "hosts/spisor-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "spisor-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
 }
 
 static spisor_status run_boot_read(void) {
