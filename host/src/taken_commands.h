@@ -12,7 +12,10 @@
  */
 cJSON *host_approve_taken_commands(const host_context *context, const cJSON *loaders, host_question ask, void *asked);
 
-/** Says on standard error of each name left out of loaders, an install report's rows, what starts it and how it is taken. */
-void host_say_names_left_out(const cJSON *loaders);
+/**
+ * Says on standard error of each name left out of loaders, an install report's rows, what starts it and how it is taken.
+ * The exit code: HOST_EXIT_REFUSED when one of asked, the names the user wanted taken, is among them, else HOST_EXIT_DONE.
+ */
+int host_report_names_left_out(const cJSON *loaders, const cJSON *asked);
 
 #endif
