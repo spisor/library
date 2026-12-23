@@ -373,8 +373,16 @@ user's environment holds no variable of that name, an empty one included, so the
   that. Where the user mapped anything, only the mapped models set the session's limits below, and what answers a tier
   left out is handed only when its window and output limit are known to reach them; else the tier gets the model mapped
   for the default slot, or that of the first mapped of `tiers`. Where nothing is mapped, the models handed set the limits,
-  and one that holds back what else answers is named, with the setting to map a tier in. A tier is handed at the start
-  alone, so a model a slow provider lists later answers under its name only from the next start. A tier nothing answers, or a model whose id begins with `ownModels`, is left to the application.
+  and one that holds back what else answers is named, with the setting to map a tier in. A tier nothing answers, or
+  a model whose id begins with `ownModels`, is left to the application. A tier is handed at the start alone, so what a
+  provider lists later than its layer is ready counts from the next start.
+- **A provider that may still join** (`host/src/session_awaited.h`), as its layer is late or started again. With nothing
+  mapped each tier is handed under its own name, `haiku` as `haiku`: the front door decides who answers that at every
+  request, and the application, knowing no such model, keeps to the session's window, while a name of its own would have it
+  count on its own model's. What such a provider offered at earlier starts counts for the window, else `assumed`, which is
+  learned as the application ends. While no provider is there at all the front door is not asked, since it passes a
+  question on as it does without providers. With something mapped a tier left out stays with what answers it at the start,
+  as what joins later may be smaller than what the user mapped. Either is said.
 - **`modelVariables.beside`**, as it stands, once a model is mapped or handed.
 - **The window.** A GET of `listing` answers `{data: [{id, ...}]}`, and `window.variable` is set to the smallest number
   it holds under `window.member` for the models that can answer, fallbacks included. A model listed with none, or 0,

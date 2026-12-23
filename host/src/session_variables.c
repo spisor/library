@@ -157,7 +157,7 @@ static int warn_of_unchosen(cJSON *warnings, const session_facts *facts, const c
                             ", though nobody mapped it, because nothing is mapped and it is the smallest model that "
                             "answers: to choose, map a tier in ",
                             facts->map_setting};
-    if (facts->models->fallback != NULL || facts->map_setting == NULL || !is_shrinking(facts, declared, smallest)) {
+    if (facts->models->fallback != NULL || facts->models->is_open || facts->map_setting == NULL || !is_shrinking(facts, declared, smallest)) {
         return 1;
     }
     return warn_first(warnings, parts, 6);
@@ -170,6 +170,14 @@ static int warn_of_silence(cJSON *warnings, const char *base_url, const cJSON *v
     return warn(warnings, parts, 7);
 }
 
+/** Has *smallest be what an awaited provider may offer, with the assumed window, unless a smaller one answers already. */
+static void count_unknown(const session_models *models, const cJSON *declared, runtime_smallest_model *smallest) {
+    double assumed = number(declared, "assumed");
+    if (models->assumes && (smallest->id == NULL || smallest->window > assumed)) {
+        *smallest = (runtime_smallest_model){models->awaited, assumed, 0};
+    }
+}
+
 /** Hands the window of the smallest mapped model and says when it cannot be used. */
 static int add_found_window(cJSON *environment, const cJSON *standard, const session_facts *facts,
                             runtime_smallest_model *smallest, cJSON *warnings) {
@@ -179,6 +187,7 @@ static int add_found_window(cJSON *environment, const cJSON *standard, const ses
     if (!runtime_smallest_window(&facts->sizes, declared, facts->models->ids, smallest, warnings)) {
         return 0;
     }
+    count_unknown(facts->models, declared, smallest);
     if (smallest->id == NULL) {
         return 1;
     }
@@ -226,7 +235,7 @@ static int add_switched(cJSON *environment, const cJSON *declared, const cJSON *
 
 int host_add_session_variables(cJSON *environment, const cJSON *standard, const session_facts *facts, cJSON *warnings) {
     const cJSON *proxy = proxy_of(standard);
-    int is_mapped = cJSON_GetArraySize(facts->models->ids) > 0;
+    int is_mapped = cJSON_GetArraySize(facts->models->ids) > 0 || facts->models->is_open;
     if (is_mapped && !add_beside_models(environment, member(proxy, "modelVariables"))) {
         return 0;
     }

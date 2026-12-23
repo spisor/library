@@ -9,13 +9,15 @@
 /**
  * The models that can answer the application of a launch: those of `mapped`, whose ids hold the ones that answer the
  * tiers when the user mapped none, the sizes `known` of them, the front
- * door's `base_url`, freed, NULL when it was not asked, and whether it had listed every one of them.
+ * door's `base_url`, freed, NULL when it was not asked, whether it had listed every one of them, and whether tiers were
+ * left to it as a provider was awaited, whose models are then known only once it joined (session_tiers.h).
  */
 typedef struct launch_models {
     runtime_mapped_models mapped;
     cJSON *known;
     char *base_url;
     int is_whole;
+    int is_open;
 } launch_models;
 
 /**
