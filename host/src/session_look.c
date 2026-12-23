@@ -16,6 +16,7 @@
 #include "json_members.h"
 #include "pause.h"
 #include "process_alive.h"
+#include "session_joining.h"
 #include "session_repairs.h"
 #include "terminal_question.h"
 
@@ -24,6 +25,7 @@
 /** Long enough that one which joins at once is not told to wait. */
 #define HELD_BACK_MILLISECONDS 1000
 #define JOINS_LATER "joins at the next pause of some seconds between requests, as it would cut a running one"
+#define TRIED_AGAIN "tried again"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -249,10 +251,30 @@ static void describe_return(const cJSON *wire, const char *language, char *text,
     }
 }
 
-/** Keeps that the user waits for language's layer, to be told once it is there; not told when memory runs out. */
-static void await_return(launch_session *session, const char *language) {
+/** Keeps that the user waits for language's layer and what they were told of it, "" for no more than that. */
+static void await_return(launch_session *session, const char *language, const char *told) {
     cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
-    (void)cJSON_AddStringToObject(session->said, language, "");
+    (void)cJSON_AddStringToObject(session->said, language, told);
+}
+
+static int is_awaited(const launch_session *session, const char *language) {
+    return is_told(session, language, "") || is_told(session, language, JOINS_LATER) ||
+           is_told(session, language, TRIED_AGAIN);
+}
+
+/** Whether language's layer could not join and waits for the next try. */
+static int is_to_be_tried_again(const cJSON *wire, const char *language) {
+    return runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN &&
+           !isnan(runtime_repair_time(wire, language, "replaces")) &&
+           runtime_repair_time(wire, language, "asked") > runtime_clock_milliseconds();
+}
+
+static void tell_of_next_try(launch_session *session, const cJSON *wire, const char *language) {
+    char when[64];
+    double left = runtime_repair_time(wire, language, "asked") - runtime_clock_milliseconds();
+    snprintf(when, sizeof when, "; it is tried again in %g seconds", whole_seconds(left));
+    tell_line(session, runtime_json_text(runtime_repair_entry(wire, language), "text"), when);
+    await_return(session, language, TRIED_AGAIN);
 }
 
 /** Whether language's layer has been ready for a moment and only waits for the front door to be left alone. */
@@ -269,20 +291,20 @@ static void tell_of_pause(launch_session *session, const char *language) {
                             " is ready and " JOINS_LATER "\n"};
     host_tell(session, parts, 5);
     spisor_memory_release(names);
-    cJSON_DeleteItemFromObjectCaseSensitive(session->said, language);
-    (void)cJSON_AddStringToObject(session->said, language, JOINS_LATER);
+    await_return(session, language, JOINS_LATER);
 }
 
 void host_say_what_is_back(launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     cJSON_ArrayForEach(layer, session->layers) {
         const char *language = runtime_json_text(layer, "language");
-        int awaits = is_told(session, language, "");
-        if (awaits && is_held_back(wire, language)) {
+        if (is_told(session, language, "") && is_held_back(wire, language)) {
             tell_of_pause(session, language);
+        } else if (is_to_be_tried_again(wire, language) && !is_told(session, language, TRIED_AGAIN)) {
+            tell_of_next_try(session, wire, language);
         }
-        if ((!awaits && !is_told(session, language, JOINS_LATER)) ||
-            session->repairing || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE) {
+        if (!is_awaited(session, language) || runtime_repair_of(wire, language) != RUNTIME_REPAIR_NONE ||
+            host_has_not_joined(session, wire, layer) || !host_is_reached(session, wire, layer)) {
             continue;
         }
         char *names = joined_names(plugins_of(session, language, NULL), "all its plugins");
@@ -302,7 +324,7 @@ void host_say_what_is_paused(launch_session *session, const cJSON *wire) {
         if (runtime_repair_of(wire, language) == RUNTIME_REPAIR_AGAIN && text != NULL) {
             describe_return(wire, language, returns, sizeof returns);
             tell_line(session, text, returns);
-            await_return(session, language);
+            await_return(session, language, is_to_be_tried_again(wire, language) ? TRIED_AGAIN : "");
         }
     }
 }

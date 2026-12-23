@@ -7,8 +7,8 @@
  * @file
  * What the session's wire record (session_wire.h) keeps of its layers that ended or came too late, `repairs`:
  * {<language>: {state, ends, noted?, build?, missed?, unasked?, missedRun?, text?, endpoint?, due?, started?, ready?, asked?,
- * until?}}, for every launch of the
- * loader to go on where another stopped. Whoever changes it holds the loader's launch lock. Its ends are times of
+ * until?, replaces?}}, for every launch of the loader to go on where another stopped. `replaces` is the run of the front
+ * door that another was to take the place of for the layer to join, kept once that failed. Whoever changes it holds the loader's launch lock. Its ends are times of
  * runtime_now_milliseconds and outlive the session; its other times are those of runtime_clock_milliseconds, which every
  * process of the machine reads alike, and go with it. What an ended run left at an endpoint is removed as the record lets
  * go of it.

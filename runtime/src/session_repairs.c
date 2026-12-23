@@ -21,7 +21,7 @@
 #define AWAY_STATE "away"
 #define NO_STATE "none"
 
-static const char *const repair_times[] = {"due", "started", "ready", "asked", "until"};
+static const char *const repair_times[] = {"due", "started", "ready", "asked", "until", "replaces"};
 
 static cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);

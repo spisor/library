@@ -1490,6 +1490,57 @@ static void a_program_taken_away_while_a_window_is_open_is_named(void) {
     end_world(&world);
 }
 
+/** Moves the front door's program away, as a system lets one move what runs, or back. */
+static void move_front_program(const host_world *world, int away) {
+    char rest[256];
+    char *staged = runtime_joined(STAGED_BUNDLES_PATH, "c-host");
+    char *version = staged_version(staged);
+    snprintf(rest, sizeof rest, "bundles/c-host/%s/%s/" WEIVEL_HOST_FILE, version, runtime_platform_key());
+    char *path = runtime_joined(world->base.cache, rest);
+    spisor_memory_release(version);
+    spisor_memory_release(staged);
+    char *moved = runtime_joined(world->base.root, "moved-program");
+    CHECK((away ? rename(path, moved) : rename(moved, path)) == 0);
+    spisor_memory_release(moved);
+    spisor_memory_release(path);
+}
+
+/**
+ * The front door cannot be started again for a provider that got ready: the one in use goes on, no window says that the
+ * provider is there, and it joins once it can, or stays out when it never can.
+ */
+static void a_provider_is_said_to_be_there_only_once_it_is(int comes_back) {
+    host_world world;
+    window only;
+    long process = 0;
+    session_shape shape = {"unjoined", 1, 0, 1};
+    install_shape(&world, &shape, comes_back);
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", "4000");
+    open_reachable(&world, &only, "one");
+    long front = layer_pid(&world, LOADER_ID);
+    move_front_program(&world, 1);
+    CHECK(awaits_told(&only, "tried again in", REPAIR_MILLISECONDS));
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    CHECK(is_reachable());
+    if (comes_back) {
+        expect_told(&only, "has " PROVIDER " now", 0, "it is not there yet");
+        move_front_program(&world, 0);
+        CHECK(awaits_told(&only, "has " PROVIDER " now", 2 * REPAIR_MILLISECONDS));
+        CHECK(is_doubled("21 other\n", &process));
+    } else {
+        CHECK(awaits_told(&only, GIVEN_UP, 6 * REPAIR_MILLISECONDS));
+        expect_told(&only, "has " PROVIDER " now", 0, "it never came");
+        CHECK(is_reachable());
+        move_front_program(&world, 0);
+    }
+    CHECK(starts_of(&world, PROVIDER) == 1);
+    CHECK(ends_of_provider(&world) == 0);
+    close_window(&world, &only);
+    end_shape(&world, &shape);
+    finish_world(&world);
+}
+
 /** Nothing opens without the front door's own program, and the refusal says what to do. */
 static void a_front_door_without_its_program_refuses_the_launch(void) {
     host_world world;
@@ -2025,6 +2076,10 @@ int main(int count, char **arguments) {
         a_provider_that_serves_is_not_ended_as_a_window_cannot_hold_it();
     }
 #endif
+    if (only != NULL && strcmp(only, "unjoined") == 0) {
+        a_provider_is_said_to_be_there_only_once_it_is(1);
+        a_provider_is_said_to_be_there_only_once_it_is(0);
+    }
     if (only != NULL && strcmp(only, "answers") == 0) {
         nothing_that_joins_cuts_a_running_answer();
     }
