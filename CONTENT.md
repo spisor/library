@@ -342,7 +342,9 @@ again. After the fourth end within 15 minutes it stays away, but ends before a r
 is started again and joins as any other. Launch
 says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
 environment. When stderr is a terminal it says all of that once more after the application ended, which may have drawn
-over it. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
+over it. A window whose front door was given up holds no layer any more, but is noted as open under
+`<state>/wire/<loader id>.windows` (`runtime/src/session_windows.h`), so the next window joins its session: one is begun
+anew only once every window is closed. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
 only ever ended when something proves who has its id now; `runtime/src/process_alive.h` lists every proof there is.
 Launch
 starts the application with the front door's environment, but for the placeholder when the

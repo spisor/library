@@ -18,6 +18,7 @@
 #include "session_hanging.h"
 #include "session_joining.h"
 #include "session_repairs.h"
+#include "session_windows.h"
 
 #define WATCH_MILLISECONDS 1000.0
 #define REPAIR_MILLISECONDS 100.0
@@ -129,11 +130,21 @@ static void tell_of_giving_up(const launch_session *session, const cJSON *refusa
     spisor_memory_release(what);
 }
 
+/** Notes that this window stays open without holding a layer; 0 when that cannot be written or memory runs out. */
+static int note_as_open(const launch_session *session) {
+    runtime_session_place place = host_session_place(session);
+    return runtime_note_open_window(&place, session->holder) &&
+           (session->application == 0 || runtime_note_open_window(&place, session->application));
+}
+
+/** @implNote Noted before the holds go, so no launch finds the window closed; one that cannot be noted keeps them. */
 static void give_up(launch_session *session, const cJSON *refusal) {
     tell_of_giving_up(session, session->refusal == NULL ? refusal : session->refusal);
-    release_layers(session, session->holder);
-    if (session->application != 0) {
-        release_layers(session, session->application);
+    if (note_as_open(session)) {
+        release_layers(session, session->holder);
+        if (session->application != 0) {
+            release_layers(session, session->application);
+        }
     }
     session->gave_up = 1;
 }
@@ -147,11 +158,23 @@ static void give_front_door_up(launch_session *session, int ends) {
     cJSON_Delete(refusal);
 }
 
+void host_forget_as_open(const launch_session *session) {
+    runtime_session_place place = host_session_place(session);
+    if (session->application != 0) {
+        runtime_forget_open_window(&place, session->application);
+    }
+    runtime_forget_open_window(&place, session->holder);
+}
+
 /** Holds again the layers another launch repaired after this one had given up. */
 static void take_up_again(launch_session *session) {
     cJSON *refusal = NULL;
-    session->gave_up =
-        !(host_join_layers(session, session->holder, &refusal) && join_for_application(session, &refusal));
+    int joined = host_join_layers(session, session->holder, &refusal) && join_for_application(session, &refusal);
+    const cJSON *front = cJSON_GetObjectItemCaseSensitive(session->pids, host_layer_identity(front_of(session)));
+    session->gave_up = !joined || front == NULL || front->valuedouble == 0;
+    if (!session->gave_up) {
+        host_forget_as_open(session);
+    }
     cJSON_Delete(refusal);
 }
 

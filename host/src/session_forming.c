@@ -259,9 +259,9 @@ static int is_at(const cJSON *record, layer_goal goal) {
 
 /** Leaves out a layer that came too late, or has the launch form the session anew when no other window is in it. */
 static layer_arrival arrival_too_late(launch_session *session, const cJSON *layer, const char *text, cJSON **refusal) {
-    int held = session->lateness == FORMED_ANEW ? 1 : host_is_held_by_others(session);
-    session->lateness = held == 0 ? LATE_TO_FORM_ANEW : session->lateness;
-    return held == 1 && leave_out(session, layer, text, refusal) ? ARRIVAL_DONE : ARRIVAL_FAILED;
+    int open = session->lateness == FORMED_ANEW ? 1 : host_is_open_elsewhere(session);
+    session->lateness = open == 0 ? LATE_TO_FORM_ANEW : session->lateness;
+    return open == 1 && leave_out(session, layer, text, refusal) ? ARRIVAL_DONE : ARRIVAL_FAILED;
 }
 
 /**
@@ -638,20 +638,21 @@ static int begin_anew(launch_session *session, cJSON *wire, cJSON **refusal) {
  * Brings the wire record up to what a launch finds; 0 as note_what_ended.
  *
  * @implNote Layers stay for a moment after the last window closed, and between two runs none does though windows are
- * open, so who holds them tells whether this window is the first of a session. A launch tried again goes on with its own.
+ * open, so who holds them, or is noted to be open without, tells whether this window is the first of a session. A launch tried again goes on with its own.
  */
 static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     int out_of_memory = 0;
     int held = host_is_held_by_others(session);
+    int open = host_is_open_elsewhere(session);
     cJSON *wire = runtime_session_wire(&place, &out_of_memory);
     if (!is_again && held == 0 && !host_end_starting(session, wire)) {
         cJSON_Delete(wire);
         return 0;
     }
     int is_over = !runs_any(session) || is_anything_away(session, wire);
-    int anew = held == 0 && (session->lateness == LATE_TO_FORM_ANEW || (!is_again && is_over));
-    int taken = held >= 0 && !out_of_memory;
+    int anew = open == 0 && (session->lateness == LATE_TO_FORM_ANEW || (!is_again && is_over));
+    int taken = held >= 0 && open >= 0 && !out_of_memory;
     if (taken && anew) {
         session->lateness = session->lateness == LATE_TO_FORM_ANEW ? FORMED_ANEW : session->lateness;
         taken = begin_anew(session, wire, refusal);
