@@ -41,4 +41,10 @@ int runtime_smallest_window(const runtime_model_sizes *sizes, const cJSON *decla
 int runtime_note_sizes(const cJSON *listing, const cJSON *declared, const cJSON *mapped, cJSON *known, int *is_changed,
                        int *is_whole);
 
+/** Adds to `ids` each model a size is known of that the listing does not hold; how many, or -1 when memory runs out. */
+int runtime_add_unlisted_known(const runtime_model_sizes *sizes, cJSON *ids);
+
+/** Forgets the size of every model not among ids; whether there was any. */
+int runtime_forget_other_sizes(cJSON *known, const cJSON *ids);
+
 #endif

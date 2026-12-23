@@ -152,7 +152,26 @@ static void a_listed_size_is_noted_one_no_longer_stated_forgotten_and_one_not_li
     expect_noted("[\"zero\"]", KNOWN, 0, 1);
 }
 
+/** What a late provider offered before is what it is likely to offer once it joins. */
+static void what_is_known_but_not_listed_can_join_and_what_nobody_needs_is_forgotten(void) {
+    cJSON *listing = cJSON_Parse(LISTING);
+    cJSON *known = cJSON_Parse(KNOWN);
+    cJSON *ids = cJSON_Parse("[\"big\"]");
+    runtime_model_sizes sizes = {listing, known};
+    CHECK(runtime_add_unlisted_known(&sizes, ids) == 1);
+    CHECK(cJSON_GetArraySize(ids) == 2 && check_text(cJSON_GetStringValue(cJSON_GetArrayItem(ids, 1)), "slow", "joins"));
+    CHECK(runtime_add_unlisted_known(&sizes, ids) == 1);
+    CHECK(cJSON_GetArraySize(ids) == 2);
+    CHECK(runtime_forget_other_sizes(known, ids));
+    CHECK(cJSON_GetArraySize(known) == 1 && cJSON_GetObjectItemCaseSensitive(known, "slow") != NULL);
+    CHECK(!runtime_forget_other_sizes(known, ids));
+    cJSON_Delete(ids);
+    cJSON_Delete(known);
+    cJSON_Delete(listing);
+}
+
 int main(void) {
+    what_is_known_but_not_listed_can_join_and_what_nobody_needs_is_forgotten();
     a_known_size_no_model_can_have_is_as_good_as_none();
     a_told_size_is_the_listed_one_else_the_known_one();
     the_smallest_window_of_the_mapped_models_is_found();

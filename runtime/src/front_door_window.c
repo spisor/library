@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "allocation.h"
 #include "cache_refusal.h"
@@ -126,6 +127,44 @@ static int note_size(cJSON *known, const char *id, double window, double output)
         return 0;
     }
     return 1;
+}
+
+static int holds(const cJSON *ids, const char *id) {
+    const cJSON *held;
+    cJSON_ArrayForEach(held, ids) {
+        if (strcmp(held->valuestring, id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int runtime_add_unlisted_known(const runtime_model_sizes *sizes, cJSON *ids) {
+    int found = 0;
+    const cJSON *known;
+    cJSON_ArrayForEach(known, sizes->known) {
+        if (known_size(sizes->known, known->string) == NULL || runtime_listed_model(sizes->listing, known->string) != NULL) {
+            continue;
+        }
+        found++;
+        if (!holds(ids, known->string) && !cJSON_AddItemToArray(ids, cJSON_CreateString(known->string))) {
+            return -1;
+        }
+    }
+    return found;
+}
+
+int runtime_forget_other_sizes(cJSON *known, const cJSON *ids) {
+    int forgot = 0;
+    for (cJSON *size = known->child; size != NULL;) {
+        cJSON *next = size->next;
+        if (!holds(ids, size->string)) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(known, size));
+            forgot = 1;
+        }
+        size = next;
+    }
+    return forgot;
 }
 
 int runtime_note_sizes(const cJSON *listing, const cJSON *declared, const cJSON *mapped, cJSON *known, int *is_changed,

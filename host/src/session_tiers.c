@@ -87,22 +87,46 @@ static int add_tier_variable(cJSON *environment, const char *name_template, cons
     return added;
 }
 
+/** Sets tier's variables to model unless they are set; 0 when memory runs out. */
+static int name_tier(cJSON *environment, const tier_question *question, const char *tier, const char *model) {
+    return add_tier_variable(environment, runtime_json_text(question->variables, "tierModel"), tier, model) &&
+           add_tier_variable(environment, runtime_json_text(question->variables, "tierModelName"), tier, model);
+}
+
+static int is_left_open(const session_models *models) {
+    return models->awaited != NULL && models->fallback == NULL;
+}
+
+static int note_answering(session_models *models, const char *model) {
+    return holds(models->ids, model) || cJSON_AddItemToArray(models->ids, cJSON_CreateString(model));
+}
+
+/** Leaves tier to the front door, what answers it now, NULL for nothing, counting all the same. */
+static int leave_open(cJSON *environment, const tier_question *question, const char *tier, const char *answering) {
+    question->models->is_open = 1;
+    return name_tier(environment, question, tier, tier) &&
+           (answering == NULL || note_answering(question->models, answering));
+}
+
 /** Hands tier one model, which joins those that answer when the user mapped none; 0 when memory runs out. */
 static int hand_tier(cJSON *environment, const tier_question *question, const char *tier, const char *model) {
     session_models *models = question->models;
-    return add_tier_variable(environment, runtime_json_text(question->variables, "tierModel"), tier, model) &&
-           add_tier_variable(environment, runtime_json_text(question->variables, "tierModelName"), tier, model) &&
-           (holds(models->ids, model) || models->fallback != NULL ||
-            cJSON_AddItemToArray(models->ids, cJSON_CreateString(model)));
+    models->are_settled = models->awaited != NULL;
+    return name_tier(environment, question, tier, model) &&
+           (models->fallback != NULL || note_answering(models, model));
 }
 
 static int add_answering_model(cJSON *environment, const tier_question *question, const char *tier) {
-    cJSON *answer = runtime_front_door_model(question->base_url, runtime_json_text(question->variables, "listing"), tier,
+    cJSON *answer = question->base_url == NULL
+                        ? NULL
+                        : runtime_front_door_model(question->base_url, runtime_json_text(question->variables, "listing"), tier,
                                              ANSWER_DEADLINE_MILLISECONDS);
     const char *model = runtime_json_text(answer, "id");
     int added = 1;
     if (model != NULL && is_own(model, runtime_json_text(question->variables, "ownModels"))) {
         question->models->has_own = 1;
+    } else if (is_left_open(question->models)) {
+        added = leave_open(environment, question, tier, model != NULL && runtime_is_sendable_text(model) ? model : NULL);
     } else if (model != NULL && runtime_is_sendable_text(model)) {
         added = hand_tier(environment, question, tier, model_to_hand(environment, question, model));
     }
