@@ -2155,6 +2155,30 @@ static void a_window_whose_launcher_gave_up_is_still_open(int is_launcher_killed
     end_world(&world);
 }
 
+/** Something else stands where the open windows are noted, so one may be open: the window that finds it says so. */
+static void windows_that_cannot_be_read_are_told_of(void) {
+    static const char notes[] = "wire/" LOADER_ID ".windows";
+    host_world world;
+    window only;
+    install_session_world(&world, "unread-windows");
+    char *folder = runtime_joined(world.base.state, "wire");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_in(world.base.state, notes, "no folder");
+    open_window(&world, &only, "one");
+    expect_told(&only, "which windows of " LOADER_ID " are open cannot be read", 1, "the window says so");
+    expect_told(&only, "fix: close every window of " LOADER_ID, 1, "and what to do");
+    close_window(&world, &only);
+    expect_session_ended(&world, layer_pid(&world, LOADER_ID), layer_pid(&world, PROVIDER_IDENTITY));
+    char *path = runtime_joined(world.base.state, notes);
+    CHECK(remove(path) == 0);
+    open_window(&world, &only, "two");
+    expect_told(&only, "cannot be read", 0, "it is mended");
+    close_window(&world, &only);
+    spisor_memory_release(path);
+    spisor_memory_release(folder);
+    end_world(&world);
+}
+
 /** A repair reads the layers again, so a plugin installed since, in a language this window knows no layer of, runs. */
 static void a_repair_brings_in_a_layer_no_window_knew(void) {
     host_world world;
@@ -2335,6 +2359,7 @@ int main(int count, char **arguments) {
     if (is_in_part(only, "endings", "gave-up")) {
         a_window_whose_launcher_gave_up_is_still_open(0);
         a_window_whose_launcher_gave_up_is_still_open(1);
+        windows_that_cannot_be_read_are_told_of();
     }
     if (is_in_part(only, "endings", "early")) {
         a_window_opens_though_a_provider_ends_early("die", "0", "ends-before-ready");

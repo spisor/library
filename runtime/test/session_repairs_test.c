@@ -12,13 +12,25 @@
 #endif
 
 #include "check.h"
+#include "directory_tree.h"
+#include "process_alive.h"
 #include "scratch_directory.h"
 #include "session_layers.h"
 #include "session_repairs.h"
+#include "session_windows.h"
 #include "spisor/file.h"
+
+#if defined(_WIN32)
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
 
 #define LANGUAGE "fixture-two"
 #define NOW 1000000.0
+#define NEVER_AN_ID 4294967295.0
 
 static cJSON *wire_naming(const char *endpoint) {
     cJSON *wire = cJSON_CreateObject();
@@ -188,6 +200,28 @@ static void what_an_ended_run_left_goes_with_its_endpoint(void) {
 
 #endif
 
+/** Where the system tells when a process started, an id alone says nothing, as a stranger may have it since. */
+static void a_window_is_noted_only_with_its_start(void) {
+    static const char state[] = RUNTIME_SCRATCH_PATH "/session-windows";
+    static const char folder[] = RUNTIME_SCRATCH_PATH "/session-windows/wire/loader.windows";
+    runtime_session_place place = {state, "loader", "c", NULL};
+    double own = (double)current_process_id();
+    char left[512];
+    start_empty_directory(state);
+    CHECK(runtime_process_start(own) > 0);
+    CHECK(runtime_note_open_window(&place, NEVER_AN_ID));
+    CHECK(runtime_probe_entry(folder) == RUNTIME_ENTRY_MISSING);
+    CHECK(runtime_note_open_window(&place, own));
+    CHECK(runtime_look_at_noted_windows(&place) == RUNTIME_WINDOWS_OPEN);
+    runtime_forget_open_window(&place, own);
+    CHECK(runtime_look_at_noted_windows(&place) == RUNTIME_WINDOWS_CLOSED);
+    snprintf(left, sizeof left, "%s/%.0f-0", folder, own);
+    CHECK(spisor_replace_file(left, (const uint8_t *)"", 0) == SPISOR_OK);
+    CHECK(runtime_look_at_noted_windows(&place) == RUNTIME_WINDOWS_CLOSED);
+    CHECK(runtime_probe_entry(left) == RUNTIME_ENTRY_MISSING);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
     ends_are_counted_within_their_span();
     misses_are_counted_until_the_layer_serves();
@@ -198,5 +232,6 @@ int main(void) {
     another_build_is_told_from_the_one_before();
     a_layer_that_wrote_no_record_yet_belongs_while_it_runs();
     what_an_ended_run_left_goes_with_its_endpoint();
+    a_window_is_noted_only_with_its_start();
     return check_summary("session_repairs_test");
 }

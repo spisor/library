@@ -28,6 +28,8 @@
 #define HELD_BACK_MILLISECONDS 1000
 #define JOINS_LATER "joins at the next pause of some seconds between requests, as it would cut a running one"
 #define TRIED_AGAIN "tried again"
+/** What `said` keeps besides languages; no language has a space. */
+#define UNREAD_WINDOWS "unread windows"
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -142,10 +144,29 @@ int host_is_held_by_others(const launch_session *session) {
     return held;
 }
 
+static void tell_of_unread_windows(const launch_session *session, const runtime_session_place *place) {
+    char *folder = runtime_session_windows_folder(place);
+    const char *parts[9] = {"spisor: which windows of ", session->loader_id, " are open cannot be read at ",
+                            folder == NULL ? "its notes" : folder,
+                            ", so its session goes on as if one was\nfix: close every window of ", session->loader_id,
+                            ", then remove ", folder == NULL ? "them" : folder, "\n"};
+    if (cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_WINDOWS) == NULL &&
+        cJSON_AddTrueToObject(session->said, UNREAD_WINDOWS) != NULL) {
+        host_tell(session, parts, 9);
+    }
+    spisor_memory_release(folder);
+}
+
 int host_is_open_elsewhere(const launch_session *session) {
     runtime_session_place place = host_session_place(session);
     int held = host_is_held_by_others(session);
-    return held != 0 ? held : runtime_is_noted_window_open(&place);
+    runtime_noted_windows noted = held != 0 ? RUNTIME_WINDOWS_CLOSED : runtime_look_at_noted_windows(&place);
+    if (noted == RUNTIME_WINDOWS_UNREADABLE) {
+        tell_of_unread_windows(session, &place);
+    }
+    return held != 0                                ? held
+           : noted == RUNTIME_WINDOWS_OUT_OF_MEMORY ? -1
+                                                    : noted != RUNTIME_WINDOWS_CLOSED;
 }
 
 /** The plugins the layer of language runs, as its last run recorded them, else as the loader's settings choose them. */

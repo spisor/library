@@ -10,13 +10,28 @@
  * apart. Every other open window is known by the layers it holds.
  */
 
-/** Notes that the process pid, running now, is an open window; 0 when that cannot be written or memory runs out. */
+/** Where the windows of place are noted, freed; NULL when memory runs out. */
+char *runtime_session_windows_folder(const runtime_session_place *place);
+
+/**
+ * Notes that the process pid is an open window, unless the system, which tells when a process started, tells none of it,
+ * as it ended; 0 when that cannot be written or memory runs out.
+ */
 int runtime_note_open_window(const runtime_session_place *place, double pid);
 
 /** Takes back what was noted of pid, running or ended. */
 void runtime_forget_open_window(const runtime_session_place *place, double pid);
 
-/** Whether a process noted still runs, what was noted of the others removed; taken to when unreadable, -1 out of memory. */
-int runtime_is_noted_window_open(const runtime_session_place *place);
+/** What the notes say of windows that hold no layer. */
+typedef enum runtime_noted_windows {
+    RUNTIME_WINDOWS_CLOSED,
+    RUNTIME_WINDOWS_OPEN,
+    /** Something that is no folder, or one that may not be read, stands there, so one may be open. */
+    RUNTIME_WINDOWS_UNREADABLE,
+    RUNTIME_WINDOWS_OUT_OF_MEMORY
+} runtime_noted_windows;
+
+/** Reads the notes, removing those of processes that ended. */
+runtime_noted_windows runtime_look_at_noted_windows(const runtime_session_place *place);
 
 #endif

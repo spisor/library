@@ -46,7 +46,8 @@ int host_is_held_by_others(const launch_session *session);
 
 /**
  * Whether any other window of the session is open, holding its layers or not, as one whose launcher gave up; -1 when
- * memory runs out. A session is begun anew only when none is.
+ * memory runs out. A session is begun anew only when none is. When that cannot be read one is taken to be, and the user
+ * is told so once, with what to do.
  */
 int host_is_open_elsewhere(const launch_session *session);
 
