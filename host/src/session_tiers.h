@@ -7,11 +7,21 @@
 /**
  * The models that can answer a session: their ids, the mapped model standing in for a smaller one, NULL when the user
  * mapped nothing, and whether the application's own models answer some tier.
+ *
+ * `awaited` names the providers that may still join the session, NULL for none. What answers a tier now need not answer
+ * it then, so where nothing is mapped each such tier is left `is_open`: handed under its own name, which the front door
+ * decides at every request, while the application, knowing no such model, keeps to the session's window. Where something
+ * is mapped, tiers `are_settled` for the whole run, since only what the user mapped may limit it and a model that joins
+ * later may be smaller. `assumes` is whether nothing is known of what the awaited ones offer.
  */
 typedef struct session_models {
     cJSON *ids;
     const char *fallback;
     int has_own;
+    const char *awaited;
+    int is_open;
+    int are_settled;
+    int assumes;
 } session_models;
 
 /**
@@ -24,6 +34,9 @@ typedef struct session_models {
  * the user did not map is handed only when its own window and output limit are known to reach those limits, the window
  * variable and the reply limit, or, where none is set, the smallest output limit a mapped model states. Otherwise the
  * fallback is handed. Without one, each model handed is added to `ids`, whose smallest sets the limits then.
+ *
+ * With base_url NULL the front door is not asked, as while no provider it could answer for is there: it would pass the
+ * question on to where the application talks to without it.
  *
  * @implNote An application keeps the sizes of its own models for a name it knows, whatever answers it, so a tier left
  * out of the map would run with those while a smaller model answers.

@@ -37,7 +37,7 @@ static void expect_started(launch_case given, const char *expected_json, int exp
     cJSON *standard = cJSON_Parse(standard_json);
     cJSON *warnings = cJSON_CreateArray();
     cJSON *expected = cJSON_Parse(expected_json);
-    session_models models = {mapped, "m", 0};
+    session_models models = {mapped, "m", 0, NULL, 0, 0, 0};
     session_facts facts = {&models, NULL, {NULL, NULL}, given.has_provider ? FRONT_DOOR : NULL, given.has_provider, settings};
     CHECK(standard != NULL && expected != NULL);
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
@@ -107,7 +107,7 @@ static void expect_limits(const char *model_json, const char *own, const char *e
     cJSON *standard = cJSON_Parse(standard_json);
     cJSON *mapped = cJSON_Parse(MAPPED);
     cJSON *warnings = cJSON_CreateArray();
-    session_models models = {mapped, "m", 0};
+    session_models models = {mapped, "m", 0, NULL, 0, 0, 0};
     session_facts facts = {&models, "the map", {listing, known}, FRONT_DOOR, 1, NULL};
     char added[128];
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
@@ -177,7 +177,7 @@ static void expect_unmapped(const char *ids, int has_own, const char *expected, 
                                  "{\"id\": \"little\", \"size\": 32000, \"reply\": 2048}]}");
     cJSON *environment = cJSON_CreateObject();
     cJSON *warnings = cJSON_CreateArray();
-    session_models models = {cJSON_Parse(ids), NULL, has_own};
+    session_models models = {cJSON_Parse(ids), NULL, has_own, NULL, 0, 0, 0};
     session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL};
     CHECK(host_add_session_variables(environment, standard, &facts, warnings));
     const char *reply = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_REPLY"));
@@ -213,7 +213,39 @@ static void a_model_nobody_mapped_that_shrinks_the_session_is_named_with_where_t
     expect_unmapped("[\"large\", \"middle\"]", 0, "200000 none", context, 1);
 }
 
+/** Limits where nothing is mapped and `late` may still join; assumes for nothing known of what it offers. */
+static void expect_open(const char *ids, int assumes, const char *expected) {
+    char standard_json[1024];
+    char added[128];
+    snprintf(standard_json, sizeof standard_json, STANDARD, "false");
+    cJSON *standard = cJSON_Parse(standard_json);
+    cJSON *listing = cJSON_Parse("{\"data\": [{\"id\": \"large\", \"size\": 1000000}, {\"id\": \"little\", \"size\": 50000}]}");
+    cJSON *environment = cJSON_CreateObject();
+    cJSON *warnings = cJSON_CreateArray();
+    session_models models = {cJSON_Parse(ids), NULL, 0, "late", 1, 0, assumes};
+    session_facts facts = {&models, "the setting map of door", {listing, NULL}, FRONT_DOOR, 1, NULL};
+    CHECK(host_add_session_variables(environment, standard, &facts, warnings));
+    const char *start = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_START"));
+    const char *window = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "ACME_WINDOW"));
+    snprintf(added, sizeof added, "%s %s", start == NULL ? "none" : start, window == NULL ? "none" : window);
+    check_text(added, expected, ids);
+    CHECK(cJSON_GetArraySize(warnings) == 0);
+    cJSON_Delete(models.ids);
+    cJSON_Delete(warnings);
+    cJSON_Delete(environment);
+    cJSON_Delete(listing);
+    cJSON_Delete(standard);
+}
+
+static void what_a_late_provider_offers_counts_with_the_assumed_window_until_it_is_known(void) {
+    expect_open("[]", 1, "big 60000");
+    expect_open("[\"large\"]", 1, "big 60000");
+    expect_open("[\"little\"]", 1, "big 50000");
+    expect_open("[\"large\"]", 0, "big 1000000");
+}
+
 int main(void) {
+    what_a_late_provider_offers_counts_with_the_assumed_window_until_it_is_known();
     a_model_nobody_mapped_that_shrinks_the_session_is_named_with_where_to_choose();
     a_model_not_listed_yet_counts_as_at_an_earlier_start();
     a_window_nobody_states_is_assumed_and_the_reply_follows_it();
