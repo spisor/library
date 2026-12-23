@@ -428,11 +428,11 @@ typedef struct runtime_ui_session_plugin {
 
 /**
  * What a loader says of its application for its home: the application's name as `application`; the capability its
- * providers provide as `provider_capability`, NULL for a loader that has none; and where the user maps what the
- * application asks for to their models, NULL when it cannot be mapped: `front_door`, the plugin whose setting
- * `model_map` holds the map, spisor/model_map.h's shape, and the `slots` the application asks for by name, none when
- * it names none; and what the application's own login is called as `own_login`, which a map may name as a target, NULL
- * when the loader calls it nothing. Part of an answer, so it has no size.
+ * providers provide as `provider_capability`, the only one its front door consumes when the loader names none, else
+ * NULL; and where the user maps what the application asks for to their models, NULL when it cannot be mapped:
+ * `front_door`, the plugin whose setting `model_map` holds the map, spisor/model_map.h's shape, and the `slots` the
+ * application asks for by name, none when it names none; and what the application's own login is called as `own_login`,
+ * which a map may name as a target, NULL when the loader calls it nothing. Part of an answer, so it has no size.
  */
 typedef struct runtime_ui_session_loader {
     const char *application;

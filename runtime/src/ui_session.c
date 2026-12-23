@@ -283,28 +283,42 @@ static const cJSON *at(const cJSON *object, const char *const *names) {
     return object;
 }
 
-/** The setting the front door's manifest names as holding the model map, NULL when it names none. */
-static const char *model_map_setting(const cJSON *session, const char *front_door) {
-    static const char *const path[] = {"frontDoor", "modelMap", NULL};
+/** The manifest of the front door, the first plugin the standard requires, NULL when session holds none. */
+static const cJSON *front_door_of(const cJSON *session, const cJSON *standard) {
+    const char *front_door = cJSON_GetStringValue(
+        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(standard, "plugins"), 0));
     const cJSON *description;
     cJSON_ArrayForEach(description, cJSON_GetObjectItemCaseSensitive(session, "descriptions")) {
-        const char *target = cJSON_GetStringValue(at(description, path));
-        if (strcmp(runtime_json_text(description, "id"), front_door) == 0 && target != NULL &&
-            strncmp(target, SETTING_TARGET, sizeof SETTING_TARGET - 1) == 0) {
-            return target + sizeof SETTING_TARGET - 1;
+        if (front_door != NULL && strcmp(runtime_json_text(description, "id"), front_door) == 0) {
+            return description;
         }
     }
     return NULL;
 }
 
+/** The setting the front door's manifest names as holding the model map, NULL when it names none. */
+static const char *model_map_setting(const cJSON *front_door) {
+    static const char *const path[] = {"frontDoor", "modelMap", NULL};
+    const char *target = cJSON_GetStringValue(at(front_door, path));
+    int names_setting = target != NULL && strncmp(target, SETTING_TARGET, sizeof SETTING_TARGET - 1) == 0;
+    return names_setting ? target + sizeof SETTING_TARGET - 1 : NULL;
+}
+
+/** What a provider provides: the capability the standard names, else the only one the front door consumes, or NULL. */
+static const char *provider_capability(const cJSON *front_door, const cJSON *standard) {
+    static const char *const named_path[] = {"application", "proxy", "providerCapability", NULL};
+    static const char *const consumed_path[] = {"capabilities", "consumes", NULL};
+    const char *named = cJSON_GetStringValue(at(standard, named_path));
+    const cJSON *consumed = at(front_door, consumed_path);
+    return named != NULL || cJSON_GetArraySize(consumed) != 1 ? named : cJSON_GetStringValue(consumed->child);
+}
+
 /** Adds frontDoor, modelMap and slots when the loader's application can have its models mapped; 0 out of memory. */
-static int add_model_map(cJSON *loader, const cJSON *session, const cJSON *standard) {
+static int add_model_map(cJSON *loader, const cJSON *front_door, const cJSON *standard) {
     static const char *const tiers_path[] = {"application", "proxy", "modelVariables", "tiers", NULL};
-    const char *front_door = cJSON_GetStringValue(
-        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(standard, "plugins"), 0));
-    const char *setting = front_door == NULL ? NULL : model_map_setting(session, front_door);
+    const char *setting = model_map_setting(front_door);
     const cJSON *tiers = at(standard, tiers_path);
-    return setting == NULL || (cJSON_AddStringToObject(loader, "frontDoor", front_door) != NULL &&
+    return setting == NULL || (cJSON_AddStringToObject(loader, "frontDoor", runtime_json_text(front_door, "id")) != NULL &&
                                cJSON_AddStringToObject(loader, "modelMap", setting) != NULL &&
                                (tiers == NULL || runtime_add_owned(loader, "slots", cJSON_Duplicate(tiers, 1))));
 }
@@ -312,17 +326,17 @@ static int add_model_map(cJSON *loader, const cJSON *session, const cJSON *stand
 /** Adds the loader's own facts to session, nothing for a host that is none; 0 when memory runs out. */
 static int add_loader(cJSON *session, const cJSON *standard) {
     static const char *const label_path[] = {"application", "label", NULL};
-    static const char *const capability_path[] = {"application", "proxy", "providerCapability", NULL};
     static const char *const own_login_path[] = {"application", "proxy", "ownLogin", "label", NULL};
     const char *label = cJSON_GetStringValue(at(standard, label_path));
-    const char *capability = cJSON_GetStringValue(at(standard, capability_path));
+    const cJSON *front_door = front_door_of(session, standard);
+    const char *capability = provider_capability(front_door, standard);
     const char *own_login = cJSON_GetStringValue(at(standard, own_login_path));
     cJSON *loader = label == NULL ? NULL : cJSON_AddObjectToObject(session, "loader");
     return label == NULL ||
            (loader != NULL && cJSON_AddStringToObject(loader, "application", label) != NULL &&
             (capability == NULL || cJSON_AddStringToObject(loader, "providerCapability", capability) != NULL) &&
             (own_login == NULL || cJSON_AddStringToObject(loader, "ownLogin", own_login) != NULL) &&
-            add_model_map(loader, session, standard));
+            add_model_map(loader, front_door, standard));
 }
 
 /** The session over layers; NULL when memory runs out. */
