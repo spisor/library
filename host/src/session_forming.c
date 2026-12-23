@@ -545,6 +545,9 @@ static int note_what_ended(launch_session *session, cJSON *wire, cJSON **refusal
     stays = stays && !lost;
     noted = noted && lost >= 0;
     host_end_look(&look);
+    if (stays) {
+        host_forget_silences(session, wire);
+    }
     for (const cJSON *layer = front->next; noted && layer != NULL; layer = layer->next) {
         noted = !stays      ? host_note_with_front(session, wire, layer, refusal)
                 : connected ? host_note_at_launch(session, wire, layer, refusal)

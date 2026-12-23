@@ -343,29 +343,39 @@ static void misbehave(const char *plugin) {
     }
 }
 
-/** Has this process start no thread any more after milliseconds, as on a system that has none left. */
-static void deny_threads(void *milliseconds) {
+/** Lets this process start threads or none, as on a system that has none left. */
+static void allow_threads(int allowed) {
 #if !defined(_WIN32)
-    struct rlimit none;
-    runtime_pause_milliseconds(*(const long *)milliseconds);
-    if (getrlimit(RLIMIT_NPROC, &none) == 0) {
-        none.rlim_cur = 0;
-        setrlimit(RLIMIT_NPROC, &none);
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_NPROC, &limit) == 0) {
+        limit.rlim_cur = allowed ? limit.rlim_max : 0;
+        setrlimit(RLIMIT_NPROC, &limit);
     }
 #else
-    (void)milliseconds;
+    (void)allowed;
 #endif
 }
 
-/** Denies this process threads as the file says: at once for 0, else that long after. */
+/** Denies this process threads for as long as the file of plugin is there, first after what it holds. */
+static void starve_as_told(void *plugin) {
+    long after = number_of(plugin, "starve");
+    runtime_pause_milliseconds(after == NO_NUMBER ? 0 : after);
+    for (;;) {
+        allow_threads(number_of(plugin, "starve") == NO_NUMBER);
+        runtime_pause_milliseconds(20);
+    }
+}
+
+/** Denies this process threads when the file says so: at once and for good for 0, else as starve_as_told does. */
 static void starve(const char *plugin) {
-    static long after;
-    static runtime_thread denying;
-    after = number_of(plugin, "starve");
+    static char starved[128];
+    static runtime_thread starving;
+    long after = number_of(plugin, "starve");
     if (after == 0) {
-        deny_threads(&after);
+        allow_threads(0);
     } else if (after != NO_NUMBER) {
-        runtime_thread_start(&denying, deny_threads, &after);
+        snprintf(starved, sizeof starved, "%s", plugin);
+        runtime_thread_start(&starving, starve_as_told, starved);
     }
 }
 

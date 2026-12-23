@@ -36,6 +36,12 @@ int host_refused_for_silence(const layer_look *look);
 
 layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const layer_look *look);
 
+/**
+ * Forgets in wire that a front door got no answer of a layer, for each one that serves the front door now; whether any
+ * was forgotten.
+ */
+int host_forget_silences(const launch_session *session, cJSON *wire);
+
 /** Whether look finds layer ended by a run whose end wire has not noted yet; one that only came too late did not end. */
 int host_is_end_new(const cJSON *wire, const cJSON *layer, const layer_look *look);
 

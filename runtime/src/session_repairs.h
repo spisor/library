@@ -6,7 +6,7 @@
 /**
  * @file
  * What the session's wire record (session_wire.h) keeps of its layers that ended or came too late, `repairs`:
- * {<language>: {state, ends, noted?, build?, missed?, missedRun?, text?, endpoint?, due?, started?, ready?, asked?,
+ * {<language>: {state, ends, noted?, build?, missed?, unasked?, missedRun?, text?, endpoint?, due?, started?, ready?, asked?,
  * until?}}, for every launch of the
  * loader to go on where another stopped. Whoever changes it holds the loader's launch lock. Its ends are times of
  * runtime_now_milliseconds and outlive the session; its other times are those of runtime_clock_milliseconds, which every
@@ -49,10 +49,14 @@ cJSON *runtime_left_out_layers(const cJSON *wire);
 int runtime_note_layer_end(cJSON *wire, const char *language, double now);
 
 /**
- * Notes that a front door got no answer of run, the one language's layer is now, at now: how often within the span that
- * happened to this very run; 0 when memory runs out.
+ * Notes that a front door got no answer of run, the one language's layer is now, at now, or, with was_asked 0, had not
+ * what it takes to ask it: how often that very thing befell this very run within the span and since it last served; 0
+ * when memory runs out.
  */
-int runtime_note_layer_missed(cJSON *wire, const char *language, double run, double now);
+int runtime_note_layer_missed(cJSON *wire, const char *language, double run, int was_asked, double now);
+
+/** Forgets what runtime_note_layer_missed noted, as once the layer served a front door; whether there was any. */
+int runtime_forget_layer_missed(cJSON *wire, const char *language);
 
 /** Forgets that language's layer ever ended, as once it ran well for long. */
 void runtime_forget_layer_ends(cJSON *wire, const char *language);

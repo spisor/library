@@ -13,6 +13,7 @@
 #define TEXT "text"
 #define ENDPOINT "endpoint"
 #define MISSED "missed"
+#define UNASKED "unasked"
 #define MISSED_RUN "missedRun"
 #define NOTED "noted"
 #define BUILD "build"
@@ -144,12 +145,22 @@ int runtime_note_layer_end(cJSON *wire, const char *language, double now) {
     return add_time(entry_for(wire, language), ENDS, now);
 }
 
-int runtime_note_layer_missed(cJSON *wire, const char *language, double run, double now) {
+int runtime_forget_layer_missed(cJSON *wire, const char *language) {
+    cJSON *entry = member(member(wire, REPAIRS), language);
+    int noted = member(entry, MISSED) != NULL || member(entry, UNASKED) != NULL;
+    cJSON_DeleteItemFromObjectCaseSensitive(entry, MISSED);
+    cJSON_DeleteItemFromObjectCaseSensitive(entry, UNASKED);
+    cJSON_DeleteItemFromObjectCaseSensitive(entry, MISSED_RUN);
+    return noted;
+}
+
+int runtime_note_layer_missed(cJSON *wire, const char *language, double run, int was_asked, double now) {
     if (runtime_repair_time(wire, language, MISSED_RUN) != run) {
-        cJSON_DeleteItemFromObjectCaseSensitive(entry_for(wire, language), MISSED);
+        runtime_forget_layer_missed(wire, language);
     }
-    return runtime_set_repair_time(wire, language, MISSED_RUN, run) ? add_time(entry_for(wire, language), MISSED, now)
-                                                                   : 0;
+    return runtime_set_repair_time(wire, language, MISSED_RUN, run)
+               ? add_time(entry_for(wire, language), was_asked ? MISSED : UNASKED, now)
+               : 0;
 }
 
 static double nth_of(const double *growing, int count, int ends) {

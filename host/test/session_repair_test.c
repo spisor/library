@@ -1045,8 +1045,8 @@ static void a_provider_that_answers_no_connection_twice_is_started_again(void) {
     CHECK(starts_of(&world, PROVIDER) == 1);
     CHECK(ends_of_provider(&world) == 0);
     stop_telling(&world, CONSUMER, "load");
-    stop_telling(&world, PROVIDER, "starve");
     CHECK(gone_within(deaf, 2 * REPAIR_MILLISECONDS));
+    stop_telling(&world, PROVIDER, "starve");
     reached_after("a provider that answered no connection", REPAIR_MILLISECONDS);
     CHECK(starts_of(&world, PROVIDER) == 2);
     CHECK(ends_of_provider(&world) == 1);
@@ -1100,7 +1100,81 @@ static void a_front_door_without_threads_costs_no_provider(void) {
 #endif
 }
 
+#if !defined(_WIN32)
+
+/** Waits until a front door says that the provider did not answer it. */
+static void await_miss(const host_world *world) {
+    double since = runtime_now_milliseconds();
+    int missed = 0;
+    while (!missed && runtime_now_milliseconds() - since < 2 * REPAIR_MILLISECONDS) {
+        cJSON *record = json_in(world->base.state, "processes/" LOADER_ID ".ready.json");
+        const cJSON *session = cJSON_GetObjectItemCaseSensitive(record, "session");
+        missed = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(session, "unreached")) > 0;
+        cJSON_Delete(record);
+        runtime_pause_milliseconds(10);
+    }
+    CHECK(missed);
+}
+
+/** The provider was never ended and is there again. */
+static void expect_untouched(const host_world *world, long provider, const char *what) {
+    reached_after(what, 2 * REPAIR_MILLISECONDS);
+    CHECK(is_met_running(provider));
+    CHECK(starts_of(world, PROVIDER) == 1);
+    CHECK(ends_of_provider(world) == 0);
+}
+
+/** What the front door lacked once and what the provider missed once are no two misses of the provider. */
+static void a_lack_of_the_front_door_is_no_miss_of_the_provider(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "lack-and-miss");
+    tell_plugin(&world, CONSUMER, "starve", "0");
+    tell_plugin(&world, PROVIDER, "starve", "1000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    stop_telling(&world, CONSUMER, "starve");
+    await_miss(&world);
+    stop_telling(&world, PROVIDER, "starve");
+    expect_untouched(&world, provider, "a provider that missed once after the front door's lack");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** Two single misses with good service in between are two first signs. */
+static void a_provider_that_served_starts_its_misses_anew(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "miss-serve-miss");
+    tell_plugin(&world, CONSUMER, "load", "3000");
+    tell_plugin(&world, PROVIDER, "starve", "1000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    stop_telling(&world, CONSUMER, "load");
+    stop_telling(&world, PROVIDER, "starve");
+    expect_untouched(&world, provider, "a provider that missed once");
+    runtime_pause_milliseconds(2 * NOTED_MILLISECONDS);
+    tell_plugin(&world, PROVIDER, "starve", "1");
+    runtime_pause_milliseconds(200);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    await_miss(&world);
+    stop_telling(&world, PROVIDER, "starve");
+    expect_untouched(&world, provider, "a provider that missed once more, long after");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+#endif
+
 static void no_provider_the_front_door_cannot_reach_shuts_a_window(void) {
+#if !defined(_WIN32)
+    a_lack_of_the_front_door_is_no_miss_of_the_provider();
+    a_provider_that_served_starts_its_misses_anew();
+#endif
     a_provider_that_was_only_slow_to_answer_is_not_ended();
     a_provider_that_answers_no_connection_twice_is_started_again();
     a_provider_that_answers_no_connection_costs_no_front_door();

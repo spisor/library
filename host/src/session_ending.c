@@ -151,6 +151,23 @@ layer_silence host_silence_of(const launch_session *session, const cJSON *layer,
     return silence;
 }
 
+int host_forget_silences(const launch_session *session, cJSON *wire) {
+    const cJSON *front = session->layers->child;
+    layer_look look;
+    int forgotten = 0;
+    int serves = host_look_at_layer(session, host_layer_identity(front), &look) && look.life == LAYER_READY;
+    const cJSON *imports =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(look.record, "session"), "imports");
+    for (const cJSON *layer = front->next; serves && layer != NULL; layer = layer->next) {
+        const char *language = language_of(layer);
+        if (runtime_repair_of(wire, language) == RUNTIME_REPAIR_NONE && names(imports, session_endpoint(wire, language))) {
+            forgotten = runtime_forget_layer_missed(wire, language) || forgotten;
+        }
+    }
+    host_end_look(&look);
+    return forgotten;
+}
+
 int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look) {
     const char *language = language_of(layer);
     const char *build = runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "build");
@@ -347,6 +364,7 @@ static int go_on_without(const launch_session *session, cJSON *wire, const cJSON
     layer_silence silence = host_silence_of(session, layer, look);
     int missed = silence == LAYER_ANSWERED ? 0
                                            : runtime_note_layer_missed(wire, language_of(layer), run_of(look),
+                                                                       silence == LAYER_UNREACHED,
                                                                        runtime_now_milliseconds());
     if (silence != LAYER_ANSWERED && (missed < 2 || silence == LAYER_UNASKED)) {
         return missed > 0 && go_on_without_silent(session, wire, layer, look, missed);
