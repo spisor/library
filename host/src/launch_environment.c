@@ -133,7 +133,7 @@ static int add_session(const launch_session *session, const loader_start *loader
                 host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&
                 (has_provider ? add_asked(session, loader, settings, models, environment, warnings)
                               : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
-                host_warn_of_vendor(session, loader, cJSON_GetArraySize(models->mapped.ids) > 0, warnings);
+                host_warn_of_vendor(session, loader, settings, cJSON_GetArraySize(models->mapped.ids) > 0, warnings);
     cJSON_Delete(refusal);
     cJSON_Delete(settings);
     return added;
