@@ -87,7 +87,8 @@ static void a_layer_started_again_joins_with_its_endpoint(void) {
     CHECK(runtime_repair_of(wire, LANGUAGE) == RUNTIME_REPAIR_AGAIN && is_left_out(wire));
     CHECK(runtime_repair_time(wire, LANGUAGE, "due") == NOW + 5);
     check_text(runtime_layer_endpoint(wire, LANGUAGE), "two", "where the new run listens");
-    CHECK(!runtime_is_repair_kept(wire, LANGUAGE, NOW));
+    CHECK(runtime_is_repair_kept(wire, LANGUAGE, NOW) &&
+          !runtime_is_repair_kept(wire, LANGUAGE, NOW + 5 + RUNTIME_REPAIR_TRUST_MILLISECONDS));
     CHECK(runtime_set_repair_time(wire, LANGUAGE, "until", NOW + 100));
     CHECK(runtime_is_repair_kept(wire, LANGUAGE, NOW) && !runtime_is_repair_kept(wire, LANGUAGE, NOW + 100));
     CHECK(runtime_set_layer_back(wire, LANGUAGE, 1));
