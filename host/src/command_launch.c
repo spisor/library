@@ -15,6 +15,7 @@
 #include "paths.h"
 #include "required_plugins.h"
 #include "runtime/hosts.h"
+#include "launch.h"
 #include "launch_session.h"
 #include "opening_stop.h"
 
@@ -207,13 +208,7 @@ static int run_held(const host_context *context, const char *loader_id, const lo
     return code;
 }
 
-/**
- * Starts loader_id as every start does, holds the hosts it keeps running, runs the application as this
- * process's child with arguments, and answers the application's exit code once the holds are dropped.
- * Whatever can be refused (no registration, no application on the PATH, a background host that cannot be
- * started) is refused before anything is held or started.
- */
-static int launch(const host_context *context, const char *loader_id, int count, char **arguments) {
+int host_launch(const host_context *context, const char *loader_id, int count, char **arguments) {
     loader_start loader;
     cJSON *refusal = NULL;
     char *binary = host_start_loader(context, loader_id, &loader, &refusal) ? application_binary(context, loader.standard, &refusal)
@@ -240,7 +235,7 @@ int host_command_launch(int count, char **arguments) {
     }
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? launch(&context, arguments[0], count - 1, arguments + 1)
+    int code = host_open_context(&context, &refusal) ? host_launch(&context, arguments[0], count - 1, arguments + 1)
                                                     : host_refuse_printably(refusal);
     host_close_context(&context);
     return code;

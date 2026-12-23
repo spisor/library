@@ -475,7 +475,9 @@ no longer reaches it: an interface that quits on a signal requests the cancel fr
 once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
 on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
 spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's
-entry, run with `ui <runtime binary> [<loader>] [--window]`. It runs in the terminal, in spisor-host's place, unless
+entry, run with `ui <runtime binary> [<loader>] [--window]`. With a loader it runs in the terminal as
+spisor-host's child, which starts that loader's application when the interface says so, and without one in spisor-host's
+place, unless
 `--window` is given or no terminal is attached; a window is started detached, so the command that opened it returns at
 once and, on Windows, the console-subsystem interface has a hidden console of its own, which every console program it
 starts shares, so none of them opens a console window. A headless install refuses, the fix naming the
@@ -806,6 +808,7 @@ equal so, ignoring ASCII case on Windows:
 | kind | the change carries | the record keeps | reversal |
 |---|---|---|---|
 | `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes | deletes what stands at `path`, a link itself and never its target; a directory there is left and reported |
+| `moved-file` | `path`, `aside` | `path`, `aside` | moves the file back from `aside`; when another file stands at `path` by then, both are left and it is reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
 | `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
 | `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
@@ -881,9 +884,14 @@ for.
 
 A name is held by an active command of any host, by anything already in `<state>/bin`, and by an
 executable on the `PATH` the call carries, `<state>/bin` left out: on Windows `<directory>/<name>`
-with an extension of `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when it is absent), on POSIX an executable
-`<directory>/<name>`. `request` gives a held name's first free fallback, `<name>2`, `<name>3` and
-so on, so a host asking for `cc` where the C compiler is installed gets `cc2` and never shadows it.
+with an extension of `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when it is absent) or `.PS1`, on POSIX an executable
+`<directory>/<name>`. `request` refuses a held name, naming what holds it, and gives no other in its place: a host lists
+several names, and one that is held is left out and said (`refusedCommands`) while the others are given, so a host asking
+for `cc` where the C compiler is installed never shadows it. Only a host that requires a command and got none is refused.
+A name held by a program on the `PATH` is taken over only with `take_over`, which its caller sets once the user approved
+that one name; one held by another host's command never is. Where the shims come first on the `PATH`, on POSIX, the
+program stays as it is; on Windows, where they come last, each file starting the name is moved to its own name with
+`.before-spisor` after it, a `moved-file` change that removing the host reverses.
 `request`, `rename` and `add` refuse a call whose `environment` carries no `PATH` string (`Path` on
 Windows matches too), since without one every name would look free.
 A host asking again for a name it requested is answered with that entry as it stands, and its
@@ -891,7 +899,7 @@ shim is rewritten in place, under the record it already has, when the target or 
 changed, but the entry itself is never changed by a host: a name
 the user renamed stays renamed, a command the user deleted stays deleted, and a command the user
 added under the same name is never matched by a host's request. `rename`, `remove` and
-`add` are the user's, mark the entry `owner: "user"`, and refuse a held name rather than fall back.
+`add` are the user's, mark the entry `owner: "user"`, and refuse a held name.
 `remove` refuses the last active command of a host with `requiresCommand`; renaming it is allowed.
 A name is a letter or digit followed by letters, digits, `-`, `_` or `.`, at most 64; a target is
 an absolute path with no line break, and `arguments` an array of strings with none.
@@ -1092,6 +1100,20 @@ not found or lost to the network) is refused with the reasons seen and writes no
 copy. Gitea, Forgejo and Codeberg answer 401 to a lookup by number without a token. A refusal writes nothing, leaves an existing
 copy as it was and exits 1; a name in a message is printed with its control characters escaped, and the JSON the commands
 print has 0x7F and U+0080 to U+009F escaped as well.
+
+What a loader's commands run is `spisor-host open <loader> [words]`. Without a word, in a terminal, it shows the interface
+over that loader; when the interface ends with the exit code 90 (`RUNTIME_INTERFACE_START_EXIT`), which is how it says
+that the user chose to start the application, the application runs in the same terminal and its exit code is the
+command's. With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
+words are read here first: `--` hands everything after it to the application, and a word of the loader's
+`pathCommands.words` belongs to the loader, followed by nothing, by `providers`, `accounts`, `models` or `settings` to
+open the interface there, or by `action <plugin> <action> ...`. Without a terminal, in a script, in a pipe or in CI, a
+bare command is the application's too, since nobody could leave an interface there, and the loader's word is refused. An
+install whose `interface` setting is `none`, or whose catalog lists none, starts the application.
+
+A command name another program holds is left out of an install and named in its report. On a terminal
+`spisor-host install` then asks for each such name whether to take it over, and only a yes does; `--take-command <name>`
+says so without a terminal.
 
 `spisor-host install --catalog <path or url>` prints its report on standard output and exits 1 when something stayed
 undone, each on standard error with its fix: a plugin or host it could not install, and an application that is not

@@ -14,7 +14,8 @@
 #define PORTABLE_NAME_FIX                                                                                     \
     "name it as one portable file name: a letter or digit, then letters, digits, \".\", \"_\" or \"-\", at " \
     "most 64 characters"
-#define PATH_COMMANDS_FIX "declare the PATH commands as {\"requested\": [\"name\"], \"minimum\": 0 or 1}"
+#define PATH_COMMANDS_FIX \
+    "declare the PATH commands as {\"requested\": [\"name\"], \"minimum\": 0 or 1, \"words\"?: [\"word\"]}"
 
 void runtime_loader_add_issue(issue_list *list, const char *path, const char *detail, const char *fix) {
     cJSON *issue = list->complete ? cJSON_CreateObject() : NULL;
@@ -255,6 +256,11 @@ static void check_path_commands(issue_list *list, const cJSON *path_commands) {
     if (!is_unique_portable_list(member(path_commands, "requested"))) {
         runtime_loader_add_issue(list, "/pathCommands/requested", "requested is not a list of unique portable command names",
                   PATH_COMMANDS_FIX "; " PORTABLE_NAME_FIX);
+    }
+    const cJSON *words = member(path_commands, "words");
+    if (words != NULL && !is_unique_portable_list(words)) {
+        runtime_loader_add_issue(list, "/pathCommands/words", "words is not a list of unique portable words",
+                  "list the words after a command that are the loader's own, or leave words out; " PORTABLE_NAME_FIX);
     }
     if (!cJSON_IsNumber(minimum) || (minimum->valuedouble != 0 && minimum->valuedouble != 1)) {
         runtime_loader_add_issue(list, "/pathCommands/minimum", "minimum is neither 0 nor 1",

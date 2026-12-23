@@ -32,10 +32,12 @@
 #include "user_home.h"
 
 #define COMMAND_NAME_LIMIT 64
-#define FALLBACK_LIMIT 999
+#define ASIDE_SUFFIX ".before-spisor"
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
 #define DEFAULT_PATH_EXTENSIONS ".COM;.EXE;.BAT;.CMD"
+/** What PowerShell runs by its bare name before anything PATHEXT lists, which PATHEXT itself never names. */
+#define POWERSHELL_EXTENSION ".PS1"
 
 #if defined(_WIN32)
 #define PATH_LIST_SEPARATOR ';'
@@ -382,51 +384,53 @@ static int ends_with_extension(const char *name, const char *extension, size_t e
     return 1;
 }
 
-static int has_extension_file(const char *directory, const char *name, const char *extension, size_t length,
-                              int *out_of_memory) {
+/** The file name with the first `length` characters of extension in directory; NULL when there is none. */
+static char *extension_file(const char *directory, const char *name, const char *extension, size_t length,
+                            int *out_of_memory) {
     char file_name[RUNTIME_COMMAND_NAME_SIZE + 64];
     *out_of_memory = 0;
     if (length == 0 || length > 32) {
-        return 0;
+        return NULL;
     }
     snprintf(file_name, sizeof file_name, "%s%.*s", name, (int)length, extension);
     char *path = runtime_joined(directory, file_name);
-    int found = is_file_entry(path, out_of_memory);
+    if (is_file_entry(path, out_of_memory)) {
+        return path;
+    }
     spisor_memory_release(path);
-    return found;
+    return NULL;
 }
 
-static int is_held_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
+/** The file in directory that name starts, by an extension or by its own; NULL when there is none. */
+static char *holder_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
     int named_with_extension = 0;
     const char *start = extensions;
     *out_of_memory = 0;
     while (*start != '\0') {
         const char *end = strchr(start, ';');
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
-        if (has_extension_file(directory, name, start, length, out_of_memory) || *out_of_memory) {
-            return !*out_of_memory;
+        char *holder = extension_file(directory, name, start, length, out_of_memory);
+        if (holder != NULL || *out_of_memory) {
+            return holder;
         }
         named_with_extension |= ends_with_extension(name, start, length);
         start = end == NULL ? start + length : end + 1;
     }
-    if (!named_with_extension) {
-        return 0;
-    }
-    char *bare = runtime_joined(directory, name);
-    int found = is_file_entry(bare, out_of_memory);
-    spisor_memory_release(bare);
-    return found;
+    return extension_file(directory, name, named_with_extension ? "" : POWERSHELL_EXTENSION,
+                          named_with_extension ? 0 : sizeof POWERSHELL_EXTENSION - 1, out_of_memory);
 }
 #else
-static int is_held_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
+static char *holder_in(const char *directory, const char *name, const char *extensions, int *out_of_memory) {
     (void)extensions;
     char *path = runtime_joined(directory, name);
     *out_of_memory = path == NULL;
     struct stat status;
-    int found = path != NULL && stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
-                (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0;
+    if (path != NULL && stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
+        (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0) {
+        return path;
+    }
     spisor_memory_release(path);
-    return found;
+    return NULL;
 }
 #endif
 
@@ -453,23 +457,25 @@ static char *path_directory(const char *start, size_t length, int *out_of_memory
     return directory;
 }
 
-int runtime_commands_held_on_path(const cJSON *environment, const char *shims, const char *name, int *out_of_memory) {
+char *runtime_command_holder_on_path(const cJSON *environment, const char *shims, const char *name,
+                                     int *out_of_memory) {
     const char *search = environment_value(environment, "PATH");
     const char *extensions = environment_value(environment, "PATHEXT");
     extensions = extensions == NULL || extensions[0] == '\0' ? DEFAULT_PATH_EXTENSIONS : extensions;
-    int held = 0;
+    char *holder = NULL;
     *out_of_memory = 0;
     const char *start = search == NULL ? "" : search;
-    while (!held && !*out_of_memory && *start != '\0') {
+    while (holder == NULL && !*out_of_memory && *start != '\0') {
         const char *end = strchr(start, PATH_LIST_SEPARATOR);
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
         char *directory = path_directory(start, length, out_of_memory);
-        held = directory != NULL && !runtime_change_paths_equal(directory, shims) &&
-               is_held_in(directory, name, extensions, out_of_memory);
+        holder = directory != NULL && !runtime_change_paths_equal(directory, shims)
+                     ? holder_in(directory, name, extensions, out_of_memory)
+                     : NULL;
         spisor_memory_release(directory);
         start = end == NULL ? start + length : end + 1;
     }
-    return held;
+    return holder;
 }
 
 static cJSON *commands_of(const cJSON *registration) {
@@ -586,47 +592,42 @@ static name_hold shim_hold(const command_call *call, const char *name) {
     return hold;
 }
 
-static name_hold is_name_held(const command_call *call, const char *name) {
+/** Whether a command or a file in the shim folder holds name; what stands on the PATH is runtime_command_holder_on_path's. */
+static name_hold held_by_spisor(const command_call *call, const char *name) {
     name_hold hold = is_held_by_a_command(call->state, name);
+    return hold == NAME_FREE ? shim_hold(call, name) : hold;
+}
+
+#define ANOTHER_COMMAND "another command of spisor's"
+
+static int refuse_held(command_call *call, const char *fix, const char *name, const char *holder) {
+    snprintf(call->reason, sizeof call->reason, "the name %s is already taken by %s", name, holder);
+    call->fix = fix;
+    call->failure = SPISOR_REFUSED;
+    return 0;
+}
+
+/** 1 when name is free, with *holder NULL, or held only by the file on the PATH *holder names, freed; else refused. */
+static int look_for_holder(command_call *call, const char *name, const char *fix, char **holder) {
+    int ran_out = 0;
+    name_hold hold = held_by_spisor(call, name);
+    *holder = NULL;
+    if (hold == NAME_HELD) {
+        return refuse_held(call, fix, name, ANOTHER_COMMAND);
+    }
     if (hold == NAME_FREE) {
-        hold = shim_hold(call, name);
+        *holder = runtime_command_holder_on_path(call->request->environment, call->shims, name, &ran_out);
     }
-    if (hold != NAME_FREE) {
-        return hold;
-    }
-    const cJSON *environment = call->request->environment;
-    int out_of_memory;
-    int held = runtime_commands_held_on_path(environment, call->shims, name, &out_of_memory);
-    return out_of_memory ? NAME_HOLD_OUT_OF_MEMORY : held ? NAME_HELD : NAME_FREE;
+    return hold == NAME_HOLD_OUT_OF_MEMORY || ran_out ? out_of_memory(call) : 1;
 }
 
-/** Refuses with fix and reason when name is held; answers 1 when it is free. */
-static int name_is_free(command_call *call, const char *name, const char *fix, const char *reason) {
-    name_hold hold = is_name_held(call, name);
-    if (hold == NAME_HOLD_OUT_OF_MEMORY) {
-        return out_of_memory(call);
-    }
-    return hold == NAME_FREE || refuse(call, fix, reason, name);
-}
-
-/** The requested name when it is free, else the first free of <name>2, <name>3 and so on. */
-static int assign_name(command_call *call, const char *requested) {
-    for (int attempt = 1; attempt <= FALLBACK_LIMIT; attempt++) {
-        if (attempt == 1) {
-            snprintf(call->name, sizeof call->name, "%s", requested);
-        } else {
-            snprintf(call->name, sizeof call->name, "%s%d", requested, attempt);
-        }
-        name_hold hold = is_name_held(call, call->name);
-        if (hold == NAME_HOLD_OUT_OF_MEMORY) {
-            return out_of_memory(call);
-        }
-        if (hold == NAME_FREE) {
-            return 1;
-        }
-    }
-    return refuse(call, "rename or delete some of the commands holding it", "every fallback of %s is held",
-                  requested);
+/** Refuses with fix when name is held; answers 1 when it is free. */
+static int name_is_free(command_call *call, const char *name, const char *fix) {
+    char *holder = NULL;
+    int looked = look_for_holder(call, name, fix, &holder);
+    int is_free = looked && (holder == NULL || refuse_held(call, fix, name, holder));
+    spisor_memory_release(holder);
+    return is_free;
 }
 
 static int apply_change(command_call *call, cJSON *change) {
@@ -908,6 +909,46 @@ static int remove_shim(command_call *call, const char *name) {
     return 1;
 }
 
+#define TAKE_OVER_FIX "install again with --take-command naming it to take it over, or leave it as it is"
+
+static int move_aside(command_call *call, const char *holder) {
+    cJSON *change = change_of("moved-file", "path", holder);
+    size_t size = strlen(holder) + sizeof ASIDE_SUFFIX;
+    char *aside = spisor_memory_allocate(size);
+    if (aside != NULL) {
+        snprintf(aside, size, "%s" ASIDE_SUFFIX, holder);
+    }
+    if (change != NULL && (aside == NULL || cJSON_AddStringToObject(change, "aside", aside) == NULL)) {
+        cJSON_Delete(change);
+        change = NULL;
+    }
+    spisor_memory_release(aside);
+    return apply_change(call, change);
+}
+
+/**
+ * Makes the requested name the call's: free, or, once the user approved it, held by nothing but files on the PATH.
+ *
+ * @implNote The shim folder stands last on a Windows PATH and first on a POSIX one, so only Windows has files to move
+ * out of the way; each is moved and recorded, so removing the host puts it back.
+ */
+static int claim_name(command_call *call, const char *requested) {
+    char *holder = NULL;
+    int claimed = look_for_holder(call, requested, TAKE_OVER_FIX, &holder);
+    if (claimed && holder != NULL && !call->request->take_over) {
+        claimed = refuse_held(call, TAKE_OVER_FIX, requested, holder);
+    }
+    while (claimed && holder != NULL && RUNTIME_HOST_IS_WINDOWS) {
+        claimed = move_aside(call, holder);
+        spisor_memory_release(holder);
+        holder = NULL;
+        claimed = claimed && look_for_holder(call, requested, TAKE_OVER_FIX, &holder);
+    }
+    spisor_memory_release(holder);
+    snprintf(call->name, sizeof call->name, "%s", requested);
+    return claimed;
+}
+
 static int validated_name(command_call *call, const char *name) {
     if (!is_command_name(name)) {
         return refuse_malformed(call, "use letters, digits, - _ and ., starting with a letter or digit, at most 64",
@@ -975,7 +1016,7 @@ static int request_step(command_call *call) {
     if (existing != NULL) {
         return answer_existing(call, existing);
     }
-    return assign_name(call, requested) && give_new_command(call, requested, "host");
+    return claim_name(call, requested) && give_new_command(call, requested, "host");
 }
 
 static int add_step(command_call *call) {
@@ -984,7 +1025,7 @@ static int add_step(command_call *call) {
         return 0;
     }
     const char *name = call->request->name;
-    if (!name_is_free(call, name, "choose another name, or rename what holds it", "the command name %s is held")) {
+    if (!name_is_free(call, name, "choose another name, or rename what holds it")) {
         return 0;
     }
     snprintf(call->name, sizeof call->name, "%s", name);
@@ -1080,7 +1121,7 @@ static int rename_step(command_call *call) {
     if (strcmp(from, to) == 0) {
         return 1;
     }
-    if (!name_is_free(call, to, "choose another name, or rename what holds it", "the command name %s is held")) {
+    if (!name_is_free(call, to, "choose another name, or rename what holds it")) {
         return 0;
     }
     return move_command(call, from, to);

@@ -3,14 +3,11 @@
 #endif
 
 #include "host_fixture.h"
+#include "terminal_run.h"
 
 #include "host_output.h"
 #include "spisor/allocation.h"
 #include "pause.h"
-
-#if !defined(_WIN32)
-#include <poll.h>
-#endif
 
 /**
  * @file
@@ -22,20 +19,6 @@
 
 #define INTERFACE_ID "fixture-interface"
 #define OTHER_INTERFACE_ID "other-interface"
-#define INTERFACE_ENTRY "interface" EXECUTABLE_ENDING
-
-/** Lists interface item id, native, its bundle the fake application as its entry. */
-static void list_interface(install_base *base, const char *id) {
-    cJSON *item = catalog_item(base, id, "interface", "native", "1.0.0");
-    cJSON *files = cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"),
-                                                                   "1.0.0"),
-                                           "files");
-    cJSON_AddItemToObject(files, "host.json",
-                          served_reference(base, id, "1.0.0", "host.json",
-                                           "{\"kind\": \"interface\", \"runtime\": \"native\", \"entry\": \""
-                                           INTERFACE_ENTRY "\"}"));
-    cJSON_AddItemToObject(files, INTERFACE_ENTRY, served_copy(base, id, "1.0.0", INTERFACE_ENTRY, FAKE_APPLICATION_PATH));
-}
 
 /**
  * The launch ecosystem with the interfaces `ids` lists, `interface_setting` set first unless NULL, installed, the
@@ -132,116 +115,6 @@ static void a_console_program_the_window_starts_opens_no_console_window(void) {
     finish_world(&world);
 }
 
-/** The exit code of an interface that crashed with an access violation, past what a signed 32-bit code holds. */
-#define TERMINAL_EXIT_CODE "3221225477"
-#define TERMINAL_EXIT_VALUE 0xC0000005u
-
-/**
- * spisor-host ui as a person types it in a terminal, the terminal forced on through the test build's hook, since a
- * Windows test cannot give a child a console it reads as attached; its exit code, *pid 0 since it never runs as the
- * interface.
- */
-static int run_ui_in_a_terminal(host_world *world, program *run, long *pid) {
-    world->terminal_attached = 1;
-    *pid = 0;
-    return run_ui(world, run, NULL);
-}
-
-#else
-#define TERMINAL_EXIT_CODE "42"
-#define TERMINAL_EXIT_VALUE 42u
-
-/** The world's environment as execve takes one, NULL-ended, freed with free_variables. */
-static char **variables_of(const host_world *world) {
-    cJSON *environment = world_environment(world);
-    size_t count = (size_t)cJSON_GetArraySize(environment);
-    char **variables = spisor_memory_allocate_zeroed(count + 1, sizeof *variables);
-    size_t index = 0;
-    for (const cJSON *entry = environment->child; entry != NULL; entry = entry->next) {
-        variables[index] = spisor_memory_allocate(strlen(entry->string) + strlen(entry->valuestring) + 2);
-        sprintf(variables[index++], "%s=%s", entry->string, entry->valuestring);
-    }
-    cJSON_Delete(environment);
-    return variables;
-}
-
-static void free_variables(char **variables) {
-    for (size_t index = 0; variables[index] != NULL; index++) {
-        spisor_memory_release(variables[index]);
-    }
-    spisor_memory_release(variables);
-}
-
-/** Reads what the terminal holds and drops it, so spisor-host never blocks writing to it; 0 once it has hung up. */
-static int drain_terminal(int controller) {
-    struct pollfd waiting = {controller, POLLIN, 0};
-    char buffer[512];
-    if (poll(&waiting, 1, 10) <= 0) {
-        return 1;
-    }
-    return read(controller, buffer, sizeof buffer) > 0;
-}
-
-static int status_code(int status) {
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
-}
-
-/**
- * Runs `spisor-host ui` in a session of its own whose controlling terminal is a new pseudo-terminal, its standard input
- * and output that terminal and its standard error the run's file; its exit code, -1 when it did not end in time, *pid
- * the process it ran as.
- */
-static int run_ui_in_a_terminal(host_world *world, program *run, long *pid) {
-    char label[32];
-    snprintf(label, sizeof label, "run-%d", ++world->runs);
-    prepare_program(run, world->streams, label);
-    int controller = posix_openpt(O_RDWR | O_NOCTTY);
-    const char *name = controller >= 0 && grantpt(controller) == 0 && unlockpt(controller) == 0 ? ptsname(controller)
-                                                                                                : NULL;
-    CHECK(name != NULL);
-    char **variables = variables_of(world);
-    char *const arguments[] = {(char *)SPISOR_HOST_PATH, (char *)"ui", NULL};
-    pid_t child = name == NULL ? -1 : fork();
-    if (child == 0) {
-        setsid();
-        int terminal = open(name, O_RDWR);
-        int error = open(run->err_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        dup2(terminal, 0);
-        dup2(terminal, 1);
-        dup2(error, 2);
-        if (chdir(world->base.root) != 0) {
-            _exit(126);
-        }
-        execve(SPISOR_HOST_PATH, arguments, variables);
-        _exit(127);
-    }
-    free_variables(variables);
-    *pid = (long)child;
-    int code = -1;
-    int listening = 1;
-    double started = runtime_now_milliseconds();
-    while (child > 0 && code < 0 && runtime_now_milliseconds() - started < 120000) {
-        if (listening) {
-            listening = drain_terminal(controller);
-        } else {
-            runtime_pause_milliseconds(10);
-        }
-        int status = 0;
-        if (waitpid(child, &status, WNOHANG) == child) {
-            code = status_code(status);
-        }
-    }
-    if (child > 0 && code < 0) {
-        kill(child, SIGKILL);
-        waitpid(child, NULL, 0);
-    }
-    if (controller >= 0) {
-        close(controller);
-    }
-    run->out = copy_text("");
-    run->err = read_text_file(run->err_path);
-    return code;
-}
 #endif
 
 /**
@@ -256,7 +129,8 @@ static void in_a_terminal_the_interface_runs_in_place_and_answers_its_exit_code(
     world.application_exit_code = TERMINAL_EXIT_CODE;
     release_application(&world, "ui");
     long pid = 0;
-    unsigned code = (unsigned)run_ui_in_a_terminal(&world, &run, &pid);
+    static const char *const arguments[] = {"ui", NULL};
+    unsigned code = (unsigned)run_in_a_terminal(&world, &run, arguments, &pid);
     if (code != TERMINAL_EXIT_VALUE) {
         fprintf(stderr, "the terminal run exited %u, expected %u: %s\n", code, TERMINAL_EXIT_VALUE, run.err);
         check_failures++;

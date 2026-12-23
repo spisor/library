@@ -1139,6 +1139,11 @@ static int are_choices(const runtime_install_choice *choices, size_t count) {
     return 1;
 }
 
+static int has_approved_commands(const runtime_install_ecosystem_argument *argument) {
+    return spisor_has_shape(argument->size,
+                            SPISOR_SHAPE_THROUGH(runtime_install_ecosystem_argument, approved_command_count));
+}
+
 static spisor_status check_ecosystem(const runtime_install_ecosystem_argument *argument, const char *const *names,
                                      const char *const *places, spisor_refusal *refusal) {
     spisor_status status = check_places(names, places, 3, refusal);
@@ -1151,6 +1156,10 @@ static spisor_status check_ecosystem(const runtime_install_ecosystem_argument *a
     if (status == SPISOR_OK && (!runtime_are_arguments(argument->defaults, argument->default_count) ||
                                 !runtime_are_arguments(argument->requested, argument->requested_count))) {
         status = runtime_refuse_member(refusal, "default or requested plugins", HEADER);
+    }
+    if (status == SPISOR_OK && has_approved_commands(argument) &&
+        !runtime_are_arguments(argument->approved_commands, argument->approved_command_count)) {
+        status = runtime_refuse_member(refusal, "approved commands", HEADER);
     }
     if (status == SPISOR_OK && argument->platform != NULL && !runtime_is_platform_key(argument->platform)) {
         status = runtime_refuse_member(refusal, "platform", HEADER);
@@ -1172,7 +1181,9 @@ static int add_ecosystem_members(cJSON *call, const runtime_install_ecosystem_ar
     return runtime_catalog_add_sources(call, argument->sources, argument->source_count) == SPISOR_OK &&
            add_choices(call, argument->choices, argument->choice_count) &&
            add_texts(call, "defaults", argument->defaults, argument->default_count) &&
-           add_texts(call, "requested", argument->requested, argument->requested_count);
+           add_texts(call, "requested", argument->requested, argument->requested_count) &&
+           (!has_approved_commands(argument) ||
+            add_texts(call, "approvedCommands", argument->approved_commands, argument->approved_command_count));
 }
 
 /** The ecosystem's call, its environment read first so a malformed one is refused before the call is built. */
@@ -1208,7 +1219,8 @@ static spisor_status serve_ecosystem(cJSON *call, const char *platform, runtime_
                                                  cJSON_GetObjectItemCaseSensitive(call, "choices"),
                                                  cJSON_GetObjectItemCaseSensitive(call, "defaults"),
                                                  cJSON_GetObjectItemCaseSensitive(call, "requested"),
-                                                 platform};
+                                                 platform,
+                                                 cJSON_GetObjectItemCaseSensitive(call, "approvedCommands")};
     cJSON *answered = runtime_install_ecosystem(&request, fill_ecosystem, answer, &operation_refusal);
     spisor_status status = SPISOR_OK;
     cJSON_Delete(call);

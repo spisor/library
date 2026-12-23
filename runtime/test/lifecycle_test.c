@@ -255,7 +255,8 @@ static int shims_on_path(const scratch *place) {
 static void install_both_hosts(const scratch *place) {
     CHECK(registers(place, "alpha"));
     CHECK(requests(place, "alpha", "oc", "oc"));
-    CHECK(requests(place, "alpha", "cc", "cc2"));
+    CHECK(!requests(place, "alpha", "cc", "cc"));
+    CHECK(requests(place, "alpha", "ccl", "ccl"));
     CHECK(shims_on_path(place));
     CHECK(count_of_kind(place, "alpha", "path-entry") == 1);
 #ifndef _WIN32
@@ -264,7 +265,7 @@ static void install_both_hosts(const scratch *place) {
     CHECK(sets_application_key(place, "alpha"));
     CHECK(registers(place, "beta"));
     CHECK(requests(place, "beta", "bc", "bc"));
-    CHECK(has_shim(place, "oc") && has_shim(place, "cc2") && has_shim(place, "bc"));
+    CHECK(has_shim(place, "oc") && has_shim(place, "ccl") && has_shim(place, "bc"));
     CHECK(renames(place, "alpha", "oc", "open"));
     CHECK(deletes(place, "beta", "bc"));
     CHECK(has_shim(place, "open") && !has_shim(place, "oc") && !has_shim(place, "bc"));
@@ -273,7 +274,7 @@ static void install_both_hosts(const scratch *place) {
 static void remove_both_hosts(const scratch *place) {
     CHECK(reverses_cleanly(place, "alpha"));
     CHECK(forgets(place, "alpha"));
-    CHECK(!has_shim(place, "open") && !has_shim(place, "cc2"));
+    CHECK(!has_shim(place, "open") && !has_shim(place, "ccl"));
     CHECK(runtime_probe_entry(place->shims) == RUNTIME_ENTRY_DIRECTORY);
     CHECK(shims_on_path(place));
     CHECK(reverses_cleanly(place, "beta"));

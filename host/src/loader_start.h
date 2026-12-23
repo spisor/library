@@ -24,6 +24,9 @@ typedef struct loader_start {
  */
 int host_start_loader(const host_context *context, const char *id, loader_start *start, cJSON **refusal);
 
+/** The host.json of the version loader id is registered at, which changes nothing; NULL with *refusal set. */
+cJSON *host_registered_standard(const host_context *context, const char *id, cJSON **refusal);
+
 void host_finish_loader(loader_start *start);
 
 #endif

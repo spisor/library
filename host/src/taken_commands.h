@@ -1,0 +1,15 @@
+#ifndef HOST_TAKEN_COMMANDS_H
+#define HOST_TAKEN_COMMANDS_H
+
+#include "application_choices.h"
+#include "cJSON.h"
+#include "host_context.h"
+
+/**
+ * Asks for each command name `loaders`, an install report's rows, left out because a program on the PATH holds it,
+ * whether the user has it taken over, naming the program; the names answered with yes, freed, none once ask can ask
+ * nothing. NULL when memory runs out.
+ */
+cJSON *host_approve_taken_commands(const host_context *context, const cJSON *loaders, host_question ask, void *asked);
+
+#endif

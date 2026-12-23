@@ -336,6 +336,7 @@ typedef struct host_world {
     int tags_layer;
     const char *application_child;
     const char *application_exit_code;
+    const char *interface_exit_code;
     int terminal_attached;
 } host_world;
 
@@ -359,6 +360,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->tags_layer = 0;
     world->application_child = NULL;
     world->application_exit_code = NULL;
+    world->interface_exit_code = NULL;
     world->terminal_attached = 0;
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK && spisor_make_directories(world->signals) == SPISOR_OK &&
           spisor_make_directories(world->streams) == SPISOR_OK);
@@ -435,6 +437,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->application_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_APPLICATION_EXIT_CODE", world->application_exit_code);
+    }
+    if (world->interface_exit_code != NULL) {
+        cJSON_AddStringToObject(environment, "FAKE_INTERFACE_EXIT_CODE", world->interface_exit_code);
     }
     if (world->terminal_attached) {
         cJSON_AddStringToObject(environment, "SPISOR_TEST_TERMINAL_ATTACHED", "1");
@@ -837,6 +842,21 @@ static inline char *await_activations_holding(const host_world *world, const cha
         text = text_in(world->activations, "");
     }
     return text;
+}
+
+#define INTERFACE_ENTRY "interface" EXECUTABLE_ENDING
+
+/** Lists interface item id, native, its bundle the fake application as its entry. */
+static inline void list_interface(install_base *base, const char *id) {
+    cJSON *item = catalog_item(base, id, "interface", "native", "1.0.0");
+    cJSON *files = cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"),
+                                                                   "1.0.0"),
+                                           "files");
+    cJSON_AddItemToObject(files, "host.json",
+                          served_reference(base, id, "1.0.0", "host.json",
+                                           "{\"kind\": \"interface\", \"runtime\": \"native\", \"entry\": \""
+                                           INTERFACE_ENTRY "\"}"));
+    cJSON_AddItemToObject(files, INTERFACE_ENTRY, served_copy(base, id, "1.0.0", INTERFACE_ENTRY, FAKE_APPLICATION_PATH));
 }
 
 #endif

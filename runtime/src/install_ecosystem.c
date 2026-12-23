@@ -500,6 +500,7 @@ static int read_request(const runtime_install_ecosystem_request *request, ecosys
     install->run.cache = runtime_install_place(request->places, "cache");
     install->run.environment = request->environment;
     install->run.choices = request->choices;
+    install->run.approved_commands = request->approved_commands;
     install->run.platform = request->platform == NULL ? runtime_platform_key() : request->platform;
     install->defaults = request->defaults;
     install->requested = request->requested;

@@ -143,6 +143,14 @@ static cJSON *installed_standard(const host_context *context, const char *id, co
     return standard;
 }
 
+cJSON *host_registered_standard(const host_context *context, const char *id, cJSON **refusal) {
+    cJSON *registration = host_registration(context, id, refusal);
+    const char *version = host_text(registration, "version");
+    cJSON *standard = version == NULL ? NULL : installed_standard(context, id, version, refusal);
+    cJSON_Delete(registration);
+    return standard;
+}
+
 int host_start_loader(const host_context *context, const char *id, loader_start *start, cJSON **refusal) {
     memset(start, 0, sizeof *start);
     start->registration = host_registration(context, id, refusal);

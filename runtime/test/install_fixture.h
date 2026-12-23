@@ -319,6 +319,7 @@ static inline void list_loader_requiring(install_base *base, const char *loader_
     cJSON *path_commands = cJSON_AddObjectToObject(standard, "pathCommands");
     cJSON_AddItemToObject(path_commands, "requested", parsed(commands_json));
     cJSON_AddNumberToObject(path_commands, "minimum", minimum);
+    cJSON_AddItemToObject(path_commands, "words", parsed("[\"loader\"]"));
     cJSON_AddItemToObject(standard, "background", parsed(background_json));
     cJSON_AddItemToObject(standard, "plugins", parsed(plugins_json));
     char *text = cJSON_PrintUnformatted(standard);

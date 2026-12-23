@@ -14,7 +14,7 @@
 /**
  * @file
  * Calls the commands definition with a request a test writes as JSON, {places: {state}, host, environment, home,
- * name, target, arguments, from, to}, and answers what it answered as JSON a test reads, {name?} or {deleted: true}.
+ * name, target, arguments, takeOver, from, to}, and answers what it answered as JSON a test reads, {name?} or {deleted: true}.
  * An environment's text members become its variables, so an environment without a text PATH arrives without PATH.
  * Test code only: the JSON is the test's data, never the boundary.
  */
@@ -122,6 +122,7 @@ static inline commands_result commands_call(commands_operation operation, cJSON 
         argument.argument_count = parts.argument_count;
         argument.environment = parts.environment;
         argument.environment_count = parts.environment_count;
+        argument.take_over = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "takeOver")) ? 1 : 0;
         result.status = operation == COMMANDS_ADD ? commands->add(commands->context, &argument, &answer, &refusal)
                                                   : commands->request(commands->context, &argument, &answer, &refusal);
         commands_keep(&result, &answer, &refusal);

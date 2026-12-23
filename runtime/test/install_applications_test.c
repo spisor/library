@@ -604,7 +604,7 @@ static void requests_each_command_running_spisor_boot_with_launch(void) {
     }
     char *boot = runtime_boot_stub_path(base.cache);
     CHECK(shim != NULL && strstr(shim, boot) != NULL && strstr(shim, "spisor-host") != NULL &&
-          strstr(shim, "launch") != NULL && strstr(shim, LOADER_ID) != NULL);
+          strstr(shim, "open") != NULL && strstr(shim, LOADER_ID) != NULL);
     spisor_memory_release(boot);
     spisor_memory_release(shim);
     cJSON_Delete(registration);

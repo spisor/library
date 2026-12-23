@@ -378,7 +378,8 @@ typedef struct runtime_install_choice {
 /**
  * The catalog `sources`, the absolute places, the environment loaders' commands are requested in, the method chosen per
  * application, the plugins installed and enabled when the settings name none, the plugins asked for, and the platform
- * as os-arch such as linux-x64, or NULL for this machine's. First shape ends at `platform`.
+ * as os-arch such as linux-x64, or NULL for this machine's; and, when its size reaches them, the `approved_commands`, the
+ * command names the user approved taking from the program that holds each. First shape ends at `platform`.
  */
 typedef struct runtime_install_ecosystem_argument {
     uint32_t size;
@@ -396,6 +397,8 @@ typedef struct runtime_install_ecosystem_argument {
     const char *const *requested;
     size_t requested_count;
     const char *platform;
+    const char *const *approved_commands;
+    size_t approved_command_count;
 } runtime_install_ecosystem_argument;
 
 /**

@@ -129,14 +129,25 @@ static cJSON *application_of(const runtime_install_run *run, const catalog_loade
     return application;
 }
 
+static int is_approved(const runtime_install_run *run, const char *name) {
+    const cJSON *approved;
+    cJSON_ArrayForEach(approved, run->approved_commands) {
+        if (cJSON_IsString(approved) && strcmp(approved->valuestring, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static cJSON *command_of(const runtime_install_run *run, const char *loader_id, const char *name) {
     char *boot = runtime_boot_stub_path(run->cache);
     cJSON *command = boot == NULL ? NULL : cJSON_CreateObject();
     cJSON *arguments = command == NULL ? NULL : cJSON_AddArrayToObject(command, "arguments");
     int built = arguments != NULL && cJSON_AddStringToObject(command, "name", name) != NULL &&
                 cJSON_AddStringToObject(command, "target", boot) != NULL &&
-                runtime_install_add_text(arguments, RUNTIME_ECOSYSTEM_HOST_ID) && runtime_install_add_text(arguments, "launch") &&
-                runtime_install_add_text(arguments, loader_id);
+                runtime_install_add_text(arguments, RUNTIME_ECOSYSTEM_HOST_ID) && runtime_install_add_text(arguments, "open") &&
+                runtime_install_add_text(arguments, loader_id) &&
+                cJSON_AddBoolToObject(command, "takeOver", is_approved(run, name)) != NULL;
     spisor_memory_release(boot);
     if (!built) {
         cJSON_Delete(command);

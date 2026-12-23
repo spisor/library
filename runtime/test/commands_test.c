@@ -15,6 +15,7 @@
 #define PATH_LIST_SEPARATOR ";"
 #define SHIM_FILE_COUNT 2
 #define PROGRAM_SUFFIX ".exe"
+#define RUNTIME_ON_WINDOWS 1
 #else
 #include <sys/wait.h>
 #include <unistd.h>
@@ -22,6 +23,7 @@
 #define PATH_LIST_SEPARATOR ":"
 #define SHIM_FILE_COUNT 1
 #define PROGRAM_SUFFIX ""
+#define RUNTIME_ON_WINDOWS 0
 #endif
 
 #include "changes.h"
@@ -372,52 +374,125 @@ static void place_program_on_path(const scratch *place, const char *name, int ex
     write_program(path, "program\n", executable);
 }
 
-static void first_request_gets_its_name_and_later_hosts_fall_back(void) {
+#ifdef _WIN32
+static int is_held_on_path(const cJSON *environment, const char *shims, const char *name) {
+    int out_of_memory = 1;
+    char *holder = runtime_command_holder_on_path(environment, shims, name, &out_of_memory);
+    int held = holder != NULL && !out_of_memory;
+    spisor_memory_release(holder);
+    return held;
+}
+#endif
+
+/** Whether host's request for name is refused saying `holder` holds it, leaving host no shim and no entry of it. */
+static int is_left_out(const scratch *place, const char *host, const char *name, const char *holder) {
+    char search[2500];
+    default_search(place, search, sizeof search);
+    answer result = call(COMMANDS_REQUEST, naming_request(place, host, search, name, "tool"));
+    int said = strstr(result.detail, name) != NULL && strstr(result.detail, holder) != NULL;
+    if (!said) {
+        fprintf(stderr, "%s was left out saying: %s\n", name, result.detail);
+    }
+    cJSON *registration = loaded(place, host);
+    int kept_out = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(registration, "commands")) == 0;
+    cJSON_Delete(registration);
+    return is_refused(result, "a held name") && said && kept_out;
+}
+
+static void a_name_another_host_holds_is_left_out_and_said(void) {
     scratch place;
-    fresh_scratch(&place, "fallback");
+    fresh_scratch(&place, "held");
     register_host(&place, "alpha", 0);
     register_host(&place, "beta", 0);
-    register_host(&place, "gamma", 0);
     CHECK(requests(&place, "alpha", "oc", "oc"));
-    CHECK(requests(&place, "beta", "oc", "oc2"));
-    CHECK(requests(&place, "gamma", "oc", "oc3"));
+    CHECK(is_left_out(&place, "beta", "oc", "another command"));
     CHECK(requests(&place, "alpha", "oc", "oc"));
-    CHECK(requests(&place, "beta", "oc", "oc2"));
     CHECK(entry_is(&place, "alpha", "oc", "oc", "host", "active"));
-    CHECK(entry_is(&place, "beta", "oc", "oc2", "host", "active"));
-    CHECK(has_shim(&place, "oc") && has_shim(&place, "oc2") && has_shim(&place, "oc3"));
+    CHECK(has_shim(&place, "oc") && lacks_shim(&place, "oc2"));
+    CHECK(succeeds(delete_command(&place, "alpha", "oc"), "delete"));
+    CHECK(requests(&place, "beta", "oc", "oc"));
     CHECK(reverse_host(&place, "alpha"));
     CHECK(reverse_host(&place, "beta"));
-    CHECK(reverse_host(&place, "gamma"));
+}
+
+static void program_path(const scratch *place, const char *name, char *path, size_t size) {
+    snprintf(path, size, "%s/%s" PROGRAM_SUFFIX, place->programs, name);
 }
 
 static void a_program_on_path_is_never_shadowed(void) {
     scratch place;
+    char program[1300];
     fresh_scratch(&place, "on-path");
     register_host(&place, "alpha", 1);
     place_program_on_path(&place, "cc", 1);
-    CHECK(requests(&place, "alpha", "cc", "cc2"));
-    CHECK(lacks_shim(&place, "cc") && has_shim(&place, "cc2"));
-    CHECK(entry_is(&place, "alpha", "cc", "cc2", "host", "active"));
+    program_path(&place, "cc", program, sizeof program);
+    CHECK(is_left_out(&place, "alpha", "cc", program));
+    CHECK(lacks_shim(&place, "cc") && lacks_shim(&place, "cc2"));
 #ifndef _WIN32
     place_program_on_path(&place, "ld", 0);
     CHECK(requests(&place, "alpha", "ld", "ld"));
-    if (access("/usr/bin/cc", X_OK) == 0) {
-        char *assigned = requested_on(&place, "alpha", "/usr/bin", "cc", "tool");
-        CHECK(check_text(assigned, "cc2", "the system cc"));
-        spisor_memory_release(assigned);
-    }
 #else
     cJSON *environment = cJSON_CreateObject();
     char search[1400];
     snprintf(search, sizeof search, "\"%s\"", place.programs);
     cJSON_AddStringToObject(environment, "Path", search);
-    int out_of_memory = 1;
-    CHECK(runtime_commands_held_on_path(environment, place.shims, "cc", &out_of_memory) && !out_of_memory);
-    CHECK(runtime_commands_held_on_path(environment, place.shims, "cc.exe", &out_of_memory) && !out_of_memory);
-    CHECK(!runtime_commands_held_on_path(environment, place.shims, "ld", &out_of_memory) && !out_of_memory);
+    CHECK(is_held_on_path(environment, place.shims, "cc"));
+    CHECK(is_held_on_path(environment, place.shims, "cc.exe"));
+    CHECK(!is_held_on_path(environment, place.shims, "ld"));
     cJSON_Delete(environment);
 #endif
+    CHECK(reverse_host(&place, "alpha"));
+}
+
+static answer take_over(const scratch *place, const char *host, const char *name) {
+    char search[2500];
+    default_search(place, search, sizeof search);
+    cJSON *request = naming_request(place, host, search, name, "tool");
+    cJSON_AddTrueToObject(request, "takeOver");
+    return call(COMMANDS_REQUEST, request);
+}
+
+static int is_program(const char *path) {
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
+    int same = bytes != NULL && length == 8 && memcmp(bytes, "program\n", 8) == 0;
+    spisor_memory_release(bytes);
+    return same;
+}
+
+/**
+ * A name the user approved is taken over: on POSIX by standing first on the PATH, the program untouched, on Windows,
+ * where the shims come last, by moving the program aside, and the removal of the host puts it back.
+ */
+static void a_name_the_user_approved_is_taken_over_and_given_back(void) {
+    scratch place;
+    char program[1300];
+    char aside[1400];
+    fresh_scratch(&place, "take-over");
+    register_host(&place, "alpha", 0);
+    place_program_on_path(&place, "cc", 1);
+    program_path(&place, "cc", program, sizeof program);
+    snprintf(aside, sizeof aside, "%s.before-spisor", program);
+    char *assigned = answered_name(take_over(&place, "alpha", "cc"), "take over");
+    CHECK(check_text(assigned, "cc", "the name taken over"));
+    spisor_memory_release(assigned);
+    CHECK(has_shim(&place, "cc"));
+    CHECK(is_program(RUNTIME_ON_WINDOWS ? aside : program));
+    CHECK(!RUNTIME_ON_WINDOWS || runtime_probe_entry(program) == RUNTIME_ENTRY_MISSING);
+    CHECK(requests(&place, "alpha", "cc", "cc"));
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(is_program(program) && runtime_probe_entry(aside) == RUNTIME_ENTRY_MISSING);
+}
+
+static void a_command_of_another_host_is_never_taken_over(void) {
+    scratch place;
+    fresh_scratch(&place, "take-over-host");
+    register_host(&place, "alpha", 0);
+    register_host(&place, "beta", 0);
+    CHECK(requests(&place, "alpha", "oc", "oc"));
+    CHECK(is_refused(take_over(&place, "beta", "oc"), "another host's command"));
+    CHECK(entry_is(&place, "alpha", "oc", "oc", "host", "active"));
     CHECK(reverse_host(&place, "alpha"));
 }
 
@@ -1171,8 +1246,10 @@ int main(void) {
     registry_text real_before;
     read_user_path(&real_before);
 #endif
-    first_request_gets_its_name_and_later_hosts_fall_back();
+    a_name_another_host_holds_is_left_out_and_said();
     a_program_on_path_is_never_shadowed();
+    a_name_the_user_approved_is_taken_over_and_given_back();
+    a_command_of_another_host_is_never_taken_over();
     a_user_rename_survives_the_next_request();
     a_user_delete_is_not_undone_by_the_next_request();
     a_command_the_user_added_is_never_taken_by_a_host();
