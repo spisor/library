@@ -188,7 +188,8 @@ typedef struct runtime_processes_cancel runtime_processes_cancel;
  * One declared action to run as a child process: `loader_id`'s `plugin` running `action` with `input`, a JSON object's
  * text, its secrets among them, which reach the child through a pipe alone, in the user's `environment`, NULL with a count of 0 for this process's own, which resolves to the places
  * `cache` and `state` and which the child gets as its own; and `cancel`, NULL for none, which request_cancel stops the
- * run with. First shape ends at `input`.
+ * run with; and `approved_reach`, NULL for none, what action_reach answered for this very run once the user was shown it
+ * and agreed. First shape ends at `input`.
  */
 typedef struct runtime_processes_run_action_argument {
     uint32_t size;
@@ -201,7 +202,20 @@ typedef struct runtime_processes_run_action_argument {
     const char *action;
     const char *input;
     runtime_processes_cancel *cancel;
+    const char *approved_reach;
 } runtime_processes_run_action_argument;
+
+/**
+ * What an action's run would change of what its plugin may reach: `reach`, the addresses or other targets it adds or
+ * takes out, NULL when it changes none; and `adds`, 1 when it adds them, 0 when it takes them out. First shape ends at
+ * `storage`.
+ */
+typedef struct runtime_processes_reach_answer {
+    uint32_t size;
+    const char *reach;
+    uint32_t adds;
+    void *storage;
+} runtime_processes_reach_answer;
 
 /**
  * How the action's run ended: its `exit_code`, never negative, a Windows code as the unsigned number Windows reports;
@@ -354,6 +368,16 @@ typedef struct runtime_processes_definition {
      */
     spisor_status (*request_cancel)(void *context, runtime_processes_cancel *cancel, spisor_refusal *refusal);
     void (*release_cancel)(void *context, runtime_processes_cancel *cancel);
+    /**
+     * What running the action with this argument would change of what its plugin may reach, starting and changing
+     * nothing. A caller shows it to the user and hands it back as `approved_reach`: run_action refuses such a change
+     * otherwise, since a plugin's manifest alone never decides where its requests may go.
+     *
+     * @return OK; MALFORMED; REFUSED as run_action refuses the input, the manifest or the setting; OUT_OF_MEMORY.
+     */
+    spisor_status (*action_reach)(void *context, const runtime_processes_run_action_argument *argument,
+                                  runtime_processes_reach_answer *answer, spisor_refusal *refusal);
+    void (*release_reach_answer)(void *context, runtime_processes_reach_answer *answer);
 } runtime_processes_definition;
 
 /** The static runtime_processes_definition, living until the library is unloaded. */

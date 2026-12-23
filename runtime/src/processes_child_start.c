@@ -8,6 +8,7 @@
 #include "action_cancel.h"
 #include "action_inputs.h"
 #include "action_manifest.h"
+#include "action_declaration.h"
 #include "action_setting.h"
 #include "exposed_input.h"
 #include "held_secrets.h"
@@ -271,11 +272,36 @@ static int did_fail(const cJSON *answer) {
     return answer == NULL || cJSON_HasObjectItem(answer, "failure");
 }
 
+static runtime_action_change change_of(const runtime_child_action_request *request, const given_input *given) {
+    runtime_action_change change = {request->environment, request->loader_id, given->description, request->action,
+                                    given->input, request->approved_reach};
+    return change;
+}
+
+cJSON *runtime_processes_action_reach(const runtime_child_action_request *request, cJSON **refusal) {
+    given_input given;
+    char *reach = NULL;
+    *refusal = NULL;
+    if (!places_agree(request, refusal) || !split_input(request, &given, refusal)) {
+        return NULL;
+    }
+    runtime_action_change change = change_of(request, &given);
+    int adds = cJSON_HasObjectItem(runtime_action_setting(given.description, request->action), "add");
+    cJSON *answer = runtime_action_reach(&change, &reach, refusal) ? cJSON_CreateObject() : NULL;
+    if (answer != NULL && ((reach != NULL && cJSON_AddStringToObject(answer, "reach", reach) == NULL) ||
+                           cJSON_AddBoolToObject(answer, "adds", adds) == NULL)) {
+        cJSON_Delete(answer);
+        answer = NULL;
+    }
+    spisor_memory_release(reach);
+    free_given(&given);
+    return answer;
+}
+
 /** run_given once the setting the action declares was changed, a change it added taken back when the run failed. */
 static cJSON *run_changing(const runtime_child_action_request *request, const cJSON *layer, const char *result,
                            const given_input *given, cJSON **refusal) {
-    runtime_action_change change = {request->environment, request->loader_id, given->description, request->action,
-                                    given->input};
+    runtime_action_change change = change_of(request, given);
     if (!runtime_make_action_change(&change, refusal)) {
         return NULL;
     }

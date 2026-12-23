@@ -1760,7 +1760,13 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_run_action_argument, action);
     FIELD(runtime_processes_run_action_argument, input);
     FIELD(runtime_processes_run_action_argument, cancel);
+    FIELD(runtime_processes_run_action_argument, approved_reach);
     SIZE(runtime_processes_run_action_argument);
+    FIELD(runtime_processes_reach_answer, size);
+    FIELD(runtime_processes_reach_answer, reach);
+    FIELD(runtime_processes_reach_answer, adds);
+    FIELD(runtime_processes_reach_answer, storage);
+    SIZE(runtime_processes_reach_answer);
     FIELD(runtime_processes_run_action_answer, size);
     FIELD(runtime_processes_run_action_answer, exit_code);
     FIELD(runtime_processes_run_action_answer, result);
@@ -1790,6 +1796,8 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_definition, open_cancel);
     FIELD(runtime_processes_definition, request_cancel);
     FIELD(runtime_processes_definition, release_cancel);
+    FIELD(runtime_processes_definition, action_reach);
+    FIELD(runtime_processes_definition, release_reach_answer);
     SIZE(runtime_processes_definition);
 }
 
