@@ -354,14 +354,9 @@ static int leave_running(const launch_session *session, cJSON *wire, const cJSON
 }
 
 int host_note_late(const launch_session *session, cJSON *wire, const cJSON *layer, const layer_look *look) {
-    int needed = is_needed_by_front(session, wire, layer);
-    double now = runtime_clock_milliseconds();
     char why[64];
     host_describe_lateness(0, why, sizeof why);
-    if (!needed) {
-        return set_away(session, wire, layer, look, why);
-    }
-    return leave_running(session, wire, layer, look, why, now);
+    return leave_running(session, wire, layer, look, why, runtime_clock_milliseconds());
 }
 
 /** Has the session go on without a layer the front door got no answer of, which is not to be ended for that yet. */

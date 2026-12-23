@@ -78,7 +78,10 @@ void host_say_what_is_away(launch_session *session, const cJSON *wire);
 /** Writes to stderr, for a window that opens, of each layer wire has started again why it is not there and when it is. */
 void host_say_what_is_paused(launch_session *session, const cJSON *wire);
 
-/** Writes to stderr which of the plugins host_say_what_is_paused said are missing the session has since. */
+/**
+ * Writes to stderr which of the plugins host_say_what_is_paused said are missing the session has since, or that they are
+ * ready and only wait for the front door to be left alone.
+ */
 void host_say_what_is_back(launch_session *session, const cJSON *wire);
 
 #endif

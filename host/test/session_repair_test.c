@@ -1335,7 +1335,30 @@ static void a_window_that_opens_cuts_no_running_answer(void) {
     finish_world(&world);
 }
 
+/** One the front door can do without joins as any other, once nobody is connected, and the window is told of both. */
+static void a_late_provider_nobody_has_to_have_joins_in_a_pause(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    session_shape shape = {"late-optional", 1, 0, 1};
+    install_shape(&world, &shape, 0);
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", "4000");
+    open_reachable(&world, &only, "one");
+    expect_told(&only, "was not ready within 2 seconds", 1, "why the window goes on without it");
+    socket_handle running = asks("20000 own\n");
+    CHECK(awaits_told(&only, "joins at the next pause", REPAIR_MILLISECONDS));
+    expect_long_answer(running, "a late provider nobody has to have");
+    CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    CHECK(is_doubled("21 other\n", &process));
+    CHECK(starts_of(&world, PROVIDER) == 1);
+    close_window(&world, &only);
+    end_shape(&world, &shape);
+    finish_world(&world);
+}
+
 static void nothing_that_joins_cuts_a_running_answer(void) {
+    a_late_provider_nobody_has_to_have_joins_in_a_pause();
     a_late_provider_cuts_no_running_answer();
     a_window_that_opens_cuts_no_running_answer();
 }

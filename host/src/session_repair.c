@@ -499,9 +499,7 @@ static void forget_silences(launch_session *session, cJSON *wire) {
 static void say_what_changed(launch_session *session) {
     cJSON *wire = wire_of(session);
     host_say_what_is_away(session, wire);
-    if (!session->repairing) {
-        host_say_what_is_back(session, wire);
-    }
+    host_say_what_is_back(session, wire);
     cJSON_Delete(wire);
 }
 
