@@ -675,10 +675,10 @@ plugin reach, or no longer reach, and changes nothing; the interface shows it an
 `run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
 `--allow <address>` without one.
 
-An action that `answers` items answers `{"items": [...], "provider"?, "models"?: [{"id", "name"?}]}`. An item is `{"id",
+An action that `answers` items answers `{"items": [...], "provider"?, "models"?: [{"id", "name"?, "item"?}]}`. An item is `{"id",
 "label"?, "state", "said"?, "until"?, "fix"?}`: `state` is `ready`, `limited`, `paused`, `problem` or `unused`, `said` one
 sentence that claims no more than the plugin knows, `until` when a limit ends, in milliseconds since the Unix epoch, and
-`fix` what the user can do about it. `models` are the models it offers and `provider` the name it offers them under, as
+`fix` what the user can do about it. `models` are the models it offers, `item` the one that serves such a model, and `provider` the name it offers them under, as
 a model map names both. An action that needs one more thing answers `{"ask": {"input", "say", "url"?}}`: an interface
 shows `say` and `url`, asks for that input and runs the action again with it added, which is how a sign-in by a pasted
 code goes. An action whose inputs may all be left out runs without a form, and asks this way for what it then lacks.
