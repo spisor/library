@@ -206,11 +206,12 @@ typedef struct runtime_processes_run_action_argument {
 /**
  * How the action's run ended: its `exit_code`, never negative, a Windows code as the unsigned number Windows reports;
  * the `result` its action answered, NULL when the run wrote none; and `failure`, NULL exactly when the exit code is 0,
- * else the reason its plugin's action failed with, or without one the end of what the run wrote to its standard error, at most its last 4096 bytes, starting where a character
- * does, each byte that is no UTF-8 and each NUL as U+FFFD, trimmed, or a sentence naming the exit code when it wrote
- * nothing, on Windows also in hex for a code at or above 0x80000000; and `cancelled`, 1 when the argument's cancel
- * stopped the run, its exit code then the stop's, ERROR_CANCELLED on Windows and 128 + SIGKILL elsewhere, its result
- * NULL and its failure saying it was cancelled, else 0. First shape ends at `storage`.
+ * else the reason its plugin's action failed with, or without one the end of what the run wrote to its standard error,
+ * at most its last 4096 bytes, starting where a character does, each byte that is no UTF-8 and each NUL as U+FFFD,
+ * trimmed, or a sentence naming the exit code when it wrote nothing, on Windows also in hex for a code at or above
+ * 0x80000000; and `cancelled`, 1 when the argument's cancel stopped the run, its exit code then the stop's,
+ * ERROR_CANCELLED on Windows and 128 + SIGKILL elsewhere, its result NULL and its failure saying it was cancelled, else
+ * 0. First shape ends at `storage`.
  */
 typedef struct runtime_processes_run_action_answer {
     uint32_t size;
