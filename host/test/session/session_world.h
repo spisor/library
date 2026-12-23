@@ -29,6 +29,8 @@ typedef int socket_handle;
 #define close_socket close
 #endif
 
+#include "quiet_send.h"
+
 #define CONSUMER "numbers-consumer"
 /** A provider beside the front door, so the one in the other layer is not all its consumer has. */
 #define OWN_PROVIDER "numbers-own"
@@ -83,7 +85,7 @@ static inline socket_handle asks(const char *asked) {
     struct sockaddr_in address = loopback(front_door_port);
     socket_handle client = socket(AF_INET, SOCK_STREAM, 0);
     int length = (int)strlen(asked);
-    if (connect(client, (struct sockaddr *)&address, sizeof address) != 0 || send(client, asked, length, 0) != length) {
+    if (connect(client, (struct sockaddr *)&address, sizeof address) != 0 || !send_quietly(client, asked, length)) {
         close_socket(client);
         return NO_SOCKET;
     }

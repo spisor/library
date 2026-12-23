@@ -61,6 +61,7 @@ typedef int socket_handle;
 #include <weivel/c/host/entry.h>
 
 #include "numbers.h"
+#include "quiet_send.h"
 #include "pause.h"
 #include "thread.h"
 
@@ -185,7 +186,7 @@ static void serve_one(void *argument) {
     unsigned number = 0;
     if (recv(served->client, asked, sizeof asked - 1, 0) > 0 && sscanf(asked, "%u %15s", &number, where) > 0) {
         answer(served->door->context, number, where[0] == 0 ? NULL : where, text, sizeof text);
-        send(served->client, text, (int)strlen(text), 0);
+        send_quietly(served->client, text, (int)strlen(text));
     }
     close_socket(served->client);
     served->finished = 1;
