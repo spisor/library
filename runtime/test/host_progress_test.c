@@ -6,6 +6,8 @@
 #include "host_fixture.h"
 #include "standard_input.h"
 #include "front_door_models.h"
+#include "session_list.h"
+#include "session_teller.h"
 
 #include "child_process.h"
 #include "links.h"
@@ -1396,6 +1398,152 @@ static void a_refused_in_process_start_leaves_the_ready_record_alone(void) {
     finish_base();
 }
 
+#define TOLD_SERVICE "acme.told"
+
+/** Requires that the run tells of the plugins providing TOLD_SERVICE as `<id> <state>`, or refuses naming `refused`. */
+static void expect_session(const char *expected, const char *refused, const char *label) {
+    cJSON *refusal = NULL;
+    cJSON *told = runtime_session_ask(TOLD_SERVICE, &refusal);
+    const cJSON *first = cJSON_GetArrayItem(told, 0);
+    const char *message = text_at(refusal, "message");
+    char text[128] = "";
+    if (first != NULL) {
+        snprintf(text, sizeof text, "%s %d", text_at(first, "id"),
+                 (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(first, "state")));
+    }
+    check_text(told == NULL ? "refused" : text, refused != NULL ? "refused" : expected, label);
+    CHECK(refused == NULL || (message != NULL && strstr(message, refused) != NULL));
+    cJSON_Delete(told);
+    cJSON_Delete(refusal);
+}
+
+/** Serves plugin `a`, whose activation ends in plugin_state, inside its application, and asks before and after it did. */
+static void a_run_tells_of_its_plugin(uint32_t plugin_state, const char *detail, const char *expected, const char *label) {
+    start_host_world(label);
+    install_plugin("a", "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+                        "\"services\": {\"provides\": [\"" TOLD_SERVICE "\"]}}");
+    expect_session(NULL, "serves no session", "before any run");
+    started_run run = start_one(in_process_arguments, 3);
+    expect_session("a 2", NULL, "before its plugins are activated");
+    weivel_standard_host_outcome outcome = outcome_of(&run, plugin_state, detail);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    expect_session(expected, NULL, label);
+    char *bundle = runtime_joined(cache, "bundles/a");
+    CHECK(runtime_remove_tree(bundle) == SPISOR_OK);
+    expect_session(expected, NULL, "once it is uninstalled beside the run");
+    spisor_memory_release(bundle);
+    release_run(&run);
+    stop_expecting(0, label);
+    expect_session(NULL, "serves no session", "after the run");
+    finish_base();
+}
+
+#define TELLING_MANIFEST(id)                                                                                        \
+    "{\"id\": \"" id "\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "           \
+    "\"services\": {\"provides\": [\"" TOLD_SERVICE "\"]}}"
+#define ONLY_A "{\"plugins\": {\"a\": {\"enabled\": true}}}"
+#define BOTH_ENABLED "{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}"
+
+/** Runs the loader once with arguments, all it runs activated, and requires what it tells. */
+static void expect_run_telling(const char *const *arguments, size_t count, const char *expected, const char *refused,
+                               const char *label) {
+    weivel_standard_host_outcome outcomes[2];
+    started_run run = start_with(arguments, count);
+    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count <= 2);
+    for (size_t index = 0; index < run.plan.plugin_count && index < 2; index++) {
+        outcomes[index] = (weivel_standard_host_outcome){run.plan.plugins[index].manifest, WEIVEL_STANDARD_HOST_ACTIVATED, NULL};
+    }
+    CHECK(tell_started(outcomes, run.plan.plugin_count, NULL) == WEIVEL_STATUS_OK);
+    expect_session(expected, refused, label);
+    release_run(&run);
+    stop_expecting(0, label);
+}
+
+static void begin_a_session(void) {
+    int is_other = 0;
+    cJSON *refusal = NULL;
+    cJSON *places = cJSON_CreateObject();
+    cJSON_AddStringToObject(places, "state", state);
+    cJSON_AddStringToObject(places, "cache", cache);
+    cJSON_AddStringToObject(places, "portable", portable);
+    CHECK(runtime_begin_session_list(places, LOADER, &is_other, &refusal));
+    cJSON_Delete(places);
+}
+
+/** A front door that is replaced reads settings that may have changed, and the session is what it was all the same. */
+static void a_session_keeps_a_plugin_that_is_disabled_until_its_last_window(void) {
+    start_held_host_world("session-kept");
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    begin_a_session();
+    expect_run_telling(serve_arguments, 2, "n 1", NULL, "the session's first front door");
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "the next one, once it is disabled");
+    enable_plugins(BOTH_ENABLED);
+    expect_run_telling(serve_arguments, 2, "n 1", NULL, "the next one, once it is enabled again");
+    enable_plugins(ONLY_A);
+    begin_a_session();
+    expect_run_telling(serve_arguments, 2, "", NULL, "the next session");
+    finish_base();
+}
+
+static void a_session_keeps_a_plugin_one_of_its_front_doors_ran(void) {
+    start_held_host_world("session-longer");
+    enable_plugins(ONLY_A);
+    begin_a_session();
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    expect_run_telling(serve_arguments, 2, "n 1", NULL, "a front door started since runs it");
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "the next one, once it is disabled again");
+    finish_base();
+}
+
+static void a_session_whose_list_is_gone_or_broken_tells_nothing(void) {
+    start_held_host_world("session-unread");
+    enable_plugins(ONLY_A);
+    write_in(state, "wire/" LOADER ".plugins", "{\"planned\": {");
+    expect_run_telling(serve_arguments, 2, NULL, "gone or cannot be read", "a list cut in half");
+    write_in(state, "wire/" LOADER ".plugins", "{}");
+    expect_run_telling(serve_arguments, 2, NULL, "gone or cannot be read", "a list without its members");
+    char *folder = runtime_joined(state, "wire");
+    CHECK(runtime_remove_tree(folder) == SPISOR_OK);
+    spisor_memory_release(folder);
+    expect_run_telling(serve_arguments, 2, NULL, "gone or cannot be read", "no list");
+    finish_base();
+}
+
+/** Inside an application its process is the window, which nobody holds. */
+static void a_session_inside_its_application_keeps_a_plugin_too(void) {
+    start_host_world("session-inside");
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    expect_run_telling(in_process_arguments, 3, "n 1", NULL, "the first host in the process");
+    enable_plugins(ONLY_A);
+    expect_run_telling(in_process_arguments, 3, "n 8", NULL, "the next one in the process");
+    finish_base();
+}
+
+/** What a plugin that is not installed provides is unknown, until it is installed or was never part of the session. */
+static void a_run_refuses_while_an_enabled_plugin_is_not_installed(void) {
+    const char *label = "session-missing";
+    start_held_host_world(label);
+    list_plugin_in("n", LAYER_LANGUAGE);
+    enable_plugins(BOTH_ENABLED);
+    begin_a_session();
+    expect_run_telling(serve_arguments, 2, NULL, "n is enabled and not installed", label);
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "", NULL, "one that is disabled and was never installed");
+    enable_plugins(BOTH_ENABLED);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "one that is disabled and was installed since");
+    finish_base();
+}
+
 /** A recorded host whose process died, as a crashed or ended one leaves behind, never ends the next SERVE run. */
 static void a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking(void) {
     child_process dead = start_sleeper();
@@ -1470,6 +1618,13 @@ int main(void) {
     a_map_edited_while_the_front_door_serves_reaches_the_next_launch();
     a_layer_not_holding_the_front_door_publishes_an_empty_environment();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
+    a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_ACTIVATED, NULL, "a 1", "session-serves");
+    a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_FAILED, "no key", "a 7", "session-failed");
+    a_session_keeps_a_plugin_that_is_disabled_until_its_last_window();
+    a_session_keeps_a_plugin_one_of_its_front_doors_ran();
+    a_session_whose_list_is_gone_or_broken_tells_nothing();
+    a_session_inside_its_application_keeps_a_plugin_too();
+    a_run_refuses_while_an_enabled_plugin_is_not_installed();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
     a_record_naming_a_live_pid_with_a_stale_stamp_lets_a_serve_run_keep_ticking();
     a_refused_in_process_start_leaves_the_ready_record_alone();

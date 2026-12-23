@@ -14,13 +14,13 @@
  * start, so that several are waited for at once. It goes on starting and comes in once it is ready. Never asked of the
  * front door, which waits for the others.
  */
-int host_is_late(const launch_session *session, const layer_look *look);
+int host_is_late(const launch_session *session, const runtime_layer_look *look);
 
 /** Whether it has been starting for so long that one that waits for it goes on without it when it can. */
-int host_is_overdue(const launch_session *session, const layer_look *look);
+int host_is_overdue(const launch_session *session, const runtime_layer_look *look);
 
 /** Whether it has been starting for so long that it is taken to be stuck, and ended. */
-int host_is_stuck(const launch_session *session, const layer_look *look);
+int host_is_stuck(const launch_session *session, const runtime_layer_look *look);
 
 /** "was not ready within <n> seconds" of the longer time for one that is stuck, else of the shorter one, into text. */
 void host_describe_lateness(int is_stuck, char *text, size_t capacity);
