@@ -650,7 +650,9 @@ static void refuses_a_blank_model_variable(void) {
 #define SESSION_FACTS                                                                                               \
     "{\"beside\": {\"ACME_START\": \"big\"}, \"window\": {\"variable\": \"ACME_WINDOW\", "  \
     "\"member\": \"size\", \"assumed\": 50, \"stateAs\": \"there\", \"usableFrom\": 9, \"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", "        \
-    "\"below\": 100, \"share\": 0.25, \"most\": 20}}, \"sessionVariables\": {\"default\": true, \"variables\": {\"ACME_QUIET\": \"1\"}}}"
+    "\"below\": 100, \"share\": 0.25, \"most\": 20}, \"compaction\": {\"variable\": \"ACME_SHORTEN\", \"least\": 9, "        \
+    "\"kept\": 3, \"unneededFrom\": 40, \"percentVariable\": \"ACME_PERCENT\", \"percentKept\": 2}}, "                       \
+    "\"sessionVariables\": {\"default\": true, \"variables\": {\"ACME_QUIET\": \"1\"}}}"
 
 /** A standard declaring what a launch adds to a session as SESSION_FACTS does, a provider known by acme.provider. */
 static cJSON *standard_with_session_facts(void) {
@@ -703,6 +705,14 @@ static void refuses_session_variables_no_launch_could_set(void) {
                        "/application/proxy/modelVariables/window/output/below,"
                        "/application/proxy/modelVariables/window/output/share,"
                        "/application/proxy/modelVariables/window/output/most");
+    check_session_fact("modelVariables", "window", "{\"variable\": \"W\", \"member\": \"size\", \"assumed\": 50, "
+                       "\"stateAs\": \"there\", \"compaction\": {\"least\": 0, \"kept\": 1.5}}",
+                       "/application/proxy/modelVariables/window/compaction/variable,"
+                       "/application/proxy/modelVariables/window/compaction/percentVariable,"
+                       "/application/proxy/modelVariables/window/compaction/least,"
+                       "/application/proxy/modelVariables/window/compaction/kept,"
+                       "/application/proxy/modelVariables/window/compaction/unneededFrom,"
+                       "/application/proxy/modelVariables/window/compaction/percentKept");
 }
 
 #define WINDOW_WITH(assumed, share)                                                                                 \
@@ -712,7 +722,7 @@ static void refuses_session_variables_no_launch_could_set(void) {
 /** What the variables could not carry, what a request could not name, and what would replace another part's variable. */
 static void refuses_an_odd_declaration_where_it_stands(void) {
     const char *assumed = MODEL_PATH "/window/assumed";
-    const char *names[] = {"PATH", "Path", "ACME_URL", "ACME_TOKEN", "ACME_MODEL", "ACME_WINDOW", "ACME_REPLY", "A=B", "1A"};
+    const char *names[] = {"PATH", "Path", "ACME_URL", "ACME_TOKEN", "ACME_MODEL", "ACME_WINDOW", "ACME_REPLY", "ACME_SHORTEN", "acme_percent", "A=B", "1A"};
     const char *paths[] = {"\"models\"", "\"/v1\\n/models\"", "\"/v1/ models\"", "\"/v1?models\"", "\"/v1#models\""};
     check_session_fact("modelVariables", "window", WINDOW_WITH("50", "5"), MODEL_PATH "/window/output/share");
     check_session_fact("modelVariables", "window", WINDOW_WITH("50", "1"), MODEL_PATH "/window/output/share");
