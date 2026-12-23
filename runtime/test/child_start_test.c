@@ -21,6 +21,7 @@
 
 #define STARTED_MILLISECONDS 20000.0
 #define STOPPED_MILLISECONDS 20000.0
+#define GONE_MILLISECONDS 10000.0
 
 /**
  * @file
@@ -392,6 +393,17 @@ static const runtime_variable *hang_environment(size_t *count) {
     return environment_with_pids(pids, count);
 }
 
+/** @implNote Windows may hold an ended process's executable, which stands in this tree, for a moment after it ends. */
+static int is_removed(const void *tree) {
+    return runtime_remove_tree(tree) == SPISOR_OK;
+}
+
+/** Ends a world whose programs were killed. */
+static void finish_killed_world(void) {
+    CHECK(wait_until(is_removed, scratch, GONE_MILLISECONDS));
+    finish_base();
+}
+
 static runtime_processes_cancel *open_cancel(void) {
     runtime_processes_cancel *cancel = NULL;
     spisor_status status = processes()->open_cancel(NULL, &cancel, NULL);
@@ -455,7 +467,7 @@ static void a_cancel_stops_a_hung_action_and_its_child(void) {
     CHECK(results_left() == 0);
     release_run(&background.ran);
     processes()->release_cancel(NULL, background.argument.cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** A cancel requested before its run starts stays requested, so the run is stopped as soon as its child starts. */
@@ -476,7 +488,7 @@ static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
     CHECK(results_left() == 0);
     release_run(&background.ran);
     processes()->release_cancel(NULL, cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** A run its cancel never stopped answers as it would without one, cancelled 0; a NULL cancel is MALFORMED. */
@@ -536,7 +548,7 @@ static void a_cancel_after_the_child_exited_keeps_its_result(void) {
     kill_pid((long)pid_written("grandchild"));
     release_run(&background.ran);
     processes()->release_cancel(NULL, background.argument.cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /**
@@ -566,7 +578,7 @@ static void a_descendant_may_leave_the_cancels_group_on_every_os(void) {
     kill_pid((long)grandchild);
     release_run(&ran);
     processes()->release_cancel(NULL, background.argument.cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** Starts `hang` with `cancel` on a thread of its own and waits until its child and grandchild stand. */
@@ -596,7 +608,7 @@ static void a_kill_from_outside_is_no_cancel(void) {
     CHECK(wait_until(is_gone, &grandchild, STOPPED_MILLISECONDS));
     release_run(&background.ran);
     processes()->release_cancel(NULL, cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** A cancel that stopped one run stays requested, so the next run given it is stopped too, not left to hang. */
@@ -614,7 +626,7 @@ static void a_cancel_that_stopped_a_run_stops_the_next(void) {
         stop_left_over(&background);
         check_cancelled(&background.ran);
         release_run(&background.ran);
-        finish_base();
+        finish_killed_world();
     }
     processes()->release_cancel(NULL, cancel);
 }
@@ -640,13 +652,12 @@ static void a_request_at_any_moment_stops_the_run(void) {
         check_cancelled(&background.ran);
         release_run(&background.ran);
         processes()->release_cancel(NULL, cancel);
-        finish_base();
+        finish_killed_world();
     }
 }
 
 #define HOSTING_RUN "hosting-run"
 #define HOSTING_LABEL "hosting"
-#define GONE_MILLISECONDS 10000.0
 
 static const char *this_program;
 
@@ -659,11 +670,6 @@ static int host_a_hung_run(const char *folder) {
     run_answer ran = run(&argument);
     fprintf(stderr, "the hosted run answered %d, though its action never exits\n", (int)ran.status);
     return 1;
-}
-
-/** @implNote Windows may hold an ended process's executable, which stands in this tree, for a moment after it ends. */
-static int is_removed(const void *tree) {
-    return runtime_remove_tree(tree) == SPISOR_OK;
 }
 
 static void expect_gone(double pid, const char *what) {
