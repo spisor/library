@@ -8,6 +8,7 @@
 
 #include "session/session_world.h"
 #include "process_alive.h"
+#include "session_list.h"
 
 #include <math.h>
 
@@ -2233,6 +2234,44 @@ static void windows_that_cannot_be_read_are_told_of(void) {
     end_world(&world);
 }
 
+static void expect_planned(const host_world *world, const char *plugin, int is_planned, const char *when) {
+    int out_of_memory = 0;
+    cJSON *list = runtime_session_list(world->base.state, LOADER_ID, &out_of_memory);
+    const cJSON *planned = cJSON_GetObjectItemCaseSensitive(list, "planned");
+    if (list == NULL || (cJSON_GetObjectItemCaseSensitive(planned, plugin) != NULL) != is_planned) {
+        fprintf(stderr, "%s: the session's list %s %s\n", when, list == NULL ? "is gone, not" : is_planned ? "lost" : "still has", plugin);
+        check_failures++;
+    }
+    cJSON_Delete(list);
+}
+
+/**
+ * What a session was to run stays in its list though the front door is given up and the plugin disabled: a window whose
+ * prompts that plugin answered is still open, and nothing but the list tells the next one so.
+ */
+static void a_plugin_disabled_beside_a_window_that_gave_up_stays_in_the_list(void) {
+    host_world world;
+    window windows[2];
+    const char *extra[] = {"--plugin", OWN_PROVIDER, NULL};
+    install_session_world(&world, "gave-up-list");
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    open_window(&world, &windows[0], "one");
+    expect_planned(&world, OWN_PROVIDER, 1, "as the session begins");
+    give_front_door_up(&world, &windows[0]);
+    set_portable(&world.base, "plugins." OWN_PROVIDER ".enabled", cJSON_CreateFalse());
+    open_reachable(&world, &windows[1], "two");
+    expect_planned(&world, OWN_PROVIDER, 1, "beside a window that gave up");
+    long front = layer_pid(&world, LOADER_ID);
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    expect_session_ended(&world, front, provider);
+    open_window(&world, &windows[0], "after");
+    expect_planned(&world, OWN_PROVIDER, 0, "once all were closed");
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
 /** A repair reads the layers again, so a plugin installed since, in a language this window knows no layer of, runs. */
 static void a_repair_brings_in_a_layer_no_window_knew(void) {
     host_world world;
@@ -2429,6 +2468,7 @@ int main(int count, char **arguments) {
         a_window_whose_launcher_gave_up_is_still_open(0);
         a_window_whose_launcher_gave_up_is_still_open(1);
         windows_that_cannot_be_read_are_told_of();
+        a_plugin_disabled_beside_a_window_that_gave_up_stays_in_the_list();
     }
     if (is_in_part(only, "endings", "early")) {
         a_window_opens_though_a_provider_ends_early("die", "0", "ends-before-ready");

@@ -122,14 +122,14 @@ add_dependencies(route_proof_test c_route_fixture_plugin)
 add_executable(out_of_memory_launch_session_test out_of_memory_launch_session_test.c $<TARGET_OBJECTS:host_objects>
     ${host_runtime_objects})
 get_property(launch_session_libraries GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES)
-target_link_libraries(out_of_memory_launch_session_test PRIVATE runtime_objects spisor_allocator_counting
-    ${launch_session_libraries})
+target_link_libraries(out_of_memory_launch_session_test PRIVATE runtime_objects runtime_testing_objects
+    spisor_allocator_counting ${launch_session_libraries})
 runtime_link_naula(out_of_memory_launch_session_test)
 target_include_directories(out_of_memory_launch_session_test PRIVATE ${PROJECT_SOURCE_DIR}/test
     ${PROJECT_SOURCE_DIR}/runtime/test ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
     ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(out_of_memory_launch_session_test PRIVATE
-    SESSION_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 spisor_strict_warnings(out_of_memory_launch_session_test)
 # Thousands of launches one after the other took over an hour on a runner, so each part is a run of its own.
 foreach(part joining unstartable optional needed)
