@@ -1231,7 +1231,7 @@ static void finished_is_refused_in_a_serve_run_and_before_started(void) {
 
 static int is_installed(const char *version) {
     char rest[128];
-    snprintf(rest, sizeof rest, "bundles/a/%s/.installed.json", version);
+    snprintf(rest, sizeof rest, "bundles/a/%s/.stored.json", version);
     return exists_in(cache, rest);
 }
 

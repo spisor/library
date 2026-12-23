@@ -475,7 +475,7 @@ static void mark_version(const char *rest) {
 
 static void mark_library(const char *id, const char *version) {
     char rest[512];
-    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.installed.json", id, version, runtime_platform_key());
+    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.stored.json", id, version, runtime_platform_key());
     mark_version(rest);
 }
 
@@ -499,7 +499,7 @@ static void prepare_apply(void) {
     write_catalog(&base);
     mark_library("runtime", "0.1.0");
     mark_library("runtime", "0.2.0");
-    mark_version("bundles/spisor-host/2.0.0/.installed.json");
+    mark_version("bundles/spisor-host/2.0.0/.stored.json");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
     write_in(base.state, "bundles/spisor-host.json",
              "{\"run\":{\"spisor-host\":\"1.0.0\"},\"next\":{\"spisor-host\":\"2.0.0\"}}");
@@ -548,8 +548,8 @@ static int recorded_no_run_unless_applied(void) {
 /** A host that switched from 1.0.0 to 2.0.0, both installed, with a boot hint naming 2.0.0. */
 static void prepare_rollback(void) {
     start_install_base(&base, "operations", "rollback");
-    mark_version("bundles/spisor-host/1.0.0/.installed.json");
-    mark_version("bundles/spisor-host/2.0.0/.installed.json");
+    mark_version("bundles/spisor-host/1.0.0/.stored.json");
+    mark_version("bundles/spisor-host/2.0.0/.stored.json");
     write_in(base.cache, "hosts/spisor-host.json", "{\"libraries\":{},\"host\":\"2.0.0\"}");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
     write_in(base.state, "bundles/spisor-host.json",
@@ -623,7 +623,7 @@ static void prepare_check(void) {
     list_host(&base, "spisor-host", "1.0.0", "native", NULL);
     list_host(&base, "spisor-host", "2.0.0", "native", NULL);
     write_catalog(&base);
-    mark_version("bundles/spisor-host/1.0.0/.installed.json");
+    mark_version("bundles/spisor-host/1.0.0/.stored.json");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
     write_in(base.state, "bundles/spisor-host.json", "{\"run\":{\"spisor-host\":\"1.0.0\"},\"next\":{}}");
     settings_reading_the_catalog();
@@ -713,7 +713,7 @@ static void prepare_boot(void) {
     snprintf(marker, sizeof marker,
              "{\"files\":{\"%s\":\"%s\",\"%s\":\"%s\"},\"sizes\":{\"%s\":1,\"%s\":1}}", executable,
              UNREACHABLE_SHA256, stub, UNREACHABLE_SHA256, executable, stub);
-    write_in(base.cache, "bundles/spisor-host/1.0.0/.installed.json", marker);
+    write_in(base.cache, "bundles/spisor-host/1.0.0/.stored.json", marker);
     mark_library("runtime", "0.1.0");
     write_in(base.cache, "hosts/spisor-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
 }

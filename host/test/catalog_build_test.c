@@ -398,12 +398,12 @@ static void refuses_a_platform_that_is_not_an_os_arch_key_before_copying_anythin
 static void refuses_a_file_the_installer_would_take_for_its_completion_marker_in_any_case(void) {
     start_case("marker");
     char *source = source_file();
-    char *files = files_with(".INSTALLED.json", NULL, source);
+    char *files = files_with(".STORED.json", NULL, source);
     catalog_inputs inputs = {NULL, 0, 0};
     add_made_input(&inputs, "library", "native-library", "2.16.3", "linux-x64", files);
     cJSON *refusal = NULL;
     CHECK(build(&inputs, &refusal) == NULL);
-    expect_refusal_naming(refusal, ".INSTALLED.json", "marker");
+    expect_refusal_naming(refusal, ".STORED.json", "marker");
     CHECK(!catalog_written());
     host_free_catalog_inputs(&inputs);
     cJSON_free(files);

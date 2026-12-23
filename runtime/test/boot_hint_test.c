@@ -430,14 +430,14 @@ static void it_refuses_a_host_bundle_whose_marker_records_no_sizes(void) {
     start_base("resolve-no-sizes");
     install_host("1.0.0");
     write_hint(HOST, "{\"libraries\":{},\"host\":\"1.0.0\"}");
-    char *recorded = text_in(cache, "bundles/spisor-host/1.0.0/.installed.json");
+    char *recorded = text_in(cache, "bundles/spisor-host/1.0.0/.stored.json");
     cJSON *marker =
         recorded == NULL ? NULL : json_of((const uint8_t *)recorded, strlen(recorded));
     spisor_memory_release(recorded);
     CHECK(cJSON_HasObjectItem(marker, "sizes"));
     cJSON_DeleteItemFromObjectCaseSensitive(marker, "sizes");
     char *text = cJSON_PrintUnformatted(marker);
-    write_in(cache, "bundles/spisor-host/1.0.0/.installed.json", text);
+    write_in(cache, "bundles/spisor-host/1.0.0/.stored.json", text);
     cJSON_free(text);
     cJSON_Delete(marker);
     catalog_answer resolved = resolve_boot(HOST, NULL);

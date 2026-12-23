@@ -8,6 +8,7 @@
 #include "cache_plan.h"
 #include "cache_refusal.h"
 #include "cache_store.h"
+#include "install_run.h"
 #include "spisor/file.h"
 
 #define UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
@@ -66,6 +67,9 @@ static int store_one(const runtime_cache_placement *placement, const char *id, c
 static int mark_complete(const runtime_cache_plan *plan, const char *id, const char *version,
                          const install_record *record, cJSON **refusal) {
     spisor_status status = plan->count > 0 ? SPISOR_OK : spisor_make_directories(plan->directory);
+    if (status == SPISOR_OK && strcmp(id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
+        status = runtime_cache_write_booted_marker(plan->directory, record->hashes, record->sizes);
+    }
     if (status == SPISOR_OK) {
         status = runtime_cache_write_marker(plan->directory, record->hashes, record->sizes);
     }
@@ -128,7 +132,7 @@ static int lists_the_files(const runtime_cache_plan *plan, const cJSON *hashes) 
 /** 0 with *refusal set when what plan places is installed with other files, or with it NULL when memory runs out. */
 static int is_plan_as_installed(const runtime_cache_plan *plan, const char *id, const char *version, cJSON **refusal) {
     int out_of_memory = 0;
-    cJSON *hashes = runtime_cache_marked_hashes(plan->directory, &out_of_memory);
+    cJSON *hashes = runtime_cache_installed_hashes(plan->directory, &out_of_memory);
     int same = !out_of_memory && (hashes == NULL || lists_the_files(plan, hashes));
     cJSON_Delete(hashes);
     if (!same && !out_of_memory) {

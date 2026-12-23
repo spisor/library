@@ -22,7 +22,7 @@ static void write_plugin(const char *id, const char *capability) {
     char manifest[256];
     snprintf(folder, sizeof folder, PLACE "/bundles/%s/1.0.0", id);
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
-    snprintf(path, sizeof path, "%s/.installed.json", folder);
+    snprintf(path, sizeof path, "%s/.stored.json", folder);
     CHECK(spisor_replace_file(path, (const uint8_t *)"{\"files\":{}}", 12) == SPISOR_OK);
     snprintf(manifest, sizeof manifest, "{\"version\": \"1.0.0\", \"language\": \"c\", \"capabilities\": {\"provides\": [\"%s\"]}}",
              capability);

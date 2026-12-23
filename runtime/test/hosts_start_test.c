@@ -449,7 +449,7 @@ static void a_non_session_start_answers_no_timers(void) {
 /** A library version installed for the platform this build of the runtime resolves for. */
 static void install_library_here(const char *id, const char *version) {
     char rest[512];
-    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.installed.json", id, version, runtime_platform_key());
+    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.stored.json", id, version, runtime_platform_key());
     list_library(id, version, version);
     write_in(cache, rest, "{\"files\":{}}");
 }

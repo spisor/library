@@ -59,9 +59,9 @@ static int check_files(const catalog_input *input, const char *label, cJSON **re
             spisor_memory_release(key);
             return 0;
         }
-        if (host_equals_ignoring_case(file->string, RUNTIME_INSTALL_MARKER)) {
+        if (runtime_cache_is_marker_key(file->string)) {
             const char *parts[4] = {label, " lists the file ", file->string,
-                                    ", which the cache would take for its completion marker " RUNTIME_INSTALL_MARKER};
+                                    ", which the cache would take for a completion marker of its own"};
             return refuse(refusal, parts, 4, "rename the file");
         }
     }

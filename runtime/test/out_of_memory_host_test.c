@@ -337,7 +337,7 @@ static void run_progress(const progress_case *each, uint64_t attempt, int *faile
     *allocations = spisor_memory_attempts();
     spisor_memory_fail_at(0);
     put_ready_record();
-    put(exists_in(cache, "bundles/a/1.1.0/.installed.json") ? "installed" : "not installed");
+    put(exists_in(cache, "bundles/a/1.1.0/.stored.json") ? "installed" : "not installed");
     put_the_result();
     host->release_plan(host->context, &plan);
     if (host->stop(host->context, &exit_code, NULL) != WEIVEL_STATUS_OK) {

@@ -1431,7 +1431,7 @@ static void a_file_to_install(void) {
 }
 
 static int installed_no_marker(void) {
-    return !exists_under_base("cache/bundles/b/1.0.0/.installed.json");
+    return !exists_under_base("cache/bundles/b/1.0.0/.stored.json");
 }
 
 static spisor_status install_a_version(void) {

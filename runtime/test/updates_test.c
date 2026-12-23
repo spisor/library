@@ -460,9 +460,9 @@ static void it_reinstalls_a_version_whose_marker_records_no_sizes(void) {
     write_catalog();
     cJSON_Delete(check_with(TEST_HOST, settings_with("{\"plugins\":{\"a\":{\"enabled\":true}}}"), "{}").tree);
     record_references(TEST_HOST, "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
-    strip_marker_sizes("bundles/a/1.0.0/.installed.json");
+    strip_marker_sizes("bundles/a/1.0.0/.stored.json");
     cJSON_Delete(check_with(TEST_HOST, settings_with("{\"plugins\":{\"a\":{\"enabled\":true}}}"), "{}").tree);
-    char *text = text_in(cache, "bundles/a/1.0.0/.installed.json");
+    char *text = text_in(cache, "bundles/a/1.0.0/.stored.json");
     cJSON *marker = text == NULL ? NULL : json_of((const uint8_t *)text, strlen(text));
     CHECK(cJSON_HasObjectItem(marker, "sizes"));
     cJSON_Delete(marker);

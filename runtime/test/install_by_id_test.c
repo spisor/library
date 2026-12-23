@@ -318,7 +318,7 @@ static void a_tampered_file_is_refused_and_nothing_is_deployed(void) {
     ten->index_url = index_tampered_url;
     catalog_answer answer = install_with("tampered", FAKE_ID, "forge:10", NULL);
     CHECK(expect_cache_refusal_refused(answer, "index.js", "a tampered file"));
-    CHECK(!exists_in_scratch("tampered/cache/bundles/" FOLDER "/1.0.0/.installed.json"));
+    CHECK(!exists_in_scratch("tampered/cache/bundles/" FOLDER "/1.0.0/.stored.json"));
     CHECK(!exists_in_scratch("tampered/plugins"));
     cJSON_Delete(answer.tree);
 }

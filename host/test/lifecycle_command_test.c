@@ -102,7 +102,7 @@ static void strip_marker_sizes(const host_world *world, const char *rest) {
 static void reports_a_marker_that_records_no_sizes_and_update_repairs_it(void) {
     host_world world;
     install_launch_world(&world, "lifecycle", "no-sizes", 0);
-    strip_marker_sizes(&world, "bundles/" LOADER_ID "/1.0.0/.installed.json");
+    strip_marker_sizes(&world, "bundles/" LOADER_ID "/1.0.0/.stored.json");
     program status;
     const char *status_arguments[] = {"status", NULL};
     CHECK(run_command(&world, &status, status_arguments) == 1);
@@ -114,7 +114,7 @@ static void reports_a_marker_that_records_no_sizes_and_update_repairs_it(void) {
     program update;
     const char *update_arguments[] = {"update", NULL};
     CHECK(run_command(&world, &update, update_arguments) == 0);
-    cJSON *marker = json_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0/.installed.json");
+    cJSON *marker = json_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0/.stored.json");
     CHECK(cJSON_HasObjectItem(marker, "sizes"));
     program again;
     CHECK(run_command(&world, &again, status_arguments) == 0);

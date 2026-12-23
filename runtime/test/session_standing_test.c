@@ -48,7 +48,7 @@ static void write_text(const char *rest, const char *text) {
 static void write_plugin(const char *id, const char *language, const char *provides) {
     char rest[256];
     char manifest[512];
-    snprintf(rest, sizeof rest, "cache/bundles/%s/1.0.0/.installed.json", id);
+    snprintf(rest, sizeof rest, "cache/bundles/%s/1.0.0/.stored.json", id);
     write_text(rest, "{\"files\":{}}");
     snprintf(manifest, sizeof manifest, "{\"id\": \"%s\", \"version\": \"1.0.0\", \"language\": \"%s\", %s}", id, language, provides);
     snprintf(rest, sizeof rest, "cache/bundles/%s/1.0.0/plugin.json", id);

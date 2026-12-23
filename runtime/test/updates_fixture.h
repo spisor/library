@@ -255,9 +255,9 @@ static inline void install_listed(const char *id, const char *version) {
 static inline void mark_installed(const char *root, const char *id, const char *version) {
     char rest[512];
     if (strcmp(root, "libraries") == 0) {
-        snprintf(rest, sizeof rest, "libraries/%s/%s/" PLATFORM "/.installed.json", id, version);
+        snprintf(rest, sizeof rest, "libraries/%s/%s/" PLATFORM "/.stored.json", id, version);
     } else {
-        snprintf(rest, sizeof rest, "bundles/%s/%s/.installed.json", id, version);
+        snprintf(rest, sizeof rest, "bundles/%s/%s/.stored.json", id, version);
     }
     write_in(cache, rest, "{\"files\":{}}");
 }

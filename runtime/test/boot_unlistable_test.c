@@ -20,7 +20,7 @@ static char *library_folder(const char *id, const char *version) {
 static char *unlistable_library(const char *id, const char *version) {
     char *folder = library_folder(id, version);
     write_in(folder, "library.json", "{}");
-    write_in(folder, ".installed.json", "{\"files\":{}}");
+    write_in(folder, ".stored.json", "{\"files\":{}}");
     write_in(folder, "libruntime.so", "binary");
     CHECK(chmod(folder, 0300) == 0);
     return folder;

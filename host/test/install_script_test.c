@@ -261,7 +261,7 @@ static void fetches_spisor_host_for_this_platform_and_runs_its_install(void) {
     CHECK(has_same_bytes(stub, SPISOR_BOOT_PATH));
     cJSON *library = json_in(STAGED_BUNDLES_PATH, "runtime/library.json");
     char marker[256];
-    snprintf(marker, sizeof marker, "libraries/runtime/%s/%s/.installed.json", text_at(library, "version"), runtime_platform_key());
+    snprintf(marker, sizeof marker, "libraries/runtime/%s/%s/.stored.json", text_at(library, "version"), runtime_platform_key());
     cJSON_Delete(library);
     CHECK(exists_in(world.base.cache, marker));
     cJSON *registration = registration_in(&world, "spisor-host");
