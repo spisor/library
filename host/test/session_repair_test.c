@@ -6,10 +6,10 @@
  * its window is told.
  */
 
-#include <math.h>
-
 #include "session/session_world.h"
 #include "process_alive.h"
+
+#include <math.h>
 
 #if defined(_WIN32)
 #include <process.h>
