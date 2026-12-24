@@ -1436,7 +1436,20 @@ static void a_client_that_is_done_asking_gets_its_answer_whole(void) {
     CHECK(shutdown(running, SHUT_WR) == 0);
 #endif
     expect_long_answer(running, "a client that is done asking");
-    CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    double joined = runtime_now_milliseconds();
+    if (!awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS)) {
+        char look[4000];
+        check_failures++;
+        for (int turn = 0; turn < 2; turn++) {
+            char *told = read_text_file(only.launcher.err_path);
+            fprintf(stderr, "after %.0f ms the window was told: %s\n", runtime_now_milliseconds() - joined, told);
+            spisor_memory_release(told);
+            snprintf(look, sizeof look, "cd '%s' && ls -la processes wire && tail -n +1 processes/*.json wire/*.json processes/*.lock; ps -axo pid,ppid,etime,command | grep spisor", world.base.state);
+            (void)!system(look);
+            (void)awaits_told(&only, "has " PROVIDER " now", 30000);
+        }
+    }
+    printf("joined %.0f ms after the answer\n", runtime_now_milliseconds() - joined);
     close_shape(&world, &only, &shape);
 }
 
@@ -2575,6 +2588,9 @@ int main(int count, char **arguments) {
 #endif
     guard_user_path(&guard);
     session_hurry = HURRY;
+    if (only != NULL && strcmp(only, "done-asking") == 0) {
+        a_client_that_is_done_asking_gets_its_answer_whole();
+    }
     if (is_asked(only, "hung-up")) {
         asking_who_hung_up_ends_nobody();
     }
