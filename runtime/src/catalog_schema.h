@@ -66,6 +66,7 @@ typedef enum runtime_catalog_list_index {
     REQUIRED_PLUGIN_RULE_IF,
     REQUIRED_PLUGIN_RULE_THEN,
     REQUIRED_PLUGIN_RULE_NOT,
+    REQUIRED_READY_ENTRY,
     LIST_COUNT
 } runtime_catalog_list_index;
 

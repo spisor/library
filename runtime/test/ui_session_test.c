@@ -25,6 +25,10 @@
     " \"tags\": {\"type\": \"list\", \"shape\": {\"list\": \"non-empty-text\"}}}}"
 #define BETA "{\"id\": \"beta\", \"version\": \"2.0.0\", \"entry\": \"index.js\"}"
 #define GAMMA "{\"id\": \"gamma\", \"version\": \"3.0.0\", \"entry\": \"index.js\"}"
+#define TRAVEL(id)                                                                                                 \
+    "{\"id\": \"" id "\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"actions\": {\"add\": {\"inputs\": "      \
+    "{\"town\": {\"type\": \"text\"}}, \"ready\": {\"file\": \"towns.json\", \"input\": \"town\"}}}}"
+#define TOWNS "{\"ready\": [{\"id\": \"ulm\", \"label\": \"Ulm\", \"notes\": [\"on the river\"]}]}"
 #define FILE_REFERENCE \
     "{\"plugin.json\": {\"url\": \"plugin.json\", \"sha256\": \"" \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 3}}"
@@ -472,6 +476,68 @@ static void a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists(voi
     finish_session_home(&home);
 }
 
+static const spisor_value *at_member(const spisor_value *record, const char *key) {
+    return record == NULL ? NULL : spisor_value_member(record, key, strlen(key));
+}
+
+static void write_towns(const session_home *home, size_t install, const char *text) {
+    char *path = runtime_joined(home->home.answer.installs[install].bundle, "towns.json");
+    write_text(path, text);
+    spisor_memory_release(path);
+}
+
+static void expect_ulm(const spisor_value *list, const char *label) {
+    CHECK(list != NULL && list->kind == SPISOR_VALUE_LIST && list->count == 1);
+    check_text(list == NULL || list->count != 1 ? NULL : value_text(&list->items[0], "id"), "ulm", label);
+}
+
+/** An interface shows them whole of a plugin that runs, and in short of one that is off, as a catalog has them. */
+static void what_is_ready_to_pick_is_answered_for_a_plugin_that_runs_and_one_that_is_off(void) {
+    static const char *const manifests[3] = {TRAVEL("alpha"), TRAVEL("beta"), TRAVEL("gamma")};
+    session_home home;
+    cJSON *refusal = NULL;
+    cJSON *disabled = cJSON_CreateFalse();
+    cJSON *index = parsed("{\"format\": 2, \"items\": {}}");
+    lay_out_session_home(&home, "ready", LOADER, manifests, 3, NULL);
+    write_towns(&home, 0, TOWNS);
+    write_towns(&home, 1, TOWNS);
+    write_towns(&home, 2, "{}");
+    CHECK(runtime_set_ecosystem_setting(home.home.answer.home, home.places.portable, "plugins.beta.enabled", disabled,
+                                        RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal));
+    write_catalog_index(index);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1 && home.answer.detected->count == 1);
+    if (home.status == SPISOR_OK && home.answer.plugin_count == 1 && home.answer.detected->count == 1) {
+        const spisor_value *ready = at_member(at_member(at_member(home.answer.plugins[0].description, "actions"), "add"), "ready");
+        expect_ulm(at_member(ready, "entries"), "the entry of the plugin that runs");
+        expect_ulm(at_member(&home.answer.detected->items[0], "ready"), "the entry of the plugin that is off");
+    }
+    expect_one_problem(&home, "gamma", "1.0.0", "towns.json has no list called ready");
+    cJSON_Delete(index);
+    cJSON_Delete(disabled);
+    cJSON_Delete(refusal);
+    finish_session_home(&home);
+}
+
+static void a_catalog_s_row_says_what_is_ready_to_pick(void) {
+    static const char *const manifests[1] = {ALPHA};
+    session_home home;
+    cJSON *index = parsed("{\"format\": 2, \"items\": {}}");
+    cJSON *items = cJSON_GetObjectItemCaseSensitive(index, "items");
+    lay_out_session_home(&home, "ready-catalog", LOADER, manifests, 1, NULL);
+    list_plugin_item(items, "travel", "1.0.0");
+    cJSON_AddItemToObject(cJSON_GetObjectItemCaseSensitive(items, "travel"), "ready",
+                          parsed("[{\"action\": \"add\", \"id\": \"ulm\", \"label\": \"Ulm\"}]"));
+    write_catalog_index(index);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.available->count == 1);
+    if (home.status == SPISOR_OK && home.answer.available->count == 1) {
+        expect_ulm(at_member(&home.answer.available->items[0], "ready"), "the entry a catalog lists");
+    }
+    cJSON_Delete(index);
+    finish_session_home(&home);
+}
+
 static void expect_both_plugins_answered(const session_home *home, const char *label) {
     if (home->status != SPISOR_OK || home->answer.plugin_count != 2) {
         fprintf(stderr, "%s: expected both plugins, got status %d, %zu plugins and \"%s\"\n", label, (int)home->status,
@@ -672,6 +738,8 @@ int main(void) {
     a_loader_answers_its_application_and_where_its_models_are_mapped();
     the_own_login_is_named_only_where_the_front_door_takes_it();
     a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists();
+    what_is_ready_to_pick_is_answered_for_a_plugin_that_runs_and_one_that_is_off();
+    a_catalog_s_row_says_what_is_ready_to_pick();
     a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes();
     no_color_follows_a_no_color_that_is_set_and_not_empty();
     an_environment_naming_a_variable_twice_is_malformed();

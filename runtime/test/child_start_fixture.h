@@ -23,8 +23,14 @@
 #define PLACE_INPUTS                                                                               \
     "\"inputs\":{\"name\":{\"type\":\"text\"},\"url\":{\"type\":\"text\"},"                            \
     "\"kind\":{\"type\":\"choice\",\"choices\":[\"near\",\"far\"]},"                                   \
-    "\"tags\":{\"type\":\"list\",\"optional\":true},\"key\":{\"type\":\"secret\"}},"                     \
-    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\",\"kind\":\"kind\",\"tags\":\"tags\"}}"
+    "\"tags\":{\"type\":\"list\",\"optional\":true},\"key\":{\"type\":\"secret\"},"                      \
+    "\"town\":{\"type\":\"text\",\"asked\":true}},"                                                    \
+    "\"ready\":{\"file\":\"towns.json\",\"input\":\"town\"},"                                          \
+    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\",\"kind\":\"kind\",\"tags\":\"tags\",\"town\":\"town\"}}"
+#define TOWNS                                                                                      \
+    "{\"about\":\"read by nobody\",\"ready\":[{\"id\":\"ulm\",\"label\":\"Ulm\",\"said\":\"on the river\","     \
+    "\"input\":{\"name\":\"ulm\",\"url\":\"https://ulm.test\",\"kind\":\"far\"},"                          \
+    "\"record\":{\"river\":\"Danube\",\"kind\":\"near\"}},{\"id\":\"bonn\",\"label\":\"Bonn\"}]}"
 #define PLACE_SETTINGS                                                                             \
     "\"settings\":{\"places\":{\"type\":\"structured\",\"layer\":\"portable\",\"shape\":{\"list\":{"      \
     "\"fields\":{\"id\":\"non-empty-text\",\"url\":\"non-empty-text\",\"kind\":\"text\"},"                  \
@@ -78,6 +84,7 @@ static void install_plugin_with(const char *actions) {
     char manifest[8000];
     CHECK((size_t)snprintf(manifest, sizeof manifest, "%s%s}", before, actions) < sizeof manifest);
     write_in(cache, "bundles/" PLUGIN "/1.0.0/plugin.json", manifest);
+    write_in(cache, "bundles/" PLUGIN "/1.0.0/towns.json", TOWNS);
 }
 
 static void install_plugin_stub(void) {

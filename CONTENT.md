@@ -664,7 +664,8 @@ An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"
 `list`, texts which a text given for it parts at its commas; `help` says in a few words what to type. Any other type is
 refused, so a misspelt `secret` is never read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
 `"optional": true` or the action's own `call.argument` holds it, and a run that lacks one is refused naming it; an empty
-text and a blank secret count as lacking. A **secret** never stands on a command line, which every program of the same
+text and a blank secret count as lacking. An input with `"asked": true` is one the action's own answer asks for when it
+needs it, see below: it may be left out too, and an interface shows it only once it was asked for. A **secret** never stands on a command line, which every program of the same
 user can read:
 
 - `spisor-host action ... --input key=...` is refused without repeating the value, and `hosts.layer_start` refuses an
@@ -703,6 +704,7 @@ apply and refused with the manifest when it has another shape:
 | `answers` | `items` for the one action that lists what the plugin manages, such as its accounts |
 | `item` | the input that takes the id of the listed item the action runs on, so it is offered at each item and not on its own |
 | `states` | the states of an item it is offered for, every state when left out |
+| `ready` | what a user can pick instead of typing the inputs: `{"file", "input"}`, see below |
 | `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out; an `add` may not take the `item`, whose id is the plugin's own word |
 
 `setting` is there because a plugin may not write a setting that names what it may reach (an access setting): the change
@@ -711,6 +713,25 @@ is made by `run_action` and by `spisor-host action`, on the word of the user who
 when the call fails or answers a question, so an endpoint whose key was refused or that is only half described is not left
 behind; a `remove` is refused when it finds none. No
 input that is a secret may be named in it.
+
+**What is ready to pick.** `ready` names a JSON file beside the manifest, a plain file name, whose member `ready` is a list
+of entries, and the input that takes the picked one's `id`:
+
+| member of an entry | means |
+| --- | --- |
+| `id`, `label` | what the input is given, and what the entry is called |
+| `said` | a few words beside its name in a list |
+| `notes` | texts the user is shown before giving anything |
+| `link` | `{"label", "url"}`, a page that helps, such as where a key is made |
+| `input` | what the action's other inputs are, no secret among them; one the user gives counts instead |
+| `record` | what the record the action's `setting` adds holds beside the inputs |
+| `withoutInputs` | inputs the entry has no use for, which an interface does not ask for |
+
+`run_action`, `action_reach` and `spisor-host action` fill the inputs in from it, so `--input service=quark` is enough on a
+command line, and a pick that is not in the file is refused. Any further member is the plugin's own. The file is read with the
+manifest wherever an action runs or is shown, and a wrong one is named; `ui.session` hands it out as `entries` in the
+action's `ready`. `spisor-host catalog build` ships it with the plugin and copies `{"action", "id", "label", "said"?}` of
+each entry to the catalog item's `ready`, so an interface offers it before the plugin is fetched, and starts nothing for it.
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
 
@@ -724,9 +745,12 @@ An action that `answers` items answers `{"items": [...], "provider"?, "models"?:
 "label"?, "state", "said"?, "until"?, "fix"?}`: `state` is `ready`, `limited`, `paused`, `problem` or `unused`, `said` one
 sentence that claims no more than the plugin knows, `until` when a limit ends, in milliseconds since the Unix epoch, and
 `fix` what the user can do about it. `models` are the models it offers, `item` the one that serves such a model, and `provider` the name it offers them under, as
-a model map names both. An action that needs one more thing answers `{"ask": {"input", "say", "url"?}}`: an interface
+a model map names both. An action that needs one more thing answers `{"ask": {"input", "say", "url"?, "choices"?}}`: an interface
 shows `say` and `url`, asks for that input and runs the action again with it added, which is how a sign-in by a pasted
-code goes. An action whose inputs may all be left out runs without a form, and asks this way for what it then lacks.
+code goes. An action whose inputs may all be left out runs without a form, and asks this way for what it then lacks. `choices` are
+`{"value", "label", "said"?, "marked"?}`: the user picks one, or for a `list` as many as they like, the marked ones picked
+to begin with, and the input is given the `value` of each as it stands, which may be a record. For a `list` they may still
+type others.
 
 An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
 runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.

@@ -17,6 +17,7 @@
 #include "host_output.h"
 #include "host_start.h"
 #include "json_service.h"
+#include "ready_entries.h"
 #include "ready_inputs.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
@@ -239,6 +240,10 @@ static int read_secrets(const host_context *context, const action_request *reque
     cJSON_Delete(unread);
     if (known && request->input->child != NULL) {
         *refusal = runtime_exposed_input_refusal(description, request->action, request->input, &out_of_memory);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        out_of_memory = !runtime_fill_from_entry(description, request->action, request->input, refusal) &&
+                        *refusal == NULL;
     }
     if (known && *refusal == NULL && !out_of_memory) {
         *refusal = runtime_missing_input_refusal(description, request->action, request->input, 0, &out_of_memory);

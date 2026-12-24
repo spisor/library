@@ -55,6 +55,8 @@ static void refuses_inputs_that_do_not_say_plainly_whether_they_are_secret(void)
     expect_fault(KEYED("{\"key\":{\"type\":\"secret\",\"label\":1}}"), "key", "with a label that is not text");
     expect_fault(KEYED("{\"key\":{\"type\":\"secret\",\"optional\":\"no\"}}"), "key",
                  "with an optional that is neither true nor false");
+    expect_fault(KEYED("{\"key\":{\"type\":\"secret\",\"asked\":\"no\"}}"), "key",
+                 "with an asked that is neither true nor false");
 }
 
 static void takes_an_action_that_declares_its_inputs_or_none(void) {

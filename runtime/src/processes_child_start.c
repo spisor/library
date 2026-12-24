@@ -16,6 +16,7 @@
 #include "json_service.h"
 #include "places.h"
 #include "process_run.h"
+#include "ready_entries.h"
 #include "ready_inputs.h"
 #include "registry.h"
 #include "run_result.h"
@@ -73,6 +74,9 @@ static void free_given(given_input *given) {
 static int take_secrets(const runtime_child_action_request *request, const cJSON *description, cJSON *input,
                         given_input *given, cJSON **refusal) {
     int out_of_memory = 0;
+    if (description != NULL && !runtime_fill_from_entry(description, request->action, input, refusal)) {
+        return 0;
+    }
     if (description != NULL) {
         *refusal = runtime_missing_input_refusal(description, request->action, input, 1, &out_of_memory);
     }

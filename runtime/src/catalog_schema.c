@@ -3,6 +3,7 @@
 #define ITEM "/definitions/item"
 #define VERSION "/definitions/version"
 #define FILE_REFERENCE "/definitions/fileRef"
+#define READY_ENTRY "/definitions/readyEntry"
 #define APPLICATION "/definitions/application"
 #define HOME APPLICATION "/properties/home"
 #define PACKAGE APPLICATION "/properties/packages/additionalProperties/anyOf/1"
@@ -34,6 +35,7 @@ static const char *const FILE_REFERENCE_REQUIRED[] = {"url", "sha256", "size", N
 static const char *const APPLICATION_REQUIRED[] = {"id", "label", "binary", "home", "packages", NULL};
 static const char *const HOME_REQUIRED[] = {"candidates", NULL};
 static const char *const PACKAGE_REQUIRED[] = {"name", NULL};
+static const char *const READY_ENTRY_REQUIRED[] = {"action", "id", "label", NULL};
 static const char *const KIND[] = {"kind", NULL};
 static const char *const APPLICATION_MEMBER[] = {"application", NULL};
 static const char *const RUNTIME_MEMBER[] = {"runtime", NULL};
@@ -68,6 +70,7 @@ const runtime_catalog_schema_list runtime_catalog_schema_lists[LIST_COUNT] = {
     [REQUIRED_PLUGIN_RULE_IF] = {ITEM "/allOf/4/if/required", KIND},
     [REQUIRED_PLUGIN_RULE_THEN] = {ITEM "/allOf/4/then/required", LANGUAGE_MEMBER},
     [REQUIRED_PLUGIN_RULE_NOT] = {ITEM "/allOf/4/then/not/required", RUNTIME_MEMBER},
+    [REQUIRED_READY_ENTRY] = {READY_ENTRY "/required", READY_ENTRY_REQUIRED},
 };
 
 const runtime_catalog_schema_bound runtime_catalog_schema_bounds[BOUND_COUNT] = {
