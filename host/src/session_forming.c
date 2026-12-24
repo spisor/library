@@ -34,7 +34,7 @@
 #define WAKING_MILLISECONDS 3000.0
 /** How long a layer whose end failed a launch is given to be seen ended. */
 #define ENDING_MILLISECONDS 1000
-/** What a front door may take to ask the layers it connects to: 5 seconds for a connection, 5 for its own check. */
+/** What a front door may take to ask one layer after the other: 5 seconds each for a connection, 5 for its own check. */
 #define ASKING_MILLISECONDS 10000.0
 #define NOT_READY_FIX "try the launch again; if the session host keeps failing to start, turn off the plugins the settings enable"
 
@@ -104,10 +104,10 @@ static cJSON *timeout_refusal(const launch_session *session, const char *host_id
     return unready_refusal(session, parts, 5);
 }
 
-/** The refusal of a launch whose front door alone was not ready, in milliseconds since the last layer beside it was. */
+/** The refusal of a launch whose front door alone was not ready, milliseconds after the last layer beside it was. */
 static cJSON *front_door_refusal(const launch_session *session, double milliseconds) {
     char seconds[32];
-    snprintf(seconds, sizeof seconds, "%g", milliseconds / 1000.0);
+    snprintf(seconds, sizeof seconds, "%g", rint(milliseconds / 1000.0));
     const char *parts[5] = {"the front door of ", session->loader_id, " did not become ready within ", seconds,
                             " seconds, though it waited for no other layer any more"};
     return unready_refusal(session, parts, 5);
@@ -363,26 +363,49 @@ static int is_front_door(const launch_session *session, const char *identity) {
     return identity != NULL && strcmp(identity, host_layer_identity(session->layers->child)) == 0;
 }
 
+/** What the front door may take once it waits for no other layer: to get ready itself and to ask each beside it. */
+static double own_milliseconds(const launch_session *session) {
+    return host_ready_timeout_milliseconds() + (cJSON_GetArraySize(session->layers) - 1) * ASKING_MILLISECONDS;
+}
+
+/** One wait for layers: when it is over, and since when the front door alone is waited for, NaN before. */
+typedef struct layer_wait {
+    double until;
+    double alone_since;
+} layer_wait;
+
+/** Gives a front door that alone is waited for from now on its own time, no matter how a later look finds the others. */
+static void give_own_time(const launch_session *session, layer_wait *wait) {
+    if (isnan(wait->alone_since)) {
+        wait->alone_since = runtime_clock_milliseconds();
+        wait->until = fmax(wait->until, wait->alone_since + own_milliseconds(session));
+    }
+}
+
 /**
- * Waits until the first count layers arrived at goal, until deadline; 1 once they did. A front door is given time of its
- * own from when every layer beside it had arrived, enough to ask each and to say which gave no answer.
+ * Waits until the first count layers arrived at goal, until deadline, or later where the front door then has not had its
+ * own time since every layer beside it arrived; 1 once they did. In that time it can say which layer gave no answer.
  */
 static int await_layers(launch_session *session, int count, layer_goal goal, double deadline, cJSON **refusal) {
-    double own = host_ready_timeout_milliseconds() + ASKING_MILLISECONDS;
-    double alone_since = NAN;
+    layer_wait wait = {deadline, NAN};
     const char *waited = NULL;
-    int awaited = count_awaited(session, count, goal, &waited, refusal);
+    int awaited = 1;
     while (awaited > 0 && !host_is_stopping(session)) {
-        int is_alone = count > 1 && goal == GOAL_READY && awaited == 1 && is_front_door(session, waited);
-        double now = runtime_clock_milliseconds();
-        alone_since = !is_alone ? NAN : isnan(alone_since) ? now : alone_since;
-        if (now >= (is_alone ? alone_since + own : deadline)) {
+        awaited = count_awaited(session, count, goal, &waited, refusal);
+        int is_alone = awaited == 1 && count > 1 && is_front_door(session, waited);
+        if (is_alone && goal == GOAL_READY) {
+            give_own_time(session, &wait);
+        }
+        if (awaited > 0 && runtime_clock_milliseconds() >= wait.until) {
+            session->waited_out = 1;
             session->waited_enough = is_any_beside_starting(session);
-            *refusal = is_alone ? front_door_refusal(session, own) : timeout_refusal(session, waited);
+            *refusal = is_alone && goal == GOAL_READY ? front_door_refusal(session, wait.until - wait.alone_since)
+                                                      : timeout_refusal(session, waited);
             return 0;
         }
-        runtime_pause_milliseconds(POLL_MILLISECONDS);
-        awaited = count_awaited(session, count, goal, &waited, refusal);
+        if (awaited > 0) {
+            runtime_pause_milliseconds(POLL_MILLISECONDS);
+        }
     }
     return awaited == 0;
 }
