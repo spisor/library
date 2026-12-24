@@ -256,6 +256,23 @@ static spisor_status check_in_process(const runtime_host_run *run, spisor_refusa
     return crosses ? SPISOR_OK : runtime_refuse_json(refusal, unserved);
 }
 
+/** Keeps why the action's own plugin did not start, which the program tells `finished` no more of; 0 when memory runs out. */
+static int keep_unstarted(runtime_host_run *run, const weivel_standard_host_outcome *outcomes) {
+    const char *own = runtime_json_text(run->action, "plugin");
+    const cJSON *plugin;
+    size_t index = 0;
+    cJSON_ArrayForEach(plugin, member(run->located, "located")) {
+        const weivel_standard_host_outcome *outcome = &outcomes[index++];
+        if (own != NULL && strcmp(outcome->manifest, own) == 0 && outcome->state != WEIVEL_STANDARD_HOST_ACTIVATED &&
+            outcome->detail != NULL && outcome->detail[0] != '\0') {
+            const char *parts[3] = {runtime_json_text(plugin, "id"), " did not start: ", outcome->detail};
+            run->unstarted = runtime_cache_text(parts, 3);
+            return run->unstarted != NULL;
+        }
+    }
+    return 1;
+}
+
 spisor_status runtime_host_run_started(runtime_host_run *run, const weivel_standard_host_outcome *outcomes,
                                        size_t outcome_count, spisor_refusal *refusal) {
     spisor_status status;
@@ -270,7 +287,7 @@ spisor_status runtime_host_run_started(runtime_host_run *run, const weivel_stand
     }
     int is_inside = run->mode == WEIVEL_STANDARD_HOST_SERVE && run->in_process;
     status = is_inside ? check_in_process(run, refusal) : SPISOR_OK;
-    if (status == SPISOR_OK && !runtime_session_view_activated(run, outcomes, outcome_count)) {
+    if (status == SPISOR_OK && !(runtime_session_view_activated(run, outcomes, outcome_count) && keep_unstarted(run, outcomes))) {
         return failed_unless_ok(run, SPISOR_OUT_OF_MEMORY);
     }
     if (run->mode == WEIVEL_STANDARD_HOST_SERVE && !is_inside) {
@@ -560,7 +577,7 @@ spisor_status runtime_host_run_finished(runtime_host_run *run, const spisor_valu
                                                                   "answered OK, or a second time"));
     }
     int out_of_memory = 0;
-    char *told = failure_without_secrets(failure, &out_of_memory);
+    char *told = failure_without_secrets(failure != NULL && run->unstarted != NULL ? run->unstarted : failure, &out_of_memory);
     status = out_of_memory ? SPISOR_OUT_OF_MEMORY : write_result(run, result, told, refusal);
     spisor_memory_release(told);
     if (status != SPISOR_OK) {

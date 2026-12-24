@@ -292,7 +292,7 @@ connection rather than answered without its provider and without a word. A run n
 stays while a layer importing from it runs, so in an ordinary close the importer leaves first and an application opened
 again before the exporter left joins that one.
 
-A plugin learns which others its session was to run from its scope's `session` (`include/runtime/session.h`), since the
+A plugin learns which others its session was to run from its scope's `spisor.session` (`include/runtime/session.h`), since the
 host hands it only the ones that are there. `providers_of` names every plugin that provides a capability or a service,
 with its state as the call finds it and the reason the window was told. Which there are belongs to the session and not
 to a run of it, since a front door that is replaced reads settings the user may have changed beside an open window. A
@@ -537,7 +537,7 @@ starts shares, so none of them opens a console window. A headless install refuse
 
 `started` takes every plugin's outcome, and a plugin that was refused or failed is left out while the run carries on
 with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
-`finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
+`finished` as a failure by the program, and the user reads the plugin's own reason in its place. A SERVE run then publishes to the ready record of its identity that it is
 ready when every plugin activated, and otherwise a refusal naming the first that did not. Before that, once its start
 is planned, a SERVE run that is not in-process publishes that it is planned, and any run whose plan imports waits in its
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
@@ -615,7 +615,7 @@ paths, log's `write` and secrets' `set` and `remove` without calling them, and t
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
 
-Beside the four, a scope answers its plugin `session`, told of with the session above, and `http`
+Beside the four, a scope answers its plugin `spisor.session`, told of with the session above, and `spisor.http`
 (`include/runtime/http.h`), made for that plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no library
 declares it and no function answers it. It sends a plugin's HTTPS requests, and its plain http ones to this machine,
 through intisy/download, the one client every request in runtime takes. `open` refuses, before anything is sent, a url
@@ -656,7 +656,7 @@ chunk left untaken holds its transfer no longer than the request's deadline or i
 cut off, so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer
 still running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is
 freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log,
-`session` and `http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
+`spisor.session` and `spisor.http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
 waits until every call already running has left before it frees anything; a call started after the release began
 answers REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
 release drops it, so the scope and the definitions its answers are released through live until the last answer is
@@ -667,7 +667,7 @@ the internet, `scope_endpoints_test` holds the member and plain http rules again
 and `out_of_memory_scope_test` fails every allocation of a refused `open` and of a scope opened, read through and
 released.
 
-Three things a plugin says where its user lists a url, and `http` answers what it needs for the second. **Every origin
+Three things a plugin says where its user lists a url, and `spisor.http` answers what it needs for the second. **Every origin
 listed receives the key the plugin has for it, and every request.** **`travels_in_clear`** answers for one url whether
 other devices in the user's network can read what is sent there, key included, which holds for plain http to a private
 address alone, and `clear_note` answers what the user is told of such a url. **A server on this machine is written
@@ -706,7 +706,7 @@ the value shares the note, and the note is in another file. It is written before
 any more, so a write cut short leaves a loss the user is told of, never one nobody notices. A set that reaches such a setting
 is refused whole while a file it reads for this is damaged. A launch notes the front door's setting it reads, however it was
 stored, and warns of its loss. While the note stands and nothing is held, or the note cannot be read, `config`'s `note` says so
-to whoever shows the setting and `session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged
+to whoever shows the setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged
 file for one that has words of its own for it. A caller of `config` that hands no declarations keeps no note.
 
 A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
@@ -791,7 +791,7 @@ to the catalog item's `ready`, so an interface offers it before the plugin is fe
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
 
-An address to add that no request could go to is refused first, as `http` would refuse it. A change of an access setting
+An address to add that no request could go to is refused first, as `spisor.http` would refuse it. A change of an access setting
 needs the user's word for the very address: `action_reach` answers what a run would let the
 plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
 `run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
