@@ -269,7 +269,9 @@ static void it_fetches_nothing_of_a_newer_set_and_says_how_to_switch_to_it(void)
     expect_member_json(checked.tree, "fetched", "[]", "nothing of it is fetched");
     const cJSON *refused = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(checked.tree, "refused"), 0);
     CHECK(text_at(refused, "message") != NULL && strstr(text_at(refused, "message"), "the catalog lists ") != NULL);
-    check_text(text_at(refused, "fix"), RUNTIME_RELEASE_FIX, "no spisor-host stands there that could update");
+    char *fix = runtime_runnable_mend_fix(cache);
+    check_text(text_at(refused, "fix"), fix, "what mends it, as it can be run");
+    spisor_memory_release(fix);
     cJSON_Delete(checked.tree);
     catalog_answer started = apply_plain(LOADER, enabled);
     expect_member_json(started.tree, "run", "{\"" LOADER "\":\"1.0.0\",\"a\":\"1.0.0\"}", "the set in use, whole");

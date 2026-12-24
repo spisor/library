@@ -46,12 +46,16 @@ static int hold_catalog(runtime_install_run *run) {
     return run->held != NULL && run->hold_removal != NULL;
 }
 
-/** Whether an install came as far as registering spisor-host, so that a record that says nothing was lost. */
-static int is_registered(const char *state) {
+/**
+ * Whether no install came as far as registering spisor-host, so that a record that says nothing was never written
+ * rather than lost.
+ */
+static int is_unregistered(const char *state, int *out_of_memory) {
     cJSON *registration = NULL;
-    int registered = runtime_registry_load(state, RUNTIME_ECOSYSTEM_HOST_ID, &registration) != RUNTIME_REGISTRY_ABSENT;
+    runtime_registry_answer answer = runtime_registry_load(state, RUNTIME_ECOSYSTEM_HOST_ID, &registration);
+    *out_of_memory = answer == RUNTIME_REGISTRY_OUT_OF_MEMORY;
     cJSON_Delete(registration);
-    return registered;
+    return answer == RUNTIME_REGISTRY_ABSENT;
 }
 
 int runtime_start_draft(runtime_install_run *run, cJSON **refusal) {
@@ -71,7 +75,8 @@ int runtime_start_draft(runtime_install_run *run, cJSON **refusal) {
         return 0;
     }
     cJSON *set = runtime_read_active_set(run->cache, &out_of_memory);
-    run->is_first = runtime_json_text(set, "host") == NULL && !is_registered(run->state);
+    run->is_first = !out_of_memory && runtime_json_text(set, "host") == NULL &&
+                    is_unregistered(run->state, &out_of_memory);
     run->in_use = out_of_memory ? NULL : runtime_versions_in_use(set, run->state);
     if (!out_of_memory && member(set, "items") == NULL) {
         cJSON_Delete(set);
