@@ -186,7 +186,7 @@ static void the_declaration_reads_in_the_standards_format(void) {
         return;
     }
     check_text(library.import_name, "runtime", "importName");
-    check_text(library.version, "0.3.0", "version");
+    check_text(library.version, "0.4.0", "version");
     CHECK(library.release == NULL);
     every_header_definition_is_declared_and_nothing_else(&library);
     weivel_standard_library_release(&library);
