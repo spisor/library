@@ -58,6 +58,10 @@ int host_end_looked_at(const runtime_layer_look *look) {
     return look->started > 0 && !runtime_is_process(pid, look->started);
 }
 
+int host_outlives_end(const runtime_layer_look *look) {
+    return !host_end_looked_at(look) && look->started > 0;
+}
+
 int host_is_held_by_others(const launch_session *session) {
     const cJSON *layer;
     int held = 0;

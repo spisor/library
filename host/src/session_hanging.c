@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "alive_stamp.h"
 #include "file_times.h"
 #include "json_members.h"
 #include "processes_ready.h"
@@ -27,9 +28,22 @@ static double lateness_milliseconds(int is_stuck) {
     return (double)host_ready_timeout_milliseconds() * (is_stuck ? WAITS_BEFORE_STUCK : 1);
 }
 
+/** How long ago this launch first asked this of the process that was looked at. */
+static double known_for(const launch_session *session, const runtime_layer_look *look) {
+    char process[32];
+    double now = runtime_clock_milliseconds();
+    snprintf(process, sizeof process, "%.0f", look->pid);
+    double met = runtime_number_or_nan(session->met, process);
+    if (isnan(met)) {
+        (void)cJSON_AddNumberToObject(session->met, process, now);
+    }
+    return isnan(met) ? 0 : now - met;
+}
+
+/** @implNote Where the clock was set back the process starts in a time to come, so its time counts from then on. */
 static double starting_for(const launch_session *session, const runtime_layer_look *look) {
-    return isnan(look->since) ? runtime_clock_milliseconds() - session->opened
-                              : runtime_now_milliseconds() - look->since;
+    double age = runtime_now_milliseconds() - look->since;
+    return age >= 0 ? age : known_for(session, look);
 }
 
 int host_is_late(const launch_session *session, const runtime_layer_look *look) {
@@ -66,7 +80,7 @@ int host_end_starting(const launch_session *session, const cJSON *wire) {
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
-        if (look.life == LAYER_STARTING) {
+        if (look.life == LAYER_STARTING || look.life == LAYER_SILENT) {
             end_whole(session, wire, layer, &look);
         }
         runtime_end_look(&look);
