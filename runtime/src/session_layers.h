@@ -15,10 +15,15 @@
  * endpoints it names are those the session's wire record holds.
  */
 
-/** A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none. */
+/**
+ * A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none; when
+ * that started, as what started it noted, and since, when it last said that it runs, or was started, NaN for unknown.
+ */
 typedef struct runtime_session_layer {
     double pid;
     cJSON *record;
+    double started;
+    double since;
 } runtime_session_layer;
 
 /**
