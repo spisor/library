@@ -34,7 +34,8 @@ void host_describe_lateness(int is_stuck, char *text, size_t capacity);
 /**
  * Ends every layer that is still starting, or has long not said that it runs, in a session nobody is in, with its record
  * and what it listened at by wire, as neither would notice that nobody holds it. So it leaves no end to be noted, which
- * would say nothing of it; 0 when memory runs out. One that another was started for since notices that, and leaves.
+ * would say nothing of it; 0 when memory runs out. One that another was started for since notices that and
+ * leaves, or is ended by the next launch when it hangs.
  */
 int host_end_starting(const launch_session *session, const cJSON *wire);
 

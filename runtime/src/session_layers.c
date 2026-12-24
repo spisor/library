@@ -18,9 +18,10 @@
 #include "process_alive.h"
 #include "session_endpoint.h"
 #include "spisor/file.h"
+#include "thread.h"
 
 #define READY_EXTENSION ".ready.json"
-#define READ_ATTEMPTS 5
+#define READ_MILLISECONDS 25
 #define READ_PAUSE_MILLISECONDS 5
 
 /**
@@ -28,14 +29,14 @@
  *
  * @implNote Tried again while a file stands there unread, since Windows refuses a reader for the moment another process
  * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves. No longer
- * than such a moment, as a launch reads many files in the time it has.
+ * than such a moment, as a launch reads many files in the time it has and Windows alone may take a second for one try.
  */
 static uint8_t *read_replaced(const char *path, size_t *length, int *is_unread, int *out_of_memory) {
+    double until = runtime_clock_milliseconds() + READ_MILLISECONDS;
     spisor_read_outcome outcome;
     uint8_t *bytes = spisor_read_file_reporting(path, length, &outcome);
-    for (int attempt = 1; bytes == NULL && outcome != SPISOR_READ_OUT_OF_MEMORY && attempt < READ_ATTEMPTS &&
-                          spisor_probe_file(path) != SPISOR_FILE_MISSING;
-         attempt++) {
+    while (bytes == NULL && outcome != SPISOR_READ_OUT_OF_MEMORY && runtime_clock_milliseconds() < until &&
+           spisor_probe_file(path) != SPISOR_FILE_MISSING) {
         runtime_pause_milliseconds(READ_PAUSE_MILLISECONDS);
         bytes = spisor_read_file_reporting(path, length, &outcome);
     }
