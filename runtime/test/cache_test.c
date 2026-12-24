@@ -44,7 +44,7 @@
 #define current_process_id() getpid()
 #endif
 
-#define PLUGIN_JSON "{\"id\":\"a\",\"api\":1,\"version\":\"1.0.0\",\"entry\":\"index.js\"}"
+#define PLUGIN_JSON "{\"id\":\"a\",\"version\":\"1.0.0\",\"entry\":\"index.js\"}"
 #define INDEX_JS "export default {};"
 #define LIBRARY_SO "elf"
 #define HOUR_MILLISECONDS 3600000.0
@@ -994,6 +994,19 @@ static void it_keeps_every_version_a_reference_file_names_and_the_newest_install
     finish_cache();
 }
 
+static void it_sweeps_nothing_while_what_is_in_use_cannot_be_told(void) {
+    static const char *const records[] = {"{ broken", "{\"format\": 2, \"items\": {}}"};
+    for (size_t index = 0; index < sizeof records / sizeof records[0]; index++) {
+        start_cache("sweep-untold");
+        installed_bundle("a", "1.0.0", 1);
+        installed_bundle("a", "2.0.0", 1);
+        write_in(cache, "hosts/spisor-host.json", records[index]);
+        expect_removed("[]", records[index]);
+        CHECK(bundle_present("a", "1.0.0") && bundle_present("a", "2.0.0"));
+        finish_cache();
+    }
+}
+
 static void it_sweeps_a_marked_version_whose_files_are_gone(void) {
     start_cache("sweep-files-gone");
     make_version("bundles/a/1.0.0", "{\"files\":{\"plugin.json\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}");
@@ -1545,6 +1558,7 @@ int main(void) {
 
     it_keeps_every_version_a_reference_file_names_and_the_newest_installed();
     it_sweeps_a_marked_version_whose_files_are_gone();
+    it_sweeps_nothing_while_what_is_in_use_cannot_be_told();
     it_keeps_the_versions_two_hosts_reference_files_name();
     it_keeps_a_version_a_host_scheduled_for_its_next_start();
     it_keeps_the_newest_installed_version_of_an_id_no_host_references();

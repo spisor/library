@@ -13,6 +13,7 @@
 #include "directory_tree.h"
 #include "host_references.h"
 #include "json_service.h"
+#include "kept_format.h"
 #include "node_json_file.h"
 #include "process_alive.h"
 #include "spisor/file.h"
@@ -136,7 +137,7 @@ int runtime_holders_of(const cJSON *value, runtime_holders_record *record) {
 int runtime_read_holders(const char *path, runtime_holders_record *record) {
     int out_of_memory;
     cJSON *value = runtime_read_node_json(path, &out_of_memory);
-    int read = runtime_holders_of(value, record) && !out_of_memory;
+    int read = runtime_holders_of(value, record) && !out_of_memory && runtime_is_known_format(value);
     cJSON_Delete(value);
     return read;
 }

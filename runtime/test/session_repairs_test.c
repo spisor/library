@@ -15,6 +15,7 @@
 #include "check.h"
 #include "directory_tree.h"
 #include "file_times.h"
+#include "holders.h"
 #include "layer_look.h"
 #include "process_alive.h"
 #include "processes_ready.h"
@@ -361,6 +362,20 @@ static void a_layer_whose_holders_cannot_be_read_counts_as_held(void) {
     runtime_remove_tree(state);
 }
 
+/** A newer version beside this one says who holds the layer in a way this one cannot read. */
+static void a_layer_whose_holders_are_of_a_newer_format_counts_as_held(void) {
+    static const char state[] = UNREAD_FOLDER;
+    static const char newer[] = "{\"format\": 2, \"pid\": 5, \"windows\": [{\"pid\": 6}]}";
+    runtime_holders_record record;
+    start_empty_directory(state);
+    start_empty_directory(UNREAD_FOLDER "/processes");
+    CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.json", (const uint8_t *)newer, sizeof newer - 1) == SPISOR_OK);
+    CHECK(runtime_is_held_by_others(state, "layer", NAN) == 1);
+    CHECK(!runtime_read_holders(UNREAD_FOLDER "/processes/layer.json", &record));
+    runtime_free_holders(&record);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
     ends_are_counted_within_their_span();
     misses_are_counted_until_the_layer_serves();
@@ -377,5 +392,6 @@ int main(void) {
     a_layer_whose_record_cannot_be_read_is_known_by_its_start();
     a_broken_record_is_not_waited_for();
     a_layer_whose_holders_cannot_be_read_counts_as_held();
+    a_layer_whose_holders_are_of_a_newer_format_counts_as_held();
     return check_summary("session_repairs_test");
 }

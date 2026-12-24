@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "definition_support.h"
+#include "kept_format.h"
 #include "paths.h"
 #include "secret_backend.h"
 #include "secret_file.h"
@@ -34,6 +35,10 @@ static spisor_status refuse_file(const char *file_path, runtime_secret_file_answ
         snprintf(fix, sizeof fix, "repair %s so it holds one JSON object of strings, or remove it; it was left unchanged",
                  file_path);
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the secrets file is not a readable JSON object", fix);
+    }
+    if (answer == RUNTIME_SECRET_FILE_OTHER_FORMAT) {
+        return spisor_refuse_as(refusal, SPISOR_REFUSED, "the secrets file was written by a newer version",
+                                RUNTIME_NEWER_FORMAT_FIX);
     }
     if (answer == RUNTIME_SECRET_FILE_LINKED) {
         snprintf(fix, sizeof fix,

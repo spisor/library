@@ -16,7 +16,7 @@
  *      unfinished: {...}}                                              what the install that wrote it has still to do
  *
  * @implNote It stands where spisor-boot looks for spisor-host's version, and one that is placed is never replaced, so
- * the first two members keep their shape.
+ * the first two members keep their shape in every format.
  */
 
 /** What a look at the record found. */
@@ -25,6 +25,8 @@ typedef enum runtime_set_presence {
     RUNTIME_SET_READ,
     /** It stands there and is held, broken, or of a shape this version does not know. */
     RUNTIME_SET_UNREADABLE,
+    /** A newer version wrote it, so nothing replaces it. */
+    RUNTIME_SET_OTHER_FORMAT,
     RUNTIME_SET_OUT_OF_MEMORY
 } runtime_set_presence;
 
@@ -34,10 +36,16 @@ runtime_set_presence runtime_open_active_set(const char *cache, cJSON **set);
 /** The record; NULL when there is none it can read, and NULL with *out_of_memory set when memory runs out. */
 cJSON *runtime_read_active_set(const char *cache, int *out_of_memory);
 
-/** Why nothing runs while the record is UNREADABLE, and what mends it; NULL when memory runs out. */
-cJSON *runtime_unreadable_set_refusal(const char *cache);
+/**
+ * What spisor-boot reads of the record: all of it, or its first two members alone when a newer version wrote it. NULL when
+ * there is none it can read, and NULL with *out_of_memory set when memory runs out.
+ */
+cJSON *runtime_read_booted_set(const char *cache, int *out_of_memory);
 
-/** 1 unless the record is UNREADABLE, with *refusal set to why, or memory runs out, with *refusal NULL. */
+/** Why nothing runs while the record is UNREADABLE or of OTHER_FORMAT, and what mends it; NULL for any other, or memory. */
+cJSON *runtime_set_refusal(const char *cache, runtime_set_presence presence);
+
+/** 1 unless the record is UNREADABLE or of OTHER_FORMAT, with *refusal set to why, or memory runs out, with *refusal NULL. */
 int runtime_is_set_usable(const char *cache, cJSON **refusal);
 
 /** Copies the record beside itself, as spisor-host.json.unreadable, before another takes its place. */

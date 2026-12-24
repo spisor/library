@@ -13,6 +13,7 @@
 #include "file_times.h"
 #include "holders.h"
 #include "json_members.h"
+#include "kept_format.h"
 #include "node_json_file.h"
 #include "pause.h"
 #include "process_alive.h"
@@ -105,6 +106,7 @@ static int read_running_holders(const char *state, const char *identity, double 
     int out_of_memory = 0;
     cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, is_unread, &out_of_memory);
     int read = runtime_holders_of(holders, record) && !out_of_memory;
+    *is_unread = *is_unread || !runtime_is_known_format(holders);
     cJSON_Delete(holders);
     runtime_keep_live_holders(record, without);
     return read;

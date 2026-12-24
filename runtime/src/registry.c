@@ -1,4 +1,5 @@
 #include "registry.h"
+#include "kept_format.h"
 #include "registry_snapshot.h"
 #include "allocation.h"
 
@@ -109,7 +110,7 @@ static int is_list_or_absent(const cJSON *registration, const char *member) {
 
 static int is_usable_stored_record(const cJSON *record, const char *id) {
     const char *stored_id = runtime_json_text(record, "id");
-    return cJSON_IsObject(record) && stored_id != NULL && strcmp(stored_id, id) == 0 &&
+    return cJSON_IsObject(record) && runtime_is_known_format(record) && stored_id != NULL && strcmp(stored_id, id) == 0 &&
            is_list_or_absent(record, "commands") && is_list_or_absent(record, "changes");
 }
 
@@ -190,7 +191,8 @@ runtime_registry_answer runtime_registry_store(const char *state, const cJSON *r
 
 static void unreadable_fix(const char *state, const char *id, char *fix, size_t size) {
     char *path = registration_path(state, id);
-    snprintf(fix, size, "repair %s so it holds the host's registration as one JSON object, or remove it; it was left unchanged",
+    snprintf(fix, size, "update if a newer version wrote %s, else repair it so it holds the host's registration as one JSON object, or remove it; "
+             "it was left unchanged",
              path != NULL ? path : "the registration file");
     spisor_memory_release(path);
 }

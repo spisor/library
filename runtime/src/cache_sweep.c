@@ -1,4 +1,5 @@
 #include "cache_sweep.h"
+#include "active_set.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -233,7 +234,20 @@ static int remove_abandoned_files(const char *state, const char *name, int (*is_
     return swept;
 }
 
+/** Whether the record of what is in use can tell which versions are; one that cannot be read tells of none. */
+static int knows_what_is_in_use(const char *cache, int *out_of_memory) {
+    cJSON *set = NULL;
+    runtime_set_presence presence = runtime_open_active_set(cache, &set);
+    cJSON_Delete(set);
+    *out_of_memory = presence == RUNTIME_SET_OUT_OF_MEMORY;
+    return presence == RUNTIME_SET_READ || presence == RUNTIME_SET_ABSENT;
+}
+
 cJSON *runtime_cache_sweep_versions(const char *cache, const char *state, double now) {
+    int out_of_memory = 0;
+    if (!knows_what_is_in_use(cache, &out_of_memory)) {
+        return out_of_memory ? NULL : cJSON_CreateArray();
+    }
     cJSON *referenced = runtime_cache_referenced(cache, state, now);
     sweep_scope scope = {cache, referenced, now, cJSON_CreateArray(), 0};
     cJSON *removed = NULL;
