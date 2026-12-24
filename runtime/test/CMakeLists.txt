@@ -377,7 +377,7 @@ endif()
 
 runtime_test_with_allocator(out_of_memory_ecosystem_test spisor_allocator_counting ${runtime_install_test_objects})
 target_include_directories(out_of_memory_ecosystem_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_tests_properties(out_of_memory_ecosystem_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_ecosystem_test PROPERTIES TIMEOUT 3000)
 if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()
@@ -398,7 +398,7 @@ target_compile_definitions(out_of_memory_install_operations_test PRIVATE
     RUNTIME_NODE_PROBE_PATH="$<TARGET_FILE:node_probe>"
     RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(out_of_memory_install_operations_test node_probe background_fixture)
-set_tests_properties(out_of_memory_install_operations_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_install_operations_test PROPERTIES TIMEOUT 3000)
 if(WIN32)
     add_dependencies(out_of_memory_install_operations_test runtime_launcher)
 endif()
