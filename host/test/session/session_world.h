@@ -14,7 +14,6 @@
 #define _DARWIN_C_SOURCE
 #endif
 
-#include "runtime/session.h"
 #include "c_plugin_fixture.h"
 
 #if defined(_WIN32)
@@ -32,6 +31,7 @@ typedef int socket_handle;
 
 #include "manifest_fixture.h"
 #include "quiet_send.h"
+#include "runtime/session.h"
 
 #define CONSUMER "numbers-consumer"
 /** A provider beside the front door, so the one in the other layer is not all its consumer has. */
