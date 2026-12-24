@@ -87,6 +87,8 @@ typedef struct scratch {
 static scratch place;
 static spisor_value_tree names = SPISOR_INIT(spisor_value_tree);
 static spisor_value_tree config = SPISOR_INIT(spisor_value_tree);
+static spisor_value_tree noted_access = SPISOR_INIT(spisor_value_tree);
+static spisor_value_tree noted_value = SPISOR_INIT(spisor_value_tree);
 static spisor_value_tree value = SPISOR_INIT(spisor_value_tree);
 static spisor_value_tree plugin_rows = SPISOR_INIT(spisor_value_tree);
 static spisor_value_tree catalog_items = SPISOR_INIT(spisor_value_tree);
@@ -279,6 +281,40 @@ static spisor_status set_config(void) {
     status = definition->set(definition->context, &plugin, &change, &answer, &refusal);
     status = empty_unless_answered(status, &answer, sizeof answer);
     definition->release_set_answer(definition->context, &answer);
+    definition->release_refusal(definition->context, &refusal);
+    return status;
+}
+
+#define NOTED_URL "http://192.168.1.5"
+
+/** A set whose value earns a note, then config's note of the same setting. */
+static spisor_status set_and_note(void) {
+    const runtime_config_definition *definition = runtime_config_definition_of();
+    runtime_config_plugin plugin = SPISOR_INIT(runtime_config_plugin);
+    runtime_settings_change change = SPISOR_INIT(runtime_settings_change);
+    runtime_config_get_argument asked = SPISOR_INIT(runtime_config_get_argument);
+    runtime_config_set_answer saved;
+    runtime_config_note_answer told;
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status;
+    start_empty(&saved, sizeof saved);
+    start_empty(&told, sizeof told);
+    plugin.home = place.home;
+    plugin.portable = place.portable;
+    plugin.plugin = "noted";
+    plugin.access = &noted_access.root;
+    change.key = asked.key = "endpoints";
+    change.value = &noted_value.root;
+    status = definition->set(definition->context, &plugin, &change, &saved, &refusal);
+    status = empty_unless_answered(status, &saved, sizeof saved);
+    CHECK(status != SPISOR_OK || (saved.note != NULL && strstr(saved.note, "endpoints[0]") != NULL));
+    if (status == SPISOR_OK) {
+        status = definition->note(definition->context, &plugin, &asked, &told, &refusal);
+        status = empty_unless_answered(status, &told, sizeof told);
+        CHECK(status != SPISOR_OK || told.note != NULL);
+    }
+    definition->release_set_answer(definition->context, &saved);
+    definition->release_note_answer(definition->context, &told);
     definition->release_refusal(definition->context, &refusal);
     return status;
 }
@@ -792,7 +828,7 @@ static void command_argument_of(runtime_command_argument *argument, const char *
     argument->environment_count = 3;
 }
 
-/** Asks for cc as namer while commander holds an active cc, so the answer falls back to cc2. */
+/** Asks for ccl as namer while commander holds an active cc. */
 static spisor_status request_a_command(void) {
     const runtime_commands_definition *commands = runtime_commands_definition_of();
     runtime_variable environment[] = {
@@ -803,9 +839,9 @@ static spisor_status request_a_command(void) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     char target[1300];
     spisor_status status;
-    command_argument_of(&argument, "cc", target, sizeof target, environment);
+    command_argument_of(&argument, "ccl", target, sizeof target, environment);
     status = commands->request(commands->context, &argument, &answer, &refusal);
-    if (status == SPISOR_OK && (answer.name == NULL || strcmp(answer.name, "cc2") != 0)) {
+    if (status == SPISOR_OK && (answer.name == NULL || strcmp(answer.name, "ccl") != 0)) {
         status = SPISOR_REFUSED;
     }
     status = empty_unless_answered(status, &answer, sizeof answer);
@@ -1106,6 +1142,7 @@ static void every_service_but_commands(void) {
     every_failure_answers_out_of_memory("places' resolve", resolve_places, NULL);
     every_failure_answers_out_of_memory("secrets' set", set_secret, NULL);
     every_failure_answers_out_of_memory("config's set", set_config, NULL);
+    every_failure_answers_out_of_memory("config's set and note of a url in clear", set_and_note, NULL);
     every_failure_answers_out_of_memory("settings' all", all_settings, NULL);
     every_failure_answers_out_of_memory("log's write", write_log, appended_nothing);
     naula_json_allocates_through_the_library_allocator();
@@ -1906,6 +1943,8 @@ int main(int argc, char **argv) {
     snprintf(place.entries, sizeof place.entries, "%s/path-entries", place.base);
     CHECK(value_of_text("{\"cache\":\"c\"}", &names));
     CHECK(value_of_text("{\"defaults\":{\"a\":{\"d\":[1,\"two\"]}}}", &config));
+    CHECK(value_of_text("[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:endpoints\"}]", &noted_access));
+    CHECK(value_of_text("[\"" NOTED_URL "\"]", &noted_value));
     CHECK(value_of_text("{\"x\":[true,null,3]}", &value));
     fake_forge_install();
     const char *forge_file = fake_forge_file("greeter", FAKE_HOME("alpha") "," FAKE_HOME("bee"));
@@ -1937,6 +1976,8 @@ int main(int argc, char **argv) {
     }
     spisor_value_release(&names);
     spisor_value_release(&config);
+    spisor_value_release(&noted_access);
+    spisor_value_release(&noted_value);
     spisor_value_release(&value);
     spisor_value_release(&plugin_rows);
     spisor_value_release(&catalog_items);

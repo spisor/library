@@ -14,6 +14,8 @@ jobs:
       cmake_configure: '-S . -B build'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
+  # On a Mac every test under the sanitizer takes longer than a job may, so the ones that compute, failing each
+  # allocation in turn, are a job of their own; sanitized_split_check holds the two to one pattern.
   sanitized:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
@@ -21,7 +23,15 @@ jobs:
       runners: '["ubuntu-latest","macos-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
       cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -E "out_of_memory_[^l]"'
+  sanitized_memory:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      runners: '["ubuntu-latest","macos-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
+      cmake_build: '--build build --config Debug'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_[^l]"'
   release:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
@@ -49,7 +59,15 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
 
   promote:
-    needs: [test, sanitized, release, parity]
+    needs: [test, sanitized, sanitized_memory, release, parity]
     uses: intisy/workflows/.github/workflows/promote.yml@main
+    permissions:
+      contents: write
+
+  # A promotion is pushed with the job token and starts no workflow, so the README is rendered here.
+  readme:
+    needs: promote
+    if: ${{ github.event_name == 'push' && github.ref_name == vars.DEVELOPMENT_BRANCH }}
+    uses: intisy/workflows/.github/workflows/readme.yml@main
     permissions:
       contents: write

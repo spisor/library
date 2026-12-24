@@ -5,12 +5,18 @@
 
 #include <weivel/host.h>
 
+#include "action_inputs.h"
 #include "boot.h"
 #include "boot_hint.h"
 #include "cache_locate.h"
 #include "cache_refusal.h"
+#include "exposed_input.h"
+#include "held_secrets.h"
+#include "secret_pipe.h"
 #include "catalog_patterns.h"
+#include "host_front_door.h"
 #include "host_references.h"
+#include "host_run_session.h"
 #include "hosts_start.h"
 #include "install_entries.h"
 #include "json_service.h"
@@ -21,6 +27,7 @@
 #include "registry.h"
 #include "run_result.h"
 #include "scope_host.h"
+#include "session_view.h"
 #include "naula/json.h"
 #include "spisor/path.h"
 #include "ui.h"
@@ -177,13 +184,43 @@ static cJSON *action_of(const char *manifest, const cJSON *call, const char *nam
     return action;
 }
 
+/** Lays copies of secrets over input; 0 when memory runs out. */
+static int add_secrets(cJSON *input, const cJSON *secrets) {
+    const cJSON *secret;
+    cJSON_ArrayForEach(secret, secrets) {
+        cJSON_DeleteItemFromObjectCaseSensitive(input, secret->string);
+        if (cJSON_AddStringToObject(input, secret->string, secret->valuestring) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * Adds the secrets description's action declares to the request's input, read from this process's standard input, and
+ * keeps them out of its log and its failure; 0 with *refusal set when the input's text held one or none was handed over,
+ * or with it NULL when memory runs out.
+ */
+static int took_secrets(const host_request *request, const cJSON *description, cJSON **refusal) {
+    int out_of_memory = 0;
+    if (!runtime_takes_secrets(description, request->action)) {
+        return 1;
+    }
+    *refusal = runtime_exposed_input_refusal(description, request->action, request->input, &out_of_memory);
+    cJSON *secrets = *refusal != NULL || out_of_memory ? NULL : runtime_read_secret_pipe(refusal);
+    int added = secrets != NULL && add_secrets(request->input, secrets);
+    runtime_hold_secrets(secrets);
+    return added;
+}
+
 /** The action to run: the manifest of the plan's plugin of that id, the action, and its merged arguments. */
 static cJSON *planned_action(const host_request *request, const cJSON *located, cJSON **refusal) {
     const char *manifest = located_manifest(located, request->plugin);
     int out_of_memory = 0;
     cJSON *description = manifest == NULL ? NULL : runtime_read_node_json(manifest, &out_of_memory);
-    cJSON *call = description == NULL ? NULL : runtime_ui_action(description, request->action, request->input, NULL,
-                                                                 refusal);
+    cJSON *call = description != NULL && took_secrets(request, description, refusal)
+                      ? runtime_ui_action(description, request->action, request->input, NULL, refusal)
+                      : NULL;
     cJSON *action = call == NULL ? NULL : action_of(manifest, call, request->action);
     if (manifest == NULL) {
         const char *parts[4] = {request->plugin, " is not among the plugins ", request->host_id, " runs"};
@@ -235,6 +272,7 @@ static runtime_host_run *new_run(const host_request *request) {
         return NULL;
     }
     memset(run, 0, sizeof *run);
+    run->update_check.lock = (spisor_mutex)SPISOR_MUTEX_INIT;
     run->host_id = host_id;
     run->result_path = result_path;
     run->mode = request->mode;
@@ -251,6 +289,7 @@ static void free_run(runtime_host_run *run) {
     spisor_memory_release(run->run_id);
     spisor_memory_release(run->host_id);
     spisor_memory_release(run->result_path);
+    spisor_memory_release(run->notice);
     spisor_memory_release(run);
 }
 
@@ -274,6 +313,37 @@ static int has_every_entry(const cJSON *located, cJSON **refusal) {
     return 1;
 }
 
+#if defined(_WIN32)
+#include <process.h>
+#define current_process_id() _getpid()
+#else
+#include <unistd.h>
+#define current_process_id() getpid()
+#endif
+
+/** Whether the run serves beside the session's other layers, publishing to the ready record of its identity. */
+static int serves_beside_layers(const host_request *request) {
+    return request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process;
+}
+
+/** Lets the plugins ask about the run's session; 0 when memory runs out, the scopes then ended. */
+static int is_session_told(const runtime_host_run *run, const char *language) {
+    if (runtime_session_view_open(run, language)) {
+        return 1;
+    }
+    runtime_scopes_end();
+    return 0;
+}
+
+/** Has the front door's port ready for it to listen on; 0 when memory runs out, the scopes then ended. */
+static int is_port_settled(runtime_host_run *run, const host_request *request) {
+    if (!serves_beside_layers(request) || runtime_settle_front_door_port(run, &run->notice)) {
+        return 1;
+    }
+    runtime_scopes_end();
+    return 0;
+}
+
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
     const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
@@ -286,22 +356,36 @@ static int planned(runtime_host_run *run, const host_request *request, const cJS
         run->action = planned_action(request, run->located, refusal);
     }
     return located && (request->mode != WEIVEL_STANDARD_HOST_ACTION || run->action != NULL) &&
-           scopes_began(request, run->started, refusal);
+           (!serves_beside_layers(request) || runtime_run_meets_session(run, request->language, refusal)) &&
+           scopes_began(request, run->started, refusal) && is_port_settled(run, request) &&
+           is_session_told(run, request->language);
 }
 
 /**
  * Publishes a SERVE run's refusal to the ready record of run_id, the run's identity, else of the loader before its
- * identity is known, so a launch waiting on it reads why it will not serve.
+ * identity is known, so a launch waiting on it reads why it will not serve, with session, what the layer told the
+ * others of itself, NULL for nothing, so a layer importing from it reads the same.
  *
  * @implNote Best effort, as hosts.start publishes its own, which is why a refusal of hosts.start is not published
  * again: the run is refused either way.
  */
 static void publish_refusal(const host_request *request, const char *run_id, const cJSON *places,
-                            const cJSON *refusal) {
+                            const cJSON *session, const cJSON *refusal) {
     if (request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process && refusal != NULL &&
         runtime_is_plain_host_id(request->host_id)) {
-        runtime_publish_ready_refusal(runtime_json_text(places, "state"), run_id == NULL ? request->host_id : run_id,
-                                      refusal);
+        runtime_processes_publication publication = {runtime_json_text(places, "state"),
+                                                     run_id == NULL ? request->host_id : run_id,
+                                                     (double)current_process_id(),
+                                                     NULL,
+                                                     runtime_json_text(refusal, "message"),
+                                                     runtime_json_text(refusal, "fix"),
+                                                     0,
+                                                     session,
+                                                     NULL,
+                                                     0};
+        cJSON *unpublished = NULL;
+        runtime_processes_ready(&publication, &unpublished);
+        cJSON_Delete(unpublished);
     }
 }
 
@@ -316,7 +400,7 @@ static void publish_unhinted_refusal(const host_request *request, const cJSON *p
     int publishes = refusal != NULL && request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process &&
                     runtime_is_plain_host_id(request->host_id);
     char *identity = publishes ? runtime_read_run_identity(places, request->host_id, request->language) : NULL;
-    publish_refusal(request, identity, places, refusal);
+    publish_refusal(request, identity, places, NULL, refusal);
     spisor_memory_release(identity);
 }
 
@@ -328,9 +412,11 @@ static runtime_host_run *run_of(const host_request *request, const cJSON *enviro
         run->run_id = run->started == NULL ? NULL : run_id_of(run->started);
     }
     if (run != NULL && run->started != NULL && (run->run_id == NULL || !planned(run, request, hint, refusal))) {
-        publish_refusal(request, run->run_id, cJSON_GetObjectItemCaseSensitive(run->started, "places"), *refusal);
+        publish_refusal(request, run->run_id, cJSON_GetObjectItemCaseSensitive(run->started, "places"),
+                        runtime_run_session(run), *refusal);
         runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
         free_run(run);
+        runtime_forget_held_secrets();
         run = NULL;
     } else if (run != NULL && run->started == NULL) {
         free_run(run);
@@ -384,7 +470,16 @@ void runtime_host_run_end(runtime_host_run *run) {
     if (run == NULL) {
         return;
     }
+    if (runtime_run_crossings(run) != NULL) {
+        runtime_withdraw_ready(runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state"),
+                               run->run_id, (double)current_process_id());
+    }
+    if (run->update_check.started) {
+        runtime_thread_join(&run->update_check.thread);
+    }
+    runtime_session_view_close();
     runtime_scopes_end();
+    runtime_forget_held_secrets();
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
     free_run(run);
 }

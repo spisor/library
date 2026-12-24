@@ -11,12 +11,17 @@
  * runs out.
  */
 
-/** What processes' hold holds: holder, a pid above zero, holds background host host_id under state. */
+/**
+ * What processes' hold holds: holder, a pid above zero, holds background host host_id under state; replaced, the
+ * process a new one takes the place of though it still runs, 0 for none, which sees at its next prune that another runs
+ * the host and stops itself.
+ */
 typedef struct runtime_processes_hold_request {
     const char *state;
     const char *host_id;
     double holder;
     runtime_detached_start start;
+    double replaced;
 } runtime_processes_hold_request;
 
 /**
@@ -29,6 +34,20 @@ typedef struct runtime_processes_hold_request {
 cJSON *runtime_processes_hold(const runtime_processes_hold_request *request, cJSON **refusal);
 
 /**
+ * Makes holder a holder of host_id as processes' hold does, but only while a process runs it: 1 with *pid that process,
+ * so it cannot leave for want of a holder from then on, or 0 when none runs it, holder then holding nothing. 0 with
+ * *refusal set when the holders cannot be read or written, and with *out_of_memory set when memory runs out.
+ */
+int runtime_processes_join(const char *state, const char *host_id, double holder, double *pid, int *out_of_memory,
+                           cJSON **refusal);
+
+/**
+ * Takes self from the record of host_id while its holders stay recorded, so the next to hold it starts a new process
+ * rather than join one that is ending; nothing when another process is recorded.
+ */
+void runtime_processes_step_down(const char *state, const char *host_id, double self);
+
+/**
  * processes' release: drops holder, and every holder that died, from background host host_id; answers {holders},
  * the ones left. The host is never signalled: it sees no live holder at its next prune and stops itself.
  */
@@ -37,7 +56,7 @@ cJSON *runtime_processes_release(const char *state, const char *host_id, double 
 /**
  * One prune of background host host_id, whose process is self: at `*now`, or at the current time when `now` is NULL,
  * so a caller passing its own time never has the clock read, the holders lock's age included; a check_milliseconds of
- * 0 takes its default.
+ * 0 takes its default; needed not 0 for a host another process still depends on, which then stays though nobody holds it.
  */
 typedef struct runtime_processes_prune_request {
     const char *state;
@@ -45,6 +64,7 @@ typedef struct runtime_processes_prune_request {
     double self;
     const double *now;
     double check_milliseconds;
+    int needed;
 } runtime_processes_prune_request;
 
 /**

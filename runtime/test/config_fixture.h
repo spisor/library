@@ -26,7 +26,14 @@
  * {"value"} or {} (NONE) for get, {"previous"?, "secret"?} for set, and {"message", "fix"} for a refusal.
  */
 
-typedef enum config_operation { CONFIG_ALL, CONFIG_GET, CONFIG_SET, SETTINGS_ALL, SETTINGS_SET } config_operation;
+typedef enum config_operation {
+    CONFIG_ALL,
+    CONFIG_GET,
+    CONFIG_SET,
+    SETTINGS_ALL,
+    SETTINGS_SET,
+    CONFIG_NOTE
+} config_operation;
 
 #define CONFIG_UNKNOWN_LAYER 99u
 
@@ -190,6 +197,9 @@ static inline spisor_status config_fixture_set_call(typed_request *typed, cJSON 
     spisor_status status = config->set(config->context, &typed->plugin, &typed->change, &answer, refusal);
     if (status == SPISOR_OK) {
         config_fixture_add_value(tree, "previous", &answer.previous);
+        if (answer.note != NULL) {
+            cJSON_AddStringToObject(tree, "note", answer.note);
+        }
         if (answer.secret) {
             cJSON_AddTrueToObject(tree, "secret");
         }
@@ -198,18 +208,38 @@ static inline spisor_status config_fixture_set_call(typed_request *typed, cJSON 
     return status;
 }
 
+static inline spisor_status config_fixture_note_call(typed_request *typed, cJSON *tree, spisor_refusal *refusal) {
+    const runtime_config_definition *config = runtime_config_definition_of();
+    runtime_config_note_answer answer = SPISOR_INIT(runtime_config_note_answer);
+    spisor_status status = config->note(config->context, &typed->plugin, &typed->get, &answer, refusal);
+    if (answer.note != NULL) {
+        cJSON_AddStringToObject(tree, "note", answer.note);
+    }
+    config->release_note_answer(config->context, &answer);
+    return status;
+}
+
+static inline spisor_status config_fixture_call(config_operation operation, typed_request *typed, cJSON *tree,
+                                                spisor_refusal *refusal) {
+    static const char *const members[] = {"values", "value", "previous", "values", "previous"};
+    if (operation == CONFIG_SET) {
+        return config_fixture_set_call(typed, tree, refusal);
+    }
+    if (operation == CONFIG_NOTE) {
+        return config_fixture_note_call(typed, tree, refusal);
+    }
+    return config_fixture_tree_call(operation, typed, members[operation], tree, refusal);
+}
+
 /** Calls one operation with the request, which it deletes, and answers its status and its answer as JSON. */
 static inline config_answer config_call(config_operation operation, cJSON *request) {
-    static const char *const members[] = {"values", "value", "previous", "values", "previous"};
     const runtime_config_definition *config = runtime_config_definition_of();
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     typed_request typed;
     config_answer result;
     result.tree = cJSON_CreateObject();
     config_fixture_read(request, &typed);
-    result.status = operation == CONFIG_SET
-                        ? config_fixture_set_call(&typed, result.tree, &refusal)
-                        : config_fixture_tree_call(operation, &typed, members[operation], result.tree, &refusal);
+    result.status = config_fixture_call(operation, &typed, result.tree, &refusal);
     if (!ANSWERED(result)) {
         cJSON_Delete(result.tree);
         result.tree = config_fixture_refusal(&refusal);

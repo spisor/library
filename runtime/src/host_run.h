@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "spisor/status.h"
+#include "thread.h"
 
 /** The exit code of a run that failed: a plugin not activated, an action that threw or never ran, or a failed call. */
 #define RUNTIME_HOST_EXIT_FAILED 1u
@@ -14,14 +16,32 @@ typedef enum runtime_host_phase { RUNTIME_HOST_PLANNED, RUNTIME_HOST_RUNNING, RU
 
 /**
  * A SERVE run's timers: when its next turn (the run record's stamp and, unless it runs in-process, the holders'
- * prune) and its next update check are due, both due before its first tick, and how many turns in a row have failed.
+ * prune), its next update check and, when it crosses into other layers, its next look at them are due, each due before
+ * its first tick, and how many turns in a row have failed.
  */
 typedef struct runtime_host_timers {
     uint32_t ticked;
     int64_t next_turn;
     int64_t next_check;
+    int64_t next_watch;
     uint32_t failed_turns;
 } runtime_host_timers;
+
+/**
+ * An update check made beside a run's ticks, on a thread of its own, for a run that crosses into other layers: whether
+ * one was started and not yet joined, and under the lock whether it `finished`, and how.
+ *
+ * @implNote A check waits on the network and reads every installed file, and a tick that waited for it would leave the
+ * run blind to a layer it lost and in the way of the one that takes its place.
+ */
+typedef struct runtime_update_check {
+    runtime_thread thread;
+    int started;
+    int64_t now;
+    spisor_mutex lock;
+    int finished;
+    spisor_status status;
+} runtime_update_check;
 
 /**
  * One run of a loader's plugins as `weivel.host`'s start decided it, held until its stop: the `mode`, a
@@ -35,7 +55,9 @@ typedef struct runtime_host_timers {
  * in alone, as a host started inside another application's process does, which never reads or writes the loader's
  * holders and ready records, so any number of such runs serve at once, each in its own process; and `run_id`, the
  * identity hosts.start answered, under which the run publishes its ready record and prunes its holders; and for an
- * ACTION run `result_path`, the file its action's result is written to, NULL for none.
+ * ACTION run `result_path`, the file its action's result is written to, NULL for none; and for a run that crosses into
+ * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without, and
+ * `update_check`, the check beside its ticks; and `notice`, what its start tells the user, NULL for nothing.
  */
 typedef struct runtime_host_run {
     uint32_t mode;
@@ -50,6 +72,9 @@ typedef struct runtime_host_run {
     int in_process;
     char *run_id;
     char *result_path;
+    int uncrossed;
+    runtime_update_check update_check;
+    char *notice;
 } runtime_host_run;
 
 /**
@@ -62,7 +87,8 @@ typedef struct runtime_host_run {
  * a SERVE run as the loader's session start; the plan's libraries are the hinted ones with a binary but runtime
  * itself, which the program was started with, and its plugins are those cache.locate finds of the plan's. An ACTION
  * run's plugin must be one of them, and ui.action merges the action's arguments from its manifest. The scopes begin
- * last, over the loader's home and the places.
+ * last, over the loader's home and the places. The secrets an action declares are read from this process's standard
+ * input, as runtime_open_secret_pipe fills it, and never from `arguments`.
  *
  * @return the run, freed with runtime_host_run_end; NULL with `*refusal` set to {message, fix} for arguments that name
  * no run, a result path outside the results folder, a layer with no hinted version, a refused hosts.start, a located

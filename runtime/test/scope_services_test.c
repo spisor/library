@@ -8,12 +8,15 @@
 
 #include "check.h"
 #include "directory_tree.h"
+#include "held_secrets.h"
 #include "scope_fixture.h"
+#include "runtime/session.h"
+#include "session_teller.h"
 #include "spisor/json_allocation.h"
 
 /**
  * @file
- * A plugin's `secrets`, `paths` and `log` through the scope runtime opens for it: secrets kept under that plugin's id
+ * A plugin's `secrets`, `paths`, `log` and `session` through the scope runtime opens for it: secrets kept under that plugin's id
  * alone, directories the same on every call, and log entries handed to the writer and all written by the host's end.
  */
 
@@ -230,6 +233,13 @@ static void log_writes_every_entry_by_the_hosts_end(void) {
     }
     CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_INFO, "with fields", &fields, NULL) == WEIVEL_STATUS_OK);
     CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_TRACE, "never kept", NULL, NULL) == WEIVEL_STATUS_OK);
+    cJSON *secrets = cJSON_CreateObject();
+    cJSON_AddStringToObject(secrets, "key", "sk-not-a-real-key");
+    runtime_hold_secrets(secrets);
+    weivel_standard_entry told = {"at", 2, {WEIVEL_STANDARD_VALUE_TEXT, 0, 0.0, "sk-not-a-real-key", 17, NULL, NULL, 0}};
+    weivel_standard_value telling = {WEIVEL_STANDARD_VALUE_RECORD, 0, 0.0, NULL, 0, NULL, &told, 1};
+    CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_INFO, "asked with sk-not-a-real-key", &telling, NULL) == WEIVEL_STATUS_OK);
+    runtime_forget_held_secrets();
     for (int index = 0; index < 200; index++) {
         snprintf(message, sizeof message, "entry %d", index);
         CHECK(write_log(scope.log, WEIVEL_STANDARD_LOG_DEBUG, message, NULL, NULL) == WEIVEL_STATUS_OK);
@@ -238,6 +248,7 @@ static void log_writes_every_entry_by_the_hosts_end(void) {
     runtime_scopes_end();
     text = read_only_log();
     CHECK(holds(text, "[INFO] with fields {\"count\":2}\n") && holds(text, "[DEBUG] entry 0\n") &&
+          holds(text, "[INFO] asked with <key> {\"at\":\"<key>\"}\n") &&
           holds(text, "[DEBUG] entry 199\n") && !holds(text, "never kept"));
     spisor_memory_release(text);
     CHECK(runtime_scopes_begin(&host) == SPISOR_OK);
@@ -297,9 +308,73 @@ static void a_scope_refuses_an_id_no_cache_folder_can_carry(void) {
     spisor_memory_release(manifest);
 }
 
+static cJSON *tell_of_two(const char *service, cJSON **refusal) {
+    (void)refusal;
+    CHECK(strcmp(service, "acme.provider") == 0);
+    return cJSON_Parse("[{\"id\": \"far\", \"state\": 3, \"reason\": \"it is late\\nfix: \\u001b[1mwait\"}, "
+                       "{\"id\": \"new\", \"state\": 9, \"reason\": \"enabled\"}]");
+}
+
+static cJSON *tell_one_is_off(cJSON **refusal) {
+    (void)refusal;
+    return cJSON_Parse("{\"ids\": [\"far\"], \"unread\": \"it is\\ngone\"}");
+}
+
+static const runtime_session *session_of(const weivel_standard_scope *scope) {
+    for (size_t index = 0; index < scope->service_count; index++) {
+        if (strcmp(scope->services[index].id, RUNTIME_SESSION_SERVICE) == 0) {
+            CHECK(weivel_standard_description_check(scope->services[index].description, NULL) == WEIVEL_STATUS_OK);
+            return scope->services[index].definition;
+        }
+    }
+    return NULL;
+}
+
+/** @implNote Outside a session the question is refused, since an empty answer would say that the session runs none. */
+static void a_scope_tells_what_its_session_was_to_run(void) {
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    runtime_session_question question = SPISOR_INIT(runtime_session_question);
+    runtime_session_plugins answer = SPISOR_INIT(runtime_session_plugins);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    CHECK(open_scope(place.manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_session *session = session_of(&scope);
+    CHECK(session != NULL);
+    if (session == NULL) {
+        return;
+    }
+    CHECK(session->providers_of(session->context, &question, &answer, NULL) == SPISOR_MALFORMED);
+    question.service = "acme.provider";
+    CHECK(session->providers_of(session->context, &question, &answer, &refusal) == SPISOR_REFUSED);
+    CHECK(refusal.detail != NULL && answer.storage == NULL);
+    session->release_refusal(session->context, &refusal);
+    runtime_session_switched_off off = SPISOR_INIT(runtime_session_switched_off);
+    CHECK(session->switched_off(session->context, &off, &refusal) == SPISOR_REFUSED && off.storage == NULL);
+    session->release_refusal(session->context, &refusal);
+    runtime_session_told_by(tell_of_two, tell_one_is_off);
+    CHECK(session->switched_off(session->context, &off, &refusal) == SPISOR_OK && off.id_count == 1);
+    CHECK(off.id_count == 1 && strcmp(off.ids[0], "far") == 0 && strcmp(off.unread, "it is gone") == 0);
+    CHECK(session->switched_off(session->context, &off, NULL) == SPISOR_MALFORMED);
+    session->release_switched_off(session->context, &off);
+    CHECK(off.storage == NULL && off.ids == NULL && off.id_count == 0 && off.unread == NULL);
+    CHECK(session->providers_of(session->context, &question, &answer, &refusal) == SPISOR_OK && answer.plugin_count == 2);
+    if (answer.plugin_count == 2) {
+        const runtime_session_plugin *far = &answer.plugins[0];
+        const runtime_session_plugin *new = &answer.plugins[1];
+        CHECK(strcmp(far->id, "far") == 0 && far->state == RUNTIME_SESSION_LATE);
+        CHECK(far->is_awaited && !far->is_serving && !far->is_next_session);
+        CHECK(strcmp(far->reason, "it is late fix:  [1mwait") == 0);
+        CHECK(new->is_next_session && !new->is_awaited && !new->is_serving);
+    }
+    runtime_session_told_by(NULL, NULL);
+    release_scope(&scope);
+    session->release_plugins(session->context, &answer);
+    CHECK(answer.storage == NULL && answer.plugins == NULL && answer.plugin_count == 0);
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     start_scope_place(&place, "scope-services", "secrets");
+    a_scope_tells_what_its_session_was_to_run();
     secrets_round_trip_for_the_plugin_alone();
     secrets_refuse_what_runtime_cannot_keep();
     paths_answer_the_plugins_own_folders();

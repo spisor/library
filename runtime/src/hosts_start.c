@@ -14,6 +14,8 @@
 #include "config.h"
 #include "file_times.h"
 #include "host_references.h"
+#include "hosts_crossings.h"
+#include "hosts_session.h"
 #include "json_service.h"
 #include "node_json_file.h"
 #include "paths.h"
@@ -23,6 +25,8 @@
 #include "registry.h"
 #include "required_plugins.h"
 #include "run_records.h"
+#include "session_wire.h"
+#include "text_copy.h"
 #include "cJSON.h"
 #include "updates.h"
 #include "updates_catalog.h"
@@ -35,7 +39,8 @@
 
 /**
  * What a start resolved before it plans: its places, its identity, its settings and what it runs beside its plugins;
- * and once planned, the identity its run publishes and holds under and the loader's standard it read, NULL for none.
+ * and once planned, the identity its run publishes and holds under, the loader's standard it read, NULL for none, and the
+ * language of its front door, NULL for none.
  */
 typedef struct start_context {
     runtime_hosts_start_request argument;
@@ -48,6 +53,7 @@ typedef struct start_context {
     cJSON *running;
     char *run_id;
     cJSON *standard;
+    char *front_door;
 } start_context;
 
 static cJSON *request_refusal(const char *member, const char *shape) {
@@ -223,10 +229,50 @@ static cJSON *reused_plan(const start_context *context, const cJSON *recorded, c
     return plan;
 }
 
+/** Adds to run the plugins a start would run now that it does not name, when plugin is one of them; 0 out of memory. */
+static int add_installed_since(cJSON *run, const cJSON *resolved, const char *plugin) {
+    const cJSON *entry;
+    if (cJSON_GetObjectItemCaseSensitive(resolved, plugin) == NULL) {
+        return 1;
+    }
+    cJSON_ArrayForEach(entry, resolved) {
+        if (cJSON_GetObjectItemCaseSensitive(run, entry->string) == NULL &&
+            !runtime_map_set(run, entry->string, entry->valuestring)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * The live run a start beside it goes on with: recorded, and for an action of a plugin that was enabled and installed
+ * since, the plugins installed since too; NULL with *refusal set or out of memory.
+ *
+ * @implNote An action's process is its own, so it takes nothing from the session by running a plugin that lacks, as the
+ * login of a provider just installed. What the session does run stays at its version, and nothing is applied.
+ */
+static cJSON *run_to_reuse(const start_context *context, const cJSON *recorded, cJSON **refusal) {
+    const char *plugin = context->argument.action_plugin;
+    cJSON *run = cJSON_Duplicate(recorded, 1);
+    if (run == NULL || plugin == NULL || cJSON_GetObjectItemCaseSensitive(run, plugin) != NULL) {
+        return run;
+    }
+    cJSON *catalog = NULL;
+    cJSON *resolution = runtime_updates_resolve_plugins(context->settings, NULL, context->cache, &catalog, refusal);
+    if (resolution == NULL ||
+        !add_installed_since(run, cJSON_GetObjectItemCaseSensitive(resolution, "run"), plugin)) {
+        cJSON_Delete(run);
+        run = NULL;
+    }
+    cJSON_Delete(resolution);
+    cJSON_Delete(catalog);
+    return run;
+}
+
 /**
  * What a start that is not the front door's session start runs, an in-process one and another layer's session start
- * included: the run the host's last start recorded, while a live run record names the host, else what updates.apply
- * answers.
+ * included: the run the host's last start recorded, as run_to_reuse says, while a live run record names the host, else
+ * what updates.apply answers.
  *
  * @implNote updates.apply may switch the host and its plugins to a scheduled version and rewrite their
  * references, which a second process beside a running session host must not do; a host with no live run
@@ -243,8 +289,10 @@ static cJSON *recorded_or_applied(const start_context *context, int *reused, cJS
     int live = run == NULL || run->child == NULL ? 0 : runs_live(context->state, context->argument.host_id);
     cJSON *plan = NULL;
     if (recorded != NULL && live == 1) {
+        cJSON *reusable = run_to_reuse(context, run, refusal);
         *reused = 1;
-        plan = reused_plan(context, run, refusal);
+        plan = reusable == NULL ? NULL : reused_plan(context, reusable, refusal);
+        cJSON_Delete(reusable);
     } else if (recorded != NULL && live == 0) {
         plan = applied(context, refusal);
     }
@@ -329,6 +377,8 @@ static int identified(start_context *context, cJSON **refusal) {
                      add_other_layer_items(context, &layers));
     context->standard = layers.standard;
     layers.standard = NULL;
+    context->front_door = layers.front_door == NULL ? NULL : spisor_copy_text(layers.front_door);
+    completed = completed && (layers.front_door == NULL || context->front_door != NULL);
     runtime_free_loader_layers(&layers);
     return completed;
 }
@@ -429,21 +479,6 @@ static int lists(const cJSON *strings, const char *text) {
     return 0;
 }
 
-/**
- * The first described plugin providing capability written in language when in_language is 1, else in any other
- * language, a plugin the catalog lists in none running in no layer.
- */
-static const cJSON *provider_of(const cJSON *described, const char *capability, const char *language, int in_language) {
-    const cJSON *plugin;
-    cJSON_ArrayForEach(plugin, described) {
-        if (runtime_json_text(plugin, "language") != NULL && is_written_in(plugin, language) == in_language &&
-            lists(cJSON_GetObjectItemCaseSensitive(plugin, "provides"), capability)) {
-            return plugin;
-        }
-    }
-    return NULL;
-}
-
 /** The ids of every described plugin written in language, as an object of id to true; NULL when memory runs out. */
 static cJSON *layer_plugins(const cJSON *described, const char *language) {
     cJSON *needed = cJSON_CreateObject();
@@ -515,41 +550,21 @@ static cJSON *action_needs(const cJSON *described, const char *action_plugin, co
     return needed;
 }
 
-static cJSON *split_refusal(const char *consumer, const char *language, const char *capability, const cJSON *provider) {
-    const char *parts[10] = {consumer,
-                             " (",
-                             language,
-                             ") consumes ",
-                             capability,
-                             ", which only ",
-                             provider->string,
-                             " (",
-                             runtime_json_text(provider, "language"),
-                             ") provides, and a layer runs plugins of one language"};
-    const char *fix_parts[4] = {"enable a provider of ", capability, " written in the consumer's language, or disable ",
-                                consumer};
-    char *fix = runtime_cache_text(fix_parts, 4);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 10, fix);
-    spisor_memory_release(fix);
-    return refusal;
-}
-
 /**
  * 1 with *refusal set, or NULL when memory runs out, when a needed plugin consumes a capability no plugin written in
  * language provides and a plugin written in another language does; 0 otherwise.
  */
-static int is_split(const cJSON *described, const cJSON *needed, const char *language, cJSON **refusal) {
+static int is_split(const cJSON *described, const cJSON *needed, const char *language, int in_process,
+                    cJSON **refusal) {
     const cJSON *id;
     cJSON_ArrayForEach(id, needed) {
         const cJSON *capability;
         cJSON_ArrayForEach(capability, cJSON_GetObjectItemCaseSensitive(
                                            cJSON_GetObjectItemCaseSensitive(described, id->string), "consumes")) {
             const char *name = cJSON_GetStringValue(capability);
-            const cJSON *elsewhere = name == NULL || provider_of(described, name, language, 1) != NULL
-                                         ? NULL
-                                         : provider_of(described, name, language, 0);
+            const cJSON *elsewhere = name == NULL ? NULL : runtime_provider_elsewhere(described, name, language);
             if (elsewhere != NULL) {
-                *refusal = split_refusal(id->string, language, name, elsewhere);
+                *refusal = runtime_uncrossed_refusal(id->string, language, name, elsewhere, in_process);
                 return 1;
             }
         }
@@ -601,6 +616,23 @@ static cJSON *current_catalog(const start_context *context, cJSON **refusal) {
     return runtime_layer_catalog(context->state, context->cache, context->portable, context->settings, refusal);
 }
 
+/** Whether the start may cross into other layers: a SERVE session start beside the others, never in-process. */
+static int may_cross(const start_context *context) {
+    return context->argument.session && !context->argument.in_process && context->argument.action_plugin == NULL;
+}
+
+/**
+ * Adds to plan what this layer serves to other layers and uses from them, for a start that may cross; 1 with nothing
+ * added for one that crosses nothing, 0 with *refusal set as runtime_add_session_crossings refuses, or with it NULL
+ * when memory runs out.
+ */
+static int add_crossings(const start_context *context, cJSON *plan, const cJSON *described, cJSON **refusal) {
+    runtime_session_place place = {context->state, context->argument.host_id, context->front_door,
+                                   context->argument.environment};
+    runtime_crossing_session session = {described, context->argument.layer_language, context->cache, NULL};
+    return runtime_add_session_crossings(&place, &session, is_front_door_session(context), plan, refusal);
+}
+
 /**
  * Narrows plan's plugins to what the start's layer runs and sets the run's identity; 0 with *refusal set as
  * hosts.start says, or with it NULL when memory runs out.
@@ -617,7 +649,9 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
     cJSON *needed = described == NULL || misplaced ? NULL
                     : action_plugin == NULL        ? layer_plugins(described, language)
                                                    : action_needs(described, action_plugin, language);
-    int split = needed != NULL && is_split(described, needed, language, refusal);
+    int split = needed != NULL && (may_cross(context) ? !add_crossings(context, plan, described, refusal)
+                                                      : is_split(described, needed, language,
+                                                                 context->argument.in_process, refusal));
     if (catalog != NULL && !hosted && !out_of_memory) {
         *refusal = runtime_unhosted_language_refusal(language);
     }
@@ -632,6 +666,12 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
     return replaced;
 }
 
+static double turn_milliseconds = RUNTIME_DEFAULT_CHECK_MILLISECONDS;
+
+void runtime_hurry_turns(double milliseconds) {
+    turn_milliseconds = milliseconds;
+}
+
 /**
  * The timers of a session start, checking for updates only in the layer holding the front door.
  *
@@ -642,7 +682,7 @@ static cJSON *timers(const start_context *context) {
     int checks = strcmp(context->run_id, context->argument.host_id) == 0;
     cJSON *timers = cJSON_CreateObject();
     int built = timers != NULL &&
-                cJSON_AddNumberToObject(timers, "recordRunMilliseconds", RUNTIME_DEFAULT_CHECK_MILLISECONDS) != NULL &&
+                cJSON_AddNumberToObject(timers, "recordRunMilliseconds", turn_milliseconds) != NULL &&
                 cJSON_AddNumberToObject(timers, "pruneFailuresBeforeExit", RUNTIME_PRUNE_FAILURES_BEFORE_EXIT) != NULL &&
                 cJSON_AddNumberToObject(timers, "updateCheckMilliseconds",
                                         checks ? RUNTIME_UPDATE_CHECK_MILLISECONDS : 0) != NULL;
@@ -702,6 +742,7 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
     cJSON_Delete(context->standard);
+    spisor_memory_release(context->front_door);
 }
 
 /**

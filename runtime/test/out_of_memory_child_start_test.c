@@ -20,6 +20,8 @@ typedef struct printed_run {
 static printed_run run_once(const char *action) {
     printed_run printed;
     runtime_processes_run_action_argument argument = action_argument(action);
+    int takes_secret = strstr(action, "-secret") != NULL;
+    argument.input = takes_secret ? "{\"endpoint\":\"mine\",\"key\":\"sk-not-a-real-key\"}" : argument.input;
     runtime_processes_run_action_answer answer;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     start_empty(&answer, sizeof answer);
@@ -90,6 +92,8 @@ int main(void) {
         every_failure_of("greet", (allocation_failure_mode)mode);
         every_failure_of("fail", (allocation_failure_mode)mode);
         every_failure_of("noisy", (allocation_failure_mode)mode);
+        every_failure_of("take-secret", (allocation_failure_mode)mode);
+        every_failure_of("tell-secret", (allocation_failure_mode)mode);
     }
     finish_base();
     return check_summary("out_of_memory_child_start_test");

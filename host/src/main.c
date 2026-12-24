@@ -2,13 +2,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "host_commands.h"
 #include "allocation.h"
+#include "cache_refusal.h"
+#include "host_commands.h"
 #include "host_output.h"
 #include "spisor/json_allocation.h"
 
 #if defined(_WIN32)
 #include "host_arguments.h"
+#include "host_child.h"
 #endif
 
 typedef int (*host_command)(int count, char **arguments);
@@ -20,28 +22,16 @@ typedef struct named_command {
 
 static const named_command COMMANDS[] = {
     {"install", host_command_install}, {"status", host_command_status},  {"update", host_command_update},
-    {"remove", host_command_remove},   {"launch", host_command_launch},  {"hook", host_command_hook},
+    {"remove", host_command_remove},   {"launch", host_command_launch},  {"open", host_command_open},
+     {"hook", host_command_hook},
     {"background", host_command_background}, {"action", host_command_action}, {"ui", host_command_ui},
 };
 
+/** Names the first word alone, since what follows a misspelt command may be a secret. */
 static int unknown_command(int count, char **arguments) {
-    size_t length = 32;
-    for (int index = 0; index < count; index++) {
-        length += strlen(arguments[index]) + 1;
-    }
-    char *message = spisor_memory_allocate(length);
-    if (message == NULL) {
-        return host_misuse("unknown command");
-    }
-    strcpy(message, "unknown command: ");
-    for (int index = 0; index < count; index++) {
-        strcat(message, arguments[index]);
-        strcat(message, index + 1 < count ? " " : "");
-    }
-    if (count == 0) {
-        strcat(message, "(none)");
-    }
-    int code = host_misuse(message);
+    const char *parts[2] = {"unknown command: ", count == 0 ? "(none)" : arguments[0]};
+    char *message = runtime_cache_text(parts, 2);
+    int code = host_misuse(message == NULL ? "unknown command" : message);
     spisor_memory_release(message);
     return code;
 }
@@ -70,6 +60,7 @@ int host_run_command_line(int count, char **arguments) {
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
+    host_take_errors_silently();
     spisor_json_use_library_allocator();
     char **arguments = host_utf8_arguments(count, wide);
     if (arguments == NULL) {

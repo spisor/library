@@ -1,0 +1,95 @@
+#ifndef HOST_LAUNCH_SESSION_H
+#define HOST_LAUNCH_SESSION_H
+
+#include "cJSON.h"
+#include "host_context.h"
+#include "thread.h"
+
+/**
+ * @file
+ * The layers one launch holds, as one session with those other launches of the loader hold. Whoever forms or repairs a
+ * session holds the loader's launch lock while it changes it (session_forming.h, session_repair.h).
+ */
+
+/** Whether a launch met a layer that came too late for a session only it is in, and formed that anew for it, once. */
+typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } session_lateness;
+
+/**
+ * One launch's part in the session of loader_id: the context it reads, `starts`, {host id: start} of the background
+ * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
+ * it runs `application`, 0 before. The rest is the session's own, empty to begin with: `renewed`, the layers as a
+ * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id: true}
+ * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `unheld`,
+ * {host id: true} of layers that run but that this launch cannot hold, and `is_unheld`, whether its watch tries again to
+ * hold what it or its application could not; `waited_enough`, whether its last attempt ended as a layer was late;
+ * `home`, the loader's, whose logs a refusal names; `left_out`, {host id: true} of the layers it goes on without;
+ * `published`, the environment the front door published; `said`, {language: text} of what the user was told; `refusal`,
+ * why the last repair failed; `outdated`, the process of a front door that a layer started since has to be connected to,
+ * 0 for none; `lateness`, whether a layer came too late for a front door nobody else holds; `told_before`, what the user
+ * was told before the application runs, and `told`, what since, NULL before; whether there is anything to watch; and how
+ * its watch stands. `connected`, {peer: when it was first seen} of who is connected to the front door, as
+ * host_has_young_requests keeps it, NULL before.
+ */
+typedef struct launch_session {
+    const host_context *context;
+    const char *loader_id;
+    const cJSON *starts;
+    const cJSON *layers;
+    const char *home;
+    double holder;
+    double application;
+    cJSON *renewed;
+    cJSON *pids;
+    cJSON *started;
+    double opened;
+    int waited_enough;
+    cJSON *unheld;
+    int is_unheld;
+    cJSON *left_out;
+    cJSON *published;
+    cJSON *said;
+    cJSON *refusal;
+    double outdated;
+    session_lateness lateness;
+    cJSON *told_before;
+    cJSON *told;
+    cJSON *connected;
+    int watched;
+    int gave_up;
+    int repairing;
+    int doubtful_looks;
+    double doubted;
+    spisor_mutex lock;
+    runtime_condition woken;
+    int stopping;
+    int watching;
+    runtime_thread watcher;
+} launch_session;
+
+/**
+ * Forms or joins the session and waits until each layer is ready, writing to stderr what a layer warns its user of and
+ * which plugins the session goes on without; 0 with *refusal set when a hold is refused, a layer publishes a refusal or
+ * ends before it is ready, or the launch's one deadline passes, nothing then held, or with it NULL when memory runs out.
+ * Closed with host_close_session once opened.
+ */
+int host_open_session(launch_session *session, cJSON **refusal);
+
+/**
+ * Holds every host for the application's process as well, so a launcher killed hard leaves each one serving it until it
+ * exits; what cannot be held is written to stderr and never ends the launch.
+ */
+void host_hold_for_application(launch_session *session, double application);
+
+/**
+ * Watches the session on a thread of its own and repairs it (session_repair.h) until it is closed, when there is
+ * anything to watch; without the thread the session goes on unwatched.
+ */
+void host_start_watching(launch_session *session);
+
+/**
+ * Ends the watch, a repair under way included, writes to stderr once more what the user was told while the application
+ * ran, releases every hold of the launch and its application, and frees.
+ */
+void host_close_session(launch_session *session);
+
+#endif

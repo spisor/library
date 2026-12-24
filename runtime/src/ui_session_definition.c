@@ -18,6 +18,7 @@
 #define SESSION_ENVIRONMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_session_argument, environment_count)
 #define SESSION_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_session_answer, storage)
 #define SESSION_NO_COLOR_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_session_answer, no_color)
+#define SESSION_LOADER_SHAPE SPISOR_SHAPE_THROUGH(runtime_ui_session_answer, loader)
 #define PLACES_SHAPE SPISOR_SHAPE_THROUGH(runtime_places_answer, storage)
 
 /** What every plugin's config shares: the host's home and portable place and where its secrets live. */
@@ -133,6 +134,41 @@ static spisor_status fill_sources(runtime_ui_session_answer *answer, const cJSON
     return built ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
+static int copy_slots(void **storage, const cJSON *slots, runtime_ui_session_loader *loader) {
+    const char **filled = NULL;
+    const cJSON *slot;
+    if (!runtime_storage_take_array(storage, (size_t)cJSON_GetArraySize(slots), sizeof *filled, (void **)&filled)) {
+        return 0;
+    }
+    loader->slots = filled;
+    cJSON_ArrayForEach(slot, slots) {
+        if (!runtime_storage_copy(storage, cJSON_GetStringValue(slot), &filled[loader->slot_count++])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** The answer's loader, when its size reaches it and the host is one. */
+static spisor_status fill_loader(runtime_ui_session_answer *answer, const cJSON *loader) {
+    if (!spisor_has_shape(answer->size, SESSION_LOADER_SHAPE) || loader == NULL) {
+        return SPISOR_OK;
+    }
+    runtime_ui_session_loader *filled = runtime_storage_take(&answer->storage, sizeof *filled);
+    int complete =
+        filled != NULL && runtime_storage_copy(&answer->storage, runtime_json_text(loader, "application"), &filled->application) &&
+        runtime_storage_copy(&answer->storage, runtime_json_text(loader, "providerCapability"), &filled->provider_capability) &&
+        runtime_storage_copy(&answer->storage, runtime_json_text(loader, "frontDoor"), &filled->front_door) &&
+        runtime_storage_copy(&answer->storage, runtime_json_text(loader, "modelMap"), &filled->model_map) &&
+        runtime_storage_copy(&answer->storage, runtime_json_text(loader, "ownLogin"), &filled->own_login) &&
+        copy_slots(&answer->storage, cJSON_GetObjectItemCaseSensitive(loader, "slots"), filled);
+    if (complete) {
+        filled->is_shortened = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(loader, "isShortened")) ? 1 : 0;
+    }
+    answer->loader = complete ? filled : NULL;
+    return complete ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
 static spisor_status fill_session(const cJSON *answered, void *filled) {
     runtime_ui_session_answer *answer = filled;
     spisor_status status = runtime_start_storage(&answer->storage);
@@ -159,6 +195,9 @@ static spisor_status fill_session(const cJSON *answered, void *filled) {
     if (status == SPISOR_OK) {
         status = runtime_storage_value(&answer->storage, cJSON_GetObjectItemCaseSensitive(answered, "problems"),
                                        &answer->problems);
+    }
+    if (status == SPISOR_OK) {
+        status = fill_loader(answer, cJSON_GetObjectItemCaseSensitive(answered, "loader"));
     }
     return status == SPISOR_OK ? fill_sources(answer, cJSON_GetObjectItemCaseSensitive(answered, "sources")) : status;
 }
@@ -217,6 +256,10 @@ static int has_empty_no_color(const runtime_ui_session_answer *answer) {
     return !spisor_has_shape(answer->size, SESSION_NO_COLOR_SHAPE) || answer->no_color == 0;
 }
 
+static int has_empty_loader(const runtime_ui_session_answer *answer) {
+    return !spisor_has_shape(answer->size, SESSION_LOADER_SHAPE) || answer->loader == NULL;
+}
+
 static spisor_status check_session(const runtime_ui_session_argument *argument, spisor_refusal *refusal) {
     size_t count = 0;
     const runtime_variable *environment = given_environment(argument, &count);
@@ -239,7 +282,7 @@ spisor_status runtime_ui_session_operation(void *context, const runtime_ui_sessi
     (void)context;
     if (argument == NULL || !spisor_has_shape(argument->size, SESSION_SHAPE) ||
         !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, SESSION_ANSWER_SHAPE, answer->plugin_count | answer->source_count) ||
-        !has_empty_no_color(answer)) {
+        !has_empty_no_color(answer) || !has_empty_loader(answer)) {
         return spisor_refuse_shape(refusal, "ui's session");
     }
     status = check_session(argument, refusal);
@@ -267,5 +310,8 @@ void runtime_ui_release_session_answer(void *context, runtime_ui_session_answer 
     runtime_release_stored_answer(answer, SESSION_ANSWER_SHAPE);
     if (answer != NULL && spisor_has_shape(answer->size, SESSION_NO_COLOR_SHAPE)) {
         answer->no_color = 0;
+    }
+    if (answer != NULL && spisor_has_shape(answer->size, SESSION_LOADER_SHAPE)) {
+        answer->loader = NULL;
     }
 }

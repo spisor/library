@@ -25,6 +25,7 @@
 #include "spisor/definition.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
+#include "session_list.h"
 
 #define REGISTERED_HOST_VERSION "1.0.0"
 #define HINTED_HOST_VERSION "2.0.0"
@@ -448,6 +449,22 @@ static spisor_status make_path_entries(const runtime_testing_layout *layout, spi
     return written(spisor_make_directories(layout->path_entries), "the path entries folder", refusal);
 }
 
+/** The list of what the held host's session runs, as the launch that began it writes it; nothing for one nobody holds. */
+static spisor_status begin_session_list(const runtime_testing_prepared_home *home, spisor_refusal *refusal) {
+    if (home->holder == 0) {
+        return SPISOR_OK;
+    }
+    cJSON *places = cJSON_CreateObject();
+    cJSON *operation_refusal = NULL;
+    int is_other = 0;
+    int begun = cJSON_AddStringToObject(places, "state", home->layout.state) != NULL &&
+                cJSON_AddStringToObject(places, "cache", home->layout.cache) != NULL &&
+                cJSON_AddStringToObject(places, "portable", home->layout.portable) != NULL &&
+                runtime_begin_session_list(places, home->host_id, &is_other, &operation_refusal);
+    cJSON_Delete(places);
+    return begun ? SPISOR_OK : runtime_refuse_json(refusal, operation_refusal);
+}
+
 spisor_status runtime_testing_write_home(const runtime_testing_prepared_home *home, spisor_refusal *refusal) {
     spisor_status status = make_path_entries(&home->layout, refusal);
     if (status == SPISOR_OK) {
@@ -471,7 +488,10 @@ spisor_status runtime_testing_write_home(const runtime_testing_prepared_home *ho
     if (status == SPISOR_OK) {
         status = enable_installs(home, refusal);
     }
-    return status == SPISOR_OK ? record_catalog_source(home, refusal) : status;
+    if (status == SPISOR_OK) {
+        status = record_catalog_source(home, refusal);
+    }
+    return status == SPISOR_OK ? begin_session_list(home, refusal) : status;
 }
 
 spisor_status runtime_testing_empty_base(const char *base) {

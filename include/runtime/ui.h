@@ -427,6 +427,26 @@ typedef struct runtime_ui_session_plugin {
 } runtime_ui_session_plugin;
 
 /**
+ * What a loader says of its application for its home: the application's name as `application`; the capability its
+ * providers provide as `provider_capability`, the only one its front door consumes when the loader names none, else
+ * NULL; and where the user maps what the application asks for to their models, NULL when it cannot be mapped:
+ * `front_door`, the plugin whose setting `model_map` holds the map, spisor/model_map.h's shape, and the `slots` the
+ * application asks for by name, none when it names none; and what the application's own login is called as `own_login`,
+ * which a map may name as a target, NULL when the loader calls it nothing or the front door's map does not take it;
+ * and `is_shortened`, 1 when a launch has the application shorten a conversation on that login for a model beside it. Part of an answer, so it has no size.
+ */
+typedef struct runtime_ui_session_loader {
+    const char *application;
+    const char *provider_capability;
+    const char *front_door;
+    const char *model_map;
+    const char *const *slots;
+    size_t slot_count;
+    const char *own_login;
+    uint32_t is_shortened;
+} runtime_ui_session_loader;
+
+/**
  * What the interface draws a host's home from: the `host` whose plugins it holds; those `plugins`, each that host's
  * settings enable with a version installed, in id order; their `descriptions` as one list in that order, as navigation
  * and the screens take them; the host's `ui` settings, a record; the three groups plugin_list takes, each a list of
@@ -437,7 +457,11 @@ typedef struct runtime_ui_session_plugin {
  * one with the id `catalog` and no version when no catalog source yields a catalog; and the catalog `sources` the
  * groups were read from, those spisor-host's settings name; and when its size reaches it `no_color`, 1 when the
  * environment sets NO_COLOR to a value that is not empty, as no-color.org defines it and every colour C draws follows,
- * so the interface draws without colour exactly when C does. First shape ends at `storage`.
+ * so the interface draws without colour exactly when C does; and when its size reaches it the `loader`, NULL for a host
+ * that is none or whose standard cannot be read. An `available` or `detected` row also holds the `displayName` and the
+ * list `provides` its catalog states for the plugin, each left out when it states none; and a plugin the user switched
+ * off, its enabled false, is a `detected` row with `switchedOff` true, whatever a catalog lists, told of by its manifest.
+ * First shape ends at `storage`.
  */
 typedef struct runtime_ui_session_answer {
     uint32_t size;
@@ -454,6 +478,7 @@ typedef struct runtime_ui_session_answer {
     size_t source_count;
     void *storage;
     uint32_t no_color;
+    const runtime_ui_session_loader *loader;
 } runtime_ui_session_answer;
 
 /**
@@ -480,7 +505,9 @@ typedef struct runtime_ui_definition {
                                 runtime_ui_navigation_answer *answer, spisor_refusal *refusal);
     /**
      * The view that edits a plugin's settings, one form holding one field per setting in key order, each field's type
-     * from its declaration's `type` and `choices` and its default from the manifest's `config.defaults`.
+     * from its declaration's `type` and `choices` and its default from the manifest's `config.defaults`. It holds no
+     * value, so whoever shows a field reads its value and what the user is told of it through config's `get` and `note`,
+     * and shows the `note` a set answers when the field is saved.
      *
      * @return OK; MALFORMED, also for a declaration that is not a record, whose type names no runtime_ui_field_kind or
      * whose choices are not a list of texts; OUT_OF_MEMORY.

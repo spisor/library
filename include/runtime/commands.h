@@ -30,7 +30,8 @@ extern "C" {
  * shell, and whose SPISOR_PATH_ENTRIES, when set, names the absolute existing folder that takes the PATH entry in place
  * of the user's own PATH; a request or add setting it to anything else is refused, never sent to the user's own PATH.
  * Unset, the entry goes where a host of the state already keeps the shim folder's entry, else to the user's own PATH.
- * First shape ends at `environment_count`.
+ * `take_over`, read when the argument reaches it and by a request alone, is 1 once the user approved taking this name
+ * from the program on the PATH that holds it. First shape ends at `environment_count`.
  */
 typedef struct runtime_command_argument {
     uint32_t size;
@@ -43,6 +44,7 @@ typedef struct runtime_command_argument {
     size_t argument_count;
     const runtime_variable *environment;
     size_t environment_count;
+    uint32_t take_over;
 } runtime_command_argument;
 
 /**
@@ -96,19 +98,21 @@ typedef struct runtime_commands_definition {
     uint32_t size;
     void *context;
     /**
-     * Gives the host the command it asks for, under that name unless an active command of any host, an executable on
-     * the PATH or something already in the shim folder holds it, and then under name2, name3 and so on. An entry the
+     * Gives the host the command it asks for under that very name, refused naming what holds it when that is an active
+     * command of any host, something already in the shim folder, or a program on the PATH the user did not approve
+     * taking over. A program taken over stays as it is where the shim folder comes first on the PATH, and on Windows,
+     * where it comes last, is moved to its own name with `.before-spisor` after it, which removing the host undoes;
+     * one its program wrote again since is moved to a name of its own and stays there. An entry the
      * host already has for the requested name is answered as it stands, whatever the user did to it, and a target or
      * arguments that changed rewrite its shim in place. A host only matches entries it requested itself, so a command
      * the user added is never taken over.
      *
-     * @return OK; REFUSED as above, or when every fallback name is held.
+     * @return OK; REFUSED as above, or when the name is held.
      */
     spisor_status (*request)(void *context, const runtime_command_argument *argument, runtime_command_answer *answer,
                              spisor_refusal *refusal);
     /**
-     * Moves the host's active command to a name the user chose, which is refused rather than given a fallback when it
-     * is held, and makes the user its owner.
+     * Moves the host's active command to a name the user chose, which is refused when it is held, and makes the user its owner.
      *
      * @return OK; REFUSED as above, when the host has no active command `from`, or when `to` is held.
      */

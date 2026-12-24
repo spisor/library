@@ -23,9 +23,14 @@
 #define SIGNALS_VARIABLE "FAKE_APPLICATION_SIGNALS"
 /** The variable whose value, when set, is the exit code, read as an unsigned number, in place of the second argument. */
 #define EXIT_CODE_VARIABLE "FAKE_APPLICATION_EXIT_CODE"
+/** As EXIT_CODE_VARIABLE, for a start as an interface alone, whose first argument is INTERFACE_TAG. */
+#define INTERFACE_EXIT_CODE_VARIABLE "FAKE_INTERFACE_EXIT_CODE"
+#define INTERFACE_TAG "ui"
+/** What a start without an argument is recorded as, which ends at once. */
+#define BARE_TAG "bare"
 /** The variable naming the tag of a child the fake application starts first, as a console program does by default. */
 #define CHILD_VARIABLE "FAKE_APPLICATION_CHILD"
-#define LONGEST_LIFE_MILLISECONDS 60000
+#define LONGEST_LIFE_MILLISECONDS 600000
 
 #if defined(_WIN32)
 
@@ -154,7 +159,7 @@ static char *signal_file(const char *signals, const char *tag, const char *endin
 }
 
 /**
- * Records {pid, parent, argv}, spisorTest when SPISOR_TEST is set, and, on Windows, consoleWindow and the pids attached to its console as
+ * Records {pid, parent, argv}, spisorTest when SPISOR_TEST is set, launchNote when SPISOR_LAUNCH is, and, on Windows, consoleWindow and the pids attached to its console as
  * consoleProcesses, as <tag>.started, written whole under a temporary name first.
  */
 static void record_start(const char *signals, const char *tag, int count, char **arguments) {
@@ -174,6 +179,11 @@ static void record_start(const char *signals, const char *tag, int count, char *
     if (published != NULL) {
         cJSON_AddStringToObject(started, "spisorTest", published);
         spisor_memory_release(published);
+    }
+    char *note = environment_value("SPISOR_LAUNCH");
+    if (note != NULL) {
+        cJSON_AddStringToObject(started, "launchNote", note);
+        spisor_memory_release(note);
     }
     cJSON *argv = cJSON_AddArrayToObject(started, "argv");
     for (int index = 1; index < count; index++) {
@@ -197,7 +207,9 @@ static void record_start(const char *signals, const char *tag, int count, char *
 
 /** The exit code EXIT_CODE_VARIABLE names, else the argument's, 0 for none. */
 static int exit_code_of(int count, char **arguments) {
-    char *overridden = environment_value(EXIT_CODE_VARIABLE);
+    int is_interface = count > 1 && strcmp(arguments[1], INTERFACE_TAG) == 0;
+    char *overridden = is_interface ? environment_value(INTERFACE_EXIT_CODE_VARIABLE) : NULL;
+    overridden = overridden != NULL ? overridden : environment_value(EXIT_CODE_VARIABLE);
     int code = overridden != NULL ? (int)strtoul(overridden, NULL, 10) : count > 2 ? atoi(arguments[2]) : 0;
     spisor_memory_release(overridden);
     return code;
@@ -205,7 +217,8 @@ static int exit_code_of(int count, char **arguments) {
 
 /**
  * fake-application <tag> <exit code> [arguments...]: records its pid, parent and arguments as <tag>.started
- * in the signals folder, waits for <tag>.release and exits with the code; with no tag it exits at once. On Windows,
+ * in the signals folder, waits for <tag>.release and exits with the code; with no tag it records itself as BARE_TAG and
+ * exits at once. On Windows,
  * with CHILD_VARIABLE set, it first starts itself tagged that variable's value.
  */
 static int run(int count, char **arguments) {
@@ -214,6 +227,9 @@ static int run(int count, char **arguments) {
     char *signals = environment_value(SIGNALS_VARIABLE);
     char *child = environment_value(CHILD_VARIABLE);
     if (tag[0] == 0 || signals == NULL) {
+        if (signals != NULL) {
+            record_start(signals, BARE_TAG, count, arguments);
+        }
         spisor_memory_release(child);
         spisor_memory_release(signals);
         return code;

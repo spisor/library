@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "action_declaration.h"
 #include "config.h"
 #include "config_conversion.h"
 #include "merge.h"
@@ -100,6 +101,11 @@ static spisor_status check_declaration(const cJSON *declaration, const char *pat
         return refuse_setting(refusal, path, declaration->string, "as something other than a record",
                               "declare each setting as a record, such as {\"type\": \"text\"}");
     }
+    const cJSON *advanced = cJSON_GetObjectItemCaseSensitive(declaration, "advanced");
+    if (advanced != NULL && !cJSON_IsBool(advanced)) {
+        return refuse_setting(refusal, path, declaration->string, "with an advanced that is neither true nor false",
+                              "write advanced as true for a setting few users need, or leave it out");
+    }
     if (layer != NULL && !(cJSON_IsString(layer) && runtime_is_settings_layer_name(layer->valuestring))) {
         return refuse_layer(refusal, path, declaration->string, layer);
     }
@@ -192,13 +198,61 @@ static int has_index_segment(const char *key) {
     return 0;
 }
 
+static spisor_status refuse_access_key(spisor_refusal *refusal, const char *path, const char *format, const char *key,
+                                       const char *fix) {
+    char problem[PROBLEM_BYTES];
+    snprintf(problem, sizeof problem, format, key);
+    return refuse_manifest(refusal, path, problem, fix);
+}
+
+static int is_member_of_a_list(const cJSON *entry, const cJSON *member, const char *key) {
+    const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "kind"));
+    const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "mode"));
+    return key != NULL && cJSON_IsString(member) && member->valuestring[0] != '\0' && kind != NULL &&
+           strcmp(kind, "network") == 0 && mode != NULL && (strcmp(mode, "connect") == 0 || strcmp(mode, "proxy") == 0);
+}
+
 /**
  * Refuses an access target naming a secret setting, or one reaching into a list.
  *
  * @implNote A secret lives in the secret store, which the plugin writes through weivel.secrets, so a target held there
  * would be the plugin's to move (rev 349). A list element cannot be read from the access store alone, so such a target
- * could never be reached.
+ * could never be reached; a list is named whole, with a `member` when it holds records.
  */
+static spisor_status check_access_key(const runtime_scope_manifest *manifest, const char *key, const char *path,
+                                      spisor_refusal *refusal) {
+    const char *secret = secret_named(manifest->settings, key);
+    if (has_index_segment(key)) {
+        return refuse_access_key(refusal, path, "names %s, a key reaching into a list, as an access target", key,
+                                 "name the list itself as the target, with the member its records hold the url in");
+    }
+    if (secret != NULL) {
+        return refuse_access_key(refusal, path, "names the secret setting %s as an access target", secret,
+                                 "name a setting that is not a secret as the target, since the plugin writes its own "
+                                 "secrets");
+    }
+    return SPISOR_OK;
+}
+
+/** Whether a default holds nothing: none, null, or a list or record with nothing in it. */
+static int is_empty_default(const cJSON *value) {
+    return value == NULL || cJSON_IsNull(value) || ((cJSON_IsArray(value) || cJSON_IsObject(value)) && value->child == NULL);
+}
+
+/**
+ * @implNote An entry with a member promises that the plugin reaches exactly what the user listed, which a default would
+ * break: it is the manifest's own list, and stands until the user sets one.
+ */
+static spisor_status check_member_default(const runtime_scope_manifest *manifest, const char *key, const char *path,
+                                          spisor_refusal *refusal) {
+    const cJSON *defaults = cJSON_GetObjectItemCaseSensitive(manifest->config, "defaults");
+    if (is_empty_default(runtime_walk(defaults, key))) {
+        return SPISOR_OK;
+    }
+    return refuse_access_key(refusal, path, "gives the setting %s a default, though an access entry names a member of it",
+                             key, "leave the default empty, since the user alone lists what such an entry reaches");
+}
+
 static spisor_status check_access_settings(const runtime_scope_manifest *manifest, const char *path,
                                            spisor_refusal *refusal) {
     const cJSON *entry;
@@ -206,22 +260,34 @@ static spisor_status check_access_settings(const runtime_scope_manifest *manifes
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(manifest->manifest, "access")) {
         const char *target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "target"));
         const char *key = target != NULL && strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0 ? target + prefix : NULL;
-        const char *secret = key == NULL ? NULL : secret_named(manifest->settings, key);
-        if (key != NULL && has_index_segment(key)) {
-            char problem[PROBLEM_BYTES];
-            snprintf(problem, sizeof problem, "names %s, a key reaching into a list, as an access target", key);
-            return refuse_manifest(refusal, path, problem,
-                                   "name a setting outside any list, a text holding the url, as the target");
+        const cJSON *member = cJSON_GetObjectItemCaseSensitive(entry, "member");
+        spisor_status status = key == NULL ? SPISOR_OK : check_access_key(manifest, key, path, refusal);
+        if (status != SPISOR_OK) {
+            return status;
         }
-        if (secret != NULL) {
-            char problem[PROBLEM_BYTES];
-            snprintf(problem, sizeof problem, "names the secret setting %s as an access target", secret);
-            return refuse_manifest(refusal, path, problem,
-                                   "name a setting that is not a secret as the target, since the plugin writes its "
-                                   "own secrets");
+        if (member != NULL && !is_member_of_a_list(entry, member, key)) {
+            return refuse_manifest(refusal, path, "names a member on an access entry that cannot take one",
+                                   "give a member only to a network entry of mode connect or proxy, as the text naming "
+                                   "where each record of its setting:<key> target holds the url");
+        }
+        status = member == NULL ? SPISOR_OK : check_member_default(manifest, key, path, refusal);
+        if (status != SPISOR_OK) {
+            return status;
         }
     }
     return SPISOR_OK;
+}
+
+static spisor_status check_actions(const cJSON *description, const char *path, spisor_refusal *refusal) {
+    runtime_action_input_fault fault;
+    char problem[PROBLEM_BYTES];
+    if (runtime_are_actions(description, &fault)) {
+        return SPISOR_OK;
+    }
+    snprintf(problem, sizeof problem, "declares the action \"%s\"%s%s%s %s", fault.action,
+             fault.input == NULL ? "" : "'s input \"", fault.input == NULL ? "" : fault.input,
+             fault.input == NULL ? "" : "\"", fault.problem);
+    return refuse_manifest(refusal, path, problem, fault.fix);
 }
 
 static spisor_status check_manifest(const runtime_scope_manifest *manifest, const char *path,
@@ -236,7 +302,10 @@ static spisor_status check_manifest(const runtime_scope_manifest *manifest, cons
         return refuse_manifest(refusal, path, "declares a config that is not a record",
                                "declare config as a record, its defaults and name inside it, or leave it out");
     }
-    spisor_status status = check_settings(manifest->settings, path, refusal);
+    spisor_status status = check_actions(manifest->manifest, path, refusal);
+    if (status == SPISOR_OK) {
+        status = check_settings(manifest->settings, path, refusal);
+    }
     if (status == SPISOR_OK) {
         status = check_access_settings(manifest, path, refusal);
     }

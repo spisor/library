@@ -319,6 +319,17 @@ static int set_member(cJSON *item, const char *name, cJSON *value) {
     return cJSON_AddItemToObject(item, name, value);
 }
 
+/** Sets each member of about, what a plugin's manifest says of it, on item; 0 when memory runs out. */
+static int describe_item(cJSON *item, const cJSON *about) {
+    const cJSON *stated;
+    cJSON_ArrayForEach(stated, about) {
+        if (!set_member(item, stated->string, cJSON_Duplicate(stated, 1))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static cJSON *item_for(cJSON *items, const catalog_input *input) {
     cJSON *item = cJSON_GetObjectItemCaseSensitive(items, input->id);
     if (item == NULL) {
@@ -331,7 +342,7 @@ static cJSON *item_for(cJSON *items, const catalog_input *input) {
                    (input->language == NULL || set_member(item, "language", cJSON_CreateString(input->language))) &&
                    (input->application == NULL || set_member(item, "application", cJSON_Duplicate(input->application, 1))) &&
                    (input->install_method == NULL || set_member(item, "installMethod", cJSON_CreateString(input->install_method)));
-    return complete ? item : NULL;
+    return complete && describe_item(item, input->about) ? item : NULL;
 }
 
 static int add_version_files(cJSON *item, const catalog_input *input, cJSON *files) {

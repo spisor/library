@@ -1,10 +1,19 @@
-#if !defined(_WIN32)
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#elif !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "held_port.h"
+
 #include "json_of.h"
 #include "host_fixture.h"
+#include "standard_input.h"
 #include "front_door_models.h"
+#include "loopback_port.h"
+#include "session_list.h"
+#include "session_windows.h"
+#include "session_teller.h"
 
 #include "child_process.h"
 #include "links.h"
@@ -282,6 +291,41 @@ static void expect_front_door_refused(started_run run, const char *refused_part,
     release_run(&run);
     stop_expecting(0, label);
     finish_base();
+}
+
+/** A listener of the test's own on a port the system picks, as the program of another user of the port has one. */
+static int taken_port(held_port *listener) {
+    int port = runtime_free_port_after(20000);
+    CHECK(port > 20000 && runtime_is_port_free(port));
+    *listener = hold_port(port);
+    CHECK(!runtime_is_port_free(port));
+    return port;
+}
+
+/**
+ * A port another program holds is no reason not to start: the front door gets the next free one, written where the
+ * application's own settings are, its application is handed that address, and the user is told once.
+ */
+static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
+    char settings[64];
+    char address[64];
+    held_port listener;
+    int port = taken_port(&listener);
+    snprintf(settings, sizeof settings, "{\"proxy\": {\"port\": %d}}", port);
+    started_run run = serving_front_door_set("front-door-port-taken", LISTENING_MANIFEST, settings);
+    cJSON *record = ready_record();
+    const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+    const char *told = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(record, "warnings"), 0));
+    snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
+    CHECK(base_url != NULL && strcmp(base_url, address) != 0);
+    CHECK(base_url != NULL && atoi(base_url + strlen("http://127.0.0.1:")) > port);
+    CHECK(told != NULL && strstr(told, "another program uses port ") != NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door whose port is taken");
+    finish_base();
+    release_port(listener);
 }
 
 /**
@@ -565,10 +609,11 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
 #define MAP_SETTING(map) "{\"routing\": {\"modelMap\": " map "}}"
 #define OPUS_ENTRY "[{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus\"}]"
 
-/** What a launch read of the front door's map: whether it answered, the models, the warnings and the refusal. */
+/** What a launch read of the front door's map: whether it answered, the models, every mapped id, the warnings and the refusal. */
 typedef struct handed_models {
     int handed;
     cJSON *models;
+    runtime_mapped_models mapped;
     cJSON *warnings;
     cJSON *refusal;
 } handed_models;
@@ -576,14 +621,16 @@ typedef struct handed_models {
 static handed_models read_models(const char *standard_json) {
     runtime_front_door_places places = {cache, state, portable, application_home};
     cJSON *standard = parsed(standard_json);
-    handed_models read = {0, cJSON_CreateObject(), cJSON_CreateArray(), NULL};
-    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, read.warnings, &read.refusal);
+    handed_models read = {0, cJSON_CreateObject(), {NULL, NULL, NULL, NULL}, cJSON_CreateArray(), NULL};
+    CHECK(runtime_mapped_models_init(&read.mapped));
+    read.handed = runtime_front_door_models(&places, LOADER, standard, read.models, &read.mapped, read.warnings, &read.refusal);
     cJSON_Delete(standard);
     return read;
 }
 
 static void release_models(handed_models *read) {
     cJSON_Delete(read->models);
+    runtime_mapped_models_end(&read->mapped);
     cJSON_Delete(read->warnings);
     cJSON_Delete(read->refusal);
 }
@@ -649,6 +696,61 @@ static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its
                   "{\"ZED_OPUS_OR_OPUS\": \"m-opus\"}", NULL, 0);
 }
 
+/** A request can reach any entry of a chain, so a fallback's model counts as mapped like the first one's. */
+static void a_launch_answers_every_model_of_the_stored_map_once(void) {
+    handed_models read = models_at_launch(
+        "every-mapped-model", MODEL_MAP_MANIFEST,
+        MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"sonnet\": [], \"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}, "
+                    "{\"provider\": \"q\", \"model\": \"m-later\"}], \"fable\": [{\"provider\": \"p\", \"model\": \"m \"}], "
+                    "\"default\": " OPUS_ENTRY "}"),
+        MODELS_STANDARD);
+    expect_json(read.mapped.ids, "[\"m-opus\", \"m-haiku\", \"m-later\"]", "every mapped model");
+    check_text(read.mapped.setting, "the setting routing.modelMap of a", "where the map is");
+    release_models(&read);
+}
+
+/**
+ * A slot that holds the application's own login anywhere hands no model, since the application must then ask for its own;
+ * the models of the providers in it count as mapped, since a request can still reach them.
+ */
+static void a_slot_holding_the_own_login_hands_no_model(void) {
+    handed_models read = models_at_launch(
+        "own-login", MODEL_MAP_MANIFEST,
+        MAP_SETTING("{\"opus\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"m-opus\"}], "
+                    "\"sonnet\": [{\"provider\": \"q\", \"model\": \"m-sonnet\"}, {\"ownLogin\": true}], "
+                    "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}], \"default\": [{\"ownLogin\": true}]}"),
+        MODELS_STANDARD);
+    expect_json(read.models, "{\"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\"}",
+                "only the slot without it hands a model");
+    expect_json(read.mapped.ids, "[\"m-opus\", \"m-sonnet\", \"m-haiku\"]", "the models of providers");
+    expect_json(read.mapped.own_login, "{\"opus\": [\"m-opus\"], \"sonnet\": [\"m-sonnet\"], \"default\": []}",
+                "the slots holding it, with the models beside it");
+    CHECK(cJSON_GetArraySize(read.warnings) == 0);
+    release_models(&read);
+}
+
+static void expect_fallback(const char *map, const char *expected) {
+    char settings[512];
+    snprintf(settings, sizeof settings, MAP_SETTING("%s"), map);
+    handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, settings, MODELS_STANDARD);
+    cJSON *tiers = parsed("[\"opus\", \"sonnet\", \"haiku\"]");
+    check_text(runtime_fallback_model(&read.mapped, tiers), expected, map);
+    cJSON_Delete(tiers);
+    release_models(&read);
+}
+
+/** What the user did not map is meant for the default, else for the first tier mapped, whatever order the map is in. */
+static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers(void) {
+    expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"opus\": " OPUS_ENTRY
+                    ", \"default\": [{\"provider\": \"p\", \"model\": \"d\"}, {\"provider\": \"q\", \"model\": \"e\"}]}", "d");
+    expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"mythos\": " OPUS_ENTRY
+                    ", \"opus\": [], \"sonnet\": [{\"provider\": \"p\", \"model\": \"s\"}]}", "s");
+    expect_fallback("{\"mythos\": " OPUS_ENTRY "}", "m-opus");
+    handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, "{}", MODELS_STANDARD);
+    CHECK(runtime_fallback_model(&read.mapped, NULL) == NULL);
+    release_models(&read);
+}
+
 /** A front door whose user stored no map hands no models, and a standard naming no model variables reads no map. */
 static void a_launch_with_no_stored_map_or_no_model_variables_hands_no_models(void) {
     expect_models("no-stored-map", "{}", MODELS_STANDARD, "{}", NULL, 0);
@@ -681,6 +783,10 @@ static void a_launch_skips_each_fault_of_the_stored_map_with_a_warning(void) {
                               "\"mythos\": [{\"provider\": \"p\", \"model\": \"m\\r\\nX-Injected: 1\"}]}"),
                   MODELS_STANDARD,
                   "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults, 5);
+    expect_models("map-unseen-characters",
+                  MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"mythos\": [{\"provider\": \"p\", \"model\": \"m\\u009b2J\"}]}"),
+                  MODELS_STANDARD,
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults + 4, 1);
     expect_models("map-repeated-tier",
                   MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"OPUS\": [{\"provider\": \"q\", \"model\": \"other\"}]}"),
                   MODELS_STANDARD,
@@ -971,6 +1077,56 @@ static void an_action_writes_its_result_or_why_it_failed_as_json_to_the_path_it_
     release_run(&run);
     stop_expecting(RUNTIME_HOST_EXIT_FAILED, "an action with a result path that threw");
     expect_text_in(state, RESULT_REST, "\"it threw\"", "why the action failed, written so the user is told");
+    finish_base();
+}
+
+#define SECRET "sk-not-a-real-key-0123456789"
+
+/** An ACTION run of `a`'s unlock with input, its result at RESULT_REST. */
+static started_run unlocking(const char *input) {
+    const char *arguments[7] = {LAYER_LANGUAGE, LOADER, "action", "a", "unlock", input, NULL};
+    char *path = runtime_joined(state, RESULT_REST);
+    arguments[6] = path;
+    started_run run = start_with(arguments, 7);
+    spisor_memory_release(path);
+    return run;
+}
+
+static void an_action_takes_its_secret_from_standard_input_and_tells_its_name_alone(void) {
+    weivel_standard_host_outcome outcome;
+    start_host_world("action-secret");
+    hand_over("{\"key\":\"" SECRET "\"}");
+    started_run run = unlocking("{\"at\":\"home\"}");
+    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.action_arguments.count == 2);
+    if (run.status == WEIVEL_STATUS_OK && run.plan.action_arguments.count == 2) {
+        check_text(run.plan.action_arguments.entries[0].value.text, "home", "the text input");
+        check_text(run.plan.action_arguments.entries[1].value.text, SECRET, "the secret input");
+        outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+        CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+        CHECK(tell_finished(NULL, "401 for " SECRET, NULL) == WEIVEL_STATUS_OK);
+    }
+    release_run(&run);
+    stop_expecting(RUNTIME_HOST_EXIT_FAILED, "an action that failed over its secret");
+    expect_text_in(state, RESULT_REST, "\"401 for <key>\"", "why it failed");
+    hand_over_nothing();
+    finish_base();
+}
+
+static void expect_unlock_refused(const char *input, const char *part, const char *label) {
+    started_run run = unlocking(input);
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    expect_detail(&run.refusal, part, label);
+    CHECK(run.refusal.detail == NULL || strstr(run.refusal.detail, SECRET) == NULL);
+    release_run(&run);
+}
+
+static void an_action_starts_with_no_secret_from_its_command_line_or_from_nowhere(void) {
+    start_host_world("action-secret-refused");
+    hand_over_nothing();
+    expect_unlock_refused("{}", "none was handed to it", "a run started with no secret");
+    hand_over("{\"key\":\"" SECRET "\"}");
+    expect_unlock_refused("{\"key\":\"" SECRET "\"}", "the input key of a's unlock is a secret", "a secret on the command line");
+    hand_over_nothing();
     finish_base();
 }
 
@@ -1303,6 +1459,231 @@ static void a_refused_in_process_start_leaves_the_ready_record_alone(void) {
     finish_base();
 }
 
+#define TOLD_SERVICE "acme.told"
+
+/** Requires that the run tells of the plugins providing TOLD_SERVICE as `<id> <state>`, or refuses naming `refused`. */
+static void expect_session(const char *expected, const char *refused, const char *label) {
+    cJSON *refusal = NULL;
+    cJSON *told = runtime_session_ask(TOLD_SERVICE, &refusal);
+    const cJSON *first = cJSON_GetArrayItem(told, 0);
+    const char *message = text_at(refusal, "message");
+    char text[128] = "";
+    if (first != NULL) {
+        snprintf(text, sizeof text, "%s %d", text_at(first, "id"),
+                 (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(first, "state")));
+    }
+    check_text(told == NULL ? "refused" : text, refused != NULL ? "refused" : expected, label);
+    CHECK(refused == NULL || (message != NULL && strstr(message, refused) != NULL));
+    cJSON_Delete(told);
+    cJSON_Delete(refusal);
+}
+
+/** Serves plugin `a`, whose activation ends in plugin_state, inside its application, and asks before and after it did. */
+static void a_run_tells_of_its_plugin(uint32_t plugin_state, const char *detail, const char *expected, const char *label) {
+    start_host_world(label);
+    install_plugin("a", "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+                        "\"services\": {\"provides\": [\"" TOLD_SERVICE "\"]}}");
+    expect_session(NULL, "serves no session", "before any run");
+    started_run run = start_one(in_process_arguments, 3);
+    expect_session("a 2", NULL, "before its plugins are activated");
+    weivel_standard_host_outcome outcome = outcome_of(&run, plugin_state, detail);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    expect_session(expected, NULL, label);
+    char *bundle = runtime_joined(cache, "bundles/a");
+    CHECK(runtime_remove_tree(bundle) == SPISOR_OK);
+    expect_session(expected, NULL, "once it is uninstalled beside the run");
+    spisor_memory_release(bundle);
+    release_run(&run);
+    stop_expecting(0, label);
+    expect_session(NULL, "serves no session", "after the run");
+    finish_base();
+}
+
+#define TELLING_MANIFEST(id)                                                                                        \
+    "{\"id\": \"" id "\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "           \
+    "\"services\": {\"provides\": [\"" TOLD_SERVICE "\"]}}"
+#define ONLY_A "{\"plugins\": {\"a\": {\"enabled\": true}}}"
+#define BOTH_ENABLED "{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}"
+
+/** Runs the loader once with arguments, all it runs activated, and requires what it tells. */
+static void expect_run_telling(const char *const *arguments, size_t count, const char *expected, const char *refused,
+                               const char *label) {
+    weivel_standard_host_outcome outcomes[2];
+    started_run run = start_with(arguments, count);
+    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count <= 2);
+    for (size_t index = 0; index < run.plan.plugin_count && index < 2; index++) {
+        outcomes[index] = (weivel_standard_host_outcome){run.plan.plugins[index].manifest, WEIVEL_STANDARD_HOST_ACTIVATED, NULL};
+    }
+    CHECK(tell_started(outcomes, run.plan.plugin_count, NULL) == WEIVEL_STATUS_OK);
+    expect_session(expected, refused, label);
+    release_run(&run);
+    stop_expecting(0, label);
+}
+
+static void begin_a_session(void) {
+    int is_other = 0;
+    cJSON *refusal = NULL;
+    cJSON *places = cJSON_CreateObject();
+    cJSON_AddStringToObject(places, "state", state);
+    cJSON_AddStringToObject(places, "cache", cache);
+    cJSON_AddStringToObject(places, "portable", portable);
+    CHECK(runtime_begin_session_list(places, LOADER, &is_other, &refusal));
+    cJSON_Delete(places);
+}
+
+/** A front door that is replaced reads settings that may have changed, and the session is what it was all the same. */
+static void a_session_keeps_a_plugin_that_is_disabled_until_its_last_window(void) {
+    start_held_host_world("session-kept");
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    begin_a_session();
+    expect_run_telling(serve_arguments, 2, "n 1", NULL, "the session's first front door");
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "the next one, once it is disabled");
+    enable_plugins(BOTH_ENABLED);
+    expect_run_telling(serve_arguments, 2, "n 1", NULL, "the next one, once it is enabled again");
+    enable_plugins(ONLY_A);
+    begin_a_session();
+    expect_run_telling(serve_arguments, 2, "", NULL, "the next session");
+    finish_base();
+}
+
+/** Requires that these plugins, `a, b`, are told as switched off, and whether the settings were read. */
+static void expect_switched_off(const char *expected, int is_read, const char *label) {
+    cJSON *refusal = NULL;
+    cJSON *told = runtime_session_ask_switched_off(&refusal);
+    char text[128] = "";
+    const cJSON *id;
+    cJSON_ArrayForEach(id, cJSON_GetObjectItemCaseSensitive(told, "ids")) {
+        size_t used = strlen(text);
+        snprintf(text + used, sizeof text - used, "%s%s", used == 0 ? "" : ", ", id->valuestring);
+    }
+    CHECK(told != NULL && refusal == NULL);
+    check_text(text, expected, label);
+    CHECK((text_at(told, "unread") == NULL) == is_read);
+    cJSON_Delete(told);
+    cJSON_Delete(refusal);
+}
+
+/** What the user switches is told to the run that goes on, and settings nobody can read switch nothing. */
+static void a_run_tells_what_is_switched_off_while_it_serves(void) {
+    start_host_world("switched-off");
+    install_plugin("a", TELLING_MANIFEST("a"));
+    started_run run = start_one(in_process_arguments, 3);
+    weivel_standard_host_outcome outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    expect_switched_off("", 1, "as it began");
+    enable_plugins("{\"plugins\": {\"a\": {\"enabled\": false}, \"other\": {\"enabled\": false}}}");
+    expect_switched_off("a, other", 1, "switched off");
+    expect_session("a 10", NULL, "how it stands");
+    write_in(application_home, "config/settings.json", "{\"plugins\": {\"a\": {\"ena");
+    expect_switched_off("a, other", 0, "settings cut short after it was switched off");
+    expect_session("a 10", NULL, "how it stands with them cut short");
+    enable_plugins(ONLY_A);
+    expect_switched_off("", 1, "switched on again");
+    expect_session("a 1", NULL, "how it stands again");
+    write_in(application_home, "config/settings.json", "");
+    expect_switched_off("", 0, "settings cut short while it was on");
+    expect_session("a 1", NULL, "how it stands meanwhile");
+    write_in(portable, "settings.json", "{}");
+    enable_plugins("{\"plugins\": {}}");
+    expect_switched_off("", 0, "settings that lost every plugin");
+    enable_plugins("{\"plugins\": {\"other\": {\"enabled\": true}}}");
+    expect_switched_off("a", 1, "named by the settings no more");
+    release_run(&run);
+    stop_expecting(0, "switched-off");
+    finish_base();
+}
+
+/**
+ * A front door whose launch is killed as it starts is held by nobody, while a window whose launcher gave up, or one that
+ * holds another layer, is still open: it serves that session, and what it serves is not what the settings say now.
+ */
+static void a_front_door_nobody_holds_serves_the_session_of_an_open_window(void) {
+    double own = (double)current_process_id();
+    runtime_session_place place = {NULL, LOADER, LAYER_LANGUAGE, NULL};
+    char holders[96];
+    snprintf(holders, sizeof holders, "{\"holders\": [%.0f]}", own);
+    start_host_world("session-let-go");
+    place.state = state;
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    begin_a_session();
+    enable_plugins(ONLY_A);
+    CHECK(runtime_note_open_window(&place, own));
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "beside a window noted as open");
+    runtime_forget_open_window(&place, own);
+    write_in(state, "processes/" LOADER ".far.json", holders);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "beside a window that holds another layer");
+    write_in(state, "processes/" LOADER ".far.json", "{\"holders\": []}");
+    char *notes = runtime_joined(state, "wire/" LOADER ".windows");
+    CHECK(runtime_remove_tree(notes) == SPISOR_OK);
+    write_in(state, "wire/" LOADER ".windows", "no folder");
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "while nobody can tell which windows are open");
+    CHECK(remove(notes) == 0);
+    spisor_memory_release(notes);
+    expect_run_telling(serve_arguments, 2, "", NULL, "once none is open");
+    finish_base();
+}
+
+static void a_session_keeps_a_plugin_one_of_its_front_doors_ran(void) {
+    start_held_host_world("session-longer");
+    enable_plugins(ONLY_A);
+    begin_a_session();
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    expect_run_telling(serve_arguments, 2, "n 1", NULL, "a front door started since runs it");
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "the next one, once it is disabled again");
+    finish_base();
+}
+
+static void a_session_whose_list_is_gone_or_broken_tells_nothing(void) {
+    start_held_host_world("session-unread");
+    enable_plugins(ONLY_A);
+    write_in(state, "wire/" LOADER ".plugins", "{\"planned\": {");
+    expect_run_telling(serve_arguments, 2, NULL, "gone or cannot be read", "a list cut in half");
+    write_in(state, "wire/" LOADER ".plugins", "{}");
+    expect_run_telling(serve_arguments, 2, NULL, "gone or cannot be read", "a list without its members");
+    char *folder = runtime_joined(state, "wire");
+    CHECK(runtime_remove_tree(folder) == SPISOR_OK);
+    spisor_memory_release(folder);
+    expect_run_telling(serve_arguments, 2, NULL, "gone or cannot be read", "no list");
+    finish_base();
+}
+
+/** Inside an application its process is the window, which nobody holds. */
+static void a_session_inside_its_application_keeps_a_plugin_too(void) {
+    start_host_world("session-inside");
+    list_plugin_in("n", LAYER_LANGUAGE);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(BOTH_ENABLED);
+    expect_run_telling(in_process_arguments, 3, "n 1", NULL, "the first host in the process");
+    enable_plugins(ONLY_A);
+    expect_run_telling(in_process_arguments, 3, "n 8", NULL, "the next one in the process");
+    finish_base();
+}
+
+/** What a plugin that is not installed provides is unknown, until it is installed or was never part of the session. */
+static void a_run_refuses_while_an_enabled_plugin_is_not_installed(void) {
+    const char *label = "session-missing";
+    start_held_host_world(label);
+    list_plugin_in("n", LAYER_LANGUAGE);
+    enable_plugins(BOTH_ENABLED);
+    begin_a_session();
+    expect_run_telling(serve_arguments, 2, NULL, "n is enabled and not installed", label);
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "", NULL, "one that is disabled and was never installed");
+    enable_plugins(BOTH_ENABLED);
+    install_plugin("n", TELLING_MANIFEST("n"));
+    enable_plugins(ONLY_A);
+    expect_run_telling(serve_arguments, 2, "n 8", NULL, "one that is disabled and was installed since");
+    finish_base();
+}
+
 /** A recorded host whose process died, as a crashed or ended one leaves behind, never ends the next SERVE run. */
 static void a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking(void) {
     child_process dead = start_sleeper();
@@ -1356,6 +1737,7 @@ int main(void) {
     spisor_json_use_library_allocator();
     a_serve_run_started_publishes_that_it_is_ready();
     a_front_door_serve_run_publishes_its_applications_variables();
+    a_front_door_whose_port_is_taken_gets_a_free_one();
     a_front_door_with_no_port_to_hand_publishes_a_refusal();
     a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member();
     a_serve_start_whose_required_front_door_is_not_installed_is_refused();
@@ -1369,12 +1751,24 @@ int main(void) {
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
+    a_launch_answers_every_model_of_the_stored_map_once();
+    a_slot_holding_the_own_login_hands_no_model();
+    the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();
     a_map_edited_while_the_front_door_serves_reaches_the_next_launch();
     a_layer_not_holding_the_front_door_publishes_an_empty_environment();
     in_process_runs_serve_beside_another_host_and_leave_the_loaders_records_alone();
+    a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_ACTIVATED, NULL, "a 1", "session-serves");
+    a_run_tells_of_its_plugin(WEIVEL_STANDARD_HOST_FAILED, "no key", "a 7", "session-failed");
+    a_front_door_nobody_holds_serves_the_session_of_an_open_window();
+    a_session_keeps_a_plugin_that_is_disabled_until_its_last_window();
+    a_run_tells_what_is_switched_off_while_it_serves();
+    a_session_keeps_a_plugin_one_of_its_front_doors_ran();
+    a_session_whose_list_is_gone_or_broken_tells_nothing();
+    a_session_inside_its_application_keeps_a_plugin_too();
+    a_run_refuses_while_an_enabled_plugin_is_not_installed();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
     a_record_naming_a_live_pid_with_a_stale_stamp_lets_a_serve_run_keep_ticking();
     a_refused_in_process_start_leaves_the_ready_record_alone();
@@ -1392,6 +1786,8 @@ int main(void) {
     a_second_started_is_refused_and_fails_the_run();
     an_action_answers_its_exit_code_as_it_ended();
     an_action_writes_its_result_or_why_it_failed_as_json_to_the_path_it_was_given();
+    an_action_takes_its_secret_from_standard_input_and_tells_its_name_alone();
+    an_action_starts_with_no_secret_from_its_command_line_or_from_nowhere();
     an_action_writes_no_result_over_anything_already_at_its_path();
     an_action_writes_no_result_through_a_results_folder_that_is_a_link();
     an_action_writes_no_result_through_a_dangling_link_at_its_path();

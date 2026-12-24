@@ -15,6 +15,7 @@
 #include "file_times.h"
 #include "holders.h"
 #include "holders_lock.h"
+#include "known_process.h"
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_call.h"
@@ -87,8 +88,9 @@ static double self_pid(void) {
 }
 
 static void remember_detached(double pid) {
-    if (detached_count < 64) {
+    if (detached_count < 64 && pid > 0) {
         detached[detached_count++] = pid;
+        meet_process((long)pid);
     }
 }
 
@@ -229,7 +231,7 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_holders_record none = read_record();
     CHECK(isnan(none.pid) && isnan(none.alive_at) && isnan(none.check_milliseconds) && none.count == 0);
     double holders[2] = {7, 9};
-    runtime_holders_record record = {41, 1000, 200, holders, 2};
+    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN};
     char *path = joined(state, "processes/" HOST ".json");
     CHECK(spisor_make_directories(state) == SPISOR_OK);
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
@@ -1247,6 +1249,94 @@ static void it_removes_one_run_record_or_every_run_of_the_host(void) {
     finish_case();
 }
 
+/** In a container whose init reaps nothing, a layer that was killed stays a process id for good. */
+static void a_process_that_ended_and_was_never_reaped_is_not_alive(void) {
+#if defined(__linux__) || defined(__APPLE__)
+    pid_t ended = fork();
+    if (ended == 0) {
+        _exit(0);
+    }
+    double since = runtime_now_milliseconds();
+    while (runtime_process_is_alive((double)ended) && runtime_now_milliseconds() - since < 5000) {
+        runtime_pause_milliseconds(5);
+    }
+    CHECK(!runtime_process_is_alive((double)ended));
+    CHECK(kill(ended, 0) == 0);
+    CHECK(waitpid(ended, NULL, 0) == ended);
+#else
+    fputs("a_process_that_ended_and_was_never_reaped_is_not_alive: read on Linux and macOS alone\n", stderr);
+#endif
+}
+
+static double joined_pid(double holder) {
+    double pid = 0;
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    runtime_processes_join(state, HOST, holder, &pid, &out_of_memory, &refusal);
+    CHECK(refusal == NULL && !out_of_memory);
+    cJSON_Delete(refusal);
+    return pid;
+}
+
+/** A launch joins what lives before it decides what to start, so a join starts nothing and holds nothing that ended. */
+static void it_joins_a_host_that_runs_and_no_other(void) {
+    fresh_state("join");
+    CHECK(joined_pid(self_pid()) == 0);
+    CHECK(!holders_file_present());
+    child_process running = start_sleeper();
+    write_record(number_text((double)running.pid), number_text(runtime_now_milliseconds()), "200", "[]");
+    CHECK(joined_pid(self_pid()) == (double)running.pid);
+    runtime_holders_record record = read_record();
+    double expected[1] = {self_pid()};
+    CHECK(record.pid == (double)running.pid && holders_are(&record, expected, 1));
+    runtime_free_holders(&record);
+    kill_child(&running);
+    release_child(&running);
+    CHECK(joined_pid(self_pid()) == 0);
+    finish_case();
+}
+
+static void a_host_that_steps_down_keeps_its_holders_and_the_next_hold_starts_another(void) {
+    fresh_state("step-down");
+    child_process running = start_sleeper();
+    char holders[64];
+    snprintf(holders, sizeof holders, "[%.0f]", self_pid());
+    write_record(number_text((double)running.pid), number_text(runtime_now_milliseconds()), "200", holders);
+    runtime_processes_step_down(state, HOST, self_pid());
+    CHECK(joined_pid(self_pid()) == (double)running.pid);
+    runtime_processes_step_down(state, HOST, (double)running.pid);
+    CHECK(joined_pid(self_pid()) == 0);
+    runtime_holders_record record = read_record();
+    double expected[1] = {self_pid()};
+    CHECK(holders_are(&record, expected, 1));
+    runtime_free_holders(&record);
+    double pid = hold_starting(sleep_start());
+    CHECK(pid != (double)running.pid);
+    kill_child(&running);
+    release_child(&running);
+    finish_case();
+}
+
+static int says_exit(int needed) {
+    runtime_processes_prune_request request = {state, HOST, self_pid(), NULL, 200, needed};
+    cJSON *refusal = NULL;
+    cJSON *pruned = runtime_processes_prune(&request, &refusal);
+    int exits = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pruned, "exit"));
+    CHECK(pruned != NULL && refusal == NULL);
+    cJSON_Delete(pruned);
+    return exits;
+}
+
+static void a_host_another_process_needs_stays_though_nobody_holds_it(void) {
+    fresh_state("needed");
+    CHECK(!says_exit(1));
+    CHECK(joined_pid(self_pid()) == self_pid());
+    cJSON_Delete(release(self_pid()).tree);
+    CHECK(says_exit(0));
+    CHECK(!holders_file_present());
+    finish_case();
+}
+
 int main(void) {
     it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none();
     it_removes_the_file_once_it_records_neither_a_process_nor_a_holder();
@@ -1273,6 +1363,10 @@ int main(void) {
     it_starts_a_fresh_host_when_the_recorded_pid_is_alive_but_its_stamp_is_stale();
     it_keeps_a_host_whose_stamp_is_fresh();
     it_holds_once_however_often_the_same_holder_asks();
+    a_process_that_ended_and_was_never_reaped_is_not_alive();
+    it_joins_a_host_that_runs_and_no_other();
+    a_host_that_steps_down_keeps_its_holders_and_the_next_hold_starts_another();
+    a_host_another_process_needs_stays_though_nobody_holds_it();
     it_refuses_a_start_it_cannot_run_leaving_nothing_held();
     it_starts_the_host_in_the_environment_and_directory_given();
     it_starts_the_host_in_the_callers_environment_when_given_none();

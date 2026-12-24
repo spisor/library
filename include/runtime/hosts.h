@@ -264,8 +264,11 @@ typedef struct runtime_hosts_definition {
      * @return OK; MALFORMED, also for a `layer_language` that is no language name: a lowercase letter, then lowercase
      * letters and digits in words joined by single hyphens, and never `spisor`; REFUSED when the host is not registered
      * or its registration carries no version or home, the settings cannot be read, the catalog lists no language-host
-     * item `<layer language>-host`, a planned plugin consumes a capability only a plugin of another layer provides, an
-     * ACTION's plugin runs in another layer, the loader's front door has no language, as hosts' layer_start refuses
+     * item `<layer language>-host`, a planned plugin consumes a capability only plugins of other layers provide and the
+     * start runs one layer alone (an ACTION, in-process or non-session start) or no library both layers load publishes
+     * its contract, the layer must import from a layer that must import from it, the start plans a call into another
+     * layer a consumer cannot do without, which this answer does not carry, the session's wire record cannot be made or
+     * read, an ACTION's plugin runs in another layer, the loader's front door has no language, as hosts' layer_start refuses
      * one, or as updates' apply refuses;
      * OUT_OF_MEMORY, removing the run record this start wrote, and publishing no refusal. A refused or OUT_OF_MEMORY
      * start may have recorded the references, which the next start would record alike.
@@ -300,7 +303,8 @@ typedef struct runtime_hosts_definition {
      * is listed in no language, it requires none and its plugins are written in two languages or more, the catalog
      * lists no language-host item for a layer's language, an IN_PROCESS start finds no plugin holding the front door
      * or the front door's host item carries no `inProcessEntry` in its bundle's host.json, an ACTION's plugin is
-     * listed in no language, a layer's item has no hinted version or runtime binary or is not installed intact, its
+     * listed in no language or its input is no JSON object or holds a secret, or an input the action does not declare
+     * though it declares some, since any program of the user reads a command line, a layer's item has no hinted version or runtime binary or is not installed intact, its
      * bundle names no entry inside it or a native one cannot be made runnable, or no JavaScript runtime can be found or
      * acquired; OUT_OF_MEMORY.
      */

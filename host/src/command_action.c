@@ -1,8 +1,15 @@
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "action_declaration.h"
+#include "action_inputs.h"
+#include "action_manifest.h"
+#include "action_setting.h"
 #include "allocation.h"
+#include "cache_refusal.h"
+#include "exposed_input.h"
+#include "held_secrets.h"
 #include "host_child.h"
 #include "host_commands.h"
 #include "host_context.h"
@@ -10,10 +17,15 @@
 #include "host_output.h"
 #include "host_start.h"
 #include "json_service.h"
+#include "ready_inputs.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
+#include "secret_answers.h"
+#include "secret_pipe.h"
+#include "terminal_question.h"
 
 #define ACTION_USAGE "action needs the host id, the plugin and the action, and takes --input name=value as often as it needs"
+#define PAIR_PROBLEM "--input takes name=value, and one given here has no name or no ="
 
 static char *problem_of(const char *first, const char *second) {
     const char *parts[2] = {first, second};
@@ -24,7 +36,7 @@ static char *problem_of(const char *first, const char *second) {
 static int add_input(cJSON *input, const char *pair, char **problem) {
     const char *equals = strchr(pair, '=');
     if (equals == NULL || equals == pair) {
-        *problem = problem_of("--input takes name=value, not ", pair);
+        *problem = problem_of(PAIR_PROBLEM, "");
         return 0;
     }
     char *name = spisor_memory_allocate((size_t)(equals - pair) + 1);
@@ -43,17 +55,19 @@ static int add_input(cJSON *input, const char *pair, char **problem) {
     return added;
 }
 
-/** The object of every --input pair as compact JSON, freed with cJSON_free; NULL with *problem as add_input leaves it. */
-static char *input_json(const cJSON *pairs, char **problem) {
+/** The object of every --input pair; NULL with *problem as add_input leaves it. */
+static cJSON *input_of(const cJSON *pairs, char **problem) {
     cJSON *input = cJSON_CreateObject();
     *problem = NULL;
     int added = input != NULL;
     for (const cJSON *pair = pairs == NULL ? NULL : pairs->child; added && pair != NULL; pair = pair->next) {
         added = add_input(input, pair->valuestring, problem);
     }
-    char *text = added ? cJSON_PrintUnformatted(input) : NULL;
-    cJSON_Delete(input);
-    return text;
+    if (!added) {
+        cJSON_Delete(input);
+        return NULL;
+    }
+    return input;
 }
 
 /** Whether host_id is a loader that records no start of its own, whose plugins run in its session host. */
@@ -93,17 +107,178 @@ static cJSON *action_layer(const host_context *context, const char *loader_id, c
     return layer;
 }
 
+/** One action to run: the plugin that declares it, its id and what --input gave it. */
+typedef struct action_request {
+    const char *host_id;
+    const char *plugin;
+    const char *action;
+    cJSON *input;
+    /** The change of what the plugin may reach that the user agreed to, NULL for none. */
+    const char *allowed;
+} action_request;
+
+static cJSON *command_line_start_refusal(const action_request *request) {
+    const char *parts[4] = {request->host_id, " cannot hand ", request->plugin,
+                            "'s action the secret it takes: its start is given every input on its command line"};
+    return host_refusal_of(parts, 4, "run the action through a loader that runs the plugin");
+}
+
+static int ends_with(const char *name, const char *ending) {
+    size_t length = strlen(name);
+    size_t ending_length = strlen(ending);
+    if (length < ending_length) {
+        return 0;
+    }
+    for (name += length - ending_length; *name != 0; name++, ending++) {
+        if (tolower((unsigned char)*name) != *ending) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Whether name, in any case, ends as the name of a secret does: `key`, `apiKey` and `access_token`, not `keyboard`. */
+static int looks_like_a_secret(const char *name) {
+    static const char *const endings[] = {"key",    "token",      "secret",     "password",
+                                          "passwd", "passphrase", "credential", "credentials"};
+    for (size_t index = 0; index < sizeof endings / sizeof *endings; index++) {
+        if (ends_with(name, endings[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Says of each input named like a secret that its value was shown, for an action whose plugin declares no inputs.
+ *
+ * @implNote Never refuses it: only the plugin knows whether it means a secret.
+ */
+static void warn_of_shown_secrets(const cJSON *input) {
+    const cJSON *member;
+    cJSON_ArrayForEach(member, input) {
+        char *name = looks_like_a_secret(member->string) ? host_printable(member->string) : NULL;
+        if (name != NULL) {
+            host_write(1, "warning: the value of the input ");
+            host_write(1, name);
+            host_write(1, " stood on the command line, where every program of this user can read it, and the shell's "
+                          "history may hold it; if it is a secret, replace it\n");
+        }
+        spisor_memory_release(name);
+    }
+}
+
+static int is_yes(const char *answer) {
+    return answer != NULL && (strcmp(answer, "y") == 0 || strcmp(answer, "Y") == 0 || strcmp(answer, "yes") == 0);
+}
+
+/** Asks on the terminal whether the plugin may reach what the action adds, or may no more what it takes out. */
+static int asks_to_allow(const action_request *request, const cJSON *manifest, const char *reach) {
+    int adds = cJSON_HasObjectItem(runtime_action_setting(manifest, request->action), "add");
+    char *shown = host_printable(reach);
+    const char *name = host_text(manifest, "displayName");
+    const char *parts[5] = {name == NULL ? request->plugin : name, adds ? " may then reach " : " may then no longer reach ",
+                            shown, adds ? ", and what you give it for that goes there." : ".", " Go on? [y/N] "};
+    char *question = shown == NULL ? NULL : runtime_cache_text(parts, 5);
+    host_terminal terminal = host_controlling_terminal();
+    char *answer = question == NULL || !host_output_is_terminal() ? NULL : host_ask_on_terminal(question, &terminal);
+    int allowed = is_yes(answer);
+    spisor_memory_release(answer);
+    spisor_memory_release(question);
+    spisor_memory_release(shown);
+    return allowed;
+}
+
+/**
+ * Has the user agree to what the action changes of what its plugin may reach, kept in *reach, freed; 0 with *refusal
+ * set when nobody does, or with it NULL when memory runs out.
+ */
+static int agrees(const host_context *context, const action_request *request, const cJSON *manifest, char **reach,
+                  cJSON **refusal) {
+    runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input,
+                                    request->allowed};
+    if (!runtime_action_reach(&change, reach, refusal)) {
+        return 0;
+    }
+    if (*reach == NULL || (request->allowed != NULL && strcmp(*reach, request->allowed) == 0) ||
+        asks_to_allow(request, manifest, *reach)) {
+        return 1;
+    }
+    const char *parts[4] = {request->plugin, " was not allowed to have changed what it may reach: ", *reach, ""};
+    *refusal = host_refusal_of(parts, 4, RUNTIME_ALLOW_FIX);
+    return 0;
+}
+
+/**
+ * Reads the secrets the action declares in the plugin's installed manifest, freed by the caller as *manifest and NULL
+ * when it cannot be read, into *secrets, left NULL for an action that takes none; 0 with *refusal set when --input gave one or lacks a text the action needs, none can be read, or host_id's
+ * recorded start could not hand one over, or with it NULL when memory runs out. The texts are looked at before a secret
+ * is asked for, and what the action changes of what the plugin may reach is agreed to, kept in *reach, so nobody types one
+ * for an action that cannot run.
+ *
+ * @implNote A manifest that cannot be read here refuses nothing by itself: the start of a loader refuses every input of
+ * such a plugin, and a background host's plugins need not be installed in this cache.
+ */
+static int read_secrets(const host_context *context, const action_request *request, int in_session_host,
+                        cJSON **secrets, cJSON **manifest, char **reach, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *unread = NULL;
+    cJSON *description = runtime_installed_manifest(context->environment, request->host_id, request->plugin, &unread);
+    int known = description != NULL;
+    *manifest = description;
+    out_of_memory = !known && unread == NULL;
+    cJSON_Delete(unread);
+    if (known && request->input->child != NULL) {
+        *refusal = runtime_exposed_input_refusal(description, request->action, request->input, &out_of_memory);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        *refusal = runtime_missing_input_refusal(description, request->action, request->input, 0, &out_of_memory);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        out_of_memory = !runtime_ready_inputs(description, request->action, request->input, refusal) &&
+                        *refusal == NULL;
+    }
+    if (*refusal == NULL && !out_of_memory && runtime_action_inputs(description, request->action) == NULL) {
+        warn_of_shown_secrets(request->input);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        out_of_memory = !agrees(context, request, description, reach, refusal) && *refusal == NULL;
+    }
+    int takes = known && *refusal == NULL && !out_of_memory && runtime_takes_secrets(description, request->action);
+    if (takes && !in_session_host) {
+        *refusal = command_line_start_refusal(request);
+    } else if (takes) {
+        *secrets = host_read_secrets(runtime_action_inputs(description, request->action), refusal);
+    }
+    return *refusal == NULL && !out_of_memory && (!takes || *secrets != NULL);
+}
+
+/** host_run_child of start, handing it secrets through a pipe when there are any. */
+static int run_start(const cJSON *start, const cJSON *secrets, int *exit_code, cJSON **refusal) {
+    runtime_secret_pipe pipe;
+    if (secrets != NULL && !runtime_open_secret_pipe(secrets, &pipe, refusal)) {
+        return 0;
+    }
+    int ran = host_run_child(host_text(start, "executable"), cJSON_GetObjectItemCaseSensitive(start, "arguments"),
+                             cJSON_GetObjectItemCaseSensitive(start, "environment"), secrets == NULL ? NULL : &pipe,
+                             NULL, exit_code, refusal);
+    if (secrets != NULL) {
+        runtime_close_secret_pipe(&pipe);
+    }
+    return ran;
+}
+
 /**
  * Runs the start the registration of host_id records, or the layer of a loader's plugin when it records none,
- * with the arguments action, plugin, action and input, as this process's child sharing its terminal, and
- * answers its exit code. A loader's layer is also given a result path of this process's own, at which nothing stands,
+ * with the arguments action, plugin, action and input, as this process's child sharing its terminal, but for the
+ * standard input it reads secrets from when there are any, and answers its exit code. A loader's layer is also given a result path of this process's own, at which nothing stands,
  * whose result is printed once the child exited 0 and the file removed before answering.
  *
  * @implNote A background host's recorded start is the archived host's, which takes no result path.
  */
-static int run_action(const host_context *context, const char *host_id, const char *const *action_arguments) {
+static int run_action(const host_context *context, const char *host_id, const char *const *action_arguments,
+                      int in_session_host, const cJSON *secrets) {
     cJSON *refusal = NULL;
-    int in_session_host = runs_in_session_host(context, host_id);
     int out_of_memory = 0;
     char *result = in_session_host ? runtime_fresh_result_path(context->state, &out_of_memory) : NULL;
     cJSON *start = NULL;
@@ -114,9 +289,7 @@ static int run_action(const host_context *context, const char *host_id, const ch
     start = in_session_host ? action_layer(context, host_id, action_arguments, result, &refusal)
                             : host_start_of(context, host_id, action_arguments, 4, &refusal);
     int exit_code = 1;
-    int ran = start != NULL &&
-              host_run_child(host_text(start, "executable"), cJSON_GetObjectItemCaseSensitive(start, "arguments"),
-                             cJSON_GetObjectItemCaseSensitive(start, "environment"), NULL, &exit_code, &refusal);
+    int ran = start != NULL && run_start(start, secrets, &exit_code, &refusal);
     int answered = result == NULL || answer_result(result, ran ? exit_code : 1);
     cJSON_Delete(start);
     spisor_memory_release(result);
@@ -127,10 +300,45 @@ static int run_action(const host_context *context, const char *host_id, const ch
     return ran ? exit_code : host_refuse(refusal);
 }
 
-static int run_in_context(const char *host_id, const char *const *action_arguments) {
+/** run_action once the setting the action declares was changed, a change it added taken back when the action failed. */
+static int run_changing(const host_context *context, const action_request *request, int in_session_host,
+                        const cJSON *manifest, const char *reach, const cJSON *secrets) {
+    runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input,
+                                    reach};
+    cJSON *refusal = NULL;
+    char *input = cJSON_PrintUnformatted(request->input);
+    const char *action_arguments[4] = {"action", request->plugin, request->action, input};
+    if (input == NULL || !runtime_make_action_change(&change, &refusal)) {
+        cJSON_free(input);
+        return host_refuse(refusal);
+    }
+    int code = run_action(context, request->host_id, action_arguments, in_session_host, secrets);
+    if (code != 0) {
+        runtime_undo_action_change(&change);
+    }
+    cJSON_free(input);
+    return code;
+}
+
+static int run_request(const host_context *context, const action_request *request) {
+    int in_session_host = runs_in_session_host(context, request->host_id);
+    cJSON *refusal = NULL;
+    cJSON *secrets = NULL;
+    cJSON *manifest = NULL;
+    char *reach = NULL;
+    int code = read_secrets(context, request, in_session_host, &secrets, &manifest, &reach, &refusal)
+                   ? run_changing(context, request, in_session_host, manifest, reach, secrets)
+                   : host_refuse(refusal);
+    spisor_memory_release(reach);
+    cJSON_Delete(manifest);
+    runtime_free_secrets(secrets);
+    return code;
+}
+
+static int run_in_context(const action_request *request) {
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? run_action(&context, host_id, action_arguments) : host_refuse(refusal);
+    int code = host_open_context(&context, &refusal) ? run_request(&context, request) : host_refuse(refusal);
     host_close_context(&context);
     return code;
 }
@@ -142,24 +350,25 @@ static int misuse_and_free(char *problem) {
 }
 
 int host_command_action(int count, char **arguments) {
-    host_option options[1] = {{"input", NULL}};
+    host_option options[2] = {{"input", NULL}, {"allow", NULL}};
     cJSON *positionals = cJSON_CreateArray();
     char *problem = NULL;
-    int parsed = positionals != NULL && host_parse_options(count, arguments, options, 1, positionals, &problem);
+    int parsed = positionals != NULL && host_parse_options(count, arguments, options, 2, positionals, &problem);
     int code = HOST_EXIT_MISUSED;
     if (!parsed) {
         code = misuse_and_free(problem);
     } else if (cJSON_GetArraySize(positionals) != 3) {
         code = host_misuse(ACTION_USAGE);
     } else {
-        char *input = input_json(options[0].values, &problem);
-        const char *action_arguments[4] = {"action", cJSON_GetArrayItem(positionals, 1)->valuestring,
-                                           cJSON_GetArrayItem(positionals, 2)->valuestring, input};
-        code = input == NULL ? misuse_and_free(problem)
-                             : run_in_context(cJSON_GetArrayItem(positionals, 0)->valuestring, action_arguments);
-        cJSON_free(input);
+        cJSON *input = input_of(options[0].values, &problem);
+        action_request request = {cJSON_GetArrayItem(positionals, 0)->valuestring,
+                                  cJSON_GetArrayItem(positionals, 1)->valuestring,
+                                  cJSON_GetArrayItem(positionals, 2)->valuestring, input,
+                                  host_last_value(&options[1])};
+        code = input == NULL ? misuse_and_free(problem) : run_in_context(&request);
+        cJSON_Delete(input);
     }
-    host_free_options(options, 1);
+    host_free_options(options, 2);
     cJSON_Delete(positionals);
     return code;
 }

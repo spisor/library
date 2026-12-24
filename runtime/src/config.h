@@ -55,7 +55,8 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
  * applies a file over defaults, instead of replacing it. `access` is the plugin manifest's `access` list, NULL for
  * none: a setting one of its entries names as a `setting:<key>` target, an access setting, is read from the manifest's
  * defaults and the plugin's access store alone (`<portable>/access/<id>.json`, then `<config>/access/<id>.json`),
- * never from its settings files, and a set at or inside it writes the store of its layer (rev 349).
+ * never from its settings files, and a set at or inside it writes the store of its layer (rev 349). `note`, NULL or a
+ * place holding NULL, is where set answers what the user is told of the value written, freed, or NULL for nothing.
  */
 typedef struct runtime_config_request {
     const char *home;
@@ -71,6 +72,7 @@ typedef struct runtime_config_request {
     spisor_value_tree *previous_tree;
     int merges;
     const cJSON *access;
+    char **note;
 } runtime_config_request;
 
 /** A request for the settings of home over portable, every other field NULL or the default layer. */
@@ -94,6 +96,8 @@ spisor_status runtime_config_check_request(const runtime_config_request *request
  */
 spisor_status runtime_config_all_values(const runtime_config_request *request, cJSON **values, spisor_refusal *refusal);
 spisor_status runtime_config_get_value(const runtime_config_request *request, cJSON **value, spisor_refusal *refusal);
+/** What config's `note` tells of `key`, freed. @return OK; NONE for nothing to tell; as runtime_config_get_value. */
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal);
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal);
 
@@ -111,6 +115,12 @@ spisor_status runtime_config_settings_file(const runtime_config_request *request
  * own C callers. NULL with *refusal set to the {message, fix} refusal, or left NULL when memory ran out.
  */
 cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable, cJSON **refusal);
+
+/**
+ * As runtime_ecosystem_settings_values, but refused, naming the file, when one of the files cannot be read, and when there
+ * is none, where the values would read as if nothing had been set.
+ */
+cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal);
 
 /** Writes one ecosystem setting as settings' set writes it; 1, or 0 with *refusal set as above. */
 int runtime_set_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,

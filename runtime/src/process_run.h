@@ -5,6 +5,7 @@
 
 #include "cJSON.h"
 #include "runtime/processes.h"
+#include "secret_pipe.h"
 
 /** At most this much of a run's standard output or error is kept; the rest is read and dropped. */
 #define RUNTIME_RUN_OUTPUT_LIMIT 4096
@@ -37,18 +38,19 @@ int runtime_run_between_files(const char *executable, const cJSON *arguments, un
 
 /**
  * One run whose standard error is taken: the absolute `executable` with `arguments`, an array of strings, under
- * `environment`, an object of strings that replaces the caller's, and `cancel`, NULL for none, which stops the child
- * and every process it started.
+ * `environment`, an object of strings that replaces the caller's, `cancel`, NULL for none, which stops the child
+ * and every process it started, and `secrets`, the filled pipe it reads as its standard input, NULL for none.
  */
 typedef struct runtime_reported_run {
     const char *executable;
     const cJSON *arguments;
     const cJSON *environment;
     runtime_processes_cancel *cancel;
+    const runtime_secret_pipe *secrets;
 } runtime_reported_run;
 
 /**
- * Runs the run's executable, its standard input and output on the null device, and waits for it to exit however long
+ * Runs the run's executable, its standard output on the null device and its standard input too without `secrets`, and waits for it to exit however long
  * it runs, unless its cancel is requested: 1 with *exit_code set, never negative, a Windows code kept unsigned, in
  * *errors (freed) the last RUNTIME_RUN_OUTPUT_LIMIT bytes of its standard error as runtime_utf8_text makes them text,
  * and *cancelled 1 when the cancel stopped it, its exit code then the stop's; 0 with *problem set (freed) when

@@ -105,7 +105,7 @@ static void marks_pinned_views_pinned_and_titles_every_entry(void) {
                "{\"plugin\": \"tools\", \"kind\": \"view\", \"id\": \"delta\", \"title\": \"Delta\", \"pinned\": true}",
                "the pinned entry");
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(entry_with(navigation, "id", "alpha"), "pinned")));
-    check_text(text_at(entry_with(navigation, "kind", "settings"), "title"), "Settings", "the settings title");
+    check_text(text_at(entry_with(navigation, "kind", "settings"), "title"), "tools settings", "the settings title");
     check_text(text_at(entry_with(navigation, "id", "sync"), "title"), "Sync", "the action title");
     cJSON_Delete(navigation);
 }

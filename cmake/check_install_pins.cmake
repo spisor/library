@@ -7,7 +7,8 @@
 #   siblings/library) equals the pin the dependency's own repo.json, read from its checkout, has at that path, to any
 #   depth, so a dependency is built against what it was tested with;
 # - every repository the install ships is at one commit: each checkout REPO's repo.json pins, at any path, and the core
-#   and standard each weivel language host it pins names in its own repo.json, which is what that host carries;
+#   and standard each weivel language host it pins names in its own repo.json, which is what that host carries, and
+#   each repository a pin's `nested` names, at the commit the dependency's own repo.json has for it;
 # - every pinned checkout that is a git checkout has its pin checked out and no uncommitted change to a tracked file.
 #   A checkout that is not one is judged by its repo file alone.
 #
@@ -48,12 +49,40 @@ function(dependency_path text index result)
     set(${result} "${path}" PARENT_SCOPE)
 endfunction()
 
+# What a message calls the dependency: its import name, else the folder it is checked out in.
+function(dependency_name text index result)
+    dependency_member("${text}" ${index} importName name)
+    if(name STREQUAL "")
+        dependency_member("${text}" ${index} path path)
+        get_filename_component(name "${path}" NAME)
+    endif()
+    set(${result} "${name}" PARENT_SCOPE)
+endfunction()
+
+function(github_address text index result)
+    set(${result} "" PARENT_SCOPE)
+    dependency_member("${text}" ${index} at addresses)
+    if(addresses MATCHES "\"(github:[0-9]+)\"")
+        set(${result} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    endif()
+endfunction()
+
+# The github: id every pin of one repository compares by, which a git: id has beside it as an address: a repository
+# named by one form in one repo file and by the other in the next would otherwise be two, and never compared.
 function(dependency_id text index file result)
     dependency_member("${text}" ${index} id id)
+    dependency_name("${text}" ${index} name)
     if(id STREQUAL "")
-        dependency_member("${text}" ${index} importName import_name)
-        message(FATAL_ERROR "${file} pins dependency ${index} ('${import_name}') without an id, so no check can tell "
+        message(FATAL_ERROR "${file} pins dependency ${index} ('${name}') without an id, so no check can tell "
             "which repository it is: give it the id its repository answers")
+    endif()
+    if(id MATCHES "^git:")
+        github_address("${text}" ${index} address)
+        if(address STREQUAL "")
+            message(FATAL_ERROR "${file} pins dependency ${index} ('${name}') by the id ${id} without a github: "
+                "address, so no check can tell which repository it is: name the address in its at")
+        endif()
+        set(id "${address}")
     endif()
     set(${result} "${id}" PARENT_SCOPE)
 endfunction()
@@ -78,11 +107,61 @@ function(collect_pins text file pins_variable)
         if(collect_ONLY AND NOT id IN_LIST collect_ONLY)
             continue()
         endif()
-        dependency_member("${text}" ${index} importName import_name)
+        dependency_name("${text}" ${index} import_name)
         dependency_member("${text}" ${index} commit commit)
         dependency_path("${text}" ${index} path)
         list(APPEND collected "${id}|${import_name}|${commit}|${path}|${file}")
     endforeach()
+    set(${pins_variable} ${collected} PARENT_SCOPE)
+endfunction()
+
+# The pin the `nested` name `name` of the checkout `dependency` stands for, its path from REPO: the one the dependency's
+# own repo file has at that folder, and for each further segment the one of the checkout so far, which nested names too.
+function(nested_pin file dependency name result)
+    string(REPLACE "/" ";" folders "${name}")
+    set(checkout "${dependency}")
+    foreach(folder IN LISTS folders)
+        if(NOT EXISTS "${REPO}/${checkout}/repo.json")
+            message(FATAL_ERROR "${file} names ${name} in the nested of ${dependency}, but ${checkout}/repo.json is "
+                "missing: name what is checked out at ${checkout} in that nested too")
+        endif()
+        read_repo_file("${checkout}/repo.json" text)
+        pin_at("${text}" "${checkout}/repo.json" "siblings/${folder}" own)
+        if(own STREQUAL "")
+            message(FATAL_ERROR "${file} names ${name} in the nested of ${dependency}, but ${checkout}/repo.json pins "
+                "nothing at siblings/${folder}")
+        endif()
+        unpack_pin("${own}")
+        set(checkout "${checkout}/${pin_path}")
+    endforeach()
+    set(${result} "${pin_id}|${pin_name}|${pin_commit}|${checkout}|${pin_file}" PARENT_SCOPE)
+endfunction()
+
+# Appends the pin of each repository the `nested` of dependency `index` names, which is what a build of it takes.
+function(collect_nested_pins text index file pins_variable)
+    string(JSON count ERROR_VARIABLE unnamed LENGTH "${text}" dependencies ${index} nested)
+    if(unnamed OR count EQUAL 0)
+        return()
+    endif()
+    set(collected ${${pins_variable}})
+    dependency_path("${text}" ${index} dependency)
+    math(EXPR last "${count} - 1")
+    foreach(position RANGE 0 ${last})
+        string(JSON name GET "${text}" dependencies ${index} nested ${position})
+        nested_pin("${file}" "${dependency}" "${name}" pin)
+        list(APPEND collected "${pin}")
+    endforeach()
+    set(${pins_variable} ${collected} PARENT_SCOPE)
+endfunction()
+
+function(collect_every_nested_pin text file pins_variable)
+    set(collected ${${pins_variable}})
+    last_dependency_index("${text}" last)
+    if(last GREATER_EQUAL 0)
+        foreach(index RANGE 0 ${last})
+            collect_nested_pins("${text}" ${index} "${file}" collected)
+        endforeach()
+    endif()
     set(${pins_variable} ${collected} PARENT_SCOPE)
 endfunction()
 
@@ -130,7 +209,7 @@ function(pin_at text file path result)
             dependency_path("${text}" ${index} candidate)
             if(candidate STREQUAL path)
                 dependency_id("${text}" ${index} "${file}" id)
-                dependency_member("${text}" ${index} importName import_name)
+                dependency_name("${text}" ${index} import_name)
                 dependency_member("${text}" ${index} commit commit)
                 set(found "${id}|${import_name}|${commit}|${path}|${file}")
             endif()
@@ -238,6 +317,7 @@ set(install_pins "")
 collect_pins("${repo_text}" repo.json install_pins)
 set(pins ${install_pins})
 collect_language_host_pins("${install_pins}" pins)
+collect_every_nested_pin("${repo_text}" repo.json pins)
 
 set(nested_differences "")
 set(checkout_differences "")

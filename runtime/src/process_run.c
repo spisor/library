@@ -131,6 +131,7 @@ static int is_text_environment(const cJSON *environment) {
 typedef struct windows_run {
     HANDLE null;
     HANDLE input;
+    HANDLE secrets;
     HANDLE output_read;
     HANDLE output_write;
     LPPROC_THREAD_ATTRIBUTE_LIST attributes;
@@ -154,15 +155,22 @@ static int open_output_pipe(windows_run *run) {
     return SetHandleInformation(run->output_read, HANDLE_FLAG_INHERIT, 0) != 0;
 }
 
-static int prepare(windows_run *run, int capture) {
+static int prepare(windows_run *run, int capture, HANDLE secrets) {
+    DWORD inherited = 1;
     memset(run, 0, sizeof *run);
+    run->secrets = secrets;
     run->null = runtime_windows_null_device();
     if (run->null == INVALID_HANDLE_VALUE || (capture && !open_output_pipe(run))) {
         return 0;
     }
     run->inherited[0] = run->null;
-    run->inherited[1] = run->output_write;
-    run->attributes = runtime_windows_handle_list(run->inherited, capture ? 2 : 1);
+    if (capture) {
+        run->inherited[inherited++] = run->output_write;
+    }
+    if (secrets != NULL) {
+        run->inherited[inherited++] = secrets;
+    }
+    run->attributes = runtime_windows_handle_list(run->inherited, inherited);
     run->out_of_memory = run->attributes == NULL;
     return run->attributes != NULL;
 }
@@ -221,17 +229,17 @@ static HANDLE breakaway_job(void) {
 }
 
 /**
- * prepare for a run whose standard error is taken and whose environment is environment, and with a cancel, in a job of
- * its own that the cancel stops whole.
+ * prepare for a run whose standard error is taken, whose environment is the reported one and whose standard input is
+ * its secrets' pipe when it has one, and with a cancel, in a job of its own that the cancel stops whole.
  */
-static int prepare_reporting_errors(windows_run *run, const cJSON *environment, runtime_processes_cancel *cancel) {
-    int prepared = prepare(run, 1);
+static int prepare_reporting_errors(windows_run *run, const runtime_reported_run *reported) {
+    int prepared = prepare(run, 1, reported->secrets == NULL ? NULL : reported->secrets->read_end);
     run->errors_captured = 1;
-    run->environment = runtime_windows_environment_block(environment);
+    run->environment = runtime_windows_environment_block(reported->environment);
     run->out_of_memory = run->out_of_memory || run->environment == NULL;
-    run->cancel = cancel;
-    run->job = cancel == NULL ? NULL : breakaway_job();
-    return prepared && run->environment != NULL && (cancel == NULL || run->job != NULL);
+    run->cancel = reported->cancel;
+    run->job = reported->cancel == NULL ? NULL : breakaway_job();
+    return prepared && run->environment != NULL && (reported->cancel == NULL || run->job != NULL);
 }
 
 static void release(windows_run *run) {
@@ -253,12 +261,12 @@ static int create(const wchar_t *application, wchar_t *line, windows_run *run, P
     HANDLE taken = run->output_write != NULL ? run->output_write : run->null;
     DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
                   (run->environment != NULL ? CREATE_UNICODE_ENVIRONMENT : 0) | (run->job != NULL ? CREATE_SUSPENDED : 0);
-    startup.StartupInfo.hStdInput = run->input != NULL ? run->input : run->null;
+    startup.StartupInfo.hStdInput = run->input != NULL ? run->input : run->secrets != NULL ? run->secrets : run->null;
     startup.StartupInfo.hStdOutput = run->errors_captured ? run->null : taken;
     startup.StartupInfo.hStdError = run->errors_captured ? taken : run->null;
     startup.lpAttributeList = run->attributes;
-    return CreateProcessW(application, line, NULL, NULL, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
-                          information) != 0;
+    return runtime_windows_create_process(application, line, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
+                                          information);
 }
 
 /**
@@ -399,7 +407,7 @@ int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned
                         char **output, char **problem) {
     windows_run run;
     int64_t code = *exit_code;
-    int prepared = prepare(&run, output != NULL);
+    int prepared = prepare(&run, output != NULL, NULL);
     int ran = run_prepared(executable, arguments, timeout_milliseconds, &code, output, problem, &run, prepared);
     *exit_code = (int)code;
     return ran;
@@ -424,7 +432,7 @@ int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *
         *problem = problem_of(reported->executable, NOT_TEXT_ENVIRONMENT);
         return 0;
     }
-    int prepared = prepare_reporting_errors(&run, reported->environment, reported->cancel);
+    int prepared = prepare_reporting_errors(&run, reported);
     int ran = run_prepared(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,
                            &run, prepared);
     *cancelled = run.cancelled;
@@ -443,7 +451,8 @@ static size_t argument_count(const cJSON *arguments) {
 
 /**
  * Where a run's standard input comes from and its standard output goes, the null device for NULL; the descriptor the
- * taken pipe becomes, 1 or 2; and the `environment` the child gets, NULL for the caller's.
+ * taken pipe becomes, 1 or 2; the `environment` the child gets, NULL for the caller's; and the pipe of `secrets` its
+ * standard input is instead, NULL for none.
  */
 typedef struct run_files {
     const char *input;
@@ -453,7 +462,16 @@ typedef struct run_files {
     runtime_processes_cancel *cancel;
     int stopped;
     int cancelled;
+    const runtime_secret_pipe *secrets;
 } run_files;
+
+/** Adds the action of standard input: the secrets' pipe, else the file, else the null device. */
+static int add_input(posix_spawn_file_actions_t *actions, const run_files *files) {
+    if (files->secrets != NULL) {
+        return posix_spawn_file_actions_adddup2(actions, files->secrets->read_end, 0);
+    }
+    return posix_spawn_file_actions_addopen(actions, 0, files->input != NULL ? files->input : "/dev/null", O_RDONLY, 0);
+}
 
 /** Adds descriptor's action: the pipe's write end when it is the taken one, else file, else the null device. */
 static int add_descriptor(posix_spawn_file_actions_t *actions, int descriptor, const int *output_pipe,
@@ -498,7 +516,7 @@ static int spawn_silenced(const char *executable, char **list, const int *output
     if (posix_spawn_file_actions_init(&actions) != 0) {
         return ENOMEM;
     }
-    int error = posix_spawn_file_actions_addopen(&actions, 0, files->input != NULL ? files->input : "/dev/null", O_RDONLY, 0);
+    int error = add_input(&actions, files);
     error = error != 0 ? error : add_descriptor(&actions, 1, output_pipe, files, files->output);
     error = error != 0 ? error : add_descriptor(&actions, 2, output_pipe, files, NULL);
     if (output_pipe != NULL) {
@@ -542,6 +560,7 @@ static void give_group_back(pid_t child, run_files *files) {
     }
 }
 
+/** Ends and reaps child, which was not reaped yet, so its id is its own. */
 static void stop(pid_t child, run_files *files) {
     int status = 0;
     take_group_back(files);
@@ -604,7 +623,10 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
         if (exited_at != 0 && (!open || now - exited_at >= RUN_OUTPUT_GRACE_MILLISECONDS || now >= deadline)) {
             return 1;
         }
-        if (exited_at == 0 && ((waited < 0 && errno != EINTR) || now > deadline)) {
+        if (exited_at == 0 && waited < 0) {
+            return 0;
+        }
+        if (exited_at == 0 && now > deadline) {
             stop(child, files);
             return 0;
         }
@@ -704,7 +726,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
 
 int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
                         char **output, char **problem) {
-    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0, 0};
+    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0, 0, NULL};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, output, problem, &silenced);
     *exit_code = (int)code;
@@ -713,7 +735,7 @@ int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned
 
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
                               const char *input, const char *output, int *exit_code, char **problem) {
-    run_files files = {input, output, 1, NULL, NULL, 0, 0};
+    run_files files = {input, output, 1, NULL, NULL, 0, 0, NULL};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, NULL, problem, &files);
     *exit_code = (int)code;
@@ -757,7 +779,7 @@ int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *
         return 0;
     }
     char **variables = variables_of(reported->environment);
-    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0, 0};
+    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0, 0, reported->secrets};
     int ran = 0;
     if (variables != NULL) {
         ran = run_with(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,

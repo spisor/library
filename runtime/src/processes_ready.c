@@ -16,6 +16,8 @@
 #include "json_service.h"
 #include "node_json_file.h"
 #include "pause.h"
+#include "prepared_undo.h"
+#include "process_alive.h"
 #include "processes_holders.h"
 #include "spisor/status.h"
 #include "spisor/file.h"
@@ -44,7 +46,7 @@ static char *ready_path(const char *state, const char *host_id) {
 }
 
 static int add_environment(cJSON *record, const runtime_processes_publication *publication) {
-    if (publication->refused != NULL) {
+    if (publication->refused != NULL || publication->planned) {
         return 1;
     }
     cJSON *environment = publication->environment == NULL ? cJSON_CreateObject()
@@ -52,11 +54,30 @@ static int add_environment(cJSON *record, const runtime_processes_publication *p
     return runtime_add_owned(record, "environment", environment);
 }
 
+static int add_copy(cJSON *record, const char *name, const cJSON *value) {
+    return value == NULL || runtime_add_owned(record, name, cJSON_Duplicate(value, 1));
+}
+
+/**
+ * Adds when the publishing process started, by which its id is told from a later process's; 0 out of memory.
+ *
+ * @implNote Only of this process, the one that is sure to have pid now: who reads the start may end who has it.
+ */
+static int add_started(cJSON *record, double pid) {
+    double started = pid == (double)current_process_id() ? runtime_process_start(pid) : 0;
+    return started == 0 || cJSON_AddNumberToObject(record, "started", started) != NULL;
+}
+
 static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
     int built = record != NULL && cJSON_AddNumberToObject(record, "pid", publication->pid) != NULL &&
+                add_started(record, publication->pid) &&
+                cJSON_AddNumberToObject(record, "publishedAt", runtime_now_milliseconds()) != NULL &&
+                (!publication->planned || cJSON_AddTrueToObject(record, "planned") != NULL) &&
+                (!publication->waits || cJSON_AddTrueToObject(record, "waits") != NULL) &&
                 runtime_json_add_text(record, "refused", publication->refused) &&
-                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication);
+                runtime_json_add_text(record, "fix", publication->fix) && add_environment(record, publication) &&
+                add_copy(record, "session", publication->session) && add_copy(record, "warnings", publication->warnings);
     if (!built) {
         cJSON_Delete(record);
         return NULL;
@@ -95,6 +116,10 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
         NULL,
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "fix")),
+        0,
+        NULL,
+        NULL,
+        cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(refusal, "waits")),
     };
     cJSON *publication_refused = NULL;
     int published = publication.refused != NULL && publication.fix != NULL &&
@@ -103,9 +128,13 @@ int runtime_publish_ready_refusal(const char *state, const char *host_id, const 
     return published;
 }
 
-static int is_record_of(const cJSON *record, double pid) {
-    const cJSON *recorded = cJSON_GetObjectItemCaseSensitive(record, "pid");
-    return cJSON_IsObject(record) && cJSON_IsNumber(recorded) && recorded->valuedouble == pid;
+static int is_planned_record(const cJSON *record) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "planned"));
+}
+
+static int is_written_by(const cJSON *record, double pid) {
+    const cJSON *writer = cJSON_GetObjectItemCaseSensitive(record, "pid");
+    return cJSON_IsNumber(writer) && writer->valuedouble == pid;
 }
 
 static cJSON *environment_answer(const cJSON *record) {
@@ -138,15 +167,15 @@ static int is_refusal_record(const cJSON *record) {
 
 cJSON *runtime_processes_await_ready(const char *state, const char *host_id, double pid, double timeout,
                                      cJSON **refusal) {
-    *refusal = NULL;
     char *path = ready_path(state, host_id);
     double started = runtime_now_milliseconds();
     cJSON *answer = NULL;
     int settled = 0;
     int out_of_memory = path == NULL;
+    *refusal = NULL;
     while (!out_of_memory && !settled) {
         cJSON *record = runtime_read_node_json(path, &out_of_memory);
-        settled = out_of_memory || is_record_of(record, pid);
+        settled = out_of_memory || (is_written_by(record, pid) && !is_planned_record(record));
         if (!out_of_memory && settled && is_refusal_record(record)) {
             *refusal = published_refusal(record);
         } else if (!out_of_memory && settled) {
@@ -162,4 +191,15 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
     }
     spisor_memory_release(path);
     return answer;
+}
+
+void runtime_withdraw_ready(const char *state, const char *host_id, double pid) {
+    int out_of_memory = 0;
+    char *path = ready_path(state, host_id);
+    cJSON *record = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
+    if (is_written_by(record, pid) && !is_refusal_record(record)) {
+        spisor_remove_file_in_place(path);
+    }
+    cJSON_Delete(record);
+    spisor_memory_release(path);
 }

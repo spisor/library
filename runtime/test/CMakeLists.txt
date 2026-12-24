@@ -7,7 +7,7 @@ function(runtime_test_with_allocator name allocator)
     cmake_parse_arguments(PARSE_ARGV 2 RUNTIME_TEST "TEST_HOOKS" "" "")
     add_executable(${name} ${name}.c ${RUNTIME_TEST_UNPARSED_ARGUMENTS} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
     target_link_libraries(${name} PRIVATE runtime_objects ${allocator} ${runtime_secret_store_libraries}
-        ${runtime_path_entry_libraries})
+        ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
     target_link_libraries(${name} PRIVATE spisor_vector_reader)
     if(RUNTIME_TEST_TEST_HOOKS)
         runtime_link_naula(${name} TEST_HOOKS)
@@ -16,7 +16,8 @@ function(runtime_test_with_allocator name allocator)
     endif()
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/src)
     spisor_strict_warnings(${name})
-    target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
+        TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
@@ -45,6 +46,12 @@ runtime_test_with_allocator(scope_http_test spisor_allocator_counting TEST_HOOKS
 target_link_libraries(scope_http_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_http_test PRIVATE Ws2_32)
+endif()
+runtime_test_with_allocator(scope_endpoints_test spisor_allocator_counting http_fixture.c
+    $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+target_link_libraries(scope_endpoints_test PRIVATE weivel_standard)
+if(WIN32)
+    target_link_libraries(scope_endpoints_test PRIVATE Ws2_32)
 endif()
 runtime_test_with_allocator(scope_routes_test spisor_allocator_counting TEST_HOOKS http_fixture.c
     $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_secret_store>)
@@ -113,6 +120,7 @@ endif()
 
 runtime_test(sha256_file_test $<TARGET_OBJECTS:runtime_secret_store>)
 runtime_test(pause_test $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(secret_input_test $<TARGET_OBJECTS:runtime_secret_store>)
 set_tests_properties(pause_test PROPERTIES TIMEOUT 30)
 runtime_test(identity_test fake_forge.c $<TARGET_OBJECTS:runtime_identity>
     $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_secret_store>)
@@ -189,9 +197,13 @@ foreach(name loader_test entry_template_test detect_test lists_test)
     runtime_test(${name} ${runtime_hosts_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
+runtime_test(front_door_window_test ${runtime_hosts_test_objects} $<TARGET_OBJECTS:runtime_updates>)
 
 add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
+
+# What a test ends a process it only knows the id of by, so that an id given on to another program ends nothing.
+set(known_process_sources known_process.c process_image.c)
 
 set(runtime_install_by_id_objects $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_identity>)
 set(runtime_install_test_objects $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:runtime_updates>
@@ -201,25 +213,31 @@ set(runtime_install_test_objects $<TARGET_OBJECTS:runtime_install_test_hooks> $<
 add_executable(background_fixture background_fixture.c ${runtime_install_test_objects}
     $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
 target_link_libraries(background_fixture PRIVATE runtime_objects spisor_allocator ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
 runtime_link_naula(background_fixture)
 target_include_directories(background_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 spisor_strict_warnings(background_fixture)
 
-runtime_test(processes_test ${runtime_install_test_objects})
+runtime_test(process_identity_test ${known_process_sources} ${runtime_install_test_objects})
+target_compile_definitions(process_identity_test PRIVATE
+    RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
+add_dependencies(process_identity_test background_fixture)
+runtime_test(processes_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(processes_test PRIVATE RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(processes_test background_fixture)
 if(NOT WIN32)
+    runtime_test(reaped_child_test ${runtime_install_test_objects})
     target_link_libraries(processes_test PRIVATE Threads::Threads)
 endif()
 
 runtime_test(processes_ready_test ${runtime_install_test_objects})
+runtime_test(session_repairs_test ${runtime_install_test_objects})
 runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> ${runtime_install_test_objects})
 target_link_libraries(scope_threads_test PRIVATE weivel_standard)
 
 add_executable(action_fixture action_fixture.c)
 spisor_strict_warnings(action_fixture)
-runtime_test(child_start_test ${runtime_install_test_objects})
+runtime_test(child_start_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(child_start_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(child_start_test action_fixture)
 runtime_test_with_allocator(out_of_memory_child_start_test spisor_allocator_counting ${runtime_install_test_objects})
@@ -270,7 +288,13 @@ runtime_test(standard_host_test TEST_HOOKS ${runtime_standard_host_test_objects}
 target_link_libraries(standard_host_test PRIVATE weivel_standard runtime_testing_objects)
 runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(out_of_memory_host_test PRIVATE weivel_standard runtime_testing_objects)
-set_tests_properties(out_of_memory_host_test PROPERTIES TIMEOUT 1800)
+add_test(NAME out_of_memory_host_crossing_test COMMAND out_of_memory_host_test crossing)
+add_test(NAME out_of_memory_host_secret_test COMMAND out_of_memory_host_test secret)
+set_tests_properties(out_of_memory_host_test out_of_memory_host_crossing_test out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
+runtime_test(session_standing_test TEST_HOOKS ${runtime_standard_host_test_objects})
+target_link_libraries(session_standing_test PRIVATE weivel_standard runtime_testing_objects)
+runtime_test(session_list_test TEST_HOOKS ${runtime_standard_host_test_objects})
+target_link_libraries(session_list_test PRIVATE weivel_standard runtime_testing_objects)
 runtime_test(host_progress_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(host_progress_test PRIVATE weivel_standard runtime_testing_objects)
 target_compile_definitions(host_progress_test PRIVATE
@@ -318,7 +342,7 @@ runtime_test(host_removal_test ${runtime_install_test_objects})
 add_executable(settings_lock_test settings_lock_test.c $<TARGET_OBJECTS:runtime_secret_store>
     $<TARGET_OBJECTS:runtime_path_entry_test_hooks>)
 target_link_libraries(settings_lock_test PRIVATE runtime_objects_config_test_hooks spisor_allocator ${runtime_secret_store_libraries}
-    ${runtime_path_entry_libraries})
+    ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
 if(NOT WIN32)
     target_link_libraries(settings_lock_test PRIVATE Threads::Threads)
 endif()
@@ -368,6 +392,7 @@ if(WIN32)
 endif()
 
 runtime_test_with_allocator(out_of_memory_install_operations_test spisor_allocator_counting TEST_HOOKS
+    ${known_process_sources}
     ${runtime_install_test_objects})
 target_include_directories(out_of_memory_install_operations_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(out_of_memory_install_operations_test PRIVATE

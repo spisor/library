@@ -10,6 +10,9 @@
 #include "home_layout.h"
 #include "home_prepare.h"
 #include "home_write.h"
+#include "hosts_start.h"
+#include "process_environment.h"
+#include "processes_ready.h"
 #include "places.h"
 #include "runtime/standard.h"
 #include "runtime_testing/home.h"
@@ -22,7 +25,9 @@
 #define PLUGIN_MANIFEST                                                                                            \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", \"config\": {\"name\": \"a\"}, "              \
     "\"actions\": {\"greet\": {\"call\": {\"service\": \"a.greeter\", \"method\": \"greet\", "                      \
-    "\"argument\": {\"name\": \"world\", \"loud\": false}}}}}"
+    "\"argument\": {\"name\": \"world\", \"loud\": false}}}, "                                                     \
+    "\"unlock\": {\"call\": {\"service\": \"a.greeter\", \"method\": \"greet\"}, "                                 \
+    "\"inputs\": {\"at\": {\"type\": \"text\"}, \"key\": {\"type\": \"secret\"}}}}}"
 
 /** The places a host test runs in beside the updates fixture's cache and state, each absolute. */
 static char user_home[1400];
@@ -269,6 +274,85 @@ static inline size_t run_record_count(void) {
     runtime_free_directory_listing(&listing);
     spisor_memory_release(directory);
     return count;
+}
+
+#define CROSSING_CAPABILITY "x"
+#define PROVIDER_MANIFEST                                                                                          \
+    "{\"id\": \"provider\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", \"entry\": \"index.js\", "      \
+    "\"capabilities\": {\"provides\": [\"" CROSSING_CAPABILITY "\"], \"consumes\": []}}"
+#define CONSUMER_MANIFEST                                                                                          \
+    "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
+    "\"capabilities\": {\"provides\": [], \"consumes\": [\"" CROSSING_CAPABILITY "\"]}}"
+
+/** Adds to `<language>-host`'s hint, made at 2.0.0 when it has none, a library declaring the crossing's contract. */
+static inline void hint_contract_library(const char *language) {
+    char rest[256];
+    char directory[1600];
+    snprintf(rest, sizeof rest, "hosts/%s-host.json", language);
+    char *path = runtime_joined(cache, rest);
+    cJSON *hint = spisor_probe_file(path) == SPISOR_FILE_PRESENT ? read_json_file(path) : NULL;
+    if (hint == NULL) {
+        hint = parsed("{\"host\": \"2.0.0\", \"libraries\": {}}");
+    }
+    snprintf(directory, sizeof directory, "%s/contract-library", scratch);
+    write_in(directory, "library.json",
+             "{\"id\": \"contract-library\", \"version\": \"1.0.0\", \"contracts\": [{\"capability\": \""
+             CROSSING_CAPABILITY "\", \"description\": \"x_description\"}]}");
+    cJSON *library = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(hint, "libraries"), "contract-library");
+    cJSON_AddStringToObject(library, "version", "1.0.0");
+    cJSON_AddStringToObject(library, "directory", directory);
+    cJSON_AddStringToObject(library, "binary", "no-such-library");
+    char *text = cJSON_PrintUnformatted(hint);
+    write_in(cache, rest, text);
+    cJSON_free(text);
+    cJSON_Delete(hint);
+    spisor_memory_release(path);
+}
+
+/** A loader whose fixture-one front door provides x, which its TypeScript plugin `a` consumes, the contract in both. */
+static inline void lay_out_exporting_front_door(const char *label) {
+    start_host_world(label);
+    list_language_host_item("fixture-one", "native");
+    install_plugin("provider", PROVIDER_MANIFEST);
+    install_plugin("a", CONSUMER_MANIFEST);
+    hint_contract_library(LAYER_LANGUAGE);
+    hint_contract_library("fixture-one");
+    write_in(cache, "bundles/" LOADER "/1.0.0/host.json", "{\"plugins\": [\"provider\"]}");
+    cJSON *settings = settings_with("{\"plugins\": {\"a\": {\"enabled\": true}, \"provider\": {\"enabled\": true}}}");
+    char *text = cJSON_PrintUnformatted(settings);
+    write_in(application_home, "config/settings.json", text);
+    cJSON_free(text);
+    cJSON_Delete(settings);
+}
+
+/** The fixture-one front door's session start, run directly so its run record and the session's crossings stay. */
+static inline cJSON *front_door_started(void) {
+    cJSON *environment = runtime_process_environment();
+    cJSON *libraries = parsed("{\"runtime\": \"0.2.0\"}");
+    runtime_hosts_start_request request = {environment, LOADER, "fixture-one-host", "2.0.0", libraries, 1, 0,
+                                           "fixture-one", NULL};
+    cJSON *refusal = NULL;
+    cJSON *started = runtime_hosts_start(&request, &refusal);
+    CHECK(started != NULL && refusal == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(libraries);
+    cJSON_Delete(environment);
+    return started;
+}
+
+/**
+ * Publishes the ready record of the front door front planned as the process pid, refused with refused unless it is
+ * NULL.
+ */
+static inline void publish_front_door(const cJSON *front, double pid, const char *refused) {
+    cJSON *environment = cJSON_CreateObject();
+    runtime_processes_publication publication = {state, LOADER, pid, refused == NULL ? environment : NULL, refused,
+                                                 refused == NULL ? NULL : "mend it", 0,
+                                                 value_at(front, "plan/crossings/session"), NULL, 0};
+    cJSON *refusal = NULL;
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON_Delete(refusal);
+    cJSON_Delete(environment);
 }
 
 #endif

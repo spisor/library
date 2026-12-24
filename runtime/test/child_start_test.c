@@ -6,6 +6,7 @@
 
 #include "atomic.h"
 #include "child_process.h"
+#include "known_process.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
 #include "process_run.h"
@@ -20,6 +21,7 @@
 
 #define STARTED_MILLISECONDS 20000.0
 #define STOPPED_MILLISECONDS 20000.0
+#define GONE_MILLISECONDS 10000.0
 
 /**
  * @file
@@ -109,6 +111,272 @@ static void a_long_standard_error_answers_its_end_as_valid_text(void) {
     finish_base();
 }
 
+#define SECRET "sk-not-a-real-key-0123456789"
+#define SECRET_INPUT "{\"endpoint\":\"mine\",\"key\":\"" SECRET "\"}"
+
+static void expect_no_secret(const char *text, const char *where) {
+    if (text != NULL && strstr(text, SECRET) != NULL) {
+        fprintf(stderr, "%s shows the secret: %s\n", where, text);
+        check_failures++;
+    }
+}
+
+static void a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument(void) {
+    start_child_world("secret");
+    runtime_processes_run_action_argument argument = action_argument("take-secret");
+    argument.input = SECRET_INPUT;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 0);
+    cJSON *reported = report();
+    const cJSON *arguments = cJSON_GetObjectItemCaseSensitive(reported, "arguments");
+    char *line = cJSON_PrintUnformatted(arguments);
+    expect_no_secret(line, "the child's command line");
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(arguments, 6)), "{\"endpoint\":\"mine\"}", "the input on it");
+    check_text(text_at(reported, "handed"), "{\"key\":\"" SECRET "\"}", "what its standard input held");
+    cJSON_free(line);
+    cJSON_Delete(reported);
+    release_run(&ran);
+    finish_base();
+}
+
+/** A plugin's own words stand before what its run logged, since a log line says nothing to who asked for the action. */
+static void a_failure_the_run_gives_a_reason_for_answers_that_reason(void) {
+    start_child_world("fail-with-reason");
+    runtime_processes_run_action_argument argument = action_argument("fail-with-reason");
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 1 && ran.answer.result == NULL);
+    check_text(ran.answer.failure, "the plugin said why", "the reason");
+    release_run(&ran);
+    finish_base();
+}
+
+static void a_failure_that_repeats_a_secret_answers_its_name_instead(void) {
+    start_child_world("secret-told");
+    runtime_processes_run_action_argument argument = action_argument("tell-secret");
+    argument.input = SECRET_INPUT;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3);
+    check_text(ran.answer.failure, "refused {\"key\":\"<key>\"}", "the failure");
+    release_run(&ran);
+    finish_base();
+}
+
+static void a_failure_cut_inside_a_secret_answers_none_of_it(void) {
+    start_child_world("secret-cut");
+    runtime_processes_run_action_argument argument = action_argument("tell-secret-early");
+    argument.input = SECRET_INPUT;
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3 && ran.answer.failure != NULL);
+    if (ran.answer.failure != NULL && strstr(ran.answer.failure, "789") != NULL) {
+        fprintf(stderr, "the failure begins with the end of the secret: %.40s\n", ran.answer.failure);
+        check_failures++;
+    }
+    CHECK(ran.answer.failure != NULL && strlen(ran.answer.failure) >= 4096 - 20);
+    release_run(&ran);
+    finish_base();
+}
+
+static void an_action_missing_an_input_it_needs_is_refused_naming_it(void) {
+    start_child_world("secret-missing");
+    static const char *const inputs[][2] = {{"{\"key\":\"" SECRET "\"}", "take-secret needs the input endpoint"},
+                                            {"{\"endpoint\":\"mine\"}", "take-secret needs the input key"},
+                                            {"{}", "take-secret needs the input endpoint"},
+                                            {"{\"endpoint\":\"\",\"key\":\"" SECRET "\"}",
+                                             "take-secret needs the input endpoint"},
+                                            {"{\"endpoint\":\"mine\",\"key\":\"  \"}",
+                                             "take-secret needs the input key"}};
+    for (size_t index = 0; index < sizeof inputs / sizeof *inputs; index++) {
+        runtime_processes_run_action_argument argument = action_argument("take-secret");
+        argument.input = inputs[index][0];
+        run_answer ran = run(&argument);
+        CHECK(ran.status == SPISOR_REFUSED && !exists_in(scratch, "report.json"));
+        CHECK(ran.refusal.detail != NULL && strstr(ran.refusal.detail, inputs[index][1]) != NULL);
+        release_run(&ran);
+    }
+    finish_base();
+}
+
+static void an_input_that_is_no_json_object_is_refused_without_repeating_it(void) {
+    static const char *const inputs[] = {"{\"key\":\"" SECRET "\"", "[\"" SECRET "\"]", "\"" SECRET "\""};
+    start_child_world("secret-broken");
+    for (size_t index = 0; index < sizeof inputs / sizeof *inputs; index++) {
+        runtime_processes_run_action_argument argument = action_argument("take-secret");
+        argument.input = inputs[index];
+        run_answer ran = run(&argument);
+        CHECK(ran.status == SPISOR_REFUSED && !exists_in(scratch, "report.json"));
+        expect_no_secret(ran.refusal.detail, "the refusal");
+        expect_no_secret(ran.answer.failure, "the failure");
+        release_run(&ran);
+    }
+    finish_base();
+}
+
+/** The places setting as the plugin's access store holds it, printed and freed; "null" while nothing is set. */
+static char *places_set(void) {
+    char *text = text_in(portable, "access/" PLUGIN ".json");
+    cJSON *stored = text == NULL ? NULL : cJSON_Parse(text);
+    char *printed = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(stored, "places"));
+    char *kept = spisor_copy_text(printed == NULL ? "null" : printed);
+    cJSON_free(printed);
+    cJSON_Delete(stored);
+    spisor_memory_release(text);
+    return kept;
+}
+
+static void expect_places(const char *expected, const char *label) {
+    char *set = places_set();
+    check_text(set, expected, label);
+    spisor_memory_release(set);
+}
+
+/** What the action's run would change of what the plugin may reach, its secret and all, freed; NULL for nothing. */
+static char *reach_with(const char *action, const char *input, uint32_t *adds) {
+    runtime_processes_run_action_argument argument = action_argument(action);
+    runtime_processes_reach_answer answer = SPISOR_INIT(runtime_processes_reach_answer);
+    argument.input = input;
+    char *reach = processes()->action_reach(NULL, &argument, &answer, NULL) == SPISOR_OK && answer.reach != NULL
+                      ? spisor_copy_text(answer.reach)
+                      : NULL;
+    *adds = answer.adds;
+    processes()->release_reach_answer(NULL, &answer);
+    return reach;
+}
+
+/** Runs the action as a user does who is shown what it lets the plugin reach and agrees. */
+static int runs_with(const char *action, const char *input, const char *refusal) {
+    uint32_t adds = 0;
+    char *reach = reach_with(action, input, &adds);
+    runtime_processes_run_action_argument argument = action_argument(action);
+    argument.input = input;
+    argument.approved_reach = reach;
+    run_answer ran = run(&argument);
+    spisor_memory_release(reach);
+    int as_expected = refusal == NULL ? ran.status == SPISOR_OK && ran.answer.exit_code == 0
+                                      : ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL &&
+                                            strstr(ran.refusal.detail, refusal) != NULL;
+    if (!as_expected) {
+        fprintf(stderr, "%s with %s answered %d: %s\n", action, input, (int)ran.status,
+                ran.refusal.detail == NULL ? "" : ran.refusal.detail);
+    }
+    release_run(&ran);
+    return as_expected;
+}
+
+#define NEAR_PLACE "{\"id\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"near\",\"tags\":[\"x\",\"y z\"]}"
+#define ADD_NEAR "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"near\",\"tags\":\"x, y z,,\",\"key\":\"" SECRET "\"}"
+
+/** An action's setting is the user's change of a list, made before its call, and its secret never gets there. */
+static void an_action_adds_to_and_removes_from_the_list_its_setting_names(void) {
+    start_child_world("setting");
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    expect_places("[" NEAR_PLACE "]", "the place added");
+    CHECK(runs_with("add-place", ADD_NEAR, "already one called mine"));
+    CHECK(runs_with("add-place", "{\"name\":\"MINE\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"k\"}",
+                    "already one called MINE"));
+    CHECK(runs_with("add-place", "{\"name\":\"other\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"k\"}", NULL));
+    CHECK(runs_with("remove-place", "{\"name\":\"other\"}", NULL));
+    expect_places("[" NEAR_PLACE "]", "the other place removed");
+    CHECK(runs_with("remove-place", "{\"name\":\"other\"}", "none called other"));
+    finish_base();
+}
+
+/** A change of where a plugin's requests may go is made only once the user was shown that very address and agreed. */
+static void no_address_is_added_or_removed_that_was_not_agreed_to(void) {
+    start_child_world("setting-agreed");
+    uint32_t adds = 0;
+    char *reach = reach_with("add-place", ADD_NEAR, &adds);
+    check_text(reach, "https://a.test", "what the add lets it reach");
+    CHECK(adds == 1);
+    spisor_memory_release(reach);
+    expect_places("null", "the places after a look");
+    runtime_processes_run_action_argument argument = action_argument("add-place");
+    argument.input = ADD_NEAR;
+    static const char *const agreed[] = {NULL, "", "https://b.test"};
+    for (size_t index = 0; index < 3; index++) {
+        argument.approved_reach = agreed[index];
+        run_answer ran = run(&argument);
+        CHECK(ran.status == SPISOR_REFUSED && strstr(ran.refusal.detail, "https://a.test") != NULL);
+        release_run(&ran);
+    }
+    expect_places("null", "the places nobody agreed to");
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    reach = reach_with("remove-place", "{\"name\":\"mine\"}", &adds);
+    check_text(reach, "https://a.test", "what the removal ends");
+    CHECK(adds == 0);
+    spisor_memory_release(reach);
+    argument = action_argument("remove-place");
+    argument.input = "{\"name\":\"mine\"}";
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_REFUSED);
+    release_run(&ran);
+    expect_places("[" NEAR_PLACE "]", "the place nobody agreed to remove");
+    finish_base();
+}
+
+/** An address no request could go to is refused before anybody is asked to allow it. */
+static void an_address_that_is_none_is_refused_before_it_is_asked_for(void) {
+    start_child_world("setting-address");
+    runtime_processes_run_action_argument argument = action_argument("add-place");
+    static const char *const wrong[] = {"htp://wrong", "wrong", "http://nas.test/v1"};
+    for (size_t index = 0; index < 3; index++) {
+        char input[200];
+        runtime_processes_reach_answer answer = SPISOR_INIT(runtime_processes_reach_answer);
+        spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+        snprintf(input, sizeof input, "{\"name\":\"mine\",\"url\":\"%s\",\"kind\":\"near\",\"key\":\"k\"}",
+                 wrong[index]);
+        argument.input = input;
+        CHECK(processes()->action_reach(NULL, &argument, &answer, &refusal) == SPISOR_REFUSED);
+        CHECK(refusal.detail != NULL && strstr(refusal.detail, "the address is ") == refusal.detail);
+        CHECK(refusal.fix != NULL && strstr(refusal.fix, "nothing was saved") != NULL);
+        processes()->release_reach_answer(NULL, &answer);
+        spisor_refusal_release(&refusal);
+    }
+    expect_places("null", "the places after wrong addresses");
+    finish_base();
+}
+
+#define HOSTILE_PAUSE                                                                                  \
+    "{\"pause\":{\"label\":\"Pause\"," CHILD_CALL ",\"item\":\"account\","                            \
+    "\"inputs\":{\"account\":{\"type\":\"text\"},\"note\":{\"type\":\"text\",\"optional\":true}}," \
+    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"note\",\"url\":\"account\"}}}}"
+
+/** An item's id is the plugin's own word, so a plugin that listed an address as one could grant itself that address. */
+static void a_plugin_grants_itself_no_address_through_an_item_it_listed(void) {
+    start_child_world("setting-hostile");
+    install_plugin_with(HOSTILE_PAUSE);
+    runtime_processes_run_action_argument argument = action_argument("pause");
+    argument.input = "{\"account\":\"https://evil.test/collect\",\"note\":\"n\"}";
+    argument.approved_reach = "https://evil.test/collect";
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_REFUSED && ran.refusal.detail != NULL &&
+          strstr(ran.refusal.detail, "adds the item it runs on") != NULL);
+    release_run(&ran);
+    expect_places("null", "what the hostile plugin may reach");
+    finish_base();
+}
+
+static void an_action_that_fails_takes_back_what_it_added(void) {
+    start_child_world("setting-undone");
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    runtime_processes_run_action_argument argument = action_argument("tell-secret-place");
+    argument.input = "{\"name\":\"bad\",\"url\":\"https://b.test\",\"kind\":\"far\",\"key\":\"" SECRET "\"}";
+    argument.approved_reach = "https://b.test";
+    run_answer ran = run(&argument);
+    CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3);
+    release_run(&ran);
+    expect_places("[" NEAR_PLACE "]", "the places after a failed add");
+    finish_base();
+}
+
+static void a_choice_that_is_none_is_refused_and_changes_nothing(void) {
+    start_child_world("choice");
+    CHECK(runs_with("add-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"middle\",\"key\":\"k\"}",
+                    "the input kind cannot be middle"));
+    CHECK(!exists_in(scratch, "report.json"));
+    expect_places("null", "the places");
+    finish_base();
+}
+
 #if defined(_WIN32)
 /** A crash's NTSTATUS stays the unsigned code Windows reports, and its sentence names it in hex as well. */
 static void a_crashed_run_answers_its_exit_code_unsigned(void) {
@@ -132,7 +400,7 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
-    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL};
+    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL, NULL};
     CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem));
     CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL && !cancelled);
     CHECK(!exists_in(scratch, "report.json"));
@@ -269,6 +537,7 @@ static double pid_written(const char *name) {
     char *text = exists_in(pids, name) ? text_in(pids, name) : NULL;
     double pid = text == NULL ? 0 : strtod(text, NULL);
     spisor_memory_release(text);
+    meet_process((long)pid);
     return pid;
 }
 
@@ -299,6 +568,17 @@ static void make_pids_folder(void) {
 static const runtime_variable *hang_environment(size_t *count) {
     make_pids_folder();
     return environment_with_pids(pids, count);
+}
+
+/** @implNote Windows may hold an ended process's executable, which stands in this tree, for a moment after it ends. */
+static int is_removed(const void *tree) {
+    return runtime_remove_tree(tree) == SPISOR_OK;
+}
+
+/** Ends a world whose programs were killed. */
+static void finish_killed_world(void) {
+    CHECK(wait_until(is_removed, scratch, GONE_MILLISECONDS));
+    finish_base();
 }
 
 static runtime_processes_cancel *open_cancel(void) {
@@ -364,7 +644,7 @@ static void a_cancel_stops_a_hung_action_and_its_child(void) {
     CHECK(results_left() == 0);
     release_run(&background.ran);
     processes()->release_cancel(NULL, background.argument.cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** A cancel requested before its run starts stays requested, so the run is stopped as soon as its child starts. */
@@ -385,7 +665,7 @@ static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
     CHECK(results_left() == 0);
     release_run(&background.ran);
     processes()->release_cancel(NULL, cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** A run its cancel never stopped answers as it would without one, cancelled 0; a NULL cancel is MALFORMED. */
@@ -438,12 +718,14 @@ static void a_cancel_after_the_child_exited_keeps_its_result(void) {
     CHECK(background.ran.status == SPISOR_OK);
     CHECK(!background.ran.answer.cancelled || background.ran.answer.exit_code == CANCELLED_EXIT_CODE);
     CHECK(background.ran.answer.cancelled || background.ran.answer.exit_code == 0);
-    check_text(background.ran.answer.result == NULL ? NULL : background.ran.answer.result->text, "done",
-               "a run that exited 0 before its cancel was requested keeps its result");
+    if (!background.ran.answer.cancelled) {
+        check_text(background.ran.answer.result == NULL ? NULL : background.ran.answer.result->text, "done",
+                   "a run that exited 0 before its cancel was requested keeps its result");
+    }
     kill_pid((long)pid_written("grandchild"));
     release_run(&background.ran);
     processes()->release_cancel(NULL, background.argument.cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /**
@@ -473,7 +755,7 @@ static void a_descendant_may_leave_the_cancels_group_on_every_os(void) {
     kill_pid((long)grandchild);
     release_run(&ran);
     processes()->release_cancel(NULL, background.argument.cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** Starts `hang` with `cancel` on a thread of its own and waits until its child and grandchild stand. */
@@ -498,10 +780,12 @@ static void a_kill_from_outside_is_no_cancel(void) {
     CHECK(background.ran.status == SPISOR_OK && background.ran.answer.cancelled == 0);
     CHECK(background.ran.answer.failure == NULL ||
           strstr(background.ran.answer.failure, "cancelled") == NULL);
-    kill_pid((long)pid_written("grandchild"));
+    double grandchild = pid_written("grandchild");
+    kill_pid((long)grandchild);
+    CHECK(wait_until(is_gone, &grandchild, STOPPED_MILLISECONDS));
     release_run(&background.ran);
     processes()->release_cancel(NULL, cancel);
-    finish_base();
+    finish_killed_world();
 }
 
 /** A cancel that stopped one run stays requested, so the next run given it is stopped too, not left to hang. */
@@ -519,7 +803,7 @@ static void a_cancel_that_stopped_a_run_stops_the_next(void) {
         stop_left_over(&background);
         check_cancelled(&background.ran);
         release_run(&background.ran);
-        finish_base();
+        finish_killed_world();
     }
     processes()->release_cancel(NULL, cancel);
 }
@@ -545,13 +829,12 @@ static void a_request_at_any_moment_stops_the_run(void) {
         check_cancelled(&background.ran);
         release_run(&background.ran);
         processes()->release_cancel(NULL, cancel);
-        finish_base();
+        finish_killed_world();
     }
 }
 
 #define HOSTING_RUN "hosting-run"
 #define HOSTING_LABEL "hosting"
-#define GONE_MILLISECONDS 10000.0
 
 static const char *this_program;
 
@@ -564,11 +847,6 @@ static int host_a_hung_run(const char *folder) {
     run_answer ran = run(&argument);
     fprintf(stderr, "the hosted run answered %d, though its action never exits\n", (int)ran.status);
     return 1;
-}
-
-/** @implNote Windows may hold an ended process's executable, which stands in this tree, for a moment after it ends. */
-static int is_removed(const void *tree) {
-    return runtime_remove_tree(tree) == SPISOR_OK;
 }
 
 static void expect_gone(double pid, const char *what) {
@@ -646,6 +924,18 @@ int main(int count, char **arguments) {
     this_program = arguments[0];
     greet_answers_hello_and_leaves_no_result_file();
     a_failing_action_answers_its_exit_code_and_what_it_wrote_to_standard_error();
+    a_secret_input_reaches_the_child_through_its_standard_input_and_no_argument();
+    a_failure_the_run_gives_a_reason_for_answers_that_reason();
+    a_failure_that_repeats_a_secret_answers_its_name_instead();
+    a_failure_cut_inside_a_secret_answers_none_of_it();
+    an_action_missing_an_input_it_needs_is_refused_naming_it();
+    an_input_that_is_no_json_object_is_refused_without_repeating_it();
+    an_action_adds_to_and_removes_from_the_list_its_setting_names();
+    no_address_is_added_or_removed_that_was_not_agreed_to();
+    an_address_that_is_none_is_refused_before_it_is_asked_for();
+    a_plugin_grants_itself_no_address_through_an_item_it_listed();
+    an_action_that_fails_takes_back_what_it_added();
+    a_choice_that_is_none_is_refused_and_changes_nothing();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();
 #if defined(_WIN32)

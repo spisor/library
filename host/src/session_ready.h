@@ -5,13 +5,6 @@
 #include "host_context.h"
 
 /**
- * The environment the session host of host_id, running as pid, publishes once it is ready, an object of
- * strings and empty when it has nothing to publish; NULL with *refusal set when it publishes a refusal or
- * is not ready in time. A record an earlier run of the host left, naming another pid, is waited past.
- */
-cJSON *host_await_session_environment(const host_context *context, const char *host_id, double pid, cJSON **refusal);
-
-/**
  * A copy of base with every variable of published set over it, the published value winning; NULL when
  * memory runs out.
  *
@@ -31,5 +24,13 @@ cJSON *host_overlay_environment(const cJSON *base, const cJSON *published);
  */
 cJSON *host_application_environment(const cJSON *base, const cJSON *published, const cJSON *models,
                                     const cJSON *standard);
+
+/**
+ * Whether environment, one host_application_environment answered for published, hands the application the front door's
+ * placeholder, as it does to one without a login of its own.
+ *
+ * @implNote Read from what the launch decided and not decided once more, so the two never disagree.
+ */
+int host_is_handed_placeholder(const cJSON *environment, const cJSON *published, const cJSON *standard);
 
 #endif

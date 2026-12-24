@@ -15,8 +15,15 @@
  */
 typedef struct runtime_http_transfer runtime_http_transfer;
 
-/** Whether a url a redirect leads to may be followed; asked on the transfer's thread. */
-typedef int (*runtime_http_reachable)(void *context, const char *url);
+/** What is said of a url a redirect leads to: followed, or refused by the plugin's access or for the route it would pass. */
+typedef enum runtime_http_hop {
+    RUNTIME_HTTP_HOP_FOLLOWED,
+    RUNTIME_HTTP_HOP_NOT_NAMED,
+    RUNTIME_HTTP_HOP_PAST_ROUTE
+} runtime_http_hop;
+
+/** Judges a url a redirect leads to; asked on the transfer's thread. */
+typedef runtime_http_hop (*runtime_http_reachable)(void *context, const char *url);
 
 /**
  * Copies a request whose shape was checked, all of it, so everything after reads the copy and never the caller's
@@ -43,7 +50,7 @@ const char *runtime_http_transfer_proxy(const runtime_http_transfer *transfer);
 
 /**
  * Starts a prepared transfer on a thread of its own and waits for the response's head; every redirect is followed
- * only where `reachable` allows. The copied cancel, when the request named one, serves this transfer until it is freed.
+ * only where `reachable` says so. The copied cancel, when the request named one, serves this transfer until it is freed.
  *
  * @return OK with the transfer running; MALFORMED for a cancel serving another transfer; REFUSED for a cancel already
  * cancelled or cancelled while waiting, saying so, for a transfer ended before or while it waited, and for one that

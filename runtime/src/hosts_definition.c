@@ -18,6 +18,10 @@
 #include "updates_definition.h"
 #include "json_members.h"
 
+#define UNCARRIED_DETAIL                                                                                          \
+    "hosts' start planned calls into another layer of the session, which its answer does not carry, so the plugins " \
+    "making them would find no provider"
+#define UNCARRIED_FIX "run the layer with its language-host program, which weivel.host's start hands them"
 #define HEADER "the hosts header"
 #define REGISTER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_register_argument, environment_count)
 #define REGISTER_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_install_register_loader_answer, storage)
@@ -462,7 +466,19 @@ static spisor_status fill_start(const cJSON *answered, runtime_hosts_start_answe
     return status;
 }
 
-/** Starts the host, and when the answer cannot be filled removes the run record the start wrote. */
+/** Whether the start planned a crossing into another layer that a consumer has no other provider for. */
+static int must_cross(const cJSON *answered) {
+    const cJSON *plan = cJSON_GetObjectItemCaseSensitive(answered, "plan");
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(plan, "crossings"),
+                                                         "required"));
+}
+
+/**
+ * Starts the host, and when the answer cannot be filled removes the run record the start wrote.
+ *
+ * @implNote The answer holds no crossings, so a start whose plugins cannot do without them is refused rather than run
+ * without its caller knowing.
+ */
 static spisor_status serve_start(const runtime_hosts_start_argument *argument, runtime_hosts_start_answer *answer,
                                  spisor_refusal *refusal) {
     cJSON *operation_refusal = NULL;
@@ -481,6 +497,11 @@ static spisor_status serve_start(const runtime_hosts_start_argument *argument, r
     cJSON_Delete(call);
     if (answered == NULL) {
         return runtime_refuse_json(refusal, operation_refusal);
+    }
+    if (must_cross(answered)) {
+        runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(answered, "plan"));
+        cJSON_Delete(answered);
+        return spisor_refuse_as(refusal, SPISOR_REFUSED, UNCARRIED_DETAIL, UNCARRIED_FIX);
     }
     status = fill_start(answered, answer);
     if (status != SPISOR_OK) {
@@ -601,7 +622,7 @@ static spisor_status layer_start(void *context, const runtime_hosts_layer_start_
     }
     runtime_hosts_layer_start_request request = {environment,      argument->loader_id, argument->mode,
                                                  argument->plugin, argument->action,    argument->input,
-                                                 result_of(argument)};
+                                                 result_of(argument), 0};
     answered = runtime_hosts_layer_start(&request, &operation_refusal);
     cJSON_Delete(environment);
     return runtime_serve_answered(answered, operation_refusal, fill_layer_start, answer, LAYER_START_ANSWER_SHAPE,

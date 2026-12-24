@@ -5,6 +5,7 @@
 #include "catalog_time.h"
 #include "definition_support.h"
 #include "file_times.h"
+#include "held_secrets.h"
 #include "log.h"
 #include "log_writer.h"
 #include "plugin_scope.h"
@@ -166,7 +167,12 @@ static spisor_status write_kept(runtime_plugin_scope *scope, uint32_t level, con
     if (status != SPISOR_OK) {
         return status;
     }
-    entry = new_entry(scope, level, message, fields_line);
+    char *told = runtime_text_without_held_secrets(message);
+    char *told_fields = fields_line == NULL ? NULL : runtime_text_without_held_secrets(fields_line);
+    int hidden = told != NULL && (fields_line == NULL || told_fields != NULL);
+    entry = hidden ? new_entry(scope, level, told, told_fields) : NULL;
+    spisor_memory_release(told_fields);
+    spisor_memory_release(told);
     cJSON_free(fields_line);
     return entry == NULL ? SPISOR_OUT_OF_MEMORY : hand_off(entry, refusal);
 }

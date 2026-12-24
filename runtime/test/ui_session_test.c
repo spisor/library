@@ -446,6 +446,32 @@ static void the_groups_split_the_catalog_by_what_runs_and_what_is_cached(void) {
     finish_session_home(&home);
 }
 
+static int is_switched_off(const spisor_value *rows, size_t index) {
+    const spisor_value *off = spisor_value_member(&rows->items[index], "switchedOff", strlen("switchedOff"));
+    return off != NULL && off->kind == SPISOR_VALUE_BOOLEAN && off->boolean;
+}
+
+/** One the user switched off has to be found again, with its name, though no catalog lists it any more. */
+static void a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists(void) {
+    static const char *const manifests[2] = {ALPHA, BETA};
+    session_home home;
+    cJSON *refusal = NULL;
+    cJSON *disabled = cJSON_CreateFalse();
+    cJSON *index = parsed("{\"format\": 2, \"items\": {}}");
+    lay_out_session_home(&home, "switched-off", LOADER, manifests, 2, NULL);
+    CHECK(runtime_set_ecosystem_setting(home.home.answer.home, home.places.portable, "plugins.beta.enabled", disabled,
+                                        RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal));
+    write_catalog_index(index);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.detected->count == 1);
+    check_text(row_id(home.answer.detected, 0), "beta", "the plugin switched off");
+    CHECK(is_switched_off(home.answer.detected, 0));
+    cJSON_Delete(index);
+    cJSON_Delete(disabled);
+    cJSON_Delete(refusal);
+    finish_session_home(&home);
+}
+
 static void expect_both_plugins_answered(const session_home *home, const char *label) {
     if (home->status != SPISOR_OK || home->answer.plugin_count != 2) {
         fprintf(stderr, "%s: expected both plugins, got status %d, %zu plugins and \"%s\"\n", label, (int)home->status,
@@ -487,6 +513,99 @@ static void a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_pl
     spisor_memory_release(directory);
     spisor_memory_release(standard);
     finish_session_home(&home);
+}
+
+static void write_standard(const session_home *home, const char *standard) {
+    char *path = runtime_joined(home->places.cache, "bundles/" LOADER "/1.0.0/host.json");
+    char *directory = runtime_joined(home->places.cache, "bundles/" LOADER "/1.0.0");
+    CHECK(spisor_make_directories(directory) == SPISOR_OK);
+    write_text(path, standard);
+    spisor_memory_release(directory);
+    spisor_memory_release(path);
+}
+
+#define DOOR(shape)                                                                                                     \
+    "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"settings\": {\"routes.map\": {\"type\": "  \
+    "\"structured\"" shape "}}, \"frontDoor\": {\"modelMap\": \"setting:routes.map\"}}"
+#define MODEL_FIELDS "{\"fields\": {\"provider\": \"text\"}, \"required\": [\"provider\"]}"
+#define OWN_FIELDS "{\"fields\": {\"ownLogin\": \"on\"}, \"required\": [\"ownLogin\"]}"
+#define PROXY_STANDARD                                                                                             \
+    "{\"application\": {\"label\": \"An App\", \"proxy\": {\"providerCapability\": \"some.provider\", "              \
+    "\"ownLogin\": {\"label\": \"Your app login\", \"variables\": []}, "                                            \
+    "\"modelVariables\": {\"tiers\": [\"big\", \"small\"], \"window\": {\"compaction\": {}}}}}, "                 \
+    "\"plugins\": [\"door\"]}"
+
+/** The login is offered only where the front door's map can hold it, since choosing it is refused elsewhere. */
+static void the_own_login_is_named_only_where_the_front_door_takes_it(void) {
+    static const char *const doors[3] = {DOOR(""), DOOR(", \"shape\": {\"record\": {\"list\": " MODEL_FIELDS "}}"),
+                                         DOOR(", \"shape\": {\"record\": {\"list\": {\"any\": [" OWN_FIELDS ", " MODEL_FIELDS
+                                              "]}}}")};
+    for (int index = 0; index < 3; index++) {
+        session_home home;
+        char label[32];
+        snprintf(label, sizeof label, "own-login-%d", index);
+        lay_out_session_home(&home, label, LOADER, &doors[index], 1, NULL);
+        write_standard(&home, PROXY_STANDARD);
+        open_session(&home, LOADER);
+        const runtime_ui_session_loader *loader = home.answer.loader;
+        CHECK(home.status == SPISOR_OK && loader != NULL && (loader->own_login != NULL) == (index == 2));
+        finish_session_home(&home);
+    }
+}
+
+/** What an application is called, who provides its models and where its slots are mapped is its loader's to say. */
+static void a_loader_answers_its_application_and_where_its_models_are_mapped(void) {
+    static const char *const manifests[2] = {ALPHA, DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
+    session_home home;
+    lay_out_session_home(&home, "loader-facts", LOADER, manifests, 2, NULL);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.loader == NULL);
+    write_standard(&home, PROXY_STANDARD);
+    open_session(&home, LOADER);
+    const runtime_ui_session_loader *loader = home.answer.loader;
+    CHECK(home.status == SPISOR_OK && loader != NULL);
+    if (loader != NULL) {
+        check_text(loader->application, "An App", "the application");
+        check_text(loader->provider_capability, "some.provider", "the provider capability");
+        check_text(loader->front_door, "door", "the front door");
+        check_text(loader->model_map, "routes.map", "the setting of the model map");
+        check_text(loader->own_login, "Your app login", "the application's own login");
+        CHECK(loader->is_shortened == 1);
+        CHECK(loader->slot_count == 2 && strcmp(loader->slots[1], "small") == 0);
+    }
+    write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"alpha\"]}");
+    open_session(&home, LOADER);
+    loader = home.answer.loader;
+    CHECK(loader != NULL && loader->provider_capability == NULL && loader->front_door == NULL &&
+          loader->model_map == NULL && loader->own_login == NULL && loader->slot_count == 0 &&
+          loader->is_shortened == 0);
+    finish_session_home(&home);
+}
+
+#define ASKING_DOOR(consumed)                                                                                       \
+    "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"capabilities\": {\"consumes\": [" consumed "]}}"
+
+static void expect_capability(const char *label, const char *door, const char *expected) {
+    const char *const manifests[1] = {door};
+    session_home home;
+    lay_out_session_home(&home, label, LOADER, manifests, 1, NULL);
+    write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"door\"]}");
+    open_session(&home, LOADER);
+    const runtime_ui_session_loader *loader = home.answer.loader;
+    CHECK(home.status == SPISOR_OK && loader != NULL);
+    const char *answered = loader == NULL ? NULL : loader->provider_capability;
+    if ((answered == NULL) != (expected == NULL) || (expected != NULL && strcmp(answered, expected) != 0)) {
+        fprintf(stderr, "%s: answered %s\n", label, answered == NULL ? "(none)" : answered);
+        check_failures++;
+    }
+    finish_session_home(&home);
+}
+
+/** An application a plugin of its own serves declares no proxy, and its front door still says what it takes. */
+static void a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes(void) {
+    expect_capability("door-one", ASKING_DOOR("\"some.provider\""), "some.provider");
+    expect_capability("door-two", ASKING_DOOR("\"some.provider\", \"some.other\""), NULL);
+    expect_capability("door-none", ASKING_DOOR(""), NULL);
 }
 
 /**
@@ -550,6 +669,10 @@ int main(void) {
     a_loader_requiring_no_plugin_over_two_languages_answers_its_plugins();
     a_loader_whose_first_required_plugin_no_catalog_lists_answers_its_plugins();
     answers_malformed_for_places_that_are_not_absolute_and_a_loader_that_is_no_host_id();
+    a_loader_answers_its_application_and_where_its_models_are_mapped();
+    the_own_login_is_named_only_where_the_front_door_takes_it();
+    a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists();
+    a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes();
     no_color_follows_a_no_color_that_is_set_and_not_empty();
     an_environment_naming_a_variable_twice_is_malformed();
     return check_summary("ui_session_test");

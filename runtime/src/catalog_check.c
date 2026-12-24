@@ -244,6 +244,24 @@ static int check_string(checker *check, const cJSON *value) {
     return cJSON_IsString(value) ? 1 : fail_type(check, "string");
 }
 
+static int check_strings(checker *check, const cJSON *value) {
+    int index = 0;
+    if (!cJSON_IsArray(value)) {
+        return fail_type(check, "array");
+    }
+    for (const cJSON *entry = value->child; entry != NULL; entry = entry->next, index++) {
+        char key[24];
+        snprintf(key, sizeof key, "%d", index);
+        size_t before = enter(check, key);
+        int valid = check_string(check, entry);
+        leave(check, before);
+        if (!valid) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int check_length(checker *check, const cJSON *value, runtime_catalog_bound_index index) {
     if (!check_string(check, value)) {
         return 0;
@@ -485,6 +503,8 @@ static const runtime_catalog_property_rule ITEM_PROPERTIES[] = {{"kind", check_k
                                                                 {"versions", check_versions},
                                                                 {"latest", check_latest},
                                                                 {"application", check_application},
+                                                                {"displayName", check_string},
+                                                                {"provides", check_strings},
                                                                 {"installMethod", check_install_method},
                                                                 {"runtime", check_runtime},
                                                                 {"language", check_language},

@@ -8,6 +8,7 @@
 #include "runtime/http.h"
 #include "runtime/routes.h"
 #include "runtime/secrets.h"
+#include "runtime/session.h"
 #include "scope_host.h"
 #include "scope_manifest.h"
 #include "spisor/status.h"
@@ -46,7 +47,7 @@ typedef struct runtime_scope_calls {
 
 /**
  * One plugin's scope, which the scope's `storage` holds: the definitions it answers, each with this scope as its
- * `context`, the further services `services` lists, `service_count` of them (its `http`, and its `routes` when the
+ * `context`, the further services `services` lists, `service_count` of them (its `http`, its `session`, and its `routes` when the
  * plugin's access grants routes), and what they read. Nothing in it but `references`,
  * `responses` and `calls`, which their locks guard, changes after the open, so every operation reads it from any
  * thread.
@@ -70,7 +71,8 @@ typedef struct runtime_plugin_scope {
     weivel_standard_log log;
     runtime_http http;
     runtime_routes routes;
-    weivel_standard_scope_service services[2];
+    runtime_session session;
+    weivel_standard_scope_service services[3];
     size_t service_count;
     runtime_scope_responses responses;
     runtime_scope_calls calls;
@@ -175,6 +177,12 @@ void runtime_scope_http_fill(runtime_plugin_scope *scope);
 
 /** Ends every response of the scope's `http` still open, waiting until each stopped; NULL does nothing. */
 void runtime_scope_http_end(runtime_plugin_scope *scope);
+
+/** The scope's `session` (runtime/session.h), listed under RUNTIME_SESSION_SERVICE. */
+void runtime_scope_session_fill(runtime_plugin_scope *scope);
+
+/** runtime's description of runtime_session, which weivel-describe writes from include/runtime/session.h. */
+const weivel_standard_description *runtime_session_description(void);
 
 /** runtime's description of runtime_http, which weivel-describe writes from include/runtime/http.h. */
 const weivel_standard_description *runtime_http_description(void);

@@ -1,8 +1,10 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
 
+#include "absent_applications.h"
 #include "application_choices.h"
 #include "host_options.h"
+#include "npm_shim.h"
 #include "terminal_question.h"
 #include "windows_command.h"
 
@@ -169,6 +171,152 @@ static void doubles_a_run_of_backslashes_before_a_quote_and_at_the_end(void) {
     cJSON_Delete(ending);
 }
 
+#define SHIM_HEAD                                                                                                     \
+    "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"
+#define SHIM_CHOICE(beside, on_path)                                                                                  \
+    "\r\nIF EXIST \"%dp0%\\" beside "\" (\r\n  SET \"_prog=%dp0%\\" beside "\"\r\n) ELSE (\r\n  SET \"_prog=" on_path      \
+    "\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\n"
+#define SHIM_START "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\" "
+#define SHIM_TARGET "\"%dp0%\\node_modules\\npm\\bin\\npm-cli.js\""
+
+static void expect_text_or_none(const char *actual, const char *expected, const char *label) {
+    if (expected != NULL) {
+        check_text(actual, expected, label);
+    } else {
+        CHECK(actual == NULL);
+    }
+}
+
+static void expect_shim(const char *text, const char *interpreter, const char *options, const char *target) {
+    host_npm_shim shim;
+    int out_of_memory = 0;
+    CHECK(host_read_npm_shim(text, &shim, &out_of_memory) && !out_of_memory);
+    expect_text_or_none(shim.interpreter, interpreter, "the interpreter");
+    expect_json(shim.options, options, "its options");
+    check_text(shim.target, target, "the target");
+    host_free_npm_shim(&shim);
+}
+
+static void reads_the_program_and_target_of_the_shims_npm_writes(void) {
+    expect_shim(SHIM_HEAD "\"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe\"   %*\r\n", NULL, "[]",
+                "node_modules\\@opencode\\cli\\bin\\opencode.exe");
+    expect_shim(SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START " " SHIM_TARGET " %*\r\n", "node", "[]",
+                "node_modules\\npm\\bin\\npm-cli.js");
+    expect_shim(SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "--no-warnings --stack-size=9 " SHIM_TARGET " %*",
+                "node", "[\"--no-warnings\",\"--stack-size=9\"]", "node_modules\\npm\\bin\\npm-cli.js");
+}
+
+static void takes_no_other_batch_file_for_an_npm_shim(void) {
+    static const char *const others[] = {
+        "",
+        "@node \"%~dp0app.js\" %*\r\n",
+        SHIM_HEAD,
+        SHIM_HEAD "\"%dp0%\\app.exe\" --flag %*\r\n",
+        SHIM_HEAD "\"%dp0%\\app.exe\"   %*\r\necho done\r\n",
+        SHIM_HEAD "\"%dp0%\\%APP%.exe\"   %*\r\n",
+        SHIM_HEAD "@SET NODE_ENV=production\r\n" SHIM_CHOICE("node.exe", "node") SHIM_START " " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("cmd.exe", "cmd") SHIM_START "/c " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("CMD.exe", "CMD") SHIM_START " " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("node.exe", "bun") SHIM_START " " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "--title=%APP% " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "a&b " SHIM_TARGET " %*\r\n",
+        SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START " " SHIM_TARGET "\r\n",
+    };
+    for (size_t index = 0; index < sizeof others / sizeof *others; index++) {
+        host_npm_shim shim;
+        int out_of_memory = 0;
+        int read = host_read_npm_shim(others[index], &shim, &out_of_memory);
+        if (read || out_of_memory) {
+            fprintf(stderr, "batch file %zu was read as an npm shim\n", index);
+            check_failures++;
+            host_free_npm_shim(&shim);
+        }
+    }
+}
+
+#if defined(_WIN32)
+static int same_path(const char *left, const char *right) {
+    for (; left != NULL && *left != 0 && *right != 0; left++, right++) {
+        if (*left != *right && !(*left == '\\' && *right == '/')) {
+            return 0;
+        }
+    }
+    return left != NULL && *left == *right;
+}
+
+/** The start the shim with an interpreter makes with node on PATH in search, and beside it when stands_beside. */
+static void expect_interpreter_start(const char *label, int stands_beside, const char *found_as, const char *expected) {
+    char folder[1200];
+    snprintf(folder, sizeof folder, "%s/%s", scratch, label);
+    write_in(folder, "shim/tool.cmd", SHIM_HEAD SHIM_CHOICE("node.exe", "node") SHIM_START "--flag " SHIM_TARGET " %*\r\n");
+    char on_path[64];
+    snprintf(on_path, sizeof on_path, "search/%s", found_as);
+    write_in(folder, on_path, "");
+    if (stands_beside) {
+        write_in(folder, "shim/node.exe", "");
+    }
+    char *batch = runtime_joined(folder, "shim/tool.cmd");
+    char *search = runtime_joined(folder, "search");
+    cJSON *environment = cJSON_CreateObject();
+    cJSON_AddStringToObject(environment, "Path", search);
+    cJSON *arguments = parsed("[\"first\\nsecond\"]");
+    int out_of_memory = 0;
+    cJSON *start = host_npm_shim_start(batch, arguments, environment, &out_of_memory);
+    CHECK(!out_of_memory);
+    if (expected == NULL) {
+        CHECK(start == NULL);
+    } else {
+        char *executable = runtime_joined(folder, expected);
+        char *target = runtime_joined(folder, "shim/node_modules/npm/bin/npm-cli.js");
+        const cJSON *passed = cJSON_GetObjectItemCaseSensitive(start, "arguments");
+        CHECK(same_path(text_at(start, "executable"), executable));
+        CHECK(cJSON_GetArraySize(passed) == 3);
+        check_text(cJSON_GetStringValue(cJSON_GetArrayItem(passed, 0)), "--flag", "the shim's option");
+        CHECK(same_path(cJSON_GetStringValue(cJSON_GetArrayItem(passed, 1)), target));
+        check_text(cJSON_GetStringValue(cJSON_GetArrayItem(passed, 2)), "first\nsecond", "the argument");
+        spisor_memory_release(target);
+        spisor_memory_release(executable);
+    }
+    cJSON_Delete(start);
+    cJSON_Delete(arguments);
+    cJSON_Delete(environment);
+    spisor_memory_release(search);
+    spisor_memory_release(batch);
+}
+
+static void starts_the_interpreter_beside_the_shim_else_on_the_path_and_none_that_is_a_batch_file(void) {
+    expect_interpreter_start("beside", 1, "node.exe", "shim/node.exe");
+    expect_interpreter_start("on-path", 0, "node.exe", "search/node.exe");
+    expect_interpreter_start("batch", 0, "node.cmd", NULL);
+    expect_interpreter_start("absent", 0, "deno.exe", NULL);
+}
+#endif
+
+static void expect_absence(const char *row_json, const char *message, const char *fix) {
+    cJSON *row = parsed(row_json);
+    int out_of_memory = 0;
+    cJSON *refusal = host_absence_of(row, &out_of_memory);
+    CHECK(!out_of_memory);
+    expect_text_or_none(text_at(refusal, "message"), message, "why the application is absent");
+    expect_text_or_none(text_at(refusal, "fix"), fix, "what to do about it");
+    cJSON_Delete(refusal);
+    cJSON_Delete(row);
+}
+
+static void says_why_an_application_is_absent_and_nothing_of_one_that_is_there_or_skipped(void) {
+    expect_absence("{\"id\":\"claude\",\"state\":\"missing\",\"flag\":\"--application claude=npm\"}",
+                   "claude is not installed and was not found",
+                   "install it yourself, or run install again with --application claude=npm");
+    expect_absence("{\"id\":\"claude\",\"state\":\"unavailable\"}", "claude is not installed, and nothing here can install it",
+                   "install it yourself, then run install again");
+    expect_absence("{\"id\":\"claude\",\"state\":\"failed\",\"unavailable\":[{\"method\":\"npm\",\"message\":\"npm said no\","
+                   "\"fix\":\"ask npm\"}]}",
+                   "claude could not be installed: npm said no", "ask npm");
+    expect_absence("{\"id\":\"claude\",\"state\":\"skipped\"}", NULL, NULL);
+    expect_absence("{\"id\":\"claude\",\"state\":\"detected\"}", NULL, NULL);
+    expect_absence("{\"id\":\"claude\",\"state\":\"installed\"}", NULL, NULL);
+}
+
 static void reads_options_given_both_ways_and_refuses_an_unknown_one_or_a_missing_value(void) {
     char *given[] = {"--catalog", "one", "--plugin=a", "--plugin", "b"};
     host_option options[2] = {{"catalog", NULL}, {"plugin", NULL}};
@@ -208,6 +356,12 @@ int main(void) {
     runs_a_batch_file_through_the_command_shell_with_each_argument_escaped_for_both_parses();
     escapes_a_quote_and_a_trailing_backslash_as_cross_spawn_does();
     doubles_a_run_of_backslashes_before_a_quote_and_at_the_end();
+    reads_the_program_and_target_of_the_shims_npm_writes();
+    takes_no_other_batch_file_for_an_npm_shim();
+#if defined(_WIN32)
+    starts_the_interpreter_beside_the_shim_else_on_the_path_and_none_that_is_a_batch_file();
+#endif
+    says_why_an_application_is_absent_and_nothing_of_one_that_is_there_or_skipped();
     reads_options_given_both_ways_and_refuses_an_unknown_one_or_a_missing_value();
     CHECK(runtime_remove_tree(scratch) == SPISOR_OK);
     return check_summary("command_line_test");

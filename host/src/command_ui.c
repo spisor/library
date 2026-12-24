@@ -7,6 +7,7 @@
 #include "host_output.h"
 #include "host_references.h"
 #include "host_service.h"
+#include "interface_run.h"
 #include "interface_start.h"
 #include "process_start.h"
 #include "terminal_question.h"
@@ -69,9 +70,12 @@ static int run_in_terminal(const cJSON *start) {
 
 static int start_interface(const host_context *context, const ui_request *request) {
     cJSON *refusal = NULL;
-    int window = request->window || !host_terminal_attached();
-    cJSON *start = runtime_interface_start(context->environment, request->loader_id, window, &refusal);
-    int code = start == NULL ? host_refuse(refusal) : window ? start_window(context, start) : run_in_terminal(start);
+    runtime_interface_request asked = {request->loader_id, request->window || !host_terminal_attached(), NULL};
+    if (!asked.window && asked.loader_id != NULL) {
+        return host_run_interface(context, asked.loader_id, NULL, 0);
+    }
+    cJSON *start = runtime_interface_start(context->environment, &asked, NULL, &refusal);
+    int code = start == NULL ? host_refuse(refusal) : asked.window ? start_window(context, start) : run_in_terminal(start);
     cJSON_Delete(start);
     return code;
 }

@@ -6,7 +6,9 @@
 #include "check.h"
 #include "directory_tree.h"
 #include "cache_call.h"
+#include "file_times.h"
 #include "processes_call.h"
+#include "processes_ready.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 
@@ -160,7 +162,57 @@ static void it_replaces_the_record_of_an_earlier_pid(void) {
     runtime_remove_tree(state);
 }
 
+static void publish_planned_as(double pid) {
+    runtime_processes_publication publication = {state, HOST, pid, NULL, NULL, NULL, 1, NULL, NULL, 0};
+    cJSON *refusal = NULL;
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    cJSON_Delete(refusal);
+}
+
+/** A planned run is recorded, not serving, so whoever waits for it to be ready has no application to start yet. */
+static void it_waits_past_a_planned_record(void) {
+    fresh_state("planned");
+    publish_planned_as(7);
+    catalog_answer waited = await_ready("\"pid\":7,\"timeoutMilliseconds\":300");
+    CHECK(waited.status == SPISOR_REFUSED);
+    cJSON_Delete(publish("\"pid\":7,\"environment\":{\"A\":\"b\"}").tree);
+    catalog_answer ready = await_ready("\"pid\":7,\"timeoutMilliseconds\":2000");
+    CHECK(ready.status == SPISOR_OK);
+    check_text(text_at(value_at(ready.tree, "environment"), "A"), "b", "a ready record settles the wait");
+    cJSON_Delete(ready.tree);
+    cJSON_Delete(waited.tree);
+    runtime_remove_tree(state);
+}
+
+static cJSON *ready_record(void) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
+    return read_json_file(path);
+}
+
+/** Whoever reads the record next finds no layer, but why one could not serve stays for the launch that waits on it. */
+static void a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s(void) {
+    fresh_state("withdraw");
+    publish_planned_as(7);
+    runtime_withdraw_ready(state, HOST, 8);
+    cJSON *kept = ready_record();
+    CHECK(kept != NULL);
+    cJSON_Delete(kept);
+    runtime_withdraw_ready(state, HOST, 7);
+    char path[1100];
+    snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
+    CHECK(spisor_probe_file(path) == SPISOR_FILE_MISSING);
+    cJSON_Delete(publish("\"pid\":7,\"refused\":\"it broke\",\"fix\":\"mend it\"").tree);
+    runtime_withdraw_ready(state, HOST, 7);
+    kept = ready_record();
+    check_text(text_at(kept, "refused"), "it broke", "the refusal kept");
+    cJSON_Delete(kept);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
+    it_waits_past_a_planned_record();
+    a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s();
     it_writes_the_record_with_the_environment_it_publishes();
     it_answers_the_environment_published_for_the_pid_awaited();
     it_answers_an_empty_environment_for_a_host_with_nothing_to_publish();

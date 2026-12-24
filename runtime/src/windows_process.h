@@ -18,6 +18,16 @@ wchar_t *runtime_windows_command_line(const char *executable, const cJSON *argum
  */
 wchar_t *runtime_windows_environment_block(const cJSON *environment);
 
+/**
+ * CreateProcessW with these of its arguments, the rest unset, which answers an error where Windows would show one.
+ *
+ * @implNote By default a program that is no valid image has Windows show a dialog and the call wait for someone to close
+ * it. Only this thread's error mode is changed, and for the call alone, so the program is not started with another.
+ */
+int runtime_windows_create_process(const wchar_t *application, wchar_t *line, BOOL inherits, DWORD flags,
+                                   wchar_t *environment, const wchar_t *directory, STARTUPINFOW *startup,
+                                   PROCESS_INFORMATION *information);
+
 /** The null device, opened for reading and writing as an inheritable handle. */
 HANDLE runtime_windows_null_device(void);
 

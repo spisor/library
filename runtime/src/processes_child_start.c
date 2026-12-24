@@ -6,10 +6,17 @@
 #include <string.h>
 
 #include "action_cancel.h"
+#include "action_inputs.h"
+#include "action_manifest.h"
+#include "action_declaration.h"
+#include "action_setting.h"
+#include "exposed_input.h"
+#include "held_secrets.h"
 #include "hosts_layer_start.h"
 #include "json_service.h"
 #include "places.h"
 #include "process_run.h"
+#include "ready_inputs.h"
 #include "registry.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
@@ -23,6 +30,8 @@
 #define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
 #define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
+/** What of a character cut in two runtime_utf8_text drops at most. */
+#define LONGEST_CHARACTER_CUT 3
 
 static int is_same_text(const char *left, const char *right) {
     return left != NULL && right != NULL && strcmp(left, right) == 0;
@@ -40,11 +49,64 @@ static int places_agree(const runtime_child_action_request *request, cJSON **ref
     return agree;
 }
 
+/**
+ * What an action is given, `shown` on its run's command line as JSON and freed with cJSON_free, and `secrets`, an
+ * object handed over through a pipe, NULL for an action that takes none; and the plugin's `description` and the `input`
+ * without its secrets they were read from.
+ */
+typedef struct given_input {
+    char *shown;
+    cJSON *secrets;
+    cJSON *description;
+    cJSON *input;
+} given_input;
+
+static void free_given(given_input *given) {
+    cJSON_free(given->shown);
+    runtime_free_secrets(given->secrets);
+    cJSON_Delete(given->input);
+    cJSON_Delete(given->description);
+    memset(given, 0, sizeof *given);
+}
+
+/** Readies input as description declares it and moves its secrets into given; 0 with *refusal, or NULL out of memory. */
+static int take_secrets(const runtime_child_action_request *request, const cJSON *description, cJSON *input,
+                        given_input *given, cJSON **refusal) {
+    int out_of_memory = 0;
+    if (description != NULL) {
+        *refusal = runtime_missing_input_refusal(description, request->action, input, 1, &out_of_memory);
+    }
+    if (*refusal != NULL || out_of_memory ||
+        (description != NULL && !runtime_ready_inputs(description, request->action, input, refusal))) {
+        return 0;
+    }
+    int takes = description != NULL && runtime_takes_secrets(description, request->action);
+    given->secrets = takes ? runtime_take_secret_inputs(description, request->action, input) : NULL;
+    return description != NULL && (!takes || given->secrets != NULL);
+}
+
+/** Splits the request's input into given, for free_given; 0 with *refusal set, or with it NULL when memory runs out. */
+static int split_input(const runtime_child_action_request *request, given_input *given, cJSON **refusal) {
+    memset(given, 0, sizeof *given);
+    given->input = runtime_input_object(request->input, refusal);
+    given->description = given->input == NULL ? NULL
+                                              : runtime_installed_manifest(request->environment, request->loader_id,
+                                                                           request->plugin, refusal);
+    int split = given->input != NULL && take_secrets(request, given->description, given->input, given, refusal);
+    given->shown = split ? cJSON_PrintUnformatted(given->input) : NULL;
+    if (given->shown == NULL) {
+        free_given(given);
+        return 0;
+    }
+    return 1;
+}
+
 /** The one layer hosts.layer_start answers for the ACTION, its result written to result; NULL with *refusal. */
-static cJSON *action_layer(const runtime_child_action_request *request, const char *result, cJSON **refusal) {
+static cJSON *action_layer(const runtime_child_action_request *request, const char *input, const char *result,
+                           cJSON **refusal) {
     runtime_hosts_layer_start_request start = {request->environment, request->loader_id, RUNTIME_HOSTS_LAYER_ACTION,
-                                               request->plugin,      request->action,    request->input,
-                                               result};
+                                               request->plugin,      request->action,    input,
+                                               result,              0};
     cJSON *answer = runtime_hosts_layer_start(&start, refusal);
     cJSON *layer = cJSON_DetachItemFromArray(cJSON_GetObjectItemCaseSensitive(answer, "layers"), 0);
     cJSON_Delete(answer);
@@ -68,6 +130,29 @@ static void name_exit_code(char *sentence, size_t size, int64_t exit_code) {
 #else
     (void)written;
 #endif
+}
+
+/** *errors, freed, replaced by it without the secrets in it, NULL when there is none; 0 when memory runs out. */
+static int hide_secrets(char **errors, const cJSON *secrets) {
+    if (*errors == NULL || secrets == NULL) {
+        return 1;
+    }
+    int may_be_cut = strlen(*errors) >= RUNTIME_RUN_OUTPUT_LIMIT - LONGEST_CHARACTER_CUT;
+    char *hidden = may_be_cut ? runtime_cut_text_without(*errors, secrets) : runtime_text_without(*errors, secrets);
+    spisor_memory_release(*errors);
+    *errors = hidden;
+    return hidden != NULL;
+}
+
+/** Replaces *errors by the reason the failed run wrote to result, when it wrote one; 0 when memory runs out. */
+static int prefer_reason(char **errors, const char *result) {
+    int out_of_memory = 0;
+    char *reason = runtime_take_failure(result, &out_of_memory);
+    if (reason != NULL) {
+        spisor_memory_release(*errors);
+        *errors = reason;
+    }
+    return !out_of_memory;
 }
 
 /** errors without the blanks around it, else a sentence naming exit_code when nothing is left, freed; NULL out of memory. */
@@ -139,7 +224,8 @@ static cJSON *answer_of(int64_t exit_code, const char *text, const char *errors,
  * Runs the layer's start and answers what it did. The result file is removed whatever happened once the start was
  * attempted, since a child that ran may have written it before memory ran out.
  */
-static cJSON *run_layer(const cJSON *layer, const char *result, runtime_processes_cancel *cancel, cJSON **refusal) {
+static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *secrets, const runtime_secret_pipe *pipe,
+                        runtime_processes_cancel *cancel, cJSON **refusal) {
     int64_t exit_code = 1;
     int out_of_memory = 0;
     int cancelled = 0;
@@ -147,9 +233,12 @@ static cJSON *run_layer(const cJSON *layer, const char *result, runtime_processe
     char *problem = NULL;
     runtime_reported_run reported = {runtime_json_text(layer, "executable"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
-                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel};
+                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe};
     int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
-    char *text = runtime_take_result(result, ran && exit_code == 0 && !cancelled ? 0 : 1, &out_of_memory);
+    int failed = ran && exit_code != 0 && !cancelled;
+    char *text = failed ? NULL : runtime_take_result(result, ran && !cancelled ? 0 : 1, &out_of_memory);
+    out_of_memory = (failed && !prefer_reason(&errors, result)) || out_of_memory;
+    out_of_memory = !hide_secrets(&errors, secrets) || out_of_memory;
     cJSON *answer = NULL;
     if (!ran && problem != NULL) {
         *refusal = runtime_refusal(problem, RUNTIME_REINSTALL_FIX);
@@ -164,21 +253,82 @@ static cJSON *run_layer(const cJSON *layer, const char *result, runtime_processe
     return answer;
 }
 
+/** run_layer, handing the secrets given over in a pipe of its own. */
+static cJSON *run_given(const cJSON *layer, const char *result, const given_input *given,
+                        runtime_processes_cancel *cancel, cJSON **refusal) {
+    runtime_secret_pipe pipe;
+    if (given->secrets == NULL) {
+        return run_layer(layer, result, NULL, NULL, cancel, refusal);
+    }
+    if (!runtime_open_secret_pipe(given->secrets, &pipe, refusal)) {
+        return NULL;
+    }
+    cJSON *answer = run_layer(layer, result, given->secrets, &pipe, cancel, refusal);
+    runtime_close_secret_pipe(&pipe);
+    return answer;
+}
+
+static int did_fail(const cJSON *answer) {
+    return answer == NULL || cJSON_HasObjectItem(answer, "failure");
+}
+
+static runtime_action_change change_of(const runtime_child_action_request *request, const given_input *given) {
+    runtime_action_change change = {request->environment, request->loader_id, given->description, request->action,
+                                    given->input, request->approved_reach};
+    return change;
+}
+
+cJSON *runtime_processes_action_reach(const runtime_child_action_request *request, cJSON **refusal) {
+    given_input given;
+    char *reach = NULL;
+    *refusal = NULL;
+    if (!places_agree(request, refusal) || !split_input(request, &given, refusal)) {
+        return NULL;
+    }
+    runtime_action_change change = change_of(request, &given);
+    int adds = cJSON_HasObjectItem(runtime_action_setting(given.description, request->action), "add");
+    cJSON *answer = runtime_action_reach(&change, &reach, refusal) ? cJSON_CreateObject() : NULL;
+    if (answer != NULL && ((reach != NULL && cJSON_AddStringToObject(answer, "reach", reach) == NULL) ||
+                           cJSON_AddBoolToObject(answer, "adds", adds) == NULL)) {
+        cJSON_Delete(answer);
+        answer = NULL;
+    }
+    spisor_memory_release(reach);
+    free_given(&given);
+    return answer;
+}
+
+/** run_given once the setting the action declares was changed, a change it added taken back when the run failed. */
+static cJSON *run_changing(const runtime_child_action_request *request, const cJSON *layer, const char *result,
+                           const given_input *given, cJSON **refusal) {
+    runtime_action_change change = change_of(request, given);
+    if (!runtime_make_action_change(&change, refusal)) {
+        return NULL;
+    }
+    cJSON *answer = run_given(layer, result, given, request->cancel, refusal);
+    if (did_fail(answer)) {
+        runtime_undo_action_change(&change);
+    }
+    return answer;
+}
+
 /** The run's answer once its cancel, when it has one, is its own; NULL with *refusal set as the run refuses. */
 static cJSON *run_holding_cancel(const runtime_child_action_request *request, cJSON **refusal) {
     int out_of_memory = 0;
     char *result = NULL;
     cJSON *layer = NULL;
     cJSON *answer = NULL;
-    if (!places_agree(request, refusal)) {
+    given_input given;
+    if (!places_agree(request, refusal) || !split_input(request, &given, refusal)) {
         return NULL;
     }
     result = runtime_fresh_result_path(request->state, &out_of_memory);
     if (result == NULL && !out_of_memory) {
         *refusal = runtime_refusal(RUNTIME_UNNAMED_RESULT_MESSAGE, RUNTIME_UNNAMED_RESULT_FIX);
     }
-    layer = result == NULL ? NULL : action_layer(request, result, refusal);
-    answer = layer == NULL ? NULL : run_layer(layer, result, request->cancel, refusal);
+    layer = result == NULL ? NULL : action_layer(request, given.shown, result, refusal);
+    answer = layer == NULL ? NULL : run_changing(request, layer, result, &given, refusal);
+    free_given(&given);
     cJSON_Delete(layer);
     spisor_memory_release(result);
     return answer;

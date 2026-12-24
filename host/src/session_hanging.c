@@ -1,0 +1,92 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "session_hanging.h"
+
+#include <math.h>
+#include <stdio.h>
+
+#include "file_times.h"
+#include "json_members.h"
+#include "processes_ready.h"
+#include "ready_timeout.h"
+#include "session_endpoint.h"
+#include "session_forming.h"
+#include "session_repairs.h"
+#include "session_wire.h"
+#include "thread.h"
+
+#define LOCK_MILLISECONDS 1000
+/** How many times as long as a window waits for a layer that layer may take before it is ended. */
+#define WAITS_BEFORE_STUCK 6
+/** The same for one that waits for it: not at the first, as one that starts later is not connected to it any more. */
+#define WAITS_BEFORE_OVERDUE 2
+
+static double lateness_milliseconds(int is_stuck) {
+    return (double)host_ready_timeout_milliseconds() * (is_stuck ? WAITS_BEFORE_STUCK : 1);
+}
+
+static double starting_for(const launch_session *session, const runtime_layer_look *look) {
+    return isnan(look->since) ? runtime_clock_milliseconds() - session->opened
+                              : runtime_now_milliseconds() - look->since;
+}
+
+int host_is_late(const launch_session *session, const runtime_layer_look *look) {
+    return look->life == LAYER_STARTING && starting_for(session, look) > lateness_milliseconds(0);
+}
+
+int host_is_overdue(const launch_session *session, const runtime_layer_look *look) {
+    return look->life == LAYER_STARTING && starting_for(session, look) > WAITS_BEFORE_OVERDUE * lateness_milliseconds(0);
+}
+
+int host_is_stuck(const launch_session *session, const runtime_layer_look *look) {
+    return look->life == LAYER_STARTING && starting_for(session, look) > lateness_milliseconds(1);
+}
+
+void host_describe_lateness(int is_stuck, char *text, size_t capacity) {
+    snprintf(text, capacity, "was not ready within %g seconds", lateness_milliseconds(is_stuck) / 1000.0);
+}
+
+/** Ends the layer last seen as look and removes what it leaves behind, as it no longer can. */
+static void end_whole(const launch_session *session, const cJSON *wire, const cJSON *layer, const runtime_layer_look *look) {
+    const char *endpoint = runtime_layer_endpoint(wire, runtime_json_text(layer, "language"));
+    if (!host_end_looked_at(look)) {
+        return;
+    }
+    runtime_withdraw_ready(session->context->state, host_layer_identity(layer), look->pid);
+    if (endpoint != NULL) {
+        runtime_remove_endpoint(endpoint);
+    }
+}
+
+int host_end_starting(const launch_session *session, const cJSON *wire) {
+    const cJSON *layer;
+    int ended = 1;
+    cJSON_ArrayForEach(layer, session->layers) {
+        runtime_layer_look look;
+        ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
+        if (look.life == LAYER_STARTING) {
+            end_whole(session, wire, layer, &look);
+        }
+        runtime_end_look(&look);
+    }
+    return ended;
+}
+
+/** @implNote Under the launch lock, so no launch is about to join what is ended; one that forms the session meets it. */
+void host_end_unready(launch_session *session) {
+    runtime_session_place place = host_session_place(session);
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    spisor_lock *lock = session->layers->child == NULL
+                            ? NULL
+                            : host_lock_session(session, runtime_clock_milliseconds() + LOCK_MILLISECONDS, &refusal);
+    if (lock != NULL && host_is_held_by_others(session) == 0) {
+        cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+        host_end_starting(session, wire);
+        cJSON_Delete(wire);
+    }
+    spisor_unlock(lock);
+    cJSON_Delete(refusal);
+}

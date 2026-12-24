@@ -13,6 +13,7 @@
 
 #define FORM_NODE_ID "settingsForm"
 #define TEXT_KIND "text"
+#define TITLE_ENDING " settings"
 
 static int by_key(const void *left, const void *right) {
     return strcmp((*(const cJSON *const *)left)->string, (*(const cJSON *const *)right)->string);
@@ -119,11 +120,25 @@ int runtime_ui_are_settings_readable(const cJSON *description) {
     return 1;
 }
 
+char *runtime_ui_settings_title(const cJSON *description) {
+    const char *display_name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(description, "displayName"));
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(description, "id"));
+    const char *name = display_name == NULL || display_name[0] == '\0' ? id : display_name;
+    size_t size = strlen(name) + sizeof TITLE_ENDING;
+    char *title = spisor_memory_allocate(size);
+    if (title != NULL) {
+        snprintf(title, size, "%s" TITLE_ENDING, name);
+    }
+    return title;
+}
+
 cJSON *runtime_ui_settings_view_of(const cJSON *description) {
     cJSON *view = cJSON_CreateObject();
-    cJSON *nodes = view == NULL || cJSON_AddStringToObject(view, "title", RUNTIME_UI_SETTINGS_TITLE) == NULL
+    char *title = view == NULL ? NULL : runtime_ui_settings_title(description);
+    cJSON *nodes = title == NULL || cJSON_AddStringToObject(view, "title", title) == NULL
                        ? NULL
                        : cJSON_AddArrayToObject(view, "nodes");
+    spisor_memory_release(title);
     if (nodes == NULL || !add_nodes(nodes, description)) {
         cJSON_Delete(view);
         return NULL;

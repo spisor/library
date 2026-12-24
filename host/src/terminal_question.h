@@ -20,8 +20,19 @@ host_terminal host_controlling_terminal(void);
 int host_terminal_attached(void);
 
 /**
+ * Whether standard output is a terminal, judged as host_terminal_attached judges both.
+ *
+ * @implNote What tells that somebody sees a question: a program run without a window still has a console it can open and
+ * read, where nobody ever answers.
+ */
+int host_output_is_terminal(void);
+
+/** Whether standard error is a terminal, judged as host_terminal_attached judges the other two. */
+int host_error_is_terminal(void);
+
+/**
  * Asks question on terminal and answers the first line typed, trimmed, freed; NULL when there is
- * no terminal to open or it ends before a line.
+ * no terminal to open or it ends before a line. What was typed before the question stood there answers nothing.
  *
  * @implNote Never reads standard input: under curl | sh that is the script itself. Each call opens and
  * closes the terminal, so nothing is held between questions.

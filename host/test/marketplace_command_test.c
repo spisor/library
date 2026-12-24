@@ -112,6 +112,9 @@ static void answers_2_when_the_list_or_the_out_is_missing(void) {
 }
 
 static void prints_a_name_with_its_control_characters_escaped(void) {
+    char *turned = host_printable("a\xe2\x80\xae" "b\xe2\x81\xa6" "c\xd8\x9c" "d\xe2\x82\xac");
+    check_text(turned, "a\\u202eb\\u2066c\\u061cd\xe2\x82\xac", "marks that turn text shown, a sign kept");
+    spisor_memory_release(turned);
     char *escaped = host_printable("a\x1b[2Jb\x7f" "c\xc2\x9b" "d");
     check_text(escaped, "a\\x1b[2Jb\\x7f" "c\\u009bd", "escaped text");
     spisor_memory_release(escaped);

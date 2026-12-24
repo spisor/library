@@ -6,7 +6,9 @@
 #include "allocation_failure.h"
 #include "host_fixture.h"
 #include "json_of.h"
+#include "run_records.h"
 #include "spisor/json_allocation.h"
+#include "standard_input.h"
 
 /**
  * @file
@@ -105,6 +107,29 @@ static int a_run_is_left(void) {
 }
 
 static allocation_failure_mode failure_mode = FAIL_ONE_ALLOCATION;
+/** The run records another run of the loader left beside the case's, such as an exporting front door's. */
+static size_t records_beside = 0;
+/** The plan of a front door started beside the case's runs, whose run record a start prunes once it is stale. */
+static const cJSON *front_door_plan = NULL;
+
+/** Stamps the front door's run record alive, as its ticks would, so the case's start keeps it however long it runs. */
+static void keep_front_door_alive(void) {
+    const char *record = front_door_plan == NULL ? NULL : runtime_json_text(front_door_plan, "runRecord");
+    cJSON *recorded = record == NULL ? NULL : read_json_file(record);
+    if (record != NULL) {
+        const cJSON *check = cJSON_GetObjectItemCaseSensitive(recorded, "checkMilliseconds");
+        CHECK(runtime_stamp_run(state, LOADER, record, cJSON_GetObjectItemCaseSensitive(recorded, "run"),
+                                cJSON_IsNumber(check) ? check->valuedouble : 0, NULL) == RUNTIME_RUN_STAMPED);
+    }
+    cJSON_Delete(recorded);
+}
+
+/** Has the case's start find what a user hands it: the secret unlock takes, again for each start. */
+static void hand_over_for(const start_case *each) {
+    if (each->argument_count > 4 && strcmp(each->arguments[4], "unlock") == 0) {
+        hand_over("{\"key\":\"sk-not-a-real-key\"}");
+    }
+}
 
 static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseline) {
     if (spisor_memory_live_blocks() != baseline) {
@@ -112,7 +137,7 @@ static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseli
                 (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline));
         return 0;
     }
-    if (run_record_count() != 0 || a_run_is_left()) {
+    if (run_record_count() != records_beside || a_run_is_left()) {
         fprintf(stderr, "%s: failing allocation %llu left a run record or a run\n", each->label,
                 (unsigned long long)attempt);
         return 0;
@@ -122,7 +147,10 @@ static int kept_nothing(const start_case *each, uint64_t attempt, int64_t baseli
 
 /** Fails allocation `attempt`; 1 to go on, 0 after an answer the case does not allow, *ran_whole when none failed. */
 static int fail_once(const start_case *each, const clean_run *clean, uint64_t attempt, int *ran_whole) {
-    int64_t baseline = spisor_memory_live_blocks();
+    int64_t baseline;
+    keep_front_door_alive();
+    hand_over_for(each);
+    baseline = spisor_memory_live_blocks();
     spisor_status status;
     int kept;
     printed[0] = '\0';
@@ -145,6 +173,9 @@ static void every_failure_in_mode(const start_case *each) {
     uint64_t attempt = 1;
     int ran_whole = 0;
     printed[0] = '\0';
+    spisor_memory_fail_at(0);
+    keep_front_door_alive();
+    hand_over_for(each);
     spisor_memory_fail_at(0);
     clean.status = run_start(each);
     clean.allocations = spisor_memory_attempts();
@@ -365,7 +396,127 @@ static void every_progress_failure_in_mode(const progress_case *each) {
            (unsigned long long)(attempt - 1));
 }
 
-int main(void) {
+/** Tells the importing run its plugin started and ticks it, printing each answer and what it published. */
+static void tell_importer(const weivel_standard_host_plan *plan, int *failed) {
+    const weivel_standard_host *host = host_definition();
+    weivel_standard_host_outcome outcome = {plan->plugins[0].manifest, WEIVEL_STANDARD_HOST_ACTIVATED, NULL};
+    weivel_standard_host_next next = WEIVEL_INIT(weivel_standard_host_next);
+    weivel_status status = host->started(host->context, &outcome, 1, NULL);
+    put_status("started", status);
+    if (status == WEIVEL_STATUS_OK) {
+        status = host->tick(host->context, 1700000000000LL, &next, NULL);
+        put_status("tick", status);
+        host->release_next(host->context, &next);
+    }
+    *failed = status == WEIVEL_STATUS_OUT_OF_MEMORY;
+}
+
+/** What the importing run published, less the times and the process, which differ from run to run. */
+static void put_importer_record(void) {
+    char *path = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".ready.json");
+    cJSON *record = read_json_file(path);
+    put(text_at(record, "refused"));
+    cJSON_Delete(record);
+    spisor_memory_release(path);
+}
+
+/** Runs the importing layer, held by this process, failing allocation `attempt` of its calls after the start. */
+static void run_importer(uint64_t attempt, int *failed, uint64_t *allocations) {
+    static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
+    const weivel_standard_host *host = host_definition();
+    weivel_standard_host_plan plan;
+    uint32_t exit_code = 0;
+    char *held = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".json");
+    char holders[64];
+    snprintf(holders, sizeof holders, "{\"holders\":[%d]}", (int)current_process_id());
+    write_file(held, holders);
+    keep_front_door_alive();
+    start_empty(&plan, sizeof plan);
+    *failed = 0;
+    if (host->start(host->context, importing, 2, &plan, NULL) == WEIVEL_STATUS_OK) {
+        fail_allocation(failure_mode, attempt);
+        tell_importer(&plan, failed);
+        *allocations = spisor_memory_attempts();
+        spisor_memory_fail_at(0);
+        put_importer_record();
+        host->release_plan(host->context, &plan);
+        CHECK(host->stop(host->context, &exit_code, NULL) == WEIVEL_STATUS_OK);
+    } else {
+        put("the start failed");
+    }
+    spisor_memory_release(held);
+}
+
+/**
+ * Every failure of an importing layer's check that its crossings can be called, which finds no library and no exporter
+ * listening here, and of its watch of the exporter.
+ */
+static void every_importer_progress_failure(void) {
+    char clean[PRINT_CAPACITY];
+    uint64_t allocations = 0;
+    uint64_t ignored = 0;
+    int failed = 0;
+    printed[0] = '\0';
+    run_importer(0, &failed, &allocations);
+    snprintf(clean, sizeof clean, "%s", printed);
+    CHECK(!failed && strstr(clean, "finds no provider of") != NULL);
+    for (uint64_t attempt = 1; check_failures == 0 && attempt <= allocations; attempt++) {
+        int64_t baseline = spisor_memory_live_blocks();
+        printed[0] = '\0';
+        run_importer(attempt, &failed, &ignored);
+        if (spisor_memory_live_blocks() != baseline || (!failed && strcmp(printed, clean) != 0)) {
+            fprintf(stderr, "an importing layer's progress: failing allocation %llu left %lld blocks and answered \"%s\"\n",
+                    (unsigned long long)attempt, (long long)(spisor_memory_live_blocks() - baseline), printed);
+            check_failures++;
+        }
+    }
+    printf("an importing layer's progress%s: %llu allocations checked\n", allocation_failure_mode_name(failure_mode),
+           (unsigned long long)allocations);
+}
+
+/**
+ * Every failure of a crossing layer's start: the fixture-one front door's, which makes the session's crossings and
+ * exports, then the TypeScript layer's beside it, which imports once the front door's ready record is published.
+ */
+static void every_crossing_failure(void) {
+    static const char *const exporting[2] = {"fixture-one", LOADER};
+    static const char *const importing[2] = {LAYER_LANGUAGE, LOADER};
+    const start_case cases[] = {{"an exporting front door's start", exporting, 2, WEIVEL_STATUS_OK},
+                                {"an importing layer's start", importing, 2, WEIVEL_STATUS_OK}};
+    lay_out_exporting_front_door("out-of-memory-crossing");
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        every_failure_in_mode(&cases[0]);
+    }
+    cJSON *front = front_door_started();
+    publish_front_door(front, (double)current_process_id(), NULL);
+    records_beside = run_record_count();
+    front_door_plan = value_at(front, "plan");
+    for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+        every_failure_in_mode(&cases[1]);
+        every_importer_progress_failure();
+    }
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    records_beside = 0;
+    front_door_plan = NULL;
+    finish_base();
+}
+
+static void every_failure_of_a_secret_action(void) {
+    static const char *const unlock[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "unlock", "{\"at\": \"home\"}"};
+    static const char *const exposed[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "unlock", "{\"key\": \"typed\"}"};
+    const start_case cases[] = {{"an action start taking a secret", unlock, 6, WEIVEL_STATUS_OK},
+                                {"an action start shown its secret", exposed, 6, WEIVEL_STATUS_REFUSED}};
+    start_host_world("out-of-memory-secret");
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
+            every_failure_in_mode(&cases[index]);
+        }
+    }
+    finish_base();
+}
+
+static void every_failure_of_one_layer(void) {
     static const char *const serve[2] = {LAYER_LANGUAGE, LOADER};
     static const char *const undeclared[6] = {LAYER_LANGUAGE, LOADER, "action", "a", "wave", "{}"};
     char result_path[2048];
@@ -383,7 +534,6 @@ int main(void) {
          PROXY_STANDARD},
         {"a front door on a port the system picks", serve, 2, WEIVEL_STANDARD_HOST_ACTIVATED, 1, 0, ANY_PORT_MANIFEST,
          PROXY_STANDARD}};
-    spisor_json_use_library_allocator();
     start_host_world("out-of-memory-host");
     snprintf(result_path, sizeof result_path, "%s/results/7-1.json", state);
     write_in(portable, "plugins/a/config.json", "{\"proxy\": {\"port\": 43123}}");
@@ -400,5 +550,17 @@ int main(void) {
         }
     }
     finish_base();
+}
+
+/** The runs of one layer, or with the word crossing those of layers that cross into each other. */
+int main(int count, char **arguments) {
+    spisor_json_use_library_allocator();
+    if (count > 1 && strcmp(arguments[1], "crossing") == 0) {
+        every_crossing_failure();
+    } else if (count > 1 && strcmp(arguments[1], "secret") == 0) {
+        every_failure_of_a_secret_action();
+    } else {
+        every_failure_of_one_layer();
+    }
     return check_summary("out_of_memory_host_test");
 }

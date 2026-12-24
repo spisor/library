@@ -26,6 +26,12 @@ void runtime_scope_test_release_returned(void);
 /** Lets the held call go on. */
 void runtime_scope_test_let_held_go(void);
 
+/**
+ * Makes the route be asked for a url of this machine too, so a test of the route itself can send to a loopback server; 0
+ * restores the rule.
+ */
+void runtime_scope_test_route_every_url(int routed);
+
 /** Whether the held call has left its scope. */
 int runtime_scope_test_held_call_left(void);
 

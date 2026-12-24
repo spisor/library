@@ -28,6 +28,7 @@ typedef struct map_reading {
     const char *key;
     const cJSON *variables;
     cJSON *models;
+    runtime_mapped_models *mapped;
     cJSON *claimed;
     cJSON *warnings;
 } map_reading;
@@ -124,8 +125,7 @@ static int is_tier_name(const char *tier) {
     return 1;
 }
 
-/** name_template with every {{TIER}} replaced by tier in upper case, freed; NULL when memory runs out. */
-static char *tier_variable(const char *name_template, const char *tier) {
+char *runtime_tier_variable(const char *name_template, const char *tier) {
     size_t placeholder_length = strlen(TIER_PLACEHOLDER);
     size_t tier_length = strlen(tier);
     size_t count = 0;
@@ -156,7 +156,7 @@ static char *variable_for(const char *name_template, const char *slot) {
     if (name_template == NULL) {
         return NULL;
     }
-    return slot == NULL ? spisor_memory_duplicate_text(name_template) : tier_variable(name_template, slot);
+    return slot == NULL ? spisor_memory_duplicate_text(name_template) : runtime_tier_variable(name_template, slot);
 }
 
 static int is_claimed(const map_reading *reading, const char *name) {
@@ -185,11 +185,48 @@ static int hand_primary(const map_reading *reading, const char *slot, const char
     } else if (is_claimed(reading, model_variable) || is_claimed(reading, name_variable)) {
         handed = warn(reading, shown, " names a variable an earlier tier already set, so it was skipped");
     } else {
-        handed = set_variable(reading, model_variable, model) && set_variable(reading, name_variable, name);
+        handed = set_variable(reading, model_variable, model) && set_variable(reading, name_variable, name) &&
+                 cJSON_AddStringToObject(reading->mapped->primaries, shown, model) != NULL;
     }
     spisor_memory_release(name_variable);
     spisor_memory_release(model_variable);
     return handed;
+}
+
+static int holds_text(const cJSON *texts, const char *text) {
+    const cJSON *held;
+    cJSON_ArrayForEach(held, texts) {
+        if (strcmp(held->valuestring, text) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Adds the model id of every entry of chain that can be sent to the mapped ones, each once; 0 when memory runs out. */
+static int note_mapped(const map_reading *reading, const cJSON *chain) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, chain) {
+        const char *model = spisor_model_map_is_own_login(entry) ? NULL : runtime_json_text(entry, "model");
+        if (model != NULL && runtime_is_sendable_text(model) && !holds_text(reading->mapped->ids, model) &&
+            !cJSON_AddItemToArray(reading->mapped->ids, cJSON_CreateString(model))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Notes the slot of chain, which holds the application's own login, with the models beside it; 0 when memory runs out. */
+static int note_own_login(const map_reading *reading, const cJSON *chain) {
+    cJSON *beside = cJSON_AddArrayToObject(reading->mapped->own_login, chain->string);
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, chain) {
+        const char *model = spisor_model_map_is_own_login(entry) ? NULL : runtime_json_text(entry, "model");
+        if (model != NULL && runtime_is_sendable_text(model) && !cJSON_AddItemToArray(beside, cJSON_CreateString(model))) {
+            return 0;
+        }
+    }
+    return beside != NULL;
 }
 
 /** Hands one slot of the map, or warns why it was skipped; 0 when memory runs out. */
@@ -202,7 +239,11 @@ static int hand_slot(const map_reading *reading, const cJSON *chain) {
     if (!spisor_model_map_is_chain(chain)) {
         return warn(reading, chain->string, " holds no list of {provider, model, name}, so it was skipped");
     }
-    return primary == NULL || hand_primary(reading, is_default ? NULL : chain->string, chain->string, primary);
+    if (spisor_model_map_holds_own_login(chain)) {
+        return note_mapped(reading, chain) && note_own_login(reading, chain);
+    }
+    return note_mapped(reading, chain) &&
+           (primary == NULL || hand_primary(reading, is_default ? NULL : chain->string, chain->string, primary));
 }
 
 /** Hands every slot of the stored map, the default last; 0 when memory runs out. */
@@ -223,6 +264,12 @@ static int hand_map(const map_reading *reading, const cJSON *map) {
     return chain == NULL || hand_slot(reading, chain);
 }
 
+static int note_setting(const map_reading *reading) {
+    const char *parts[4] = {"the setting ", reading->key, " of ", reading->plugin};
+    reading->mapped->setting = runtime_cache_text(parts, 4);
+    return reading->mapped->setting != NULL;
+}
+
 /** Reads the stored map of the front door whose manifest is `manifest` and hands it; 0 when memory runs out. */
 static int hand_stored_map(const runtime_front_door_places *places, const cJSON *manifest, map_reading *reading) {
     int failed = 0;
@@ -234,17 +281,42 @@ static int hand_stored_map(const runtime_front_door_places *places, const cJSON 
         return warn(reading, NULL, " could not be read, so no models were handed");
     }
     reading->claimed = claimed;
-    handed = claimed != NULL && hand_map(reading, runtime_walk(settings, reading->key));
+    handed = claimed != NULL && note_setting(reading) && hand_map(reading, runtime_walk(settings, reading->key));
     cJSON_Delete(claimed);
     cJSON_Delete(settings);
     return handed;
 }
 
+int runtime_mapped_models_init(runtime_mapped_models *mapped) {
+    *mapped = (runtime_mapped_models){cJSON_CreateArray(), cJSON_CreateObject(), NULL, cJSON_CreateObject()};
+    return mapped->ids != NULL && mapped->primaries != NULL && mapped->own_login != NULL;
+}
+
+void runtime_mapped_models_end(runtime_mapped_models *mapped) {
+    cJSON_Delete(mapped->ids);
+    cJSON_Delete(mapped->primaries);
+    cJSON_Delete(mapped->own_login);
+    spisor_memory_release(mapped->setting);
+}
+
+const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers) {
+    const char *model = runtime_json_text(mapped->primaries, DEFAULT_SLOT);
+    const cJSON *tier;
+    cJSON_ArrayForEach(tier, tiers) {
+        model = model == NULL ? runtime_json_text(mapped->primaries, tier->valuestring) : model;
+    }
+    if (model != NULL) {
+        return model;
+    }
+    const cJSON *first = mapped->primaries->child == NULL ? mapped->ids->child : mapped->primaries->child;
+    return cJSON_GetStringValue(first);
+}
+
 int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,
-                              cJSON *models, cJSON *warnings, cJSON **refusal) {
+                              cJSON *models, runtime_mapped_models *mapped, cJSON *warnings, cJSON **refusal) {
     const cJSON *variables = member(member(member(standard, "application"), "proxy"), "modelVariables");
     map_reading reading = {cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0)), NULL, variables,
-                           models, NULL, warnings};
+                           models, mapped, NULL, warnings};
     int out_of_memory = 0;
     char *version;
     cJSON *manifest;

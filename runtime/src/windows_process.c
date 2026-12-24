@@ -109,6 +109,19 @@ wchar_t *runtime_windows_environment_block(const cJSON *environment) {
     return block;
 }
 
+int runtime_windows_create_process(const wchar_t *application, wchar_t *line, BOOL inherits, DWORD flags,
+                                   wchar_t *environment, const wchar_t *directory, STARTUPINFOW *startup,
+                                   PROCESS_INFORMATION *information) {
+    DWORD mode = GetThreadErrorMode();
+    SetThreadErrorMode(mode | SEM_FAILCRITICALERRORS, NULL);
+    int created = CreateProcessW(application, line, NULL, NULL, inherits, flags, environment, directory, startup,
+                                 information) != 0;
+    DWORD error = GetLastError();
+    SetThreadErrorMode(mode, NULL);
+    SetLastError(error);
+    return created;
+}
+
 HANDLE runtime_windows_null_device(void) {
     SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
     return CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited,

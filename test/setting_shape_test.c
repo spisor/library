@@ -34,6 +34,8 @@ static void each_form_of_the_vocabulary_is_read(void) {
     expect_readable("\"non-empty-text\"", "non-empty-text");
     expect_readable("\"number\"", "number");
     expect_readable("\"toggle\"", "toggle");
+    expect_readable("\"on\"", "on");
+    expect_readable("{\"any\": [\"text\", {\"list\": \"text\"}]}", "one of two");
     expect_readable("{\"list\": \"number\"}", "a list");
     expect_readable("{\"record\": {\"list\": \"toggle\"}}", "a record of lists");
     expect_readable("{\"fields\": {}}", "no fields");
@@ -52,6 +54,10 @@ static void nothing_else_is_a_shape(void) {
     expect_unreadable("{\"pattern\": \"^a\"}", "", "a record", "a pattern");
     expect_unreadable("{\"list\": \"texts\"}", "list", "a name that is no shape", "a list of an unknown name");
     expect_unreadable("{\"record\": {\"list\": {}}}", "record.list", "a record", "deep inside");
+    expect_unreadable("{\"any\": \"text\"}", "any", "text", "one of no list");
+    expect_unreadable("{\"any\": []}", "any", "an empty list", "one of none");
+    expect_unreadable("{\"any\": [\"text\", \"date\"]}", "any[1]", "a name that is no shape", "one of an unknown name");
+    expect_unreadable("{\"any\": [\"text\"], \"list\": \"text\"}", "", "a record", "one of beside another");
     expect_unreadable("{\"required\": [\"a\"]}", "", "a record", "required without fields");
     expect_unreadable("{\"fields\": [\"a\"]}", "fields", "a list", "fields as a list");
     expect_unreadable("{\"fields\": {\"a\": \"text\", \"b\": \"date\"}}", "fields.b", "a name that is no shape",
@@ -101,6 +107,9 @@ static void a_value_of_the_shape_holds(void) {
     expect_holds("\"non-empty-text\"", "\"a\"", "non-empty text");
     expect_holds("\"number\"", "-1.5", "a number");
     expect_holds("\"toggle\"", "false", "a toggle");
+    expect_holds("\"on\"", "true", "on");
+    expect_holds("{\"any\": [\"number\", {\"list\": \"text\"}]}", "7", "the first of two");
+    expect_holds("{\"list\": {\"any\": [\"number\", {\"list\": \"text\"}]}}", "[7, [\"a\"], 8]", "each its own of two");
     expect_holds("{\"list\": \"number\"}", "[]", "an empty list");
     expect_holds("{\"record\": \"text\"}", "{\"a\": \"x\", \"b\": \"\"}", "a record of text");
     expect_holds("{\"fields\": {\"a\": \"number\"}, \"required\": [\"a\"]}", "{\"a\": 1, \"other\": [null]}",
@@ -114,6 +123,12 @@ static void a_fault_names_the_place_inside_the_value(void) {
     expect_fault("\"number\"", "\"7\"", "", "a number", "text", "text for a number");
     expect_fault("\"toggle\"", "0", "", "a toggle", "a number", "a number for a toggle");
     expect_fault("\"text\"", "null", "", "text", "null", "null inside a value");
+    expect_fault("\"on\"", "false", "", "a toggle that is on", "a toggle", "off for on");
+    expect_fault("\"on\"", "1", "", "a toggle that is on", "a number", "a number for on");
+    expect_fault("{\"record\": {\"any\": [\"number\", {\"list\": \"text\"}]}}", "{\"a\": [\"x\", 1]}", "a[1]", "text",
+                 "a number", "the last of two names the place");
+    expect_fault("{\"fields\": {\"a\": {\"any\": [\"number\", {\"list\": \"text\"}]}}, \"required\": [\"a\"]}", "{}", "a",
+                 "a list", "nothing", "a required one of two absent");
     expect_fault("{\"list\": \"text\"}", "{}", "", "a list", "a record", "a record for a list");
     expect_fault("{\"list\": \"text\"}", "[\"a\", 1]", "[1]", "text", "a number", "a list element");
     expect_fault("{\"record\": \"text\"}", "[]", "", "a record", "a list", "a list for a record");

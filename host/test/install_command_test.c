@@ -29,11 +29,11 @@ static void start_install_world(host_world *world, const char *label) {
     list_launch_catalog(world, "[]", 0);
 }
 
-static void asks_nothing_without_a_terminal_and_reports_the_exact_application_flag(void) {
+static void asks_nothing_without_a_terminal_and_answers_1_naming_the_missing_application_and_its_flag(void) {
     host_world world;
     start_install_world(&world, "no-terminal");
     program run;
-    CHECK(run_install(&world, &run, NULL) == 0);
+    CHECK(run_install(&world, &run, NULL) == 1);
     cJSON *report = parsed(run.out);
     const cJSON *row = application_row(report, APPLICATION_ID);
     check_text(text_at(row, "state"), "missing", "missing");
@@ -41,8 +41,21 @@ static void asks_nothing_without_a_terminal_and_reports_the_exact_application_fl
     expect_json(cJSON_GetObjectItemCaseSensitive(report, "missing"), "[{\"application\":\"" APPLICATION_ID "\",\"methods\":[\"fake\"]}]",
                 "missing to ask about");
     CHECK(!exists_in(world.base.cache, "methods/fake/installed.json"));
-    check_text(run.err, "", "nothing asked");
+    expect_contains(run.err, APPLICATION_ID " is not installed and was not found", "said on standard error");
+    expect_contains(run.err, "fix: install it yourself, or run install again with --application " APPLICATION_ID "=fake",
+                    "its fix");
     cJSON_Delete(report);
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void answers_0_for_an_application_the_user_skips(void) {
+    host_world world;
+    start_install_world(&world, "skipped");
+    program run;
+    const char *choice[] = {"--application", APPLICATION_ID "=skip", NULL};
+    CHECK(run_install(&world, &run, choice) == 0);
+    check_text(run.err, "", "nothing said of a skipped application");
     program_free(&run);
     finish_world(&world);
 }
@@ -148,6 +161,7 @@ static void puts_spisor_boot_into_the_cache_from_the_spisor_host_build_it_instal
 static void installs_from_a_relative_catalog_under_a_folder_named_outside_the_ansi_codepage(void) {
     host_world world;
     start_world_at(&world, "install-command", "relative");
+    install_fake_application(&world);
     char *folder = runtime_joined(world.base.root, "\xce\xa9\xce\xbc\xce\xad\xce\xb3\xce\xb1");
     spisor_memory_release(world.base.catalog);
     world.base.catalog = runtime_joined(folder, "catalog");
@@ -168,6 +182,7 @@ static void installs_from_a_relative_catalog_under_a_folder_named_outside_the_an
 /** Plugin id with manifest, written in the fixture language, listed beside that language's host and forebay-library. */
 static void list_plugin_with_manifest(host_world *world, const char *id, const char *manifest) {
     install_base *base = &world->base;
+    install_fake_application(world);
     list_file(base, catalog_item(base, id, "plugin", "fixture-one", "1.0.0"), id, "1.0.0", "plugin.json", manifest, 0);
     list_language_host(base, "fixture-one", "native", "1.0.0", "{\"entry\": \"program\", \"runtime\": \"native\"}");
     list_library(base, "forebay-library", "0.1.2");
@@ -239,7 +254,8 @@ static void says_when_a_manifest_could_not_be_checked(void) {
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
-    asks_nothing_without_a_terminal_and_reports_the_exact_application_flag();
+    asks_nothing_without_a_terminal_and_answers_1_naming_the_missing_application_and_its_flag();
+    answers_0_for_an_application_the_user_skips();
     installs_through_the_method_an_application_flag_names();
     answers_2_naming_the_offered_methods_for_a_method_that_is_not_offered_installing_nothing();
     answers_2_for_an_application_flag_that_is_not_id_equals_method_or_names_one_twice();

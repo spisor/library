@@ -1,0 +1,189 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "session_layers.h"
+#include "allocation.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "alive_stamp.h"
+#include "cache_folders.h"
+#include "file_times.h"
+#include "holders.h"
+#include "json_members.h"
+#include "node_json_file.h"
+#include "pause.h"
+#include "process_alive.h"
+#include "session_endpoint.h"
+#include "spisor/file.h"
+
+#define READY_EXTENSION ".ready.json"
+#define READ_ATTEMPTS 5
+#define READ_PAUSE_MILLISECONDS 5
+
+/**
+ * The JSON at path, NULL when no file is there.
+ *
+ * @implNote Tried again while a file stands there unread, since Windows refuses a reader for the moment another process
+ * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves.
+ */
+static cJSON *read_replaced(const char *path, int *out_of_memory) {
+    cJSON *read = runtime_read_node_json(path, out_of_memory);
+    for (int attempt = 1; read == NULL && !*out_of_memory && attempt < READ_ATTEMPTS &&
+                          spisor_probe_file(path) != SPISOR_FILE_MISSING;
+         attempt++) {
+        runtime_pause_milliseconds(READ_PAUSE_MILLISECONDS);
+        read = runtime_read_node_json(path, out_of_memory);
+    }
+    return read;
+}
+
+/** The file of identity under state's processes with extension, read; NULL for none. */
+static cJSON *read_process_file(const char *state, const char *identity, const char *extension, int *out_of_memory) {
+    char *problem = NULL;
+    char *path = runtime_holders_path(state, identity, extension, &problem);
+    cJSON *read = NULL;
+    *out_of_memory = path == NULL && problem == NULL;
+    if (path != NULL) {
+        read = read_replaced(path, out_of_memory);
+    }
+    spisor_memory_release(problem);
+    spisor_memory_release(path);
+    return read;
+}
+
+cJSON *runtime_read_ready_record(const char *state, const char *identity, int *out_of_memory) {
+    return read_process_file(state, identity, READY_EXTENSION, out_of_memory);
+}
+
+static double running_pid(const cJSON *holders) {
+    runtime_holders_record named = runtime_no_holders();
+    named.pid = runtime_number_or_nan(holders, "pid");
+    named.alive_at = runtime_number_or_nan(holders, "aliveAt");
+    named.check_milliseconds = runtime_number_or_nan(holders, "checkMilliseconds");
+    named.process_start = runtime_number_or_nan(holders, "processStart");
+    return runtime_is_recorded_host_running(&named, runtime_now_milliseconds()) ? named.pid : NAN;
+}
+
+int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
+                                int *out_of_memory) {
+    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, out_of_memory);
+    cJSON *record = *out_of_memory ? NULL : runtime_read_ready_record(state, identity, out_of_memory);
+    start->pid = runtime_number_or_nan(holders, "pid");
+    start->started = runtime_number_or_nan(holders, "processStart");
+    start->since = runtime_number_or_nan(holders, "aliveAt");
+    int is_unspoken = !*out_of_memory && runtime_number_or_nan(record, "pid") != start->pid &&
+                      runtime_is_process(start->pid, start->started);
+    cJSON_Delete(record);
+    cJSON_Delete(holders);
+    return is_unspoken;
+}
+
+int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer) {
+    int out_of_memory = 0;
+    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
+    layer->pid = running_pid(holders);
+    layer->record = out_of_memory || isnan(layer->pid) ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
+    cJSON_Delete(holders);
+    if (layer->record != NULL && runtime_number_or_nan(layer->record, "pid") != layer->pid) {
+        cJSON_Delete(layer->record);
+        layer->record = NULL;
+    }
+    if (out_of_memory) {
+        runtime_free_session_layer(layer);
+    }
+    return !out_of_memory;
+}
+
+int runtime_is_held_by_others(const char *state, const char *identity, double holder) {
+    int out_of_memory = 0;
+    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
+    const cJSON *each;
+    int held = 0;
+    cJSON_ArrayForEach(each, cJSON_GetObjectItemCaseSensitive(holders, "holders")) {
+        held = held || (cJSON_IsNumber(each) && each->valuedouble != holder && runtime_process_is_alive(each->valuedouble));
+    }
+    cJSON_Delete(holders);
+    return out_of_memory ? -1 : held;
+}
+
+void runtime_free_session_layer(runtime_session_layer *layer) {
+    cJSON_Delete(layer->record);
+    layer->record = NULL;
+    layer->pid = NAN;
+}
+
+const cJSON *runtime_layer_session(const runtime_session_layer *layer) {
+    return cJSON_GetObjectItemCaseSensitive(layer->record, "session");
+}
+
+int runtime_is_layer_refused(const runtime_session_layer *layer) {
+    return runtime_json_text(layer->record, "refused") != NULL;
+}
+
+int runtime_is_layer_ready(const runtime_session_layer *layer) {
+    return layer->record != NULL && !runtime_is_layer_refused(layer) &&
+           !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(layer->record, "planned"));
+}
+
+static int names_endpoint(const cJSON *endpoints, const char *endpoint) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, endpoints) {
+        const char *named = cJSON_GetStringValue(each);
+        if (named != NULL && endpoint != NULL && strcmp(named, endpoint) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_same_or_none(const char *left, const char *right) {
+    return left == NULL || right == NULL ? left == right : strcmp(left, right) == 0;
+}
+
+int runtime_is_layer_listening(const runtime_session_layer *layer) {
+    const cJSON *session = runtime_layer_session(layer);
+    const char *listens = runtime_json_text(session, "listens");
+    return listens == NULL || !runtime_is_layer_ready(layer) ||
+           cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(session, "uncrossed")) || runtime_is_endpoint_open(listens);
+}
+
+int runtime_is_layer_whole(const runtime_session_layer *layer, const char *language, const cJSON *endpoints) {
+    const cJSON *session = runtime_layer_session(layer);
+    const char *listens = runtime_json_text(session, "listens");
+    const cJSON *import;
+    if (layer->record == NULL) {
+        return layer->pid > 0;
+    }
+    if (runtime_is_layer_refused(layer) || !is_same_or_none(listens, runtime_json_text(endpoints, language))) {
+        return 0;
+    }
+    cJSON_ArrayForEach(import, cJSON_GetObjectItemCaseSensitive(session, "imports")) {
+        if (!names_endpoint(endpoints, cJSON_GetStringValue(import))) {
+            return 0;
+        }
+    }
+    return runtime_is_layer_listening(layer);
+}
+
+int runtime_is_writer_running(const cJSON *record) {
+    double pid = runtime_number_or_nan(record, "pid");
+    double started = runtime_number_or_nan(record, "started");
+    return isnan(started) ? runtime_process_is_alive(pid) : runtime_is_process(pid, started);
+}
+
+int runtime_requires_endpoint(const runtime_session_layer *layer, const char *endpoint) {
+    return names_endpoint(cJSON_GetObjectItemCaseSensitive(runtime_layer_session(layer), "required"), endpoint);
+}
+
+int runtime_imports_from(const char *state, const char *identity, const char *endpoint) {
+    int out_of_memory = 0;
+    cJSON *record = runtime_read_ready_record(state, identity, &out_of_memory);
+    const cJSON *session = cJSON_GetObjectItemCaseSensitive(record, "session");
+    int imports = out_of_memory || (runtime_is_writer_running(record) &&
+                                    names_endpoint(cJSON_GetObjectItemCaseSensitive(session, "imports"), endpoint));
+    cJSON_Delete(record);
+    return imports;
+}

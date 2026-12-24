@@ -271,6 +271,7 @@ static void fill_definitions(runtime_plugin_scope *scope) {
     runtime_scope_paths_fill(scope);
     runtime_scope_log_fill(scope);
     runtime_scope_http_fill(scope);
+    runtime_scope_session_fill(scope);
     runtime_scope_routes_fill(scope);
 }
 

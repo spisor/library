@@ -19,6 +19,31 @@ int host_needs_command_shell(const char *binary) {
     return strcmp(extension, "exe") != 0 && strcmp(extension, "com") != 0;
 }
 
+static const char *hazard_in(const char *argument) {
+    return strpbrk(argument, "\r\n") != NULL ? "a line break"
+           : strchr(argument, '"') != NULL   ? "a quote"
+           : strchr(argument, '%') != NULL   ? "a percent sign"
+           : strchr(argument, '!') != NULL   ? "an exclamation mark"
+           : strchr(argument, '&') != NULL   ? "an ampersand"
+           : strchr(argument, '|') != NULL   ? "a pipe character"
+           : strpbrk(argument, "<>") != NULL ? "an angle bracket"
+           : strchr(argument, '^') != NULL   ? "a caret"
+                                             : NULL;
+}
+
+const char *host_batch_hazard(const cJSON *arguments, int *position) {
+    const cJSON *argument;
+    *position = 0;
+    cJSON_ArrayForEach(argument, arguments) {
+        const char *hazard = cJSON_IsString(argument) ? hazard_in(argument->valuestring) : NULL;
+        ++*position;
+        if (hazard != NULL) {
+            return hazard;
+        }
+    }
+    return NULL;
+}
+
 static int add_shell_escaped(runtime_catalog_text *text, const char *value) {
     for (const char *character = value; *character != 0; character++) {
         if (strchr(SHELL_CHARACTERS, *character) != NULL && !runtime_catalog_text_add_character(text, '^')) {

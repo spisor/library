@@ -3,6 +3,7 @@
 #define FRONT_DOOR_PLUGIN "compiled-one"
 #define SERVING_PLUGIN "serving-one"
 #define SECOND_PLUGIN "compiled-two"
+#define LATE_PLUGIN "compiled-late"
 #define FRONT_DOOR_LANGUAGE "c"
 #define SECOND_LANGUAGE "fixture-two"
 #define TYPESCRIPT_IDENTITY LOADER_ID ".typescript"
@@ -10,13 +11,16 @@
 /** runtime's own interval between a run's prunes, after which a C layer that lost its holders ends. */
 #define RUNTIME_PRUNE_MILLISECONDS 5000
 #define GREET_ACTION ", \"actions\": {\"greet\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\", " \
-                     "\"argument\": {\"name\": \"world\"}}}}"
+                     "\"argument\": {\"name\": \"world\"}}}, " \
+                     "\"greet-secretly\": {\"call\": {\"service\": \"%s:greeter\", \"method\": \"greet\"}, " \
+                     "\"inputs\": {\"name\": {\"type\": \"secret\"}, \"loud\": {\"type\": \"text\"}}}}"
+#define SECRET "sk-not-a-real-key-0123456789"
 
 /** The C fixture plugin as id in language providing `<id>:greeter`, and the action greet calling it when it greets. */
 static void list_greeting_plugin(host_world *world, const char *id, const char *language, int greets) {
     char actions[512] = "";
     if (greets) {
-        snprintf(actions, sizeof actions, GREET_ACTION, id);
+        snprintf(actions, sizeof actions, GREET_ACTION, id, id);
     }
     list_c_plugin(world, id, language, "greeter", "[]", actions);
 }
@@ -58,14 +62,6 @@ static void install_language_world(host_world *world, const char *label) {
     world->slow_plugin = FRONT_DOOR_PLUGIN;
 }
 
-/** The version of the language host staged at folder, as its host.json names it; freed. */
-static char *staged_version(const char *folder) {
-    cJSON *manifest = json_in(folder, "host.json");
-    char *version = copy_text(text_at(manifest, "version") == NULL ? "" : text_at(manifest, "version"));
-    cJSON_Delete(manifest);
-    return version;
-}
-
 /** Each native layer runs the program its own language's host item installed, never another language's. */
 static void expect_each_layer_runs_its_own_item(const host_world *world, long front, long second) {
     char *c_host_folder = runtime_joined(STAGED_BUNDLES_PATH, "c-host");
@@ -99,18 +95,6 @@ static int activations_of(const host_world *world, const char *plugin) {
     }
     spisor_memory_release(text);
     return count;
-}
-
-/** What the activations file holds once it holds part, or what it holds after START_TIMEOUT; freed. */
-static char *await_activations_holding(const host_world *world, const char *part) {
-    double started = runtime_now_milliseconds();
-    char *text = text_in(world->activations, "");
-    while ((text == NULL || strstr(text, part) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
-        spisor_memory_release(text);
-        runtime_pause_milliseconds(25);
-        text = text_in(world->activations, "");
-    }
-    return text;
 }
 
 static void expect_activated_in(const host_world *world, const char *plugin, long pid, const char *label) {
@@ -153,25 +137,114 @@ static char *greeted_by(host_world *world, const char *plugin) {
 }
 
 /**
- * The front door's plugins activate before the second language's, though the front door's plugin is held back two
- * seconds as it activates (the world's slow plugin). Launch keeps no record of when it started each layer, so this
- * observes the order: a launch starting every layer at once is caught unless the second layer takes longer than that to
- * start.
+ * The second language's plugin activates before the front door's slow one finished activating (the world's slow plugin
+ * is held back two seconds): launch starts each later layer once the earlier one published that its run is planned,
+ * not once it is ready, so a front door importing from a later layer can wait in its start for that layer to listen.
  */
-static void expect_front_door_activated_first(const host_world *world) {
-    char *activations = await_activations_holding(world, SECOND_PLUGIN " ");
+static void expect_second_layer_started_once_the_front_door_was_planned(const host_world *world) {
+    char *activations = await_activations_holding(world, FRONT_DOOR_PLUGIN " ");
     long front = place_in(activations, FRONT_DOOR_PLUGIN " ");
-    long serving = place_in(activations, SERVING_PLUGIN " ");
     long second = place_in(activations, SECOND_PLUGIN " ");
-    if (front < 0 || serving < 0 || second < front || second < serving) {
-        fprintf(stderr, "the front door's layer did not activate first:\n%s\n",
+    if (front < 0 || second < 0 || second > front) {
+        fprintf(stderr, "the second layer waited for the front door's to be ready:\n%s\n",
                 activations == NULL ? "(none)" : activations);
         check_failures++;
     }
     spisor_memory_release(activations);
 }
 
-static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_beside_the_live_session(void) {
+static void expect_no_secret(const char *text, const char *where) {
+    if (text != NULL && strstr(text, SECRET) != NULL) {
+        fprintf(stderr, "%s shows the secret: %s\n", where, text);
+        check_failures++;
+    }
+}
+
+static int file_holds(const char *path, const char *part) {
+    size_t length = 0;
+    size_t part_length = strlen(part);
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    int held = 0;
+    for (size_t at = 0; bytes != NULL && !held && at + part_length <= length; at++) {
+        held = memcmp(bytes + at, part, part_length) == 0;
+    }
+    spisor_memory_release(bytes);
+    return held;
+}
+
+/** No file below folder, at any depth, holds the secret. */
+static void expect_no_secret_below(const char *folder) {
+    runtime_directory_listing listing;
+    if (runtime_list_directory(folder, &listing) != SPISOR_OK) {
+        return;
+    }
+    for (size_t index = 0; index < listing.count; index++) {
+        char *path = runtime_joined(folder, listing.entries[index].name);
+        if (listing.entries[index].is_directory) {
+            expect_no_secret_below(path);
+        } else if (file_holds(path, SECRET)) {
+            fprintf(stderr, "%s holds the secret\n", path);
+            check_failures++;
+        }
+        spisor_memory_release(path);
+    }
+    runtime_free_directory_listing(&listing);
+}
+
+/** The secret reaches the plugin the real C host runs, and no command line, refusal or stream but the action's own answer. */
+static void hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_name_equals_value(host_world *world) {
+    const char *arguments[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", "--input", "loud=no", NULL};
+    write_in(world->base.root, "secret.txt", SECRET "\r\n");
+    char *input = runtime_joined(world->base.root, "secret.txt");
+    program run;
+    CHECK(world_run_reading(world, &run, arguments, input) == 0);
+    expect_contains(run.out, "\"hello, " SECRET ", from " SECOND_PLUGIN "\"", "the plugin was handed the secret");
+    expect_no_secret(run.err, "standard error");
+    program_free(&run);
+    expect_no_secret_below(world->base.state);
+    expect_no_secret_below(world->base.portable);
+    expect_no_secret_below(world->base.cache);
+    expect_no_secret_below(world->base.user);
+    const char *typed[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", "--input", "name=" SECRET, NULL};
+    CHECK(world_run_reading(world, &run, typed, input) == 1);
+    expect_contains(run.err, "the input name of " SECOND_PLUGIN "'s greet-secretly is a secret", "refused on the command line");
+    expect_contains(run.err, "standard input", "with the way that works");
+    expect_no_secret(run.err, "the refusal");
+    check_text(run.out, "", "nothing ran");
+    program_free(&run);
+    const char *incomplete[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", NULL};
+    CHECK(world_run_reading(world, &run, incomplete, input) == 1);
+    expect_contains(run.err, SECOND_PLUGIN "'s greet-secretly needs the input loud", "the missing text input named");
+    expect_contains(run.err, "--input loud=", "with how to give it");
+    CHECK(run.err != NULL && strstr(run.err, "reading the secret") == NULL);
+    program_free(&run);
+    const char *unanswered[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet-secretly", "--input", "loud=no", NULL};
+    CHECK(world_run(world, &run, unanswered, NULL) == 1);
+    expect_contains(run.err, "standard input gave nothing for the secret name", "no secret given");
+    program_free(&run);
+    spisor_memory_release(input);
+}
+
+/** Greets with one input that greet, which declares none, is given by name; whether stderr warns of it. */
+static int is_warned_of(host_world *world, const char *pair) {
+    const char *arguments[] = {"action", LOADER_ID, SECOND_PLUGIN, "greet", "--input", pair, NULL};
+    program run;
+    CHECK(world_run(world, &run, arguments, NULL) == 0);
+    expect_no_secret(run.err, "the warning");
+    int warned = run.err != NULL && strstr(run.err, "stood on the command line") != NULL;
+    program_free(&run);
+    return warned;
+}
+
+static void warns_of_a_value_that_looks_like_a_secret_where_none_is_declared(host_world *world) {
+    CHECK(is_warned_of(world, "key=" SECRET));
+    CHECK(is_warned_of(world, "accessToken=" SECRET));
+    CHECK(is_warned_of(world, "PASSWORD=" SECRET));
+    CHECK(!is_warned_of(world, "name=you"));
+    CHECK(!is_warned_of(world, "keyboard=german"));
+}
+
+static void starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session(void) {
     host_world world;
     install_language_world(&world, "three-layers");
     program launcher;
@@ -185,7 +258,7 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
     expect_each_layer_runs_its_own_item(&world, front, second);
     char *starts = await_starts_holding(&world, " typescript " LOADER_ID);
     expect_contains(starts, "typescript-host", "the TypeScript layer from its own item");
-    expect_front_door_activated_first(&world);
+    expect_second_layer_started_once_the_front_door_was_planned(&world);
     CHECK(has_run_record_of(&world, front));
     CHECK(has_run_record_of(&world, second));
     expect_activated_in(&world, FRONT_DOOR_PLUGIN, front, "the front door's plugin in its layer");
@@ -202,6 +275,8 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
     greeted = greeted_by(&world, SECOND_PLUGIN);
     check_text(greeted, "\"hello, world, from " SECOND_PLUGIN "\"", "the second language's action result");
     CHECK(activations_of(&world, SECOND_PLUGIN) == 2);
+    hands_a_secret_to_the_plugin_from_standard_input_and_refuses_it_as_name_equals_value(&world);
+    warns_of_a_value_that_looks_like_a_secret_where_none_is_declared(&world);
 
     release_application(&world, "layers");
     CHECK(program_finish(&launcher, 30000) == 0);
@@ -218,10 +293,88 @@ static void starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_
     finish_world(&world);
 }
 
+/** Runs spisor-host action for LATE_PLUGIN's greet with an input, as a login or a key is given. */
+static void expect_late_plugin_greets(host_world *world, const char *name) {
+    char input[64];
+    char expected[128];
+    program run;
+    snprintf(input, sizeof input, "name=%s", name);
+    snprintf(expected, sizeof expected, "hello, %s, from " LATE_PLUGIN, name);
+    const char *command[] = {"action", LOADER_ID, LATE_PLUGIN, "greet", "--input", input, NULL};
+    CHECK(world_run(world, &run, command, NULL) == 0);
+    expect_contains(run.out, expected, "the action of a plugin installed since");
+    program_free(&run);
+}
+
+static void expect_late_plugin_refused(host_world *world, const char *label) {
+    program run;
+    CHECK(run_action(world, &run, LATE_PLUGIN, "greet") == 1);
+    expect_contains(run.err, LATE_PLUGIN " is not among the plugins", label);
+    program_free(&run);
+}
+
+/** Its action runs beside the open window, whose layers go on without it until the next one opens. */
+static void a_plugin_installed_beside_an_open_window_runs_its_actions_at_once(void) {
+    host_world world;
+    install_language_world(&world, "installed-since");
+    world.slow_plugin = NULL;
+    program launcher;
+    program next;
+    const char *passed[] = {"open", "0", NULL};
+    const char *passed_next[] = {"next", "0", NULL};
+    const char *late[] = {"--plugin", LATE_PLUGIN, NULL};
+    launch(&world, &launcher, passed, NULL);
+    cJSON *started = await_application(&world, "open");
+    long front = await_holders(&world, LOADER_ID, 2);
+    long second = await_holders(&world, SECOND_IDENTITY, 2);
+    long typescript = await_holders(&world, TYPESCRIPT_IDENTITY, 2);
+    list_greeting_plugin(&world, LATE_PLUGIN, FRONT_DOOR_LANGUAGE, 1);
+    write_catalog(&world.base);
+    expect_late_plugin_refused(&world, "before it is installed");
+    char *node = install_fake_node(&world);
+    char path[4096];
+    snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world.bin, node);
+    CHECK(world_install(&world, late, path) == 0);
+    spisor_memory_release(node);
+    char *references = text_in(world.base.state, "bundles/" LOADER_ID ".json");
+    expect_late_plugin_greets(&world, "key-one");
+    CHECK(activations_of(&world, LATE_PLUGIN) == 1);
+    char *kept = text_in(world.base.state, "bundles/" LOADER_ID ".json");
+    check_text(kept, references, "the action records nothing for the session");
+    CHECK(runtime_process_is_alive((double)front) && runtime_process_is_alive((double)second));
+    release_application(&world, "open");
+    CHECK(program_finish(&launcher, 30000) == 0);
+    CHECK(gone_within(front, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(second, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(typescript, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    launch(&world, &next, passed_next, NULL);
+    cJSON *started_next = await_application(&world, "next");
+    front = await_holders(&world, LOADER_ID, 2);
+    second = await_holders(&world, SECOND_IDENTITY, 2);
+    typescript = await_holders(&world, TYPESCRIPT_IDENTITY, 2);
+    expect_activated_in(&world, LATE_PLUGIN, front, "the next window serves it");
+    release_application(&world, "next");
+    CHECK(program_finish(&next, 30000) == 0);
+    CHECK(gone_within(front, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(second, RUNTIME_PRUNE_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(typescript, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(front);
+    stop_if_alive(second);
+    stop_if_alive(typescript);
+    spisor_memory_release(kept);
+    spisor_memory_release(references);
+    cJSON_Delete(started_next);
+    cJSON_Delete(started);
+    program_free(&next);
+    program_free(&launcher);
+    finish_world(&world);
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
-    starts_a_layer_per_language_the_front_door_s_first_and_runs_actions_beside_the_live_session();
+    starts_a_layer_per_language_once_the_one_before_is_planned_and_runs_actions_beside_the_live_session();
+    a_plugin_installed_beside_an_open_window_runs_its_actions_at_once();
     expect_user_path_unchanged(&guard);
     return check_summary("language_layers_test");
 }

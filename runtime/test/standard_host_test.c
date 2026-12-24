@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "file_times.h"
 #include "host_fixture.h"
 
 #include "spisor/definition.h"
@@ -503,6 +504,194 @@ static void every_later_operation_refuses_with_no_run(void) {
     CHECK(host->stop(host->context, NULL, NULL) == WEIVEL_STATUS_MALFORMED);
 }
 
+static void an_exporting_layer_s_plan_carries_its_export_and_the_session_s_secret(void) {
+    const char *arguments[2] = {"fixture-one", LOADER};
+    lay_out_exporting_front_door("exporting");
+    started_run run = start_with(arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_OK);
+    CHECK(run.plan.export_count == 1 && run.plan.import_count == 0 && run.plan.imports == NULL);
+    if (run.plan.export_count == 1) {
+        const weivel_standard_host_export *export = &run.plan.exports[0];
+        CHECK(export->capability_count == 1 && strcmp(export->capabilities[0], CROSSING_CAPABILITY) == 0);
+        CHECK(export->endpoint != NULL && export->endpoint[0] != 0);
+        CHECK(export->secret != NULL && export->secret_length == 32);
+    }
+    release_run(&run);
+    CHECK(run.plan.exports == NULL && run.plan.export_count == 0);
+    if (run.status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    finish_base();
+}
+
+/** A plan ending before export_count, as a program compiled before crossings, would run without them. */
+static void a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_imports(void) {
+    const char *arguments[2] = {"fixture-one", LOADER};
+    const weivel_standard_host *host = host_definition();
+    weivel_standard_service_refusal refusal;
+    older_plan older;
+    lay_out_exporting_front_door("exporting-older");
+    weivel_status status = start_older(arguments, 2, &older, &refusal);
+    CHECK(status == WEIVEL_STATUS_REFUSED);
+    CHECK(refusal.detail != NULL && strstr(refusal.detail, "holds no exports and imports") != NULL);
+    CHECK(older.plan.storage == NULL && older.plan.mode == 0);
+    CHECK(is_untouched_past_its_size(&older));
+    host->release_plan(host->context, &older.plan);
+    host->release_refusal(host->context, &refusal);
+    CHECK(run_record_count() == 0);
+    if (status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    finish_base();
+}
+
+static cJSON *importer_record(void) {
+    char *path = runtime_joined(state, "processes/" LOADER "." LAYER_LANGUAGE ".ready.json");
+    cJSON *record = read_json_file(path);
+    spisor_memory_release(path);
+    return record;
+}
+
+static void an_importing_layer_waits_for_its_exporter_then_plans_the_import(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door("importing");
+    cJSON *front = front_door_started();
+    publish_front_door(front, (double)current_process_id(), NULL);
+    started_run run = start_with(arguments, 2);
+    CHECK(run.status == WEIVEL_STATUS_OK);
+    CHECK(run.plan.import_count == 1 && run.plan.export_count == 0);
+    if (run.plan.import_count == 1) {
+        const cJSON *export = cJSON_GetArrayItem(value_at(front, "plan/crossings/exports"), 0);
+        check_text(run.plan.imports[0].endpoint, text_at(export, "endpoint"), "where the exporter listens");
+        CHECK(run.plan.imports[0].secret != NULL && run.plan.imports[0].secret_length == 32);
+    }
+    cJSON *record = importer_record();
+    CHECK(cJSON_IsTrue(value_at(record, "planned")));
+    cJSON_Delete(record);
+    release_run(&run);
+    if (run.status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    finish_base();
+}
+
+static void an_importing_layer_whose_exporter_is_refused_is_refused_naming_both(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door("importing-refused");
+    cJSON *front = front_door_started();
+    publish_front_door(front, (double)current_process_id(), "it broke");
+    started_run run = start_with(arguments, 2);
+    expect_refused(&run, WEIVEL_STATUS_REFUSED,
+                   "the typescript layer of test-host imports from its fixture-one layer, which did not start: it broke",
+                   "an exporter's refusal");
+    cJSON *record = importer_record();
+    CHECK(text_at(record, "refused") != NULL && strstr(text_at(record, "refused"), "it broke") != NULL);
+    check_text(text_at(record, "fix"), "mend it", "the exporter's fix");
+    cJSON_Delete(record);
+    release_run(&run);
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    finish_base();
+}
+
+/** An old program loses nothing its consumers need here, so its layer runs as it did and says what it goes without. */
+static void a_program_too_old_to_cross_runs_without_what_it_can_do_without(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    const weivel_standard_host *host = host_definition();
+    weivel_standard_service_refusal refusal;
+    older_plan older;
+    lay_out_exporting_front_door("importing-older");
+    install_plugin("own", "{\"id\": \"own\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "
+                          "\"capabilities\": {\"provides\": [\"" CROSSING_CAPABILITY "\"], \"consumes\": []}}");
+    cJSON *settings = settings_with("{\"plugins\": {\"a\": {\"enabled\": true}, \"provider\": {\"enabled\": true}, "
+                                    "\"own\": {\"enabled\": true}}}");
+    char *text = cJSON_PrintUnformatted(settings);
+    write_in(application_home, "config/settings.json", text);
+    cJSON_free(text);
+    cJSON_Delete(settings);
+    cJSON *front = front_door_started();
+    publish_front_door(front, (double)current_process_id(), NULL);
+    weivel_status status = start_older(arguments, 2, &older, &refusal);
+    CHECK(status == WEIVEL_STATUS_OK && older.plan.plugin_count == 2);
+    if (status == WEIVEL_STATUS_OK && older.plan.plugin_count == 2) {
+        weivel_standard_host_outcome outcomes[2] = {
+            {older.plan.plugins[0].manifest, WEIVEL_STANDARD_HOST_ACTIVATED, NULL},
+            {older.plan.plugins[1].manifest, WEIVEL_STANDARD_HOST_ACTIVATED, NULL}};
+        CHECK(host->started(host->context, outcomes, 2, NULL) == WEIVEL_STATUS_OK);
+        cJSON *record = importer_record();
+        const char *warning = cJSON_GetStringValue(cJSON_GetArrayItem(value_at(record, "warnings"), 0));
+        CHECK(warning != NULL && strstr(warning, "too old to call into another layer") != NULL);
+        CHECK(text_at(record, "refused") == NULL);
+        cJSON_Delete(record);
+        stop_run();
+    }
+    host->release_plan(host->context, &older.plan);
+    host->release_refusal(host->context, &refusal);
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    finish_base();
+}
+
+/** The importing layer's run beside an exporter that runs as this process; the front door's plan in *front. */
+static started_run importing_run(const char *label, cJSON **front) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door(label);
+    *front = front_door_started();
+    publish_front_door(*front, (double)current_process_id(), NULL);
+    return start_with(arguments, 2);
+}
+
+static void finish_importing(started_run *run, cJSON *front) {
+    release_run(run);
+    if (run->status == WEIVEL_STATUS_OK) {
+        stop_run();
+    }
+    runtime_hosts_start_undo(value_at(front, "plan"));
+    cJSON_Delete(front);
+    finish_base();
+}
+
+static void an_importing_layer_whose_exporter_ended_is_refused_at_once(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door("importing-ended");
+    cJSON *front = front_door_started();
+    publish_front_door(front, 999999, NULL);
+    double since = runtime_now_milliseconds();
+    started_run run = start_with(arguments, 2);
+    expect_refused(&run, WEIVEL_STATUS_REFUSED, "which did not start: it ended before it was ready",
+                   "an exporter that ended");
+    CHECK(runtime_now_milliseconds() - since < 3000);
+    finish_importing(&run, front);
+}
+
+/** Nothing but its holders bounds an importer's wait, so it ends once the launch that waits for it gave up. */
+static void an_importing_layer_nobody_holds_any_more_stops_waiting(void) {
+    const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
+    lay_out_exporting_front_door("importing-unheld");
+    cJSON *front = front_door_started();
+    started_run run = start_with(arguments, 2);
+    expect_refused(&run, WEIVEL_STATUS_REFUSED, "the launch that started them gave up waiting", "an unheld importer");
+    finish_importing(&run, front);
+}
+
+/** The imported capability has no provider in this layer, so an application must not start without it. */
+static void an_importing_layer_that_cannot_reach_its_exporter_publishes_why(void) {
+    const weivel_standard_host *host = host_definition();
+    cJSON *front = NULL;
+    started_run run = importing_run("importing-unreached", &front);
+    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count == 1);
+    weivel_standard_host_outcome outcome = {run.plan.plugin_count == 1 ? run.plan.plugins[0].manifest : NULL,
+                                            WEIVEL_STANDARD_HOST_ACTIVATED, NULL};
+    CHECK(host->started(host->context, &outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    cJSON *record = importer_record();
+    const char *refused = text_at(record, "refused");
+    CHECK(refused != NULL && strstr(refused, "finds no provider of " CROSSING_CAPABILITY " in the fixture-one layer"));
+    cJSON_Delete(record);
+    finish_importing(&run, front);
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     a_serve_start_plans_the_hinted_libraries_and_the_installed_plugin();
@@ -522,5 +711,13 @@ int main(void) {
     an_unregistered_loader_is_refused();
     a_second_start_before_its_stop_is_refused();
     every_later_operation_refuses_with_no_run();
+    an_exporting_layer_s_plan_carries_its_export_and_the_session_s_secret();
+    a_crossing_start_refuses_a_plan_too_small_for_its_exports_and_imports();
+    an_importing_layer_waits_for_its_exporter_then_plans_the_import();
+    an_importing_layer_whose_exporter_is_refused_is_refused_naming_both();
+    a_program_too_old_to_cross_runs_without_what_it_can_do_without();
+    an_importing_layer_whose_exporter_ended_is_refused_at_once();
+    an_importing_layer_nobody_holds_any_more_stops_waiting();
+    an_importing_layer_that_cannot_reach_its_exporter_publishes_why();
     return check_summary("standard_host_test");
 }

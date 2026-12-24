@@ -80,12 +80,14 @@ static int add_text(cJSON *array, const char *text) {
     return 1;
 }
 
-/** `ui <binary> [<loader id>] [--window]`; NULL when memory runs out. */
-static cJSON *interface_arguments(const char *binary, const char *loader_id, int window) {
+/** `ui <binary> [<loader id>] [--window] [--screen <id>]`; NULL when memory runs out. */
+static cJSON *interface_arguments(const char *binary, const runtime_interface_request *asked) {
     cJSON *arguments = cJSON_CreateArray();
     int built = arguments != NULL && add_text(arguments, RUNTIME_INTERFACE_WORD) && add_text(arguments, binary) &&
-                (loader_id == NULL || add_text(arguments, loader_id)) &&
-                (!window || add_text(arguments, RUNTIME_INTERFACE_WINDOW_FLAG));
+                (asked->loader_id == NULL || add_text(arguments, asked->loader_id)) &&
+                (!asked->window || add_text(arguments, RUNTIME_INTERFACE_WINDOW_FLAG)) &&
+                (asked->screen == NULL ||
+                 (add_text(arguments, RUNTIME_INTERFACE_SCREEN_FLAG) && add_text(arguments, asked->screen)));
     if (!built) {
         cJSON_Delete(arguments);
         return NULL;
@@ -95,10 +97,10 @@ static cJSON *interface_arguments(const char *binary, const char *loader_id, int
 
 /** The start of the chosen item, as runtime_interface_start answers it. */
 static cJSON *start_of(const cJSON *environment, const char *cache, const char *id, const cJSON *item,
-                       const char *loader_id, int window, cJSON **refusal) {
+                       const runtime_interface_request *asked, cJSON **refusal) {
     cJSON *hint = runtime_layer_hint(cache, id, refusal);
     const char *binary = hint == NULL ? NULL : runtime_hinted_binary(hint, id, refusal);
-    cJSON *arguments = binary == NULL ? NULL : interface_arguments(binary, loader_id, window);
+    cJSON *arguments = binary == NULL ? NULL : interface_arguments(binary, asked);
     runtime_entry_start_request request = {
         cache, environment, id, runtime_json_text(hint, "host"), runtime_json_text(item, "runtime"), NULL, arguments};
     cJSON *start = arguments == NULL ? NULL : runtime_entry_start(&request, refusal);
@@ -107,7 +109,8 @@ static cJSON *start_of(const cJSON *environment, const char *cache, const char *
     return start;
 }
 
-cJSON *runtime_interface_start(const cJSON *environment, const char *loader_id, int window, cJSON **refusal) {
+cJSON *runtime_interface_start(const cJSON *environment, const runtime_interface_request *request, int *headless,
+                               cJSON **refusal) {
     runtime_loader_layers layers;
     cJSON *places = runtime_places_of_environment(environment, refusal);
     cJSON *start = NULL;
@@ -115,9 +118,12 @@ cJSON *runtime_interface_start(const cJSON *environment, const char *loader_id, 
     if (places != NULL && runtime_read_loader_layers(places, RUNTIME_ECOSYSTEM_HOST_ID, &layers, refusal)) {
         runtime_interface_choice choice = runtime_choose_interface(layers.settings, layers.catalog);
         const cJSON *item = chosen_item(&choice, layers.catalog, refusal);
+        if (headless != NULL) {
+            *headless = choice.kind == RUNTIME_INTERFACE_HEADLESS;
+        }
         start = item == NULL ? NULL
-                             : start_of(environment, runtime_json_text(places, "cache"), choice.id, item, loader_id,
-                                        window, refusal);
+                             : start_of(environment, runtime_json_text(places, "cache"), choice.id, item, request,
+                                        refusal);
         runtime_free_interface_choice(&choice);
         runtime_free_loader_layers(&layers);
     }

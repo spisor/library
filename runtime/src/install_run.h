@@ -15,6 +15,8 @@ typedef struct runtime_install_run {
     cJSON *catalog;
     cJSON *report;
     cJSON *required_plugins;
+    /** The command names the user approved taking from what holds them, an array of texts, or NULL for none. */
+    const cJSON *approved_commands;
 } runtime_install_run;
 
 /**

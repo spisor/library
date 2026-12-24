@@ -85,6 +85,14 @@ static inline void list_runtime_staged_in(install_base *base, const char *folder
     cJSON_Delete(declaration);
 }
 
+/** The version of the language host staged at folder, as its host.json names it; freed. */
+static inline char *staged_version(const char *folder) {
+    cJSON *manifest = json_in(folder, "host.json");
+    char *version = copy_text(text_at(manifest, "version") == NULL ? "" : text_at(manifest, "version"));
+    cJSON_Delete(manifest);
+    return version;
+}
+
 /** The c-host bundle the build staged, weivel/c's program as the host of c. */
 static inline void list_staged_c_host(install_base *base) {
     char *folder = runtime_joined(STAGED_BUNDLES_PATH, "c-host");

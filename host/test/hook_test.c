@@ -56,6 +56,24 @@ static void registers_and_records_the_version_a_start_would_run_keeping_the_one_
     finish_world(&world);
 }
 
+static void prints_what_the_launch_told_under_the_member_the_application_shows_and_nothing_else(void) {
+    host_world world;
+    install_launch_world(&world, "hook", "told", 0);
+    const char *arguments[] = {"hook", LOADER_ID, "told-at-launch", "message", NULL};
+    program run;
+    CHECK(world_run(&world, &run, arguments, NULL) == 0);
+    check_text(run.out, "", "nothing told");
+    program_free(&run);
+    world.launch_note = "{\"loader\": \"" LOADER_ID "\", \"told\": [\"spisor: one\\n\", \"spisor: \\\"two\\\"\\n\"]}";
+    CHECK(world_run(&world, &run, arguments, NULL) == 0);
+    cJSON *printed = cJSON_Parse(run.out);
+    expect_json(printed, "{\"message\": \"spisor: one\\nspisor: \\\"two\\\"\\n\"}", "what was told");
+    check_text(run.err, "", "nothing on stderr");
+    cJSON_Delete(printed);
+    program_free(&run);
+    finish_world(&world);
+}
+
 static void writes_a_refusal_and_its_fix_to_stderr_and_still_exits_0(void) {
     host_world world;
     install_launch_world(&world, "hook", "refusals", 0);
@@ -150,6 +168,7 @@ int main(void) {
     guard_user_path(&guard);
     registers_the_loader_and_records_its_reference_starting_nothing_and_printing_nothing();
     registers_and_records_the_version_a_start_would_run_keeping_the_one_switched_from();
+    prints_what_the_launch_told_under_the_member_the_application_shows_and_nothing_else();
     writes_a_refusal_and_its_fix_to_stderr_and_still_exits_0();
     keeps_the_application_s_provenance_across_a_launch_and_a_hook();
     keeps_the_version_a_launch_switched_to_when_a_later_hook_records_the_loader();

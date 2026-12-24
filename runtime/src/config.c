@@ -3,6 +3,7 @@
 #endif
 
 #include "config.h"
+#include "access_note.h"
 #include "allocation.h"
 
 #include <math.h>
@@ -13,6 +14,7 @@
 #include "definition_support.h"
 #include "hosts_lock.h"
 #include "spisor/json_value.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "merge.h"
 #include "paths.h"
@@ -882,6 +884,51 @@ static spisor_status check_reached_settings(const runtime_config_request *reques
     return SPISOR_OK;
 }
 
+#define ACCESS_SETTING_TARGET "setting:"
+
+/** The setting a `port` access entry names, NULL for an entry that names none. */
+static const char *port_setting(const cJSON *entry) {
+    const char *kind = runtime_json_text(entry, "kind");
+    const char *target = runtime_json_text(entry, "target");
+    size_t prefix = sizeof ACCESS_SETTING_TARGET - 1;
+    int names_one = kind != NULL && strcmp(kind, "port") == 0 && target != NULL &&
+                    strncmp(target, ACCESS_SETTING_TARGET, prefix) == 0;
+    return names_one ? target + prefix : NULL;
+}
+
+/** Refuses a set that leaves a setting the manifest names as a port with a value that is none. */
+static spisor_status check_reached_ports(const runtime_config_request *request, const cJSON *root,
+                                         spisor_refusal *refusal) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, request->access) {
+        const char *key = port_setting(entry);
+        const cJSON *value = key == NULL || !reaches(request->key, key) ? NULL : runtime_walk(root, key);
+        double port = cJSON_IsNumber(value) ? value->valuedouble : 0;
+        if (value != NULL && !cJSON_IsNull(value) && !(port >= 1 && port <= 65535 && floor(port) == port)) {
+            return spisor_refuse_as(refusal, SPISOR_REFUSED, "a port is a whole number from 1 to 65535",
+                                     "give such a number");
+        }
+    }
+    return SPISOR_OK;
+}
+
+/** The value the tree given as context holds at the setting. */
+static spisor_status read_from_tree(const void *context, const char *key, cJSON **value) {
+    const cJSON *held = runtime_walk(context, key);
+    *value = held == NULL ? NULL : cJSON_Duplicate(held, 1);
+    if (held == NULL) {
+        return SPISOR_NONE;
+    }
+    return *value == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+/** What the user is told of `root`, the layer's tree as it is about to be written. */
+static spisor_status note_written(const runtime_config_request *request, const cJSON *root) {
+    return request->note == NULL
+               ? SPISOR_OK
+               : runtime_access_note(request->access, request->key, read_from_tree, root, request->note);
+}
+
 static spisor_status store_value(const config_target *target, settings_file *file,
                                  const runtime_config_request *request, spisor_refusal *refusal) {
     int refused;
@@ -895,7 +942,9 @@ static spisor_status store_value(const config_target *target, settings_file *fil
         status = refuse_path(target->file, request->key, refusal);
     } else if (placed == PLACE_OUT_OF_MEMORY) {
         status = SPISOR_OUT_OF_MEMORY;
-    } else if ((status = check_reached_settings(request, root, refusal)) == SPISOR_OK) {
+    } else if ((status = check_reached_settings(request, root, refusal)) == SPISOR_OK &&
+               (status = check_reached_ports(request, root, refusal)) == SPISOR_OK &&
+               (status = note_written(request, root)) == SPISOR_OK) {
         status = write_settings(target, root);
         status = status == SPISOR_REFUSED ? refuse_write(target->file, refusal) : status;
     }
@@ -997,6 +1046,13 @@ static spisor_status read_previous(const runtime_config_request *request, const 
     return status;
 }
 
+static void drop_note(const runtime_config_request *request) {
+    if (request->note != NULL) {
+        spisor_memory_release(*request->note);
+        *request->note = NULL;
+    }
+}
+
 static spisor_status store_locked(const runtime_config_request *request, const config_targets *targets, settings_layer layer,
                                   int in_store, cJSON **previous, spisor_refusal *refusal) {
     layer_files files = read_layers(targets);
@@ -1011,6 +1067,7 @@ static spisor_status store_locked(const runtime_config_request *request, const c
         cJSON_Delete(*previous);
         *previous = NULL;
         spisor_value_release(request->previous_tree);
+        drop_note(request);
     }
     return status;
 }
@@ -1179,6 +1236,32 @@ static spisor_status set_secret_setting(const runtime_config_request *request, i
     return status;
 }
 
+static spisor_status read_as_set(const void *context, const char *key, cJSON **value) {
+    runtime_config_request request = *(const runtime_config_request *)context;
+    request.key = key;
+    return runtime_config_get_value(&request, value, NULL);
+}
+
+/** @implNote Read without the manifest's defaults: a url in clear counts only where the user saved it. */
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal) {
+    runtime_config_request asked = *request;
+    spisor_status status = runtime_config_check_request(request, refusal);
+    *note = NULL;
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    if (request->key == NULL) {
+        return refuse_key(refusal);
+    }
+    asked.config = NULL;
+    status = runtime_access_note(request->access, request->key, read_as_set, &asked, note);
+    if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
+        return spisor_refuse_as(refusal, status, "a setting the plugin's access names could not be read",
+                                "read the setting itself, which says why");
+    }
+    return status == SPISOR_OK && *note == NULL ? SPISOR_NONE : status;
+}
+
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal) {
     config_targets targets;
@@ -1217,6 +1300,53 @@ cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable,
     cJSON *values = NULL;
     *refusal = refusal_json(runtime_config_all_values(&request, &values, &refused), &refused);
     return values;
+}
+
+static cJSON *unsure_refusal(const char *file, const char *what) {
+    size_t size = strlen(file) + strlen(what) + 1;
+    char *message = spisor_memory_allocate(size);
+    if (message == NULL) {
+        return NULL;
+    }
+    snprintf(message, size, "%s%s", file, what);
+    cJSON *refusal = runtime_refusal(message, "repair the file, or put it back");
+    spisor_memory_release(message);
+    return refusal;
+}
+
+static int is_doubtful(const settings_file *file) {
+    return file->state != SPISOR_JSON_FILE_ABSENT && object_tree(file) == NULL;
+}
+
+/** Whether the settings the files hold can be told for sure; 0 with *refusal set, or with it NULL when memory runs out. */
+static int are_sure(const config_targets *targets, const layer_files *files, cJSON **refusal) {
+    int is_gone = files->application.state == SPISOR_JSON_FILE_ABSENT && files->portable.state == SPISOR_JSON_FILE_ABSENT;
+    if (ran_out_reading(files)) {
+        return 0;
+    }
+    if (is_gone || is_doubtful(&files->application)) {
+        *refusal = unsure_refusal(targets->application.file, is_gone ? " is gone" : " cannot be read");
+        return 0;
+    }
+    if (is_doubtful(&files->portable)) {
+        *refusal = unsure_refusal(targets->portable.file, " cannot be read");
+        return 0;
+    }
+    return 1;
+}
+
+cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
+    runtime_config_request request = runtime_config_request_of(home, portable);
+    config_targets targets;
+    *refusal = NULL;
+    if (locate_targets(&request, &targets) != LOCATED) {
+        return NULL;
+    }
+    layer_files files = read_layers(&targets);
+    cJSON *merged = are_sure(&targets, &files, refusal) ? merged_layers(&request, NULL, &files) : NULL;
+    free_layers(&files);
+    free_targets(&targets);
+    return merged;
 }
 
 static int set_ecosystem_setting(runtime_config_request *request, const char *key, const cJSON *value, uint32_t layer,

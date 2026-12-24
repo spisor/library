@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "directory_tree.h"
+#include "file_stream.h"
 #include "json_key_change.h"
 #include "path_entry.h"
 #include "paths.h"
@@ -82,6 +83,14 @@ static const char *file_defect(const cJSON *change) {
     return executable == NULL || cJSON_IsBool(executable) ? NULL : "a file change's executable is not a boolean";
 }
 
+static const char *moved_file_defect(const cJSON *change) {
+    const cJSON *stays = cJSON_GetObjectItemCaseSensitive(change, "stays");
+    if (!is_absolute_member(change, "path") || !is_absolute_member(change, "aside")) {
+        return "a moved-file change needs an absolute path and an absolute aside to move it to";
+    }
+    return stays == NULL || cJSON_IsBool(stays) ? NULL : "a moved-file change's stays is not a boolean";
+}
+
 static const char *profile_line_defect(const cJSON *change) {
     const cJSON *create = cJSON_GetObjectItemCaseSensitive(change, "create");
     if (!is_absolute_member(change, "file")) {
@@ -117,6 +126,9 @@ const char *runtime_change_defect(const cJSON *change) {
     if (is_kind(change, "file")) {
         return file_defect(change);
     }
+    if (is_kind(change, "moved-file")) {
+        return moved_file_defect(change);
+    }
     if (is_kind(change, "directory")) {
         return is_absolute_member(change, "path") ? NULL : "a directory change needs an absolute path";
     }
@@ -129,7 +141,8 @@ const char *runtime_change_defect(const cJSON *change) {
     if (is_kind(change, "path-entry")) {
         return path_entry_defect(change);
     }
-    return "the change's kind is not one runtime can record (file, directory, json-key, profile-line, path-entry)";
+    return "the change's kind is not one runtime can record (file, moved-file, directory, json-key, profile-line, "
+           "path-entry)";
 }
 
 int runtime_change_is_shared(const char *kind) {
@@ -192,7 +205,8 @@ static int normalize_member(cJSON *change, const char *member) {
 
 cJSON *runtime_change_normalized(const cJSON *change) {
     cJSON *copy = cJSON_Duplicate(change, 1);
-    int normal = copy != NULL && normalize_member(copy, "path") && normalize_member(copy, "file") &&
+    int normal = copy != NULL && normalize_member(copy, "path") && normalize_member(copy, "aside") &&
+                 normalize_member(copy, "file") &&
                  normalize_member(copy, "directory") && normalize_member(copy, "home") &&
                  normalize_member(copy, "place") && normalize_member(copy, "source");
     if (copy != NULL && !normal) {
@@ -225,6 +239,9 @@ int runtime_change_repeats(const cJSON *record, const cJSON *change) {
     }
     if (is_kind(change, "file")) {
         return same_path_member(record, change, "path");
+    }
+    if (is_kind(change, "moved-file")) {
+        return same_path_member(record, change, "path") && same_path_member(record, change, "aside");
     }
     if (is_kind(change, "json-key")) {
         return same_path_member(record, change, "file") &&
@@ -433,6 +450,66 @@ static runtime_change_reversal reverse_file(const cJSON *record, runtime_change_
     }
     if (spisor_remove_set_aside(path) > 0) {
         write_note(note, "an earlier copy of %s still runs and was left beside it", path);
+    }
+    return RUNTIME_CHANGE_REVERSED;
+}
+
+static runtime_change_step prepare_moved_file(const cJSON *change, cJSON **record, runtime_change_note *note) {
+    static const char *const members[] = {"path", "aside", "stays"};
+    const char *path = runtime_json_text(change, "path");
+    const char *aside = runtime_json_text(change, "aside");
+    runtime_entry_kind found = runtime_probe_entry(path);
+    runtime_entry_kind kept = runtime_probe_entry(aside);
+    if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY || kept == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+        return runtime_change_out_of_memory(note);
+    }
+    if (found != RUNTIME_ENTRY_OTHER) {
+        return refuse(note, "there is no file to move aside", path);
+    }
+    if (kept != RUNTIME_ENTRY_MISSING) {
+        return refuse(note, "something already stands where the file would be kept; nothing was moved", aside);
+    }
+    int stays = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "stays"));
+    *record = runtime_change_record_with(change, members, stays ? 3 : 2);
+    return *record != NULL ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
+}
+
+static runtime_change_step perform_moved_file(const cJSON *change, runtime_change_note *note) {
+    const char *path = runtime_json_text(change, "path");
+    spisor_status moved = runtime_move_file_over(path, runtime_json_text(change, "aside"));
+    if (moved == SPISOR_OUT_OF_MEMORY) {
+        return runtime_change_out_of_memory(note);
+    }
+    return moved == SPISOR_OK ? RUNTIME_CHANGE_DONE : fail(note, "the file could not be moved aside", path);
+}
+
+/** @implNote A file put at path since is the user's newer one, so the old one stays aside and is named. */
+static runtime_change_reversal reverse_moved_file(const cJSON *record, runtime_change_note *note) {
+    const char *path = runtime_json_text(record, "path");
+    const char *aside = runtime_json_text(record, "aside");
+    runtime_entry_kind kept = runtime_probe_entry(aside);
+    runtime_entry_kind found = runtime_probe_entry(path);
+    if (kept == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY || found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+        return reversal_out_of_memory(note);
+    }
+    if (kept == RUNTIME_ENTRY_MISSING) {
+        return RUNTIME_CHANGE_REVERSED;
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "stays"))) {
+        write_note(note, "a file written there after the first one was moved aside is kept: %s", aside);
+        return RUNTIME_CHANGE_DRIFTED;
+    }
+    if (found != RUNTIME_ENTRY_MISSING) {
+        write_note(note, "another file now stands where one was moved aside; the old one was left: %s", aside);
+        return RUNTIME_CHANGE_DRIFTED;
+    }
+    spisor_status moved = runtime_move_file_over(aside, path);
+    if (moved == SPISOR_OUT_OF_MEMORY) {
+        return reversal_out_of_memory(note);
+    }
+    if (moved != SPISOR_OK) {
+        write_note(note, "the file moved aside could not be put back: %s", aside);
+        return RUNTIME_CHANGE_NOT_REVERSED;
     }
     return RUNTIME_CHANGE_REVERSED;
 }
@@ -737,6 +814,9 @@ runtime_change_step runtime_change_prepare(const cJSON *change, const cJSON *hol
     if (is_kind(change, "file")) {
         return prepare_file(change, record, note);
     }
+    if (is_kind(change, "moved-file")) {
+        return prepare_moved_file(change, record, note);
+    }
     if (is_kind(change, "directory")) {
         return prepare_directory(change, holder, record, note);
     }
@@ -752,6 +832,9 @@ runtime_change_step runtime_change_prepare(const cJSON *change, const cJSON *hol
 runtime_change_step runtime_change_perform(const cJSON *change, cJSON *record, runtime_change_note *note) {
     if (is_kind(change, "file")) {
         return perform_file(change, note);
+    }
+    if (is_kind(change, "moved-file")) {
+        return perform_moved_file(change, note);
     }
     if (is_kind(change, "directory")) {
         return perform_directory(change, note);
@@ -769,18 +852,21 @@ static runtime_change_presence presence_of(int on_disk) {
     return on_disk ? RUNTIME_CHANGE_PRESENT : RUNTIME_CHANGE_ABSENT;
 }
 
-static runtime_change_presence presence_as(const cJSON *record, runtime_entry_kind wanted) {
-    runtime_entry_kind found = runtime_probe_entry(runtime_json_text(record, "path"));
+static runtime_change_presence presence_as(const cJSON *record, const char *member, runtime_entry_kind wanted) {
+    runtime_entry_kind found = runtime_probe_entry(runtime_json_text(record, member));
     return found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY
                                                        : presence_of(found == wanted);
 }
 
 runtime_change_presence runtime_change_is_on_disk(const cJSON *record) {
     if (is_kind(record, "file")) {
-        return presence_as(record, RUNTIME_ENTRY_OTHER);
+        return presence_as(record, "path", RUNTIME_ENTRY_OTHER);
+    }
+    if (is_kind(record, "moved-file")) {
+        return presence_as(record, "aside", RUNTIME_ENTRY_OTHER);
     }
     if (is_kind(record, "directory")) {
-        return presence_as(record, RUNTIME_ENTRY_DIRECTORY);
+        return presence_as(record, "path", RUNTIME_ENTRY_DIRECTORY);
     }
     if (is_kind(record, "json-key")) {
         return runtime_json_key_is_on_disk(record);
@@ -798,6 +884,9 @@ runtime_change_reversal runtime_change_reverse(const cJSON *record, int held, ru
     note->detail[0] = '\0';
     if (is_kind(record, "file")) {
         return reverse_file(record, note);
+    }
+    if (is_kind(record, "moved-file")) {
+        return reverse_moved_file(record, note);
     }
     if (is_kind(record, "directory")) {
         return reverse_directory(record, held, note);

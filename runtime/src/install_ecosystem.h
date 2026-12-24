@@ -13,7 +13,8 @@ typedef spisor_status (*runtime_install_ecosystem_taker)(const cJSON *report, vo
 /**
  * What install's ecosystem installs from: sources, an array of catalog sources; places, { portable, state, cache };
  * environment, an object of variable names to values; choices, an object of application to method; defaults and
- * requested, arrays of plugin ids, or NULL; platform, a platform key, or NULL for this build's.
+ * requested, arrays of plugin ids, or NULL; platform, a platform key, or NULL for this build's; approved_commands, an
+ * array of the command names the user approved taking over, or NULL.
  */
 typedef struct runtime_install_ecosystem_request {
     const cJSON *sources;
@@ -23,6 +24,7 @@ typedef struct runtime_install_ecosystem_request {
     const cJSON *defaults;
     const cJSON *requested;
     const char *platform;
+    const cJSON *approved_commands;
 } runtime_install_ecosystem_request;
 
 /**

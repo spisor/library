@@ -23,6 +23,10 @@ endif()
 add_test(NAME public_headers_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/include -P ${CMAKE_CURRENT_SOURCE_DIR}/ascii_check.cmake)
 
+add_test(NAME sanitized_split_check
+    COMMAND ${CMAKE_COMMAND} -DWORKFLOW=${PROJECT_SOURCE_DIR}/.github/workflows/test.yml
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/sanitized_split_check.cmake)
+
 include(${PROJECT_SOURCE_DIR}/cmake/header_isolation.cmake)
 file(GLOB spisor_runtime_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
 spisor_refuse_name_in_headers(public_headers_without_cjson NAME cJSON INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/include
@@ -133,6 +137,14 @@ foreach(scenario
         install_pins_check_refuses_a_core_pinned_beneath_a_sibling
         install_pins_check_refuses_a_second_library_beneath_a_sibling
         install_pins_check_refuses_a_language_host_on_another_standard
+        install_pins_check_passes_one_commit_of_each_repository_named_by_its_git_id
+        install_pins_check_refuses_a_language_host_named_by_its_git_id_on_another_standard
+        install_pins_check_passes_one_library_named_in_a_nested
+        install_pins_check_refuses_a_second_library_named_in_a_nested
+        install_pins_check_refuses_a_nested_name_its_dependency_does_not_pin
+        install_pins_check_refuses_a_second_core_named_through_a_nested
+        install_pins_check_refuses_a_nested_name_through_a_repository_not_checked_out
+        install_pins_check_refuses_a_git_id_without_an_address
         install_pins_check_passes_a_language_host_test_kit_the_install_does_not_ship
         install_pins_check_refuses_a_language_host_not_checked_out
         install_pins_check_refuses_a_dependency_without_an_id

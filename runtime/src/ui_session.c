@@ -9,8 +9,10 @@
 #include "catalog_semver.h"
 #include "hosts_layers.h"
 #include "json_service.h"
+#include "node_json_file.h"
 #include "plugin_choices.h"
 #include "scope_manifest.h"
+#include "setting_value.h"
 #include "allocation.h"
 #include "spisor/definition.h"
 #include "json_members.h"
@@ -20,7 +22,15 @@
 #define UNDESCRIBED_DETAIL "it cannot be drawn, and what refused it gave no reason"
 #define UNDESCRIBED_FIX "install it again"
 #define CATALOG_PROBLEM_ID "catalog"
+#define SETTING_TARGET "setting:"
 #define CATALOG_FIX "check the catalog sources spisor-host's settings name, then open the home again"
+
+static const cJSON *at(const cJSON *object, const char *const *names) {
+    for (; *names != NULL; names++) {
+        object = cJSON_GetObjectItemCaseSensitive(object, *names);
+    }
+    return object;
+}
 
 static int add_row(cJSON *group, const char *id, const char *version) {
     cJSON *row = cJSON_CreateObject();
@@ -31,6 +41,19 @@ static int add_row(cJSON *group, const char *id, const char *version) {
         cJSON_Delete(row);
     }
     return added;
+}
+
+/** Adds to the last row of group what the catalog's item says of the plugin; 0 when memory runs out. */
+static int describe_row(cJSON *group, const cJSON *item) {
+    static const char *const members[] = {"displayName", "provides"};
+    cJSON *row = cJSON_GetArrayItem(group, cJSON_GetArraySize(group) - 1);
+    for (size_t index = 0; index < sizeof members / sizeof *members; index++) {
+        const cJSON *stated = cJSON_GetObjectItemCaseSensitive(item, members[index]);
+        if (stated != NULL && !runtime_add_owned(row, members[index], cJSON_Duplicate(stated, 1))) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int is_listed(const cJSON *rows, const char *id) {
@@ -217,11 +240,63 @@ static const char *newest_of(const cJSON *versions) {
     return newest;
 }
 
+static cJSON *row_of(const cJSON *rows, const char *id) {
+    cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        if (strcmp(runtime_json_text(row, "id"), id) == 0) {
+            return row;
+        }
+    }
+    return NULL;
+}
+
+/** Adds a row of the installed plugin at version, with the name and what it provides from its manifest. */
+static cJSON *add_installed_row(cJSON *group, const char *cache, const char *id, const char *version) {
+    static const char *const path[] = {"capabilities", "provides", NULL};
+    cJSON *plugins = cJSON_CreateObject();
+    cJSON *located = plugins == NULL || cJSON_AddStringToObject(plugins, id, version) == NULL
+                         ? NULL
+                         : runtime_cache_locate_plugins(cache, plugins);
+    const cJSON *found = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(located, "located"), 0);
+    int out_of_memory = located == NULL;
+    cJSON *manifest = found == NULL ? NULL : runtime_read_node_json(runtime_json_text(found, "manifest"), &out_of_memory);
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(manifest, "displayName");
+    const cJSON *provides = at(manifest, path);
+    int added = !out_of_memory && add_row(group, id, version);
+    cJSON *row = added ? row_of(group, id) : NULL;
+    added = added && (name == NULL || runtime_add_owned(row, "displayName", cJSON_Duplicate(name, 1))) &&
+            (provides == NULL || runtime_add_owned(row, "provides", cJSON_Duplicate(provides, 1)));
+    cJSON_Delete(manifest);
+    cJSON_Delete(located);
+    cJSON_Delete(plugins);
+    return added ? row : NULL;
+}
+
+/**
+ * Marks with switchedOff the rows of detected that the user switched off, adding the ones no catalog lists; 0 when memory
+ * runs out.
+ */
+static int mark_switched_off(cJSON *detected, const cJSON *settings, const cJSON *cached, const char *cache) {
+    const cJSON *choice;
+    cJSON_ArrayForEach(choice, cJSON_GetObjectItemCaseSensitive(settings, "plugins")) {
+        const cJSON *versions = cJSON_GetObjectItemCaseSensitive(cached, choice->string);
+        const char *newest = runtime_is_switched_off(settings, choice->string) ? newest_of(versions) : NULL;
+        cJSON *row = newest == NULL ? NULL : row_of(detected, choice->string);
+        if (newest != NULL && row == NULL) {
+            row = add_installed_row(detected, cache, choice->string, newest);
+        }
+        if (newest != NULL && (row == NULL || cJSON_AddTrueToObject(row, "switchedOff") == NULL)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /**
  * Adds the installed, detected and available groups to session, leaving out of the last two every plugin that runs
  * or is a problem; 0 when memory runs out.
  */
-static int add_groups(cJSON *session, const cJSON *plugins, const cJSON *problems, const cJSON *catalog,
+static int add_groups(cJSON *session, const cJSON *plugins, const cJSON *problems, const runtime_loader_layers *layers,
                       const char *cache) {
     cJSON *installed = cJSON_AddArrayToObject(session, "installed");
     cJSON *detected = cJSON_AddArrayToObject(session, "detected");
@@ -234,15 +309,18 @@ static int add_groups(cJSON *session, const cJSON *plugins, const cJSON *problem
     for (plugin = added ? plugins->child : NULL; added && plugin != NULL; plugin = plugin->next) {
         added = add_row(installed, runtime_json_text(plugin, "id"), runtime_json_text(plugin, "version"));
     }
-    for (item = added ? items_of(catalog) : NULL; added && item != NULL; item = item->next) {
+    for (item = added ? items_of(layers->catalog) : NULL; added && item != NULL; item = item->next) {
         const char *kind = runtime_json_text(item, "kind");
         const cJSON *versions = cJSON_GetObjectItemCaseSensitive(cached, item->string);
         if (kind != NULL && strcmp(kind, "plugin") == 0 && !is_listed(plugins, item->string) &&
             !is_listed(problems, item->string)) {
-            added = versions != NULL ? add_row(detected, item->string, newest_of(versions))
-                                     : add_row(available, item->string, runtime_json_text(item, "latest"));
+            cJSON *group = versions != NULL ? detected : available;
+            added = add_row(group, item->string,
+                            versions != NULL ? newest_of(versions) : runtime_json_text(item, "latest")) &&
+                    describe_row(group, item);
         }
     }
+    added = added && mark_switched_off(detected, layers->settings, cached, cache);
     cJSON_Delete(cached);
     return added;
 }
@@ -260,6 +338,93 @@ static int add_unyielding(cJSON *problems, const runtime_loader_layers *layers) 
                        "no catalog source yields a catalog, so no plugin the catalog lists can be shown", CATALOG_FIX);
 }
 
+/** The manifest of the front door, the first plugin the standard requires, NULL when session holds none. */
+static const cJSON *front_door_of(const cJSON *session, const cJSON *standard) {
+    const char *front_door = cJSON_GetStringValue(
+        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(standard, "plugins"), 0));
+    const cJSON *description;
+    cJSON_ArrayForEach(description, cJSON_GetObjectItemCaseSensitive(session, "descriptions")) {
+        if (front_door != NULL && strcmp(runtime_json_text(description, "id"), front_door) == 0) {
+            return description;
+        }
+    }
+    return NULL;
+}
+
+/** The setting the front door's manifest names as holding the model map, NULL when it names none. */
+static const char *model_map_setting(const cJSON *front_door) {
+    static const char *const path[] = {"frontDoor", "modelMap", NULL};
+    const char *target = cJSON_GetStringValue(at(front_door, path));
+    int names_setting = target != NULL && strncmp(target, SETTING_TARGET, sizeof SETTING_TARGET - 1) == 0;
+    return names_setting ? target + sizeof SETTING_TARGET - 1 : NULL;
+}
+
+/**
+ * Whether the front door takes the application's own login in its model map: the setting's declaration has to allow the
+ * entry, as one that knows of none refuses it. -1 when memory runs out.
+ */
+static int takes_own_login(const cJSON *front_door) {
+    const char *setting = model_map_setting(front_door);
+    const cJSON *declaration =
+        setting == NULL ? NULL
+                        : cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(front_door, "settings"), setting);
+    char path[64];
+    spisor_shape_fault fault = {path, sizeof path, NULL, NULL};
+    if (!cJSON_HasObjectItem(declaration, "shape")) {
+        return 0;
+    }
+    cJSON *map = cJSON_CreateObject();
+    cJSON *chain = cJSON_AddArrayToObject(map, "any");
+    cJSON *own = cJSON_CreateObject();
+    int built = chain != NULL && own != NULL && cJSON_AddTrueToObject(own, "ownLogin") != NULL;
+    if (!built || !cJSON_AddItemToArray(chain, own)) {
+        cJSON_Delete(own);
+        cJSON_Delete(map);
+        return -1;
+    }
+    int takes = runtime_setting_value_holds(declaration, map, &fault);
+    cJSON_Delete(map);
+    return takes;
+}
+
+/** What a provider provides: the capability the standard names, else the only one the front door consumes, or NULL. */
+static const char *provider_capability(const cJSON *front_door, const cJSON *standard) {
+    static const char *const named_path[] = {"application", "proxy", "providerCapability", NULL};
+    static const char *const consumed_path[] = {"capabilities", "consumes", NULL};
+    const char *named = cJSON_GetStringValue(at(standard, named_path));
+    const cJSON *consumed = at(front_door, consumed_path);
+    return named != NULL || cJSON_GetArraySize(consumed) != 1 ? named : cJSON_GetStringValue(consumed->child);
+}
+
+/** Adds frontDoor, modelMap and slots when the loader's application can have its models mapped; 0 out of memory. */
+static int add_model_map(cJSON *loader, const cJSON *front_door, const cJSON *standard) {
+    static const char *const tiers_path[] = {"application", "proxy", "modelVariables", "tiers", NULL};
+    const char *setting = model_map_setting(front_door);
+    const cJSON *tiers = at(standard, tiers_path);
+    return setting == NULL || (cJSON_AddStringToObject(loader, "frontDoor", runtime_json_text(front_door, "id")) != NULL &&
+                               cJSON_AddStringToObject(loader, "modelMap", setting) != NULL &&
+                               (tiers == NULL || runtime_add_owned(loader, "slots", cJSON_Duplicate(tiers, 1))));
+}
+
+/** Adds the loader's own facts to session, nothing for a host that is none; 0 when memory runs out. */
+static int add_loader(cJSON *session, const cJSON *standard) {
+    static const char *const label_path[] = {"application", "label", NULL};
+    static const char *const own_login_path[] = {"application", "proxy", "ownLogin", "label", NULL};
+    static const char *const compaction_path[] = {"application", "proxy", "modelVariables", "window", "compaction", NULL};
+    const char *label = cJSON_GetStringValue(at(standard, label_path));
+    const cJSON *front_door = front_door_of(session, standard);
+    const char *capability = provider_capability(front_door, standard);
+    int takes_own = takes_own_login(front_door);
+    const char *own_login = takes_own == 1 ? cJSON_GetStringValue(at(standard, own_login_path)) : NULL;
+    cJSON *loader = label == NULL ? NULL : cJSON_AddObjectToObject(session, "loader");
+    return label == NULL ||
+           (loader != NULL && takes_own >= 0 && cJSON_AddStringToObject(loader, "application", label) != NULL &&
+            (capability == NULL || cJSON_AddStringToObject(loader, "providerCapability", capability) != NULL) &&
+            (own_login == NULL || cJSON_AddStringToObject(loader, "ownLogin", own_login) != NULL) &&
+            cJSON_AddBoolToObject(loader, "isShortened", at(standard, compaction_path) != NULL) != NULL &&
+            add_model_map(loader, front_door, standard));
+}
+
 /** The session over layers; NULL when memory runs out. */
 static cJSON *session_of(const runtime_loader_layers *layers, const char *host_id, const cJSON *places) {
     const char *cache = runtime_json_text(places, "cache");
@@ -272,9 +437,8 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
                 cJSON_AddStringToObject(session, "home", runtime_json_text(layers->registration, "home")) != NULL &&
                 runtime_add_owned(session, "places", cJSON_Duplicate(places, 1)) &&
                 runtime_add_owned(session, "ui", ui_settings(layers->settings)) &&
-                add_groups(session, cJSON_GetObjectItemCaseSensitive(session, "plugins"), problems, layers->catalog,
-                           cache) &&
-                add_unyielding(problems, layers) &&
+                add_groups(session, cJSON_GetObjectItemCaseSensitive(session, "plugins"), problems, layers, cache) &&
+                add_unyielding(problems, layers) && add_loader(session, layers->standard) &&
                 runtime_add_owned(session, "sources", cJSON_Duplicate(layers->sources, 1));
     if (built) {
         built = runtime_add_owned(session, "problems", problems);

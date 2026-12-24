@@ -14,7 +14,8 @@
 #include "processes_holders.h"
 #include "spisor/path.h"
 
-#define START_FIX "check the start the host's registration records names an executable that exists, then try again"
+#define START_FIX                                                                                                     \
+    "run spisor-host install --catalog <path or url> again, and allow the program if a virus scanner took it away"
 
 /** The start the request names, its directory defaulted to state; NULL directory when the request's is not absolute. */
 static runtime_detached_start start_of(const runtime_processes_hold_request *request) {
@@ -28,7 +29,7 @@ static runtime_detached_start start_of(const runtime_processes_hold_request *req
 }
 
 static int is_host_running(const runtime_holders_record *record) {
-    return runtime_is_stamp_fresh(record->pid, record->alive_at, record->check_milliseconds, runtime_now_milliseconds());
+    return runtime_is_recorded_host_running(record, runtime_now_milliseconds());
 }
 
 static cJSON *held_answer(double pid, int started, int outside_job) {
@@ -51,11 +52,11 @@ static cJSON *start_refusal(char *problem) {
 }
 
 /** Fills the started host into the answer and the draft, and records it: REFUSED when it could not be written. */
-static spisor_status record_started(const char *path, runtime_holders_draft *draft, cJSON *answer, double pid,
-                                    int outside_job) {
-    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "pid"), pid);
-    (void)cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(answer, "outsideJob"), outside_job);
-    if (!runtime_print_started_host(draft, pid, floor(runtime_now_milliseconds()))) {
+static spisor_status record_started(const char *path, runtime_holders_draft *draft, cJSON *answer,
+                                    const runtime_detached_host *host) {
+    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, "pid"), host->pid);
+    (void)cJSON_SetBoolValue(cJSON_GetObjectItemCaseSensitive(answer, "outsideJob"), host->outside_job);
+    if (!runtime_print_started_host(draft, host->pid, host->started, floor(runtime_now_milliseconds()))) {
         return SPISOR_REFUSED;
     }
     return runtime_write_holders_draft(path, draft);
@@ -106,7 +107,7 @@ static cJSON *start_host(const runtime_processes_hold_request *request, const ch
         *refusal = start_refusal(problem);
         cJSON_Delete(answer);
         answer = NULL;
-    } else if ((recorded = record_started(path, &draft, answer, host.pid, host.outside_job)) != SPISOR_OK) {
+    } else if ((recorded = record_started(path, &draft, answer, &host)) != SPISOR_OK) {
         runtime_cancel_detached(&host);
         *refusal = recorded == SPISOR_OUT_OF_MEMORY ? NULL : runtime_processes_state_refusal("the holders file", path);
         cJSON_Delete(answer);
@@ -124,7 +125,7 @@ static cJSON *hold_step(const void *context, const char *path, runtime_holders_r
     if (!runtime_add_holder(record, request->holder)) {
         return NULL;
     }
-    if (!is_host_running(record)) {
+    if (!is_host_running(record) || record->pid == request->replaced) {
         return start_host(request, path, record, refusal);
     }
     return runtime_processes_write_answered(path, record, held_answer(record->pid, 0, 1), refusal);
@@ -138,4 +139,46 @@ cJSON *runtime_processes_hold(const runtime_processes_hold_request *request, cJS
     }
     return runtime_processes_with_holders(request->state, request->host_id, runtime_now_milliseconds(), hold_step,
                                           request, refusal);
+}
+
+/** The join of holder: {pid} of the process it now holds, or {} when none runs. */
+static cJSON *join_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
+    const double *holder = context;
+    if (!is_host_running(record)) {
+        return cJSON_CreateObject();
+    }
+    runtime_keep_live_holders(record, *holder);
+    if (!runtime_add_holder(record, *holder)) {
+        return NULL;
+    }
+    return runtime_processes_write_answered(path, record, held_answer(record->pid, 0, 1), refusal);
+}
+
+int runtime_processes_join(const char *state, const char *host_id, double holder, double *pid, int *out_of_memory,
+                           cJSON **refusal) {
+    *refusal = NULL;
+    cJSON *joined =
+        runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), join_step, &holder, refusal);
+    const cJSON *running = cJSON_GetObjectItemCaseSensitive(joined, "pid");
+    int found = cJSON_IsNumber(running);
+    *pid = found ? running->valuedouble : 0;
+    *out_of_memory = joined == NULL && *refusal == NULL;
+    cJSON_Delete(joined);
+    return found;
+}
+
+static cJSON *step_down_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
+    const double *self = context;
+    if (record->pid != *self) {
+        return cJSON_CreateObject();
+    }
+    record->pid = NAN;
+    return runtime_processes_write_answered(path, record, cJSON_CreateObject(), refusal);
+}
+
+void runtime_processes_step_down(const char *state, const char *host_id, double self) {
+    cJSON *refusal = NULL;
+    cJSON_Delete(runtime_processes_with_holders(state, host_id, runtime_now_milliseconds(), step_down_step, &self,
+                                                &refusal));
+    cJSON_Delete(refusal);
 }

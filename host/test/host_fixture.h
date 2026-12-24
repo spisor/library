@@ -7,6 +7,7 @@
 #include "cache.h"
 #include "child_process.h"
 #include "file_times.h"
+#include "known_process.h"
 #include "process_alive.h"
 #include "registry.h"
 #include "registry_call.h"
@@ -40,6 +41,8 @@ typedef struct program {
     child_process child;
     char out_path[1200];
     char err_path[1200];
+    /** The file its standard input reads, the null device when empty. */
+    char in_path[1200];
     int exit_code;
     char *out;
     char *err;
@@ -103,6 +106,14 @@ static inline wchar_t *program_environment(const cJSON *environment) {
     return block;
 }
 
+static inline HANDLE inherited_input(const char *path) {
+    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
+    wchar_t *wide = wide_of(path[0] == 0 ? "NUL" : path);
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, NULL);
+    spisor_memory_release(wide);
+    return file;
+}
+
 static inline HANDLE inherited_output(const char *path) {
     SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
     wchar_t *wide = wide_of(path);
@@ -118,8 +129,7 @@ static inline HANDLE inherited_output(const char *path) {
  */
 static inline void program_start(program *run, const char *executable, const cJSON *arguments, const cJSON *environment,
                                  const char *directory, int detached) {
-    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
-    HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, NULL);
+    HANDLE input = inherited_input(run->in_path);
     HANDLE output = inherited_output(run->out_path);
     HANDLE error = inherited_output(run->err_path);
     STARTUPINFOW startup;
@@ -183,7 +193,7 @@ static inline void program_start(program *run, const char *executable, const cJS
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
-        int input = open("/dev/null", O_RDONLY);
+        int input = open(run->in_path[0] == 0 ? "/dev/null" : run->in_path, O_RDONLY);
         int output = open(run->out_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         int error = open(run->err_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         dup2(input, 0);
@@ -316,14 +326,20 @@ typedef struct host_world {
     int runs;
     const char *layer_delay;
     const char *fixture_ready;
+    const char *launch_note;
     const char *ready_timeout;
+    /** What the waits between two tries of a layer, and between its turns with the hurried runtime, are divided by. */
+    const char *hurry;
     const char *refusing_language;
     const char *front_door_language;
     const char *slow_plugin;
     int tags_layer;
     const char *application_child;
     const char *application_exit_code;
+    const char *interface_exit_code;
     int terminal_attached;
+    /** What the environment calls the terminal, NULL for nothing. */
+    const char *terminal;
 } host_world;
 
 static inline void start_world_at(host_world *world, const char *suite, const char *label) {
@@ -337,14 +353,18 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->runs = 0;
     world->layer_delay = NULL;
     world->fixture_ready = NULL;
+    world->launch_note = NULL;
     world->ready_timeout = NULL;
+    world->hurry = NULL;
     world->refusing_language = NULL;
     world->front_door_language = NULL;
     world->slow_plugin = NULL;
     world->tags_layer = 0;
     world->application_child = NULL;
     world->application_exit_code = NULL;
+    world->interface_exit_code = NULL;
     world->terminal_attached = 0;
+    world->terminal = NULL;
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK && spisor_make_directories(world->signals) == SPISOR_OK &&
           spisor_make_directories(world->streams) == SPISOR_OK);
 }
@@ -391,11 +411,17 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     if (world->layer_delay != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_START_DELAY", world->layer_delay);
     }
+    if (world->launch_note != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_LAUNCH", world->launch_note);
+    }
     if (world->fixture_ready != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_READY", world->fixture_ready);
     }
     if (world->ready_timeout != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_TEST_READY_TIMEOUT", world->ready_timeout);
+    }
+    if (world->hurry != NULL) {
+        cJSON_AddStringToObject(environment, "SPISOR_TEST_HURRY", world->hurry);
     }
     if (world->refusing_language != NULL) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_REFUSING", world->refusing_language);
@@ -414,6 +440,12 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->application_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_APPLICATION_EXIT_CODE", world->application_exit_code);
+    }
+    if (world->interface_exit_code != NULL) {
+        cJSON_AddStringToObject(environment, "FAKE_INTERFACE_EXIT_CODE", world->interface_exit_code);
+    }
+    if (world->terminal != NULL) {
+        cJSON_AddStringToObject(environment, "TERM", world->terminal);
     }
     if (world->terminal_attached) {
         cJSON_AddStringToObject(environment, "SPISOR_TEST_TERMINAL_ATTACHED", "1");
@@ -447,6 +479,20 @@ static inline void world_start_in(host_world *world, program *run, const char *e
 static inline void world_start(host_world *world, program *run, const char *executable, const char *const *arguments,
                                const char *path, int detached) {
     world_start_in(world, run, executable, arguments, path, detached, world->base.root);
+}
+
+/** world_run with the file at input as the run's standard input. */
+static inline int world_run_reading(host_world *world, program *run, const char *const *arguments, const char *input) {
+    char label[32];
+    snprintf(label, sizeof label, "run-%d", ++world->runs);
+    prepare_program(run, world->streams, label);
+    snprintf(run->in_path, sizeof run->in_path, "%s", input);
+    cJSON *list = strings_of(arguments);
+    cJSON *environment = world_environment_with_path(world, world->bin);
+    program_start(run, SPISOR_HOST_PATH, list, environment, world->base.root, 1);
+    cJSON_Delete(environment);
+    cJSON_Delete(list);
+    return program_finish(run, 120000);
 }
 
 /** Runs spisor-host's test build with the NULL-ended arguments to its end; its exit code. */
@@ -646,6 +692,7 @@ static inline long await_holders(const host_world *world, const char *id, int co
         long found = cJSON_IsNumber(pid) && holder_count(holders) == count ? (long)pid->valuedouble : 0;
         cJSON_Delete(holders);
         if (found != 0) {
+            meet_process(found);
             return found;
         }
         runtime_pause_milliseconds(25);
@@ -657,7 +704,7 @@ static inline long await_holders(const host_world *world, const char *id, int co
 
 static inline int gone_within(long pid, double milliseconds) {
     double started = runtime_now_milliseconds();
-    while (runtime_process_is_alive((double)pid)) {
+    while (is_met_running(pid)) {
         if (runtime_now_milliseconds() - started > milliseconds) {
             return 0;
         }
@@ -666,11 +713,9 @@ static inline int gone_within(long pid, double milliseconds) {
     return 1;
 }
 
-/** Hard-kills pid when it still runs, a test's last word on anything it started. */
+/** Hard-kills the process met under pid when it still runs, a test's last word on anything it started. */
 static inline void stop_if_alive(long pid) {
-    if (pid > 0 && runtime_process_is_alive((double)pid)) {
-        kill_pid(pid);
-    }
+    kill_pid(pid);
 }
 
 static inline cJSON *references_of(const host_world *world, const char *id) {
@@ -762,7 +807,9 @@ static inline void launch(host_world *world, program *launcher, const char *cons
 
 static inline long started_pid(const cJSON *start) {
     const cJSON *pid = cJSON_GetObjectItemCaseSensitive(start, "pid");
-    return cJSON_IsNumber(pid) ? (long)pid->valuedouble : 0;
+    long started = cJSON_IsNumber(pid) ? (long)pid->valuedouble : 0;
+    meet_process(started);
+    return started;
 }
 
 static inline void expect_holders(const host_world *world, const char *id, long first, long second, const char *label) {
@@ -789,6 +836,33 @@ static inline char *await_starts_holding(const host_world *world, const char *pa
         starts = text_in(world->starts, "");
     }
     return starts;
+}
+
+/** What the activations file holds once it holds part, or what it holds after START_TIMEOUT; freed. */
+static inline char *await_activations_holding(const host_world *world, const char *part) {
+    double started = runtime_now_milliseconds();
+    char *text = text_in(world->activations, "");
+    while ((text == NULL || strstr(text, part) == NULL) && runtime_now_milliseconds() - started < START_TIMEOUT) {
+        spisor_memory_release(text);
+        runtime_pause_milliseconds(25);
+        text = text_in(world->activations, "");
+    }
+    return text;
+}
+
+#define INTERFACE_ENTRY "interface" EXECUTABLE_ENDING
+
+/** Lists interface item id, native, its bundle the fake application as its entry. */
+static inline void list_interface(install_base *base, const char *id) {
+    cJSON *item = catalog_item(base, id, "interface", "native", "1.0.0");
+    cJSON *files = cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"),
+                                                                   "1.0.0"),
+                                           "files");
+    cJSON_AddItemToObject(files, "host.json",
+                          served_reference(base, id, "1.0.0", "host.json",
+                                           "{\"kind\": \"interface\", \"runtime\": \"native\", \"entry\": \""
+                                           INTERFACE_ENTRY "\"}"));
+    cJSON_AddItemToObject(files, INTERFACE_ENTRY, served_copy(base, id, "1.0.0", INTERFACE_ENTRY, FAKE_APPLICATION_PATH));
 }
 
 #endif

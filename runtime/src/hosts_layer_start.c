@@ -3,9 +3,11 @@
 
 #include <string.h>
 
+#include "action_manifest.h"
 #include "cache_marker.h"
 #include "cache_place.h"
 #include "cache_refusal.h"
+#include "exposed_input.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
 #include "install_runtime.h"
@@ -222,8 +224,54 @@ static cJSON *layer_of(const layer_context *context, const char *language, cJSON
     return layer;
 }
 
-static int add_layer(const layer_context *context, cJSON *layers, const char *language, cJSON **refusal) {
+/** {language, hostId, refused, fix} of a layer whose start was refused with refusal; NULL when memory runs out. */
+static cJSON *unstartable_layer(const layer_context *context, const char *language, const cJSON *refusal) {
+    char *identity = runtime_run_identity(context->request->loader_id, language, context->layers.front_door);
+    cJSON *layer = identity == NULL ? NULL : cJSON_CreateObject();
+    int built = layer != NULL && cJSON_AddStringToObject(layer, "language", language) != NULL &&
+                cJSON_AddStringToObject(layer, "hostId", identity) != NULL &&
+                cJSON_AddStringToObject(layer, "refused", runtime_json_text(refusal, "message")) != NULL &&
+                cJSON_AddStringToObject(layer, "fix", runtime_json_text(refusal, "fix")) != NULL;
+    if (!built) {
+        cJSON_Delete(layer);
+        layer = NULL;
+    }
+    spisor_memory_release(identity);
+    return layer;
+}
+
+/** Adds to layer the ids of the loader's plugins written in language; 0 when memory runs out. */
+static int add_plugins(const layer_context *context, cJSON *layer, const char *language) {
+    cJSON *plugins = cJSON_AddObjectToObject(layer, "plugins");
+    int added = plugins != NULL;
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, context->layers.plugins) {
+        const char *written = runtime_plugin_language(context->layers.catalog, plugin->string);
+        if (added && written != NULL && strcmp(written, language) == 0) {
+            added = cJSON_AddTrueToObject(plugins, plugin->string) != NULL;
+        }
+    }
+    return added;
+}
+
+/** layer_of for a caller that goes on without a layer beside the front door, the first added, which cannot start. */
+static cJSON *named_layer(const layer_context *context, const cJSON *layers, const char *language, cJSON **refusal) {
     cJSON *layer = layer_of(context, language, refusal);
+    if (layer == NULL && *refusal != NULL && cJSON_GetArraySize(layers) > 0) {
+        layer = unstartable_layer(context, language, *refusal);
+        cJSON_Delete(*refusal);
+        *refusal = NULL;
+    }
+    if (layer != NULL && !add_plugins(context, layer, language)) {
+        cJSON_Delete(layer);
+        layer = NULL;
+    }
+    return layer;
+}
+
+static int add_layer(const layer_context *context, cJSON *layers, const char *language, cJSON **refusal) {
+    cJSON *layer = context->request->names_unstartable ? named_layer(context, layers, language, refusal)
+                                                       : layer_of(context, language, refusal);
     if (layer == NULL || !cJSON_AddItemToArray(layers, layer)) {
         cJSON_Delete(layer);
         return 0;
@@ -323,6 +371,29 @@ static int add_in_process_layer(const layer_context *context, cJSON *layers, cJS
     return runs_in_process(context, door, refusal) && add_layer(context, layers, door, refusal);
 }
 
+/**
+ * Whether the input of an ACTION may stand on its layer's command line, which every program of the user can read; 0
+ * with *refusal set, or with it NULL when memory runs out. An empty one needs no manifest to tell.
+ */
+static int may_show_input(const layer_context *context, cJSON **refusal) {
+    const runtime_hosts_layer_start_request *request = context->request;
+    cJSON *input = runtime_input_object(request->input, refusal);
+    int out_of_memory = 0;
+    if (input == NULL || input->child == NULL) {
+        cJSON_Delete(input);
+        return input != NULL;
+    }
+    cJSON *description = runtime_manifest_among(context->cache, context->layers.plugins, request->loader_id,
+                                                request->plugin, refusal);
+    if (description != NULL) {
+        *refusal = runtime_exposed_input_refusal(description, request->action, input, &out_of_memory);
+    }
+    int may_show = description != NULL && *refusal == NULL && !out_of_memory;
+    cJSON_Delete(description);
+    cJSON_Delete(input);
+    return may_show;
+}
+
 /** The one layer an ACTION runs in, the plugin's language, refused when the catalog lists the plugin in none. */
 static int add_action_layer(const layer_context *context, cJSON *layers, cJSON **refusal) {
     const char *plugin = context->request->plugin;
@@ -335,7 +406,7 @@ static int add_action_layer(const layer_context *context, cJSON *layers, cJSON *
         spisor_memory_release(fix);
         return 0;
     }
-    return add_layer(context, layers, language, refusal);
+    return may_show_input(context, refusal) && add_layer(context, layers, language, refusal);
 }
 
 static int add_mode_layers(const layer_context *context, cJSON *layers, cJSON **refusal) {

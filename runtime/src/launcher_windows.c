@@ -224,7 +224,11 @@ static int run(wchar_t *line) {
     startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     SetConsoleCtrlHandler(outlive_interrupt, TRUE);
-    if (!CreateProcessW(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process)) {
+    DWORD mode = GetThreadErrorMode();
+    SetThreadErrorMode(mode | SEM_FAILCRITICALERRORS, NULL);
+    BOOL created = CreateProcessW(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
+    SetThreadErrorMode(mode, NULL);
+    if (!created) {
         complain("spisor: the program this command runs could not be started\n");
         return LAUNCH_FAILED;
     }

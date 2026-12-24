@@ -69,6 +69,8 @@ typedef struct host_ecosystem_call {
     const cJSON *choices;
     /** An array of plugin ids. */
     const cJSON *requested;
+    /** An array of the command names the user approved taking over, or NULL. */
+    const cJSON *approved_commands;
 } host_ecosystem_call;
 
 /**

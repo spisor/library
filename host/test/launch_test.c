@@ -190,7 +190,7 @@ static void passes_a_sigterm_on_to_the_application_and_answers_128_plus_its_numb
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "terminated");
     long background = await_holders(&world, BACKGROUND_ID, 2);
-    kill((pid_t)launcher.child.pid, SIGTERM);
+    CHECK(launcher.child.pid > 0 && kill((pid_t)launcher.child.pid, SIGTERM) == 0);
     CHECK(program_finish(&launcher, 30000) == 143);
     CHECK(gone_within(started_pid(started), 5000));
     CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
@@ -505,6 +505,59 @@ static void starts_the_application_with_the_environment_its_session_host_publish
     finish_world(&world);
 }
 
+/** The launch world whose loader sets SPISOR_TEST beside a provider of acme.provider, its one plugin providing `provided`. */
+static void install_session_variable_world(host_world *world, const char *label, const char *provided) {
+    char manifest[256];
+    cJSON *application = application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}");
+    cJSON_AddItemToObject(application, "proxy",
+                          parsed("{\"baseUrlVariable\": \"ACME_URL\", \"placeholder\": {\"variable\": \"ACME_TOKEN\", "
+                                 "\"authorizationPrefix\": \"\"}, \"ownLogin\": {\"variables\": []}, "
+                                 "\"providerCapability\": \"acme.provider\", "
+                                 "\"sessionVariables\": {\"default\": true, \"variables\": {\"SPISOR_TEST\": \"added\"}}}"));
+    snprintf(manifest, sizeof manifest, "{\"id\": \"" SESSION_PLUGIN "\", \"version\": \"2.0.0\", "
+             "\"language\": \"typescript\", \"capabilities\": {\"provides\": [\"%s\"]}}", provided);
+    start_world_at(world, "launch", label);
+    install_fake_application(world);
+    list_launch_catalog(world, "[]", 1);
+    list_loader(&world->base, LOADER_ID, "2.0.0", application, "[]", 0, "[\"" BACKGROUND_ID "\"]");
+    list_file(&world->base, catalog_item(&world->base, SESSION_PLUGIN, "plugin", "typescript", "2.0.0"), SESSION_PLUGIN,
+              "2.0.0", "plugin.json", manifest, 0);
+    write_catalog(&world->base);
+    char *node = install_fake_node(world);
+    char path[4096];
+    snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world->bin, node);
+    const char *plugins[] = {"--plugin", SESSION_PLUGIN, NULL};
+    CHECK(world_install(world, plugins, path) == 0);
+    spisor_memory_release(node);
+}
+
+static void expect_session_variable(const char *label, const char *provided, const char *expected) {
+    host_world world;
+    install_session_variable_world(&world, label, provided);
+    program launcher;
+    const char *passed[] = {label, "0", NULL};
+    launch(&world, &launcher, passed, NULL);
+    cJSON *started = await_application(&world, label);
+    const char *added = text_at(started, "spisorTest");
+    CHECK(expected == NULL ? added == NULL : check_text(added, expected, label));
+    long session = await_holders(&world, LOADER_ID, 2);
+    long background = await_holders(&world, BACKGROUND_ID, 2);
+    release_application(&world, label);
+    CHECK(program_finish(&launcher, 30000) == 0);
+    CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(session);
+    stop_if_alive(background);
+    cJSON_Delete(started);
+    program_free(&launcher);
+    finish_world(&world);
+}
+
+static void adds_the_session_variables_only_beside_a_plugin_that_provides_the_declared_capability(void) {
+    expect_session_variable("provider", "acme.provider", "added");
+    expect_session_variable("no-provider", "acme.other", NULL);
+}
+
 static void starts_the_application_unchanged_when_its_session_host_publishes_nothing(void) {
     host_world world;
     install_launch_world(&world, "launch", "nothing-published", 1);
@@ -777,6 +830,7 @@ int main(void) {
 #endif
     starts_the_loader_s_session_host_on_typescript_host_when_its_settings_enable_plugins();
     starts_the_application_with_the_environment_its_session_host_publishes();
+    adds_the_session_variables_only_beside_a_plugin_that_provides_the_declared_capability();
     starts_the_application_unchanged_when_its_session_host_publishes_nothing();
     starts_the_application_with_the_environment_of_a_session_host_an_earlier_launch_left_running();
     waits_past_a_ready_record_an_earlier_dead_session_host_left();

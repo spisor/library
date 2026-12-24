@@ -52,6 +52,57 @@ host_test(action_test)
 host_test(language_layers_test)
 add_dependencies(language_layers_test language_host_test_bundles stage_bundle)
 
+# A front door calling a provider in another layer, both the one numbers plugin, and the library publishing the contract
+# they share, once as it is and once as a later version whose fingerprint differs.
+function(session_numbers_library target header)
+    add_library(${target} SHARED)
+    set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    weivel_describe(${target}
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header}
+        PREFIX ${target}_described_
+        EXPORT SESSION_NUMBERS_API
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        SERVICE session_numbers_definition SYMBOL session_numbers_definition_description)
+endfunction()
+session_numbers_library(session_numbers session/numbers.h)
+session_numbers_library(session_numbers_later session/numbers_later.h)
+add_library(session_numbers_plugin SHARED session/numbers_plugin.c ${PROJECT_SOURCE_DIR}/runtime/src/thread.c)
+target_link_libraries(session_numbers_plugin PRIVATE spisor_library spisor_allocator weivel_c_shared)
+target_include_directories(session_numbers_plugin PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+set_target_properties(session_numbers_plugin PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+spisor_strict_warnings(session_numbers_plugin)
+if(WIN32)
+    target_link_libraries(session_numbers_plugin PRIVATE Ws2_32)
+else()
+    target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+set(hurried_bundles $<TARGET_FILE_DIR:spisor_host_test>/hurried-bundles)
+add_custom_target(hurried_runtime_bundle
+    COMMAND stage_bundle library ${hurried_bundles}/runtime $<TARGET_PROPERTY:runtime_hurried,SPISOR_DECLARATION>
+        $<TARGET_FILE:runtime_hurried>
+    VERBATIM)
+add_dependencies(hurried_runtime_bundle stage_bundle runtime_hurried spisor_host_test)
+foreach(name session_life_test session_repair_test)
+    host_test(${name})
+    target_compile_definitions(${name} PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
+        NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>"
+        NUMBERS_LATER_LIBRARY_PATH="$<TARGET_FILE:session_numbers_later>" HURRIED_BUNDLES_PATH="${hurried_bundles}"
+        NUMBERS_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/session/library.json")
+    add_dependencies(${name} session_numbers session_numbers_later session_numbers_plugin stage_bundle hurried_runtime_bundle)
+    set_tests_properties(host_${name} PROPERTIES TIMEOUT 1800)
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE Ws2_32)
+    endif()
+endforeach()
+
+# What installs a world per case or waits out a layer's time is a run of its own.
+foreach(part shapes_0 shapes_1 shapes_2 endings stuck last_moment late unstartable unreached answers unjoined stranger)
+    add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
+    set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
+endforeach()
+
 host_test(c_plugin_http_test)
 
 # A route plugin written in C, built as the C fixture plugin is, for the proof that a provider's requests leave the way
@@ -67,7 +118,88 @@ endif()
 host_test(route_proof_test)
 target_compile_definitions(route_proof_test PRIVATE ROUTE_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_route_fixture_plugin>")
 add_dependencies(route_proof_test c_route_fixture_plugin)
+
+add_executable(out_of_memory_launch_session_test out_of_memory_launch_session_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_runtime_objects})
+get_property(launch_session_libraries GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES)
+target_link_libraries(out_of_memory_launch_session_test PRIVATE runtime_objects runtime_testing_objects
+    spisor_allocator_counting ${launch_session_libraries})
+runtime_link_naula(out_of_memory_launch_session_test)
+target_include_directories(out_of_memory_launch_session_test PRIVATE ${PROJECT_SOURCE_DIR}/test
+    ${PROJECT_SOURCE_DIR}/runtime/test ${PROJECT_SOURCE_DIR}/host/src ${PROJECT_SOURCE_DIR}/runtime/src
+    ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(out_of_memory_launch_session_test PRIVATE
+    RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+spisor_strict_warnings(out_of_memory_launch_session_test)
+# Thousands of launches one after the other took over an hour on a runner, so each part is a run of its own.
+foreach(part joining unstartable optional needed)
+    foreach(mode once sticky)
+        add_test(NAME out_of_memory_launch_session_${part}_${mode}_test
+            COMMAND out_of_memory_launch_session_test ${part} ${mode})
+        set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 1800)
+    endforeach()
+endforeach()
+# Calls between a TypeScript and a C layer, on the typescript-host the shipped script stages from the weivel/typescript
+# test/bindings built, and on a library that only publishes the contract the two fixture plugins share.
+get_property(typescript_unavailable GLOBAL PROPERTY SPISOR_TYPESCRIPT_UNAVAILABLE)
+if(typescript_unavailable STREQUAL "")
+    get_property(typescript_package GLOBAL PROPERTY SPISOR_TYPESCRIPT_PACKAGE)
+    set(crossing_typescript_host $<TARGET_FILE_DIR:spisor_host_test>/crossing-bundles/typescript-host)
+    add_custom_target(crossing_typescript_host_bundle
+        COMMAND ${CMAKE_COMMAND} -DSTAGE_BUNDLE=$<TARGET_FILE:stage_bundle> -DDIRECTORY=${crossing_typescript_host}
+            -DVERSION=${SPISOR_TYPESCRIPT_HOST_VERSION} -DCHECKOUT=${typescript_package}
+            -DNODE_PIN=${PROJECT_SOURCE_DIR}/host/bundle/node.json -DCORE=$<TARGET_FILE:weivel_core_shared>
+            -DSTANDARD=$<TARGET_FILE:weivel_standard_shared>
+            -DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/crossing-typescript-host-inputs/$<CONFIG>
+            -P ${SPISOR_TYPESCRIPT_HOST_SCRIPT}
+        VERBATIM)
+    add_dependencies(crossing_typescript_host_bundle stage_bundle spisor_host_test weivel_core_shared
+        weivel_standard_shared spisor_bindings_typescript_addon)
+
+    add_library(crossing_contract SHARED)
+    set_target_properties(crossing_contract PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden
+        SPISOR_TEST_ONLY TRUE)
+    target_include_directories(crossing_contract PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    weivel_describe(crossing_contract
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h crossing/contract.h
+        PREFIX crossing_described_
+        EXPORT CROSSING_API
+        STATUS spisor_status
+        REFUSAL spisor_refusal
+        SERVICE crossing_words_definition SYMBOL crossing_words_definition_description)
+
+    add_library(crossing_provider SHARED crossing/provider.c)
+    target_link_libraries(crossing_provider PRIVATE spisor_library naula spisor_allocator weivel_c_shared)
+    set_target_properties(crossing_provider PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+    spisor_strict_warnings(crossing_provider)
+
+    # The layers run a node of this build's own, since a test ends no process but one running a program of its build.
+    get_filename_component(crossing_node_name ${SPISOR_BINDINGS_NODE} NAME)
+    set(crossing_node_directory ${CMAKE_CURRENT_BINARY_DIR}/crossing-node)
+    add_custom_command(OUTPUT ${crossing_node_directory}/${crossing_node_name}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${crossing_node_directory}
+        COMMAND ${CMAKE_COMMAND} -E copy ${SPISOR_BINDINGS_NODE} ${crossing_node_directory}
+        DEPENDS ${SPISOR_BINDINGS_NODE} VERBATIM)
+    add_custom_target(crossing_node DEPENDS ${crossing_node_directory}/${crossing_node_name})
+    foreach(name crossing_proof_test crossing_reopen_test)
+        host_test(${name})
+        target_compile_definitions(${name} PRIVATE
+            CROSSING_DECLARATION_PATH="${CMAKE_CURRENT_SOURCE_DIR}/crossing/library.json"
+            CROSSING_LIBRARY_PATH="$<TARGET_FILE:crossing_contract>"
+            CROSSING_CONSUMER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/crossing/consumer.ts"
+            CROSSING_PROVIDER_PATH="$<TARGET_FILE:crossing_provider>"
+            CROSSING_TYPESCRIPT_HOST_PATH="${crossing_typescript_host}"
+            CROSSING_NODE_DIRECTORY="${crossing_node_directory}")
+        add_dependencies(${name} crossing_contract crossing_provider crossing_typescript_host_bundle crossing_node)
+    endforeach()
+else()
+    foreach(name crossing_proof_test crossing_reopen_test)
+        add_test(NAME host_${name} COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: ${typescript_unavailable}")
+        set_tests_properties(host_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
+    endforeach()
+endif()
 host_test(ui_command_test)
+host_test(open_command_test)
 host_test(hook_test)
 host_test(install_command_test)
 host_test(boot_stub_test)
@@ -154,3 +286,26 @@ host_executable(application_environment_test application_environment_test applic
 target_include_directories(application_environment_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
 target_compile_definitions(application_environment_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME host_application_environment_test COMMAND application_environment_test)
+
+foreach(name launch_note_test session_awaited_test session_tiers_test session_variables_test session_vendor_test)
+    host_executable(${name} ${name} ${name}.c ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c
+        $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE Ws2_32)
+    endif()
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+    target_compile_definitions(${name} PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME host_${name} COMMAND ${name})
+endforeach()
+
+host_executable(secret_answers_test secret_answers_test secret_answers_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+target_include_directories(secret_answers_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+add_test(NAME host_secret_answers_test COMMAND secret_answers_test)
+if(NOT WIN32)
+    host_executable(terminal_state_test terminal_state_test terminal_state_test.c $<TARGET_OBJECTS:host_objects>
+        ${host_test_runtime_objects})
+    target_include_directories(terminal_state_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    add_test(NAME host_terminal_state_test COMMAND terminal_state_test)
+endif()
+set_tests_properties(host_secret_answers_test PROPERTIES SKIP_RETURN_CODE 77)

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "sendable_text.h"
 #include "spisor/json_write.h"
 
 #if defined(_WIN32)
@@ -13,16 +14,20 @@
 
 #define USAGE                                                                                                         \
     "usage: spisor-host [--refused-exit <code>] <command>\n"                                                                                                        \
-    "  spisor-host install --catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]...\n"       \
+    "  spisor-host install --catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]... "        \
+    "[--take-command <name>]...\n"                                                                                    \
     "  spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>] "\
     "[--accept-number <account>=<number>,...] [--accept-at <place>,...]\n"                                                                                     \
     "  spisor-host status\n"                                                                                          \
     "  spisor-host update\n"                                                                                          \
     "  spisor-host remove <host-id>\n"                                                                                \
+    "  spisor-host open <loader-id> [-- arguments for the application | words]...\n"                                  \
     "  spisor-host launch <loader-id> [arguments for the application]...\n"                                           \
+    "  spisor-host action <host-id> <plugin> <action> [--input <name>=<value>]... [--allow <address>]\n"              \
+    "    (a secret is never given as --input: it is asked for, or read from standard input when that is no terminal)\n" \
     "  spisor-host background <host-id>\n"                                                                            \
     "  spisor-host ui [<loader-id>] [--window]\n"                                                                     \
-    "  spisor-host hook <loader-id> <event>\n"                                                                        \
+    "  spisor-host hook <loader-id> <event> [<member>]\n"                                                                        \
     "  spisor-host catalog build [--plugin <directory>]... [--host <directory>[@<platform>]]... "                     \
     "[--library <id>=<directory>@<platform>]... --out <directory>\n"                                                  \
     "  spisor-host marketplace build --list <path> --out <path> [--token-env <variable> --token-host <host>]\n"
@@ -77,10 +82,13 @@ char *host_printable(const char *text) {
     size_t used = 0;
     for (size_t index = 0; escaped != NULL && index < length; index++) {
         unsigned char byte = (unsigned char)text[index];
-        int is_c1 = byte == 0xC2 && index + 1 < length && (unsigned char)text[index + 1] >= 0x80 &&
-                    (unsigned char)text[index + 1] <= 0x9F;
-        if (is_c1) {
-            used += (size_t)snprintf(escaped + used, 7, "\\u00%02x", (unsigned)(unsigned char)text[++index]);
+        if (runtime_begins_with_unseen(text + index)) {
+            int is_long = byte == 0xE2;
+            unsigned second = (unsigned char)text[index + 1] & 0x3Fu;
+            unsigned point = is_long ? 0x2000u | second << 6 | ((unsigned char)text[index + 2] & 0x3Fu)
+                                     : (byte & 0x1Fu) << 6 | second;
+            used += (size_t)snprintf(escaped + used, 7, "\\u%04x", point);
+            index += is_long ? 2 : 1;
         } else if (byte < 0x20 || byte == 0x7F) {
             used += (size_t)snprintf(escaped + used, 5, "\\x%02x", (unsigned)byte);
         } else {

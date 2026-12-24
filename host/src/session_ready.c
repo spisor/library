@@ -1,31 +1,10 @@
 #include "session_ready.h"
 
-#include "host_definition.h"
-#include "host_service.h"
+#include <string.h>
+
 #include "own_login.h"
 #include "paths.h"
-#include "processes_ready.h"
-#include "ready_timeout.h"
-#include "runtime/processes.h"
 #include "user_home.h"
-
-cJSON *host_await_session_environment(const host_context *context, const char *host_id, double pid, cJSON **refusal) {
-    const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_processes_await_argument argument = SPISOR_INIT(runtime_processes_await_argument);
-    runtime_processes_await_answer answer = SPISOR_INIT(runtime_processes_await_answer);
-    spisor_refusal declined = SPISOR_INIT(spisor_refusal);
-    argument.state = context->state;
-    argument.host_id = host_id;
-    argument.pid = (int64_t)pid;
-    argument.timeout_milliseconds = (int64_t)host_ready_timeout_milliseconds();
-    spisor_status status = processes->await_ready(processes->context, &argument, &answer, &declined);
-    cJSON *environment =
-        status == SPISOR_OK ? host_variables_json(answer.environment, answer.environment_count) : NULL;
-    *refusal = status == SPISOR_OK ? NULL : host_refusal_json(&declined);
-    processes->release_await_answer(processes->context, &answer);
-    processes->release_refusal(processes->context, &declined);
-    return environment;
-}
 
 static int is_same_name(const char *left, const char *right) {
     return runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, left, right);
@@ -65,6 +44,14 @@ cJSON *host_application_environment(const cJSON *base, const cJSON *published, c
     merged = handed == NULL ? NULL : host_overlay_environment(handed, models);
     cJSON_Delete(handed);
     return merged;
+}
+
+int host_is_handed_placeholder(const cJSON *environment, const cJSON *published, const cJSON *standard) {
+    const char *name = cJSON_GetStringValue(
+        member(member(member(member(standard, "application"), "proxy"), "placeholder"), "variable"));
+    const char *token = name == NULL ? NULL : cJSON_GetStringValue(member(published, name));
+    const char *handed = name == NULL ? NULL : runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    return token != NULL && handed != NULL && strcmp(token, handed) == 0;
 }
 
 cJSON *host_overlay_environment(const cJSON *base, const cJSON *published) {

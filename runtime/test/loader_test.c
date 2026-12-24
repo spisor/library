@@ -592,6 +592,43 @@ static void refuses_blank_proxy_names_naming_each(void) {
     check_paths(state_file, "/application/proxy/ownLogin/stateFile/member", "a state file with no member");
 }
 
+/** The own login of the standard with `member` of its token file set to `value`, or left out for NULL. */
+static cJSON *standard_with_token_file(const char *member, cJSON *value) {
+    cJSON *standard = standard_with_facts();
+    cJSON *file = cJSON_Parse("{\"directoryVariables\": [\"ACME_DIR\"], \"directory\": \".acme\", \"name\": \"tokens.json\", "
+                              "\"member\": \"own\", \"tokens\": [\"access\"], \"notOn\": [\"darwin\"]}");
+    if (member != NULL) {
+        cJSON_DeleteItemFromObject(file, member);
+    }
+    if (value != NULL) {
+        cJSON_AddItemToObject(file, member, value);
+    }
+    cJSON_AddItemToObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "tokenFile", file);
+    return standard;
+}
+
+static void checks_the_token_file_of_an_own_login(void) {
+    const char *path = "/application/proxy/ownLogin/tokenFile";
+    char at[120];
+    check_paths(standard_with_token_file(NULL, NULL), "", "a token file");
+    check_paths(standard_with_token_file("directoryVariables", NULL), "", "a token file in the home alone");
+    check_paths(standard_with_token_file("notOn", NULL), "", "a token file read on every system");
+    snprintf(at, sizeof at, "%s/directory", path);
+    check_paths(standard_with_token_file("directory", NULL), at, "a token file in no directory");
+    snprintf(at, sizeof at, "%s/member", path);
+    check_paths(standard_with_token_file("member", cJSON_CreateString("")), at, "a token file with a blank member");
+    snprintf(at, sizeof at, "%s/tokens", path);
+    check_paths(standard_with_token_file("tokens", cJSON_CreateArray()), at, "a token file with no token");
+    snprintf(at, sizeof at, "%s/notOn", path);
+    check_paths(standard_with_token_file("notOn", cJSON_CreateString("darwin")), at, "systems that are no list");
+}
+
+static void refuses_an_own_login_called_nothing(void) {
+    cJSON *standard = standard_with_facts();
+    cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "label", "");
+    check_paths(standard, "/application/proxy/ownLogin/label", "an own login with an empty label");
+}
+
 static void accepts_own_login_with_no_state_file(void) {
     cJSON *standard = standard_with_facts();
     cJSON_DeleteItemFromObject(cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "ownLogin"), "stateFile");
@@ -646,7 +683,108 @@ static void refuses_a_blank_model_variable(void) {
     }
 }
 
+#define MODEL_PATH "/application/proxy/modelVariables"
+#define SESSION_FACTS                                                                                               \
+    "{\"beside\": {\"ACME_START\": \"big\"}, \"window\": {\"variable\": \"ACME_WINDOW\", "  \
+    "\"member\": \"size\", \"assumed\": 50, \"stateAs\": \"there\", \"usableFrom\": 9, \"output\": {\"variable\": \"ACME_REPLY\", \"member\": \"reply\", "        \
+    "\"below\": 100, \"share\": 0.25, \"most\": 20}, \"compaction\": {\"variable\": \"ACME_SHORTEN\", \"least\": 9, "        \
+    "\"kept\": 3, \"unneededFrom\": 40, \"percentVariable\": \"ACME_PERCENT\", \"percentKept\": 2}}, "                       \
+    "\"sessionVariables\": {\"default\": true, \"variables\": {\"ACME_QUIET\": \"1\"}}}"
+
+/** A standard declaring what a launch adds to a session as SESSION_FACTS does, a provider known by acme.provider. */
+static cJSON *standard_with_session_facts(void) {
+    cJSON *standard = standard_with_facts();
+    cJSON *facts = parsed(SESSION_FACTS);
+    cJSON *variables = cJSON_GetObjectItemCaseSensitive(proxy_of(standard), "modelVariables");
+    cJSON_AddItemToObject(variables, "beside", cJSON_DetachItemFromObject(facts, "beside"));
+    cJSON_AddItemToObject(variables, "window", cJSON_DetachItemFromObject(facts, "window"));
+    cJSON_AddItemToObject(variables, "tiers", parsed("[\"big\", \"small_2\"]"));
+    cJSON_AddStringToObject(variables, "ownModels", "acme-");
+    cJSON_AddStringToObject(variables, "listing", "/v1/models");
+    cJSON_AddItemToObject(proxy_of(standard), "sessionVariables", cJSON_DetachItemFromObject(facts, "sessionVariables"));
+    cJSON_AddStringToObject(proxy_of(standard), "providerCapability", "acme.provider");
+    cJSON_Delete(facts);
+    return standard;
+}
+
+/** The issues of that standard once `member` of its proxy, or of the proxy's `owner`, is what json says, NULL for none. */
+static void check_session_fact(const char *owner, const char *member, const char *json, const char *expected) {
+    cJSON *standard = standard_with_session_facts();
+    cJSON *holder = owner == NULL ? proxy_of(standard) : cJSON_GetObjectItemCaseSensitive(proxy_of(standard), owner);
+    cJSON_DeleteItemFromObject(holder, member);
+    if (json != NULL) {
+        cJSON_AddItemToObject(holder, member, parsed(json));
+    }
+    check_paths(standard, expected, expected);
+}
+
+static void accepts_the_variables_a_launch_adds_to_a_session(void) {
+    check_paths(standard_with_session_facts(), "", "declared session variables");
+}
+
+static void refuses_session_variables_no_launch_could_set(void) {
+    check_session_fact(NULL, "providerCapability", NULL, "/application/proxy/providerCapability");
+    check_session_fact(NULL, "sessionVariables", "true", "/application/proxy/sessionVariables");
+    check_session_fact("sessionVariables", "default", "\"yes\"", "/application/proxy/sessionVariables/default");
+    check_session_fact("sessionVariables", "variables", "{\"ACME_QUIET\": 1}", "/application/proxy/sessionVariables/variables");
+    check_session_fact("sessionVariables", "onlyWithPlaceholder", "[\"ACME_QUIET\"]", "");
+    check_session_fact("sessionVariables", "onlyWithPlaceholder", "[\"ACME_OTHER\"]", "/application/proxy/sessionVariables/onlyWithPlaceholder");
+    check_session_fact("sessionVariables", "onlyWithPlaceholder", "\"ACME_QUIET\"", "/application/proxy/sessionVariables/onlyWithPlaceholder");
+    check_session_fact("modelVariables", "beside", "{\"\": \"big\"}", "/application/proxy/modelVariables/beside");
+    check_session_fact("modelVariables", "window", "{\"variable\": \"\"}",
+                       "/application/proxy/modelVariables/window/variable,/application/proxy/modelVariables/window/member,"
+                       "/application/proxy/modelVariables/window/stateAs,/application/proxy/modelVariables/window/assumed");
+    check_session_fact("modelVariables", "window", "{\"variable\": \"W\", \"member\": \"size\", "
+                       "\"assumed\": 50, \"stateAs\": \"there\", \"usableFrom\": \"9\", \"output\": {\"variable\": \"\", \"below\": 0}}",
+                       "/application/proxy/modelVariables/window/usableFrom,"
+                       "/application/proxy/modelVariables/window/output/variable,"
+                       "/application/proxy/modelVariables/window/output/member,"
+                       "/application/proxy/modelVariables/window/output/below,"
+                       "/application/proxy/modelVariables/window/output/share,"
+                       "/application/proxy/modelVariables/window/output/most");
+    check_session_fact("modelVariables", "window", "{\"variable\": \"W\", \"member\": \"size\", \"assumed\": 50, "
+                       "\"stateAs\": \"there\", \"compaction\": {\"least\": 0, \"kept\": 1.5}}",
+                       "/application/proxy/modelVariables/window/compaction/variable,"
+                       "/application/proxy/modelVariables/window/compaction/percentVariable,"
+                       "/application/proxy/modelVariables/window/compaction/least,"
+                       "/application/proxy/modelVariables/window/compaction/kept,"
+                       "/application/proxy/modelVariables/window/compaction/unneededFrom,"
+                       "/application/proxy/modelVariables/window/compaction/percentKept");
+}
+
+#define WINDOW_WITH(assumed, share)                                                                                 \
+    "{\"variable\": \"W\", \"member\": \"size\", \"assumed\": " assumed ", \"stateAs\": \"there\", \"output\": "         \
+    "{\"variable\": \"R\", \"member\": \"reply\", \"below\": 100, \"share\": " share ", \"most\": 20}}"
+
+/** What the variables could not carry, what a request could not name, and what would replace another part's variable. */
+static void refuses_an_odd_declaration_where_it_stands(void) {
+    const char *assumed = MODEL_PATH "/window/assumed";
+    const char *names[] = {"PATH", "Path", "ACME_URL", "ACME_TOKEN", "ACME_MODEL", "ACME_WINDOW", "ACME_REPLY", "ACME_SHORTEN", "acme_percent", "A=B", "1A"};
+    const char *paths[] = {"\"models\"", "\"/v1\\n/models\"", "\"/v1/ models\"", "\"/v1?models\"", "\"/v1#models\""};
+    check_session_fact("modelVariables", "window", WINDOW_WITH("50", "5"), MODEL_PATH "/window/output/share");
+    check_session_fact("modelVariables", "window", WINDOW_WITH("50", "1"), MODEL_PATH "/window/output/share");
+    check_session_fact("modelVariables", "window", WINDOW_WITH("0.5", "0.5"), assumed);
+    check_session_fact("modelVariables", "window", WINDOW_WITH("1.5", "0.5"), assumed);
+    check_session_fact("modelVariables", "window", WINDOW_WITH("1e300", "0.5"), assumed);
+    check_session_fact("modelVariables", "windw", "{}", MODEL_PATH "/windw");
+    check_session_fact("modelVariables", "model", "\"A=B\"", MODEL_PATH "/model");
+    check_session_fact("modelVariables", "tiers", "[\"a/b\"]", MODEL_PATH "/tiers");
+    check_session_fact("sessionVariables", "defualt", "true", "/application/proxy/sessionVariables/defualt");
+    for (size_t index = 0; index < sizeof paths / sizeof paths[0]; index++) {
+        check_session_fact("modelVariables", "listing", paths[index], MODEL_PATH "/listing");
+    }
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        char variables[64];
+        snprintf(variables, sizeof variables, "{\"%s\": \"1\"}", names[index]);
+        check_session_fact("modelVariables", "beside", variables, MODEL_PATH "/beside");
+        check_session_fact("sessionVariables", "variables", variables, "/application/proxy/sessionVariables/variables");
+    }
+}
+
 int main(void) {
+    accepts_the_variables_a_launch_adds_to_a_session();
+    refuses_session_variables_no_launch_could_set();
+    refuses_an_odd_declaration_where_it_stands();
     accepts_declared_proxy_and_entry_facts();
     accepts_an_application_declaring_neither_proxy_nor_entry();
     refuses_a_file_path_outside_what_removal_reverses();
@@ -658,6 +796,8 @@ int main(void) {
     refuses_a_setting_with_no_key_or_value();
     refuses_an_entry_with_no_runs_in_process_answer();
     refuses_blank_proxy_names_naming_each();
+    checks_the_token_file_of_an_own_login();
+    refuses_an_own_login_called_nothing();
     accepts_own_login_with_no_state_file();
     accepts_declared_model_variables();
     accepts_a_proxy_declaring_no_model_variables();

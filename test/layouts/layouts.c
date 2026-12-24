@@ -10,6 +10,7 @@
 #include "runtime/fetch.h"
 #include "runtime/http.h"
 #include "runtime/routes.h"
+#include "runtime/session.h"
 #include "runtime/identity.h"
 #include "runtime/install.h"
 #include "runtime/item_version.h"
@@ -250,7 +251,12 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_set_answer, secret);
     FIELD(runtime_config_set_answer, previous);
     FIELD(runtime_config_set_answer, storage);
+    FIELD(runtime_config_set_answer, note);
     SIZE(runtime_config_set_answer);
+    FIELD(runtime_config_note_answer, size);
+    FIELD(runtime_config_note_answer, note);
+    FIELD(runtime_config_note_answer, storage);
+    SIZE(runtime_config_note_answer);
     FIELD(runtime_config_definition, size);
     FIELD(runtime_config_definition, context);
     FIELD(runtime_config_definition, all);
@@ -259,6 +265,8 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_definition, release_tree);
     FIELD(runtime_config_definition, release_set_answer);
     FIELD(runtime_config_definition, release_refusal);
+    FIELD(runtime_config_definition, note);
+    FIELD(runtime_config_definition, release_note_answer);
     SIZE(runtime_config_definition);
 }
 
@@ -336,6 +344,8 @@ static void print_http_layouts(void) {
     FIELD(runtime_http, release_cancel);
     FIELD(runtime_http, release_refusal);
     FIELD(runtime_http, limited);
+    FIELD(runtime_http, travels_in_clear);
+    FIELD(runtime_http, clear_note);
     SIZE(runtime_http);
 }
 
@@ -375,6 +385,36 @@ static void print_routes_layouts(void) {
     FIELD(runtime_routes, unregister_route);
     FIELD(runtime_routes, release_refusal);
     SIZE(runtime_routes);
+    FIELD(runtime_session_plugin, id);
+    FIELD(runtime_session_plugin, state);
+    FIELD(runtime_session_plugin, is_serving);
+    FIELD(runtime_session_plugin, is_awaited);
+    FIELD(runtime_session_plugin, is_next_session);
+    FIELD(runtime_session_plugin, is_switched_off);
+    FIELD(runtime_session_plugin, reason);
+    SIZE(runtime_session_plugin);
+    FIELD(runtime_session_question, size);
+    FIELD(runtime_session_question, service);
+    SIZE(runtime_session_question);
+    FIELD(runtime_session_plugins, size);
+    FIELD(runtime_session_plugins, plugins);
+    FIELD(runtime_session_plugins, plugin_count);
+    FIELD(runtime_session_plugins, storage);
+    SIZE(runtime_session_plugins);
+    FIELD(runtime_session_switched_off, size);
+    FIELD(runtime_session_switched_off, ids);
+    FIELD(runtime_session_switched_off, id_count);
+    FIELD(runtime_session_switched_off, unread);
+    FIELD(runtime_session_switched_off, storage);
+    SIZE(runtime_session_switched_off);
+    FIELD(runtime_session, size);
+    FIELD(runtime_session, context);
+    FIELD(runtime_session, providers_of);
+    FIELD(runtime_session, release_plugins);
+    FIELD(runtime_session, switched_off);
+    FIELD(runtime_session, release_switched_off);
+    FIELD(runtime_session, release_refusal);
+    SIZE(runtime_session);
 }
 
 static void print_identity_layouts(void) {
@@ -615,6 +655,7 @@ static void print_commands_layouts(void) {
     FIELD(runtime_command_argument, argument_count);
     FIELD(runtime_command_argument, environment);
     FIELD(runtime_command_argument, environment_count);
+    FIELD(runtime_command_argument, take_over);
     SIZE(runtime_command_argument);
     FIELD(runtime_commands_rename_argument, size);
     FIELD(runtime_commands_rename_argument, state);
@@ -1181,6 +1222,8 @@ static void print_install_layouts(void) {
     FIELD(runtime_install_ecosystem_argument, requested);
     FIELD(runtime_install_ecosystem_argument, requested_count);
     FIELD(runtime_install_ecosystem_argument, platform);
+    FIELD(runtime_install_ecosystem_argument, approved_commands);
+    FIELD(runtime_install_ecosystem_argument, approved_command_count);
     SIZE(runtime_install_ecosystem_argument);
     FIELD(runtime_install_unavailable, id);
     FIELD(runtime_install_unavailable, detail);
@@ -1726,7 +1769,13 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_run_action_argument, action);
     FIELD(runtime_processes_run_action_argument, input);
     FIELD(runtime_processes_run_action_argument, cancel);
+    FIELD(runtime_processes_run_action_argument, approved_reach);
     SIZE(runtime_processes_run_action_argument);
+    FIELD(runtime_processes_reach_answer, size);
+    FIELD(runtime_processes_reach_answer, reach);
+    FIELD(runtime_processes_reach_answer, adds);
+    FIELD(runtime_processes_reach_answer, storage);
+    SIZE(runtime_processes_reach_answer);
     FIELD(runtime_processes_run_action_answer, size);
     FIELD(runtime_processes_run_action_answer, exit_code);
     FIELD(runtime_processes_run_action_answer, result);
@@ -1756,6 +1805,8 @@ static void print_processes_layouts(void) {
     FIELD(runtime_processes_definition, open_cancel);
     FIELD(runtime_processes_definition, request_cancel);
     FIELD(runtime_processes_definition, release_cancel);
+    FIELD(runtime_processes_definition, action_reach);
+    FIELD(runtime_processes_definition, release_reach_answer);
     SIZE(runtime_processes_definition);
 }
 
@@ -1901,6 +1952,15 @@ static void print_ui_layouts(void) {
     FIELD(runtime_ui_session_plugin, description);
     FIELD(runtime_ui_session_plugin, config);
     SIZE(runtime_ui_session_plugin);
+    FIELD(runtime_ui_session_loader, application);
+    FIELD(runtime_ui_session_loader, provider_capability);
+    FIELD(runtime_ui_session_loader, front_door);
+    FIELD(runtime_ui_session_loader, model_map);
+    FIELD(runtime_ui_session_loader, slots);
+    FIELD(runtime_ui_session_loader, slot_count);
+    FIELD(runtime_ui_session_loader, own_login);
+    FIELD(runtime_ui_session_loader, is_shortened);
+    SIZE(runtime_ui_session_loader);
     FIELD(runtime_ui_session_answer, size);
     FIELD(runtime_ui_session_answer, host);
     FIELD(runtime_ui_session_answer, plugins);
@@ -1915,6 +1975,7 @@ static void print_ui_layouts(void) {
     FIELD(runtime_ui_session_answer, source_count);
     FIELD(runtime_ui_session_answer, storage);
     FIELD(runtime_ui_session_answer, no_color);
+    FIELD(runtime_ui_session_answer, loader);
     SIZE(runtime_ui_session_answer);
     FIELD(runtime_ui_definition, size);
     FIELD(runtime_ui_definition, context);

@@ -22,9 +22,9 @@ void host_write(int to_error, const char *text);
 void host_print_json(const cJSON *value);
 
 /**
- * text as it may be printed on a terminal: every byte below 0x20, 0x7F and the UTF-8 form of each of U+0080 to
- * U+009F becomes a visible \\xNN or \\u00NN, so a name read from elsewhere cannot move the cursor or hide the line. NULL when
- * memory runs out.
+ * text as it may be printed on a terminal: every byte below 0x20, 0x7F and each character
+ * runtime_begins_with_unseen names becomes a visible \\xNN or \\uNNNN, so a name read from elsewhere cannot move the
+ * cursor, hide the line or turn it around. NULL when memory runs out.
  */
 char *host_printable(const char *text);
 

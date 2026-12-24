@@ -60,11 +60,15 @@ typedef struct runtime_hosts_start_request {
  * runs updates.check. noColor is whether environment asks for no colour, as runtime_environment_asks_no_color answers
  * it. A refused session start publishes its refusal to the ready record of runId, or of hostId before runId is known,
  * as processes.ready does, once its places have resolved. An answer that cannot be built removes the run record its
- * plan wrote.
+ * plan wrote. The plan of a SERVE session start that is not in-process carries `crossings` when its layer crosses into
+ * others, as runtime_add_session_crossings adds them.
  */
 cJSON *runtime_hosts_start(const runtime_hosts_start_request *request, cJSON **refusal);
 
 /** Removes the run record plan, a start's plan, names, allocating nothing. */
 void runtime_hosts_start_undo(const cJSON *plan);
+
+/** Has every start from now on answer milliseconds between two turns; for a runtime built for tests alone. */
+void runtime_hurry_turns(double milliseconds);
 
 #endif
