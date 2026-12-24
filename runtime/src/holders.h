@@ -39,6 +39,8 @@ int runtime_is_recorded_host_running(const runtime_holders_record *record, doubl
  */
 char *runtime_holders_path(const char *state, const char *host_id, const char *extension, char **problem);
 
+#define RUNTIME_PROCESSES_FOLDER "processes"
+
 /** state/processes, freed; NULL when memory runs out. */
 char *runtime_processes_folder(const char *state);
 

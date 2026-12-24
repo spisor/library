@@ -13,6 +13,7 @@
 #include "catalog_semver.h"
 #include "directory_tree.h"
 #include "file_times.h"
+#include "holders.h"
 #include "identity.h"
 #include "run_result.h"
 #include "host_path.h"
@@ -188,35 +189,47 @@ static cJSON *remove_all(const char *cache, const cJSON *doomed) {
     return removed;
 }
 
-static int is_abandoned_result(const char *path, double now, int *out_of_memory) {
+/** Whether a file of that name is one of a results folder, each of which is over once it was read. */
+static int is_any_file(const char *name) {
+    return name[0] != 0;
+}
+
+/** Whether a file of that name is one that who takes a lock in the processes folder leaves when ended meanwhile. */
+static int is_left_of_a_lock(const char *name) {
+    const char *ending = strrchr(name, '.');
+    return ending != NULL && (strcmp(ending, ".new") == 0 || strcmp(ending, ".stale") == 0);
+}
+
+static int is_abandoned_file(const char *path, double now, int *out_of_memory) {
     double changed = 0;
     return runtime_own_change(path, &changed, out_of_memory) && now - changed > ABANDONED_AFTER_MILLISECONDS;
 }
 
 /**
- * Removes each file directly inside the results folder a day untouched; 0 when memory runs out.
+ * Removes each file directly inside the folder of state whose name is_swept and a day untouched; 0 when memory runs out.
  *
- * @implNote A results folder that is a link is left alone, so a sweep never deletes outside the state place.
+ * @implNote A folder that is a link is left alone, so a sweep never deletes outside the state place.
  */
-static int remove_abandoned_results(const char *state, double now) {
-    const char *segments[2] = {state, RUNTIME_RESULTS_FOLDER};
-    char *results = runtime_joined_segments(segments, 2);
-    runtime_entry_kind kind = results == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(results);
+static int remove_abandoned_files(const char *state, const char *name, int (*is_swept)(const char *name), double now) {
+    const char *segments[2] = {state, name};
+    char *folder = runtime_joined_segments(segments, 2);
+    runtime_entry_kind kind = folder == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(folder);
     runtime_directory_listing listing = {NULL, 0};
-    int listed = kind != RUNTIME_ENTRY_DIRECTORY || runtime_list_directory(results, &listing) != SPISOR_OUT_OF_MEMORY;
+    int listed = kind != RUNTIME_ENTRY_DIRECTORY || runtime_list_directory(folder, &listing) != SPISOR_OUT_OF_MEMORY;
     int swept = kind != RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY && listed;
     for (size_t index = 0; swept && index < listing.count; index++) {
-        const char *file[2] = {results, listing.entries[index].name};
-        char *path = listing.entries[index].is_file ? runtime_joined_segments(file, 2) : NULL;
-        int out_of_memory = listing.entries[index].is_file && path == NULL;
-        if (path != NULL && is_abandoned_result(path, now, &out_of_memory)) {
+        const char *file[2] = {folder, listing.entries[index].name};
+        int concerns = listing.entries[index].is_file && is_swept(file[1]);
+        char *path = concerns ? runtime_joined_segments(file, 2) : NULL;
+        int out_of_memory = concerns && path == NULL;
+        if (path != NULL && is_abandoned_file(path, now, &out_of_memory)) {
             out_of_memory = runtime_remove_file_entry(path) == RUNTIME_ENTRY_OUT_OF_MEMORY;
         }
         swept = !out_of_memory;
         spisor_memory_release(path);
     }
     runtime_free_directory_listing(&listing);
-    spisor_memory_release(results);
+    spisor_memory_release(folder);
     return swept;
 }
 
@@ -228,7 +241,8 @@ cJSON *runtime_cache_sweep_versions(const char *cache, const char *state, double
         !scope.out_of_memory) {
         removed = remove_all(cache, scope.doomed);
     }
-    if (removed != NULL && !remove_abandoned_results(state, now)) {
+    if (removed != NULL && !(remove_abandoned_files(state, RUNTIME_RESULTS_FOLDER, is_any_file, now) &&
+                             remove_abandoned_files(state, RUNTIME_PROCESSES_FOLDER, is_left_of_a_lock, now))) {
         cJSON_Delete(removed);
         removed = NULL;
     }

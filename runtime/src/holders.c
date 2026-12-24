@@ -40,7 +40,7 @@ int runtime_is_recorded_host_running(const runtime_holders_record *record, doubl
 }
 
 char *runtime_processes_folder(const char *state) {
-    const char *segments[2] = {state, "processes"};
+    const char *segments[2] = {state, RUNTIME_PROCESSES_FOLDER};
     return runtime_joined_segments(segments, 2);
 }
 
