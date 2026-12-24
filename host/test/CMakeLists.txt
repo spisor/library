@@ -83,6 +83,8 @@ else()
     target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 set(hurried_bundles $<TARGET_FILE_DIR:spisor_host_test>/hurried-bundles)
+spisor_add_fixture_languages(fixture-two fixture-three fixture-four)
+
 add_custom_target(hurried_runtime_bundle
     COMMAND stage_bundle library ${hurried_bundles}/runtime $<TARGET_PROPERTY:runtime_hurried,SPISOR_DECLARATION>
         $<TARGET_FILE:runtime_hurried>
@@ -127,6 +129,7 @@ foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung last_moment last_answ
 endforeach()
 
 host_test(c_plugin_http_test)
+host_test(contract_refusal_test)
 
 # A route plugin written in C, built as the C fixture plugin is, for the proof that a provider's requests leave the way
 # the layer's route chooses.

@@ -43,11 +43,46 @@ add_custom_target(plain_http_runtime_bundle
     VERBATIM)
 add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
 
+find_package(Threads REQUIRED)
+set(fixture_language_hosts $<TARGET_FILE_DIR:spisor_host_test>/fixture-languages)
+add_custom_target(spisor_fixture_languages)
+set_property(GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS "${fixture_language_hosts}")
+
+# spisor_add_fixture_languages(<language>...) builds weivel-host once for each invented language a proof runs layers in,
+# offering that language's contract in place of C's. Its libraries stand beside it, since stage-bundle copies an entry and
+# its files from one folder.
+function(spisor_add_fixture_languages)
+    get_property(hosts GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS)
+    get_target_property(sources weivel-host SOURCES)
+    get_target_property(directory weivel-host SOURCE_DIR)
+    list(TRANSFORM sources PREPEND ${directory}/)
+    foreach(language IN LISTS ARGN)
+        set(target ${language}-host)
+        add_executable(${target} ${sources})
+        target_link_libraries(${target} PRIVATE weivel_c_standard_shared Threads::Threads)
+        target_compile_definitions(${target} PRIVATE FIXTURE_LANGUAGE="${language}")
+        set(forced ${spisor_library_SOURCE_DIR}/host/test/fixture_language.h)
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /FI${forced})
+        else()
+            target_compile_options(${target} PRIVATE -include ${forced})
+        endif()
+        set_target_properties(${target} PROPERTIES OUTPUT_NAME weivel-host RUNTIME_OUTPUT_DIRECTORY ${hosts}/${language}
+            SPISOR_TEST_ONLY TRUE)
+        spisor_relocate_beside_its_libraries(${target})
+        weivel_c_strict_warnings(${target})
+        add_custom_command(TARGET ${target} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:weivel_c_shared> $<TARGET_FILE:weivel_c_standard_shared> $<TARGET_FILE_DIR:${target}> VERBATIM)
+        add_dependencies(spisor_fixture_languages ${target})
+    endforeach()
+endfunction()
+
 set(host_proof_definitions SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>"
     SPISOR_BOOT_PATH="$<TARGET_FILE:spisor_boot>" FAKE_APPLICATION_PATH="$<TARGET_FILE:fake_application>"
     LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>" STAGED_BUNDLES_PATH="${host_test_bundles}"
     C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>" RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>"
-    STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>" PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}")
+    STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>" PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}"
+    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}")
 if(WIN32)
     list(APPEND host_proof_definitions RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
 endif()
@@ -79,7 +114,7 @@ function(spisor_add_host_proof)
     target_compile_definitions(${PROOF_NAME} PRIVATE ${definitions}
         RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}" TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_dependencies(${PROOF_NAME} spisor_host_test spisor_boot fake_application layer_fixture
-        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle)
+        spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle spisor_fixture_languages)
     add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME})
     set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()

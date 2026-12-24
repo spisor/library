@@ -14,6 +14,7 @@
 #define _DARWIN_C_SOURCE
 #endif
 
+#include "runtime/session.h"
 #include "c_plugin_fixture.h"
 
 #if defined(_WIN32)
@@ -29,6 +30,7 @@ typedef int socket_handle;
 #define close_socket close
 #endif
 
+#include "manifest_fixture.h"
 #include "quiet_send.h"
 
 #define CONSUMER "numbers-consumer"
@@ -137,13 +139,13 @@ static inline void list_numbers_plugin(host_world *world, const char *id, const 
     char manifest[1024];
     char rest[128];
     snprintf(manifest, sizeof manifest,
-             "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"%s\", \"language\": \"%s\", "
-             "\"entry\": \"%s\", \"capabilities\": %s, \"services\": {\"consumes\": [\"session\"]}}",
+             "{\"id\": \"%s\", \"importName\": \"%s\", \"version\": \"%s\", \"language\": \"%s\", "
+             "\"entry\": \"%s\", \"capabilities\": %s, \"services\": {\"consumes\": [\"" RUNTIME_SESSION_SERVICE "\"]}}",
              id, id, version, language, file_name_of(NUMBERS_PLUGIN_PATH), capabilities);
     snprintf(rest, sizeof rest, "inputs/%s", id);
     char *folder = runtime_joined(world->base.root, rest);
     char *path = runtime_joined(folder, "plugin.json");
-    write_in(folder, "plugin.json", manifest);
+    write_manifest_in(folder, manifest);
     list_built_plugin(world, path, NUMBERS_PLUGIN_PATH);
     spisor_memory_release(path);
     spisor_memory_release(folder);

@@ -35,7 +35,7 @@ extern "C" {
 #endif
 
 /** The id a scope answers runtime_routes under. */
-#define RUNTIME_ROUTES_SERVICE "routes"
+#define RUNTIME_ROUTES_SERVICE "spisor.routes"
 
 /**
  * What became of a routed request: SUCCEEDED once its response's head arrived, FAILED once its transfer failed on the
@@ -126,7 +126,11 @@ typedef struct runtime_route_registration {
     const runtime_route *route;
 } runtime_route_registration;
 
-/** One route plugin's routes. The refusal may be NULL for none. First shape ends at `release_refusal`. */
+/**
+ * One route plugin's routes. The refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_routes {
     uint32_t size;
     void *context;

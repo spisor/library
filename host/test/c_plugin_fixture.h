@@ -2,6 +2,7 @@
 #define HOST_TEST_C_PLUGIN_FIXTURE_H
 
 #include "host_fixture.h"
+#include "manifest_fixture.h"
 #include "process_image.h"
 #include "spisor/allocation.h"
 
@@ -101,8 +102,8 @@ static inline void list_staged_c_host(install_base *base) {
 }
 
 /**
- * Stages the program of the build's c-host bundle a second time, as the native host of language, with stage-bundle
- * itself, into <world>/staged/<language>-host, and lists it: one program hosting two languages, each its own item.
+ * Stages the weivel-host spisor_add_fixture_languages built for the invented language, with stage-bundle itself, into
+ * <world>/staged/<language>-host, and lists it as that language's native host.
  */
 static inline void list_c_host_program_as(host_world *world, const char *language) {
     char folder_rest[128];
@@ -111,6 +112,7 @@ static inline void list_c_host_program_as(host_world *world, const char *languag
     snprintf(platform_rest, sizeof platform_rest, "c-host/%s", runtime_platform_key());
     char *folder = runtime_joined(world->base.root, folder_rest);
     char *program_folder = runtime_joined(STAGED_BUNDLES_PATH, platform_rest);
+    char *language_folder = runtime_joined(FIXTURE_LANGUAGE_HOSTS_PATH, language);
     char *core = runtime_joined(program_folder, WEIVEL_CORE_FILE);
     char *standard = runtime_joined(program_folder, WEIVEL_STANDARD_FILE);
     write_in(world->base.root, "staged/host-data.json", "{}");
@@ -122,7 +124,7 @@ static inline void list_c_host_program_as(host_world *world, const char *languag
     cJSON *list = strings_of(arguments);
     cJSON *environment = cJSON_CreateObject();
     copy_system_variable(environment, "SystemRoot");
-    program_start(&run, STAGE_BUNDLE_PATH, list, environment, program_folder, 1);
+    program_start(&run, STAGE_BUNDLE_PATH, list, environment, language_folder, 1);
     if (program_finish(&run, 120000) != 0) {
         fprintf(stderr, "staging the program as %s-host failed: %s\n", language, run.err);
         check_failures++;
@@ -134,6 +136,7 @@ static inline void list_c_host_program_as(host_world *world, const char *languag
     spisor_memory_release(data);
     spisor_memory_release(standard);
     spisor_memory_release(core);
+    spisor_memory_release(language_folder);
     spisor_memory_release(program_folder);
     spisor_memory_release(folder);
 }
@@ -150,13 +153,13 @@ static inline void list_c_plugin(host_world *world, const char *id, const char *
     size_t capacity = strlen(consumes) + strlen(members) + 1024;
     char *manifest = spisor_memory_allocate(capacity);
     snprintf(manifest, capacity,
-             "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"1.0.0\", \"language\": \"%s\", "
+             "{\"id\": \"%s\", \"importName\": \"%s\", \"version\": \"1.0.0\", \"language\": \"%s\", "
              "\"entry\": \"%s\", \"services\": {\"provides\": [\"%s:%s\"], \"consumes\": %s}%s}",
              id, id, language, library, id, service, consumes, members);
     char rest[256];
     snprintf(rest, sizeof rest, "inputs/%s", id);
     char *folder = runtime_joined(base->root, rest);
-    write_in(folder, "plugin.json", manifest);
+    write_manifest_in(folder, manifest);
     char *manifest_path = runtime_joined(folder, "plugin.json");
     cJSON *item = catalog_item(base, id, "plugin", language, "1.0.0");
     list_platform_copy(base, item, id, "1.0.0", "plugin.json", manifest_path);

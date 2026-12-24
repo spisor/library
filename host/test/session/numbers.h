@@ -13,7 +13,11 @@
 #define SESSION_NUMBERS_API __attribute__((visibility("default")))
 #endif
 
-/** The contract. First shape ends at `double_number`. */
+/**
+ * The contract. First shape ends at `double_number`.
+ *
+ * @revision 1
+ */
 typedef struct session_numbers_definition {
     uint32_t size;
     void *context;

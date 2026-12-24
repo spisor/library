@@ -24,7 +24,7 @@
 
 #define APPLICATION_HOST "fixture-loader"
 #define MANIFEST                                                                                                    \
-    "{\"importName\":\"greeter\",\"api\":1,\"version\":\"1.0.0\",\"entry\":\"dist/index.js\","                    \
+    "{\"importName\":\"greeter\",\"version\":\"1.0.0\",\"entry\":\"dist/index.js\","                    \
     "\"dependencies\":[{\"importName\":\"left-pad\",\"name\":\"left-pad\"}]}"
 #define ENTRY "export default {};"
 #define ENTRY_OF(id_text, place, name_text) \

@@ -205,6 +205,8 @@ typedef struct runtime_cache_deploy_answer {
  * The cache service. Every operation answers MALFORMED for an argument short of its first shape, a place or folder
  * that is empty, or a required text that is NULL or empty; and OUT_OF_MEMORY. The answer arguments are required and
  * the refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_cache_definition {
     uint32_t size;

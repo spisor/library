@@ -93,6 +93,8 @@ typedef struct runtime_command_answer {
  * none. First shape ends at `release_refusal`.
  *
  * @implNote `remove` and not `delete`, so the header stays includable from C++, where `delete` is a keyword.
+ *
+ * @revision 1
  */
 typedef struct runtime_commands_definition {
     uint32_t size;

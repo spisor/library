@@ -4,6 +4,7 @@
   "contracts": [
     {
       "capability": "crossing.words",
+      "revision": 1,
       "description": "crossing_words_definition_description"
     }
   ]

@@ -59,7 +59,11 @@ typedef struct runtime_fetch_get_answer {
     void *storage;
 } runtime_fetch_get_answer;
 
-/** The fetch service. First shape ends at `release_refusal`. */
+/**
+ * The fetch service. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_fetch_definition {
     uint32_t size;
     void *context;

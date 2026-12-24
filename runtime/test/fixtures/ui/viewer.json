@@ -1,6 +1,9 @@
 {
   "id": "viewer",
-  "api": 1,
+  "contracts": {
+    "viewer:status": 1,
+    "demo:greeting": 1
+  },
   "version": "1.0.0",
   "entry": "index.js",
   "services": {
@@ -76,9 +79,30 @@
     "families": {
       "title": "Families",
       "nodes": [
-        { "id": "asList", "component": "list", "bind": { "service": "viewer:status", "method": "rows" } },
-        { "id": "asTable", "component": "table", "bind": { "service": "viewer:status", "method": "rows" } },
-        { "id": "asTree", "component": "tree", "bind": { "service": "viewer:status", "method": "rows" } }
+        {
+          "id": "asList",
+          "component": "list",
+          "bind": {
+            "service": "viewer:status",
+            "method": "rows"
+          }
+        },
+        {
+          "id": "asTable",
+          "component": "table",
+          "bind": {
+            "service": "viewer:status",
+            "method": "rows"
+          }
+        },
+        {
+          "id": "asTree",
+          "component": "tree",
+          "bind": {
+            "service": "viewer:status",
+            "method": "rows"
+          }
+        }
       ]
     },
     "wrongShape": {
@@ -200,9 +224,33 @@
             "method": "seriesAndMeasure"
           }
         },
-        { "id": "badMeter", "component": "chart", "chart": "meter", "bind": { "service": "viewer:status", "method": "seriesAndBadMeasure" } },
-        { "id": "badTrend", "component": "chart", "chart": "line", "bind": { "service": "viewer:status", "method": "measureAndBadSeries" } },
-        { "id": "measureTrend", "component": "chart", "chart": "line", "bind": { "service": "viewer:status", "method": "measure" } }
+        {
+          "id": "badMeter",
+          "component": "chart",
+          "chart": "meter",
+          "bind": {
+            "service": "viewer:status",
+            "method": "seriesAndBadMeasure"
+          }
+        },
+        {
+          "id": "badTrend",
+          "component": "chart",
+          "chart": "line",
+          "bind": {
+            "service": "viewer:status",
+            "method": "measureAndBadSeries"
+          }
+        },
+        {
+          "id": "measureTrend",
+          "component": "chart",
+          "chart": "line",
+          "bind": {
+            "service": "viewer:status",
+            "method": "measure"
+          }
+        }
       ]
     },
     "settings": {

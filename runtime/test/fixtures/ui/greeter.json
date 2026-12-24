@@ -1,13 +1,28 @@
 {
   "id": "greeter",
-  "api": 1,
+  "contracts": {
+    "demo:greeting": 1
+  },
   "version": "1.0.0",
   "entry": "index.js",
-  "services": { "provides": ["demo:greeting"] },
+  "services": {
+    "provides": [
+      "demo:greeting"
+    ]
+  },
   "views": {
     "hello": {
       "title": "Hello",
-      "nodes": [{ "id": "message", "component": "text", "bind": { "service": "demo:greeting", "method": "greet" } }]
+      "nodes": [
+        {
+          "id": "message",
+          "component": "text",
+          "bind": {
+            "service": "demo:greeting",
+            "method": "greet"
+          }
+        }
+      ]
     }
   }
 }

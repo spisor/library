@@ -205,6 +205,8 @@ typedef struct runtime_marketplace_remember_answer {
  * The marketplace service. The answer arguments are required and the refusal may be NULL for none. Every operation
  * answers MALFORMED for an argument without what it needs or holding a value that is not well-formed, REFUSED with the
  * refusal saying what to repair, and OUT_OF_MEMORY. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_marketplace_definition {
     uint32_t size;

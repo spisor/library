@@ -373,13 +373,13 @@ static void refuses_a_view_the_plugin_does_not_declare(void) {
 
 static void refuses_a_declared_view_that_carries_no_nodes_or_a_node_with_no_id(void) {
     cJSON *descriptions = cJSON_CreateArray();
-    cJSON_AddItemToArray(descriptions, parsed("{\"id\": \"hollow\", \"api\": 1, \"views\": {\"empty\": {\"title\": \"Empty\"}}}"));
+    cJSON_AddItemToArray(descriptions, parsed("{\"id\": \"hollow\", \"views\": {\"empty\": {\"title\": \"Empty\"}}}"));
     const char *screen = "{\"plugin\": \"hollow\", \"kind\": \"view\", \"id\": \"empty\"}";
     expect_ui_refusal(ui_call(UI_PLAN, screen_request(descriptions, screen, NULL)), SPISOR_REFUSED, "empty",
                       "a view of no nodes");
     cJSON_Delete(descriptions);
     descriptions = cJSON_CreateArray();
-    cJSON_AddItemToArray(descriptions, parsed("{\"id\": \"hollow\", \"api\": 1, \"views\": {\"empty\": {\"title\": \"Empty\", "
+    cJSON_AddItemToArray(descriptions, parsed("{\"id\": \"hollow\", \"views\": {\"empty\": {\"title\": \"Empty\", "
                                               "\"nodes\": [{\"component\": \"text\", \"bind\": {\"service\": \"s\", \"method\": \"m\"}}]}}}"));
     cJSON *answers = cJSON_CreateArray();
     expect_ui_refusal(ui_call(UI_RENDER, screen_request(descriptions, screen, answers)), SPISOR_REFUSED, "empty",
@@ -464,7 +464,7 @@ static void plans_only_the_bindings_still_unanswered_and_is_done_for_a_screen_bi
 }
 
 static const char *ECHO =
-    "{\"id\": \"echo\", \"api\": 1, \"services\": {\"provides\": [\"echo:main\"]}, \"views\": {\"pair\": {\"title\": \"Pair\", "
+    "{\"id\": \"echo\", \"services\": {\"provides\": [\"echo:main\"]}, \"views\": {\"pair\": {\"title\": \"Pair\", "
     "\"nodes\": [{\"id\": \"left\", \"component\": \"text\", \"bind\": {\"service\": \"echo:main\", \"method\": \"say\", "
     "\"argument\": {\"word\": \"left\", \"loud\": true}}},"
     "{\"id\": \"right\", \"component\": \"text\", \"bind\": {\"service\": \"echo:main\", \"method\": \"say\", "
@@ -627,7 +627,7 @@ static void refuses_an_answer_with_no_outcome(void) {
 }
 
 static const char *LISTER =
-    "{\"id\": \"lister\", \"api\": 1, \"services\": {\"provides\": [\"lister:rows\"]}, \"views\": {\"all\": {\"title\": \"All\", "
+    "{\"id\": \"lister\", \"services\": {\"provides\": [\"lister:rows\"]}, \"views\": {\"all\": {\"title\": \"All\", "
     "\"nodes\": [{\"id\": \"rows\", \"component\": \"list\", \"bind\": {\"service\": \"lister:rows\", \"method\": \"read\"}}]}}}";
 
 static cJSON *listed(const char *rows) {

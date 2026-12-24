@@ -28,7 +28,11 @@ typedef struct crossing_greeting {
     void *storage;
 } crossing_greeting;
 
-/** The contract. First shape ends at `release_refusal`. */
+/**
+ * The contract. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct crossing_words_definition {
     uint32_t size;
     void *context;

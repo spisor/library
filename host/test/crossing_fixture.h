@@ -10,6 +10,7 @@
  */
 
 #include "c_plugin_fixture.h"
+#include "manifest_fixture.h"
 
 #define CONSUMER "crossing-consumer"
 #define PROVIDER "crossing-provider"
@@ -43,13 +44,13 @@ static inline void list_crossing_plugin(host_world *world, const char *id, const
     char manifest[1024];
     char folder_rest[128];
     snprintf(manifest, sizeof manifest,
-             "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"1.0.0\", \"language\": \"%s\", "
+             "{\"id\": \"%s\", \"importName\": \"%s\", \"version\": \"1.0.0\", \"language\": \"%s\", "
              "\"entry\": \"%s\"%s}",
              id, id, language, file_name_of(entry), members);
     snprintf(folder_rest, sizeof folder_rest, "inputs/%s", id);
     char *folder = runtime_joined(world->base.root, folder_rest);
     char *manifest_path = runtime_joined(folder, "plugin.json");
-    write_in(folder, "plugin.json", manifest);
+    write_manifest_in(folder, manifest);
     list_built_plugin(world, manifest_path, entry);
     spisor_memory_release(manifest_path);
     spisor_memory_release(folder);

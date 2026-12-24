@@ -216,6 +216,8 @@ typedef struct runtime_updates_run_answer {
  * has no elements or holds an empty text or an id twice, settings that are not a well-formed record, or a platform
  * that is not a key; such a call has written nothing. The answer arguments are required and the refusal may be NULL
  * for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_updates_definition {
     uint32_t size;

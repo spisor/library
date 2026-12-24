@@ -52,7 +52,11 @@ typedef struct runtime_places_answer {
     void *storage;
 } runtime_places_answer;
 
-/** The places service. First shape ends at `release_refusal`. */
+/**
+ * The places service. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_places_definition {
     uint32_t size;
     void *context;

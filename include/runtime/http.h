@@ -53,7 +53,7 @@ extern "C" {
 #endif
 
 /** The id a scope answers runtime_http under. */
-#define RUNTIME_HTTP_SERVICE "http"
+#define RUNTIME_HTTP_SERVICE "spisor.http"
 
 /**
  * The most responses one plugin's scope holds open at once: each holds a thread and a connection until it is released,
@@ -139,7 +139,9 @@ typedef struct runtime_http_chunk {
  * every transfer still running; a response the plugin still holds then answers every read REFUSED and is freed whole
  * at its own release; until then it keeps its whole scope alive, so a response never released holds the scope too.
  * Every answer and refusal argument is required but the refusal, which may be NULL for none. First shape ends at
- * `release_refusal`.
+ * `clear_note`.
+ *
+ * @revision 1
  */
 typedef struct runtime_http {
     uint32_t size;

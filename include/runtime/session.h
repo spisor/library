@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 /** The id a scope answers runtime_session under. */
-#define RUNTIME_SESSION_SERVICE "session"
+#define RUNTIME_SESSION_SERVICE "spisor.session"
 
 /** How a plugin of the session stands. Append-only: a published value keeps its number. */
 typedef enum runtime_session_state {
@@ -128,7 +128,11 @@ typedef struct runtime_session_entry {
     size_t earlier_count;
 } runtime_session_entry;
 
-/** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */
+/**
+ * What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_session {
     uint32_t size;
     void *context;
