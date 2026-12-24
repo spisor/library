@@ -86,7 +86,7 @@ int host_end_starting(const launch_session *session, const cJSON *wire) {
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
-        if (look.life == LAYER_STARTING || look.life == LAYER_SILENT) {
+        if (look.life == LAYER_STARTING || (look.life == LAYER_SILENT && look.is_last_started)) {
             end_whole(session, wire, layer, &look);
         }
         runtime_end_look(&look);

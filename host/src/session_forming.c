@@ -171,7 +171,7 @@ int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
 /** Sets *pid to the process of layer that a new one takes the place of, 0 for none; 0 when memory runs out. */
 static int find_replaced(const launch_session *session, const cJSON *layer, double *pid) {
     runtime_session_place place = host_session_place(session);
-    runtime_layer_look look = {LAYER_NONE, 0, NULL, NAN, NAN};
+    runtime_layer_look look = {.life = LAYER_NONE, .started = NAN, .since = NAN};
     int out_of_memory = 0;
     *pid = 0;
     if (pid_of(session, layer) == 0) {
@@ -475,7 +475,7 @@ static int leave_out_unstartable(launch_session *session, const cJSON *layer, cJ
 
 /** When the process that a new one takes the place of started, if it is still starting itself; 0 for any other. */
 static double start_of_unready(const launch_session *session, const cJSON *layer, double replaced) {
-    runtime_layer_look look = {LAYER_NONE, 0, NULL, NAN, NAN};
+    runtime_layer_look look = {.life = LAYER_NONE, .started = NAN, .since = NAN};
     int looked = replaced != 0 && runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     double started = looked && look.life == LAYER_STARTING && look.pid == replaced && look.started > 0 ? look.started : 0;
     runtime_end_look(&look);
@@ -495,7 +495,7 @@ static void end_unready(const launch_session *session, const cJSON *layer, doubl
     }
     cJSON *record = runtime_read_ready_record(session->context->state, host_layer_identity(layer), &out_of_memory);
     if (!out_of_memory && !(is_written_by(record, replaced) && is_at(record, GOAL_READY))) {
-        runtime_layer_look replaced_look = {LAYER_STARTING, replaced, NULL, started, NAN};
+        runtime_layer_look replaced_look = {.life = LAYER_STARTING, .pid = replaced, .started = started, .since = NAN};
         host_end_looked_at(&replaced_look);
     }
     cJSON_Delete(record);

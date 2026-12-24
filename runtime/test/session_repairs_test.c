@@ -16,7 +16,6 @@
 #include "directory_tree.h"
 #include "file_times.h"
 #include "layer_look.h"
-#include "pause.h"
 #include "process_alive.h"
 #include "processes_ready.h"
 #include "scratch_directory.h"
@@ -39,8 +38,7 @@
 #define NEVER_AN_ID 4294967295.0
 #define LOOKS 3000
 #define UNREAD_FOLDER RUNTIME_SCRATCH_PATH "/unread-record"
-#define UNREAD_MILLISECONDS 300
-/** Well within the second a file is waited for that cannot be read. */
+/** Far more than a few readings take, and well below a second. */
 #define SOON_MILLISECONDS 700
 #define LOOKING_MILLISECONDS 10000
 /** How long the looks go on until they met the layer both with and without its record. */
@@ -278,11 +276,10 @@ static int is_to_look_on(int recorded, int unrecorded, double milliseconds) {
 }
 
 /** Without its start it could not be ended, and without its time it would be taken for as old as the window. */
-static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void) {
+static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(double alive_at) {
     static const char state[] = RUNTIME_SCRATCH_PATH "/first-record";
     char holders[512];
     double own = (double)current_process_id();
-    double now = runtime_now_milliseconds();
     record_writer writer = {.state = state, .lock = SPISOR_MUTEX_INIT};
     runtime_thread thread;
     int unknown = 0;
@@ -292,7 +289,7 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void)
     start_empty_directory(RUNTIME_SCRATCH_PATH "/first-record/processes");
     snprintf(holders, sizeof holders,
              "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"processStart\":%.17g}", own,
-             now, own, runtime_process_start(own));
+             alive_at, own, runtime_process_start(own));
     CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/first-record/processes/layer.json", (const uint8_t *)holders,
                               strlen(holders)) == SPISOR_OK);
     CHECK(runtime_thread_start(&thread, plan_and_withdraw, &writer));
@@ -300,7 +297,7 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void)
     while (is_to_look_on(recorded, unrecorded, runtime_clock_milliseconds() - since)) {
         runtime_layer_look look;
         CHECK(runtime_look_at_layer(state, "layer", &look));
-        unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(now));
+        unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(alive_at));
         recorded += look.record != NULL;
         unrecorded += look.record == NULL;
         runtime_end_look(&look);
@@ -328,32 +325,14 @@ static void start_unheard_layer(const char *state, const char *holders_path) {
     CHECK(spisor_replace_file(holders_path, (const uint8_t *)holders, strlen(holders)) == SPISOR_OK);
 }
 
-/** Has the layer's record, a folder and so nothing that can be read until then, be there after a while. */
-static void write_later(void *state) {
-    cJSON *refusal = NULL;
-    double own = (double)current_process_id();
-    runtime_processes_publication planned = {.state = state, .host_id = "layer", .pid = own, .planned = 1};
-    runtime_pause_milliseconds(UNREAD_MILLISECONDS);
-    CHECK(runtime_remove_tree(UNREAD_FOLDER "/processes/layer.ready.json") == SPISOR_OK);
-    CHECK(runtime_processes_ready(&planned, &refusal));
-    cJSON_Delete(refusal);
-}
-
-/** Taken for none that runs, it would count as ended and be left running. */
-static void a_record_that_cannot_be_read_for_a_moment_is_read_again(void) {
-    static char state[] = UNREAD_FOLDER;
-    runtime_thread writer;
+/** Who started it noted its start, by which it is known all the same. */
+static void a_layer_whose_record_cannot_be_read_is_known_by_its_start(void) {
+    static const char state[] = UNREAD_FOLDER;
     runtime_layer_look look;
     start_unheard_layer(state, UNREAD_FOLDER "/processes/layer.json");
     start_empty_directory(UNREAD_FOLDER "/processes/layer.ready.json");
-    CHECK(runtime_thread_start(&writer, write_later, state));
-    int out_of_memory = 0;
-    cJSON *record = runtime_read_ready_record(state, "layer", &out_of_memory);
-    CHECK(record != NULL);
-    cJSON_Delete(record);
-    runtime_thread_join(&writer);
     CHECK(runtime_look_at_layer(state, "layer", &look));
-    CHECK(look.life == LAYER_STARTING && look.pid == (double)current_process_id());
+    CHECK(look.life == LAYER_STARTING && look.pid == (double)current_process_id() && look.started > 0);
     runtime_end_look(&look);
     runtime_remove_tree(state);
 }
@@ -393,8 +372,9 @@ int main(void) {
     a_layer_that_wrote_no_record_yet_belongs_while_it_runs();
     what_an_ended_run_left_goes_with_its_endpoint();
     a_window_is_noted_only_with_its_start();
-    a_layer_is_known_by_its_start_while_it_writes_its_first_record();
-    a_record_that_cannot_be_read_for_a_moment_is_read_again();
+    a_layer_is_known_by_its_start_while_it_writes_its_first_record(runtime_now_milliseconds());
+    a_layer_is_known_by_its_start_while_it_writes_its_first_record(1);
+    a_layer_whose_record_cannot_be_read_is_known_by_its_start();
     a_broken_record_is_not_waited_for();
     a_layer_whose_holders_cannot_be_read_counts_as_held();
     return check_summary("session_repairs_test");

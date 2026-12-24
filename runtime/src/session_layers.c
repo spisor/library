@@ -18,26 +18,24 @@
 #include "process_alive.h"
 #include "session_endpoint.h"
 #include "spisor/file.h"
-#include "thread.h"
 
 #define READY_EXTENSION ".ready.json"
-/** Far past the moment another process has a file to itself, and little beside what a layer may take. */
-#define READ_MILLISECONDS 1000
+#define READ_ATTEMPTS 5
 #define READ_PAUSE_MILLISECONDS 5
 
 /**
  * The bytes at path; NULL when none are there, *is_unread then set when a file stands there that could not be read.
  *
  * @implNote Tried again while a file stands there unread, since Windows refuses a reader for the moment another process
- * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves, or left
- * running as one that had ended.
+ * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves. No longer
+ * than such a moment, as a launch reads many files in the time it has.
  */
 static uint8_t *read_replaced(const char *path, size_t *length, int *is_unread, int *out_of_memory) {
-    double until = runtime_clock_milliseconds() + READ_MILLISECONDS;
     spisor_read_outcome outcome;
     uint8_t *bytes = spisor_read_file_reporting(path, length, &outcome);
-    while (bytes == NULL && outcome != SPISOR_READ_OUT_OF_MEMORY && runtime_clock_milliseconds() < until &&
-           spisor_probe_file(path) != SPISOR_FILE_MISSING) {
+    for (int attempt = 1; bytes == NULL && outcome != SPISOR_READ_OUT_OF_MEMORY && attempt < READ_ATTEMPTS &&
+                          spisor_probe_file(path) != SPISOR_FILE_MISSING;
+         attempt++) {
         runtime_pause_milliseconds(READ_PAUSE_MILLISECONDS);
         bytes = spisor_read_file_reporting(path, length, &outcome);
     }
@@ -81,24 +79,11 @@ static double running_pid(const cJSON *holders) {
     return runtime_is_recorded_host_running(&named, runtime_now_milliseconds()) ? named.pid : NAN;
 }
 
-int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
-                                int *out_of_memory) {
-    cJSON *holders = read_holders(state, identity, out_of_memory);
-    cJSON *record = *out_of_memory ? NULL : runtime_read_ready_record(state, identity, out_of_memory);
-    start->pid = runtime_number_or_nan(holders, "pid");
-    start->started = runtime_number_or_nan(holders, "processStart");
-    start->since = runtime_number_or_nan(holders, "aliveAt");
-    int is_unspoken = !*out_of_memory && runtime_number_or_nan(record, "pid") != start->pid &&
-                      runtime_is_process(start->pid, start->started);
-    cJSON_Delete(record);
-    cJSON_Delete(holders);
-    return is_unspoken;
-}
-
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer) {
     int out_of_memory = 0;
     cJSON *holders = read_holders(state, identity, &out_of_memory);
     layer->pid = running_pid(holders);
+    layer->named = runtime_number_or_nan(holders, "pid");
     layer->started = runtime_number_or_nan(holders, "processStart");
     layer->since = runtime_number_or_nan(holders, "aliveAt");
     layer->record = out_of_memory || isnan(layer->pid) ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
@@ -145,7 +130,7 @@ int runtime_is_held_by(const char *state, const char *identity, double holder) {
 
 void runtime_free_session_layer(runtime_session_layer *layer) {
     cJSON_Delete(layer->record);
-    *layer = (runtime_session_layer){NAN, NULL, NAN, NAN};
+    *layer = (runtime_session_layer){NAN, NULL, NAN, NAN, NAN};
 }
 
 const cJSON *runtime_layer_session(const runtime_session_layer *layer) {
