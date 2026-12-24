@@ -616,6 +616,38 @@ static void a_keeper_without_an_input_says_so(void) {
     end_world(&world);
 }
 
+/** Opens and closes a server over and over until one start was refused, and says what is left of that. */
+static void probe_openings(double milliseconds) {
+    host_world world;
+    server only;
+    int turn = 0;
+    install_keeper_world(&world, "openings");
+    double since = runtime_now_milliseconds();
+    while (check_failures == 0 && runtime_now_milliseconds() - since < milliseconds) {
+        char tag[32];
+        snprintf(tag, sizeof tag, "t%d", ++turn);
+        long provider = open_server(&world, &only, tag);
+        long anchor = layer_pid(&world, LOADER_ID);
+        char *starts = starts_of(&only);
+        if (starts == NULL || strcmp(starts, "1 runs\n") != 0) {
+            char *said = read_text_file(only.process.err_path);
+            fprintf(stderr, "PROBE turn %d provider %ld application %ld at %.0f\n%s\n%s\n", turn, provider,
+                    (long)only.process.child.pid, runtime_now_milliseconds(), starts == NULL ? "" : starts, said == NULL ? "" : said);
+            check_failures++;
+        }
+        close_server(&only);
+        CHECK(gone_within(provider, END_MILLISECONDS));
+        CHECK(gone_within(anchor, END_MILLISECONDS));
+    }
+    printf("PROBE %d openings\n", turn);
+    if (check_failures > 0) {
+        char look[2600];
+        snprintf(look, sizeof look, "find '%s' -name '*.log' -exec tail -n 40 {} +", world.base.root);
+        (void)!system(look);
+    }
+    end_world(&world);
+}
+
 static int is_asked(const char *only, const char *name) {
     return only == NULL || strcmp(only, name) == 0;
 }
@@ -629,6 +661,9 @@ int main(int count, char **arguments) {
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
     guard_user_path(&guard);
+    if (only != NULL && strcmp(only, "openings") == 0) {
+        probe_openings(count > 2 ? atof(arguments[2]) : 60000);
+    }
     if (is_asked(only, "closed")) {
         a_server_is_served_and_leaves_nothing_once_closed();
     }
