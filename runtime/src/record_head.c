@@ -25,7 +25,7 @@ int runtime_add_record_head(cJSON *record, double pid, double started) {
 int runtime_is_newer_running(const cJSON *record) {
     double pid = runtime_number_or_nan(record, "pid");
     double started = runtime_number_or_nan(record, "started");
-    return !runtime_is_known_format(record) && (isnan(pid) || runtime_may_be_process(pid, isnan(started) ? 0 : started));
+    return !runtime_is_known_format(record) && !isnan(pid) && runtime_may_be_process(pid, isnan(started) ? 0 : started);
 }
 
 cJSON *runtime_record_head_of(const cJSON *record) {
@@ -41,10 +41,17 @@ cJSON *runtime_record_head_of(const cJSON *record) {
     return head;
 }
 
-/** Whether the file named name is a record of host_id's session, `<host_id>.json` or `<host_id>.<more>.json`. */
+/**
+ * Whether the file named name is a record of a layer of host_id: `<host_id>.json`, or `<host_id>.<language>.json`, each also
+ * with `.ready` before its ending. An id may hold dots, so one that begins with another and a dot is none of the other's.
+ */
 static int is_record_of(const char *name, const char *host_id) {
     size_t length = strlen(host_id);
-    return strncmp(name, host_id, length) == 0 && name[length] == '.';
+    if (strncmp(name, host_id, length) != 0 || name[length] != '.') {
+        return 0;
+    }
+    const char *dot = strchr(name + length + 1, '.');
+    return dot == NULL || strcmp(dot, RUNTIME_JSON_EXTENSION) == 0 || strcmp(dot, ".ready" RUNTIME_JSON_EXTENSION) == 0;
 }
 
 static int is_newer_record_at(const char *folder, const char *name, int *out_of_memory) {

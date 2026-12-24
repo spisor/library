@@ -140,7 +140,8 @@ static void it_refuses_what_would_write_over_references_of_a_newer_version(void)
 }
 
 static void it_keeps_a_run_a_newer_version_recorded_when_a_host_is_removed(void) {
-    static const char newer[] = "{\"format\": 2, \"uses\": {}}";
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %d, \"uses\": {}}", (int)current_process_id());
     start_base("references-newer-run");
     record_references(TEST_HOST, "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
     write_in(state, "bundles/runs/" TEST_HOST "/5.json", newer);

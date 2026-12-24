@@ -105,10 +105,57 @@ static void a_newer_record_counts_while_its_process_runs(void) {
     expect_judged("{\"format\":2,\"pid\":%.0f,\"started\":%.0f}", own_pid(), started + 1, 0, "one whose id another process has");
     expect_judged("{\"format\":2,\"pid\":%.0f,\"started\":%.0f}", NO_PROCESS, started, 0, "one whose process is gone");
     expect_judged("{\"format\":2,\"pid\":%.0f}", own_pid(), 0, 1, "one that does not say when it started");
-    expect_judged("{\"format\":2}", 0, 0, 1, "one that names no process");
+    expect_judged("{\"format\":2}", 0, 0, 0, "one that does not say which process");
+    expect_judged("{\"format\":2,\"pid\":\"%.0f\"}", own_pid(), 0, 0, "one whose process is no number");
+    expect_judged("{\"format\":2,\"pid\":null}", 0, 0, 0, "one of no process");
     expect_judged("{\"format\":1,\"pid\":%.0f,\"started\":%.0f}", own_pid(), started, 0, "one of this version");
     expect_judged("{\"pid\":%.0f,\"started\":%.0f}", own_pid(), started, 0, "one that states no format");
     CHECK(!runtime_is_newer_running(NULL));
+}
+
+static void put(const char *path, const char *text) {
+    CHECK(spisor_make_directories(STATE "/processes") == SPISOR_OK);
+    CHECK(spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK);
+}
+
+/** Only the loader's own records tell of its session, not those of one whose id goes on after a dot. */
+static void a_newer_session_is_that_of_the_loader_alone(void) {
+    static const char *const OWN[] = {HOST ".json", HOST ".ready.json", HOST ".c.json", HOST ".c.ready.json"};
+    static const char *const OTHERS[] = {HOST ".more.c.json", HOST "-two.json", "other.json"};
+    char text[128];
+    char path[512];
+    snprintf(text, sizeof text, "{\"format\":2,\"pid\":%.0f}", own_pid());
+    for (size_t index = 0; index < sizeof OWN / sizeof OWN[0] + sizeof OTHERS / sizeof OTHERS[0]; index++) {
+        int is_own = index < sizeof OWN / sizeof OWN[0];
+        cJSON *refusal = NULL;
+        start_empty_directory(STATE);
+        snprintf(path, sizeof path, "%s/processes/%s", STATE, is_own ? OWN[index] : OTHERS[index - sizeof OWN / sizeof OWN[0]]);
+        put(path, text);
+        CHECK(runtime_is_newer_session_running(STATE, HOST, &refusal) == is_own && (refusal != NULL) == is_own);
+        cJSON_Delete(refusal);
+    }
+    runtime_remove_tree(STATE);
+}
+
+/** What a power cut leaves of a record, whoever wrote it, is nobody's, and is written over. */
+static void a_record_left_empty_or_cut_off_blocks_nobody(void) {
+    static const char *const LEFT[] = {"", "{", "{\"format\":2", "{\"format\":2,\"pid\":", "{\"format\":2,\"pid\":null}"};
+    static const char *const FILES[] = {STATE "/processes/" HOST ".json", STATE "/processes/" HOST ".ready.json"};
+    for (size_t left = 0; left < sizeof LEFT / sizeof LEFT[0]; left++) {
+        cJSON *refusal = NULL;
+        start_empty_directory(STATE);
+        for (size_t file = 0; file < sizeof FILES / sizeof FILES[0]; file++) {
+            put(FILES[file], LEFT[left]);
+        }
+        CHECK(runtime_is_newer_session_running(STATE, HOST, &refusal) == 0 && refusal == NULL);
+        runtime_holders_record holders;
+        CHECK(runtime_read_holders(FILES[0], &holders) && isnan(holders.pid));
+        runtime_free_holders(&holders);
+        runtime_processes_publication publication = {STATE, HOST, own_pid(), NULL, NULL, NULL, 0, NULL, NULL, 0, 0};
+        CHECK(runtime_processes_ready(&publication, &refusal) && refusal == NULL);
+        expect_head(FILES[1], "the ready record written over what was left");
+    }
+    runtime_remove_tree(STATE);
 }
 
 /** A run, an install and a ready record a newer version left as it was ended are cleared as this version's own are. */
@@ -145,6 +192,8 @@ static void what_a_gone_newer_process_left_blocks_nobody(void) {
 int main(void) {
     every_record_of_a_running_process_begins_with_the_head();
     a_newer_record_counts_while_its_process_runs();
+    a_newer_session_is_that_of_the_loader_alone();
+    a_record_left_empty_or_cut_off_blocks_nobody();
     what_a_gone_newer_process_left_blocks_nobody();
     return check_summary("record_head_test");
 }

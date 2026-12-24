@@ -53,7 +53,7 @@ typedef struct launch_session {
     cJSON *left_out;
     cJSON *published;
     int asks_entry;
-    /** Whether the front door was left out or published nothing, so the application would be told of none. */
+    /** Whether the front door was left out or has no record this version can read, so the application would be told of none. */
     int is_front_missing;
     cJSON *said;
     cJSON *refusal;

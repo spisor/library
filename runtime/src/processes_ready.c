@@ -104,7 +104,7 @@ static spisor_status write_record(const char *state, const char *path, const cJS
 int runtime_processes_ready(const runtime_processes_publication *publication, cJSON **refusal) {
     cJSON *record = record_of(publication);
     char *path = record == NULL ? NULL : ready_path(publication->state, publication->host_id);
-    if (path != NULL && runtime_is_newer_file(path, "the ready record", refusal)) {
+    if (path != NULL && runtime_is_newer_record_file(path, "the ready record", refusal)) {
         spisor_memory_release(path);
         cJSON_Delete(record);
         return 0;

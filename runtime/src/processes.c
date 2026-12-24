@@ -86,7 +86,7 @@ static cJSON *locked_step(const char *state, const char *host_id, double now, co
     }
     runtime_holders_record record = runtime_no_holders();
     cJSON *answer = NULL;
-    if (!runtime_is_newer_file(path, "the record of who holds a run", refusal) && runtime_read_holders(path, &record)) {
+    if (!runtime_is_newer_record_file(path, "the record of who holds a run", refusal) && runtime_read_holders(path, &record)) {
         answer = step(context, path, &record, refusal);
     }
     runtime_free_holders(&record);

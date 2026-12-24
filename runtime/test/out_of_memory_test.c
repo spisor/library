@@ -1747,7 +1747,7 @@ static void every_cache_and_catalog_operation(void) {
     "{\"kind\":\"plugin\",\"language\":\"typescript\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"commit\":\"" \
     FAKE_TIP_MARK "\",\"files\":{"                                                                                 \
     "\"plugin.json\":{\"url\":\"plugin.json\",\"sha256\":"                                                         \
-    "\"6ef2fa406ca66093ba8b6348f8b0547fc59e0d34de3bcddee40baaa4ece95cb3\",\"size\":74},"                         \
+    "\"fbcac8308f798e7dd686fc1abbef9cc677d2af614a4c689ed0596477c49fd96b\",\"size\":66},"                         \
     "\"dist/index.js\":{\"url\":\"index.js\",\"sha256\":"                                                          \
     "\"9f085b1079ab38f776bbb3930dfd067a838ca3e0483aff8625f88837e8ed964c\",\"size\":18}}}}}"
 

@@ -52,9 +52,10 @@ static void make_session_newer(const host_world *world, int layers, newer_record
     }
 }
 
-/** A wire record nobody of this version can read stands without a process that vouches for it. */
-static void make_wire_newer(const host_world *world) {
+/** The wire record and the list of what the session runs name no process, so only the layers' records vouch for them. */
+static void make_session_files_newer(const host_world *world) {
     write_in(world->base.state, "wire/" LOADER_ID ".json", "{\"format\":2,\"ways\":[]}");
+    write_in(world->base.state, "wire/" LOADER_ID ".plugins", "{\"format\":2,\"runs\":[]}");
 }
 
 /** What the state holds of a layer and of the session, joined, to be compared as text; freed. */
@@ -147,7 +148,7 @@ static void what_a_newer_session_left_keeps_no_window_from_opening(const char *p
         kill_pid(processes[index]);
         CHECK(gone_within(processes[index], STOP_ALLOWANCE));
     }
-    make_wire_newer(&world);
+    make_session_files_newer(&world);
     CHECK(open_window(&world, &next, "older"));
     for (int index = 0; index < layers; index++) {
         long now = layer_pid(&world, IDENTITIES[index]);

@@ -550,10 +550,18 @@ static cJSON *wire_of(const launch_session *session) {
     return wire;
 }
 
+/** Whether a newer version runs the session by now, whose windows see to it; 1 when memory runs out. */
+static int is_run_by_newer(const launch_session *session) {
+    cJSON *refusal = NULL;
+    int is_newer = runtime_is_newer_session_running(session->context->state, session->loader_id, &refusal);
+    cJSON_Delete(refusal);
+    return is_newer != 0;
+}
+
 static void repair_locked(launch_session *session, int settled) {
     cJSON *refusal = NULL;
     spisor_lock *lock = host_lock_session(session, runtime_clock_milliseconds() + LOCK_MILLISECONDS, &refusal);
-    cJSON *wire = lock == NULL ? NULL : wire_of(session);
+    cJSON *wire = lock == NULL || is_run_by_newer(session) ? NULL : wire_of(session);
     if (wire != NULL) {
         repair_session(session, wire, settled, lock);
     } else {
@@ -619,14 +627,6 @@ static void hold_on_for_application(const launch_session *session) {
     cJSON_ArrayForEach(each, session->layers) {
         hold_on(session, host_layer_identity(each));
     }
-}
-
-/** Whether a newer version runs the session by now, whose windows see to it; 1 when memory runs out. */
-static int is_run_by_newer(const launch_session *session) {
-    cJSON *refusal = NULL;
-    int is_newer = runtime_is_newer_session_running(session->context->state, session->loader_id, &refusal);
-    cJSON_Delete(refusal);
-    return is_newer != 0;
 }
 
 void host_watch_session(launch_session *session) {

@@ -11,8 +11,12 @@
  * else of it.
  *
  * - `format`, a whole number, 1 today; a record without it is of format 1.
- * - `pid`, the process the record is about, null for none.
- * - `started`, when that process started, as runtime_process_start counts, left out when that is not known.
+ * - `pid`, the process the record is about by the system's own id. Null, missing or anything but a number is no process,
+ *   so such a record is stale and never one that still runs.
+ * - `started`, when that process started, as runtime_process_start counts, left out when that is not known. What it counts
+ *   is as frozen as its name: a version that counted otherwise would take every running process for a gone one.
+ *
+ * A file that is empty or cut off is no record at all.
  *
  * What a version does with a record of a newer format follows from the head alone. While the process runs, the record is
  * kept as it is, and a launch beside it refuses to start. Once it is gone the record is stale like one of its own: it
@@ -24,8 +28,8 @@
 int runtime_add_record_head(cJSON *record, double pid, double started);
 
 /**
- * Whether a newer version wrote the record and its process runs, or may, as one without a readable pid. Every judgement
- * of a newer record is this one: whether to launch, repair, end, wait, sweep or install.
+ * Whether a newer version wrote the record and the process it names runs, or may, as one that does not say when it
+ * started. Every judgement of a newer record is this one: whether to launch, repair, end, wait, sweep or install.
  */
 int runtime_is_newer_running(const cJSON *record);
 

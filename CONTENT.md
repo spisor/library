@@ -201,7 +201,8 @@ newer record still runs, and one function judges it for a launch, a repair, the 
 
 - while it runs, an older launch beside it refuses, names what helps, starts neither the application nor a layer, and ends
   nothing; an older window that is already open leaves the session to the newer one;
-- once it is gone the record is stale like one of this version, and is written over or deleted where a stale one is. That is the
+- once it is gone, or where the record names no process, it is stale like one of this version, and is written over or deleted
+  where a stale one is; so are a session's wire record and list, which name none, while no layer of that loader is a newer one's. That is the
   one exception to never deleting a newer version's file.
 
 A launch never starts an application whose front door is missing: told of no address, it would send every prompt to its own

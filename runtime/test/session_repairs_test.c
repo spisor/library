@@ -365,11 +365,12 @@ static void a_layer_whose_holders_cannot_be_read_counts_as_held(void) {
 /** A newer version beside this one says who holds the layer in a way this one cannot read. */
 static void a_layer_whose_holders_are_of_a_newer_format_counts_as_held(void) {
     static const char state[] = UNREAD_FOLDER;
-    static const char newer[] = "{\"format\": 2, \"pid\": 5, \"windows\": [{\"pid\": 6}]}";
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %.0f, \"windows\": [{\"pid\": 6}]}", (double)current_process_id());
     runtime_holders_record record;
     start_empty_directory(state);
     start_empty_directory(UNREAD_FOLDER "/processes");
-    CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.json", (const uint8_t *)newer, sizeof newer - 1) == SPISOR_OK);
+    CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.json", (const uint8_t *)newer, strlen(newer)) == SPISOR_OK);
     CHECK(runtime_is_held_by_others(state, "layer", NAN) == 1);
     CHECK(!runtime_read_holders(UNREAD_FOLDER "/processes/layer.json", &record));
     runtime_free_holders(&record);

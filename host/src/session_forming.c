@@ -183,7 +183,8 @@ static int find_replaced(const launch_session *session, const cJSON *layer, doub
     if (found) {
         int crosses = wire != NULL || member(look.record, "session") != NULL;
         int apart = crosses && !runtime_is_look_whole(&look, language_of(layer), wire);
-        *pid = apart || pid_of(session, layer) == session->outdated ? pid_of(session, layer) : 0;
+        int is_outdated = look.life != LAYER_NEWER && pid_of(session, layer) == session->outdated;
+        *pid = apart || is_outdated ? pid_of(session, layer) : 0;
         runtime_end_look(&look);
     }
     cJSON_Delete(wire);

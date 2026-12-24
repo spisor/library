@@ -965,13 +965,14 @@ static void it_exits_without_touching_the_record_when_another_process_is_the_hos
 }
 
 static void it_names_the_holders_record_of_a_newer_version_and_leaves_it(void) {
-    static const char newer[] = "{\"format\": 2, \"windows\": [5]}";
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %.0f, \"windows\": [5]}", self_pid());
     cJSON *refusal = NULL;
     fresh_state("holders-newer");
     write_record("7", "null", "null", "[]");
     char path[1200];
     snprintf(path, sizeof path, "%s/processes/" HOST ".json", state);
-    CHECK(spisor_replace_file(path, (const uint8_t *)newer, sizeof newer - 1) == SPISOR_OK);
+    CHECK(spisor_replace_file(path, (const uint8_t *)newer, strlen(newer)) == SPISOR_OK);
     cJSON *answer = runtime_processes_with_holders(state, HOST, runtime_now_milliseconds(), NULL, NULL, &refusal);
     const char *message = text_at(refusal, "message");
     CHECK(answer == NULL && message != NULL && strstr(message, "written by a newer version") != NULL);
