@@ -45,7 +45,10 @@ function(host_test name)
     target_compile_definitions(${name} PRIVATE ${host_test_only_definitions})
 endfunction()
 
-host_test(launch_test)
+host_test(launch_test ${PROJECT_SOURCE_DIR}/runtime/test/http_fixture.c)
+if(WIN32)
+    target_link_libraries(launch_test PRIVATE Ws2_32)
+endif()
 # A sanitized macOS runner runs past the 300 s SPISOR_TEST_TIMEOUT_SECONDS gives every other test.
 set_tests_properties(host_launch_test PROPERTIES TIMEOUT 900)
 host_test(action_test)

@@ -95,17 +95,32 @@ static cJSON *listing_of(const char *asked_url, const char *listing_path) {
                              : runtime_front_door_listing(asked_url, listing_path, LISTING_DEADLINE_MILLISECONDS);
 }
 
+static int is_anything_mapped(const runtime_mapped_models *mapped) {
+    return cJSON_GetArraySize(mapped->ids) > 0 || cJSON_GetArraySize(mapped->own_login) > 0;
+}
+
+/**
+ * Whether the application's own login answers, whoever provides: where a map can name it, which its label tells, it does until
+ * the user maps a model.
+ */
+static int does_own_login_answer(const loader_start *loader, const launch_models *models) {
+    return runtime_json_text(member(proxy_of(loader), "ownLogin"), "label") != NULL && !is_anything_mapped(&models->mapped);
+}
+
 /**
  * Adds what the front door is asked for: the tiers left out and the limits; 0 when memory runs out. It is not asked while
  * nothing is mapped and every provider is still awaited, since it then passes a question on, as it does without providers.
+ *
+ * @implNote Nor while the own login answers, whose service knows the application's own names for its models and no other.
  */
 static int add_asked(const launch_session *session, const loader_start *loader, cJSON *settings, launch_models *models,
                      cJSON *environment, cJSON *warnings) {
     const cJSON *variables = variables_of(loader);
     const char *listing_path = runtime_json_text(variables, "listing");
-    int is_served = listing_path != NULL && models->base_url != NULL;
+    int is_own = does_own_login_answer(loader, models);
+    int is_served = !is_own && listing_path != NULL && models->base_url != NULL;
     session_providers providers = {NULL, 0};
-    int read = read_providers(session, loader, &providers);
+    int read = is_own || read_providers(session, loader, &providers);
     session_models answering = {models->mapped.ids, runtime_fallback_model(&models->mapped, member(variables, "tiers")), 0,
                                 providers.awaited, 0, 0, 0, models->mapped.own_login,
                                 runtime_fallback_slot(&models->mapped, member(variables, "tiers"))};
@@ -122,10 +137,6 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     return added;
 }
 
-static int is_anything_mapped(const runtime_mapped_models *mapped) {
-    return cJSON_GetArraySize(mapped->ids) > 0 || cJSON_GetArraySize(mapped->own_login) > 0;
-}
-
 /** Adds to environment what the standard declares for this session; 0 when memory runs out. */
 static int add_session(const launch_session *session, const loader_start *loader, launch_models *models,
                        cJSON *environment, cJSON *warnings) {
@@ -138,7 +149,8 @@ static int add_session(const launch_session *session, const loader_start *loader
                 host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&
                 (has_provider ? add_asked(session, loader, settings, models, environment, warnings)
                               : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
-                host_warn_of_vendor(session, loader, settings, is_anything_mapped(&models->mapped), warnings) &&
+                (does_own_login_answer(loader, models) ||
+                 host_warn_of_vendor(session, loader, settings, is_anything_mapped(&models->mapped), warnings)) &&
                 (!host_is_handed_placeholder(environment, session->published, loader->standard) ||
                  host_warn_of_missing_login(loader->standard, models->mapped.own_login, warnings));
     cJSON_Delete(refusal);
