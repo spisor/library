@@ -9,6 +9,7 @@
 #include "json_of.h"
 #include "host_fixture.h"
 #include "standard_input.h"
+#include "config.h"
 #include "front_door_models.h"
 #include "loopback_port.h"
 #include "session_entry.h"
@@ -845,6 +846,30 @@ static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapp
     handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, "{}", MODELS_STANDARD);
     CHECK(runtime_fallback_model(&read.mapped, NULL) == NULL);
     release_models(&read);
+}
+
+/** The choice is noted beside the front door's switch when a launch sees it, and its loss is said at the next one. */
+static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(void) {
+    static const char *const WARNED[1] = {"the models you chose are missing from your settings"};
+    started_run run = serving_with_standard("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"), MODELS_STANDARD);
+    handed_models chosen = read_models(MODELS_STANDARD);
+    cJSON *refusal = NULL;
+    cJSON *settings = runtime_ecosystem_settings_values(application_home, portable, &refusal);
+    const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(settings, "plugins"), "a");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(plugin, "modelsChosen")));
+    expect_warnings(chosen.warnings, NULL, 0, "a choice noted");
+    cJSON_Delete(settings);
+    cJSON_Delete(refusal);
+    write_user_settings("{}");
+    handed_models lost = read_models(MODELS_STANDARD);
+    CHECK(lost.handed == 1 && lost.refusal == NULL);
+    expect_json(lost.models, "{}", "nothing to hand");
+    expect_warnings(lost.warnings, WARNED, 1, "a choice gone");
+    release_models(&lost);
+    release_models(&chosen);
+    release_run(&run);
+    stop_expecting(0, "a choice gone");
+    finish_base();
 }
 
 /** A front door whose user stored no map hands no models, and a standard naming no model variables reads no map. */
@@ -1873,6 +1898,7 @@ int main(void) {
     a_slot_holding_the_own_login_hands_no_model();
     the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
+    a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();
     a_map_edited_while_the_front_door_serves_reaches_the_next_launch();

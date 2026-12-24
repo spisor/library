@@ -7,6 +7,7 @@
 #include "cache_refusal.h"
 #include "catalog_answer.h"
 #include "catalog_semver.h"
+#include "chosen_models.h"
 #include "config.h"
 #include "definition_support.h"
 #include "hosts_layers.h"
@@ -27,7 +28,6 @@
 #define UNDESCRIBED_DETAIL "it cannot be drawn, and what refused it gave no reason"
 #define UNDESCRIBED_FIX "install it again"
 #define CATALOG_PROBLEM_ID "catalog"
-#define SETTING_TARGET "setting:"
 #define CATALOG_FIX "check the catalog sources spisor-host's settings name, then open the home again"
 
 static const cJSON *at(const cJSON *object, const char *const *names) {
@@ -390,20 +390,12 @@ static const cJSON *front_door_of(const cJSON *session, const cJSON *standard) {
     return NULL;
 }
 
-/** The setting the front door's manifest names as holding the model map, NULL when it names none. */
-static const char *model_map_setting(const cJSON *front_door) {
-    static const char *const path[] = {"frontDoor", "modelMap", NULL};
-    const char *target = cJSON_GetStringValue(at(front_door, path));
-    int names_setting = target != NULL && strncmp(target, SETTING_TARGET, sizeof SETTING_TARGET - 1) == 0;
-    return names_setting ? target + sizeof SETTING_TARGET - 1 : NULL;
-}
-
 /**
  * Whether the front door takes the application's own login in its model map: the setting's declaration has to allow the
  * entry, as one that knows of none refuses it. -1 when memory runs out.
  */
 static int takes_own_login(const cJSON *front_door) {
-    const char *setting = model_map_setting(front_door);
+    const char *setting = runtime_model_map_setting(front_door);
     const cJSON *declaration =
         setting == NULL ? NULL
                         : cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(front_door, "settings"), setting);
@@ -438,7 +430,7 @@ static const char *provider_capability(const cJSON *front_door, const cJSON *sta
 /** Adds frontDoor, modelMap and slots when the loader's application can have its models mapped; 0 out of memory. */
 static int add_model_map(cJSON *loader, const cJSON *front_door, const cJSON *standard) {
     static const char *const tiers_path[] = {"application", "proxy", "modelVariables", "tiers", NULL};
-    const char *setting = model_map_setting(front_door);
+    const char *setting = runtime_model_map_setting(front_door);
     const cJSON *tiers = at(standard, tiers_path);
     return setting == NULL || (cJSON_AddStringToObject(loader, "frontDoor", runtime_json_text(front_door, "id")) != NULL &&
                                cJSON_AddStringToObject(loader, "modelMap", setting) != NULL &&
@@ -455,7 +447,7 @@ static int add_unread_map(cJSON *problems, const cJSON *front_door, const char *
     spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
     cJSON *map = NULL;
     int seen = 0;
-    request.key = model_map_setting(front_door);
+    request.key = runtime_model_map_setting(front_door);
     if (request.key == NULL) {
         return 1;
     }

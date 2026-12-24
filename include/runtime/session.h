@@ -102,8 +102,9 @@ typedef struct runtime_session_setting_question {
 } runtime_session_setting_question;
 
 /**
- * The setting as JSON text, its default included, NULL for one that has no value. `unread` says why it cannot be told, for the
- * user's screen, `json` then being NULL and what the plugin was told last still to hold, and is NULL when it can. First
+ * The setting as JSON text, its default included, NULL for one that has no value. `unread` says why it cannot be told and
+ * what to do about it, for the user's screen, `json` then being NULL and what the plugin was told last still to hold, and is
+ * NULL when it can. First
  * shape ends at `storage`.
  */
 typedef struct runtime_session_setting {
@@ -153,7 +154,9 @@ typedef struct runtime_session {
      * One setting as it stands at the call, for a plugin that takes a change while windows are open. It differs from
      * `weivel.config` in one thing: that reads a settings file that is cut short, as while an editor writes it, or gone as if
      * it said nothing, which would undo the user's choice. Here a file that cannot be read, and one that was there at an
-     * earlier call of this scope and is no more, leaves the setting `unread`. A declared secret has no value here.
+     * earlier call of this scope and is no more, leaves the setting `unread`. So does the setting that holds, or lies around,
+     * a front door's model map (`frontDoor.modelMap`) while that map names no model and the host's settings note that the user
+     * chose some, `plugins.<plugin>.modelsChosen`. A declared secret has no value here.
      * @blocking it reads the plugin's settings files.
      *
      * @return OK; MALFORMED for a question without a key or an answer that is not empty; REFUSED once the scope was
