@@ -43,6 +43,14 @@ typedef struct runtime_setting_declaration {
     uint32_t layer;
     const spisor_value *choices;
     const spisor_value *shape;
+    /**
+     * 1 for a setting whose loss is to be told from never having been set, the manifest's `remembered`, 0 for any other. A set
+     * at, in or around it keeps a note of whether it holds something, which is anything but null or a list or record of
+     * nothing but such: `remembered.<plugin>.<key>` in the ecosystem settings of the layer the value is in, written before the
+     * value and taken away once it holds nothing any more. The set is REFUSED, writing nothing, while a settings file of the
+     * plugin or the ecosystem cannot be read. No remembered setting may lie in another.
+     */
+    uint32_t remembered;
 } runtime_setting_declaration;
 
 /**
@@ -54,11 +62,6 @@ typedef struct runtime_setting_declaration {
  * the defaults and the plugin's access store alone, never from the settings files the plugin is handed, and a set at or
  * inside it writes that store, `<portable>/access/<id>.json` or `<config>/access/<id>.json` by its layer; a set above
  * one whose value reaches it is REFUSED. First shape ends at `access`.
- *
- * With `model_map` a set at, in or around that setting keeps a note of whether the user has chosen a model,
- * `plugins.<plugin>.modelsChosen` in the ecosystem settings of the layer it writes, so a map that is lost is told from one that
- * was emptied: written before the map when a model is chosen, taken away after it when none is any more. The set is REFUSED,
- * writing nothing, while that settings file cannot be read.
  */
 typedef struct runtime_config_plugin {
     uint32_t size;
@@ -71,11 +74,6 @@ typedef struct runtime_config_plugin {
     size_t setting_count;
     const runtime_secret_places *places;
     const spisor_value *access;
-    /**
-     * For a front door the key of its setting that holds the model map (the manifest's `frontDoor.modelMap` without
-     * `setting:`), NULL for any other plugin.
-     */
-    const char *model_map;
 } runtime_config_plugin;
 
 /** The key a get reads. First shape ends at `key`. */
@@ -103,6 +101,8 @@ typedef struct runtime_config_note_answer {
     uint32_t size;
     const char *note;
     void *storage;
+    /** 1 when the note tells that a remembered setting is lost: it holds nothing, though it did and nobody emptied it. */
+    uint32_t is_lost;
 } runtime_config_note_answer;
 
 /**
@@ -155,9 +155,9 @@ typedef struct runtime_config_definition {
      * access entry of mode `connect` names, goes over plain http to an address of their private network, so other
      * devices there read what is sent to it, and that the address is another machine in another network. It names each
      * such url by its place in the setting, never by its text, which may hold a key. A setting inside `key`, or one
-     * `key` lies inside, counts. Of the setting `model_map` names it tells instead, while it names no model, that the
-     * models the user chose are missing, or that this cannot be told, as a clause with what to do. Whoever shows a
-     * setting asks it of the setting's key; whoever saves one is answered the same text as the set's `note`.
+     * `key` lies inside, counts. Of a remembered setting it tells first, as a clause with what to do, that it is lost,
+     * or that a settings file cannot be read, so nobody knows. Whoever shows a setting asks it of the setting's key;
+     * whoever saves one is answered the same text as the set's `note`.
      *
      * @param answer the consumer's empty answer. Required.
      * @return OK with the note; NONE when there is nothing to tell; MALFORMED for no key; REFUSED as `get`.

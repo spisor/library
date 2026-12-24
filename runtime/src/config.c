@@ -3,7 +3,6 @@
 #endif
 
 #include "config.h"
-#include "chosen_models.h"
 #include "access_note.h"
 #include "allocation.h"
 
@@ -19,6 +18,7 @@
 #include "json_service.h"
 #include "merge.h"
 #include "paths.h"
+#include "remembered_settings.h"
 #include "secrets.h"
 #include "segment.h"
 #include "setting_value.h"
@@ -1244,17 +1244,18 @@ static spisor_status read_as_set(const void *context, const char *key, cJSON **v
 }
 
 /** @implNote Read without the manifest's defaults: a url in clear counts only where the user saved it. */
-spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal) {
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, int *is_lost, spisor_refusal *refusal) {
     runtime_config_request asked = *request;
     spisor_status status = runtime_config_check_request(request, refusal);
     *note = NULL;
+    *is_lost = 0;
     if (status != SPISOR_OK) {
         return status;
     }
     if (request->key == NULL) {
         return refuse_key(refusal);
     }
-    status = runtime_reaches_model_map(request) ? runtime_tell_models_in_doubt(request, note, refusal) : SPISOR_OK;
+    status = runtime_reaches_remembered(request) ? runtime_tell_setting_in_doubt(request, note, is_lost, refusal) : SPISOR_OK;
     if (status != SPISOR_OK || *note != NULL) {
         return status;
     }
@@ -1275,12 +1276,12 @@ spisor_status runtime_config_set_value(const runtime_config_request *request, cJ
                                        spisor_refusal *refusal) {
     *previous = NULL;
     *secret = 0;
-    return runtime_reaches_model_map(request) ? runtime_set_noting_models(request, previous, secret, refusal)
-                                              : runtime_config_set_unnoted(request, previous, secret, refusal);
+    return runtime_reaches_remembered(request) ? runtime_set_remembering(request, previous, secret, refusal)
+                                               : runtime_config_set_unremembered(request, previous, secret, refusal);
 }
 
-spisor_status runtime_config_set_unnoted(const runtime_config_request *request, cJSON **previous, int *secret,
-                                         spisor_refusal *refusal) {
+spisor_status runtime_config_set_unremembered(const runtime_config_request *request, cJSON **previous, int *secret,
+                                              spisor_refusal *refusal) {
     config_targets targets;
     settings_layer layer = layer_of(request);
     spisor_status status = check_places(request, refusal);

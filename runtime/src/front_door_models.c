@@ -5,19 +5,20 @@
 
 #include "cache_locate.h"
 #include "cache_refusal.h"
-#include "chosen_models.h"
 #include "config.h"
 #include "definition_support.h"
 #include "file_times.h"
 #include "json_members.h"
 #include "node_json_file.h"
 #include "registry.h"
+#include "remembered_settings.h"
 #include "run_records.h"
 #include "sendable_text.h"
 #include "spisor/model_map.h"
 
 #define TIER_PLACEHOLDER "{{TIER}}"
 #define DEFAULT_SLOT "default"
+#define SETTING_TARGET "setting:"
 #define RELAUNCH_FIX "launch the loader again once its front door runs"
 #define NO_MODEL_MAP_FIX_START "install a version of "
 #define NO_MODEL_MAP_FIX_END " that declares the setting holding its model map as frontDoor.modelMap, setting:<key>"
@@ -80,6 +81,12 @@ static cJSON *located_manifest(const char *cache, const char *plugin, const char
 }
 
 /** The key a `setting:<key>` target names, NULL when target is no such text. */
+static const char *setting_key(const cJSON *target) {
+    const char *text = cJSON_GetStringValue(target);
+    size_t length = strlen(SETTING_TARGET);
+    return text != NULL && strncmp(text, SETTING_TARGET, length) == 0 && text[length] != '\0' ? text + length : NULL;
+}
+
 static cJSON *no_model_map_refusal(const char *plugin, const char *loader_id) {
     const char *fix_parts[3] = {NO_MODEL_MAP_FIX_START, plugin, NO_MODEL_MAP_FIX_END};
     char *fix = runtime_cache_text(fix_parts, 3);
@@ -280,22 +287,19 @@ static int warn_because(const map_reading *reading, const char *what, const char
     return warned;
 }
 
-/** Warns that the choice the note tells of is gone; 0 when memory runs out. */
-static int warn_of_missing(const map_reading *reading, const runtime_config_request *request, const cJSON *map) {
-    char *why = NULL;
-    int warned = runtime_tell_missing_models(request, map, &why) == SPISOR_OK && (why == NULL || warn_because(reading, ": ", why));
-    spisor_memory_release(why);
-    return warned;
-}
-
-/** Has the note of a chosen map stand, however it was stored, warning when it cannot; 0 when memory runs out. */
-static int note_choice(const map_reading *reading, const runtime_config_request *request) {
+/** Has a remembered setting noted however it was stored, warning when it cannot be or is lost; 0 when memory runs out. */
+static int remember_setting(const map_reading *reading, const runtime_config_request *request, const cJSON *value) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status = runtime_note_stored_models(request, &refusal);
-    int noted = status != SPISOR_OUT_OF_MEMORY &&
-                (status == SPISOR_OK || warn_because(reading, " could not be noted as chosen: ", refusal.detail));
+    char *why = NULL;
+    int is_lost = 0;
+    spisor_status status = runtime_remember_stored_setting(request, &refusal);
+    int told = status != SPISOR_OUT_OF_MEMORY &&
+               (status == SPISOR_OK || warn_because(reading, " could not be noted as set: ", refusal.detail)) &&
+               runtime_tell_lost_setting(request, value, &why, &is_lost) == SPISOR_OK &&
+               (why == NULL || warn_because(reading, ": ", why));
     spisor_refusal_release(&refusal);
-    return noted;
+    spisor_memory_release(why);
+    return told;
 }
 
 /** Reads the stored map of the front door whose manifest is `manifest` and hands it; 0 when memory runs out. */
@@ -308,14 +312,12 @@ static int hand_stored_map(const runtime_front_door_places *places, const cJSON 
     request.plugin = reading->plugin;
     request.config = member(manifest, "config");
     request.access = member(manifest, "access");
-    request.key = reading->key;
-    request.model_map = reading->key;
     request.settings = member(manifest, "settings");
+    request.key = reading->key;
     spisor_status status = runtime_config_sure_value(&request, &seen, &map, &doubt);
     if (status == SPISOR_OK) {
         reading->claimed = cJSON_CreateObject();
-        handed = reading->claimed != NULL && note_setting(reading) &&
-                 (runtime_is_any_model_chosen(map) ? note_choice(reading, &request) : warn_of_missing(reading, &request, map)) &&
+        handed = reading->claimed != NULL && note_setting(reading) && remember_setting(reading, &request, map) &&
                  hand_map(reading, map);
         cJSON_Delete(reading->claimed);
     } else if (status != SPISOR_OUT_OF_MEMORY) {
@@ -376,7 +378,7 @@ int runtime_front_door_models(const runtime_front_door_places *places, const cha
     }
     manifest = located_manifest(places->cache, reading.plugin, version, loader_id, refusal);
     spisor_memory_release(version);
-    reading.key = runtime_model_map_setting(manifest);
+    reading.key = setting_key(member(member(manifest, "frontDoor"), "modelMap"));
     if (manifest != NULL && reading.key == NULL) {
         *refusal = no_model_map_refusal(reading.plugin, loader_id);
     }

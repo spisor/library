@@ -8,11 +8,11 @@
 #include "definition_support.h"
 #include "spisor/json_value.h"
 
-#define PLUGIN_MAP_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_plugin, model_map)
 #define PLUGIN_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_plugin, access)
 #define GET_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_get_argument, key)
 #define SET_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_set_answer, storage)
 #define SET_NOTE_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_set_answer, note)
+#define NOTE_LOSS_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_note_answer, is_lost)
 #define NOTE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_note_answer, storage)
 
 /** The JSON a request points at while it is served, deleted by free_plugin_json. */
@@ -87,7 +87,6 @@ static spisor_status plugin_request(const runtime_config_plugin *plugin, runtime
     request->config = json->config;
     request->settings = json->settings;
     request->access = json->access;
-    request->model_map = spisor_has_shape(plugin->size, PLUGIN_MAP_SHAPE) ? plugin->model_map : NULL;
     return status;
 }
 
@@ -211,6 +210,7 @@ static spisor_status note(void *context, const runtime_config_plugin *plugin,
     runtime_config_request request = runtime_config_request_of(NULL, NULL);
     plugin_json json;
     char *told = NULL;
+    int is_lost = 0;
     spisor_status status;
     (void)context;
     if (!is_whole_plugin(plugin) || argument == NULL || !spisor_has_shape(argument->size, GET_SHAPE) ||
@@ -220,10 +220,13 @@ static spisor_status note(void *context, const runtime_config_plugin *plugin,
     status = plugin_request(plugin, &request, &json, refusal);
     request.key = argument->key;
     if (status == SPISOR_OK) {
-        status = runtime_config_note(&request, &told, refusal);
+        status = runtime_config_note(&request, &told, &is_lost, refusal);
     }
     answer->note = told;
     answer->storage = told;
+    if (spisor_has_shape(answer->size, NOTE_LOSS_SHAPE)) {
+        answer->is_lost = is_lost ? 1 : 0;
+    }
     free_plugin_json(&json);
     return status;
 }

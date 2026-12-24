@@ -698,6 +698,7 @@ static void a_front_door_that_asks_for_no_secret_is_told_none(void) {
 #define MODEL_MAP_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                 \
+    "\"settings\": {\"routing.modelMap\": {\"type\": \"structured\", \"layer\": \"portable\", \"remembered\": true}}, " \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"modelMap\": \"setting:routing.modelMap\"}, " \
     "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
 #define MAP_SETTING(map) "{\"routing\": {\"modelMap\": " map "}}"
@@ -848,15 +849,15 @@ static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapp
     release_models(&read);
 }
 
-/** The choice is noted beside the front door's switch when a launch sees it, and its loss is said at the next one. */
+/** A remembered map is noted when a launch reads it, however it was stored, and its loss is said at the next one. */
 static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(void) {
-    static const char *const WARNED[1] = {"the models you chose are missing from your settings"};
+    static const char *const WARNED[1] = {"what you set as \"routing.modelMap\" is missing from your settings"};
     started_run run = serving_with_standard("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"), MODELS_STANDARD);
     handed_models chosen = read_models(MODELS_STANDARD);
     cJSON *refusal = NULL;
     cJSON *settings = runtime_ecosystem_settings_values(application_home, portable, &refusal);
-    const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(settings, "plugins"), "a");
-    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(plugin, "modelsChosen")));
+    const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(settings, "remembered"), "a");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(plugin, "routing"), "modelMap")));
     expect_warnings(chosen.warnings, NULL, 0, "a choice noted");
     cJSON_Delete(settings);
     cJSON_Delete(refusal);

@@ -4,10 +4,9 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "chosen_models.h"
 #include "definition_support.h"
 #include "json_members.h"
-#include "merge.h"
+#include "remembered_settings.h"
 #include "sendable_text.h"
 #include "session_entry.h"
 #include "session_teller.h"
@@ -20,6 +19,7 @@
 #define PLUGINS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_plugins, storage)
 #define SETTING_QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting_question, key)
 #define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, storage)
+#define SETTING_LOSS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, is_lost)
 #define ENTRY_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, storage)
 #define ENTRY_EARLIER_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, earlier_count)
 #define SWITCHED_OFF_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_switched_off, storage)
@@ -214,21 +214,16 @@ static spisor_status answer_doubt(const spisor_refusal *doubt, runtime_session_s
     return status;
 }
 
-/** The model map in `value`, the setting at request's key, which holds the map or is it. */
-static const cJSON *map_in(const runtime_config_request *request, const cJSON *value) {
-    const char *place = request->model_map + strlen(request->key);
-    return place[0] == '.' ? runtime_walk(value, place + 1) : value;
-}
-
-/** Answers the setting at request's key, or, when it holds the front door's model map, why what the user chose is not in it. */
+/** Answers `value` as the setting at request's key, or why it cannot be told when what the user set there is lost. */
 static spisor_status answer_sure(const runtime_config_request *request, const cJSON *value, runtime_session_setting *answer) {
     char *why = NULL;
-    spisor_status status = SPISOR_OK;
-    if (runtime_reaches_model_map(request) && strlen(request->key) <= strlen(request->model_map)) {
-        status = runtime_tell_missing_models(request, map_in(request, value), &why);
-    }
+    int is_lost = 0;
+    spisor_status status = runtime_tell_lost_setting(request, value, &why, &is_lost);
     if (status == SPISOR_OK) {
         status = why == NULL ? answer_value(value, answer) : fill_setting(NULL, why, answer);
+    }
+    if (status == SPISOR_OK && spisor_has_shape(answer->size, SETTING_LOSS_SHAPE)) {
+        answer->is_lost = is_lost ? 1 : 0;
     }
     spisor_memory_release(why);
     return status;

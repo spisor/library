@@ -1,7 +1,6 @@
 #include "plugin_scope.h"
 
 #include "allocation.h"
-#include "chosen_models.h"
 #include "spisor/definition.h"
 #include "atomic.h"
 #include "scope_routes.h"
@@ -125,7 +124,6 @@ runtime_config_request runtime_plugin_scope_request(const runtime_plugin_scope *
     request.config = scope->manifest.config;
     request.settings = scope->manifest.settings;
     request.access = cJSON_GetObjectItemCaseSensitive(scope->manifest.manifest, "access");
-    request.model_map = runtime_model_map_setting(scope->manifest.manifest);
     return request;
 }
 

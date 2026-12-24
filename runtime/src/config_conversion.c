@@ -109,7 +109,8 @@ static spisor_status add_declaration(cJSON *declarations, const runtime_setting_
     int built = entry != NULL &&
                 (declaration->type == NULL || cJSON_AddStringToObject(entry, "type", declaration->type) != NULL) &&
                 (declaration->layer == RUNTIME_SETTINGS_LAYER_DEFAULT ||
-                 cJSON_AddStringToObject(entry, "layer", LAYER_NAMES[declaration->layer]) != NULL);
+                 cJSON_AddStringToObject(entry, "layer", LAYER_NAMES[declaration->layer]) != NULL) &&
+                (declaration->remembered == 0 || cJSON_AddTrueToObject(entry, "remembered") != NULL);
     spisor_status status = built ? add_value(entry, "choices", declaration->choices) : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_OK) {
         status = add_value(entry, "shape", declaration->shape);

@@ -320,11 +320,12 @@ static spisor_status set_and_note(void) {
     return status;
 }
 
-/** A set that chooses a model for a front door, then one that takes it out, each keeping the note of it. */
-static spisor_status choose_and_take_out(void) {
+/** A set of a remembered setting, then one that empties it, each keeping its note. */
+static spisor_status set_and_empty_remembered(void) {
     const runtime_config_definition *definition = runtime_config_definition_of();
     const spisor_value nothing = {.kind = SPISOR_VALUE_NULL};
     const spisor_value *const values[2] = {&value.root, &nothing};
+    const runtime_setting_declaration remembered = {.key = "map", .type = "structured", .remembered = 1};
     runtime_config_plugin plugin = SPISOR_INIT(runtime_config_plugin);
     runtime_settings_change change = SPISOR_INIT(runtime_settings_change);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
@@ -332,7 +333,8 @@ static spisor_status choose_and_take_out(void) {
     plugin.home = place.home;
     plugin.portable = place.portable;
     plugin.plugin = "door";
-    plugin.model_map = "map";
+    plugin.settings = &remembered;
+    plugin.setting_count = 1;
     change.key = "map";
     for (size_t index = 0; status == SPISOR_OK && index < 2; index++) {
         runtime_config_set_answer answer;
@@ -1170,7 +1172,7 @@ static void every_service_but_commands(void) {
     every_failure_answers_out_of_memory("secrets' set", set_secret, NULL);
     every_failure_answers_out_of_memory("config's set", set_config, NULL);
     every_failure_answers_out_of_memory("config's set and note of a url in clear", set_and_note, NULL);
-    every_failure_answers_out_of_memory("config's sets of a front door's model map", choose_and_take_out, NULL);
+    every_failure_answers_out_of_memory("config's sets of a remembered setting", set_and_empty_remembered, NULL);
     every_failure_answers_out_of_memory("settings' all", all_settings, NULL);
     every_failure_answers_out_of_memory("log's write", write_log, appended_nothing);
     naula_json_allocates_through_the_library_allocator();
