@@ -13,6 +13,7 @@
 #include "holders_lock.h"
 #include "json_service.h"
 #include "kept_file.h"
+#include "session_layers.h"
 #include "paths.h"
 #include "processes_holders.h"
 #include "run_records.h"
@@ -181,10 +182,22 @@ static cJSON *prune_step(const void *context, const char *path, runtime_holders_
     return runtime_processes_write_answered(path, record, exit_answer(unheld), refusal);
 }
 
+/** Whether a newer version holds the run now, by another process than the one that asks. */
+static int is_replaced_by_newer(const runtime_processes_prune_request *request) {
+    runtime_session_layer layer;
+    int is_newer = runtime_read_session_layer(request->state, request->host_id, &layer) && layer.is_newer &&
+                   layer.pid != request->self;
+    runtime_free_session_layer(&layer);
+    return is_newer;
+}
+
 cJSON *runtime_processes_prune(const runtime_processes_prune_request *request, cJSON **refusal) {
     double now = request->now == NULL ? runtime_now_milliseconds() : *request->now;
     runtime_processes_prune_request at_now = *request;
     at_now.now = &now;
     *refusal = NULL;
+    if (is_replaced_by_newer(request)) {
+        return replaced_answer();
+    }
     return runtime_processes_with_holders(request->state, request->host_id, now, prune_step, &at_now, refusal);
 }

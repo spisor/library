@@ -2878,7 +2878,7 @@ static void a_launch_waits_for_no_process_that_got_a_layer_s_id(const char *plug
     give_id_on(&world, identity, other.pid);
     snprintf(name, sizeof name, "processes/%s.json", identity);
     cJSON *holders = json_in(world.base.state, name);
-    cJSON_AddNumberToObject(holders, "processStart", started - 1);
+    cJSON_AddNumberToObject(holders, "started", started - 1);
     char *text = cJSON_PrintUnformatted(holders);
     write_in(world.base.state, name, text);
     double since = runtime_now_milliseconds();

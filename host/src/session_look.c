@@ -52,6 +52,9 @@ double host_process_of(const runtime_layer_look *look) {
 }
 
 int host_end_looked_at(const runtime_layer_look *look) {
+    if (look->life == LAYER_NEWER) {
+        return 0;
+    }
     double pid = host_process_of(look);
     if (runtime_end_process(pid, look->started)) {
         double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;

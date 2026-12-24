@@ -193,12 +193,20 @@ static char *asked_address(const launch_session *session, const char *address, c
     return asked;
 }
 
+/** Without its address the application would send every prompt to its own service, whatever the user chose. */
+static cJSON *no_front_door_refusal(const launch_session *session) {
+    const char *parts[3] = {"the front door of ", session->loader_id, " is not running, so nothing was started"};
+    return runtime_cache_refusal(parts, 3, NO_ENTRY_FIX);
+}
+
 /** Fills the two addresses of the front door in *models from what it published; 0 as asked_address. */
 static int read_addresses(const launch_session *session, const loader_start *loader, launch_models *models,
                           cJSON **refusal) {
-    const char *address = runtime_json_text(session->published, runtime_json_text(proxy_of(loader), "baseUrlVariable"));
+    const char *variable = runtime_json_text(proxy_of(loader), "baseUrlVariable");
+    const char *address = runtime_json_text(session->published, variable);
     if (address == NULL) {
-        return 1;
+        *refusal = variable != NULL && session->is_front_missing ? no_front_door_refusal(session) : NULL;
+        return *refusal == NULL;
     }
     models->base_url = spisor_memory_duplicate_text(address);
     models->asked_url = models->base_url == NULL ? NULL : asked_address(session, address, refusal);

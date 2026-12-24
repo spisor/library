@@ -192,9 +192,20 @@ refused with `needs "install", which is not offered`, and reaches runtime throug
 
 A file runtime keeps states its `format`; one that states none is of format 1 (`runtime/src/kept_format.h`). A file of any other
 format was written by a newer version beside this one, and is neither read, written over nor deleted: secrets, the registry, the
-record of what is in use, holders, ready records, a host's versions, run records, install holds and a session's wire record and
-list. Whoever needs what it holds is refused, naming the file. A run or an install it tells of counts as running, and nothing is
-swept from the cache while such a record stands.
+record of what is in use, and a host's versions. Whoever needs what it holds is refused, naming the file, and nothing is swept
+from the cache while such a record stands.
+
+A record of a running process, who holds a run, that it is ready, what it runs and what an install keeps, begins with a head that
+is frozen for good: `format`, `pid`, `started` (`runtime/src/record_head.h`). So every version can tell whether the writer of a
+newer record still runs, and one function judges it for a launch, a repair, the end of a layer, a wait, a sweep and an install:
+
+- while it runs, an older launch beside it refuses, names what helps, starts neither the application nor a layer, and ends
+  nothing; an older window that is already open leaves the session to the newer one;
+- once it is gone the record is stale like one of this version, and is written over or deleted where a stale one is. That is the
+  one exception to never deleting a newer version's file.
+
+A launch never starts an application whose front door is missing: told of no address, it would send every prompt to its own
+service, whatever the user chose.
 
 25 services, 121 operations.
 

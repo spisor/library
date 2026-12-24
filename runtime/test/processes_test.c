@@ -252,7 +252,7 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_free_holders(&back);
     char *text = read_text("processes/" HOST ".json");
     check_text(text,
-               "{\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
+               "{\"format\":1,\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
                "holders file");
     spisor_memory_release(text);
     finish_case();
@@ -266,7 +266,7 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
     CHECK(runtime_write_holders(path, &only_pid) == SPISOR_OK);
     char *text = read_text("processes/" HOST ".json");
     check_text(text,
-               "{\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
+               "{\"format\":1,\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
                "pid only");
     spisor_memory_release(text);
     runtime_holders_record none = runtime_no_holders();

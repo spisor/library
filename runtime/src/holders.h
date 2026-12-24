@@ -54,7 +54,7 @@ int runtime_holders_of(const cJSON *value, runtime_holders_record *record);
 int runtime_read_holders(const char *path, runtime_holders_record *record);
 
 /**
- * Records record at path as JSON.stringify({pid, aliveAt, checkMilliseconds, holders, holderStarts, processStart?})
+ * Records record at path as JSON.stringify({format, pid, started?, aliveAt, checkMilliseconds, holders, holderStarts})
  * and a newline, removing the file once it names neither a process nor a holder. OK; REFUSED when the file cannot be
  * written or removed; OUT_OF_MEMORY, having written nothing.
  *

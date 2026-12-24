@@ -225,6 +225,7 @@ if(NOT WIN32)
 endif()
 
 runtime_test(processes_ready_test ${runtime_install_test_objects})
+runtime_test(record_head_test ${runtime_install_test_objects})
 runtime_test(session_entry_test ${runtime_install_test_objects})
 runtime_test(session_repairs_test ${runtime_install_test_objects})
 runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> ${runtime_install_test_objects})

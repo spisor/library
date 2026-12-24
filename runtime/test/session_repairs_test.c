@@ -289,7 +289,7 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(doubl
     start_empty_directory(state);
     start_empty_directory(RUNTIME_SCRATCH_PATH "/first-record/processes");
     snprintf(holders, sizeof holders,
-             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"processStart\":%.17g}", own,
+             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"started\":%.17g}", own,
              alive_at, own, runtime_process_start(own));
     CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/first-record/processes/layer.json", (const uint8_t *)holders,
                               strlen(holders)) == SPISOR_OK);
@@ -321,7 +321,7 @@ static void start_unheard_layer(const char *state, const char *holders_path) {
     snprintf(folder, sizeof folder, "%s/processes", state);
     start_empty_directory(state);
     start_empty_directory(folder);
-    snprintf(holders, sizeof holders, "{\"pid\":%.0f,\"aliveAt\":1,\"holders\":[%.0f],\"processStart\":%.17g}", own, own,
+    snprintf(holders, sizeof holders, "{\"pid\":%.0f,\"aliveAt\":1,\"holders\":[%.0f],\"started\":%.17g}", own, own,
              runtime_process_start(own));
     CHECK(spisor_replace_file(holders_path, (const uint8_t *)holders, strlen(holders)) == SPISOR_OK);
 }

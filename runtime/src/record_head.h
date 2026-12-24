@@ -1,0 +1,41 @@
+#ifndef RUNTIME_RECORD_HEAD_H
+#define RUNTIME_RECORD_HEAD_H
+
+#include "cJSON.h"
+
+/**
+ * @file
+ * The head every record of a running process begins with: who holds a run, that it is ready, what it runs, and what an
+ * install keeps. It is frozen: whatever a later format does with the rest, it keeps these three members, by these names
+ * and with this meaning, so every version can tell whether who wrote a record still runs, though it understands nothing
+ * else of it.
+ *
+ * - `format`, a whole number, 1 today; a record without it is of format 1.
+ * - `pid`, the process the record is about, null for none.
+ * - `started`, when that process started, as runtime_process_start counts, left out when that is not known.
+ *
+ * What a version does with a record of a newer format follows from the head alone. While the process runs, the record is
+ * kept as it is, and a launch beside it refuses to start. Once it is gone the record is stale like one of its own: it
+ * blocks nobody and is written over or deleted where a stale one is. That is the one exception to never deleting what a
+ * newer version wrote.
+ */
+
+/** Adds the head to a record that is still empty, started 0 or NaN for not known; 0 when memory runs out. */
+int runtime_add_record_head(cJSON *record, double pid, double started);
+
+/**
+ * Whether a newer version wrote the record and its process runs, or may, as one without a readable pid. Every judgement
+ * of a newer record is this one: whether to launch, repair, end, wait, sweep or install.
+ */
+int runtime_is_newer_running(const cJSON *record);
+
+/** The head of a record alone, all that is understood of a newer one; NULL when memory runs out. */
+cJSON *runtime_record_head_of(const cJSON *record);
+
+/**
+ * Whether a newer version runs any part of host_id's session, by the records under state's processes folder, with
+ * *refusal then saying so and what helps; -1 when memory runs out.
+ */
+int runtime_is_newer_session_running(const char *state, const char *host_id, cJSON **refusal);
+
+#endif

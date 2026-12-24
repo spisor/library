@@ -15,6 +15,7 @@
 #include "file_times.h"
 #include "json_service.h"
 #include "kept_file.h"
+#include "record_head.h"
 #include "session_layers.h"
 #include "node_json_file.h"
 #include "pause.h"
@@ -61,19 +62,17 @@ static int add_copy(cJSON *record, const char *name, const cJSON *value) {
 }
 
 /**
- * Adds when the publishing process started, by which its id is told from a later process's; 0 out of memory.
+ * When the publishing process started, by which its id is told from a later process's; 0 when that is not known.
  *
  * @implNote Only of this process, the one that is sure to have pid now: who reads the start may end who has it.
  */
-static int add_started(cJSON *record, double pid) {
-    double started = pid == (double)current_process_id() ? runtime_process_start(pid) : 0;
-    return started == 0 || cJSON_AddNumberToObject(record, "started", started) != NULL;
+static double own_start(double pid) {
+    return pid == (double)current_process_id() ? runtime_process_start(pid) : 0;
 }
 
 static cJSON *record_of(const runtime_processes_publication *publication) {
     cJSON *record = cJSON_CreateObject();
-    int built = record != NULL && cJSON_AddNumberToObject(record, "pid", publication->pid) != NULL &&
-                add_started(record, publication->pid) &&
+    int built = record != NULL && runtime_add_record_head(record, publication->pid, own_start(publication->pid)) &&
                 cJSON_AddNumberToObject(record, "publishedAt", runtime_now_milliseconds()) != NULL &&
                 (!publication->planned || cJSON_AddTrueToObject(record, "planned") != NULL) &&
                 (!publication->waits || cJSON_AddTrueToObject(record, "waits") != NULL) &&
@@ -188,7 +187,10 @@ cJSON *runtime_processes_await_ready(const char *state, const char *host_id, dou
     while (!out_of_memory && !settled) {
         cJSON *record = runtime_read_ready_record(state, host_id, &out_of_memory);
         settled = out_of_memory || (is_written_by(record, pid) && !is_planned_record(record));
-        if (!out_of_memory && settled && is_refusal_record(record)) {
+        if (!out_of_memory && runtime_is_newer_running(record)) {
+            *refusal = runtime_newer_file_refusal("the ready record", path);
+            settled = 1;
+        } else if (!out_of_memory && settled && is_refusal_record(record)) {
             *refusal = published_refusal(record);
         } else if (!out_of_memory && settled) {
             answer = environment_answer(record);

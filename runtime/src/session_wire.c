@@ -12,7 +12,8 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
-#include "kept_file.h"
+#include "kept_format.h"
+#include "record_head.h"
 #include "node_json_file.h"
 #include "prepared_undo.h"
 #include "random_value.h"
@@ -97,7 +98,7 @@ cJSON *runtime_session_wire(const runtime_session_place *place, int *out_of_memo
     if (path != NULL) {
         record = runtime_read_node_json(path, out_of_memory);
     }
-    if (record != NULL && !is_session_wire(record)) {
+    if (record != NULL && (!runtime_is_known_format(record) || !is_session_wire(record))) {
         cJSON_Delete(record);
         record = NULL;
     }
@@ -120,7 +121,7 @@ int runtime_write_session_wire(const runtime_session_place *place, const cJSON *
     char *path = record_path(place);
     int empty = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "endpoints")) == 0 &&
                 cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "repairs")) == 0;
-    if (path != NULL && runtime_is_newer_file(path, "the record of the session", refusal)) {
+    if (path != NULL && runtime_is_newer_session_running(place->state, place->host_id, refusal) != 0) {
         spisor_memory_release(path);
         return 0;
     }

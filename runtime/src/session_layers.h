@@ -18,7 +18,8 @@
 /**
  * A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none; when
  * that started, as what started it noted, and since, when it last said that it runs, or was started, NaN for unknown;
- * and named, the process last started for it, whether or not it said lately that it runs, which started and since are of.
+ * and named, the process last started for it, whether or not it said lately that it runs, which started and since are of;
+ * is_newer, whether a newer version runs it, of which only the heads of its records are understood (record_head.h).
  */
 typedef struct runtime_session_layer {
     double pid;
@@ -26,6 +27,7 @@ typedef struct runtime_session_layer {
     double started;
     double since;
     double named;
+    int is_newer;
 } runtime_session_layer;
 
 /**
@@ -72,7 +74,10 @@ int runtime_is_layer_listening(const runtime_session_layer *layer);
  */
 int runtime_is_layer_whole(const runtime_session_layer *layer, const char *language, const cJSON *endpoints);
 
-/** The process that wrote the ready record of identity as {pid, session}, whichever runs now; NULL for none. */
+/**
+ * The process that wrote the ready record of identity as {pid, session}, whichever runs now; NULL for none. Of a newer
+ * version's that runs, the head alone.
+ */
 cJSON *runtime_read_ready_record(const char *state, const char *identity, int *out_of_memory);
 
 /** Whether the layer, running, cannot do without what it imports from endpoint. */

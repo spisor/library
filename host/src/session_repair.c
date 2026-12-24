@@ -1,3 +1,4 @@
+#include "record_head.h"
 #include "session_repair.h"
 
 #include <math.h>
@@ -620,9 +621,17 @@ static void hold_on_for_application(const launch_session *session) {
     }
 }
 
+/** Whether a newer version runs the session by now, whose windows see to it; 1 when memory runs out. */
+static int is_run_by_newer(const launch_session *session) {
+    cJSON *refusal = NULL;
+    int is_newer = runtime_is_newer_session_running(session->context->state, session->loader_id, &refusal);
+    cJSON_Delete(refusal);
+    return is_newer != 0;
+}
+
 void host_watch_session(launch_session *session) {
     session_state found = {0, 0};
-    if (!session->watched) {
+    if (!session->watched || is_run_by_newer(session)) {
         return;
     }
     cJSON *wire = wire_of(session);

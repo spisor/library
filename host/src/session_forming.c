@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "record_head.h"
 #include "session_forming.h"
 
 #include <math.h>
@@ -302,7 +303,10 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
     const cJSON *own = is_written_by(record, pid) ? record : NULL;
     const char *refused = runtime_json_text(own, "refused");
     layer_arrival arrival = out_of_memory ? ARRIVAL_FAILED : is_at(own, goal) ? ARRIVAL_DONE : ARRIVAL_AWAITED;
-    if (refused != NULL && cJSON_IsTrue(member(own, "stays"))) {
+    if (runtime_is_newer_running(own)) {
+        arrival = ARRIVAL_FAILED;
+        runtime_is_newer_session_running(session->context->state, session->loader_id, refusal);
+    } else if (refused != NULL && cJSON_IsTrue(member(own, "stays"))) {
         arrival = arrival_apart(session, layer, own, refusal);
     } else if (refused != NULL && cJSON_IsTrue(member(own, "waits"))) {
         arrival = arrival_too_late(session, layer, refused, refusal);
@@ -819,13 +823,17 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
 /**
  * Joins what lives of the session, then starts the rest of it.
  *
- * @implNote Joined first and settled after: a layer nobody holds may leave at any moment, so what lives is only known
+ * @implNote Nothing is touched beside a newer version's session, which is looked for once the lock keeps another launch from
+ * forming one meanwhile.
+ *
+ * Joined first and settled after: a layer nobody holds may leave at any moment, so what lives is only known
  * once this launch holds it.
  */
 static int form_session(launch_session *session, int is_again, double deadline, cJSON **refusal) {
     int is_alone = cJSON_GetArraySize(session->layers) < 2;
     spisor_lock *lock = host_lock_session(session, deadline, refusal);
-    int formed = lock != NULL && await_waking(session) &&
+    int formed = lock != NULL && runtime_is_newer_session_running(session->context->state, session->loader_id, refusal) == 0 &&
+                 await_waking(session) &&
                  (is_alone ? form_alone(session, is_again, deadline, refusal)
                            : await_plans(session) && host_join_layers(session, session->holder, refusal) &&
                                  take_stock(session, is_again, refusal) && host_form_layers(session, deadline, refusal));
@@ -866,6 +874,7 @@ static cJSON *read_published(launch_session *session, int warns) {
                                                         &out_of_memory);
         if (layer == session->layers->child && !out_of_memory) {
             environment = environment_in(record);
+            session->is_front_missing = record == NULL || runtime_is_newer_running(record);
             session->asks_entry = cJSON_IsTrue(member(record, "asksEntry"));
         }
         if (warns) {
@@ -988,11 +997,20 @@ static void await_returning(launch_session *session) {
     }
 }
 
+/** Whether a newer version runs the session, beside which no further try helps. */
+static int is_beside_newer(const launch_session *session) {
+    cJSON *refusal = NULL;
+    int is_newer = runtime_is_newer_session_running(session->context->state, session->loader_id, &refusal);
+    cJSON_Delete(refusal);
+    return is_newer != 0;
+}
+
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal) {
     await_returning(session);
     cJSON *published = launched(session, 0, refusal);
     int tries = cJSON_GetArraySize(session->layers);
     while (published == NULL && tries-- >= 0 && !host_is_stopping(session) &&
+           !is_beside_newer(session) &&
            (session->lateness == LATE_TO_FORM_ANEW ||
             (*refusal != NULL && cJSON_GetArraySize(session->layers) > 1 && can_do_without(session)))) {
         cJSON_Delete(*refusal);

@@ -14,7 +14,9 @@ typedef enum runtime_layer_life {
     /** The last run refused to serve, or its process is gone though it never said it was leaving. */
     LAYER_ENDED,
     /** Its process runs but has not said so for longer than one that works would take. */
-    LAYER_SILENT
+    LAYER_SILENT,
+    /** A newer version runs it, so it is never replaced, ended or noted, and no session of this version is formed by it. */
+    LAYER_NEWER
 } runtime_layer_life;
 
 /**

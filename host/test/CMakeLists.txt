@@ -105,7 +105,7 @@ spisor_strict_warnings(keeping_application)
 if(NOT WIN32)
     target_link_libraries(keeping_program PUBLIC Threads::Threads)
 endif()
-foreach(name session_life_test session_repair_test session_keeper_test)
+foreach(name session_life_test session_repair_test session_keeper_test session_newer_test)
     host_test(${name})
     target_compile_definitions(${name} PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
         NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>"

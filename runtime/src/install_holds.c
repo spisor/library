@@ -14,6 +14,8 @@
 #include "host_references.h"
 #include "json_service.h"
 #include "kept_format.h"
+#include "process_alive.h"
+#include "record_head.h"
 #include "node_json_file.h"
 #include "host_path.h"
 #include "spisor/file.h"
@@ -38,10 +40,11 @@ char *runtime_hold_path(const char *state) {
     return runtime_joined_segments(segments, 4);
 }
 
-/** What file holds: {pid, aliveAt, checkMilliseconds, versions} as text; NULL when memory runs out. */
+/** What file holds: {format, pid, started?, aliveAt, checkMilliseconds, versions} as text; NULL when memory runs out. */
 static char *hold_text(const cJSON *versions) {
     cJSON *hold = cJSON_CreateObject();
-    int built = hold != NULL && cJSON_AddNumberToObject(hold, "pid", (double)current_process_id()) != NULL &&
+    double pid = (double)current_process_id();
+    int built = hold != NULL && runtime_add_record_head(hold, pid, runtime_process_start(pid)) &&
                 cJSON_AddNumberToObject(hold, "aliveAt", floor(runtime_now_milliseconds())) != NULL &&
                 cJSON_AddNumberToObject(hold, "checkMilliseconds", HOLD_MILLISECONDS) != NULL &&
                 runtime_add_owned(hold, "versions", cJSON_Duplicate(versions, 1));
@@ -70,9 +73,9 @@ static int add_hold(cJSON *held, const char *state, const char *name, double now
     cJSON *hold = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
     cJSON *versions = cJSON_DetachItemFromObjectCaseSensitive(hold, "versions");
     int added = !out_of_memory;
-    if (added && !runtime_is_known_format(hold)) {
+    if (added && runtime_is_newer_running(hold)) {
         *has_newer = 1;
-    } else if (added && runtime_is_version_map(versions) &&
+    } else if (added && runtime_is_known_format(hold) && runtime_is_version_map(versions) &&
         runtime_is_stamp_fresh(runtime_number_or_nan(hold, "pid"), runtime_number_or_nan(hold, "aliveAt"),
                                runtime_number_or_nan(hold, "checkMilliseconds"), now)) {
         added = cJSON_AddItemToArray(held, versions);

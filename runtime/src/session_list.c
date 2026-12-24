@@ -151,7 +151,7 @@ cJSON *runtime_session_list(const char *state, const char *host_id, int *out_of_
     char *path = list_path(state, host_id);
     *out_of_memory = path == NULL;
     cJSON *list = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
-    if (list != NULL && !is_session_list(list)) {
+    if (list != NULL && (!runtime_is_known_format(list) || !is_session_list(list))) {
         cJSON_Delete(list);
         list = NULL;
     }

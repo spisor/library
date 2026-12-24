@@ -13,6 +13,8 @@
 #include "file_times.h"
 #include "host_references.h"
 #include "kept_format.h"
+#include "process_alive.h"
+#include "record_head.h"
 #include "node_json_file.h"
 #include "paths.h"
 #include "spisor/file.h"
@@ -48,7 +50,8 @@ static char *runs_folder(const char *state, const char *host_id) {
 static char *record_text(const cJSON *run, double check_milliseconds, const double *now) {
     cJSON *record = cJSON_CreateObject();
     double alive_at = floor(now == NULL ? runtime_now_milliseconds() : *now);
-    int built = record != NULL && cJSON_AddNumberToObject(record, "pid", (double)current_process_id()) != NULL &&
+    double pid = (double)current_process_id();
+    int built = record != NULL && runtime_add_record_head(record, pid, runtime_process_start(pid)) &&
                 cJSON_AddNumberToObject(record, "aliveAt", alive_at) != NULL &&
                 cJSON_AddNumberToObject(record, "checkMilliseconds", check_milliseconds) != NULL &&
                 runtime_add_reference(record, "run", run);
@@ -159,9 +162,9 @@ static int add_live_run(cJSON *runs, const char *path, double now, int *has_newe
     cJSON *record = runtime_parse_node_json(bytes, length, &out_of_memory);
     spisor_memory_release(bytes);
     int added = !out_of_memory;
-    if (added && !runtime_is_known_format(record)) {
+    if (added && runtime_is_newer_running(record)) {
         *has_newer = 1;
-    } else if (added && is_live_record(record, now)) {
+    } else if (added && runtime_is_known_format(record) && is_live_record(record, now)) {
         cJSON *run = cJSON_DetachItemFromObjectCaseSensitive(record, "run");
         added = run != NULL && cJSON_AddItemToArray(runs, run);
         if (!added) {

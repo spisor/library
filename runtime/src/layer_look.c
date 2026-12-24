@@ -81,6 +81,10 @@ int runtime_look_at_layer(const char *state, const char *identity, runtime_layer
     }
     look->pid = isnan(read.pid) ? 0 : read.pid;
     look->record = read.record;
+    if (read.is_newer) {
+        look->life = LAYER_NEWER;
+        return 1;
+    }
     if (read.record != NULL) {
         look->life = life_told_by(read.record);
         take_proof_of_record(look);
@@ -101,5 +105,8 @@ void runtime_end_look(runtime_layer_look *look) {
 int runtime_is_look_whole(const runtime_layer_look *look, const char *language, const cJSON *wire) {
     runtime_session_layer read = {.pid = look->pid, .record = look->record};
     int runs = look->life == LAYER_STARTING || look->life == LAYER_READY;
+    if (look->life == LAYER_NEWER) {
+        return 1;
+    }
     return runs && runtime_is_layer_whole(&read, language, member(wire, "endpoints"));
 }

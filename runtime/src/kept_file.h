@@ -5,7 +5,8 @@
 #include "kept_format.h"
 
 /**
- * Whether a file of a newer version stands at path, which nothing may then write over or delete. 0 with *refusal NULL
+ * Whether a file of a newer version stands at path, which nothing may then write over or delete; one that is the record of
+ * a process which is gone (record_head.h) does not count. 0 with *refusal NULL
  * for none; 1 with *refusal saying so, naming the file as what; 1 with *refusal NULL when memory runs out.
  */
 int runtime_is_newer_file(const char *path, const char *what, cJSON **refusal);

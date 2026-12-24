@@ -20,6 +20,8 @@
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_ready.h"
+#include "record_head.h"
+#include "kept_format.h"
 #include "session_layers.h"
 #include "session_repairs.h"
 #include "session_wire.h"
@@ -100,9 +102,12 @@ static int is_another_running(const cJSON *record) {
     return !isnan(pid) && pid != (double)current_process_id() && runtime_is_writer_running(record);
 }
 
-/** Whether the run before this one still runs, where either crosses into other layers, as only those are replaced. */
+/**
+ * Whether the run before this one still runs, where either crosses into other layers, as only those are replaced. A newer
+ * version's run is never ended: this one is refused as it publishes its plan.
+ */
 static int is_predecessor_running(const runtime_host_run *run, const cJSON *record) {
-    return is_another_running(record) && (runtime_is_run_replaceable(run) || member(record, "session") != NULL);
+    return runtime_is_known_format(record) && is_another_running(record) && (runtime_is_run_replaceable(run) || member(record, "session") != NULL);
 }
 
 /**
@@ -163,6 +168,10 @@ typedef enum exporter_state { EXPORTER_STARTING, EXPORTER_READY, EXPORTER_FAILED
 static exporter_state exporter_of(const runtime_host_run *run, const char *language, const cJSON *import,
                                   const cJSON *record, cJSON **refusal) {
     const char *refused = runtime_json_text(record, "refused");
+    if (runtime_is_newer_running(record)) {
+        *refusal = exporter_refusal(run, language, import, "a newer version runs it", RUNTIME_NEWER_FORMAT_FIX);
+        return EXPORTER_FAILED;
+    }
     if (!listens_for(record, import)) {
         return EXPORTER_STARTING;
     }
@@ -410,7 +419,10 @@ int runtime_run_crosses(const runtime_host_run *run, cJSON **warnings, cJSON **r
     return crosses;
 }
 
-/** What one look at the exporter of import counts for: 0 while it runs, LOOKS_BEFORE_LOST once it is surely gone. */
+/**
+ * What one look at the exporter of import counts for: 0 while it runs, LOOKS_BEFORE_LOST once it is surely gone. A record
+ * of the same process this version does not understand tells of no loss.
+ */
 static unsigned missing_looks(const runtime_host_run *run, const cJSON *import) {
     const char *identity = runtime_json_text(import, "identity");
     int out_of_memory = 0;
@@ -419,7 +431,9 @@ static unsigned missing_looks(const runtime_host_run *run, const cJSON *import) 
         return LOOKS_BEFORE_LOST;
     }
     cJSON *record = runtime_read_ready_record(state_of(run), identity, &out_of_memory);
-    int listens = listens_for(record, import);
+    int is_unread = !runtime_is_known_format(record) &&
+                    runtime_number_or_nan(record, "pid") == runtime_number_or_nan(import, "pid");
+    int listens = is_unread || listens_for(record, import);
     cJSON_Delete(record);
     if (!listens) {
         return out_of_memory ? 0 : RECORD_GONE_LOOKS;

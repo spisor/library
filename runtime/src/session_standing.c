@@ -140,6 +140,8 @@ static standing standing_seen(const runtime_session_view *view, const cJSON *wir
             return of_layer(RUNTIME_SESSION_STARTING, language, "is still starting");
         case LAYER_SILENT:
             return of_layer(RUNTIME_SESSION_PAUSED, language, "has not said for a while that it runs");
+        case LAYER_NEWER:
+            return of_layer(RUNTIME_SESSION_NOT_REACHED, language, "is run by a newer version");
         default:
             return standing_ended(view->state, identity, language, look);
     }

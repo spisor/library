@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "launch_environment.h"
 #include "session_compaction.h"
 #include "session_variables.h"
 
@@ -340,7 +341,30 @@ static void nothing_shortens_a_conversation_that_needs_it_not(void) {
     expect_shortened("{\"opus\": [\"even\"]}", "{\"ACME_PERCENT\": \"50\"}", "170000 50", TOLD("even", "75000"));
 }
 
+/** The application told of no front door would send each prompt to its own service, whatever the user chose. */
+static void an_application_is_not_started_without_its_front_doors_address(void) {
+    char standard_json[1024];
+    snprintf(standard_json, sizeof standard_json, STANDARD, "true");
+    host_context context = {cJSON_CreateObject(), {0}, "no-portable", "no-state", "no-cache"};
+    loader_start loader = {cJSON_CreateObject(), cJSON_CreateArray(), cJSON_Parse(standard_json), NULL};
+    launch_session session = {.context = &context, .loader_id = "acme-loader", .published = cJSON_CreateObject(),
+                              .is_front_missing = 1};
+    launch_models models;
+    cJSON *refusal = NULL;
+    cJSON *environment = host_launch_environment(&session, &loader, &models, &refusal);
+    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message"));
+    CHECK(environment == NULL && message != NULL && strstr(message, "front door of acme-loader is not running") != NULL);
+    cJSON_Delete(environment);
+    cJSON_Delete(refusal);
+    cJSON_Delete(session.published);
+    cJSON_Delete(loader.standard);
+    cJSON_Delete(loader.plugins);
+    cJSON_Delete(loader.registration);
+    cJSON_Delete(context.environment);
+}
+
 int main(void) {
+    an_application_is_not_started_without_its_front_doors_address();
     the_own_login_is_told_of_no_shorter_reply();
     a_conversation_on_the_own_login_stays_short_enough_for_who_takes_over();
     nothing_shortens_a_conversation_that_needs_it_not();
