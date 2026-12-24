@@ -1790,8 +1790,12 @@ static void a_catalog_with_one_plugin(void) {
              "\"files\":{\"p.js\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}},"
              "\"fixture-one-host\":{\"kind\":\"language-host\",\"language\":\"fixture-one\",\"runtime\":\"native\","
              "\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"files\":{\"program\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\","
-             "\"size\":5}}}}}}}",
-             url, url);
+             "\"size\":5}}}}},"
+             "\"spisor-host\":{\"kind\":\"host\",\"runtime\":\"native\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"files\":{"
+             "\"host.json\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}},"
+             "\"runtime\":{\"kind\":\"library\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"platforms\":{\"linux-x64\":{\"files\":{"
+             "\"library.bin\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}}}}}}",
+             url, url, url, url);
     write_text(place.base, "index.json", text);
     write_text(bundles, "spisor-host.json", "{\"run\":{\"old\":\"0.1.0\"},\"next\":{}}\n");
 }
@@ -1824,15 +1828,14 @@ static int replaced_the_old_run(void) {
     return replaced;
 }
 
-/** Whether the answer installed and enabled p and found only spisor-host and runtime missing from the catalog. */
 /**
- * Whether p and its language's host installed and p was enabled, spisor-host, the runtime and forebay-library being
- * unavailable from a catalog that lists none of them.
+ * Whether spisor-host, the runtime, p and its language's host installed and p was enabled, forebay-library being
+ * unavailable from a catalog that does not list it.
  */
 static int installed_the_plugin(const runtime_install_ecosystem_answer *answer) {
-    return answer->installed_count == 2 && strcmp(answer->installed[0].id, "p") == 0 &&
-           strcmp(answer->installed[1].id, "fixture-one-host") == 0 &&
-           is_only_text(answer->enabled, answer->enabled_count, "p") && answer->unavailable_count == 3 &&
+    return answer->installed_count == 4 && strcmp(answer->installed[2].id, "p") == 0 &&
+           strcmp(answer->installed[3].id, "fixture-one-host") == 0 &&
+           is_only_text(answer->enabled, answer->enabled_count, "p") && answer->unavailable_count == 1 &&
            answer->application_count == 0 && answer->javascript == NULL && replaced_the_old_run();
 }
 

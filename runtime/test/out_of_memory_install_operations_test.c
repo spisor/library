@@ -1421,8 +1421,7 @@ static void install_layer_item(const char *id, const char *entry) {
     cJSON_AddStringToObject(runtime, "binary", node);
     cJSON_AddStringToObject(hint, "host", "1.0.0");
     char *hint_text = cJSON_PrintUnformatted(hint);
-    snprintf(rest, sizeof rest, "hosts/%s.json", id);
-    write_in(base.cache, rest, hint_text);
+    record_hint(base.cache, id, hint_text);
     cJSON_free(hint_text);
     cJSON_Delete(hint);
     cJSON_Delete(sizes);

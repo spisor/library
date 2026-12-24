@@ -116,7 +116,7 @@ static const char *installed_version(runtime_install_run *run, const cJSON *targ
     const char *id = runtime_json_text(target, "id");
     const char *pin = unlisted_pin(run, target, kind);
     if (pin == NULL) {
-        return runtime_install_item(run->catalog, target, kind, run->cache, run->report, out_of_memory);
+        return runtime_install_item(run->catalog, target, kind, run->cache, run->platform, run->report, out_of_memory);
     }
     if (runtime_put_active_item(run->draft, run->cache, id, pin, run->platform, out_of_memory)) {
         return pin;
@@ -275,9 +275,12 @@ typedef runtime_switch (*locked_switch)(runtime_install_run *run, cJSON *set, co
 static int copy_item(cJSON *set, const cJSON *from, const char *id) {
     cJSON *items = member(set, "items");
     items = items != NULL ? items : cJSON_AddObjectToObject(set, "items");
-    cJSON_DeleteItemFromObjectCaseSensitive(items, id);
+    cJSON *item = cJSON_Duplicate(member(member(from, "items"), id), 1);
+    int is_held = member(items, id) != NULL && item != NULL;
+    int copied = is_held ? cJSON_ReplaceItemInObjectCaseSensitive(items, id, item)
+                         : items != NULL && runtime_add_owned(items, id, item);
     const cJSON *hint = member(member(from, "hosts"), id);
-    return items != NULL && runtime_add_owned(items, id, cJSON_Duplicate(member(member(from, "items"), id), 1)) &&
+    return copied &&
            (hint == NULL ||
             runtime_set_boot_hint(set, id, member(hint, "libraries"), runtime_json_text(hint, "host")));
 }

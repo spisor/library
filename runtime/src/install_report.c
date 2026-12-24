@@ -84,7 +84,7 @@ static int record_absent(cJSON *report, const char *id, const char *kind) {
 }
 
 const char *runtime_install_item(const cJSON *catalog, const cJSON *target, const char *kind, const char *cache,
-                                 cJSON *report, int *out_of_memory) {
+                                 const char *platform, cJSON *report, int *out_of_memory) {
     const char *id = runtime_json_text(target, "id");
     const cJSON *item = item_of(catalog, id, kind);
     const char *version = runtime_install_target_version(catalog, target, kind);
@@ -93,7 +93,7 @@ const char *runtime_install_item(const cJSON *catalog, const cJSON *target, cons
         return NULL;
     }
     cJSON *refusal = NULL;
-    runtime_cache_install_request request = {cache, id, item, version, NULL};
+    runtime_cache_install_request request = {cache, id, item, version, platform};
     cJSON *answer = runtime_cache_finish_installation(runtime_cache_install_storing(&request, &refusal), &refusal);
     if (answer == NULL) {
         *out_of_memory = !runtime_install_report_refusal(report, id, refusal);
