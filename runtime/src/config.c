@@ -3,6 +3,7 @@
 #endif
 
 #include "config.h"
+#include "chosen_models.h"
 #include "access_note.h"
 #include "allocation.h"
 
@@ -1253,6 +1254,10 @@ spisor_status runtime_config_note(const runtime_config_request *request, char **
     if (request->key == NULL) {
         return refuse_key(refusal);
     }
+    status = runtime_reaches_model_map(request) ? runtime_tell_models_in_doubt(request, note, refusal) : SPISOR_OK;
+    if (status != SPISOR_OK || *note != NULL) {
+        return status;
+    }
     asked.config = NULL;
     status = runtime_access_note(request->access, request->key, read_as_set, &asked, note);
     if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
@@ -1262,8 +1267,20 @@ spisor_status runtime_config_note(const runtime_config_request *request, char **
     return status == SPISOR_OK && *note == NULL ? SPISOR_NONE : status;
 }
 
+uint32_t runtime_config_layer_of(const runtime_config_request *request) {
+    return layer_of(request) == APPLICATION_LAYER ? RUNTIME_SETTINGS_LAYER_APPLICATION : RUNTIME_SETTINGS_LAYER_PORTABLE;
+}
+
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal) {
+    *previous = NULL;
+    *secret = 0;
+    return runtime_reaches_model_map(request) ? runtime_set_noting_models(request, previous, secret, refusal)
+                                              : runtime_config_set_unnoted(request, previous, secret, refusal);
+}
+
+spisor_status runtime_config_set_unnoted(const runtime_config_request *request, cJSON **previous, int *secret,
+                                         spisor_refusal *refusal) {
     config_targets targets;
     settings_layer layer = layer_of(request);
     spisor_status status = check_places(request, refusal);

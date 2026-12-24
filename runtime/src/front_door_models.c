@@ -272,25 +272,30 @@ static int warn_of_doubt(const map_reading *reading, const char *why) {
     return warned;
 }
 
+static int warn_because(const map_reading *reading, const char *what, const char *why) {
+    const char *parts[2] = {what, why == NULL ? "" : why};
+    char *problem = runtime_cache_text(parts, 2);
+    int warned = problem != NULL && warn(reading, NULL, problem);
+    spisor_memory_release(problem);
+    return warned;
+}
+
 /** Warns that the choice the note tells of is gone; 0 when memory runs out. */
 static int warn_of_missing(const map_reading *reading, const runtime_config_request *request, const cJSON *map) {
-    int out_of_memory = 0;
-    int is_missing = runtime_are_models_missing(request, map, &out_of_memory);
-    return !out_of_memory && (!is_missing || warn(reading, NULL, ": " RUNTIME_MODELS_MISSING));
+    char *why = NULL;
+    int warned = runtime_tell_missing_models(request, map, &why) == SPISOR_OK && (why == NULL || warn_because(reading, ": ", why));
+    spisor_memory_release(why);
+    return warned;
 }
 
 /** Has the note of a chosen map stand, however it was stored, warning when it cannot; 0 when memory runs out. */
 static int note_choice(const map_reading *reading, const runtime_config_request *request) {
-    cJSON *refusal = NULL;
-    if (runtime_note_chosen_models(request, &refusal)) {
-        return 1;
-    }
-    const char *parts[2] = {" could not be noted as chosen: ", refusal == NULL ? "" : runtime_json_text(refusal, "message")};
-    char *problem = refusal == NULL ? NULL : runtime_cache_text(parts, 2);
-    int warned = problem != NULL && warn(reading, NULL, problem);
-    spisor_memory_release(problem);
-    cJSON_Delete(refusal);
-    return warned;
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status = runtime_note_stored_models(request, &refusal);
+    int noted = status != SPISOR_OUT_OF_MEMORY &&
+                (status == SPISOR_OK || warn_because(reading, " could not be noted as chosen: ", refusal.detail));
+    spisor_refusal_release(&refusal);
+    return noted;
 }
 
 /** Reads the stored map of the front door whose manifest is `manifest` and hands it; 0 when memory runs out. */
@@ -304,6 +309,8 @@ static int hand_stored_map(const runtime_front_door_places *places, const cJSON 
     request.config = member(manifest, "config");
     request.access = member(manifest, "access");
     request.key = reading->key;
+    request.model_map = reading->key;
+    request.settings = member(manifest, "settings");
     spisor_status status = runtime_config_sure_value(&request, &seen, &map, &doubt);
     if (status == SPISOR_OK) {
         reading->claimed = cJSON_CreateObject();

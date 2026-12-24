@@ -54,6 +54,15 @@ static int fill_declarations(void **storage, const spisor_value *description, ru
     return 1;
 }
 
+/** The key after `setting:` of what the manifest names as its model map, NULL for none. */
+static const char *model_map_of(const spisor_value *description) {
+    static const char SETTING_TARGET[] = "setting:";
+    const spisor_value *front_door = spisor_value_member(description, "frontDoor", 9);
+    const char *target = front_door == NULL ? NULL : value_text(front_door, "modelMap");
+    int names_setting = target != NULL && strncmp(target, SETTING_TARGET, sizeof SETTING_TARGET - 1) == 0;
+    return names_setting ? target + sizeof SETTING_TARGET - 1 : NULL;
+}
+
 static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor_value *description,
                                  const session_host *host, runtime_ui_session_plugin *plugin) {
     runtime_config_plugin *config = runtime_storage_take(storage, sizeof *config);
@@ -69,6 +78,7 @@ static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor
     config->config = spisor_value_member(description, "config", 6);
     config->places = host->places;
     config->access = spisor_value_member(description, "access", 6);
+    config->model_map = model_map_of(description);
     plugin->description = description;
     plugin->config = config;
     return SPISOR_OK;

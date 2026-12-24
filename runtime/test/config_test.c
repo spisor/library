@@ -1387,6 +1387,147 @@ static void a_set_above_an_access_setting_reaching_it_is_refused(void) {
     expect_file(&home, "p", "{\n  \"proxy\": {\n    \"other\": 1\n  }\n}\n", "the parent written to the settings file");
 }
 
+#define MAP_IN(layer) "{\"routes.map\":{\"type\":\"structured\",\"layer\":\"" layer "\"}}"
+#define CHOSEN_MAP "{\"big\":[{\"model\":\"m\"}]}"
+#define NOTED "{\n  \"plugins\": {\n    \"door\": {\n      \"modelsChosen\": true\n    }\n  }\n}\n"
+#define MISSING_MODELS \
+    "{\"note\":\"the models you chose are missing from your settings, so choose them again or start with your own login\"}"
+
+/** What an operation on the front door `door` answers from the settings of `own` over the portable place of `shared`. */
+static answer door_call(config_operation operation, const scratch_home *own, const scratch_home *shared, const char *settings,
+                        const char *key, const char *value) {
+    cJSON *request = cJSON_CreateObject();
+    cJSON_AddStringToObject(request, "home", own->path);
+    cJSON_AddStringToObject(request, "portable", shared->portable);
+    cJSON_AddStringToObject(request, "plugin", "door");
+    cJSON_AddItemToObject(request, "config", cJSON_Parse("{\"name\":\"door\"}"));
+    cJSON_AddItemToObject(request, "settings", cJSON_Parse(settings));
+    cJSON_AddStringToObject(request, "modelMap", "routes.map");
+    cJSON_AddStringToObject(request, "key", key);
+    if (value != NULL) {
+        cJSON_AddItemToObject(request, "value", cJSON_Parse(value));
+    }
+    if (strcmp(key, "routes.map") != 0) {
+        cJSON_AddStringToObject(request, "layer", "portable");
+    }
+    return call_with(operation, request);
+}
+
+static void expect_door(config_operation operation, const scratch_home *own, const scratch_home *shared, const char *settings,
+                        const char *key, const char *value, const char *expected, const char *label) {
+    answer result = door_call(operation, own, shared, settings, key, value);
+    expect_whole_answer(&result, expected, label);
+    finish(&result);
+}
+
+static void set_door(const scratch_home *home, const char *key, const char *value) {
+    answer result = door_call(CONFIG_SET, home, home, MAP_IN("portable"), key, value);
+    CHECK(ANSWERED(result));
+    finish(&result);
+}
+
+static char *read_whole(const char *path) {
+    size_t length = 0;
+    return (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+}
+
+static void expect_told(const scratch_home *home, const char *part, const char *label) {
+    answer told = door_call(CONFIG_NOTE, home, home, MAP_IN("portable"), "routes.map", NULL);
+    const char *note = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(told.tree, "note"));
+    if (note == NULL || strstr(note, part) == NULL) {
+        fprintf(stderr, "%s: told \"%s\"\n", label, note == NULL ? "(null)" : note);
+        check_failures++;
+    }
+    finish(&told);
+}
+
+static void expect_note_stands(const scratch_home *home, int stands, const char *label) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/settings.json", home->portable);
+    char *text = read_whole(path);
+    if ((text != NULL && strstr(text, "\"modelsChosen\": true") != NULL) != stands) {
+        fprintf(stderr, "%s: the note %s\n", label, stands ? "does not stand" : "stands");
+        check_failures++;
+    }
+    spisor_memory_release(text);
+}
+
+/** Whoever shares the map shares the note, or taking the last model out on one side would read as a loss on the other. */
+static void homes_that_share_a_model_map_share_the_note_of_it(void) {
+    scratch_home one;
+    scratch_home other;
+    fresh_home(&one, "map-shared");
+    fresh_home(&other, "map-shared-beside");
+    const char *map = MAP_IN("portable");
+    set_door(&one, "routes.map", CHOSEN_MAP);
+    expect_note_stands(&one, 1, "chosen in one home");
+    expect_door(CONFIG_NOTE, &other, &one, map, "routes.map", NULL, "{}", "nothing missing in the other");
+    expect_door(CONFIG_SET, &other, &one, map, "routes.map", "{}", "{\"previous\":" CHOSEN_MAP "}", "taken out in the other");
+    expect_note_stands(&one, 0, "taken out in the other");
+    expect_door(CONFIG_NOTE, &one, &one, map, "routes.map", NULL, "{}", "nothing missing in the first");
+    set_door(&one, "routes.map", CHOSEN_MAP);
+    char lost[1200];
+    snprintf(lost, sizeof lost, "%s/plugins/door/config.json", one.portable);
+    CHECK(remove(lost) == 0);
+    expect_door(CONFIG_NOTE, &one, &one, map, "routes.map", NULL, MISSING_MODELS, "lost for the first");
+    expect_door(CONFIG_NOTE, &other, &one, map, "routes", NULL, MISSING_MODELS, "and for the other, asked for what holds the map");
+}
+
+static void a_map_of_one_application_is_noted_in_its_own_settings(void) {
+    scratch_home home;
+    fresh_home(&home, "map-own");
+    expect_door(CONFIG_SET, &home, &home, MAP_IN("application"), "routes.map", CHOSEN_MAP, "{}", "chosen for one application");
+    expect_file(&home, "settings", NOTED, "the note beside it");
+    expect_note_stands(&home, 0, "the portable layer");
+}
+
+static void a_note_of_chosen_models_follows_whatever_writes_the_map(void) {
+    static const char *const EMPTYING[][2] = {{"routes.map", "{\"big\":[]}"}, {"routes.map", "null"}, {"routes", "{\"map\":{}}"},
+                                              {"routes", "null"}, {"routes.map.big", "[]"}};
+    scratch_home home;
+    fresh_home(&home, "map-writers");
+    set_door(&home, "routes.port", "1");
+    set_door(&home, "routes.map", "{}");
+    expect_note_stands(&home, 0, "nothing chosen yet");
+    for (size_t index = 0; index < sizeof EMPTYING / sizeof EMPTYING[0]; index++) {
+        set_door(&home, "routes", "{\"map\":{}}");
+        set_door(&home, "routes.map.big", "[{\"model\":\"m\"}]");
+        expect_note_stands(&home, 1, EMPTYING[index][0]);
+        set_door(&home, "routes.port", "2");
+        expect_note_stands(&home, 1, "a setting beside the map");
+        set_door(&home, EMPTYING[index][0], EMPTYING[index][1]);
+        expect_note_stands(&home, 0, EMPTYING[index][1]);
+    }
+}
+
+/** A choice that is not stored leaves no note, and one whose note cannot be read is not stored. */
+static void a_refused_choice_leaves_the_note_as_it_was(void) {
+    scratch_home home;
+    char path[1200];
+    fresh_home(&home, "map-refused");
+    set_door(&home, "routes.port", "1");
+    snprintf(path, sizeof path, "%s/plugins/door/config.json", home.portable);
+    write_text(path, "{\"routes\": {");
+    answer refused = door_call(CONFIG_SET, &home, &home, MAP_IN("portable"), "routes.map", CHOSEN_MAP);
+    CHECK(REFUSED_CALL(refused));
+    finish(&refused);
+    expect_note_stands(&home, 0, "a file that takes no choice");
+    expect_told(&home, "config.json cannot be read, so repair", "a damaged map");
+    write_text(path, "{}");
+    set_door(&home, "routes.map", CHOSEN_MAP);
+    write_text(path, "{}");
+    snprintf(path, sizeof path, "%s/settings.json", home.portable);
+    write_text(path, "{\"plugins\": {");
+    expect_told(&home, "settings.json cannot be read, so repair", "a damaged note");
+    refused = door_call(CONFIG_SET, &home, &home, MAP_IN("portable"), "routes.map", CHOSEN_MAP);
+    CHECK(REFUSED_CALL(refused));
+    finish(&refused);
+    snprintf(path, sizeof path, "%s/plugins/door/config.json", home.portable);
+    char *kept = read_whole(path);
+    check_text(kept, "{}", "nothing stored without its note");
+    spisor_memory_release(kept);
+}
+
 int main(void) {
     name_rules();
     deep_merge_agrees();
@@ -1457,5 +1598,9 @@ int main(void) {
     a_twice_named_access_setting_with_no_default_is_ignored();
     whoever_saves_or_shows_a_url_in_clear_is_told();
     only_what_the_user_saved_is_told_of();
+    homes_that_share_a_model_map_share_the_note_of_it();
+    a_map_of_one_application_is_noted_in_its_own_settings();
+    a_note_of_chosen_models_follows_whatever_writes_the_map();
+    a_refused_choice_leaves_the_note_as_it_was();
     return summary_with_links("config_test");
 }

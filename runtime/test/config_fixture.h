@@ -20,7 +20,7 @@
  * took, and answers their typed answer written back as that JSON, so a case reads as data and checks as text.
  *
  * A request holds `home`, `plugin`, `portable`, `names`, `config`, `settings` (each declaration under its key as
- * {type?, layer?, choices?, shape?}), `places` ({secretsFile, forceFileStore}), `access` (the manifest's list), `key`,
+ * {type?, layer?, choices?, shape?}), `places` ({secretsFile, forceFileStore}), `access` (the manifest's list), `modelMap`, `key`,
  * `value` and `layer`. A layer named neither
  * "application" nor "portable" crosses as a layer no runtime_settings_layer has. An answer is {"values"} for all,
  * {"value"} or {} (NONE) for get, {"previous"?, "secret"?} for set, and {"message", "fix"} for a refusal.
@@ -123,6 +123,7 @@ static inline void config_fixture_read(const cJSON *request, typed_request *type
     plugin.settings = typed->declarations;
     plugin.setting_count = typed->declaration_count;
     plugin.access = config_fixture_value(request, "access", &typed->access);
+    plugin.model_map = runtime_json_text(request, "modelMap");
     if (places != NULL) {
         typed->places.secrets_file = runtime_json_text(places, "secretsFile");
         typed->places.force_file_store = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(places, "forceFileStore"));

@@ -214,22 +214,24 @@ static spisor_status answer_doubt(const spisor_refusal *doubt, runtime_session_s
     return status;
 }
 
-/** Where in the setting at `key` the map at `map_key` lies: "" for the setting itself, NULL when it lies outside. */
-static const char *place_of_map(const char *key, const char *map_key) {
-    size_t length = strlen(key);
-    if (map_key == NULL || strncmp(map_key, key, length) != 0 || (map_key[length] != '.' && map_key[length] != '\0')) {
-        return NULL;
-    }
-    return map_key[length] == '.' ? map_key + length + 1 : map_key + length;
+/** The model map in `value`, the setting at request's key, which holds the map or is it. */
+static const cJSON *map_in(const runtime_config_request *request, const cJSON *value) {
+    const char *place = request->model_map + strlen(request->key);
+    return place[0] == '.' ? runtime_walk(value, place + 1) : value;
 }
 
-/** Whether `value`, the setting at request's key, should hold the models the user chose for this front door and does not. */
-static int lacks_chosen_models(const runtime_plugin_scope *scope, const runtime_config_request *request, const cJSON *value,
-                               int *out_of_memory) {
-    const char *place = place_of_map(request->key, runtime_model_map_setting(scope->manifest.manifest));
-    *out_of_memory = 0;
-    return place != NULL &&
-           runtime_are_models_missing(request, place[0] == '\0' ? value : runtime_walk(value, place), out_of_memory);
+/** Answers the setting at request's key, or, when it holds the front door's model map, why what the user chose is not in it. */
+static spisor_status answer_sure(const runtime_config_request *request, const cJSON *value, runtime_session_setting *answer) {
+    char *why = NULL;
+    spisor_status status = SPISOR_OK;
+    if (runtime_reaches_model_map(request) && strlen(request->key) <= strlen(request->model_map)) {
+        status = runtime_tell_missing_models(request, map_in(request, value), &why);
+    }
+    if (status == SPISOR_OK) {
+        status = why == NULL ? answer_value(value, answer) : fill_setting(NULL, why, answer);
+    }
+    spisor_memory_release(why);
+    return status;
 }
 
 /** @implNote One at a time, so an older reading never replaces what a newer one saw. */
@@ -249,11 +251,7 @@ static spisor_status setting(runtime_plugin_scope *scope, const runtime_session_
     spisor_status status = runtime_config_sure_value(&request, &scope->settings_seen, &value, &doubt);
     spisor_mutex_unlock(&settings_lock);
     if (status == SPISOR_OK) {
-        int out_of_memory;
-        int is_missing = lacks_chosen_models(scope, &request, value, &out_of_memory);
-        status = out_of_memory ? SPISOR_OUT_OF_MEMORY
-                 : is_missing  ? fill_setting(NULL, RUNTIME_MODELS_MISSING, answer)
-                               : answer_value(value, answer);
+        status = answer_sure(&request, value, answer);
     } else if (status != SPISOR_OUT_OF_MEMORY) {
         status = answer_doubt(&doubt, answer);
     }
