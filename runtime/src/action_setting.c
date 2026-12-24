@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "action_setting.h"
 
 #include <string.h>
@@ -11,10 +15,15 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "pause.h"
 #include "places.h"
 #include "ready_entries.h"
 #include "spisor/file.h"
+#include "thread.h"
 #include "url_fault.h"
+
+#define ASKING_MILLISECONDS 1000
+#define ASKING_PAUSE_MILLISECONDS 20
 
 /** Where the action's setting is read and written: the plugin's request over the host's own home. */
 typedef struct setting_place {
@@ -405,10 +414,21 @@ static spisor_status take_asking(const runtime_action_change *change, spisor_loc
     return status;
 }
 
+/** @implNote Every run of the plugin holds the lock for the instant it looks for what a killed one left. */
+static spisor_status wait_for_asking(const runtime_action_change *change, spisor_lock **asking, cJSON **refusal) {
+    const double deadline = runtime_clock_milliseconds() + ASKING_MILLISECONDS;
+    spisor_status status = take_asking(change, asking, refusal);
+    while (status == SPISOR_NONE && runtime_clock_milliseconds() < deadline) {
+        runtime_pause_milliseconds(ASKING_PAUSE_MILLISECONDS);
+        status = take_asking(change, asking, refusal);
+    }
+    return status;
+}
+
 static int start_asking(runtime_action_change *change, cJSON **refusal) {
     const char *busy[1] = {"another run of this plugin is just asking its question"};
     const char *unusable[1] = {"the lock of the plugin's question could not be taken"};
-    spisor_status status = take_asking(change, &change->asking, refusal);
+    spisor_status status = wait_for_asking(change, &change->asking, refusal);
     if (status == SPISOR_NONE) {
         *refusal = runtime_cache_refusal(busy, 1, "try again in a moment");
     } else if (status == SPISOR_REFUSED && *refusal == NULL) {
