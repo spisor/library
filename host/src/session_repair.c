@@ -233,6 +233,7 @@ static void compare_published(launch_session *session, cJSON *published) {
 /** With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole. */
 static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
+    session->waited_out = 0;
     int formed = host_join_layers(session, session->holder, refusal) && host_form_layers(session, deadline, refusal);
     spisor_unlock(lock);
     cJSON *published = formed ? host_await_session(session, 0, deadline, refusal) : NULL;
@@ -244,7 +245,7 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
         cJSON_Delete(session->refusal);
         session->refusal = NULL;
         cJSON_DeleteItemFromObjectCaseSensitive(session->said, UNREAD_SETTINGS);
-    } else if (!host_is_stopping(session) && runtime_clock_milliseconds() >= deadline) {
+    } else if (!host_is_stopping(session) && session->waited_out) {
         end_unready_front_door(session);
     }
     return joined;

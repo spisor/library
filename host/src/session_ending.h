@@ -31,7 +31,10 @@ typedef enum layer_silence {
      * at once when it has not said for long that it runs either.
      */
     LAYER_UNREACHED,
-    /** The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it. */
+    /**
+     * The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it, but
+     * may be for not having said for long that it runs.
+     */
     LAYER_UNASKED
 } layer_silence;
 

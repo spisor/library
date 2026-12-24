@@ -913,8 +913,10 @@ static int is_denied_nothing(void) {
 #define SHORT_WAIT_MILLISECONDS 3000
 /** Enough for a layer that is ready to have looked at who holds it. */
 #define FIRST_TURN_MILLISECONDS 500
-/** How long another launch holds the lock: it leaves one of three layers 1.5 of the 3 seconds it may take. */
-#define LOCKED_MILLISECONDS 7000
+/** How long another launch holds the lock of one that has 9 seconds, so they run out before a slow layer is ready. */
+#define LOCKED_MILLISECONDS 7500
+/** The 30 seconds of a session of three layers, and what noticing and ending take beside them. */
+#define HUNG_REPAIR_MILLISECONDS 50000
 
 /** Has window reach the provider within milliseconds, answering after how long it did. */
 static double reached_after(const char *what, double milliseconds) {
@@ -984,7 +986,7 @@ static void a_provider_ready_late_and_silent_shuts_no_window(const char *label, 
     install_session_world(&world, label);
     world.ready_timeout = wait;
     tell_plugin(&world, PROVIDER, "slow", slow);
-    tell_plugin(&world, CONSUMER, "load", "1500");
+    tell_plugin(&world, CONSUMER, "load", "3000");
     double since = runtime_now_milliseconds();
     start_window(&world, &only, "one");
     while (!is_ready(&world, PROVIDER_IDENTITY) && runtime_now_milliseconds() - since < START_TIMEOUT) {
@@ -1193,6 +1195,7 @@ static void a_provider_that_answers_never_pays_for_a_late_one(void) {
     CHECK(reaches_the_provider(&process));
     expect_told(&only, "goes on for now without", 0, "both providers are well");
     CHECK(starts_of(&world, PROVIDER) == 1 && starts_of(&world, THIRD_PROVIDER) == 1);
+    CHECK(only.started_after > LOCKED_MILLISECONDS + 2500);
     close_window(&world, &only);
     end_world(&world);
     spisor_memory_release(folder);
@@ -1214,6 +1217,50 @@ static void a_front_door_slow_by_itself_costs_no_provider(void) {
     CHECK(reaches_the_provider(&process));
     expect_told(&only, "goes on for now without", 0, "the provider is well");
     CHECK(starts_of(&world, PROVIDER) == 1 && starts_of(&world, CONSUMER) == 1);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** The same beside two providers and with the product's own times, where the launch has 30 seconds. */
+static void a_front_door_slow_beside_two_providers_opens(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    install_two_providers(&world, "slow-front-of-three");
+    world.ready_timeout = NULL;
+    tell_plugin(&world, CONSUMER, "load", "24000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    printf("a front door slow beside two providers: the window opened after %.0f ms\n", only.started_after);
+    CHECK(reaches_the_provider(&process));
+    expect_told(&only, "goes on for now without", 0, "the providers are well");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** An open window's front door ends, and the one started in its place hangs: that is ended too, and another serves. */
+static void a_front_door_that_hangs_as_it_is_repaired_is_ended(void) {
+    host_world world;
+    window only;
+    install_two_providers(&world, "hanging-repair");
+    world.ready_timeout = NULL;
+    open_window(&world, &only, "one");
+    long ended = layer_pid(&world, LOADER_ID);
+    tell_plugin(&world, CONSUMER, "load", HANGING_FOR);
+    kill_pid(ended);
+    double since = runtime_now_milliseconds();
+    long hanging = ended;
+    while ((hanging == ended || hanging == 0) && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+        hanging = layer_pid(&world, LOADER_ID);
+    }
+    CHECK(hanging != ended && hanging != 0);
+    CHECK(gone_within(hanging, HUNG_REPAIR_MILLISECONDS));
+    printf("a front door hung as it was repaired: ended after %.0f ms\n", runtime_now_milliseconds() - since);
+    stop_if_alive(hanging);
+    stop_telling(&world, CONSUMER, "load");
+    reached_after("a front door that hung", HUNG_REPAIR_MILLISECONDS);
     close_window(&world, &only);
     end_world(&world);
 }
@@ -1250,12 +1297,14 @@ static void a_second_window_opens_when_the_front_door_it_waits_for_is_ended(void
     start_window(&world, &windows[0], "one");
     runtime_pause_milliseconds(1000);
     start_window(&world, &windows[1], "two");
+    long replaced = await_holders(&world, LOADER_ID, 2);
     CHECK(has_application(&world, &windows[0], since) && has_application(&world, &windows[1], since));
+    CHECK(gone_within(replaced, STOP_ALLOWANCE));
     printf("two windows and a front door that is ended: opened after %.0f and %.0f ms\n", windows[0].started_after,
            windows[1].started_after);
     CHECK(is_reachable());
     long front = layer_pid(&world, LOADER_ID);
-    CHECK(front != 0 && is_met_running(front));
+    CHECK(front != 0 && front != replaced && is_met_running(front));
     stop_telling(&world, PROVIDER, "slow");
     reached_after("two windows without their provider", 3 * REPAIR_MILLISECONDS);
     close_window(&world, &windows[0]);
@@ -2807,6 +2856,8 @@ int main(int count, char **arguments) {
         a_provider_ready_late_and_silent_shuts_no_window("silent-for-long", NULL, "9000", "goes on for now without");
         a_provider_that_answers_never_pays_for_a_late_one();
         a_front_door_slow_by_itself_costs_no_provider();
+        a_front_door_slow_beside_two_providers_opens();
+        a_front_door_that_hangs_as_it_is_repaired_is_ended();
         a_front_door_that_hangs_is_named_as_what_failed();
         a_second_window_opens_when_the_front_door_it_waits_for_is_ended();
     }
