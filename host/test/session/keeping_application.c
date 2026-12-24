@@ -12,6 +12,7 @@
 
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
 #endif
 
 #include <stdio.h>
