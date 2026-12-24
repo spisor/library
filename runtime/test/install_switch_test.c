@@ -315,6 +315,99 @@ static void keeps_what_another_install_added_while_it_stored(void) {
     finish_install_base(&base);
 }
 
+/** The run record of an open window of the loader. */
+static void open_window(const install_base *base) {
+    char window[512];
+    snprintf(window, sizeof window,
+             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"run\": {\"" LOADER "\": \"1.0.0\"}}",
+             (int)fixture_process_id(), runtime_now_milliseconds());
+    write_in(base->state, "bundles/runs/" LOADER "/window.json", window);
+}
+
+/** What stands in the place of the record, NULL for nothing there. */
+static void replace_record(const install_base *base, const char *text) {
+    char *record = runtime_joined(base->cache, "hosts/spisor-host.json");
+    CHECK(remove(record) == 0);
+    if (text != NULL) {
+        write_file(record, text);
+    }
+    spisor_memory_release(record);
+}
+
+/** An open window is seen by its own record, also where the one of what is in use says nothing. */
+static void refuses_beside_an_open_window_without_a_record_it_can_read(void) {
+    static const char *const texts[] = {NULL, "", "[]", "{\"libraries\": {}, \"host\": \"1.0.0\", \"items\": 5}"};
+    for (size_t index = 0; index < sizeof texts / sizeof texts[0]; index++) {
+        install_base base;
+        start_with_set(&base, "window-without-record");
+        list_set(&base, "1.1.0");
+        replace_record(&base, texts[index]);
+        open_window(&base);
+        catalog_answer answer = install_with(&base, "{\"defaults\": [\"announcer\"]}", NULL);
+        const char *message = text_at(answer.tree, "message");
+        CHECK(message != NULL && strstr(message, "an open window of Claude Code still runs") != NULL);
+        cJSON_Delete(answer.tree);
+        char *after = text_in(base.cache, "hosts/spisor-host.json");
+        CHECK(texts[index] == NULL ? after == NULL : after != NULL && strcmp(after, texts[index]) == 0);
+        spisor_memory_release(after);
+        finish_install_base(&base);
+    }
+}
+
+/** A record another version wrote, or a hand, is taken for none: nothing of it is used, and an install keeps a copy. */
+static void takes_a_record_of_another_shape_for_unreadable(void) {
+    static const char *const changes[] = {
+        "{\"items\": {\"door\": {}}}",
+        "{\"items\": {\"door\": \"1.0.0\"}}",
+        "{\"items\": {\"door\": {\"version\": 5, \"content\": \"x\"}}}",
+        "{\"items\": []}",
+        "{\"hosts\": {\"fixture-one-host\": 5}}",
+        "{\"hosts\": \"x\"}",
+        "{\"libraries\": []}",
+        "{\"host\": 5}",
+        "{\"previous\": {\"door\": \"1.0.0\"}}",
+        "{\"unfinished\": \"x\"}",
+        "{\"unfinished\": {\"loaders\": [{\"name\": \"x\"}]}}",
+        "{\"unfinished\": {\"loaders\": [5]}}",
+        "{\"unfinished\": {\"background\": [{}]}}",
+        "{\"unfinished\": {\"enable\": [5]}}",
+        "{\"unfinished\": {\"sources\": \"x\"}}",
+        "{\"unfinished\": {\"applications\": [5]}}",
+        "{\"unfinished\": {\"approvedCommands\": [5]}}",
+        "{\"unfinished\": {\"javascript\": 5}}",
+    };
+    for (size_t index = 0; index < sizeof changes / sizeof changes[0]; index++) {
+        install_base base;
+        int finished = 0;
+        int out_of_memory = 0;
+        start_with_set(&base, "other-shape");
+        cJSON *set = recorded_set(base.cache);
+        cJSON *change = parsed(changes[index]);
+        cJSON *member = cJSON_DetachItemViaPointer(change, change->child);
+        cJSON_DeleteItemFromObjectCaseSensitive(set, member->string);
+        cJSON_AddItemToObject(set, member->string, member);
+        write_recorded_set(base.cache, set);
+        CHECK(runtime_read_active_set(base.cache, &out_of_memory) == NULL && !out_of_memory);
+        cJSON *refusal = finish(&base, &finished);
+        CHECK(finished && refusal == NULL);
+        char *record = text_in(base.cache, "hosts/spisor-host.json");
+        list_set(&base, "1.1.0");
+        cJSON *report = install(&base, changes[index]);
+        expect_json(value_at(report, "unavailable"), "[]", changes[index]);
+        expect_set(&base, "1.1.0", changes[index]);
+        expect_registered(&base, "1.1.0", changes[index]);
+        char *kept = text_in(base.cache, "hosts/spisor-host.json.unreadable");
+        check_text(kept, record, "the copy of what could not be read");
+        spisor_memory_release(kept);
+        spisor_memory_release(record);
+        cJSON_Delete(report);
+        cJSON_Delete(refusal);
+        cJSON_Delete(change);
+        cJSON_Delete(set);
+        finish_install_base(&base);
+    }
+}
+
 /** A window that opens while the files arrive is found by the last look, which a start cannot slip past. */
 static void stays_when_a_window_opened_while_it_stored(void) {
     install_base base;
@@ -327,12 +420,10 @@ static void stays_when_a_window_opened_while_it_stored(void) {
     runtime_install_run run = started_run(&base, places, environment);
     cJSON *target = parsed("{\"id\": \"spisor-host\"}");
     check_text(runtime_install_drafted(&run, target, "host", &out_of_memory), "0.9.0", "stored beside the old one");
-    char window[512];
-    snprintf(window, sizeof window,
-             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"run\": {\"" LOADER "\": \"1.0.0\"}}",
-             (int)fixture_process_id(), runtime_now_milliseconds());
-    write_in(base.state, "bundles/runs/" LOADER "/window.json", window);
-    CHECK(runtime_switch_to_draft(&run, NULL) == RUNTIME_STAYED);
+    open_window(&base);
+    cJSON *unfinished = cJSON_CreateObject();
+    CHECK(runtime_switch_to_draft(&run, unfinished) == RUNTIME_STAYED);
+    cJSON_Delete(unfinished);
     const cJSON *row = value_at(run.report, "unavailable")->child;
     check_text(text_at(row, "message"), "an open window of Claude Code still runs what this install replaces", "why");
     check_text(text_at(row, "fix"), "close every Claude Code window, wait a few seconds, then try again", "the fix");
@@ -361,9 +452,38 @@ static void refuses_a_pin_the_catalog_does_not_list_naming_it(void) {
     cJSON *report = install(&base, "a pin nothing holds");
     const cJSON *row = value_at(report, "unavailable")->child;
     check_text(text_at(row, "id"), "announcer", "the pinned plugin is named");
+    CHECK(row == NULL || row->next == NULL || strcmp(text_at(row->next, "id"), "announcer") != 0);
     CHECK(text_at(row, "fix") != NULL && strstr(text_at(row, "fix"), "plugins.announcer.pin") != NULL);
     cJSON_Delete(report);
     expect_set(&base, "1.0.0", "a pin nothing holds");
+    finish_install_base(&base);
+}
+
+/** Every version a spisor-host before 0.2.0 stored carries the marker of that time alone. */
+static void takes_a_pin_that_an_older_spisor_host_installed(void) {
+    install_base base;
+    start_with_set(&base, "old-pin");
+    char *stored = runtime_joined(base.cache, "bundles/announcer/1.0.0/.stored.json");
+    char *marker = text_in(base.cache, "bundles/announcer/1.0.0/.stored.json");
+    CHECK(remove(stored) == 0);
+    write_in(base.cache, "bundles/announcer/1.0.0/.installed.json", marker);
+    cJSON *set = recorded_set(base.cache);
+    cJSON_DeleteItemFromObjectCaseSensitive(set, "items");
+    write_recorded_set(base.cache, set);
+    cJSON_DeleteItemFromObjectCaseSensitive(base.items, "announcer");
+    list_set(&base, "1.1.0");
+    set_portable(&base, "plugins.announcer.pin", cJSON_CreateString("1.0.0"));
+    cJSON *report = install(&base, "a pin from before");
+    expect_json(value_at(report, "unavailable"), "[]", "a pin from before");
+    cJSON *after = recorded_set(base.cache);
+    check_text(runtime_active_version(after, "announcer"), "1.0.0", "the pinned version");
+    check_text(runtime_active_version(after, DOOR), "1.1.0", "the others move");
+    expect_started(&base, "{\"announcer\":\"1.0.0\",\"door\":\"1.1.0\"}", "a pin from before");
+    cJSON_Delete(after);
+    cJSON_Delete(report);
+    cJSON_Delete(set);
+    spisor_memory_release(marker);
+    spisor_memory_release(stored);
     finish_install_base(&base);
 }
 
@@ -395,7 +515,10 @@ int main(void) {
     keeps_what_was_refused_after_the_switch_until_it_succeeds();
     keeps_what_another_install_added_while_it_stored();
     stays_when_a_window_opened_while_it_stored();
+    refuses_beside_an_open_window_without_a_record_it_can_read();
+    takes_a_record_of_another_shape_for_unreadable();
     refuses_a_pin_the_catalog_does_not_list_naming_it();
+    takes_a_pin_that_an_older_spisor_host_installed();
     takes_over_every_plugin_of_a_set_that_names_no_items();
 #if defined(_WIN32)
     expect_user_path_unchanged(&guard);

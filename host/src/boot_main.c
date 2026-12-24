@@ -9,6 +9,7 @@
 
 #include "boot.h"
 #include "allocation.h"
+#include "host_advice.h"
 #include "host_child.h"
 #include "host_service.h"
 #include "host_output.h"
@@ -38,6 +39,15 @@ static char *own_cache(void) {
     return cache;
 }
 
+/** What a fix printed here names: an installed spisor-host, as the stub starts none that the record does not name. */
+static char *host_to_name(void) {
+    int out_of_memory = 0;
+    char *cache = own_cache();
+    char *executable = cache == NULL ? NULL : runtime_host_to_name(cache, &out_of_memory);
+    spisor_memory_release(cache);
+    return executable;
+}
+
 /** The arguments to pass through as an array of strings; NULL when memory runs out. */
 static cJSON *passed_arguments(int count, char **arguments) {
     cJSON *passed = cJSON_CreateArray();
@@ -57,6 +67,7 @@ static cJSON *passed_arguments(int count, char **arguments) {
  * `--refused-exit <code>` after the host id is read for the stub's own refusals as well and passed on unchanged.
  */
 static int boot(int count, char **arguments) {
+    host_name_program_by(host_to_name);
     if (count < 1 || arguments[0][0] == 0) {
         const char *parts[1] = {"no host id was given"};
         return host_refuse(host_refusal_of(parts, 1, NO_HOST_FIX));

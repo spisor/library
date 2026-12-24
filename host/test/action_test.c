@@ -272,7 +272,7 @@ static void refuses_a_host_registered_without_a_home(void) {
     const char *arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", NULL};
     CHECK(run_action(&world, &run, arguments) == 1);
     expect_contains(run.err, BACKGROUND_ID " is not registered in ", "the host named as not registered");
-    expect_contains(run.err, "run spisor-host install --catalog <path or url> again", "with the reinstall fix");
+    expect_contains(run.err, "spisor-host-test" EXECUTABLE_ENDING " update", "with the reinstall fix");
     program_free(&run);
     finish_world(&world);
 }

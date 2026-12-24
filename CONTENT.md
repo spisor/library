@@ -1137,18 +1137,32 @@ disk until another one takes the place of this one, and installing from its cata
 A spisor-host before 0.2.0 cannot read the record, so a catalog that lists one is refused, and its own `install.sh`
 installs it.
 
+**A record that cannot be read counts for nothing**: one that is broken, empty, or of a shape this version does not know
+(`runtime/src/active_set_shape.h`). No part of it is used, a start is refused with the one sentence that mends it, and
+the next install writes a new one, keeping the old as `spisor-host.json.unreadable`. A file another program holds alone
+is tried for a second first, as every file the library opens on Windows is.
+
 The processes of one state share its records, and no version reads what an older one wrote, so an install that would
 replace a host or a library is refused while anything of the state runs, naming the application whose windows are to be
 closed (`runtime/src/install_gate.h`); it sees them by their run records, which a running process stamps. One that
-replaces none, as for another plugin, installs beside open windows. A start that began before a switch and records its
+replaces none, as for another plugin, installs beside open windows. Without a record that can be read nothing says what
+a window runs, so any open one is in the way. A window of a spisor-host before 0.2.0 records its run only once it is up,
+so one opened in the last half second before the switch is not seen: both scripts say at the start that every window is
+to be closed and none opened until they have ended. A start that began before a switch and records its
 run after it is refused, to be started again.
 
 A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
 nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
 does, then runs `updates.run`. A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
-installed, and an install takes it into the set; a pin that is neither listed nor installed means no switch, and the
-report names the pin.
+installed, whichever spisor-host installed it, and an install takes it into the set; a pin that is neither listed nor
+installed means no switch, and the report names the pin.
+
+**A fix names a program the user can run.** `spisor-host` is not on the PATH, so a fix is written as `spisor-host
+update` in the code and printed with the path of the one that prints it (`runtime/src/host_advice.h`); spisor-boot,
+which is that of no version, names the one in use, else the newest installed, and the release's install script where
+none is. An application's own entry gets the sentence as `{{json:mendFix}}`. On Windows a path that needs quotes is written as
+PowerShell calls it.
 
 No catalog is published yet, so a run without one is refused. Pass a local one built by
 `spisor-host catalog build`:

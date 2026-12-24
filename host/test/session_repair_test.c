@@ -1597,7 +1597,7 @@ static void give_program_back(const host_world *world, int index, taken_program 
 static void expect_unstartable_named(const window *opened, const char *plugin) {
     CHECK(awaits_told(opened, plugin, REPAIR_MILLISECONDS));
     CHECK(awaits_told(opened, "did not start: ", REPAIR_MILLISECONDS));
-    CHECK(awaits_told(opened, "run spisor-host install", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(opened, EXECUTABLE_ENDING " update", REPAIR_MILLISECONDS));
 }
 
 /** A first launch, one of a new session, and one once the program is back. */
@@ -1776,7 +1776,7 @@ static void a_front_door_without_its_program_refuses_the_launch(void) {
     spisor_memory_release(bundles);
     start_window(&world, &only, "refused");
     CHECK(program_finish(&only.launcher, START_TIMEOUT) == 1);
-    expect_contains(only.launcher.err, "run spisor-host install", "what to do");
+    expect_contains(only.launcher.err, EXECUTABLE_ENDING " update", "what to do");
     program_free(&only.launcher);
     finish_world(&world);
 }

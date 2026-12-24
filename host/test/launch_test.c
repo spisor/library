@@ -423,7 +423,7 @@ static void refuses_a_launch_naming_the_required_plugin_that_is_not_installed(vo
     char *folder = runtime_joined(world.base.cache, "bundles/" SESSION_PLUGIN);
     CHECK(runtime_remove_tree(folder) == SPISOR_OK);
     spisor_memory_release(folder);
-    expect_refused_launch(&world, "missing", SESSION_PLUGIN, "run spisor-host install --catalog <path or url> again");
+    expect_refused_launch(&world, "missing", SESSION_PLUGIN, "spisor-host-test" EXECUTABLE_ENDING " update");
     char *node = runtime_joined(world.base.root, "node-bin");
     char path[4096];
     snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world.bin, node);

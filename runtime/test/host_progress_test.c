@@ -396,7 +396,7 @@ static void a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_
                  members[index]);
         expect_front_door_refused(serving_with_standard(members[index], LISTENING_MANIFEST, PORT_SETTING,
                                                         standards[index]),
-                                  expected, "run spisor-host install --catalog <path or url> again", members[index]);
+                                  expected, "run spisor-host update", members[index]);
     }
 }
 
@@ -417,7 +417,7 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     const char *refused = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused"));
     CHECK(refused != NULL && strstr(refused, "the plugin z that " LOADER " requires is not installed") != NULL);
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "fix")),
-               "run spisor-host install --catalog <path or url> again", "the published fix");
+               "run spisor-host update", "the published fix");
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
     cJSON_Delete(record);
     release_run(&run);
@@ -431,7 +431,7 @@ static void a_proxy_with_no_front_door_to_read_publishes_a_refusal(void) {
                               "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                               "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"),
         LOADER "'s standard declares a proxy but requires no plugin to serve it",
-        "run spisor-host install --catalog <path or url> again", "a standard requiring no plugin");
+        "run spisor-host update", "a standard requiring no plugin");
 }
 
 /** A setting the front door declares but neither its defaults nor any layer set is named as not set. */
@@ -458,7 +458,7 @@ static void a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal(void)
     write_file(outcome.manifest, "{");
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     expect_front_door_refused(run, "a, the front door of " LOADER ", has a manifest at ",
-                              "run spisor-host install --catalog <path or url> again",
+                              "run spisor-host update",
                               "a front door whose manifest cannot be read");
 }
 

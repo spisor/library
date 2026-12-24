@@ -124,7 +124,9 @@ void host_say_names_left_out(const cJSON *loaders) {
             const char *parts[6] = {name, " does not start ", host_text(row, "id"), ": ", message, "\nfix: "};
             char *said = name == NULL || message == NULL ? NULL : runtime_cache_text(parts, 6);
             host_write(1, said == NULL ? "" : said);
-            host_write(1, said == NULL ? "" : host_text(refused, "fix"));
+            char *fix = said == NULL ? NULL : host_shown_fix(host_text(refused, "fix"));
+            host_write(1, fix == NULL ? "" : fix);
+            spisor_memory_release(fix);
             host_write(1, said == NULL ? "" : "\n");
             spisor_memory_release(said);
         }

@@ -96,6 +96,32 @@ cJSON *runtime_cache_installed_hashes(const char *directory, int *out_of_memory)
                                             : hashes_named_by(directory, RUNTIME_BOOTED_MARKER, out_of_memory);
 }
 
+/** Writes directory's marker with the bytes of the one from before, unless it has one; 0 when it has neither. */
+static int copy_booted_marker(const char *directory, int *out_of_memory) {
+    char *marker = named_path(directory, RUNTIME_INSTALL_MARKER);
+    char *booted = named_path(directory, RUNTIME_BOOTED_MARKER);
+    spisor_file_presence presence = marker == NULL || booted == NULL ? SPISOR_FILE_OUT_OF_MEMORY
+                                                                     : spisor_probe_file(marker);
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = presence == SPISOR_FILE_MISSING ? spisor_read_file_reporting(booted, &length, &outcome) : NULL;
+    spisor_status written = bytes == NULL ? SPISOR_REFUSED : spisor_replace_file(marker, bytes, length);
+    *out_of_memory = presence == SPISOR_FILE_OUT_OF_MEMORY || outcome == SPISOR_READ_OUT_OF_MEMORY ||
+                     written == SPISOR_OUT_OF_MEMORY;
+    spisor_memory_release(bytes);
+    spisor_memory_release(booted);
+    spisor_memory_release(marker);
+    return presence == SPISOR_FILE_PRESENT || written == SPISOR_OK;
+}
+
+int runtime_cache_take_over(const char *cache, const char *id, const char *version, int *out_of_memory) {
+    *out_of_memory = 0;
+    char *directory = runtime_cache_bundle_directory(cache, id, version, out_of_memory);
+    int taken = directory != NULL && copy_booted_marker(directory, out_of_memory);
+    spisor_memory_release(directory);
+    return taken;
+}
+
 runtime_cache_presence runtime_cache_has_marker(const char *directory) {
     int out_of_memory = 0;
     cJSON *hashes = runtime_cache_marked_hashes(directory, &out_of_memory);

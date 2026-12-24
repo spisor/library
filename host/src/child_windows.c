@@ -13,7 +13,7 @@
 #include "windows_command.h"
 #include "windows_process.h"
 
-#define START_FIX "install the application again, or run spisor-host install --catalog <path or url>"
+#define START_FIX "install the application again, or run spisor-host update"
 #define DEFAULT_COMMAND_SHELL L"cmd.exe"
 #define BATCH_FIX                                                                                                     \
     "install the application as npm, winget or its own installer does, so its program is started without a batch "    \

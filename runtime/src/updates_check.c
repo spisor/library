@@ -13,6 +13,7 @@
 #include "catalog_answer.h"
 #include "catalog_time.h"
 #include "front_door_choices.h"
+#include "host_advice.h"
 #include "host_references.h"
 #include "install_run.h"
 #include "json_service.h"
@@ -26,7 +27,6 @@
 
 #define DEFAULT_INTERVAL_HOURS 24.0
 #define NOW_FIX "pass now, the time of the check as toISOString writes it"
-#define NEWER_SET_FIX "close every window, then run spisor-host update"
 
 /**
  * What one check works from: the sources it asked, the catalog they give, the versions to install, and the versions a
@@ -260,8 +260,10 @@ static int report_newer_set(const runtime_updates_check_request *request, const 
     const char *parts[5] = {"the catalog lists ", id, "@", runtime_map_version(item, "latest"),
                             ", and what belongs together is updated together"};
     char *message = item == NULL ? NULL : runtime_cache_text(parts, 5);
-    int reported = !out_of_memory && (item == NULL || (message != NULL && add_refused(progress->refused, id, message,
-                                                                                      NEWER_SET_FIX)));
+    char *fix = message == NULL ? NULL : runtime_runnable_mend_fix(request->target.cache);
+    int reported = !out_of_memory &&
+                   (item == NULL || (fix != NULL && add_refused(progress->refused, id, message, fix)));
+    spisor_memory_release(fix);
     spisor_memory_release(message);
     cJSON_Delete(set);
     return reported;

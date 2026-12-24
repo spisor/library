@@ -22,7 +22,7 @@
 
 extern char **environ;
 
-#define START_FIX "install the application again, or run spisor-host install --catalog <path or url>"
+#define START_FIX "install the application again, or run spisor-host update"
 
 #define TAKEN_SIGNALS 4
 

@@ -5,6 +5,7 @@
 #include "active_set.h"
 #include "allocation.h"
 #include "boot_hint.h"
+#include "cache_marker.h"
 #include "cache_refusal.h"
 #include "hosts_lock.h"
 #include "directory_tree.h"
@@ -15,6 +16,7 @@
 #include "install_report.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "registry.h"
 #include "updates_catalog.h"
 
 #define STAYS "the new versions could not all be stored, so the installed ones stay in use"
@@ -44,6 +46,14 @@ static int hold_catalog(runtime_install_run *run) {
     return run->held != NULL && run->hold_removal != NULL;
 }
 
+/** Whether an install came as far as registering spisor-host, so that a record that says nothing was lost. */
+static int is_registered(const char *state) {
+    cJSON *registration = NULL;
+    int registered = runtime_registry_load(state, RUNTIME_ECOSYSTEM_HOST_ID, &registration) != RUNTIME_REGISTRY_ABSENT;
+    cJSON_Delete(registration);
+    return registered;
+}
+
 int runtime_start_draft(runtime_install_run *run, cJSON **refusal) {
     int out_of_memory = 0;
     *refusal = NULL;
@@ -61,7 +71,7 @@ int runtime_start_draft(runtime_install_run *run, cJSON **refusal) {
         return 0;
     }
     cJSON *set = runtime_read_active_set(run->cache, &out_of_memory);
-    run->is_first = runtime_json_text(set, "host") == NULL;
+    run->is_first = runtime_json_text(set, "host") == NULL && !is_registered(run->state);
     run->in_use = out_of_memory ? NULL : runtime_versions_in_use(set, run->state);
     if (!out_of_memory && member(set, "items") == NULL) {
         cJSON_Delete(set);
@@ -121,7 +131,8 @@ static const char *installed_version(runtime_install_run *run, const cJSON *targ
     if (pin == NULL) {
         return runtime_install_item(run->catalog, target, kind, run->cache, run->platform, run->report, out_of_memory);
     }
-    if (runtime_put_active_item(run->draft, run->cache, id, pin, run->platform, out_of_memory)) {
+    if (runtime_cache_take_over(run->cache, id, pin, out_of_memory) &&
+        runtime_put_active_item(run->draft, run->cache, id, pin, run->platform, out_of_memory)) {
         return pin;
     }
     *out_of_memory = *out_of_memory || !report_pin(run, id, pin);
@@ -317,9 +328,6 @@ static runtime_switch stayed_meanwhile(runtime_install_run *run) {
 
 static runtime_switch replace_locked(runtime_install_run *run, cJSON *set, const cJSON *unfinished) {
     cJSON *refusal = NULL;
-    if (!runtime_is_quiet_for(run, set, &refusal)) {
-        return stayed(run, refusal);
-    }
     int adopted = adopt_added(run, set);
     if (adopted == 0) {
         return stayed_meanwhile(run);
@@ -328,7 +336,7 @@ static runtime_switch replace_locked(runtime_install_run *run, cJSON *set, const
         !runtime_add_owned(run->draft, "unfinished", cJSON_Duplicate(unfinished, 1))) {
         return RUNTIME_SWITCH_OUT_OF_MEMORY;
     }
-    return replaced(run, run->draft);
+    return runtime_is_quiet_for(run, set, &refusal) ? replaced(run, run->draft) : stayed(run, refusal);
 }
 
 /** Whether set still holds every host and library the draft was started from, so that what is added runs in them. */
@@ -363,13 +371,24 @@ static runtime_switch extend_locked(runtime_install_run *run, cJSON *set, const 
     return add_stored(run, set) ? replaced(run, set) : RUNTIME_SWITCH_OUT_OF_MEMORY;
 }
 
+/** Keeps a copy of the record that cannot be read, so that nobody loses what only it said, then does step. */
+static runtime_switch replace_unreadable(runtime_install_run *run, const cJSON *unfinished, locked_switch step) {
+    spisor_status kept = runtime_keep_unreadable_set(run->cache);
+    return kept == SPISOR_OUT_OF_MEMORY ? RUNTIME_SWITCH_OUT_OF_MEMORY
+           : kept != SPISOR_OK          ? stayed(run, runtime_unreadable_set_refusal(run->cache))
+                                        : step(run, NULL, unfinished);
+}
+
 static runtime_switch switch_in_lock(runtime_install_run *run, const cJSON *unfinished, locked_switch step) {
-    int out_of_memory = 0;
     int whole = is_whole(run);
-    cJSON *set = whole == 1 ? runtime_read_active_set(run->cache, &out_of_memory) : NULL;
-    runtime_switch outcome = whole < 0 || out_of_memory ? RUNTIME_SWITCH_OUT_OF_MEMORY
-                             : whole == 0               ? stayed_incomplete(run)
-                                                        : step(run, set, unfinished);
+    if (whole != 1) {
+        return whole < 0 ? RUNTIME_SWITCH_OUT_OF_MEMORY : stayed_incomplete(run);
+    }
+    cJSON *set = NULL;
+    runtime_set_presence presence = runtime_open_active_set(run->cache, &set);
+    runtime_switch outcome = presence == RUNTIME_SET_OUT_OF_MEMORY ? RUNTIME_SWITCH_OUT_OF_MEMORY
+                             : presence == RUNTIME_SET_UNREADABLE  ? replace_unreadable(run, unfinished, step)
+                                                                   : step(run, set, unfinished);
     cJSON_Delete(set);
     return outcome;
 }

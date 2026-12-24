@@ -134,6 +134,9 @@ void host_start_own_run(own_run *run, const host_context *context) {
 
 int host_is_own_run_current(const own_run *run, cJSON **refusal) {
     int out_of_memory = 0;
+    if (!runtime_is_set_usable(run->context->cache, refusal)) {
+        return 0;
+    }
     cJSON *set = run->version == NULL ? NULL : runtime_read_active_set(run->context->cache, &out_of_memory);
     const char *installed = runtime_active_version(set, RUNTIME_ECOSYSTEM_HOST_ID);
     int current = installed == NULL || strcmp(installed, run->version) == 0;

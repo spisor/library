@@ -19,8 +19,29 @@
  * the first two members keep their shape.
  */
 
-/** The record; NULL when there is none that is an object, and NULL with *out_of_memory set when memory runs out. */
+/** What a look at the record found. */
+typedef enum runtime_set_presence {
+    RUNTIME_SET_ABSENT,
+    RUNTIME_SET_READ,
+    /** It stands there and is held, broken, or of a shape this version does not know. */
+    RUNTIME_SET_UNREADABLE,
+    RUNTIME_SET_OUT_OF_MEMORY
+} runtime_set_presence;
+
+/** The record in *set, NULL unless it was READ. */
+runtime_set_presence runtime_open_active_set(const char *cache, cJSON **set);
+
+/** The record; NULL when there is none it can read, and NULL with *out_of_memory set when memory runs out. */
 cJSON *runtime_read_active_set(const char *cache, int *out_of_memory);
+
+/** Why nothing runs while the record is UNREADABLE, and what mends it; NULL when memory runs out. */
+cJSON *runtime_unreadable_set_refusal(const char *cache);
+
+/** 1 unless the record is UNREADABLE, with *refusal set to why, or memory runs out, with *refusal NULL. */
+int runtime_is_set_usable(const char *cache, cJSON **refusal);
+
+/** Copies the record beside itself, as spisor-host.json.unreadable, before another takes its place. */
+spisor_status runtime_keep_unreadable_set(const char *cache);
 
 /**
  * Replaces the record at once, so a reader sees the set before or this one: 1; 0 with *problem naming the file that

@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "catalog_text.h"
+#include "host_advice.h"
 #include "sendable_text.h"
 #include "spisor/json_write.h"
 
@@ -67,8 +69,38 @@ void host_write(int to_error, const char *text) {
 
 #endif
 
+static char *(*program_to_name)(void) = NULL;
+
+void host_name_program_by(char *(*executable)(void)) {
+    program_to_name = executable;
+}
+
+/** value with every fix in it as host_name_program_by says; NULL when memory runs out. */
+static cJSON *named_fixes(const cJSON *value) {
+    char *program = program_to_name == NULL ? NULL : program_to_name();
+    cJSON *named = cJSON_Duplicate(value, 1);
+    if (named != NULL && program != NULL && !runtime_name_every_fix(named, program)) {
+        cJSON_Delete(named);
+        named = NULL;
+    }
+    spisor_memory_release(program);
+    return named;
+}
+
+char *host_shown_fix(const char *fix) {
+    if (program_to_name == NULL || !runtime_names_host(fix)) {
+        return runtime_catalog_copy(fix);
+    }
+    char *program = program_to_name();
+    char *named = program == NULL ? runtime_catalog_copy(RUNTIME_RELEASE_FIX) : runtime_named_fix(fix, program);
+    spisor_memory_release(program);
+    return named;
+}
+
 void host_print_json(const cJSON *value) {
-    char *text = spisor_json_stringify_for_terminal(value);
+    cJSON *named = named_fixes(value);
+    char *text = named == NULL ? NULL : spisor_json_stringify_for_terminal(named);
+    cJSON_Delete(named);
     if (text != NULL) {
         host_write(0, text);
         host_write(0, "\n");
@@ -105,17 +137,21 @@ char *host_printable(const char *text) {
 void host_print_refusal(const cJSON *refusal) {
     const cJSON *message = cJSON_GetObjectItemCaseSensitive(refusal, "message");
     const cJSON *fix = cJSON_GetObjectItemCaseSensitive(refusal, "fix");
+    char *named = cJSON_IsString(fix) ? host_shown_fix(fix->valuestring) : NULL;
     host_write(1, cJSON_IsString(message) ? message->valuestring : "spisor-host ran out of memory");
     host_write(1, "\nfix: ");
-    host_write(1, cJSON_IsString(fix) ? fix->valuestring : "close other programs, then run the command again");
+    host_write(1, named != NULL ? named : "close other programs, then run the command again");
     host_write(1, "\n");
+    spisor_memory_release(named);
 }
 
 void host_print_refusal_printably(const cJSON *refusal) {
     const cJSON *message = cJSON_GetObjectItemCaseSensitive(refusal, "message");
     const cJSON *fix = cJSON_GetObjectItemCaseSensitive(refusal, "fix");
     char *safe_message = cJSON_IsString(message) ? host_printable(message->valuestring) : NULL;
-    char *safe_fix = cJSON_IsString(fix) ? host_printable(fix->valuestring) : NULL;
+    char *named = cJSON_IsString(fix) ? host_shown_fix(fix->valuestring) : NULL;
+    char *safe_fix = named == NULL ? NULL : host_printable(named);
+    spisor_memory_release(named);
     host_write(1, safe_message == NULL ? "spisor-host ran out of memory" : safe_message);
     host_write(1, "\nfix: ");
     host_write(1, safe_fix == NULL ? "close other programs, then run the command again" : safe_fix);

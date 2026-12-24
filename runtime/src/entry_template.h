@@ -12,6 +12,8 @@ typedef struct runtime_entry_values {
     const char *hint;
     const char *language_host;
     const char *bundles;
+    /** What to tell the user when hint cannot be read, a sentence they can follow as it stands. */
+    const char *mend_fix;
 } runtime_entry_values;
 
 /**

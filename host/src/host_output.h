@@ -8,7 +8,7 @@
 #define HOST_EXIT_REFUSED 1
 #define HOST_EXIT_MISUSED 2
 
-#define HOST_REINSTALL_FIX "run spisor-host install --catalog <path or url> again"
+#define HOST_REINSTALL_FIX "run spisor-host update"
 
 /**
  * Writes the UTF-8 text to standard output, or to standard error when to_error is set.
@@ -27,6 +27,15 @@ void host_print_json(const cJSON *value);
  * cursor, hide the line or turn it around. NULL when memory runs out.
  */
 char *host_printable(const char *text);
+
+/**
+ * Has every fix printed from now on name spisor-host by what executable answers, freed by the caller, so that the user
+ * can run it as it stands; NULL where none is installed, which has the fix name the release's install script instead.
+ */
+void host_name_program_by(char *(*executable)(void));
+
+/** fix as the user can run it, freed, by what host_name_program_by said; NULL when memory runs out. */
+char *host_shown_fix(const char *fix);
 
 /** Prints refusal, a {message, fix}, as "<message>\nfix: <fix>" on standard error; NULL is out of memory. */
 void host_print_refusal(const cJSON *refusal);

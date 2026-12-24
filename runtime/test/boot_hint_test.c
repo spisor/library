@@ -305,16 +305,8 @@ static void it_reads_a_hint_whose_library_entry_is_not_a_version_and_directory_a
     expect_no_hint_in("{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\",\"binary\":2}}}",
                       "a binary that is no text");
     expect_no_hint_in("{\"libraries\":[]}", "libraries no object");
-    finish_base();
-}
-
-static void it_reads_a_host_that_is_no_text_as_none(void) {
-    start_base("hint-host-shape");
-    write_hint(HOST, "{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\"}},\"host\":3}");
-    catalog_answer read = read_hint(HOST);
-    expect_member_json(read.tree, "hint", "{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\"}}}",
-                       "host dropped");
-    cJSON_Delete(read.tree);
+    expect_no_hint_in("{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\"}},\"host\":3}",
+                      "a host that is no text");
     finish_base();
 }
 
@@ -560,7 +552,6 @@ int main(void) {
     it_keeps_the_recorded_host_version_when_a_write_names_none();
     it_reads_no_hint_when_there_is_none_or_it_is_not_readable_json();
     it_reads_a_hint_whose_library_entry_is_not_a_version_and_directory_as_no_hint();
-    it_reads_a_host_that_is_no_text_as_none();
     it_records_the_binary_of_each_hinted_library();
     it_names_the_binary_by_the_platform_suffix();
     it_refuses_a_library_folder_with_no_binary();

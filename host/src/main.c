@@ -6,6 +6,7 @@
 #include "cache_refusal.h"
 #include "host_commands.h"
 #include "host_output.h"
+#include "own_executable.h"
 #include "spisor/json_allocation.h"
 
 #if defined(_WIN32)
@@ -62,6 +63,7 @@ int host_run_command_line(int count, char **arguments) {
 int wmain(int count, wchar_t **wide) {
     host_take_errors_silently();
     spisor_json_use_library_allocator();
+    host_name_program_by(host_own_executable);
     char **arguments = host_utf8_arguments(count, wide);
     if (arguments == NULL) {
         return host_misuse("an argument is not valid text");
@@ -75,6 +77,7 @@ int wmain(int count, wchar_t **wide) {
 
 int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
+    host_name_program_by(host_own_executable);
     return host_run_command_line(count - 1, arguments + 1);
 }
 
