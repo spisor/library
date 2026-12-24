@@ -532,12 +532,15 @@ static int has_finished(const void *background) {
 
 static char pids[1400];
 
-/** The pid written to `name` in the pids folder, 0 until a whole one stands there. */
+/** The pid written to `name` in the pids folder, met by the start beside it; 0 until a whole one stands there. */
 static double pid_written(const char *name) {
     char *text = exists_in(pids, name) ? text_in(pids, name) : NULL;
-    double pid = text == NULL ? 0 : strtod(text, NULL);
+    char *start = NULL;
+    double pid = text == NULL ? 0 : strtod(text, &start);
+    double started = pid > 0 ? strtod(start, NULL) : 0;
     spisor_memory_release(text);
-    meet_process((long)pid);
+    CHECK(pid == 0 || started > 0);
+    meet_noted_process((long)pid, started);
     return pid;
 }
 

@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "process_alive.h"
+
 #if defined(_WIN32)
 #include <direct.h>
 #include <process.h>
@@ -32,8 +34,8 @@
  * what its standard input holds to standard error and exits 3; `tell-secret-early` does too, then writes so much filler
  * that the output kept begins inside the secret; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
- * own pid to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its pid to
- * `grandchild` there and never exiting either; any other writes nothing and exits 0.
+ * own pid and start to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its own
+ * to `grandchild` there and never exiting either; any other writes nothing and exits 0.
  */
 
 #define ACTION_ARGUMENTS 9
@@ -131,14 +133,14 @@ static int write_result(const char *path, const char *text) {
     return fclose(file) == 0 ? 0 : 2;
 }
 
-/** Writes this process's id to `name` in the folder SPISOR_FIXTURE_PIDS names. */
+/** Writes this process's id and when it started to `name` in the folder SPISOR_FIXTURE_PIDS names. */
 static void write_pid(const char *name) {
     char path[4096];
     const char *folder = getenv("SPISOR_FIXTURE_PIDS");
     snprintf(path, sizeof path, "%s/%s", folder == NULL ? "." : folder, name);
     FILE *file = fopen(path, "wb");
     if (file != NULL) {
-        fprintf(file, "%ld", process_id());
+        fprintf(file, "%ld %.17g", process_id(), runtime_process_start((double)process_id()));
         fclose(file);
     }
 }
