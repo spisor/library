@@ -69,6 +69,10 @@ function(spisor_add_fixture_languages)
             FIXTURE_LANGUAGE_SOURCE="${directory}/${stating}")
         set_target_properties(${target} PROPERTIES OUTPUT_NAME weivel-host RUNTIME_OUTPUT_DIRECTORY ${hosts}/${language}
             SPISOR_TEST_ONLY TRUE)
+        # A folder a project sets for one build type would otherwise win over the one above.
+        foreach(build_type DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+            set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY_${build_type} ${hosts}/${language})
+        endforeach()
         spisor_relocate_beside_its_libraries(${target})
         weivel_c_strict_warnings(${target})
         add_custom_command(TARGET ${target} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
