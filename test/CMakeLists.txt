@@ -20,6 +20,19 @@ if(NOT WIN32)
     target_link_libraries(temporary_name_test PRIVATE Threads::Threads)
 endif()
 
+if(SPISOR_SANITIZE)
+    add_library(unloaded_library SHARED unloaded_library.c)
+    set_target_properties(unloaded_library PROPERTIES SPISOR_TEST_ONLY TRUE)
+    spisor_strict_warnings(unloaded_library)
+    add_executable(unloaded_library_test unloaded_library_test.c)
+    target_link_libraries(unloaded_library_test PRIVATE ${CMAKE_DL_LIBS})
+    spisor_strict_warnings(unloaded_library_test)
+    target_compile_definitions(unloaded_library_test PRIVATE
+        UNLOADED_LIBRARY_PATH="$<TARGET_FILE:unloaded_library>")
+    add_dependencies(unloaded_library_test unloaded_library)
+    add_test(NAME unloaded_library_test COMMAND unloaded_library_test)
+endif()
+
 add_test(NAME public_headers_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/include -P ${CMAKE_CURRENT_SOURCE_DIR}/ascii_check.cmake)
 
