@@ -106,6 +106,11 @@ static spisor_status check_declaration(const cJSON *declaration, const char *pat
         return refuse_setting(refusal, path, declaration->string, "with an advanced that is neither true nor false",
                               "write advanced as true for a setting few users need, or leave it out");
     }
+    const cJSON *remembered = cJSON_GetObjectItemCaseSensitive(declaration, "remembered");
+    if (remembered != NULL && !cJSON_IsBool(remembered)) {
+        return refuse_setting(refusal, path, declaration->string, "with a remembered that is neither true nor false",
+                              "write remembered as true for a setting whose loss the plugin has to know of, or leave it out");
+    }
     if (layer != NULL && !(cJSON_IsString(layer) && runtime_is_settings_layer_name(layer->valuestring))) {
         return refuse_layer(refusal, path, declaration->string, layer);
     }
@@ -172,6 +177,54 @@ static int keys_overlap(const char *key, const char *other) {
 static int is_secret_declaration(const cJSON *declaration) {
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(declaration, "type"));
     return type != NULL && strcmp(type, "secret") == 0;
+}
+
+/** The setting declared remembered that `declaration`, another one, overlaps, NULL when none. */
+static const char *remembered_beside(const cJSON *settings, const cJSON *declaration) {
+    const cJSON *other;
+    cJSON_ArrayForEach(other, settings) {
+        if (other != declaration && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(other, "remembered")) &&
+            keys_overlap(declaration->string, other->string)) {
+            return other->string;
+        }
+    }
+    return NULL;
+}
+
+/** Whether a remembered setting could be told from an unset one: OK, or REFUSED saying why its loss would go unnoticed. */
+static spisor_status check_remembered(const runtime_scope_manifest *manifest, const cJSON *declaration, const char *path,
+                                      spisor_refusal *refusal) {
+    char problem[PROBLEM_BYTES];
+    const char *beside = remembered_beside(manifest->settings, declaration);
+    const cJSON *held = runtime_walk(cJSON_GetObjectItemCaseSensitive(manifest->config, "defaults"), declaration->string);
+    if (is_secret_declaration(declaration)) {
+        return refuse_setting(refusal, path, declaration->string,
+                              "as a secret that is remembered, which is kept in no settings file",
+                              "leave remembered out: the secrets store tells a secret that is missing itself");
+    }
+    if (held != NULL && !cJSON_IsNull(held)) {
+        return refuse_setting(refusal, path, declaration->string,
+                              "as remembered beside its default in config.defaults, which would hide its loss",
+                              "leave out the default, or remembered");
+    }
+    if (beside != NULL) {
+        snprintf(problem, sizeof problem, "as remembered, though it and \"%s\", which is too, lie in one another", beside);
+        return refuse_setting(refusal, path, declaration->string, problem, "declare one of the two remembered");
+    }
+    return SPISOR_OK;
+}
+
+static spisor_status check_all_remembered(const runtime_scope_manifest *manifest, const char *path, spisor_refusal *refusal) {
+    const cJSON *declaration;
+    cJSON_ArrayForEach(declaration, manifest->settings) {
+        spisor_status status = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "remembered"))
+                                   ? check_remembered(manifest, declaration, path, refusal)
+                                   : SPISOR_OK;
+        if (status != SPISOR_OK) {
+            return status;
+        }
+    }
+    return SPISOR_OK;
 }
 
 /** The declared secret setting a `setting:<key>` target overlaps, NULL when none. */
@@ -309,7 +362,10 @@ static spisor_status check_manifest(const runtime_scope_manifest *manifest, cons
     if (status == SPISOR_OK) {
         status = check_access_settings(manifest, path, refusal);
     }
-    return status == SPISOR_OK ? check_defaults(manifest, path, refusal) : status;
+    if (status == SPISOR_OK) {
+        status = check_defaults(manifest, path, refusal);
+    }
+    return status == SPISOR_OK ? check_all_remembered(manifest, path, refusal) : status;
 }
 
 static spisor_status refuse_unread(spisor_json_file_state state, const char *path, spisor_refusal *refusal) {
