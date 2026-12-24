@@ -691,7 +691,8 @@ static void an_importing_layer_that_was_replaced_says_so(void) {
     cJSON *front = front_door_started();
     double now = runtime_now_milliseconds();
     snprintf(record, sizeof record,
-             "{\"pid\": %.0f, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%.0f]}", ANOTHER_PROCESS, now, ANOTHER_PROCESS);
+             "{\"pid\": %.0f, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%.0f], \"holderStarts\": [0]}",
+             ANOTHER_PROCESS, now, ANOTHER_PROCESS);
     write_in(state, "processes/" LOADER "." LAYER_LANGUAGE ".json", record);
     started_run run = start_with(arguments, 2);
     expect_refused(&run, WEIVEL_STATUS_REFUSED, "a newer start took the place of this one", "a replaced importer");
