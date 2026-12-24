@@ -268,8 +268,10 @@ static cJSON *run_given(const cJSON *layer, const char *result, const given_inpu
     return answer;
 }
 
-static int did_fail(const cJSON *answer) {
-    return answer == NULL || cJSON_HasObjectItem(answer, "failure");
+/** Whether the run did what it was started for: one that ends with a question is run again once that was answered. */
+static int is_done(const cJSON *answer) {
+    return answer != NULL && !cJSON_HasObjectItem(answer, "failure") &&
+           !runtime_is_question(cJSON_GetObjectItemCaseSensitive(answer, "result"));
 }
 
 static runtime_action_change change_of(const runtime_child_action_request *request, const given_input *given) {
@@ -298,7 +300,7 @@ cJSON *runtime_processes_action_reach(const runtime_child_action_request *reques
     return answer;
 }
 
-/** run_given once the setting the action declares was changed, a change it added taken back when the run failed. */
+/** run_given once the setting the action declares was changed, a change it added taken back unless the run is done. */
 static cJSON *run_changing(const runtime_child_action_request *request, const cJSON *layer, const char *result,
                            const given_input *given, cJSON **refusal) {
     runtime_action_change change = change_of(request, given);
@@ -306,7 +308,7 @@ static cJSON *run_changing(const runtime_child_action_request *request, const cJ
         return NULL;
     }
     cJSON *answer = run_given(layer, result, given, request->cancel, refusal);
-    if (did_fail(answer)) {
+    if (!is_done(answer)) {
         runtime_undo_action_change(&change);
     }
     return answer;

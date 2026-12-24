@@ -32,7 +32,7 @@
  * RUNTIME_RUN_OUTPUT_LIMIT, then filler, an invalid byte, a NUL and its error last, and exits 5; `take-secret` adds
  * what its standard input holds to the report as `handed` and writes "taken" to the result path; `tell-secret` writes
  * what its standard input holds to standard error and exits 3; `tell-secret-early` does too, then writes so much filler
- * that the output kept begins inside the secret; `crash` exits as an
+ * that the output kept begins inside the secret; `ask-place` asks for `tags` when its input holds none; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
  * own pid and start to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its own
  * to `grandchild` there and never exiting either; any other writes nothing and exits 0.
@@ -225,6 +225,10 @@ int main(int count, char **arguments) {
     if (strcmp(action, "take-secret") == 0 || strcmp(action, "add-place") == 0 ||
         strcmp(action, "remove-place") == 0) {
         return write_result(result, "\"taken\"");
+    }
+    if (strcmp(action, "ask-place") == 0) {
+        const char *asks = strstr(arguments[7], "\"tags\"") == NULL ? "{\"ask\":{\"input\":\"tags\",\"say\":\"which?\"}}" : "{}";
+        return write_result(result, asks);
     }
     if (strcmp(action, "tell-secret") == 0 || strcmp(action, "tell-secret-place") == 0) {
         fprintf(stderr, "refused %s\n", handed());

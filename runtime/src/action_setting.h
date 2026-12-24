@@ -39,9 +39,12 @@ int runtime_action_reach(const runtime_action_change *change, char **reach, cJSO
 int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal);
 
 /**
- * Takes back what an `add` put in, for an action whose call failed; a `remove` is left as it is, since its call only
+ * Takes back what an `add` put in, for an action whose call failed or asks for more before it can finish; a `remove` is left as it is, since its call only
  * follows it. What refuses is left too: the record stands in the list for the user to see and remove.
  */
 void runtime_undo_action_change(const runtime_action_change *change);
+
+/** Whether what an action answered asks its user for one more input, {"ask": {...}}. */
+int runtime_is_question(const cJSON *answered);
 
 #endif
