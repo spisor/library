@@ -29,7 +29,6 @@
 #include "session_repairs.h"
 #include "spisor/file.h"
 
-#define LOCK_EXTENSION ".launch.lock"
 #define POLL_MILLISECONDS 10
 /** How long a launch gives layers that run without having said so to say it, as they do once a machine woke. */
 #define WAKING_MILLISECONDS 3000.0
@@ -134,7 +133,7 @@ static spisor_status take_lock(launch_session *session, const char *path, double
 spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal) {
     char *problem = NULL;
     char *folder = runtime_processes_folder(session->context->state);
-    char *path = runtime_holders_path(session->context->state, session->loader_id, LOCK_EXTENSION, &problem);
+    char *path = runtime_holders_path(session->context->state, session->loader_id, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
     spisor_lock *lock = NULL;
     spisor_status status = folder == NULL || path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
     if (status == SPISOR_OK) {

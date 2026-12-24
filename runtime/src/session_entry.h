@@ -11,7 +11,8 @@
  * The secret that lets a session's own windows in at a front door that asks for one: 64 random hexadecimal digits in
  * `<state>/wire/<host_id>.entry`, which only the user may read (runtime_make_users_folder). It is one for all windows of a
  * session, since they share a front door, and stays through every start of that one. `<state>/wire/<host_id>.entries-before`
- * holds those of the last sessions, one after the other, the latest first.
+ * holds those of the last sessions, one after the other, the latest first. Neither states a format: what is no such run of
+ * digits is taken for none and written over, so a secret of another form needs a file of another name.
  *
  * @implNote Never kept in the ready record, which is no private file, nor printed: who needs the address for people reads
  * it without the secret.

@@ -232,13 +232,18 @@ cJSON *runtime_running_hosts(const char *state, double now) {
     return running;
 }
 
-spisor_status runtime_remove_run_records(const char *state, const char *host_id) {
+int runtime_has_newer_run(const char *state, const char *host_id) {
     int has_newer = 0;
     cJSON *runs = cJSON_CreateArray();
     int read = runs != NULL && add_host_runs(runs, state, host_id, runtime_now_milliseconds(), &has_newer);
     cJSON_Delete(runs);
-    if (!read || has_newer) {
-        return read ? SPISOR_REFUSED : SPISOR_OUT_OF_MEMORY;
+    return read ? has_newer : -1;
+}
+
+spisor_status runtime_remove_run_records(const char *state, const char *host_id) {
+    int has_newer = runtime_has_newer_run(state, host_id);
+    if (has_newer != 0) {
+        return has_newer > 0 ? SPISOR_REFUSED : SPISOR_OUT_OF_MEMORY;
     }
     char *folder = runs_folder(state, host_id);
     spisor_status removed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(folder);

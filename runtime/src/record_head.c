@@ -14,7 +14,7 @@
 #include "node_json_file.h"
 #include "process_alive.h"
 
-#define NEWER_SESSION_FIX "close its windows, or update, then start again; nothing was changed"
+#define NEWER_SESSION_FIX "close its windows, or update, then try again; nothing was changed"
 
 int runtime_add_record_head(cJSON *record, double pid, double started) {
     int added = cJSON_AddNumberToObject(record, "format", RUNTIME_KEPT_FORMAT) != NULL &&
@@ -64,7 +64,7 @@ static int is_newer_record_at(const char *folder, const char *name, int *out_of_
     return is_newer;
 }
 
-static cJSON *newer_session_refusal(const char *host_id) {
+cJSON *runtime_newer_session_refusal(const char *host_id) {
     const char *parts[3] = {"a newer version of ", host_id, " is running, whose session this one does not understand"};
     return runtime_cache_refusal(parts, 3, NEWER_SESSION_FIX);
 }
@@ -83,6 +83,6 @@ int runtime_is_newer_session_running(const char *state, const char *host_id, cJS
     }
     cJSON_Delete(names);
     spisor_memory_release(folder);
-    *refusal = is_newer ? newer_session_refusal(host_id) : NULL;
+    *refusal = is_newer ? runtime_newer_session_refusal(host_id) : NULL;
     return out_of_memory || (is_newer && *refusal == NULL) ? -1 : is_newer;
 }

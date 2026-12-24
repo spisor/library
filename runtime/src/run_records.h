@@ -60,6 +60,9 @@ cJSON *runtime_live_runs(const char *state, double now, int *has_newer);
 /** The ids of the hosts a live start runs, as runtime_live_runs reads the records; NULL when memory runs out. */
 cJSON *runtime_running_hosts(const char *state, double now);
 
+/** Whether a newer version's start of host_id runs; -1 when memory runs out. */
+int runtime_has_newer_run(const char *state, const char *host_id);
+
 /** Deletes every run record of host_id; a host with none counts as removed. REFUSED, or OUT_OF_MEMORY. */
 spisor_status runtime_remove_run_records(const char *state, const char *host_id);
 

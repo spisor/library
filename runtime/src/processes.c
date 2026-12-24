@@ -13,6 +13,7 @@
 #include "holders_lock.h"
 #include "json_service.h"
 #include "kept_file.h"
+#include "record_head.h"
 #include "session_layers.h"
 #include "paths.h"
 #include "processes_holders.h"
@@ -75,7 +76,7 @@ static cJSON *lock_refusal(const char *lock) {
 static cJSON *locked_step(const char *state, const char *host_id, double now, const char *path,
                           runtime_holders_step step, const void *context, cJSON **refusal) {
     char *problem = NULL;
-    char *lock = runtime_holders_path(state, host_id, ".lock", &problem);
+    char *lock = runtime_holders_path(state, host_id, RUNTIME_HOLDERS_LOCK_EXTENSION, &problem);
     runtime_holders_guard *guard = NULL;
     spisor_status locked = lock == NULL ? SPISOR_OUT_OF_MEMORY : runtime_lock_holders(lock, now, &guard);
     if (locked != SPISOR_OK) {

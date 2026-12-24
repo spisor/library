@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "cache_folders.h"
 #include "catalog_call.h"
 #include "directory_tree.h"
 #include "file_times.h"
@@ -36,6 +37,26 @@
 #define HOST "head-host"
 /** Past every process id a system gives. */
 #define NO_PROCESS 4194304001.0
+
+/** path is under STATE at place, or in that folder where place ends as one, as a JSON file. */
+static void expect_place(const char *path, const char *place, const char *label) {
+    char expected[1024];
+    size_t length = (size_t)snprintf(expected, sizeof expected, "%s%s", STATE, place);
+    int is_folder = expected[length - 1] == '/';
+    char plain[1024];
+    snprintf(plain, sizeof plain, "%s", path == NULL ? "" : path);
+    for (char *each = plain; *each != 0; each++) {
+        *each = *each == '\\' ? '/' : *each;
+    }
+    size_t whole = strlen(plain);
+    int is_there = is_folder ? strncmp(plain, expected, length) == 0 && strchr(plain + length, '/') == NULL &&
+                                   whole > length + 5 && strcmp(plain + whole - 5, ".json") == 0
+                             : strcmp(plain, expected) == 0;
+    if (!is_there) {
+        fprintf(stderr, "%s: moved to %s from %s\n", label, plain, expected);
+        check_failures++;
+    }
+}
 
 static double own_pid(void) {
     return (double)own_process_id();
@@ -112,6 +133,54 @@ static void a_newer_record_counts_while_its_process_runs(void) {
     expect_judged("{\"pid\":%.0f,\"started\":%.0f}", own_pid(), started, 0, "one that states no format");
     CHECK(!runtime_is_newer_running(NULL));
 }
+
+/** Where every other version looks for the records and their locks: a path that changes here parts this one from them. */
+static void the_records_and_their_locks_stay_where_every_version_looks(void) {
+    static const struct {
+        const char *id;
+        const char *extension;
+        const char *path;
+    } PLACES[] = {
+        {HOST, RUNTIME_JSON_EXTENSION, "/processes/head-host.json"},
+        {HOST ".c", RUNTIME_JSON_EXTENSION, "/processes/head-host.c.json"},
+        {HOST, RUNTIME_LAUNCH_LOCK_EXTENSION, "/processes/head-host.launch.lock"},
+        {HOST, RUNTIME_HOLDERS_LOCK_EXTENSION, "/processes/head-host.lock"},
+    };
+    for (size_t index = 0; index < sizeof PLACES / sizeof PLACES[0]; index++) {
+        char *problem = NULL;
+        char *path = runtime_holders_path(STATE, PLACES[index].id, PLACES[index].extension, &problem);
+        expect_place(path, PLACES[index].path, PLACES[index].path);
+        spisor_memory_release(problem);
+        spisor_memory_release(path);
+    }
+    start_empty_directory(STATE);
+    cJSON *refusal = NULL;
+    runtime_processes_publication publication = {STATE, HOST, own_pid(), NULL, NULL, NULL, 0, NULL, NULL, 0, 0};
+    CHECK(runtime_processes_ready(&publication, &refusal));
+    CHECK(spisor_probe_file(STATE "/processes/head-host.ready.json") == SPISOR_FILE_PRESENT);
+    int out_of_memory = 0;
+    spisor_prepared_path removal;
+    cJSON *run = parsed("{\"a\": \"1.0.0\"}");
+    char *record = runtime_record_run(STATE, HOST, run, 5000, &removal, &out_of_memory);
+    char *hold = runtime_hold_path(STATE);
+    expect_place(record, "/bundles/runs/head-host/", "a run record");
+    expect_place(hold, "/bundles/installs/", "an install's hold");
+    spisor_release_prepared_path(&removal);
+    spisor_memory_release(hold);
+    spisor_memory_release(record);
+    cJSON_Delete(run);
+    runtime_remove_tree(STATE);
+}
+
+#if defined(_WIN32) || defined(__APPLE__)
+#define DAY_MILLISECONDS 86400000.0
+
+/** @implNote Linux counts from the system's own start, so nothing there tells the count from outside. */
+static void a_process_s_start_is_counted_in_microseconds_since_1970(void) {
+    double age = runtime_now_milliseconds() - runtime_process_start(own_pid()) / 1000.0;
+    CHECK(age > -1000 && age < DAY_MILLISECONDS);
+}
+#endif
 
 static void put(const char *path, const char *text) {
     CHECK(spisor_make_directories(STATE "/processes") == SPISOR_OK);
@@ -191,6 +260,10 @@ static void what_a_gone_newer_process_left_blocks_nobody(void) {
 
 int main(void) {
     every_record_of_a_running_process_begins_with_the_head();
+    the_records_and_their_locks_stay_where_every_version_looks();
+#if defined(_WIN32) || defined(__APPLE__)
+    a_process_s_start_is_counted_in_microseconds_since_1970();
+#endif
     a_newer_record_counts_while_its_process_runs();
     a_newer_session_is_that_of_the_loader_alone();
     a_record_left_empty_or_cut_off_blocks_nobody();

@@ -41,6 +41,9 @@ typedef int (*runtime_hosts_before_forget)(const cJSON *answer, void *context);
  * every change the host recorded, then deletes its references file, its run records and its holders
  * file, then calls before_forget, when not NULL, with context, then forgets its registration.
  *
+ * Refused with every file as it was while a newer version runs the host or keeps its versions, which is judged under the
+ * lock no launch of the host gets past until the removal is over.
+ *
  * @implNote Each step runs only after the one before succeeded and a refusal stops there, so a reversal
  * that fails leaves the registration, and with it the record of what is left to undo, for another
  * attempt; the registration goes last, so a failure before it leaves everything for the next attempt.

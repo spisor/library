@@ -18,11 +18,28 @@
  *
  * A file that is empty or cut off is no record at all.
  *
+ * `started` is, on Windows and macOS, microseconds since 1970, and on Linux the clock ticks since the system started that
+ * `/proc/<pid>/stat` states, with a mark of that start above them (process_alive.c).
+ *
+ * As frozen as the head is where an older version looks for these records and what keeps one from changing while it does,
+ * since it finds nothing that moved and says nothing of it:
+ *
+ * - each is one JSON object in a file of its own, at `<state>/processes/<id>.json` for who holds a run,
+ *   `<state>/processes/<id>.ready.json` for its being ready, `<state>/bundles/runs/<host id>/<name>.json` for what a start
+ *   runs, and `<state>/bundles/installs/<name>.json` for what an install keeps;
+ * - `<id>` is the loader's id for its front door, and `<loader id>.<language>` for another layer, the language without a dot;
+ * - `<state>/processes/<loader id>.launch.lock`, an operating system's lock on the open file (spisor/lock.h), is held by
+ *   who starts a loader's layers or removes the loader, and `<state>/processes/<id>.lock` (holders_lock.h) by who changes
+ *   the record of who holds a run.
+ *
  * What a version does with a record of a newer format follows from the head alone. While the process runs, the record is
  * kept as it is, and a launch beside it refuses to start. Once it is gone the record is stale like one of its own: it
  * blocks nobody and is written over or deleted where a stale one is. That is the one exception to never deleting what a
  * newer version wrote.
  */
+
+#define RUNTIME_LAUNCH_LOCK_EXTENSION ".launch.lock"
+#define RUNTIME_HOLDERS_LOCK_EXTENSION ".lock"
 
 /** Adds the head to a record that is still empty, started 0 or NaN for not known; 0 when memory runs out. */
 int runtime_add_record_head(cJSON *record, double pid, double started);
@@ -41,5 +58,8 @@ cJSON *runtime_record_head_of(const cJSON *record);
  * *refusal then saying so and what helps; -1 when memory runs out.
  */
 int runtime_is_newer_session_running(const char *state, const char *host_id, cJSON **refusal);
+
+/** That a newer version runs host_id, and what helps; NULL when memory runs out. */
+cJSON *runtime_newer_session_refusal(const char *host_id);
 
 #endif
