@@ -285,9 +285,20 @@ static int reach_of_removal(const runtime_action_change *change, const cJSON *se
     return 1;
 }
 
+int runtime_is_change_for_the_run(const runtime_action_change *change) {
+    const cJSON *until = member(runtime_action_setting(change->description, change->action), "until");
+    return until != NULL && member(change->input, runtime_json_text(until, "input")) == NULL;
+}
+
+/** The setting the change is made in. */
+static const char *changed_key(const runtime_action_change *change) {
+    const cJSON *setting = runtime_action_setting(change->description, change->action);
+    return runtime_json_text(runtime_is_change_for_the_run(change) ? member(setting, "until") : setting, "key");
+}
+
 int runtime_action_reach(const runtime_action_change *change, char **reach, cJSON **refusal) {
     const cJSON *setting = runtime_action_setting(change->description, change->action);
-    const char *key = runtime_json_text(setting, "key");
+    const char *key = changed_key(change);
     const cJSON *add = member(setting, "add");
     setting_place place;
     *reach = NULL;
@@ -335,15 +346,8 @@ int runtime_is_question(const cJSON *answered) {
     return cJSON_IsObject(member(answered, "ask"));
 }
 
-int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal) {
-    const cJSON *setting = runtime_action_setting(change->description, change->action);
+static int change_for_good(const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
     setting_place place;
-    if (setting != NULL && !is_approved(change, refusal)) {
-        return 0;
-    }
-    if (setting == NULL) {
-        return 1;
-    }
     if (!open_place(change, runtime_json_text(setting, "key"), &place, refusal)) {
         return 0;
     }
@@ -354,12 +358,55 @@ int runtime_make_action_change(const runtime_action_change *change, cJSON **refu
     return made;
 }
 
+/** Whether the record could be added to the list it is meant for, so nobody answers a question for nothing. */
+static int could_add(const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
+    setting_place place;
+    if (!open_place(change, runtime_json_text(setting, "key"), &place, refusal)) {
+        return 0;
+    }
+    cJSON *list = read_list(&place, refusal);
+    int could = list != NULL && change_list(list, change, setting, refusal);
+    cJSON_Delete(list);
+    close_place(&place);
+    return could;
+}
+
+static int change_for_the_run(const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
+    const cJSON *add = member(setting, "add");
+    setting_place place;
+    if (!could_add(change, setting, refusal) || !open_place(change, changed_key(change), &place, refusal)) {
+        return 0;
+    }
+    cJSON *list = read_list(&place, refusal);
+    cJSON *name = list == NULL ? NULL : name_of(add);
+    if (name != NULL) {
+        take_out(list, name, change->input);
+    }
+    int made = name != NULL && add_record(list, change, add, refusal) && write_list(&place, list, refusal);
+    cJSON_Delete(name);
+    cJSON_Delete(list);
+    close_place(&place);
+    return made;
+}
+
+int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal) {
+    const cJSON *setting = runtime_action_setting(change->description, change->action);
+    if (setting != NULL && !is_approved(change, refusal)) {
+        return 0;
+    }
+    if (setting == NULL) {
+        return 1;
+    }
+    return runtime_is_change_for_the_run(change) ? change_for_the_run(change, setting, refusal)
+                                                 : change_for_good(change, setting, refusal);
+}
+
 void runtime_undo_action_change(const runtime_action_change *change) {
     const cJSON *setting = runtime_action_setting(change->description, change->action);
     const cJSON *add = member(setting, "add");
     cJSON *refusal = NULL;
     setting_place place;
-    if (add == NULL || !open_place(change, runtime_json_text(setting, "key"), &place, &refusal)) {
+    if (add == NULL || !open_place(change, changed_key(change), &place, &refusal)) {
         cJSON_Delete(refusal);
         return;
     }

@@ -391,6 +391,19 @@ static int add_ready_files(cJSON *files, const char *root, const cJSON *manifest
     return 1;
 }
 
+/** Whether every file of entries the manifest names could be listed; 0 with *refusal naming one that is wrong. */
+static int reads_ready_entries(cJSON *manifest, const char *path, cJSON **refusal) {
+    const char *fault = NULL;
+    if (!runtime_read_ready_entries(manifest, path)) {
+        return 0;
+    }
+    fault = runtime_ready_fault(manifest);
+    if (fault != NULL) {
+        *refusal = refused(&fault, 1, "put the file beside plugin.json, or repair it");
+    }
+    return fault == NULL;
+}
+
 int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJSON **refusal) {
     char *root = absolute(directory);
     char *path = NULL;
@@ -400,7 +413,7 @@ int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJ
                                "give plugin.json \"language\": the weivel implementation that loads the plugin, as "
                                "weivel names it",
                                refusal);
-    const char *entry = !named || !runtime_read_ready_entries(manifest, path, refusal) ? NULL : entry_of(manifest, path, refusal);
+    const char *entry = !named || !reads_ready_entries(manifest, path, refusal) ? NULL : entry_of(manifest, path, refusal);
     catalog_input input = {"plugin", NULL, NULL, NULL, entry == NULL ? NULL : cJSON_CreateObject(), NULL, NULL, NULL,
                            NULL, entry == NULL ? NULL : about_of(manifest)};
     int added = input.files != NULL && input.about != NULL && add_bundled_file(input.files, root, entry, refusal) &&

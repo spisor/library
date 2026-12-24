@@ -39,6 +39,12 @@ int runtime_action_reach(const runtime_action_change *change, char **reach, cJSO
 int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal);
 
 /**
+ * Whether the change was made for its run alone: the input its `until` names is missing, so the record went to the setting
+ * that names, replacing one a killed run left there, and is to be taken back however the run ends.
+ */
+int runtime_is_change_for_the_run(const runtime_action_change *change);
+
+/**
  * Takes back what an `add` put in, for an action whose call failed or asks for more before it can finish; a `remove` is left as it is, since its call only
  * follows it. What refuses is left too: the record stands in the list for the user to see and remove.
  */

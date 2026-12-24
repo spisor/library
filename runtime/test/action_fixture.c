@@ -123,6 +123,27 @@ static void make_parent(const char *path) {
     }
 }
 
+/** Copies the access store of plugin-stub as this run finds it to the report's path with `.store` after it. */
+static void keep_access_store(void) {
+    const char *portable = getenv("SPISOR_HOME");
+    const char *report_file = getenv("SPISOR_FIXTURE_REPORT");
+    char from[4096];
+    char to[4096];
+    char text[4096];
+    snprintf(from, sizeof from, "%s/access/plugin-stub.json", portable == NULL ? "" : portable);
+    FILE *read = fopen(from, "rb");
+    size_t length = read == NULL ? 0 : fread(text, 1, sizeof text, read);
+    snprintf(to, sizeof to, "%s.store", report_file == NULL ? "" : report_file);
+    FILE *file = report_file == NULL ? NULL : fopen(to, "wb");
+    if (file != NULL) {
+        fwrite(text, 1, length, file);
+        fclose(file);
+    }
+    if (read != NULL) {
+        fclose(read);
+    }
+}
+
 static int write_result(const char *path, const char *text) {
     make_parent(path);
     FILE *file = fopen(path, "wb");
@@ -226,7 +247,10 @@ int main(int count, char **arguments) {
         strcmp(action, "remove-place") == 0) {
         return write_result(result, "\"taken\"");
     }
-    if (strcmp(action, "ask-place") == 0) {
+    if (strcmp(action, "look-place") == 0) {
+        keep_access_store();
+    }
+    if (strcmp(action, "ask-place") == 0 || strcmp(action, "look-place") == 0) {
         const char *asks = strstr(arguments[7], "\"tags\"") == NULL ? "{\"ask\":{\"input\":\"tags\",\"say\":\"which?\"}}" : "{}";
         return write_result(result, asks);
     }

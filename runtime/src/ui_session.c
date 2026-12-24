@@ -16,7 +16,6 @@
 #include "allocation.h"
 #include "spisor/definition.h"
 #include "front_door_choices.h"
-#include "definition_support.h"
 #include "json_members.h"
 #include "ready_entries.h"
 
@@ -114,10 +113,8 @@ static spisor_status checked_description(const char *manifest, const char *home,
         request.settings = read.settings;
         status = runtime_check_scope_plugin(&request, manifest, refused);
     }
-    if (status == SPISOR_OK) {
-        cJSON *refusal = NULL;
-        status = runtime_read_ready_entries(read.manifest, manifest, &refusal) ? SPISOR_OK
-                                                                               : runtime_refuse_json(refused, refusal);
+    if (status == SPISOR_OK && !runtime_read_ready_entries(read.manifest, manifest)) {
+        status = SPISOR_OUT_OF_MEMORY;
     }
     if (status == SPISOR_OK) {
         *description = read.manifest;
@@ -279,17 +276,14 @@ static cJSON *row_of(const cJSON *rows, const char *id) {
 
 /** Adds what is ready to pick in the plugin of the manifest at path, nothing when its file is wrong; 0 out of memory. */
 static int add_ready(cJSON *row, cJSON *manifest, const char *path) {
-    cJSON *refusal = NULL;
-    int is_read = manifest == NULL || runtime_read_ready_entries(manifest, path, &refusal);
-    int out_of_memory = !is_read && refusal == NULL;
-    cJSON_Delete(refusal);
+    int is_read = manifest == NULL || runtime_read_ready_entries(manifest, path);
     cJSON *ready = is_read ? runtime_ready_list(manifest) : NULL;
     if (cJSON_GetArraySize(ready) > 0) {
         return runtime_add_owned(row, "ready", ready);
     }
-    out_of_memory = out_of_memory || (is_read && ready == NULL);
+    int is_whole = ready != NULL;
     cJSON_Delete(ready);
-    return !out_of_memory;
+    return is_whole;
 }
 
 /** Adds a row of the installed plugin at version, with the name, what it provides and what is ready to pick in it. */

@@ -741,7 +741,7 @@ apply and refused with the manifest when it has another shape:
 | `item` | the input that takes the id of the listed item the action runs on, so it is offered at each item and not on its own |
 | `states` | the states of an item it is offered for, every state when left out |
 | `ready` | what a user can pick instead of typing the inputs: `{"file", "input"}`, see below |
-| `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out; an `add` may not take the `item`, whose id is the plugin's own word |
+| `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out; an `add` may not take the `item`, whose id is the plugin's own word. `"until": {"input", "key"}` beside an `add` has the record stand in the setting `key` instead while that input is missing, for the run alone, so an action can ask about an address before anything is added and a killed run leaves nothing in the list |
 
 `setting` is there because a plugin may not write a setting that names what it may reach (an access setting): the change
 is made by `run_action` and by `spisor-host action`, on the word of the user who runs the action, before its call. An
@@ -765,9 +765,10 @@ of entries, and the input that takes the picked one's `id`:
 
 `run_action`, `action_reach` and `spisor-host action` fill the inputs in from it, so `--input service=quark` is enough on a
 command line, and a pick that is not in the file is refused. Any further member is the plugin's own. The file is read with the
-manifest wherever an action runs or is shown, and a wrong one is named; `ui.session` hands it out as `entries` in the
-action's `ready`. `spisor-host catalog build` ships it with the plugin and copies `{"action", "id", "label", "said"?}` of
-each entry to the catalog item's `ready`, so an interface offers it before the plugin is fetched, and starts nothing for it.
+manifest wherever an action runs or is shown; `ui.session` hands it out as `entries` in the action's `ready`. A wrong file
+takes the entries away and nothing else: `problem` stands there instead, and a pick is refused with it.
+`spisor-host catalog build` ships it with the plugin and copies `{"action", "id", "label", "said"?}` of each entry
+to the catalog item's `ready`, so an interface offers it before the plugin is fetched, and starts nothing for it.
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
 

@@ -37,7 +37,7 @@ cJSON *runtime_manifest_among(const char *cache, const cJSON *plugins, const cha
     const cJSON *found = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(located, "located"), 0);
     const char *manifest = runtime_json_text(found, "manifest");
     cJSON *description = manifest == NULL ? NULL : runtime_read_node_json(manifest, &out_of_memory);
-    if (description != NULL && !runtime_read_ready_entries(description, manifest, refusal)) {
+    if (description != NULL && !runtime_read_ready_entries(description, manifest)) {
         cJSON_Delete(description);
         description = NULL;
     } else if (located != NULL && description == NULL && !out_of_memory) {

@@ -329,7 +329,7 @@ static int run_changing(const host_context *context, const action_request *reque
     }
     int asks = 0;
     int code = run_action(context, request->host_id, action_arguments, in_session_host, secrets, &asks);
-    if (code != 0 || asks) {
+    if (code != 0 || asks || runtime_is_change_for_the_run(&change)) {
         runtime_undo_action_change(&change);
     }
     cJSON_free(input);
