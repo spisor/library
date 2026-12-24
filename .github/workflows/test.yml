@@ -19,46 +19,34 @@ jobs:
 
   crash:
     needs: prepare
-    runs-on: macos-latest
-    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: siblings
           path: siblings
+      - name: A small library with each kind of destructor
+        run: |
+          clang --version | head -2
+          clang -### -fsanitize=address -c small.c 2>&1 | tr ' ' '\n' | grep -i "asan\|sanitize\|destructor\|atexit" || true
+          clang -g -fsanitize=address probe.c -o probe -ldl
+          for kind in default global none; do
+            flag=; [ $kind = default ] || flag=-fsanitize-address-destructor=$kind
+            clang -g -fsanitize=address $flag -fPIC -shared small.c -o small-$kind.so || continue
+            echo "== $kind"; nm small-$kind.so | grep -i "asan" || true
+            ./probe "$PWD/small-$kind.so" || true
+          done
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON
       - run: cmake --build build -j 4 --target session_keeper_test
-      - name: Start the host again until it crashes
+      - name: Our libraries
         run: |
-          sysctl -n machdep.cpu.brand_string; sw_vers; clang --version | head -1
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null || true
-          test=$(find build -name session_keeper_test -type f -perm +111 | head -1)
-          for load in two provider; do
-            (while [ ! -e stop ]; do "$test" $load > load-$load.log 2>&1 || true; done) &
+          [ "$RUNNER_OS" = macOS ] || gcc -g -fsanitize=address probe.c -o probe -ldl
+          for library in $(find "$PWD/build" -type f \( -name "libweivel_core*" -o -name "libsession_numbers*" -o -name "libruntime.*" \) \( -name "*.dylib" -o -name "*.so*" \) | head -8); do
+            echo "== $library"; ./probe "$library" || true
           done
-          code=0
-          for round in 1 2 3 4 5 6; do
-            rm -f /tmp/images.log
-            SECONDS=0
-            "$test" again > again.log 2>&1 || code=1
-            echo "round $round: $code after $SECONDS s, runs $(grep -c 'run ends' /tmp/images.log || true)"
-            [ $code = 0 ] || break
-            [ $SECONDS -lt 3000 ] || break
-          done
-          touch stop
-          tail -c 6000 again.log
-          sleep 60
-          ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>/dev/null || true
-          tail -60 /tmp/images.log
-          for report in ~/Library/Logs/DiagnosticReports/*.ips; do echo "== $report"; cat "$report"; done
-          exit $code
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: crash
-          path: |
-            ~/Library/Logs/DiagnosticReports
-            /tmp/images.log
-            again.log
-            load-*.log
