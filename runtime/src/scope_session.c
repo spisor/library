@@ -4,8 +4,10 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "chosen_models.h"
 #include "definition_support.h"
 #include "json_members.h"
+#include "merge.h"
 #include "sendable_text.h"
 #include "session_entry.h"
 #include "session_teller.h"
@@ -198,6 +200,38 @@ static spisor_status answer_value(const cJSON *value, runtime_session_setting *a
     return status;
 }
 
+static spisor_status answer_doubt(const spisor_refusal *doubt, runtime_session_setting *answer) {
+    const char *detail = doubt->detail == NULL ? "the settings cannot be read" : doubt->detail;
+    const char *fix = doubt->fix == NULL ? "repair them" : doubt->fix;
+    size_t size = strlen(detail) + strlen(fix) + sizeof ", so ";
+    char *said = spisor_memory_allocate(size);
+    if (said == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    snprintf(said, size, "%s, so %s", detail, fix);
+    spisor_status status = fill_setting(NULL, said, answer);
+    spisor_memory_release(said);
+    return status;
+}
+
+/** Where in the setting at `key` the map at `map_key` lies: "" for the setting itself, NULL when it lies outside. */
+static const char *place_of_map(const char *key, const char *map_key) {
+    size_t length = strlen(key);
+    if (map_key == NULL || strncmp(map_key, key, length) != 0 || (map_key[length] != '.' && map_key[length] != '\0')) {
+        return NULL;
+    }
+    return map_key[length] == '.' ? map_key + length + 1 : map_key + length;
+}
+
+/** Whether `value`, the setting at request's key, should hold the models the user chose for this front door and does not. */
+static int lacks_chosen_models(const runtime_plugin_scope *scope, const runtime_config_request *request, const cJSON *value,
+                               int *out_of_memory) {
+    const char *place = place_of_map(request->key, runtime_model_map_setting(scope->manifest.manifest));
+    *out_of_memory = 0;
+    return place != NULL &&
+           runtime_are_models_missing(request, place[0] == '\0' ? value : runtime_walk(value, place), out_of_memory);
+}
+
 /** @implNote One at a time, so an older reading never replaces what a newer one saw. */
 static spisor_mutex settings_lock = SPISOR_MUTEX_INIT;
 
@@ -215,9 +249,13 @@ static spisor_status setting(runtime_plugin_scope *scope, const runtime_session_
     spisor_status status = runtime_config_sure_value(&request, &scope->settings_seen, &value, &doubt);
     spisor_mutex_unlock(&settings_lock);
     if (status == SPISOR_OK) {
-        status = answer_value(value, answer);
+        int out_of_memory;
+        int is_missing = lacks_chosen_models(scope, &request, value, &out_of_memory);
+        status = out_of_memory ? SPISOR_OUT_OF_MEMORY
+                 : is_missing  ? fill_setting(NULL, RUNTIME_MODELS_MISSING, answer)
+                               : answer_value(value, answer);
     } else if (status != SPISOR_OUT_OF_MEMORY) {
-        status = fill_setting(NULL, doubt.detail == NULL ? "the settings cannot be read" : doubt.detail, answer);
+        status = answer_doubt(&doubt, answer);
     }
     spisor_refusal_release(&doubt);
     cJSON_Delete(value);

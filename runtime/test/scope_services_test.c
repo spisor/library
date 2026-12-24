@@ -396,11 +396,11 @@ static void a_scope_asks_for_the_secret_as_the_plugin_it_is(void) {
     release_scope(&scope);
 }
 
-/** Requires what the setting `theme` is told as, or that its file is in doubt, `unread` being a part of why. */
-static void expect_setting(const runtime_session *session, const char *json, const char *unread, const char *label) {
+/** Requires what the setting at `key` is told as, or that its file is in doubt, `unread` being a part of why. */
+static void expect_setting_at(const runtime_session *session, const char *key, const char *json, const char *unread, const char *label) {
     runtime_session_setting_question question = SPISOR_INIT(runtime_session_setting_question);
     runtime_session_setting answer = SPISOR_INIT(runtime_session_setting);
-    question.key = "theme";
+    question.key = key;
     CHECK(session->setting(session->context, &question, &answer, NULL) == SPISOR_OK);
     check_text(answer.json == NULL ? "none" : answer.json, json, label);
     if ((answer.unread == NULL) != (unread == NULL) || (unread != NULL && !holds(answer.unread, unread))) {
@@ -409,6 +409,43 @@ static void expect_setting(const runtime_session *session, const char *json, con
     }
     session->release_setting(session->context, &answer);
     CHECK(answer.storage == NULL && answer.json == NULL && answer.unread == NULL);
+}
+
+static void expect_setting(const runtime_session *session, const char *json, const char *unread, const char *label) {
+    expect_setting_at(session, "theme", json, unread, label);
+}
+
+/** The note of a choice, in the settings the loader itself is switched in, outlives the file the choice was in. */
+static void a_front_door_is_told_when_the_models_its_user_chose_are_missing(void) {
+    static const char CHOSEN[] = "{\"routing\": {\"map\": {\"big\": [{\"model\": \"m\"}]}, \"port\": 1}}";
+    static const char *const EMPTIED[] = {"{\"routing\": {\"map\": {\"big\": []}, \"port\": 1}}", "{\"routing\": {\"port\": 1}}", "{}"};
+    static const char MISSING[] = "the models you chose are missing from your settings, so choose them again or start with your own login";
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    char *manifest = write_manifest(&place, "door.json", "{\"id\": \"door\", \"config\": {\"name\": \"door\"}, "
+                                                         "\"frontDoor\": {\"modelMap\": \"setting:routing.map\"}}");
+    char *file = touch_file(place.config, "door.json", "{}", 0644);
+    CHECK(remove(file) == 0);
+    CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
+    const runtime_session *session = session_of(&scope);
+    expect_setting_at(session, "routing", "none", NULL, "nothing chosen yet");
+    char *noted = touch_file(place.config, "settings.json", "{\"plugins\": {\"door\": {\"modelsChosen\": true}}}", 0644);
+    expect_setting_at(session, "routing", "none", MISSING, "the file gone before the front door started");
+    expect_setting_at(session, "routing.map", "none", MISSING, "the map itself asked for");
+    expect_setting_at(session, "routing.port", "none", NULL, "a setting beside the map");
+    expect_setting_at(session, "rout", "none", NULL, "a setting that only begins alike");
+    for (size_t index = 0; index < sizeof EMPTIED / sizeof EMPTIED[0]; index++) {
+        spisor_memory_release(touch_file(place.config, "door.json", EMPTIED[index], 0644));
+        expect_setting_at(session, "routing", "none", MISSING, EMPTIED[index]);
+    }
+    spisor_memory_release(touch_file(place.config, "door.json", CHOSEN, 0644));
+    expect_setting_at(session, "routing", "{\"map\":{\"big\":[{\"model\":\"m\"}]},\"port\":1}", NULL, "chosen again");
+    CHECK(remove(noted) == 0);
+    spisor_memory_release(touch_file(place.config, "door.json", EMPTIED[0], 0644));
+    expect_setting_at(session, "routing", "{\"map\":{\"big\":[]},\"port\":1}", NULL, "taken out, the note with it");
+    release_scope(&scope);
+    spisor_memory_release(noted);
+    spisor_memory_release(file);
+    spisor_memory_release(manifest);
 }
 
 /** @implNote A file cut short reads as nothing through `weivel.config`, which would undo what the user chose. */
@@ -425,7 +462,7 @@ static void a_scope_tells_a_setting_only_while_its_file_says_it_for_sure(void) {
     char *file = touch_file(place.config, "sure.json", "{\"theme\": {\"of\": [1, \"b\"]}}", 0644);
     expect_setting(session, "{\"of\":[1,\"b\"]}", NULL, "what the user set");
     spisor_memory_release(touch_file(place.config, "sure.json", "{\"theme\": {\"o", 0644));
-    expect_setting(session, "none", "sure.json cannot be read", "a file cut short");
+    expect_setting(session, "none", "sure.json cannot be read, so repair the file, or put it back", "a file cut short");
     spisor_memory_release(touch_file(place.config, "sure.json", "", 0644));
     expect_setting(session, "none", "sure.json cannot be read", "an empty file");
     CHECK(remove(file) == 0);
@@ -442,6 +479,7 @@ int main(void) {
     start_scope_place(&place, "scope-services", "secrets");
     a_scope_tells_what_its_session_was_to_run();
     a_scope_tells_a_setting_only_while_its_file_says_it_for_sure();
+    a_front_door_is_told_when_the_models_its_user_chose_are_missing();
     a_scope_asks_for_the_secret_as_the_plugin_it_is();
     secrets_round_trip_for_the_plugin_alone();
     secrets_refuse_what_runtime_cannot_keep();

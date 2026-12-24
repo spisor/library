@@ -1,4 +1,4 @@
-set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/log.c src/places.c src/user_home.c
+set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/chosen_models.c src/log.c src/places.c src/user_home.c
     src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
     src/changes.c
     src/hosts_lock.c src/install.c src/json_span.c src/json_style.c src/json_edit.c src/json_key_change.c

@@ -438,6 +438,12 @@ which it could not by a model's id; what it shows, and its limits, stay those of
 with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
 on stderr and never stops the application starting, and so are settings that cannot be read; only a front door declaring no `frontDoor.modelMap` is refused.
 
+**That the user chose models is noted beside the front door's switch**, `plugins.<front door>.modelsChosen` in the loader's own
+layer of the ecosystem settings, another file than the one the map is in, so a map that is lost is told from one that was never
+made. An interface notes a choice once it is stored and takes the note away before it stores that nothing is chosen; a launch
+notes a map stored in any other way. While the note stands and the map names no model, a launch warns, and `session`'s `setting`
+answers the front door the map as `unread`, saying that the chosen models are missing and the two ways on.
+
 Launch adds what else the standard's proxy declares for a session (`host/src/launch_environment.h`), each only when the
 user's environment holds no variable of that name, an empty one included, so the user's own always stands:
 
