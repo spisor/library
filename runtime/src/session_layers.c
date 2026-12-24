@@ -18,22 +18,25 @@
 #include "process_alive.h"
 #include "session_endpoint.h"
 #include "spisor/file.h"
+#include "thread.h"
 
 #define READY_EXTENSION ".ready.json"
-#define READ_ATTEMPTS 5
+/** Far past the moment another process has a file to itself, and little beside what a layer may take. */
+#define READ_MILLISECONDS 1000
 #define READ_PAUSE_MILLISECONDS 5
 
 /**
  * The JSON at path, NULL when no file is there.
  *
  * @implNote Tried again while a file stands there unread, since Windows refuses a reader for the moment another process
- * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves.
+ * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves, or left
+ * running as one that had ended.
  */
 static cJSON *read_replaced(const char *path, int *out_of_memory) {
+    double until = runtime_clock_milliseconds() + READ_MILLISECONDS;
     cJSON *read = runtime_read_node_json(path, out_of_memory);
-    for (int attempt = 1; read == NULL && !*out_of_memory && attempt < READ_ATTEMPTS &&
-                          spisor_probe_file(path) != SPISOR_FILE_MISSING;
-         attempt++) {
+    while (read == NULL && !*out_of_memory && runtime_clock_milliseconds() < until &&
+           spisor_probe_file(path) != SPISOR_FILE_MISSING) {
         runtime_pause_milliseconds(READ_PAUSE_MILLISECONDS);
         read = runtime_read_node_json(path, out_of_memory);
     }

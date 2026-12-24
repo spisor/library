@@ -16,6 +16,7 @@
 #include "directory_tree.h"
 #include "file_times.h"
 #include "layer_look.h"
+#include "pause.h"
 #include "process_alive.h"
 #include "processes_ready.h"
 #include "scratch_directory.h"
@@ -37,6 +38,7 @@
 #define NOW 1000000.0
 #define NEVER_AN_ID 4294967295.0
 #define LOOKS 3000
+#define UNREAD_MILLISECONDS 300
 #define LOOKING_MILLISECONDS 10000
 /** How long the looks go on until they met the layer both with and without its record. */
 #define BOTH_MILLISECONDS 60000
@@ -310,6 +312,40 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void)
     runtime_remove_tree(state);
 }
 
+/** Has the record that stands there half written be whole after a while. */
+static void write_whole_later(void *state) {
+    cJSON *refusal = NULL;
+    double own = (double)current_process_id();
+    runtime_processes_publication planned = {.state = state, .host_id = "layer", .pid = own, .planned = 1};
+    runtime_pause_milliseconds(UNREAD_MILLISECONDS);
+    CHECK(runtime_processes_ready(&planned, &refusal));
+    cJSON_Delete(refusal);
+}
+
+/** Taken for none that runs, it would count as ended and be left running. */
+static void a_record_that_cannot_be_read_for_a_moment_is_read_again(void) {
+    static char state[] = RUNTIME_SCRATCH_PATH "/unread-record";
+    static const char half[] = "{";
+    char holders[256];
+    double own = (double)current_process_id();
+    runtime_thread writer;
+    runtime_layer_look look;
+    start_empty_directory(state);
+    start_empty_directory(RUNTIME_SCRATCH_PATH "/unread-record/processes");
+    snprintf(holders, sizeof holders, "{\"pid\":%.0f,\"aliveAt\":1,\"holders\":[%.0f],\"processStart\":%.17g}", own, own,
+             runtime_process_start(own));
+    CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/unread-record/processes/layer.json", (const uint8_t *)holders,
+                              strlen(holders)) == SPISOR_OK);
+    CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/unread-record/processes/layer.ready.json", (const uint8_t *)half,
+                              strlen(half)) == SPISOR_OK);
+    CHECK(runtime_thread_start(&writer, write_whole_later, state));
+    CHECK(runtime_look_at_layer(state, "layer", &look));
+    CHECK(look.life == LAYER_STARTING && look.record != NULL && look.pid == own);
+    runtime_end_look(&look);
+    runtime_thread_join(&writer);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
     ends_are_counted_within_their_span();
     misses_are_counted_until_the_layer_serves();
@@ -322,5 +358,6 @@ int main(void) {
     what_an_ended_run_left_goes_with_its_endpoint();
     a_window_is_noted_only_with_its_start();
     a_layer_is_known_by_its_start_while_it_writes_its_first_record();
+    a_record_that_cannot_be_read_for_a_moment_is_read_again();
     return check_summary("session_repairs_test");
 }
