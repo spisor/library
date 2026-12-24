@@ -144,13 +144,29 @@ int host_refused_for_silence(const runtime_layer_look *look) {
             cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(session, "unasked")) > 0);
 }
 
+/** Whether front, which connects to layer, was still starting when the launch's time ran out. */
+static int is_waited_out(const launch_session *session, const cJSON *layer, const runtime_layer_look *front) {
+    runtime_session_place place = host_session_place(session);
+    int out_of_memory = 0;
+    if (session->unready == 0 || front->life != LAYER_STARTING || front->pid != session->unready) {
+        return 0;
+    }
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    const cJSON *connected = cJSON_GetObjectItemCaseSensitive(front->record, "session");
+    int waited = names(cJSON_GetObjectItemCaseSensitive(connected, "imports"), session_endpoint(wire, language_of(layer)));
+    cJSON_Delete(wire);
+    return waited;
+}
+
 layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const runtime_layer_look *look) {
     runtime_layer_look front;
     int looked = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &front);
-    int refused = looked && look->life == LAYER_READY && runtime_json_text(front.record, "refused") != NULL;
+    int got_ready = looked && (look->life == LAYER_READY || look->life == LAYER_SILENT);
+    int refused = got_ready && runtime_json_text(front.record, "refused") != NULL;
     const cJSON *told = refused ? cJSON_GetObjectItemCaseSensitive(front.record, "session") : NULL;
     layer_silence silence = names_run(told, "unreached", layer, look) ? LAYER_UNREACHED
                             : names_run(told, "unasked", layer, look) ? LAYER_UNASKED
+                            : got_ready && is_waited_out(session, layer, &front) ? LAYER_UNASKED
                                                                       : LAYER_ANSWERED;
     runtime_end_look(&front);
     return silence;

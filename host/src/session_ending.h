@@ -28,7 +28,10 @@ typedef enum layer_silence {
     LAYER_ANSWERED,
     /** That run took no connection, or listed nothing in time: left out and asked again, it is ended the second time. */
     LAYER_UNREACHED,
-    /** The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it. */
+    /**
+     * The front door had no thread or memory to ask with, or still waited for an answer when the launch's time ran out,
+     * which may be its own doing: the layer is left out and asked again, and never ended for it.
+     */
     LAYER_UNASKED
 } layer_silence;
 
