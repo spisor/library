@@ -7,6 +7,7 @@
 #include "atomic.h"
 #include "child_process.h"
 #include "known_process.h"
+#include "pause.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
 #include "spisor/lock.h"
@@ -406,6 +407,26 @@ static void a_record_waits_in_a_setting_of_its_own_until_its_last_input_is_given
     expect_places("[{\"id\":\"mine\",\"url\":\"https://a.test\",\"tags\":[\"x\"]}]", "the places after its answer");
     CHECK(runs_with("look-place", LOOK, "already one called mine"));
     expect_stored("asked", "[]", "what is asked about after a refusal");
+    finish_base();
+}
+
+static void let_go_soon(void *argument) {
+    runtime_pause_milliseconds(300);
+    spisor_unlock(argument);
+}
+
+/** Every run of a plugin looks for what a killed one left, and holds the lock of the question for that instant. */
+static void a_question_waits_for_a_run_that_only_looks(void) {
+    spisor_lock *looking = NULL;
+    runtime_thread thread;
+    start_child_world("setting-look");
+    write_in(state, "asking/" PLUGIN ".lock", "");
+    char path[4096];
+    snprintf(path, sizeof path, "%s/asking/" PLUGIN ".lock", state);
+    CHECK(spisor_lock_file(path, &looking) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, let_go_soon, looking));
+    CHECK(runs_with("look-place", LOOK, NULL));
+    runtime_thread_join(&thread);
     finish_base();
 }
 
@@ -1048,6 +1069,7 @@ int main(int count, char **arguments) {
     an_action_that_fails_takes_back_what_it_added();
     an_action_that_asks_for_more_takes_back_what_it_added();
     a_record_waits_in_a_setting_of_its_own_until_its_last_input_is_given();
+    a_question_waits_for_a_run_that_only_looks();
     what_a_killed_run_left_waiting_goes_and_what_a_live_one_has_stays();
     a_picked_entry_gives_the_inputs_the_user_did_not();
     a_pick_that_is_none_or_leaves_an_input_open_is_refused();
