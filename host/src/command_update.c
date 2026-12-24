@@ -1,7 +1,9 @@
+#include "active_set.h"
 #include "allocation.h"
 #include "catalog_time.h"
 #include "file_times.h"
 #include "host_commands.h"
+#include "host_advice.h"
 #include "host_context.h"
 #include "host_definition.h"
 #include "host_output.h"
@@ -27,12 +29,25 @@ static cJSON *recorded_sources(const host_context *context, cJSON **refusal) {
     return sources;
 }
 
+static int has_set(const host_context *context) {
+    cJSON *set = NULL;
+    runtime_set_presence presence = runtime_open_active_set(context->cache, &set);
+    cJSON_Delete(set);
+    return presence == RUNTIME_SET_READ || presence == RUNTIME_SET_OUT_OF_MEMORY;
+}
+
 /** Installs what the recorded sources list now, as one set; *report is NULL when there are none. 0 when refused. */
 static int install_listed(const host_context *context, cJSON **report, cJSON **refusal) {
     cJSON *sources = recorded_sources(context, refusal);
     host_ecosystem_call call = {context->portable, context->state, context->cache, context->environment, sources,
                                 NULL, NULL, NULL};
     int is_listed = cJSON_GetArraySize(sources) > 0;
+    if (sources != NULL && !is_listed && !has_set(context)) {
+        const char *parts[1] = {"nothing says what is installed, and no catalog is recorded to install it from"};
+        *refusal = host_refusal_of(parts, 1, RUNTIME_RELEASE_FIX);
+        cJSON_Delete(sources);
+        return 0;
+    }
     *report = is_listed ? host_install_ecosystem(&call, refusal) : NULL;
     int installed = sources != NULL && (!is_listed || *report != NULL);
     cJSON_Delete(sources);

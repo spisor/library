@@ -455,6 +455,9 @@ main() {
   require_tools
   resolve_platform
   resolve_cache
+  # A spisor-host before 0.2.0 records a window only once it is up, so one opened in the last moment is not found.
+  [ ! -f "$CACHE/hosts/$HOST_ID.json" ] ||
+    progress 'close every window of the applications spisor runs in, and open none until this has ended'
   fetch_host
   remove_temporaries
   INDEX=''

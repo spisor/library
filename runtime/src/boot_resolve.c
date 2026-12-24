@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_hint.h"
 #include "cache_folders.h"
 #include "cache_marker.h"
@@ -33,7 +34,7 @@ static char *hinted_version(const char *cache, const char *host_id, cJSON **refu
     const char *parts[1] = {cJSON_IsString(host) ? host->valuestring : NULL};
     char *version = parts[0] == NULL ? NULL : runtime_cache_text(parts, 1);
     cJSON_Delete(hint);
-    if (parts[0] == NULL && !out_of_memory) {
+    if (parts[0] == NULL && !out_of_memory && runtime_is_set_usable(cache, refusal)) {
         const char *message[4] = {"no host version is recorded for ", host_id, " in ", cache};
         *refusal = refused(message, 4);
     }

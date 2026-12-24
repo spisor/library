@@ -10,6 +10,7 @@
 #include "cache_place.h"
 #include "cache_refusal.h"
 #include "directory_tree.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "host_references.h"
 #include "identity.h"
@@ -310,11 +311,15 @@ int runtime_set_boot_hint(cJSON *set, const char *host_id, const cJSON *librarie
             cJSON_AddObjectToObject(set, "libraries") != NULL);
 }
 
-/** The record to change, a new one when none is there; NULL when memory runs out. */
-static cJSON *changeable_set(const char *cache) {
-    int out_of_memory = 0;
-    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
-    return set != NULL || out_of_memory ? set : cJSON_CreateObject();
+/** The record to change, a new one when none is there; NULL with *problem set when it cannot be read, or memory. */
+static cJSON *changeable_set(const char *cache, char **problem) {
+    cJSON *set = NULL;
+    runtime_set_presence presence = runtime_open_active_set(cache, &set);
+    cJSON *refusal = presence == RUNTIME_SET_UNREADABLE ? runtime_unreadable_set_refusal(cache) : NULL;
+    const char *parts[1] = {runtime_json_text(refusal, "message")};
+    *problem = refusal == NULL ? NULL : runtime_cache_text(parts, 1);
+    cJSON_Delete(refusal);
+    return presence == RUNTIME_SET_ABSENT ? cJSON_CreateObject() : set;
 }
 
 int runtime_write_boot_hint(const char *cache, const char *host_id, const cJSON *libraries, const char *host,
@@ -322,7 +327,7 @@ int runtime_write_boot_hint(const char *cache, const char *host_id, const cJSON 
     int out_of_memory = 0;
     int hintable = runtime_is_hintable(cache, host_id, problem);
     char *version = hintable ? recorded_host(cache, host_id, host, &out_of_memory) : NULL;
-    cJSON *set = !hintable || out_of_memory ? NULL : changeable_set(cache);
+    cJSON *set = !hintable || out_of_memory ? NULL : changeable_set(cache, problem);
     int written = set != NULL && runtime_set_boot_hint(set, host_id, libraries, version) &&
                   runtime_replace_active_set(cache, set, problem);
     cJSON_Delete(set);

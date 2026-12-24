@@ -3,11 +3,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set_shape.h"
 #include "allocation.h"
 #include "cache_marker.h"
 #include "cache_place.h"
 #include "cache_refusal.h"
 #include "download/sha256.h"
+#include "host_advice.h"
 #include "host_path.h"
 #include "install_run.h"
 #include "json_members.h"
@@ -25,16 +27,64 @@ char *runtime_active_set_path(const char *cache) {
     return runtime_joined_segments(segments, 3);
 }
 
-cJSON *runtime_read_active_set(const char *cache, int *out_of_memory) {
+static runtime_set_presence presence_without(const char *path) {
+    spisor_file_presence presence = spisor_probe_file(path);
+    return presence == SPISOR_FILE_OUT_OF_MEMORY ? RUNTIME_SET_OUT_OF_MEMORY
+           : presence == SPISOR_FILE_PRESENT     ? RUNTIME_SET_UNREADABLE
+                                                 : RUNTIME_SET_ABSENT;
+}
+
+runtime_set_presence runtime_open_active_set(const char *cache, cJSON **set) {
     char *path = runtime_active_set_path(cache);
-    *out_of_memory = path == NULL;
-    cJSON *set = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
-    spisor_memory_release(path);
-    if (set != NULL && !cJSON_IsObject(set)) {
-        cJSON_Delete(set);
-        set = NULL;
+    int out_of_memory = path == NULL;
+    *set = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
+    if (*set != NULL && !runtime_is_active_set(*set)) {
+        cJSON_Delete(*set);
+        *set = NULL;
     }
+    runtime_set_presence presence = out_of_memory  ? RUNTIME_SET_OUT_OF_MEMORY
+                                    : *set != NULL ? RUNTIME_SET_READ
+                                                   : presence_without(path);
+    spisor_memory_release(path);
+    return presence;
+}
+
+cJSON *runtime_read_active_set(const char *cache, int *out_of_memory) {
+    cJSON *set = NULL;
+    *out_of_memory = runtime_open_active_set(cache, &set) == RUNTIME_SET_OUT_OF_MEMORY;
     return set;
+}
+
+cJSON *runtime_unreadable_set_refusal(const char *cache) {
+    char *path = runtime_active_set_path(cache);
+    const char *parts[2] = {path, ", which records what is in use, cannot be read"};
+    cJSON *refusal = path == NULL ? NULL : runtime_cache_refusal(parts, 2, RUNTIME_MEND_FIX);
+    spisor_memory_release(path);
+    return refusal;
+}
+
+int runtime_is_set_usable(const char *cache, cJSON **refusal) {
+    cJSON *set = NULL;
+    runtime_set_presence presence = runtime_open_active_set(cache, &set);
+    cJSON_Delete(set);
+    *refusal = presence == RUNTIME_SET_UNREADABLE ? runtime_unreadable_set_refusal(cache) : NULL;
+    return presence == RUNTIME_SET_READ || presence == RUNTIME_SET_ABSENT;
+}
+
+spisor_status runtime_keep_unreadable_set(const char *cache) {
+    char *path = runtime_active_set_path(cache);
+    const char *parts[2] = {path, ".unreadable"};
+    char *copy = path == NULL ? NULL : runtime_cache_text(parts, 2);
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_OUT_OF_MEMORY;
+    uint8_t *bytes = copy == NULL ? NULL : spisor_read_file_reporting(path, &length, &outcome);
+    spisor_status kept = bytes != NULL                          ? spisor_replace_file(copy, bytes, length)
+                         : outcome == SPISOR_READ_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY
+                                                                : SPISOR_REFUSED;
+    spisor_memory_release(bytes);
+    spisor_memory_release(copy);
+    spisor_memory_release(path);
+    return kept;
 }
 
 static spisor_status write_text(const char *cache, const char *path, const char *text) {

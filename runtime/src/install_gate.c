@@ -116,7 +116,7 @@ static cJSON *running_refusal(const char *state, const cJSON *running) {
 int runtime_is_quiet_for(const runtime_install_run *run, const cJSON *set, cJSON **refusal) {
     *refusal = NULL;
     cJSON *versions = runtime_versions_in_use(set, run->state);
-    int replacing = versions != NULL && is_replacing(run, versions);
+    int replacing = versions != NULL && (set == NULL || is_replacing(run, versions));
     cJSON_Delete(versions);
     if (versions == NULL || !replacing) {
         return versions != NULL;

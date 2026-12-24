@@ -16,6 +16,8 @@ int runtime_may_install(const runtime_install_run *run, cJSON **refusal);
 /**
  * Whether run->draft may take the place of set, what is in use now or NULL, for nothing runs that boots a host or
  * library the draft holds at another version; as above. The caller holds the registry lock.
+ *
+ * @implNote Without a set nothing says what a window that is open runs, so any is in the way.
  */
 int runtime_is_quiet_for(const runtime_install_run *run, const cJSON *set, cJSON **refusal);
 

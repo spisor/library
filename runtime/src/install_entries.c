@@ -11,6 +11,7 @@
 #include "catalog_text.h"
 #include "changes.h"
 #include "entry_template.h"
+#include "host_advice.h"
 #include "hosts_lock.h"
 #include "install_support.h"
 #include "install_run.h"
@@ -49,6 +50,7 @@ typedef struct entry_context {
     char *hint;
     char *language_host;
     char *bundles;
+    char *mend_fix;
     runtime_entry_values values;
 } entry_context;
 
@@ -59,6 +61,7 @@ static void finish_context(entry_context *context) {
     spisor_memory_release(context->hint);
     spisor_memory_release(context->language_host);
     spisor_memory_release(context->bundles);
+    spisor_memory_release(context->mend_fix);
 }
 
 /**
@@ -86,11 +89,14 @@ static int start_context(entry_context *context, const entry_loader *loader) {
     context->entries = runtime_joined_segments(entries_segments, 2);
     context->entry_root = runtime_joined_segments(root_segments, 3);
     context->boot = runtime_boot_stub_path(loader->cache);
+    context->mend_fix = runtime_runnable_mend_fix(loader->cache);
     int laid_out = start_layer_paths(context, loader);
     runtime_entry_values values = {loader->home, context->entry_root, loader->id, context->boot,
-                                   RUNTIME_ECOSYSTEM_HOST_ID, context->hint, context->language_host, context->bundles};
+                                   RUNTIME_ECOSYSTEM_HOST_ID, context->hint, context->language_host, context->bundles,
+                                   context->mend_fix};
     context->values = values;
-    return laid_out && context->entries != NULL && context->entry_root != NULL && context->boot != NULL;
+    return laid_out && context->entries != NULL && context->entry_root != NULL && context->boot != NULL &&
+           context->mend_fix != NULL;
 }
 
 static int add_change(cJSON *changes, cJSON *change) {

@@ -266,7 +266,7 @@ runtime_test_with_allocator(out_of_memory_ui_session_test spisor_allocator_count
 target_link_libraries(out_of_memory_ui_session_test PRIVATE runtime_testing_objects)
 set_tests_properties(out_of_memory_ui_session_test PROPERTIES TIMEOUT 1800)
 
-foreach(name updates_test boot_hint_test boot_unlistable_test hosts_start_test hosts_layer_start_test)
+foreach(name updates_test boot_hint_test host_advice_test boot_unlistable_test hosts_start_test hosts_layer_start_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_plain_http_test_objects})
 endforeach()
 runtime_test(runtime_testing_test TEST_HOOKS ${runtime_install_plain_http_test_objects})

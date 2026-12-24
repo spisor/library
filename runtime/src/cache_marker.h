@@ -29,6 +29,13 @@ cJSON *runtime_cache_marked_hashes(const char *directory, int *out_of_memory);
 /** runtime_cache_marked_hashes, or what a RUNTIME_BOOTED_MARKER alone names of a version installed before 0.2.0. */
 cJSON *runtime_cache_installed_hashes(const char *directory, int *out_of_memory);
 
+/**
+ * Whether version of the bundle id, installed in cache, counts as such from now on: one that a spisor-host before
+ * 0.2.0 stored gets this one's marker too. 0 also when it is not installed, and with *out_of_memory set when memory
+ * runs out.
+ */
+int runtime_cache_take_over(const char *cache, const char *id, const char *version, int *out_of_memory);
+
 /** Whether key names one of the markers in any case, as Windows and macOS take .STORED.json for the same file. */
 int runtime_cache_is_marker_key(const char *key);
 

@@ -15,6 +15,7 @@
 #include "config.h"
 #include "file_times.h"
 #include "front_door_choices.h"
+#include "host_advice.h"
 #include "host_references.h"
 #include "hosts_crossings.h"
 #include "hosts_session.h"
@@ -136,7 +137,7 @@ static int is_registered_as_installed(const start_context *context, const cJSON 
     if (!same) {
         const char *parts[4] = {"the last update of ", context->argument.host_id, " is not finished: ",
                                 runtime_json_text(unfinished, "message")};
-        *refusal = runtime_cache_refusal(parts, 4, "close every window, then run spisor-host update");
+        *refusal = runtime_cache_refusal(parts, 4, RUNTIME_MEND_FIX);
     }
     cJSON_Delete(set);
     return same && !out_of_memory;
@@ -145,6 +146,9 @@ static int is_registered_as_installed(const start_context *context, const cJSON 
 /** The host's registration, once an install that was stopped is finished; NULL with *refusal set or out of memory. */
 static cJSON *finished_registration(const start_context *context, cJSON **refusal) {
     cJSON *unfinished = NULL;
+    if (!runtime_is_set_usable(context->cache, refusal)) {
+        return NULL;
+    }
     if (!runtime_finish_install(context->places, context->argument.environment, &unfinished) && unfinished == NULL) {
         return NULL;
     }

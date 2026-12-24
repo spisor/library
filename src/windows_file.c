@@ -11,8 +11,8 @@
 #include "memory_error.h"
 #include "wide_path.h"
 
-#define MOVE_ATTEMPTS 40
-#define MOVE_PAUSE_MILLISECONDS 25
+#define HELD_ATTEMPTS 40
+#define HELD_PAUSE_MILLISECONDS 25
 
 /** The handle as a C stream, which owns it; NULL with *out_of_memory set when memory ran out making it one. */
 static FILE *stream_of(HANDLE handle, int writing, int *out_of_memory) {
@@ -30,6 +30,23 @@ static FILE *stream_of(HANDLE handle, int writing, int *out_of_memory) {
     return file;
 }
 
+/**
+ * The handle of the file at path, tried for a second while another program holds it without sharing, as a scanner or a
+ * backup does for a moment.
+ */
+static HANDLE opened_retrying(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags) {
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    for (int attempt = 1; handle == INVALID_HANDLE_VALUE; attempt++) {
+        handle = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disposition,
+                             FILE_ATTRIBUTE_NORMAL | flags, NULL);
+        if (handle != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION || attempt == HELD_ATTEMPTS) {
+            break;
+        }
+        Sleep(HELD_PAUSE_MILLISECONDS);
+    }
+    return handle;
+}
+
 static FILE *open_with(const char *path, int writing, DWORD disposition, DWORD flags, int *out_of_memory) {
     *out_of_memory = 0;
     if (!spisor_is_convertible_path(path)) {
@@ -40,9 +57,7 @@ static FILE *open_with(const char *path, int writing, DWORD disposition, DWORD f
         *out_of_memory = 1;
         return NULL;
     }
-    HANDLE handle = CreateFileW(wide, writing ? GENERIC_WRITE : GENERIC_READ,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disposition,
-                                FILE_ATTRIBUTE_NORMAL | flags, NULL);
+    HANDLE handle = opened_retrying(wide, writing ? GENERIC_WRITE : GENERIC_READ, disposition, flags);
     *out_of_memory = handle == INVALID_HANDLE_VALUE && spisor_is_memory_windows_error(GetLastError());
     spisor_memory_release(wide);
     return handle == INVALID_HANDLE_VALUE ? NULL : stream_of(handle, writing, out_of_memory);
@@ -78,10 +93,10 @@ static int move_wide_retrying(const wchar_t *from, const wchar_t *to, DWORD flag
     int moved = 0;
     for (int attempt = 1; !moved; attempt++) {
         moved = MoveFileExW(from, to, flags) != 0;
-        if (moved || attempt == MOVE_ATTEMPTS || !worth_retrying(GetLastError(), to)) {
+        if (moved || attempt == HELD_ATTEMPTS || !worth_retrying(GetLastError(), to)) {
             break;
         }
-        Sleep(MOVE_PAUSE_MILLISECONDS);
+        Sleep(HELD_PAUSE_MILLISECONDS);
     }
     return moved;
 }

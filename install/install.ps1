@@ -376,7 +376,12 @@ function Initialize-Install([object[]]$Arguments) {
     $rest = @()
     if ($Arguments.Count -gt 1) { $rest = @($Arguments[1..($Arguments.Count - 1)]) }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $executable = Install-HostBuild (Resolve-Cache) $catalog (Get-PlatformKey)
+    $cache = Resolve-Cache
+    # A spisor-host before 0.2.0 records a window only once it is up, so one opened in the last moment is not found.
+    if (Test-Path -LiteralPath (Join-Path $cache "hosts\$HostId.json")) {
+        Write-Fetching 'close every window of the applications spisor runs in, and open none until this has ended'
+    }
+    $executable = Install-HostBuild $cache $catalog (Get-PlatformKey)
     return @{ Executable = $executable; Catalog = $catalog; Rest = $rest }
 }
 

@@ -615,8 +615,7 @@ static void deletes_the_boot_hint_of_the_host_and_leaves_another_hosts(void) {
     hosts_scratch place;
     fresh(&place, "hint");
     register_present(&place, HOST_ID);
-    cJSON *libraries = cJSON_CreateObject();
-    cJSON_AddStringToObject(libraries, "runtime", "0.1.0");
+    cJSON *libraries = cJSON_Parse("{\"runtime\": {\"version\": \"0.1.0\", \"directory\": \"d\"}}");
     char *problem = NULL;
     CHECK(runtime_write_boot_hint(place.cache, HOST_ID, libraries, "1.0.0", &problem));
     CHECK(runtime_write_boot_hint(place.cache, "other-host", libraries, "1.0.0", &problem));

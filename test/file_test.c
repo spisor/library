@@ -377,6 +377,17 @@ static void replaces_a_fresh_executable_held_for_a_moment_after_retrying(void) {
 
 #if defined(_WIN32)
 /** A dot segment under the extended-length prefix is taken literally, so the allocation-free form refuses one. */
+static void reads_a_file_another_program_holds_alone_for_a_moment(void) {
+    static const char *const path = SPISOR_SCRATCH_PATH "/held-for-a-moment.txt";
+    CHECK(write_fixture(path, CONTENT));
+    HANDLE held = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    HANDLE thread = CreateThread(NULL, 0, close_after_a_moment, held, 0, NULL);
+    read_back_equals(path, CONTENT);
+    CHECK(WaitForSingleObject(thread, 10000) == WAIT_OBJECT_0);
+    CloseHandle(thread);
+}
+
 static void a_long_path_holding_a_dot_segment_is_refused(void) {
     char base[400];
     char kept[500];
@@ -444,6 +455,7 @@ int main(void) {
     replace_sets_a_running_image_aside_and_takes_its_place();
     sets_two_running_images_aside_in_turn_and_removes_both_once_they_exit();
     replaces_a_fresh_executable_held_for_a_moment_after_retrying();
+    reads_a_file_another_program_holds_alone_for_a_moment();
     a_long_path_holding_a_dot_segment_is_refused();
     a_temporary_is_never_created_over_an_existing_file();
 #endif

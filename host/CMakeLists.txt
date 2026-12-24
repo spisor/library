@@ -81,9 +81,12 @@ if(WIN32)
 else()
     set(host_boot_platform_sources src/child_posix.c)
 endif()
-set(host_boot_runtime_sources active_set.c alive_stamp.c boot.c boot_hint.c boot_resolve.c cache_folders.c cache_marker.c cache_place.c cache_refusal.c
-    catalog_answer.c catalog_path.c catalog_text.c directory_tree.c file_stream.c file_times.c process_alive.c host_references.c hosts_lock.c
-    identity_id.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c atomic.c
+set(host_boot_runtime_sources active_set.c active_set_shape.c alive_stamp.c boot.c boot_hint.c boot_resolve.c
+    cache_folders.c cache_marker.c cache_place.c cache_refusal.c
+    catalog_answer.c catalog_path.c catalog_semver.c catalog_text.c directory_tree.c file_stream.c file_times.c
+    process_alive.c host_advice.c host_references.c hosts_lock.c
+    identity_id.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c
+    atomic.c
     user_home.c)
 list(TRANSFORM host_boot_runtime_sources PREPEND ${PROJECT_SOURCE_DIR}/runtime/src/)
 

@@ -24,7 +24,20 @@ cJSON *runtime_install_new_report(void) {
     return report;
 }
 
+static int is_reported(const cJSON *rows, const char *id, const char *message) {
+    const cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        if (strcmp(runtime_json_text(row, "id"), id) == 0 && strcmp(runtime_json_text(row, "message"), message) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int runtime_install_report_unavailable(cJSON *report, const char *id, const char *message, const char *fix) {
+    if (is_reported(cJSON_GetObjectItemCaseSensitive(report, "unavailable"), id, message)) {
+        return 1;
+    }
     cJSON *row = cJSON_CreateObject();
     if (row == NULL || cJSON_AddStringToObject(row, "id", id) == NULL ||
         cJSON_AddStringToObject(row, "message", message) == NULL || cJSON_AddStringToObject(row, "fix", fix) == NULL ||
