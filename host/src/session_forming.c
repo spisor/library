@@ -348,6 +348,14 @@ static int is_any_beside_starting(const launch_session *session) {
     return 0;
 }
 
+/** Keeps which front door is still starting, with which the next attempt goes on without the layers it waits for. */
+static void note_unready_front_door(launch_session *session) {
+    runtime_layer_look front;
+    int looked = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &front);
+    session->unready = looked && front.life == LAYER_STARTING ? front.pid : 0;
+    runtime_end_look(&front);
+}
+
 static int await_layers(launch_session *session, int count, layer_goal goal, double deadline, cJSON **refusal) {
     const char *waited = NULL;
     int arrived = have_arrived(session, count, goal, &waited, refusal);
@@ -357,6 +365,7 @@ static int await_layers(launch_session *session, int count, layer_goal goal, dou
     }
     if (arrived == 0 && !host_is_stopping(session)) {
         session->waited_enough = is_any_beside_starting(session);
+        note_unready_front_door(session);
         *refusal = timeout_refusal(session, waited);
     }
     return arrived == 1;
@@ -425,6 +434,25 @@ static int leave_out_unstartable(launch_session *session, const cJSON *layer, cJ
     return 0;
 }
 
+/**
+ * Ends the process that a new one takes the place of when it is still starting; 0 when memory runs out.
+ *
+ * @implNote It serves nobody yet, and may not look whether it was replaced before a layer answers it, for all of which
+ * time the new one waits for its end.
+ */
+static int end_replaced_start(const launch_session *session, const cJSON *layer, double replaced) {
+    runtime_layer_look look;
+    if (replaced == 0) {
+        return 1;
+    }
+    int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+    if (looked && look.life == LAYER_STARTING && look.pid == replaced) {
+        host_end_looked_at(&look);
+    }
+    runtime_end_look(&look);
+    return looked;
+}
+
 /** Holds every layer not left out, each once the one before has planned its run. */
 static int hold_layers(launch_session *session, double deadline, cJSON **refusal) {
     int count = cJSON_GetArraySize(session->layers);
@@ -434,6 +462,7 @@ static int hold_layers(launch_session *session, double deadline, cJSON **refusal
         double replaced = 0;
         held = is_left_out(session, layer) ||
                (find_replaced(session, layer, &replaced) && expect_new_run(session, layer, refusal) &&
+                end_replaced_start(session, layer, replaced) &&
                 (host_hold_layer(session, layer, replaced, refusal) ||
                  (!is_left_unheld(session, layer) && leave_out_unstartable(session, layer, refusal))) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));

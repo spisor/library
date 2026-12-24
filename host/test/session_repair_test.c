@@ -910,6 +910,8 @@ static int is_denied_nothing(void) {
 /** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
 #define SHORT_WAIT "3000"
 #define SHORT_WAIT_MILLISECONDS 3000
+/** Enough for a layer that is ready to have looked at who holds it. */
+#define FIRST_TURN_MILLISECONDS 500
 
 /** Has window reach the provider within milliseconds, answering after how long it did. */
 static double reached_after(const char *what, double milliseconds) {
@@ -953,6 +955,49 @@ static void a_provider_ready_at_the_last_moment_shuts_no_window(void) {
     }
     printf("providers ready at about the last moment: %d windows had it at once, %d later\n", whole, without);
     finish_world(&world);
+}
+
+static int is_ready(const host_world *world, const char *identity) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "processes/%s.ready.json", identity);
+    cJSON *record = json_in(world->base.state, rest);
+    int ready = record != NULL && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "planned"));
+    cJSON_Delete(record);
+    return ready;
+}
+
+/**
+ * A provider that is ready after slow milliseconds and then answers nobody: the window opens without it, told why, and
+ * has it once it answers.
+ *
+ * @implNote The front door's library loads slowly, so the provider stands still before anybody connects to it, but not
+ * in its first turn, whose lock would hold the launch up too. One that has not said for long that it runs is ended as
+ * the window goes on without it, and started again.
+ */
+static void a_provider_ready_late_and_silent_shuts_no_window(const char *label, const char *wait, const char *slow,
+                                                             const char *why) {
+    host_world world;
+    window only;
+    install_session_world(&world, label);
+    world.ready_timeout = wait;
+    tell_plugin(&world, PROVIDER, "slow", slow);
+    tell_plugin(&world, CONSUMER, "load", "1500");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    while (!is_ready(&world, PROVIDER_IDENTITY) && runtime_now_milliseconds() - since < START_TIMEOUT) {
+        runtime_pause_milliseconds(2);
+    }
+    runtime_pause_milliseconds(FIRST_TURN_MILLISECONDS);
+    long silent = layer_pid(&world, PROVIDER_IDENTITY);
+    hold_still(silent, 1);
+    CHECK(has_application(&world, &only, since));
+    printf("%s: the window opened after %.0f ms\n", label, only.started_after);
+    expect_told(&only, why, 1, "why the window goes on without the provider");
+    (void)hold_met_process(silent, 0);
+    stop_telling(&world, CONSUMER, "load");
+    reached_after(label, 2 * REPAIR_MILLISECONDS);
+    close_window(&world, &only);
+    end_world(&world);
 }
 
 /** Has the provider import from a third one, so the front door waits for the one and that for the other. */
@@ -2645,6 +2690,10 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "last_moment") == 0) {
         a_provider_ready_at_the_last_moment_shuts_no_window();
+        a_provider_ready_late_and_silent_shuts_no_window("silent-too-late", SHORT_WAIT, "3060",
+                                                         "was not ready within 3 seconds");
+        a_provider_ready_late_and_silent_shuts_no_window("silent-in-time", SHORT_WAIT, "2700", "could not be reached");
+        a_provider_ready_late_and_silent_shuts_no_window("silent-for-long", NULL, "9500", "goes on for now without");
     }
     if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();
