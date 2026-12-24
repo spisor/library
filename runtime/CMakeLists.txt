@@ -196,7 +196,7 @@ set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.
     src/cache_refusal.c src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
     src/process_alive.c
-    src/run_records.c src/run_result.c
+    src/run_records.c src/run_result.c src/runnable.c
     src/alive_stamp.c src/definition_host_target.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)
@@ -245,8 +245,7 @@ target_include_directories(runtime_hosts PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_hosts PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_hosts)
 
-add_library(runtime_hosts_definition OBJECT src/hosts_definition.c src/hosts_layer_start.c src/interface_start.c
-    src/runnable.c)
+add_library(runtime_hosts_definition OBJECT src/hosts_definition.c src/hosts_layer_start.c src/interface_start.c)
 target_link_libraries(runtime_hosts_definition PUBLIC runtime_objects)
 target_include_directories(runtime_hosts_definition PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_hosts_definition PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)

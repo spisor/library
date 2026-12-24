@@ -14,6 +14,7 @@
 #include "install_run.h"
 #include "json_members.h"
 #include "platform_key.h"
+#include "runnable.h"
 #include "spisor/file.h"
 
 #define PROGRAM RUNTIME_ECOSYSTEM_HOST_ID " "
@@ -71,7 +72,11 @@ char *runtime_host_to_name(const char *cache, int *out_of_memory) {
     const char *version = runtime_json_text(set, "host");
     char *executable = version == NULL || *out_of_memory ? NULL : executable_of(cache, version, out_of_memory);
     cJSON_Delete(set);
-    return executable != NULL || *out_of_memory ? executable : newest_executable(cache, out_of_memory);
+    executable = executable != NULL || *out_of_memory ? executable : newest_executable(cache, out_of_memory);
+    if (executable != NULL) {
+        runtime_make_runnable(executable);
+    }
+    return executable;
 }
 
 static int is_word_end(char character) {

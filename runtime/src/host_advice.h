@@ -17,7 +17,8 @@
 
 /**
  * The executable of the spisor-host to name in cache: the version in use when it is installed, else the newest that
- * is; freed. NULL when none is, and NULL with *out_of_memory set when memory runs out.
+ * is; freed, and made runnable, which on POSIX a stored one is only once it was started. NULL when none is, and NULL
+ * with *out_of_memory set when memory runs out.
  *
  * @implNote Only ever named for the user to run, never started, so the newest on disk is no second decision about what
  * runs.
