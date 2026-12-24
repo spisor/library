@@ -280,7 +280,7 @@ static int is_done(const cJSON *answer) {
 
 static runtime_action_change change_of(const runtime_child_action_request *request, const given_input *given) {
     runtime_action_change change = {request->environment, request->loader_id, given->description, request->action,
-                                    given->input, request->approved_reach};
+                                    given->input, request->approved_reach, NULL};
     return change;
 }
 
@@ -312,9 +312,7 @@ static cJSON *run_changing(const runtime_child_action_request *request, const cJ
         return NULL;
     }
     cJSON *answer = run_given(layer, result, given, request->cancel, refusal);
-    if (!is_done(answer) || runtime_is_change_for_the_run(&change)) {
-        runtime_undo_action_change(&change);
-    }
+    runtime_end_action_change(&change, is_done(answer));
     return answer;
 }
 

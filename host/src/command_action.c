@@ -206,7 +206,7 @@ static int asks_to_allow(const action_request *request, const cJSON *manifest, c
 static int agrees(const host_context *context, const action_request *request, const cJSON *manifest, char **reach,
                   cJSON **refusal) {
     runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input,
-                                    request->allowed};
+                                    request->allowed, NULL};
     if (!runtime_action_reach(&change, reach, refusal)) {
         return 0;
     }
@@ -319,7 +319,7 @@ static int run_action(const host_context *context, const char *host_id, const ch
 static int run_changing(const host_context *context, const action_request *request, int in_session_host,
                         const cJSON *manifest, const char *reach, const cJSON *secrets) {
     runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input,
-                                    reach};
+                                    reach, NULL};
     cJSON *refusal = NULL;
     char *input = cJSON_PrintUnformatted(request->input);
     const char *action_arguments[4] = {"action", request->plugin, request->action, input};
@@ -329,9 +329,7 @@ static int run_changing(const host_context *context, const action_request *reque
     }
     int asks = 0;
     int code = run_action(context, request->host_id, action_arguments, in_session_host, secrets, &asks);
-    if (code != 0 || asks || runtime_is_change_for_the_run(&change)) {
-        runtime_undo_action_change(&change);
-    }
+    runtime_end_action_change(&change, code == 0 && !asks);
     cJSON_free(input);
     return code;
 }

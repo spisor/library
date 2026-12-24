@@ -9,6 +9,7 @@
 #include "known_process.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
+#include "spisor/lock.h"
 #include "process_run.h"
 #include "text_copy.h"
 #include "thread.h"
@@ -405,6 +406,24 @@ static void a_record_waits_in_a_setting_of_its_own_until_its_last_input_is_given
     expect_places("[{\"id\":\"mine\",\"url\":\"https://a.test\",\"tags\":[\"x\"]}]", "the places after its answer");
     CHECK(runs_with("look-place", LOOK, "already one called mine"));
     expect_stored("asked", "[]", "what is asked about after a refusal");
+    finish_base();
+}
+
+/** The address a killed run was allowed goes with the next run of any action, and that of a live one stays. */
+static void what_a_killed_run_left_waiting_goes_and_what_a_live_one_has_stays(void) {
+    spisor_lock *live = NULL;
+    start_child_world("setting-left");
+    write_in(portable, "access/" PLUGIN ".json", "{\"asked\":" LOOKED_AT "}");
+    write_in(state, "asking/" PLUGIN ".lock", "");
+    char path[4096];
+    snprintf(path, sizeof path, "%s/asking/" PLUGIN ".lock", state);
+    CHECK(spisor_lock_file(path, &live) == SPISOR_OK);
+    CHECK(runs_with("look-place", "{\"name\":\"mine\",\"url\":\"https://b.test\"}", "asking its question"));
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    expect_stored("asked", LOOKED_AT, "what a live run asks about");
+    spisor_unlock(live);
+    CHECK(runs_with("remove-place", "{\"name\":\"mine\"}", NULL));
+    expect_stored("asked", "[]", "what a killed run left");
     finish_base();
 }
 
@@ -1029,6 +1048,7 @@ int main(int count, char **arguments) {
     an_action_that_fails_takes_back_what_it_added();
     an_action_that_asks_for_more_takes_back_what_it_added();
     a_record_waits_in_a_setting_of_its_own_until_its_last_input_is_given();
+    what_a_killed_run_left_waiting_goes_and_what_a_live_one_has_stays();
     a_picked_entry_gives_the_inputs_the_user_did_not();
     a_pick_that_is_none_or_leaves_an_input_open_is_refused();
     a_file_of_entries_that_is_wrong_is_named_where_one_is_picked();
