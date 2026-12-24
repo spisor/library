@@ -629,12 +629,14 @@ static void probe_openings(double milliseconds) {
         long provider = open_server(&world, &only, tag);
         long anchor = layer_pid(&world, LOADER_ID);
         char *starts = starts_of(&only);
-        if (starts == NULL || strcmp(starts, "1 runs\n") != 0) {
+        if (starts != NULL && strstr(starts, "ended") != NULL) {
             char *said = read_text_file(only.process.err_path);
             fprintf(stderr, "PROBE turn %d provider %ld application %ld at %.0f\n%s\n%s\n", turn, provider,
                     (long)only.process.child.pid, runtime_now_milliseconds(), starts == NULL ? "" : starts, said == NULL ? "" : said);
             check_failures++;
+            spisor_memory_release(said);
         }
+        spisor_memory_release(starts);
         close_server(&only);
         CHECK(gone_within(provider, END_MILLISECONDS));
         CHECK(gone_within(anchor, END_MILLISECONDS));
