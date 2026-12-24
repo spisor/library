@@ -983,6 +983,9 @@ static void a_provider_that_hangs_once_ready_goes_with_the_last_window(void) {
     stop_telling(&world, CONSUMER, "crash");
     close_window(&world, &only);
     CHECK(gone_within(provider, STOP_ALLOWANCE));
+    char *record = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
+    CHECK(spisor_probe_file(record) == SPISOR_FILE_MISSING);
+    spisor_memory_release(record);
     stop_if_alive(provider);
     end_world(&world);
 }
@@ -2537,7 +2540,6 @@ static int is_held_by_all(const host_world *world) {
     return holders == 2 * 3;
 }
 
-/** A session of a front door and no other layer, as one with no provider is, is watched as any other. */
 /** The machine was started anew since that repair was cut off, and with it the clock its time is on. */
 static void a_repair_of_a_session_before_delays_none_of_this_one(void) {
     static const char cut_off[] = "{\"secret\": \"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\", "
@@ -2552,6 +2554,7 @@ static void a_repair_of_a_session_before_delays_none_of_this_one(void) {
     end_world(&world);
 }
 
+/** A session of a front door and no other layer, as one with no provider is, is watched as any other. */
 static void a_front_door_alone_is_started_again(void) {
     host_world world;
     window windows[3];

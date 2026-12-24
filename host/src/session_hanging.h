@@ -22,6 +22,12 @@ int host_is_overdue(const launch_session *session, const runtime_layer_look *loo
 /** Whether it has been starting for so long that it is taken to be stuck, and ended. */
 int host_is_stuck(const launch_session *session, const runtime_layer_look *look);
 
+/**
+ * Ends the layer last seen as look, answering whether its process is known to run on all the same and to be ended again;
+ * not for ever, so that one nobody can end is given up as any other.
+ */
+int host_outlives_end(const launch_session *session, const runtime_layer_look *look);
+
 /** "was not ready within <n> seconds" of the longer time for one that is stuck, else of the shorter one, into text. */
 void host_describe_lateness(int is_stuck, char *text, size_t capacity);
 

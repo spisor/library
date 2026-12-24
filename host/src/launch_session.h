@@ -19,8 +19,8 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before. The rest is the session's own, empty to begin with: `renewed`, the layers as a
  * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id: true}
- * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `met`, {process: when
- * its start was first found to be of no known age}, on that clock too; `unheld`,
+ * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `met`, {trouble and
+ * process: when it was first found}, on that clock too, for one of no known age and one that does not end; `unheld`,
  * {host id: true} of layers that run but that this launch cannot hold, and `is_unheld`, whether its watch tries again to
  * hold what it or its application could not; `waited_enough`, whether its last attempt ended as a layer was late;
  * `waited_out`, whether the time of a wait for its layers ran out since that was last cleared;

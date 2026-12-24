@@ -26,39 +26,50 @@
 #define READ_PAUSE_MILLISECONDS 5
 
 /**
- * The JSON at path, NULL when no file is there.
+ * The bytes at path; NULL when none are there, *is_unread then set when a file stands there that could not be read.
  *
  * @implNote Tried again while a file stands there unread, since Windows refuses a reader for the moment another process
  * replaces the file, and a layer read as absent for that moment would be replaced under a window it serves, or left
  * running as one that had ended.
  */
-static cJSON *read_replaced(const char *path, int *out_of_memory) {
+static uint8_t *read_replaced(const char *path, size_t *length, int *is_unread, int *out_of_memory) {
     double until = runtime_clock_milliseconds() + READ_MILLISECONDS;
-    cJSON *read = runtime_read_node_json(path, out_of_memory);
-    while (read == NULL && !*out_of_memory && runtime_clock_milliseconds() < until &&
+    spisor_read_outcome outcome;
+    uint8_t *bytes = spisor_read_file_reporting(path, length, &outcome);
+    while (bytes == NULL && outcome != SPISOR_READ_OUT_OF_MEMORY && runtime_clock_milliseconds() < until &&
            spisor_probe_file(path) != SPISOR_FILE_MISSING) {
         runtime_pause_milliseconds(READ_PAUSE_MILLISECONDS);
-        read = runtime_read_node_json(path, out_of_memory);
+        bytes = spisor_read_file_reporting(path, length, &outcome);
     }
-    return read;
+    *out_of_memory = outcome == SPISOR_READ_OUT_OF_MEMORY;
+    *is_unread = bytes == NULL && !*out_of_memory && spisor_probe_file(path) != SPISOR_FILE_MISSING;
+    return bytes;
 }
 
-/** The file of identity under state's processes with extension, read; NULL for none. */
-static cJSON *read_process_file(const char *state, const char *identity, const char *extension, int *out_of_memory) {
+/** The JSON a file of the layer of identity holds, NULL for none, one that is broken for good included. */
+static cJSON *read_process_file(const char *state, const char *identity, const char *extension, int *is_unread,
+                                int *out_of_memory) {
     char *problem = NULL;
     char *path = runtime_holders_path(state, identity, extension, &problem);
-    cJSON *read = NULL;
+    size_t length = 0;
+    *is_unread = 0;
     *out_of_memory = path == NULL && problem == NULL;
-    if (path != NULL) {
-        read = read_replaced(path, out_of_memory);
-    }
+    uint8_t *bytes = path == NULL ? NULL : read_replaced(path, &length, is_unread, out_of_memory);
+    cJSON *read = bytes == NULL ? NULL : runtime_parse_node_json(bytes, length, out_of_memory);
+    spisor_memory_release(bytes);
     spisor_memory_release(problem);
     spisor_memory_release(path);
     return read;
 }
 
+static cJSON *read_holders(const char *state, const char *identity, int *out_of_memory) {
+    int is_unread = 0;
+    return read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &is_unread, out_of_memory);
+}
+
 cJSON *runtime_read_ready_record(const char *state, const char *identity, int *out_of_memory) {
-    return read_process_file(state, identity, READY_EXTENSION, out_of_memory);
+    int is_unread = 0;
+    return read_process_file(state, identity, READY_EXTENSION, &is_unread, out_of_memory);
 }
 
 static double running_pid(const cJSON *holders) {
@@ -72,7 +83,7 @@ static double running_pid(const cJSON *holders) {
 
 int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
                                 int *out_of_memory) {
-    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, out_of_memory);
+    cJSON *holders = read_holders(state, identity, out_of_memory);
     cJSON *record = *out_of_memory ? NULL : runtime_read_ready_record(state, identity, out_of_memory);
     start->pid = runtime_number_or_nan(holders, "pid");
     start->started = runtime_number_or_nan(holders, "processStart");
@@ -86,7 +97,7 @@ int runtime_find_unspoken_start(const char *state, const char *identity, runtime
 
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer) {
     int out_of_memory = 0;
-    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
+    cJSON *holders = read_holders(state, identity, &out_of_memory);
     layer->pid = running_pid(holders);
     layer->started = runtime_number_or_nan(holders, "processStart");
     layer->since = runtime_number_or_nan(holders, "aliveAt");
@@ -104,9 +115,9 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
 
 /** The layer of identity with those of its holders that still run, but for without; 0 when memory runs out. */
 static int read_running_holders(const char *state, const char *identity, double without,
-                                runtime_holders_record *record) {
+                                runtime_holders_record *record, int *is_unread) {
     int out_of_memory = 0;
-    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
+    cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, is_unread, &out_of_memory);
     int read = runtime_holders_of(holders, record) && !out_of_memory;
     cJSON_Delete(holders);
     runtime_keep_live_holders(record, without);
@@ -115,14 +126,16 @@ static int read_running_holders(const char *state, const char *identity, double 
 
 int runtime_is_held_by_others(const char *state, const char *identity, double holder) {
     runtime_holders_record record;
-    int held = read_running_holders(state, identity, holder, &record) ? record.count > 0 : -1;
+    int is_unread = 0;
+    int held = read_running_holders(state, identity, holder, &record, &is_unread) ? is_unread || record.count > 0 : -1;
     runtime_free_holders(&record);
     return held;
 }
 
 int runtime_is_held_by(const char *state, const char *identity, double holder) {
     runtime_holders_record record;
-    int held = !read_running_holders(state, identity, NAN, &record) || isnan(record.pid);
+    int is_unread = 0;
+    int held = !read_running_holders(state, identity, NAN, &record, &is_unread) || isnan(record.pid);
     for (size_t index = 0; index < record.count; index++) {
         held = held || record.holders[index] == holder;
     }

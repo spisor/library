@@ -49,7 +49,10 @@ typedef struct runtime_unspoken_start {
 int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
                                 int *out_of_memory);
 
-/** Whether a process still running, other than holder, holds the layer of identity; -1 when memory runs out. */
+/**
+ * Whether a process still running, other than holder, holds the layer of identity, or who does cannot be read; -1 when
+ * memory runs out.
+ */
 int runtime_is_held_by_others(const char *state, const char *identity, double holder);
 
 /** Whether the running process holder holds the layer of identity, or no layer of it is recorded; 1 out of memory. */
