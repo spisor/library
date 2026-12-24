@@ -24,29 +24,35 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: siblings
           path: siblings
-      - name: A small library with each kind of destructor
+      - name: The test before the mend
         run: |
-          clang --version | head -2
-          clang -### -fsanitize=address -c small.c 2>&1 | tr ' ' '\n' | grep -i "asan\|sanitize\|destructor\|atexit" || true
-          clang -g -fsanitize=address probe.c -o probe -ldl
-          for kind in default global none; do
-            flag=; [ $kind = default ] || flag=-fsanitize-address-destructor=$kind
-            clang -g -fsanitize=address $flag -fPIC -shared small.c -o small-$kind.so || continue
-            echo "== $kind"; nm small-$kind.so | grep -i "asan" || true
-            ./probe "$PWD/small-$kind.so" || true
-          done
+          cp cmake/sanitizers.cmake mended.cmake
+          grep -v "asan-globals=0" mended.cmake > cmake/sanitizers.cmake
+          cmake -S . -B before -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON > /dev/null
+          cmake --build before -j 4 --target unloaded_library_test
+          ctest --test-dir before -R unloaded_library_test --output-on-failure && echo "BEFORE green" || echo "BEFORE red"
+          cp mended.cmake cmake/sanitizers.cmake
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON
-      - run: cmake --build build -j 4 --target session_keeper_test
-      - name: Our libraries
+      - run: cmake --build build -j 4 --target session_keeper_test unloaded_library_test
+      - name: The test after the mend
+        run: ctest --test-dir build -R unloaded_library_test --output-on-failure
+      - name: Start the host again, 200 times in one process, three times
+        if: runner.os == 'macOS'
         run: |
-          [ "$RUNNER_OS" = macOS ] || gcc -g -fsanitize=address probe.c -o probe -ldl
-          for library in $(find "$PWD/build" -type f \( -name "libweivel_core*" -o -name "libsession_numbers*" -o -name "libruntime.*" \) \( -name "*.dylib" -o -name "*.so*" \) | head -8); do
-            echo "== $library"; ./probe "$library" || true
+          test=$(find build -name session_keeper_test -type f -perm +111 | head -1)
+          for load in two provider; do
+            (while [ ! -e stop ]; do "$test" $load > load-$load.log 2>&1 || true; done) &
           done
+          for round in 1 2 3; do
+            SECONDS=0
+            "$test" again > again.log 2>&1 || { echo "ROUND $round red after $SECONDS s"; touch stop; tail -c 6000 again.log; exit 1; }
+            echo "ROUND $round green after $SECONDS s"
+          done
+          touch stop
