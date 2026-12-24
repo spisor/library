@@ -10,6 +10,7 @@
 #include "catalog_patterns.h"
 #include "catalog_text.h"
 #include "changes.h"
+#include "directory_tree.h"
 #include "entry_template.h"
 #include "host_advice.h"
 #include "hosts_lock.h"
@@ -315,6 +316,47 @@ static void take_back(const entry_loader *loader, runtime_changes_journal *journ
     }
 }
 
+/** message with each of paths that is there after it, freed; "" for none, NULL when memory runs out. */
+static char *earlier_message(const cJSON *paths, const char *message, const runtime_entry_values *values) {
+    char *said = runtime_catalog_copy("");
+    const cJSON *earlier;
+    cJSON_ArrayForEach(earlier, paths) {
+        char *path = said == NULL ? NULL : expanded_path(earlier->valuestring, values);
+        runtime_entry_kind kind = path == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(path);
+        const char *parts[4] = {said, said == NULL || said[0] == 0 ? message : "",
+                                said == NULL || said[0] == 0 ? ": " : ", ", path};
+        char *longer = kind == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? NULL
+                       : kind == RUNTIME_ENTRY_MISSING           ? runtime_catalog_copy(said)
+                                                                 : runtime_cache_text(parts, 4);
+        spisor_memory_release(path);
+        spisor_memory_release(said);
+        said = longer;
+    }
+    return said;
+}
+
+/**
+ * Adds to a written entry's answer which files the loader declares as left by a version before it lie there, and what
+ * to do about them, moving none; 0 when memory runs out.
+ */
+static int add_earlier_files(const entry_loader *loader, cJSON *answer) {
+    const cJSON *earlier = cJSON_GetObjectItemCaseSensitive(loader->entry, "earlier");
+    if (earlier == NULL) {
+        return 1;
+    }
+    entry_context context;
+    char *message = start_context(&context, loader)
+                        ? earlier_message(cJSON_GetObjectItemCaseSensitive(earlier, "paths"),
+                                          runtime_json_text(earlier, "message"), &context.values)
+                        : NULL;
+    finish_context(&context);
+    int is_empty = message != NULL && message[0] == 0;
+    int added = is_empty || (message != NULL && cJSON_AddStringToObject(answer, "message", message) != NULL &&
+                             cJSON_AddStringToObject(answer, "fix", runtime_json_text(earlier, "fix")) != NULL);
+    spisor_memory_release(message);
+    return added;
+}
+
 /**
  * Applies the entry's changes and builds its answer, or takes every change back.
  *
@@ -334,6 +376,10 @@ static cJSON *written_locked(const entry_loader *loader, const cJSON *changes, c
     runtime_changes_journal journal;
     memset(&journal, 0, sizeof journal);
     cJSON *answer = written(applied(loader, changes, &journal, refusal), loader->entry);
+    if (answer != NULL && !add_earlier_files(loader, answer)) {
+        cJSON_Delete(answer);
+        answer = NULL;
+    }
     if (answer == NULL) {
         take_back(loader, &journal, refusal);
     }

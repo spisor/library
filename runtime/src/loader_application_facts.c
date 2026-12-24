@@ -551,6 +551,23 @@ static void check_directory(issue_list *list, const cJSON *directory, int index)
     require_path(list, directory, path);
 }
 
+static void check_earlier_path(issue_list *list, const cJSON *earlier, int index) {
+    char path[PATH_LIMIT];
+    snprintf(path, sizeof path, "/application/entry/earlier/paths/%d", index);
+    require_path(list, earlier, path);
+}
+
+static void check_earlier(issue_list *list, const cJSON *earlier) {
+    if (earlier == NULL) {
+        return;
+    }
+    if (!cJSON_IsString(member(earlier, "message")) || !cJSON_IsString(member(earlier, "fix"))) {
+        runtime_loader_add_issue(list, "/application/entry/earlier", "message or fix is not text",
+                                 "say in message what the files are and in fix what the user can do about them");
+    }
+    check_list(list, member(earlier, "paths"), "earlier/paths", check_earlier_path);
+}
+
 static void check_entry(issue_list *list, const cJSON *entry) {
     if (entry == NULL) {
         return;
@@ -565,6 +582,7 @@ static void check_entry(issue_list *list, const cJSON *entry) {
     check_list(list, member(entry, "directories"), "directories", check_directory);
     check_list(list, member(entry, "files"), "files", check_file);
     check_list(list, member(entry, "settings"), "settings", check_setting);
+    check_earlier(list, member(entry, "earlier"));
 }
 
 void runtime_loader_check_application_facts(issue_list *list, const cJSON *application) {

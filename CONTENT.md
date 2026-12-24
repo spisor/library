@@ -324,6 +324,10 @@ the process would begin anew. A launch whose window is the first replaces what s
 other plugins. It says which enabled plugins are not installed and, for a session without a provider, that prompts go
 to the application's own service although one was enabled since (`host/src/session_vendor.h`).
 
+A loader may declare under `application.entry.earlier` which files a version of it from before spisor left in the
+application's folder: `{paths, message, fix}`, each path under `{{home}}` or `{{entryRoot}}`. An install that writes the
+entry names those that lie there, on standard error and in the loader's row, and neither moves nor reads them.
+
 A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
 standard), is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,
 under the loader's identity, which applies the updates, names the endpoints and is replaced as any front door is, but

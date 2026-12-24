@@ -166,6 +166,17 @@ static int refuse_undone(const host_context *context, const cJSON *report) {
     return unplaced != HOST_EXIT_DONE ? unplaced : unavailable != HOST_EXIT_DONE ? unavailable : absent;
 }
 
+/** Names on standard error the files of an earlier version that lie beside an entry, which nothing here moves. */
+static void say_earlier_files(const cJSON *loaders) {
+    const cJSON *loader;
+    cJSON_ArrayForEach(loader, loaders) {
+        const cJSON *entry = cJSON_GetObjectItemCaseSensitive(loader, "entry");
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "written")) && host_text(entry, "message") != NULL) {
+            host_print_refusal(entry);
+        }
+    }
+}
+
 /**
  * Installs once with the flags' choices, then, when the report leaves applications missing or a command name taken and
  * the terminal answers, once more with what was chosen there.
@@ -197,6 +208,7 @@ static int install_through(const host_context *context, const cJSON *sources, co
     host_print_json(report);
     host_print_install_warnings(context, report);
     int untaken = host_report_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"), approved);
+    say_earlier_files(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
     int undone = refuse_undone(context, report);
     int code = undone != HOST_EXIT_DONE ? undone : untaken;
     cJSON_Delete(report);

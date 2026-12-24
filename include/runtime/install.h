@@ -458,7 +458,8 @@ typedef struct runtime_install_missing {
 /**
  * A loader installed and registered: its id, its application's id, its home, the commands it holds and the command
  * requests refused, and its application entry as install's entry answers it, `detail` and `fix` saying why an entry
- * was not written. An element of an array, so it has no size.
+ * was not written, or which files of a version before it lie beside a written one. An element of an array, so it has no
+ * size.
  */
 typedef struct runtime_install_loader {
     const char *id;

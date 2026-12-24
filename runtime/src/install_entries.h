@@ -10,9 +10,10 @@
  * Writes the entry the loader's application declares, every directory, file and settings member through
  * changes.apply under the loader's id, so removing the loader reverses all of it, its {{hint}} and {{bundles}} standing
  * for the boot hint and the bundles of `<language>-host`, the loader's `language` being its front door's. Answers
- * {written: true, runsInProcess, sequences}, the sequence of each change recorded now, or {written: false, message,
- * fix} for an application declaring no entry; NULL with *refusal set when a change is refused, or when the loader
- * names no language and its entry runs in process or names {{hint}} or {{bundles}}.
+ * {written: true, runsInProcess, sequences, message?, fix?}, the sequence of each change recorded now, and message and
+ * fix naming what the entry declares as `earlier`, files of a version before it, that lie there; or {written: false,
+ * message, fix} for an application declaring no entry; NULL with *refusal set when a change is refused, or when the
+ * loader names no language and its entry runs in process or names {{hint}} or {{bundles}}.
  */
 cJSON *runtime_install_entry(const cJSON *places, const cJSON *loader, cJSON **refusal);
 

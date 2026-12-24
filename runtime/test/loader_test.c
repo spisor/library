@@ -559,6 +559,16 @@ static void refuses_a_setting_with_no_key_or_value(void) {
     check_paths(no_value, "/application/entry/settings/0/value", "a setting with no value");
 }
 
+static void refuses_earlier_files_outside_the_roots_or_said_without_words(void) {
+    cJSON *outside = standard_with_facts();
+    cJSON_AddItemToObject(entry_of(outside), "earlier",
+                          cJSON_Parse("{\"paths\": [\"/etc/x\"], \"message\": \"m\", \"fix\": \"f\"}"));
+    check_paths(outside, "/application/entry/earlier/paths/0", "an earlier file outside the roots");
+    cJSON *wordless = standard_with_facts();
+    cJSON_AddItemToObject(entry_of(wordless), "earlier", cJSON_Parse("{\"paths\": [], \"message\": \"m\"}"));
+    check_paths(wordless, "/application/entry/earlier", "earlier files with no fix");
+}
+
 static void refuses_an_entry_with_no_runs_in_process_answer(void) {
     cJSON *standard = standard_with_facts();
     cJSON_DeleteItemFromObject(entry_of(standard), "runsInProcess");
@@ -794,6 +804,7 @@ int main(void) {
     refuses_an_unknown_placeholder_inside_a_json_value();
     refuses_a_file_with_both_contents_or_neither();
     refuses_a_setting_with_no_key_or_value();
+    refuses_earlier_files_outside_the_roots_or_said_without_words();
     refuses_an_entry_with_no_runs_in_process_answer();
     refuses_blank_proxy_names_naming_each();
     checks_the_token_file_of_an_own_login();
