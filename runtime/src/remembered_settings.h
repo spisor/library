@@ -7,9 +7,9 @@
 /**
  * @file
  * The note that a setting its plugin declares `remembered` holds something, so its loss is told from never having been set:
- * `remembered.<plugin>.<setting>` in the ecosystem settings of the layer the value is in. Whoever shares the value shares the
- * note, and it lies in another file, so it outlives the value. A value holds something unless it is null or a list or record
- * of nothing but such. The declarations are the request's `settings`.
+ * `remembered.<plugin>.<setting>` in the ecosystem settings of the layer the value is in, standing exactly while that layer
+ * holds something. Whoever shares the value shares the note, and it lies in another file, so it outlives the value. A value
+ * holds something unless it is null or a list or record of nothing but such. The declarations are the request's `settings`.
  */
 
 /** Whether the request's key reaches a setting declared `remembered`: it is one, lies in one or holds one. */
@@ -36,7 +36,7 @@ spisor_status runtime_tell_setting_in_doubt(const runtime_config_request *reques
 spisor_status runtime_set_remembering(const runtime_config_request *request, cJSON **previous, int *secret,
                                       spisor_refusal *refusal);
 
-/** Notes the setting at the request's key when it is remembered, holds something and has no note, however it was stored. */
+/** Notes the setting at the request's key, when it is remembered, in each layer that holds it without a note, however stored. */
 spisor_status runtime_remember_stored_setting(const runtime_config_request *request, spisor_refusal *refusal);
 
 #endif

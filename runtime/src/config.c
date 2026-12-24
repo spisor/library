@@ -1433,6 +1433,39 @@ spisor_status runtime_config_sure_value(const runtime_config_request *request, i
     return status;
 }
 
+/** The file of `layer` that decides the setting at `key`: the access store for one of the access list, else the settings. */
+static const settings_file *file_deciding(const runtime_config_request *request, const layer_files *files, uint32_t layer) {
+    int is_application = layer == RUNTIME_SETTINGS_LAYER_APPLICATION;
+    if (access_setting_holding(request, request->key) != NULL) {
+        return is_application ? &files->access_application : &files->access_portable;
+    }
+    return is_application ? &files->application : &files->portable;
+}
+
+spisor_status runtime_config_sure_value_in(const runtime_config_request *request, uint32_t layer, cJSON **value,
+                                           spisor_refusal *refusal) {
+    config_targets targets;
+    int seen = 0;
+    int failed = 0;
+    *value = NULL;
+    if (request->key == NULL || has_empty_segment(request->key)) {
+        return refuse_key(refusal);
+    }
+    spisor_status status = locate_or_refuse(request, &targets, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    layer_files files = read_layers(&targets);
+    status = check_sure(&targets, &files, &seen, refusal);
+    if (status == SPISOR_OK) {
+        *value = copy_at(request, object_tree(file_deciding(request, &files, layer)), request->key, &failed);
+        status = failed ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    }
+    free_layers(&files);
+    free_targets(&targets);
+    return status;
+}
+
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     config_targets targets;

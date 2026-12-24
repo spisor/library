@@ -8,6 +8,8 @@
 #include "merge.h"
 #include "spisor/value.h"
 
+#define SETTLING_ATTEMPTS 4
+
 static int is_remembered(const cJSON *declaration) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "remembered"));
 }
@@ -86,15 +88,14 @@ static runtime_config_request ecosystem_of(const runtime_config_request *request
     return ecosystem;
 }
 
-/** Whether the note stands, in *noted. @return OK; REFUSED when its file cannot be read; OUT_OF_MEMORY. */
-static spisor_status read_note(const runtime_config_request *request, const char *setting, int *noted,
+/** Whether the note of `layer` stands, in *noted. @return OK; REFUSED when its file cannot be read; OUT_OF_MEMORY. */
+static spisor_status read_note(const runtime_config_request *request, const char *setting, uint32_t layer, int *noted,
                                spisor_refusal *refusal) {
     char *key = note_key(request->plugin, setting);
     runtime_config_request ecosystem = ecosystem_of(request, key);
     cJSON *value = NULL;
-    int seen = 0;
     spisor_status status =
-        key == NULL ? SPISOR_OUT_OF_MEMORY : runtime_config_sure_value(&ecosystem, &seen, &value, refusal);
+        key == NULL ? SPISOR_OUT_OF_MEMORY : runtime_config_sure_value_in(&ecosystem, layer, &value, refusal);
     *noted = cJSON_IsTrue(value);
     cJSON_Delete(value);
     spisor_memory_release(key);
@@ -120,20 +121,7 @@ static spisor_status write_note(const runtime_config_request *request, const cha
     return status;
 }
 
-/** Takes the note away wherever it stands, `layer` first. */
-static spisor_status remove_note(const runtime_config_request *request, const char *setting, uint32_t layer,
-                                 spisor_refusal *refusal) {
-    uint32_t other = layer == RUNTIME_SETTINGS_LAYER_APPLICATION ? RUNTIME_SETTINGS_LAYER_PORTABLE
-                                                                 : RUNTIME_SETTINGS_LAYER_APPLICATION;
-    int noted = 0;
-    spisor_status status = write_note(request, setting, layer, 0, refusal);
-    if (status == SPISOR_OK) {
-        status = read_note(request, setting, &noted, refusal);
-    }
-    return status == SPISOR_OK && noted ? write_note(request, setting, other, 0, refusal) : status;
-}
-
-/** Whether the settings hold something at `setting` now, in *holds. @return OK; REFUSED when they cannot be read; OUT_OF_MEMORY. */
+/** Whether the merged settings hold something at `setting`, in *holds. @return OK; REFUSED for a damaged file; OUT_OF_MEMORY. */
 static spisor_status read_holds(const runtime_config_request *request, const char *setting, int *holds,
                                 spisor_refusal *refusal) {
     runtime_config_request asked = asked_for(request, setting);
@@ -145,54 +133,58 @@ static spisor_status read_holds(const runtime_config_request *request, const cha
     return status;
 }
 
-/** The layer the value of `setting` lies in: the application's, which wins, when that one holds something of it. */
-static spisor_status layer_holding(const runtime_config_request *request, const char *setting, uint32_t *layer,
+/** Whether `layer` alone holds something at `setting`, in *holds. @return as read_holds. */
+static spisor_status read_holds_in(const runtime_config_request *request, const char *setting, uint32_t layer, int *holds,
                                    spisor_refusal *refusal) {
-    runtime_config_request own = *request;
-    int holds = 0;
-    own.portable = NULL;
-    spisor_status status = read_holds(&own, setting, &holds, refusal);
-    *layer = holds || request->portable == NULL ? RUNTIME_SETTINGS_LAYER_APPLICATION : RUNTIME_SETTINGS_LAYER_PORTABLE;
+    runtime_config_request asked = asked_for(request, setting);
+    cJSON *value = NULL;
+    spisor_status status = runtime_config_sure_value_in(&asked, layer, &value, refusal);
+    *holds = holds_something(value);
+    cJSON_Delete(value);
     return status;
 }
 
-/** Notes a value that has no note, in the layer it lies in. */
-static spisor_status note_unnoted(const runtime_config_request *request, const char *setting, spisor_refusal *refusal) {
-    uint32_t layer = RUNTIME_SETTINGS_LAYER_APPLICATION;
-    int noted = 0;
-    spisor_status status = read_note(request, setting, &noted, refusal);
-    if (status != SPISOR_OK || noted) {
-        return status;
+/**
+ * Has the note of `layer` stand exactly while that layer holds something.
+ *
+ * @implNote Another process may change the value between the reading and the write of the note, so both are read again after
+ * it, a few times at most: two that never rest are no reason to wait for them.
+ */
+static spisor_status settle_layer(const runtime_config_request *request, const char *setting, uint32_t layer,
+                                  spisor_refusal *refusal) {
+    spisor_status status = SPISOR_OK;
+    for (int attempt = 0; attempt < SETTLING_ATTEMPTS && status == SPISOR_OK; attempt++) {
+        int holds = 0;
+        int noted = 0;
+        status = read_holds_in(request, setting, layer, &holds, refusal);
+        if (status == SPISOR_OK) {
+            status = read_note(request, setting, layer, &noted, refusal);
+        }
+        if (status != SPISOR_OK || holds == noted) {
+            return status;
+        }
+        status = write_note(request, setting, layer, holds, refusal);
     }
-    status = layer_holding(request, setting, &layer, refusal);
-    return status == SPISOR_OK ? write_note(request, setting, layer, 1, refusal) : status;
-}
-
-/** Takes the note of an empty setting away, *noted telling whether it stood. */
-static spisor_status forget_empty(const runtime_config_request *request, const char *setting, uint32_t layer, int *noted) {
-    spisor_status status = read_note(request, setting, noted, NULL);
-    return status == SPISOR_OK && *noted ? remove_note(request, setting, layer, NULL) : status;
+    return status;
 }
 
 /**
- * Has the note say what the settings hold now. @return OK; OUT_OF_MEMORY.
+ * Has the notes say what the settings hold after a stored set of `layer`. @return OK; OUT_OF_MEMORY.
  *
- * @implNote Another process may set the value between the reading and the removal and find the note still standing, so the
- * value is read once more after the note is gone. A file that cannot be read or written by now is told to nobody: the set is
- * stored or refused already, and the next set or launch settles the note.
+ * @implNote The set also answers a loss in the other layer, whose note would else be told for good. That of the portable layer
+ * is told to other homes too, so it goes only once nothing is held here. A file that cannot be read or written by now is told
+ * to nobody: the set is stored already, and the next set or launch settles the note.
  */
 static spisor_status settle_note(const runtime_config_request *request, const char *setting, uint32_t layer) {
+    int is_application = layer == RUNTIME_SETTINGS_LAYER_APPLICATION;
     int holds = 0;
-    int noted = 0;
-    spisor_status status = read_holds(request, setting, &holds, NULL);
-    if (status == SPISOR_OK && !holds) {
-        status = forget_empty(request, setting, layer, &noted);
-        if (status == SPISOR_OK && noted) {
-            status = read_holds(request, setting, &holds, NULL);
-        }
+    spisor_status status = settle_layer(request, setting, layer, NULL);
+    if (status == SPISOR_OK && is_application) {
+        status = read_holds(request, setting, &holds, NULL);
     }
-    if (status == SPISOR_OK && holds) {
-        status = note_unnoted(request, setting, NULL);
+    if (status == SPISOR_OK && !holds && request->portable != NULL) {
+        status = settle_layer(request, setting,
+                              is_application ? RUNTIME_SETTINGS_LAYER_PORTABLE : RUNTIME_SETTINGS_LAYER_APPLICATION, NULL);
     }
     return status == SPISOR_OUT_OF_MEMORY ? status : SPISOR_OK;
 }
@@ -220,12 +212,33 @@ static char *lost_clause(const cJSON *declaration) {
     return clause;
 }
 
+/** Whether `layer` lost what it held at `setting`, in *is_lost: its note stands and it holds nothing. @return as read_note. */
+static spisor_status read_lost_in(const runtime_config_request *request, const char *setting, uint32_t layer, int *is_lost,
+                                  spisor_refusal *refusal) {
+    int noted = 0;
+    int holds = 0;
+    spisor_status status = read_note(request, setting, layer, &noted, refusal);
+    if (status == SPISOR_OK && noted) {
+        status = read_holds_in(request, setting, layer, &holds, refusal);
+    }
+    *is_lost = status == SPISOR_OK && noted && !holds;
+    return status;
+}
+
+static spisor_status read_lost(const runtime_config_request *request, const char *setting, int *is_lost,
+                               spisor_refusal *refusal) {
+    spisor_status status = read_lost_in(request, setting, RUNTIME_SETTINGS_LAYER_APPLICATION, is_lost, refusal);
+    return status == SPISOR_OK && !*is_lost && request->portable != NULL
+               ? read_lost_in(request, setting, RUNTIME_SETTINGS_LAYER_PORTABLE, is_lost, refusal)
+               : status;
+}
+
 /** Tells of one empty setting; *why stays NULL for one that was never set. */
 static spisor_status tell_of(const runtime_config_request *request, const cJSON *declaration, char **why, int *is_lost) {
     spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
-    int noted = 0;
-    spisor_status status = read_note(request, declaration->string, &noted, &doubt);
-    int is_told = status != SPISOR_OUT_OF_MEMORY && (status != SPISOR_OK || noted);
+    int is_missing = 0;
+    spisor_status status = read_lost(request, declaration->string, &is_missing, &doubt);
+    int is_told = status != SPISOR_OUT_OF_MEMORY && (status != SPISOR_OK || is_missing);
     if (is_told) {
         *is_lost = status == SPISOR_OK;
         *why = *is_lost ? lost_clause(declaration) : clause_of(&doubt);
@@ -294,7 +307,7 @@ static spisor_status note_one_before(const runtime_config_request *request, cons
     int noted = 0;
     spisor_status status = read_holds(request, setting, &holds, refusal);
     if (status == SPISOR_OK) {
-        status = read_note(request, setting, &noted, refusal);
+        status = read_note(request, setting, layer, &noted, refusal);
     }
     if (status != SPISOR_OK || noted || !holds_something(part_in(request->key, setting, request->value))) {
         return status;
@@ -350,7 +363,7 @@ spisor_status runtime_set_remembering(const runtime_config_request *request, cJS
     }
     if (status != SPISOR_OK) {
         cJSON_ArrayForEach(setting, added) {
-            (void)settle_note(request, setting->string, layer);
+            (void)settle_layer(request, setting->string, layer, NULL);
         }
     } else if ((status = settle_reached(request, layer)) != SPISOR_OK) {
         forget_answer(request, previous);
@@ -359,13 +372,21 @@ spisor_status runtime_set_remembering(const runtime_config_request *request, cJS
     return status;
 }
 
+/** @implNote A layer that holds nothing is left alone, as its note may be all that tells of a loss. */
+static spisor_status remember_in(const runtime_config_request *request, uint32_t layer, spisor_refusal *refusal) {
+    int holds = 0;
+    spisor_status status = read_holds_in(request, request->key, layer, &holds, refusal);
+    return status == SPISOR_OK && holds ? settle_layer(request, request->key, layer, refusal) : status;
+}
+
 spisor_status runtime_remember_stored_setting(const runtime_config_request *request, spisor_refusal *refusal) {
     const cJSON *declaration =
         request->key == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(request->settings, request->key);
-    int holds = 0;
     if (request->plugin == NULL || !is_remembered(declaration)) {
         return SPISOR_OK;
     }
-    spisor_status status = read_holds(request, request->key, &holds, refusal);
-    return status == SPISOR_OK && holds ? note_unnoted(request, request->key, refusal) : status;
+    spisor_status status = remember_in(request, RUNTIME_SETTINGS_LAYER_APPLICATION, refusal);
+    return status == SPISOR_OK && request->portable != NULL
+               ? remember_in(request, RUNTIME_SETTINGS_LAYER_PORTABLE, refusal)
+               : status;
 }

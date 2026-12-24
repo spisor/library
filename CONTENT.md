@@ -724,15 +724,18 @@ to the secrets store and must be text. A file edited by hand is not checked, so 
 reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
 choices or shape a manifest's check would refuse is refused as malformed.
 
-**A setting declared `remembered` is told from one that was never set once it is lost**, as when its file is deleted, for a
-plugin to which the difference matters. The same function notes that it holds something, anything but null or a list or record
-of nothing but such, as `remembered.<plugin>.<setting>` in the ecosystem settings of the layer the value is in: whoever shares
-the value shares the note, and the note is in another file. It is written before the value and taken away once nothing is held
-any more, so a write cut short leaves a loss the user is told of, never one nobody notices. A set that reaches such a setting
-is refused whole while a file it reads for this is damaged. A launch notes the front door's setting it reads, however it was
-stored, and warns of its loss. While the note stands and nothing is held, or the note cannot be read, `config`'s `note` says so
-to whoever shows the setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged
-file for one that has words of its own for it. A caller of `config` that hands no declarations keeps no note.
+**A setting declared `remembered` is told from one that was never set once it is lost**, as when its file is deleted,
+for a plugin to which the difference matters. The same function notes that it holds something, anything but null or a
+list or record of nothing but such, as `remembered.<plugin>.<setting>` in the ecosystem settings of each layer that
+holds it, whatever the other one holds: whoever shares the value shares the note, and the note is in another file. It is
+written before the value and taken away once nothing is held any more, so a write cut short leaves a loss the user is
+told of, never one nobody notices. A set that reaches such a setting is refused whole while a file it reads for this is
+damaged. A launch notes the front door's setting it reads, however it was stored, and warns of its loss. While a layer's
+note stands and that layer holds nothing, or the note cannot be read, `config`'s `note` says so to whoever shows the
+setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged file for
+one that has words of its own for it. A caller of `config` that hands no declarations keeps no note. A manifest is
+refused that declares `remembered` as anything but true or false, on a secret, on a setting with a default, which would
+hide the loss, or on two settings of which one lies in the other.
 
 A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
 `ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper

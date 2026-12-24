@@ -1544,6 +1544,76 @@ static void a_value_stored_past_config_is_noted_in_the_layer_it_lies_in(void) {
     cJSON_Delete(settings);
 }
 
+/** The note of a layer is told to every home that shares it, so what one of them holds beside it says nothing about it. */
+static void a_note_follows_its_own_layer_and_not_the_one_beside_it(void) {
+    scratch_home one;
+    scratch_home other;
+    const char *map = MAP_IN("portable");
+    fresh_home(&one, "map-layers");
+    fresh_home(&other, "map-layers-beside");
+    set_door(&one, "routes.map", CHOSEN_MAP);
+    write_settings_file(&other, "door", "{\"routes\": {\"map\": " CHOSEN_MAP "}}");
+    answer emptied = door_call(CONFIG_SET, &other, &one, map, "routes.map", "{}");
+    CHECK(ANSWERED(emptied));
+    finish(&emptied);
+    expect_note_stands(&one, 0, "the shared map taken out beside an own one");
+    expect_door(CONFIG_NOTE, &one, &one, map, "routes.map", NULL, "{}", "nothing missing in the home without one");
+}
+
+static void an_own_empty_value_over_a_shared_one_is_no_loss(void) {
+    scratch_home home;
+    fresh_home(&home, "map-own-empty");
+    set_door(&home, "routes.map", CHOSEN_MAP);
+    expect_door(CONFIG_SET, &home, &home, MAP_IN("application"), "routes.map", "{\"big\":[]}", "{\"previous\":" CHOSEN_MAP "}",
+                "emptied for one application");
+    expect_door(CONFIG_GET, &home, &home, MAP_IN("application"), "routes.map", NULL, "{\"value\":{\"big\":[]}}", "empty here");
+    expect_door(CONFIG_NOTE, &home, &home, MAP_IN("application"), "routes.map", NULL, "{}", "nothing missing here");
+    expect_note_stands(&home, 1, "the shared map stays noted");
+}
+
+static void a_launch_notes_every_layer_that_holds_the_value(void) {
+    scratch_home home;
+    fresh_home(&home, "map-both-layers");
+    cJSON *settings = cJSON_Parse(MAP_IN("portable"));
+    runtime_config_request request = runtime_config_request_of(home.path, home.portable);
+    request.plugin = "door";
+    request.settings = settings;
+    request.key = "routes.map";
+    set_door(&home, "routes.port", "1");
+    char path[1200];
+    snprintf(path, sizeof path, "%s/plugins/door/config.json", home.portable);
+    write_text(path, "{\"routes\": {\"map\": " CHOSEN_MAP "}}");
+    write_settings_file(&home, "door", "{\"routes\": {\"map\": " CHOSEN_MAP "}}");
+    CHECK(runtime_remember_stored_setting(&request, NULL) == SPISOR_OK);
+    expect_file(&home, "settings", NOTED, "the note of the application's layer");
+    expect_note_stands(&home, 1, "the note of the portable layer");
+    cJSON_Delete(settings);
+}
+
+/** Choosing again answers the loss of an own value, and a set that is refused answers nothing. */
+static void the_loss_of_an_own_value_is_told_until_a_set_is_stored(void) {
+    scratch_home home;
+    char path[1200];
+    fresh_home(&home, "map-own-lost");
+    write_settings_file(&home, "settings", NOTED);
+    expect_told(&home, "is missing from your settings", "the own map lost");
+    snprintf(path, sizeof path, "%s/plugins", home.portable);
+    CHECK(spisor_make_directories(home.portable) == SPISOR_OK);
+    write_text(path, "a file where the folder of the settings belongs");
+    answer refused = door_call(CONFIG_SET, &home, &home, MAP_IN("portable"), "routes.map", CHOSEN_MAP);
+    CHECK(REFUSED_CALL(refused));
+    finish(&refused);
+    expect_told(&home, "is missing from your settings", "after a set that was refused");
+    expect_note_stands(&home, 0, "a set that was refused");
+    CHECK(remove(path) == 0);
+    set_door(&home, "routes.map", CHOSEN_MAP);
+    snprintf(path, sizeof path, "%s/plugins/door/config.json", home.portable);
+    write_text(path, "{}");
+    snprintf(path, sizeof path, "%s/settings.json", home.portable);
+    write_text(path, "{}");
+    expect_door(CONFIG_NOTE, &home, &home, MAP_IN("portable"), "routes.map", NULL, "{}", "answered by choosing again");
+}
+
 /** What a set could not note rightly is refused before it is stored, never after. */
 static void a_set_is_refused_whole_while_another_layer_cannot_be_read(void) {
     scratch_home home;
@@ -1633,6 +1703,10 @@ int main(void) {
     homes_that_share_a_remembered_setting_share_its_note();
     a_remembered_setting_of_one_application_is_noted_in_its_own_layer();
     the_note_of_a_remembered_setting_follows_whatever_writes_it();
+    a_note_follows_its_own_layer_and_not_the_one_beside_it();
+    an_own_empty_value_over_a_shared_one_is_no_loss();
+    a_launch_notes_every_layer_that_holds_the_value();
+    the_loss_of_an_own_value_is_told_until_a_set_is_stored();
     a_refused_set_leaves_the_note_as_it_was();
     a_value_stored_past_config_is_noted_in_the_layer_it_lies_in();
     a_set_is_refused_whole_while_another_layer_cannot_be_read();
