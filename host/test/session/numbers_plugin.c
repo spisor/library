@@ -5,17 +5,17 @@
  * `<activations>.port` holds. Each connection sends `<number> [own|other]` on a line, for any provider, one beside the
  * front door or one in another process, and is answered `<twice it> <the provider's process>`, `failed <status>` when
  * the call did, or `no provider`; `<number> told` is answered `<provider> <state>` for each the session was to run, or
- * `untold`. A number from 1000 on takes as many milliseconds to double. Connections are answered
- * beside each other, and a front door that is deactivated finishes those it began; `<activations>.answering` is there
- * while any is. One that cannot have its port fails its activation.
+ * `untold`, and `<number> begun` so for the front door itself, which provides `session.inner`. A number from 1000 on
+ * takes as many milliseconds to double. Connections are answered beside each other, and a front door that is
+ * deactivated finishes those it began; `<activations>.answering` is there while any is. One that cannot have its port
+ * fails its activation.
  *
  * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
  * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. While its library is
  * loaded it hangs for the milliseconds `<activations>.<plugin id>.load` holds, its id read from the folder it was
  * installed in, its process and its start then noted in `<activations>.<plugin id>.processes`, as for one that starts
- * slowly. On Linux
- * nobody else is told what its process has open when `<activations>.<plugin id>.hidden` is there.
+ * slowly. On Linux nobody else is told what its process has open when `<activations>.<plugin id>.hidden` is there.
  */
 
 #if defined(__linux__)
@@ -71,6 +71,8 @@ typedef int socket_handle;
 
 #define ACTIVATIONS_VARIABLE "SPISOR_FIXTURE_ACTIVATIONS"
 #define CAPABILITY "session.numbers"
+/** What a front door provides to the plugins beside it alone. */
+#define INNER_CAPABILITY "session.inner"
 #define POLL_MICROSECONDS 50000
 #define LEAST_SLOW_NUMBER 1000
 #define MOST_CONNECTIONS 64
@@ -181,12 +183,12 @@ static void answer(weivel_c_context *context, uint32_t number, const char *where
     weivel_c_implementations_release(&found);
 }
 
-/** Answers how each provider the session was to run stands, as the scope's session tells, into text. */
-static void tell(weivel_c_context *context, char *text, size_t capacity) {
+/** Answers how each provider of capability the session was to run stands, as the scope's session tells, into text. */
+static void tell(weivel_c_context *context, const char *capability, char *text, size_t capacity) {
     void *service = NULL;
     runtime_session_question question = WEIVEL_INIT(runtime_session_question);
     runtime_session_plugins told = WEIVEL_INIT(runtime_session_plugins);
-    question.service = CAPABILITY;
+    question.service = capability;
     const runtime_session *session =
         weivel_c_context_get_service(context, RUNTIME_SESSION_SERVICE, &service, NULL) == WEIVEL_C_STATUS_OK ? service : NULL;
     int answered = session != NULL && session->providers_of(session->context, &question, &told, NULL) == SPISOR_OK;
@@ -235,7 +237,9 @@ static void serve_one(void *argument) {
     count_answering(1);
     if (recv(served->client, asked, sizeof asked - 1, 0) > 0 && sscanf(asked, "%u %15s", &number, where) > 0) {
         if (strcmp(where, "told") == 0) {
-            tell(served->door->context, text, sizeof text);
+            tell(served->door->context, CAPABILITY, text, sizeof text);
+        } else if (strcmp(where, "begun") == 0) {
+            tell(served->door->context, INNER_CAPABILITY, text, sizeof text);
         } else {
             answer(served->door->context, number, where[0] == 0 ? NULL : where, text, sizeof text);
         }
@@ -448,6 +452,12 @@ static void starve(const char *plugin) {
     }
 }
 
+/** Provides capability when manifest lists it; 0 when it could not be. */
+static int provides_as_listed(weivel_c_context *context, const weivel_manifest *manifest, const char *capability) {
+    return !lists(&manifest->capabilities.provides, capability) ||
+           weivel_c_context_provide_capability(context, capability, &numbers, NULL, NULL) == WEIVEL_C_STATUS_OK;
+}
+
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     const weivel_manifest *manifest = NULL;
     (void)data;
@@ -457,9 +467,8 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         return WEIVEL_C_ENTRY_FAILED;
     }
     misbehave(manifest->import_name);
-    if (lists(&manifest->capabilities.provides, CAPABILITY) &&
-        weivel_c_context_provide_capability(context, CAPABILITY, &numbers, NULL, NULL) != WEIVEL_C_STATUS_OK) {
-        *reason = CAPABILITY " could not be provided";
+    if (!provides_as_listed(context, manifest, CAPABILITY) || !provides_as_listed(context, manifest, INNER_CAPABILITY)) {
+        *reason = "a capability its manifest lists could not be provided";
         return WEIVEL_C_ENTRY_FAILED;
     }
     if (lists(&manifest->capabilities.consumes, CAPABILITY) && !lists(&manifest->capabilities.provides, CAPABILITY) &&

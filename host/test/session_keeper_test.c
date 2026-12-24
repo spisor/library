@@ -16,6 +16,10 @@
 /** A plugin of a third layer that consumes what only the front door inside the application provides. */
 #define OUTER_CONSUMER "numbers-outer"
 #define OUTER_IDENTITY LOADER_ID "." THIRD_LANGUAGE
+/** A plugin beside the front door that starts after it, as it consumes what that provides. */
+#define INNER_CONSUMER "numbers-inner"
+/** Long enough to kill a provider while the host still starts its last plugin. */
+#define STARTING_MILLISECONDS "2000"
 #define HANGING_FOR "300000"
 /** The 60 seconds after which a layer that is still starting is ended, and what starting it again takes. */
 #define STUCK_MILLISECONDS (60000 + REPAIR_MILLISECONDS)
@@ -53,6 +57,7 @@ static void install_keeper_world_requiring(host_world *world, const char *label,
     list_numbers_plugin(world, CONSUMER, "1.0.0", "c",
                         "{\"consumes\": [\"session.numbers\"], \"provides\": [\"session.inner\"]}");
     list_numbers_plugin(world, OUTER_CONSUMER, "1.0.0", THIRD_LANGUAGE, "{\"consumes\": [\"session.inner\"]}");
+    list_numbers_plugin(world, INNER_CONSUMER, "1.0.0", "c", "{\"consumes\": [\"session.inner\"]}");
     list_numbers_plugin(world, PROVIDER, "1.0.0", SECOND_LANGUAGE, PROVIDES_NUMBERS);
     list_numbers_plugin(world, OWN_PROVIDER, "1.0.0", "c", PROVIDES_NUMBERS);
     list_numbers_plugin(world, LATE_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
@@ -92,6 +97,14 @@ static int count_starts(const server *opened, const char *word) {
     }
     spisor_memory_release(starts);
     return count;
+}
+
+static int is_noted_within(const server *opened, const char *word, int times, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (count_starts(opened, word) < times && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+    }
+    return count_starts(opened, word) >= times;
 }
 
 static void expect_runs(const server *opened, int expected, const char *label) {
@@ -154,6 +167,28 @@ static int serves_within(const server *opened, double milliseconds, long *proces
     return 0;
 }
 
+/** Whether a plugin inside the server is told within milliseconds, asking so, that plugin stands so. */
+static int is_told_within(const char *asked, const char *plugin, runtime_session_state state, double milliseconds) {
+    char expected[64];
+    char text[256] = "";
+    double since = runtime_now_milliseconds();
+    snprintf(expected, sizeof expected, "%s %u ", plugin, (unsigned)state);
+    while (strstr(text, expected) == NULL && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+        if (!hears(asks(asked), text, sizeof text)) {
+            text[0] = 0;
+        }
+    }
+    if (strstr(text, expected) == NULL) {
+        fprintf(stderr, "told \"%s\", not \"%s\"\n", text, expected);
+    }
+    return strstr(text, expected) != NULL;
+}
+
+/**
+ * Starts a server and waits until its host has started: the front door answers before the host looked at what its
+ * session offers, and a provider that ends in between has that start refused.
+ */
 static long open_server(host_world *world, server *opened, const char *tag) {
     double since = runtime_now_milliseconds();
     long process = 0;
@@ -167,6 +202,7 @@ static long open_server(host_world *world, server *opened, const char *tag) {
         spisor_memory_release(said);
         check_failures++;
     }
+    CHECK(!serves || is_told_within("0 begun\n", CONSUMER, RUNTIME_SESSION_SERVES, START_TIMEOUT));
     return process;
 }
 
@@ -300,6 +336,27 @@ static void a_killed_provider_is_served_again_by_another(void) {
     end_world(&world);
 }
 
+/** The provider killed when the front door answers and its host still starts: that start is refused, no later one. */
+static void a_provider_killed_while_the_host_starts_is_served_again_by_another(void) {
+    host_world world;
+    server only;
+    long provider = 0;
+    long process = 0;
+    install_keeper_world_requiring(&world, "starting",
+                                   "[\"" CONSUMER "\", \"" INNER_CONSUMER "\", \"" PROVIDER "\"]");
+    write_in(world.base.root, "one." INNER_CONSUMER ".slow", STARTING_MILLISECONDS);
+    start_server(&world, &only, "one");
+    CHECK(serves_within(&only, START_TIMEOUT, &provider));
+    kill_pid(provider);
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    CHECK(is_noted_within(&only, "1 ended 1", 1, STOP_ALLOWANCE));
+    CHECK(serves_within(&only, REPAIR_MILLISECONDS, &process) && process != provider);
+    CHECK(is_told_within("0 begun\n", CONSUMER, RUNTIME_SESSION_SERVES, REPAIR_MILLISECONDS));
+    close_server(&only);
+    CHECK(count_starts(&only, "ended 1") == 1);
+    end_world(&world);
+}
+
 /** A provider that ended comes back too when the application has another inside it, as an anchor's place cuts nothing. */
 static void a_killed_provider_comes_back_beside_one_inside(void) {
     host_world world;
@@ -322,14 +379,6 @@ static void a_killed_provider_comes_back_beside_one_inside(void) {
     meet_process(process);
     close_server(&only);
     end_world(&world);
-}
-
-static int is_noted_within(const server *opened, const char *word, int times, double milliseconds) {
-    double since = runtime_now_milliseconds();
-    while (count_starts(opened, word) < times && runtime_now_milliseconds() - since < milliseconds) {
-        runtime_pause_milliseconds(20);
-    }
-    return count_starts(opened, word) >= times;
 }
 
 /**
@@ -361,24 +410,6 @@ static void a_dead_provider_nobody_noted_takes_no_other_with_it(const char *labe
     end_world(&world);
 }
 
-/** Whether a plugin inside the server is told within milliseconds that provider stands so. */
-static int is_told_within(const char *provider, runtime_session_state state, double milliseconds) {
-    char expected[64];
-    char text[256] = "";
-    double since = runtime_now_milliseconds();
-    snprintf(expected, sizeof expected, "%s %u ", provider, (unsigned)state);
-    while (strstr(text, expected) == NULL && runtime_now_milliseconds() - since < milliseconds) {
-        runtime_pause_milliseconds(20);
-        if (!hears(asks("0 told\n"), text, sizeof text)) {
-            text[0] = 0;
-        }
-    }
-    if (strstr(text, expected) == NULL) {
-        fprintf(stderr, "told \"%s\", not \"%s\"\n", text, expected);
-    }
-    return strstr(text, expected) != NULL;
-}
-
 /** A front door inside its application learns of its session what one beside it does, with its keeper and without. */
 static void a_plugin_inside_is_told_how_its_session_stands(void) {
     host_world world;
@@ -386,18 +417,18 @@ static void a_plugin_inside_is_told_how_its_session_stands(void) {
     install_keeper_world_requiring(&world, "told",
                                    "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\"]");
     (void)open_server(&world, &only, "one");
-    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
-    CHECK(is_told_within(OWN_PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    CHECK(is_told_within("0 told\n", PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    CHECK(is_told_within("0 told\n", OWN_PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
-    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_PAUSED, STOP_ALLOWANCE));
-    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_SERVES, REPAIR_MILLISECONDS));
+    CHECK(is_told_within("0 told\n", PROVIDER, RUNTIME_SESSION_PAUSED, STOP_ALLOWANCE));
+    CHECK(is_told_within("0 told\n", PROVIDER, RUNTIME_SESSION_SERVES, REPAIR_MILLISECONDS));
     long keeper = keeper_of(&world, only.process.child.pid);
     kill_pid(keeper);
     CHECK(gone_within(keeper, STOP_ALLOWANCE));
-    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    CHECK(is_told_within("0 told\n", PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
-    CHECK(is_told_within(PROVIDER, RUNTIME_SESSION_GIVEN_UP, REPAIR_MILLISECONDS));
-    CHECK(is_told_within(OWN_PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
+    CHECK(is_told_within("0 told\n", PROVIDER, RUNTIME_SESSION_GIVEN_UP, REPAIR_MILLISECONDS));
+    CHECK(is_told_within("0 told\n", OWN_PROVIDER, RUNTIME_SESSION_SERVES, STOP_ALLOWANCE));
     close_server(&only);
     end_world(&world);
 }
@@ -645,6 +676,7 @@ int main(int count, char **arguments) {
     }
     if (is_asked(only, "provider")) {
         a_killed_provider_is_served_again_by_another();
+        a_provider_killed_while_the_host_starts_is_served_again_by_another();
         a_killed_provider_comes_back_beside_one_inside();
     }
     if (is_asked(only, "inside")) {
