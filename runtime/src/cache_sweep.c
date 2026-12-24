@@ -248,7 +248,12 @@ cJSON *runtime_cache_sweep_versions(const char *cache, const char *state, double
     if (!knows_what_is_in_use(cache, &out_of_memory)) {
         return out_of_memory ? NULL : cJSON_CreateArray();
     }
-    cJSON *referenced = runtime_cache_referenced(cache, state, now);
+    int has_newer = 0;
+    cJSON *referenced = runtime_cache_referenced(cache, state, now, &has_newer);
+    if (referenced != NULL && has_newer) {
+        cJSON_Delete(referenced);
+        return cJSON_CreateArray();
+    }
     sweep_scope scope = {cache, referenced, now, cJSON_CreateArray(), 0};
     cJSON *removed = NULL;
     if (referenced != NULL && scope.doomed != NULL && doom_bundles(&scope) && doom_libraries(&scope) &&

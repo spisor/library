@@ -95,10 +95,10 @@ typedef struct rollback_call {
     void *context;
 } rollback_call;
 
-/** The version the host keeps as item's rollback now, freed; NULL when it keeps none or memory runs out. */
-static char *kept_version(const rollback_call *request, const char *item, int *out_of_memory) {
+/** The version the host keeps as item's rollback now, freed; NULL when it keeps none, *refusal is set or memory runs out. */
+static char *kept_version(const rollback_call *request, const char *item, int *out_of_memory, cJSON **refusal) {
     const runtime_updates_target *target = request->target;
-    runtime_host_references recorded = runtime_read_host_references(target->state, target->host_id);
+    runtime_host_references recorded = runtime_read_host_references(target->state, target->host_id, refusal);
     const char *kept = recorded.rollback == NULL ? NULL : runtime_map_version(recorded.rollback, item);
     const char *parts[1] = {kept};
     char *version = kept == NULL ? NULL : runtime_cache_text(parts, 1);
@@ -176,8 +176,10 @@ static cJSON *record_rollback(const rollback_call *request, const char *item, co
 static cJSON *roll_back(const rollback_call *request, const char *item, const char *verified,
                         cJSON **refusal) {
     const runtime_updates_target *target = request->target;
-    runtime_host_references recorded = runtime_read_host_references(target->state, target->host_id);
-    runtime_host_references before = runtime_read_host_references(target->state, target->host_id);
+    cJSON *unread = NULL;
+    runtime_host_references recorded = runtime_read_host_references(target->state, target->host_id, refusal);
+    runtime_host_references before = runtime_read_host_references(target->state, target->host_id, &unread);
+    cJSON_Delete(unread);
     const char *kept = recorded.rollback == NULL ? NULL : runtime_map_version(recorded.rollback, item);
     const char *parts[1] = {kept};
     char *version = kept == NULL ? NULL : runtime_cache_text(parts, 1);
@@ -213,7 +215,7 @@ cJSON *runtime_updates_rollback(const runtime_updates_target *target, const char
         *refusal = host == 1 ? host_alone(item) : NULL;
         return NULL;
     }
-    char *kept = kept_version(&call, item, &out_of_memory);
+    char *kept = kept_version(&call, item, &out_of_memory, refusal);
     if (kept != NULL && !runtime_bundle_is_intact(target->cache, item, kept, &out_of_memory)) {
         spisor_memory_release(kept);
         kept = NULL;

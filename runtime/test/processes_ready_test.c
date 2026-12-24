@@ -210,7 +210,29 @@ static void a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_othe
     runtime_remove_tree(state);
 }
 
+static void a_record_of_a_newer_version_is_told_as_such_and_never_written_over(void) {
+    static const char newer[] = "{\"format\": 2, \"pid\": 7, \"serves\": []}";
+    char path[1100];
+    fresh_state("newer");
+    snprintf(path, sizeof path, "%s/processes", state);
+    CHECK(spisor_make_directories(path) == SPISOR_OK);
+    snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
+    CHECK(spisor_replace_file(path, (const uint8_t *)newer, sizeof newer - 1) == SPISOR_OK);
+    catalog_answer answers[] = {await_ready("\"pid\":7,\"timeoutMilliseconds\":50"), publish("\"pid\":9,\"environment\":{}")};
+    for (size_t index = 0; index < sizeof answers / sizeof answers[0]; index++) {
+        const char *message = text_at(answers[index].tree, "message");
+        CHECK(answers[index].status == SPISOR_REFUSED && message != NULL && strstr(message, "written by a newer version") != NULL);
+        cJSON_Delete(answers[index].tree);
+    }
+    runtime_withdraw_ready(state, HOST, 7);
+    cJSON *kept = read_json_file(path);
+    CHECK(value_at(kept, "format") != NULL && value_at(kept, "serves") != NULL);
+    cJSON_Delete(kept);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
+    a_record_of_a_newer_version_is_told_as_such_and_never_written_over();
     it_waits_past_a_planned_record();
     a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s();
     it_writes_the_record_with_the_environment_it_publishes();

@@ -198,11 +198,12 @@ static cJSON *applied(const start_context *context, cJSON **refusal) {
 
 /** 1 when a live run record of any process names host_id, 0 when none does, -1 when memory runs out. */
 static int runs_live(const char *state, const char *host_id) {
-    cJSON *runs = runtime_live_runs(state, runtime_now_milliseconds());
+    int has_newer = 0;
+    cJSON *runs = runtime_live_runs(state, runtime_now_milliseconds(), &has_newer);
     if (runs == NULL) {
         return -1;
     }
-    int live = 0;
+    int live = has_newer;
     for (const cJSON *run = runs->child; !live && run != NULL; run = run->next) {
         live = cJSON_GetObjectItemCaseSensitive(run, host_id) != NULL;
     }

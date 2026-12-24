@@ -12,6 +12,7 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "kept_file.h"
 #include "node_json_file.h"
 #include "prepared_undo.h"
 #include "random_value.h"
@@ -119,6 +120,10 @@ int runtime_write_session_wire(const runtime_session_place *place, const cJSON *
     char *path = record_path(place);
     int empty = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "endpoints")) == 0 &&
                 cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "repairs")) == 0;
+    if (path != NULL && runtime_is_newer_file(path, "the record of the session", refusal)) {
+        spisor_memory_release(path);
+        return 0;
+    }
     char *folder = path == NULL ? NULL : wire_folder(place);
     if (folder != NULL && !empty && !runtime_make_users_folder(folder, refusal)) {
         spisor_memory_release(folder);

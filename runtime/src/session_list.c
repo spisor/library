@@ -17,6 +17,7 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "kept_file.h"
 #include "node_json_file.h"
 #include "pause.h"
 #include "plugin_choices.h"
@@ -181,7 +182,8 @@ int runtime_write_session_list(const char *state, const char *host_id, const cJS
     *refusal = NULL;
     char *folder = list_folder(state);
     char *path = list_path(state, host_id);
-    int made = folder != NULL && path != NULL && runtime_make_users_folder(folder, refusal);
+    int made = folder != NULL && path != NULL && !runtime_is_newer_file(path, "the list of what the session runs", refusal) &&
+               runtime_make_users_folder(folder, refusal);
     spisor_status status = made ? write_list(path, list) : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"what the session runs could not be written at ", path};

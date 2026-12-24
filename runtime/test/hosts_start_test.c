@@ -1035,7 +1035,7 @@ static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     check_text(text_at(value_at(other, "plan/run"), "typescript-host"), "2.0.0", "the front door's layer item");
     check_text(text_at(value_at(other, "plan/run"), "fixture-one-host"), "3.0.0", "its own layer item");
     expect_member_json(other, "plan/plugins", "{\"compiled\":\"1.0.0\"}", "its own layer's plugins");
-    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
+    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST, &refusal);
     expect_json(recorded.rollback, "{\"scripted\":\"0.9.0\"}", "the front door's rollback kept");
     check_text(text_at(recorded.run, "typescript-host"), "2.0.0", "the front door's run kept");
     runtime_free_host_references(&recorded);
@@ -1054,7 +1054,8 @@ static void the_front_door_s_session_start_records_the_other_layer_s_item_at_its
     write_hint("fixture-one-host", "{\"libraries\":{},\"host\":\"3.0.0\"}");
     catalog_answer front = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
     expect_success(front, "the front door's session start");
-    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
+    cJSON *refusal = NULL;
+    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST, &refusal);
     check_text(text_at(recorded.run, "fixture-one-host"), "3.0.0", "the other layer's item in the references");
     check_text(text_at(recorded.run, LAYER), "2.0.0", "the front door's own layer item");
     runtime_free_host_references(&recorded);

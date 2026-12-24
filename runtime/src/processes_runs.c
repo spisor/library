@@ -71,8 +71,9 @@ cJSON *runtime_processes_record_run(const runtime_processes_record_request *requ
 cJSON *runtime_processes_live_runs(const char *state, double now, cJSON **refusal) {
     cJSON *answer = cJSON_CreateObject();
     double at = now == 0 ? runtime_now_milliseconds() : now;
+    int has_newer = 0;
     *refusal = NULL;
-    if (answer == NULL || !runtime_add_owned(answer, "runs", runtime_live_runs(state, at))) {
+    if (answer == NULL || !runtime_add_owned(answer, "runs", runtime_live_runs(state, at, &has_newer))) {
         cJSON_Delete(answer);
         return NULL;
     }

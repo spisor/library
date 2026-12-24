@@ -567,13 +567,14 @@ static void deletes_every_run_record_of_the_host_with_its_references(void) {
     cJSON *run = parsed("{\"a\": \"1.0.0\"}");
     char *record = written_run_record(place.state, HOST_ID, run, RUNTIME_DEFAULT_CHECK_MILLISECONDS);
     CHECK(record != NULL);
-    cJSON *runs = runtime_live_runs(place.state, runtime_now_milliseconds());
+    int has_newer = 0;
+    cJSON *runs = runtime_live_runs(place.state, runtime_now_milliseconds(), &has_newer);
     CHECK(cJSON_GetArraySize(runs) == 1);
     cJSON_Delete(runs);
     catalog_answer answer = remove_host(&place, HOST_ID);
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
-    runs = runtime_live_runs(place.state, runtime_now_milliseconds());
+    runs = runtime_live_runs(place.state, runtime_now_milliseconds(), &has_newer);
     CHECK(runs != NULL && cJSON_GetArraySize(runs) == 0);
     cJSON_Delete(runs);
     char *folder = joined_path(place.state, "bundles/runs/" HOST_ID);

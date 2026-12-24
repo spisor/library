@@ -134,7 +134,7 @@ check a library's host load test runs to prove weivel/c's host refuses one servi
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.4.0, each service one
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.5.0, each service one
 function of kind `definition` and its `description`, `runtime_<service>_definition_description`, or for a standard
 service `weivel.<name>` the getter `runtime_standard_<name>_definition_of` and its `_description`, and a test keeps
 it complete against the headers; another loads the built `runtime` through `weivel/c`'s host, which checks every
@@ -186,6 +186,15 @@ off the include path.
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
 | `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `spisor.http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `spisor.session` (`include/runtime/session.h`): `providers_of` |
+
+Every one of these services is `hostOnly`: a host that loads the library gets it, and no plugin does. A plugin that needs one is
+refused with `needs "install", which is not offered`, and reaches runtime through its own scope alone.
+
+A file runtime keeps states its `format`; one that states none is of format 1 (`runtime/src/kept_format.h`). A file of any other
+format was written by a newer version beside this one, and is neither read, written over nor deleted: secrets, the registry, the
+record of what is in use, holders, ready records, a host's versions, run records, install holds and a session's wire record and
+list. Whoever needs what it holds is refused, naming the file. A run or an install it tells of counts as running, and nothing is
+swept from the cache while such a record stands.
 
 25 services, 121 operations.
 

@@ -5,6 +5,7 @@
 #include "catalog_answer.h"
 #include "host_references.h"
 #include "json_service.h"
+#include "kept_file.h"
 #include "node_json_file.h"
 #include "spisor/file.h"
 #include "updates.h"
@@ -60,6 +61,8 @@ cJSON *runtime_updates_recorded(const runtime_updates_target *target, cJSON **re
         const cJSON *rollback = NULL;
         if (out_of_memory) {
             answer = NULL;
+        } else if (!runtime_is_known_format(recorded)) {
+            *refusal = runtime_newer_file_refusal(RUNTIME_REFERENCES_FILE, path);
         } else if (runtime_host_references_of(recorded, &run, &next, &rollback)) {
             answer = run_answer(run);
         } else {

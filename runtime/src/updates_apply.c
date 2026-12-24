@@ -220,7 +220,7 @@ static int record_start(const runtime_updates_apply_request *request, const star
                                    "start it again");
         return 0;
     }
-    runtime_host_references recorded = runtime_read_host_references(host_target->state, host_target->host_id);
+    runtime_host_references recorded = runtime_read_host_references(host_target->state, host_target->host_id, refusal);
     const char *version = host_version(request, set);
     int built = !out_of_memory && recorded.run != NULL && start_references(&recorded, record) &&
                 (version == NULL || runtime_map_set(record->references.run, host_target->host_id, version)) &&

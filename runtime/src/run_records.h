@@ -50,11 +50,12 @@ runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, cons
 /**
  * What every live start of any host runs, as an array of id-to-version objects in host and file name
  * order, deleting each run record whose process is gone, which stopped being stamped for three of its
- * intervals, or which is not the shape of one. NULL when memory runs out.
+ * intervals, or which is not the shape of one. NULL when memory runs out. *has_newer tells whether a newer version wrote
+ * one of them: it is kept and counts as live, and what it runs is not known.
  *
  * @implNote This is the format's one reader: the cache sweep keeps what it answers.
  */
-cJSON *runtime_live_runs(const char *state, double now);
+cJSON *runtime_live_runs(const char *state, double now, int *has_newer);
 
 /** The ids of the hosts a live start runs, as runtime_live_runs reads the records; NULL when memory runs out. */
 cJSON *runtime_running_hosts(const char *state, double now);

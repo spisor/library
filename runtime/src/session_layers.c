@@ -67,9 +67,36 @@ static cJSON *read_holders(const char *state, const char *identity, int *out_of_
     return read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &is_unread, out_of_memory);
 }
 
+static int copy_number(cJSON *record, const cJSON *written, const char *name) {
+    double number = runtime_number_or_nan(written, name);
+    return isnan(number) || cJSON_AddNumberToObject(record, name, number) != NULL;
+}
+
+/** What stands in for a ready record a newer version wrote: its writer, refusing whoever asks; NULL out of memory. */
+static cJSON *newer_ready_record(const cJSON *written) {
+    cJSON *record = cJSON_CreateObject();
+    int built = record != NULL && copy_number(record, written, "pid") && copy_number(record, written, "started") &&
+                copy_number(record, written, "publishedAt") && cJSON_AddTrueToObject(record, "waits") != NULL &&
+                cJSON_AddTrueToObject(record, "stays") != NULL &&
+                cJSON_AddStringToObject(record, "refused", "its ready record was written by a newer version") != NULL &&
+                cJSON_AddStringToObject(record, "fix", RUNTIME_NEWER_FORMAT_FIX) != NULL;
+    if (!built) {
+        cJSON_Delete(record);
+        record = NULL;
+    }
+    return record;
+}
+
 cJSON *runtime_read_ready_record(const char *state, const char *identity, int *out_of_memory) {
     int is_unread = 0;
-    return read_process_file(state, identity, READY_EXTENSION, &is_unread, out_of_memory);
+    cJSON *record = read_process_file(state, identity, READY_EXTENSION, &is_unread, out_of_memory);
+    if (runtime_is_known_format(record)) {
+        return record;
+    }
+    cJSON *newer = newer_ready_record(record);
+    cJSON_Delete(record);
+    *out_of_memory = newer == NULL;
+    return newer;
 }
 
 static double running_pid(const cJSON *holders) {

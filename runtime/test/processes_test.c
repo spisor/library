@@ -19,6 +19,7 @@
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_call.h"
+#include "processes_holders.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "pause.h"
@@ -963,6 +964,24 @@ static void it_exits_without_touching_the_record_when_another_process_is_the_hos
     finish_case();
 }
 
+static void it_names_the_holders_record_of_a_newer_version_and_leaves_it(void) {
+    static const char newer[] = "{\"format\": 2, \"windows\": [5]}";
+    cJSON *refusal = NULL;
+    fresh_state("holders-newer");
+    write_record("7", "null", "null", "[]");
+    char path[1200];
+    snprintf(path, sizeof path, "%s/processes/" HOST ".json", state);
+    CHECK(spisor_replace_file(path, (const uint8_t *)newer, sizeof newer - 1) == SPISOR_OK);
+    cJSON *answer = runtime_processes_with_holders(state, HOST, runtime_now_milliseconds(), NULL, NULL, &refusal);
+    const char *message = text_at(refusal, "message");
+    CHECK(answer == NULL && message != NULL && strstr(message, "written by a newer version") != NULL);
+    char *kept = read_text("processes/" HOST ".json");
+    check_text(kept, newer, "the newer record");
+    spisor_memory_release(kept);
+    cJSON_Delete(refusal);
+    finish_case();
+}
+
 /** A prune a day ahead of the clock judges the holders lock's age at its own now, so a live process's lock is old. */
 static void it_judges_the_holders_lock_s_age_at_the_prune_s_now(void) {
     fresh_state("prune-lock-now");
@@ -1479,6 +1498,7 @@ int main(void) {
     it_prunes_a_dead_holder_and_keeps_the_live_ones();
     it_exits_without_touching_the_record_when_another_process_is_the_host();
     it_exits_at_once_when_nothing_holds_it();
+    it_names_the_holders_record_of_a_newer_version_and_leaves_it();
     it_judges_the_holders_lock_s_age_at_the_prune_s_now();
     one_holder_starts_one_fixture_and_its_release_stops_it();
     two_holders_share_one_process();

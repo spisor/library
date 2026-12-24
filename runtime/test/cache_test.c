@@ -1007,6 +1007,26 @@ static void it_sweeps_nothing_while_what_is_in_use_cannot_be_told(void) {
     }
 }
 
+/** A newer version beside this one runs, installs or starts something in a way this one cannot read. */
+static void it_sweeps_nothing_and_keeps_the_record_a_newer_version_wrote(void) {
+    static const char newer[] = "{\"format\": 2, \"uses\": [\"a@1.0.0\"]}";
+    static const char *const records[] = {"bundles/runs/claude-code/5.json", "bundles/installs/5.json", "bundles/claude-code.json"};
+    for (size_t index = 0; index < sizeof records / sizeof records[0]; index++) {
+        start_cache("sweep-newer");
+        installed_bundle("a", "1.0.0", 1);
+        installed_bundle("a", "2.0.0", 1);
+        write_in(state, records[index], newer);
+        expect_removed("[]", records[index]);
+        CHECK(bundle_present("a", "1.0.0") && bundle_present("a", "2.0.0"));
+        char *path = runtime_joined(state, records[index]);
+        char *kept = read_text(path);
+        check_text(kept, newer, records[index]);
+        spisor_memory_release(kept);
+        spisor_memory_release(path);
+        finish_cache();
+    }
+}
+
 static void it_sweeps_a_marked_version_whose_files_are_gone(void) {
     start_cache("sweep-files-gone");
     make_version("bundles/a/1.0.0", "{\"files\":{\"plugin.json\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}");
@@ -1559,6 +1579,7 @@ int main(void) {
     it_keeps_every_version_a_reference_file_names_and_the_newest_installed();
     it_sweeps_a_marked_version_whose_files_are_gone();
     it_sweeps_nothing_while_what_is_in_use_cannot_be_told();
+    it_sweeps_nothing_and_keeps_the_record_a_newer_version_wrote();
     it_keeps_the_versions_two_hosts_reference_files_name();
     it_keeps_a_version_a_host_scheduled_for_its_next_start();
     it_keeps_the_newest_installed_version_of_an_id_no_host_references();
