@@ -101,7 +101,10 @@ typedef struct runtime_config_note_answer {
     uint32_t size;
     const char *note;
     void *storage;
-    /** 1 when the note tells that a remembered setting is lost: it holds nothing, though it did and nobody emptied it. */
+    /**
+     * 1 when the note tells that a remembered setting is lost: it holds nothing, though it did and nobody emptied it, or the
+     * portable layer's value applies in place of the application's own, which `get` then answers.
+     */
     uint32_t is_lost;
 } runtime_config_note_answer;
 

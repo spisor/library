@@ -733,9 +733,11 @@ told of, never one nobody notices. A set that reaches such a setting is refused 
 damaged. A launch notes the front door's setting it reads, however it was stored, and warns of its loss. While a layer's
 note stands and that layer holds nothing, or the note cannot be read, `config`'s `note` says so to whoever shows the
 setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged file for
-one that has words of its own for it. A caller of `config` that hands no declarations keeps no note. A manifest is
-refused that declares `remembered` as anything but true or false, on a secret, on a setting with a default, which would
-hide the loss, or on two settings of which one lies in the other.
+one that has words of its own for it. Where only the application's own value is lost, the portable one applies and the
+plugin is answered it; a launch and `note` tell the user so, `is_lost` too. A caller of `config` that hands no
+declarations keeps no note. A manifest is refused that declares `remembered` as anything but true or false, on a secret,
+on a setting with a default, which would hide the loss, on a setting that holds an access target among others, or on two
+settings of which one lies in the other.
 
 A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
 `ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper

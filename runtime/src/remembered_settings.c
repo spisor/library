@@ -200,14 +200,18 @@ static char *clause_of(const spisor_refusal *doubt) {
     return clause;
 }
 
-static char *lost_clause(const cJSON *declaration) {
-    static const char FORMAT[] = "what you set as \"%s\" is missing from your settings, so set it again or empty it";
+#define LOST_FORMAT "what you set as \"%s\" is missing from your settings, so set it again or empty it"
+#define REPLACED_FORMAT \
+    "what you set as \"%s\" for this application alone is missing, so what you set for all of them applies until you set it again"
+
+/** The clause of `format`, one of the two above, for the setting `declaration` declares; NULL when memory runs out. */
+static char *setting_clause(const char *format, const cJSON *declaration) {
     const char *label = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(declaration, "label"));
     const char *name = label == NULL ? declaration->string : label;
-    size_t size = sizeof FORMAT + strlen(name);
+    size_t size = strlen(format) + strlen(name) + 1;
     char *clause = spisor_memory_allocate(size);
     if (clause != NULL) {
-        snprintf(clause, size, FORMAT, name);
+        snprintf(clause, size, format, name);
     }
     return clause;
 }
@@ -241,7 +245,7 @@ static spisor_status tell_of(const runtime_config_request *request, const cJSON 
     int is_told = status != SPISOR_OUT_OF_MEMORY && (status != SPISOR_OK || is_missing);
     if (is_told) {
         *is_lost = status == SPISOR_OK;
-        *why = *is_lost ? lost_clause(declaration) : clause_of(&doubt);
+        *why = *is_lost ? setting_clause(LOST_FORMAT, declaration) : clause_of(&doubt);
     }
     spisor_refusal_release(&doubt);
     return status == SPISOR_OUT_OF_MEMORY || (is_told && *why == NULL) ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
@@ -278,6 +282,31 @@ spisor_status runtime_tell_lost_setting(const runtime_config_request *request, c
     return status;
 }
 
+spisor_status runtime_tell_replaced_setting(const runtime_config_request *request, char **why) {
+    const cJSON *declaration;
+    spisor_status status = SPISOR_OK;
+    *why = NULL;
+    if (!runtime_reaches_remembered(request) || request->portable == NULL) {
+        return SPISOR_OK;
+    }
+    cJSON_ArrayForEach(declaration, request->settings) {
+        int holds = 0;
+        int is_lost = 0;
+        if (status == SPISOR_OUT_OF_MEMORY || *why != NULL || !is_reached(request, declaration)) {
+            continue;
+        }
+        status = read_holds_in(request, declaration->string, RUNTIME_SETTINGS_LAYER_PORTABLE, &holds, NULL);
+        if (status == SPISOR_OK && holds) {
+            status = read_lost_in(request, declaration->string, RUNTIME_SETTINGS_LAYER_APPLICATION, &is_lost, NULL);
+        }
+        if (is_lost) {
+            *why = setting_clause(REPLACED_FORMAT, declaration);
+            status = *why == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+        }
+    }
+    return status == SPISOR_OUT_OF_MEMORY ? status : SPISOR_OK;
+}
+
 spisor_status runtime_tell_setting_in_doubt(const runtime_config_request *request, char **why, int *is_lost,
                                             spisor_refusal *refusal) {
     runtime_config_request asked = asked_for(request, request->key);
@@ -289,6 +318,10 @@ spisor_status runtime_tell_setting_in_doubt(const runtime_config_request *reques
     spisor_status status = runtime_config_sure_value(&asked, &seen, &value, &doubt);
     if (status == SPISOR_OK) {
         status = runtime_tell_lost_setting(request, value, why, is_lost);
+        if (status == SPISOR_OK && *why == NULL) {
+            status = runtime_tell_replaced_setting(request, why);
+            *is_lost = *why != NULL;
+        }
     } else if (status == SPISOR_REFUSED) {
         *why = clause_of(&doubt);
         status = *why == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;

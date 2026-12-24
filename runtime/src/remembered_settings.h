@@ -22,7 +22,16 @@ int runtime_reaches_remembered(const runtime_config_request *request);
  */
 spisor_status runtime_tell_lost_setting(const runtime_config_request *request, const cJSON *value, char **why, int *is_lost);
 
-/** As runtime_tell_lost_setting of what the settings hold, *why telling also when they cannot be read. MALFORMED as a read. */
+/**
+ * Tells in *why, freed, that the application's own value of a remembered setting is lost while the portable layer holds one,
+ * which applies in its place; NULL when that is not so or cannot be read. @return OK; OUT_OF_MEMORY.
+ */
+spisor_status runtime_tell_replaced_setting(const runtime_config_request *request, char **why);
+
+/**
+ * As runtime_tell_lost_setting and then runtime_tell_replaced_setting of what the settings hold, *why telling also when they
+ * cannot be read. MALFORMED as a read.
+ */
 spisor_status runtime_tell_setting_in_doubt(const runtime_config_request *request, char **why, int *is_lost,
                                             spisor_refusal *refusal);
 

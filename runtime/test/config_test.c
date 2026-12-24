@@ -1590,6 +1590,24 @@ static void a_launch_notes_every_layer_that_holds_the_value(void) {
     cJSON_Delete(settings);
 }
 
+/** A shared value applies in place of a lost own one, which the user is told, and only the home that lost it. */
+static void an_own_value_that_is_lost_beside_a_shared_one_is_told_as_replaced(void) {
+    static const char REPLACED[] = "{\"note\":\"what you set as \\\"routes.map\\\" for this application alone is missing, so what "
+                                   "you set for all of them applies until you set it again\"}";
+    scratch_home one;
+    scratch_home other;
+    const char *map = MAP_IN("portable");
+    fresh_home(&one, "map-replaced");
+    fresh_home(&other, "map-replaced-beside");
+    set_door(&one, "routes.map", CHOSEN_MAP);
+    write_settings_file(&other, "settings", NOTED);
+    expect_door(CONFIG_NOTE, &other, &one, map, "routes.map", NULL, REPLACED, "the own map lost");
+    expect_door(CONFIG_GET, &other, &one, map, "routes.map", NULL, "{\"value\":" CHOSEN_MAP "}", "the shared one applies");
+    expect_door(CONFIG_NOTE, &one, &one, map, "routes.map", NULL, "{}", "nothing lost in the home without an own one");
+    expect_door(CONFIG_SET, &other, &one, map, "routes.map", CHOSEN_MAP, "{\"previous\":" CHOSEN_MAP "}", "chosen again");
+    expect_door(CONFIG_NOTE, &other, &one, map, "routes.map", NULL, "{}", "answered by choosing again");
+}
+
 /** Choosing again answers the loss of an own value, and a set that is refused answers nothing. */
 static void the_loss_of_an_own_value_is_told_until_a_set_is_stored(void) {
     scratch_home home;
@@ -1706,6 +1724,7 @@ int main(void) {
     a_note_follows_its_own_layer_and_not_the_one_beside_it();
     an_own_empty_value_over_a_shared_one_is_no_loss();
     a_launch_notes_every_layer_that_holds_the_value();
+    an_own_value_that_is_lost_beside_a_shared_one_is_told_as_replaced();
     the_loss_of_an_own_value_is_told_until_a_set_is_stored();
     a_refused_set_leaves_the_note_as_it_was();
     a_value_stored_past_config_is_noted_in_the_layer_it_lies_in();

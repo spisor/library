@@ -297,6 +297,7 @@ static int remember_setting(const map_reading *reading, const runtime_config_req
     int told = status != SPISOR_OUT_OF_MEMORY &&
                (status == SPISOR_OK || warn_because(reading, " could not be noted as set: ", refusal.detail)) &&
                runtime_tell_lost_setting(request, value, &why, &is_lost) == SPISOR_OK &&
+               (why != NULL || runtime_tell_replaced_setting(request, &why) == SPISOR_OK) &&
                (why == NULL || warn_because(reading, ": ", why));
     spisor_refusal_release(&refusal);
     spisor_memory_release(why);
