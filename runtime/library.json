@@ -1,6 +1,6 @@
 {
   "importName": "runtime",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "services": [
     {
       "id": "paths",
@@ -304,6 +304,7 @@
     {
       "id": "weivel.host",
       "revision": 1,
+      "hostOnly": true,
       "description": "runtime_standard_host_definition_description",
       "functions": [
         {
@@ -316,6 +317,7 @@
     {
       "id": "weivel.scope",
       "revision": 1,
+      "hostOnly": true,
       "description": "runtime_standard_scope_definition_description",
       "functions": [
         {

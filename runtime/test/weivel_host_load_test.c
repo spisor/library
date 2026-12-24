@@ -73,14 +73,6 @@ static weivel_c_library *load_runtime(weivel_c_host *host, const weivel_standard
     return library;
 }
 
-static void *service_of(weivel_c_host *host, const char *id) {
-    weivel_c_context *context = NULL;
-    void *service = NULL;
-    CHECK(weivel_c_host_context(host, &context) == WEIVEL_C_STATUS_OK);
-    CHECK(weivel_c_context_get_service(context, id, &service, NULL) == WEIVEL_C_STATUS_OK);
-    return service;
-}
-
 /** A service runtime keeps for its host, which no plugin's context gets. */
 static const void *host_only_service_of(weivel_c_host *host, weivel_c_library *library, const char *id) {
     weivel_c_context *context = NULL;
@@ -142,7 +134,7 @@ static void runtime_answers_through_the_definitions_the_host_registered(void) {
         if (paths != NULL) {
             resolve_through(paths);
         }
-        scopes = service_of(host, WEIVEL_STANDARD_SERVICE_SCOPE);
+        scopes = host_only_service_of(host, library, WEIVEL_STANDARD_SERVICE_SCOPE);
         CHECK(scopes != NULL);
         if (scopes != NULL) {
             open_through(scopes);

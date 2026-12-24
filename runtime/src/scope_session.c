@@ -18,10 +18,8 @@
 #define QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_question, service)
 #define PLUGINS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_plugins, storage)
 #define SETTING_QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting_question, key)
-#define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, storage)
-#define SETTING_LOSS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, is_lost)
-#define ENTRY_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, storage)
-#define ENTRY_EARLIER_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, earlier_count)
+#define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, is_lost)
+#define ENTRY_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, earlier_count)
 #define SWITCHED_OFF_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_switched_off, storage)
 
 static int is_awaited(uint32_t state) {
@@ -222,7 +220,7 @@ static spisor_status answer_sure(const runtime_config_request *request, const cJ
     if (status == SPISOR_OK) {
         status = why == NULL ? answer_value(value, answer) : fill_setting(NULL, why, answer);
     }
-    if (status == SPISOR_OK && spisor_has_shape(answer->size, SETTING_LOSS_SHAPE)) {
+    if (status == SPISOR_OK) {
         answer->is_lost = is_lost ? 1 : 0;
     }
     spisor_memory_release(why);
@@ -284,10 +282,6 @@ typedef struct entry_block {
     char secret[RUNTIME_ENTRY_DIGITS + 1];
 } entry_block;
 
-static size_t entry_shape(const runtime_session_entry *answer) {
-    return spisor_has_shape(answer->size, ENTRY_EARLIER_SHAPE) ? ENTRY_EARLIER_SHAPE : ENTRY_SHAPE;
-}
-
 /** Takes the earlier secrets into the block; answers how many. */
 static size_t take_earlier(entry_block *block, const cJSON *earlier) {
     size_t count = 0;
@@ -310,10 +304,8 @@ static spisor_status fill_entry(const cJSON *told, runtime_session_entry *answer
     snprintf(block->secret, sizeof block->secret, "%s", runtime_json_text(told, "secret"));
     answer->secret = block->secret;
     answer->storage = block;
-    if (entry_shape(answer) == ENTRY_EARLIER_SHAPE) {
-        answer->earlier_count = take_earlier(block, cJSON_GetObjectItemCaseSensitive(told, "earlier"));
-        answer->earlier = block->listed;
-    }
+    answer->earlier_count = take_earlier(block, cJSON_GetObjectItemCaseSensitive(told, "earlier"));
+    answer->earlier = block->listed;
     return SPISOR_OK;
 }
 
@@ -353,7 +345,7 @@ static void release_entry(void *context, runtime_session_entry *answer) {
         spisor_overwrite(kept, sizeof(entry_block));
     }
     spisor_memory_release(kept);
-    SPISOR_CLEAR_ANSWER(answer, entry_shape(answer));
+    SPISOR_CLEAR_ANSWER(answer, ENTRY_SHAPE);
     runtime_plugin_scope_drop_answer(context, kept);
 }
 

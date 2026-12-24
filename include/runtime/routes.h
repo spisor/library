@@ -3,8 +3,8 @@
 
 /**
  * @file
- * runtime's `routes`: the one route deciding which way every plugin's `http` request leaves, directly or through a
- * proxy. A scope answers it under the id RUNTIME_ROUTES_SERVICE, beside `http`, only to a plugin whose access holds a
+ * runtime's `spisor.routes`: the one route deciding which way every plugin's `spisor.http` request leaves, directly or through a
+ * proxy. A scope answers it under the id RUNTIME_ROUTES_SERVICE, beside `spisor.http`, only to a plugin whose access holds a
  * `network` entry of mode `route` with the target `any`. No library declares it and no function answers it: a scope
  * makes one for each such plugin, described by runtime's description of runtime_routes.
  *
@@ -40,7 +40,8 @@ extern "C" {
 /**
  * What became of a routed request: SUCCEEDED once its response's head arrived, FAILED once its transfer failed on the
  * network or at its proxy before that, LIMITED once the requesting plugin judged its response limited by the address
- * it came from. Append-only.
+ * it came from. Append-only: a published value keeps its number. A route that does not know an outcome learns nothing
+ * from it and answers OK, so a new outcome needs no change of the contract.
  */
 typedef enum runtime_route_outcome_kind {
     RUNTIME_ROUTE_SUCCEEDED = 1,

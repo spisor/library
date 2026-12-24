@@ -6,7 +6,8 @@
 /**
  * @file
  * What the real host answers a plugin whose contracts it cannot keep: one built for a later revision of a service, and one
- * needing a service the runtime keeps for its host. Neither is activated, each is told by name, and a plugin beside them runs.
+ * needing, beside what its action uses, a service the runtime keeps for its host, so its action would run if it got that.
+ * Neither is activated, each is told by name, and a plugin beside them runs.
  */
 
 #define KEPT "kept-plugin"
@@ -14,6 +15,8 @@
 #define INSIDER "insider-plugin"
 #define HOST_ONLY_SERVICE "install"
 #define NEEDED(id) "[{\"id\": \"" id "\", \"optional\": false}]"
+#define NEEDED_BESIDE_HTTP(id)                                                                                         \
+    "[{\"id\": \"" RUNTIME_HTTP_SERVICE "\", \"optional\": false}, {\"id\": \"" id "\", \"optional\": false}]"
 
 static const http_route GREETING_ROUTE = {"/greeting", 200, NULL, "hello", 5, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
 
@@ -47,7 +50,7 @@ static void install_refusal_world(host_world *world, const http_fixture *server)
                           "[\"" LATER "\", \"" INSIDER "\", \"" KEPT "\"]");
     list_fetcher(world, KEPT, NEEDED(RUNTIME_HTTP_SERVICE), "", server);
     list_fetcher(world, LATER, NEEDED(RUNTIME_HTTP_SERVICE), "\"contracts\": {\"" RUNTIME_HTTP_SERVICE "\": 2}, ", server);
-    list_fetcher(world, INSIDER, NEEDED(HOST_ONLY_SERVICE), "", server);
+    list_fetcher(world, INSIDER, NEEDED_BESIDE_HTTP(HOST_ONLY_SERVICE), "", server);
     list_file(base, catalog_item(base, "forebay-library", "library", NULL, "0.1.2"), "forebay-library", "0.1.2",
               "package.json", "{\"version\": \"0.1.2\"}", 1);
     list_staged_c_host(base);
@@ -82,8 +85,8 @@ int main(void) {
     http_fixture *server = http_fixture_start(&GREETING_ROUTE, 1);
     host_world world;
     install_refusal_world(&world, server);
-    expect_refused(&world, LATER, RUNTIME_HTTP_SERVICE);
-    expect_refused(&world, INSIDER, HOST_ONLY_SERVICE);
+    expect_refused(&world, LATER, "needs revision 2 of \"" RUNTIME_HTTP_SERVICE "\", and revision 1 is offered");
+    expect_refused(&world, INSIDER, "needs \"" HOST_ONLY_SERVICE "\", which is not offered");
     expect_runs(&world, KEPT);
     spisor_memory_release(http_fixture_stop(server));
     finish_world(&world);
