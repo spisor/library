@@ -439,6 +439,10 @@ static void a_front_door_is_told_when_the_models_its_user_chose_are_missing(void
     }
     spisor_memory_release(touch_file(place.config, "door.json", CHOSEN, 0644));
     expect_setting_at(session, "routing", "{\"map\":{\"big\":[{\"model\":\"m\"}]},\"port\":1}", NULL, "chosen again");
+    spisor_memory_release(touch_file(place.config, "settings.json", "{\"plugins\": {", 0644));
+    expect_setting_at(session, "routing", "{\"map\":{\"big\":[{\"model\":\"m\"}]},\"port\":1}", NULL, "a choice that is there needs no note");
+    spisor_memory_release(touch_file(place.config, "door.json", EMPTIED[0], 0644));
+    expect_setting_at(session, "routing", "none", "settings.json cannot be read, so repair the file, or put it back", "a note that cannot be read");
     CHECK(remove(noted) == 0);
     spisor_memory_release(touch_file(place.config, "door.json", EMPTIED[0], 0644));
     expect_setting_at(session, "routing", "{\"map\":{\"big\":[]},\"port\":1}", NULL, "taken out, the note with it");

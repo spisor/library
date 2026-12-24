@@ -9,6 +9,7 @@
 #include "action_declaration.h"
 #include "allocation.h"
 #include "cache_refusal.h"
+#include "chosen_models.h"
 #include "config.h"
 #include "host_path.h"
 #include "segment.h"
@@ -50,6 +51,7 @@ static int open_place(const runtime_action_change *change, const char *key, sett
     place->request.config = member(change->description, "config");
     place->request.settings = member(change->description, "settings");
     place->request.access = member(change->description, "access");
+    place->request.model_map = runtime_model_map_setting(change->description);
     place->request.key = key;
     return 1;
 }

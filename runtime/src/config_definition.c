@@ -8,6 +8,7 @@
 #include "definition_support.h"
 #include "spisor/json_value.h"
 
+#define PLUGIN_MAP_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_plugin, model_map)
 #define PLUGIN_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_plugin, access)
 #define GET_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_get_argument, key)
 #define SET_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_config_set_answer, storage)
@@ -86,6 +87,7 @@ static spisor_status plugin_request(const runtime_config_plugin *plugin, runtime
     request->config = json->config;
     request->settings = json->settings;
     request->access = json->access;
+    request->model_map = spisor_has_shape(plugin->size, PLUGIN_MAP_SHAPE) ? plugin->model_map : NULL;
     return status;
 }
 

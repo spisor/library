@@ -4,9 +4,12 @@
 #include "cJSON.h"
 #include "config.h"
 
-/** What is said, as a clause, while the models the user chose are gone: that they are, and the two ways on. */
-#define RUNTIME_MODELS_MISSING \
-    "the models you chose are missing from your settings, so choose them again or start with your own login"
+/**
+ * @file
+ * The note that the user chose models, `plugins.<front door>.modelsChosen` in the ecosystem settings of the layer the map is
+ * set in: whoever shares the map shares the note, and it lies in another file than the map, so it outlives that one. In every
+ * request here `model_map` is the key of the front door's setting that holds the map.
+ */
 
 /** The setting a front door's manifest names as holding its model map, NULL when it names none. */
 const char *runtime_model_map_setting(const cJSON *manifest);
@@ -14,17 +17,29 @@ const char *runtime_model_map_setting(const cJSON *manifest);
 /** Whether the stored `map` holds a target for any slot; one of another shape is no missing choice, so it counts as one. */
 int runtime_is_any_model_chosen(const cJSON *map);
 
-/**
- * Whether `map`, as the settings of `request`'s plugin hold it, lacks what the user chose: it holds no target, and the note
- * `plugins.<plugin>.modelsChosen` in the ecosystem settings of the request's home stands. *out_of_memory says when it cannot
- * be told.
- *
- * @implNote The note lies beside the switch of the plugin, in another file than the choice itself, so it outlives that one.
- * Whoever takes the last choice out for the user takes the note away first.
- */
-int runtime_are_models_missing(const runtime_config_request *request, const cJSON *map, int *out_of_memory);
+/** Whether the request's key is the model map's, lies in the map or holds it. */
+int runtime_reaches_model_map(const runtime_config_request *request);
 
-/** Has the note stand for request's plugin, writing nothing when it does; 0 with *refusal set, or NULL when memory ran out. */
-int runtime_note_chosen_models(const runtime_config_request *request, cJSON **refusal);
+/**
+ * Tells in *why, freed, as a clause with the ways on, that `map`, as the settings hold it now, lacks what the user chose: it
+ * names no model while the note stands, or while it cannot be told whether it does. NULL for a map that says what the user
+ * wants. @return OK; OUT_OF_MEMORY.
+ */
+spisor_status runtime_tell_missing_models(const runtime_config_request *request, const cJSON *map, char **why);
+
+/** As runtime_tell_missing_models of the map as request's settings hold it, *why telling also when they cannot be read. */
+spisor_status runtime_tell_models_in_doubt(const runtime_config_request *request, char **why, spisor_refusal *refusal);
+
+/**
+ * runtime_config_set_value for a key that reaches the model map, with the note.
+ *
+ * @implNote The note is first when a model is chosen and last when none is any more, so a write cut short leaves a refusal the
+ * user can end, never a prompt that goes where nobody chose. Nothing is written while the note's file cannot be read.
+ */
+spisor_status runtime_set_noting_models(const runtime_config_request *request, cJSON **previous, int *secret,
+                                        spisor_refusal *refusal);
+
+/** Has the note stand for a map that was stored in any other way, unless the map names no model any more by then. */
+spisor_status runtime_note_stored_models(const runtime_config_request *request, spisor_refusal *refusal);
 
 #endif

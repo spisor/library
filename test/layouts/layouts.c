@@ -243,6 +243,7 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_plugin, setting_count);
     FIELD(runtime_config_plugin, places);
     FIELD(runtime_config_plugin, access);
+    FIELD(runtime_config_plugin, model_map);
     SIZE(runtime_config_plugin);
     FIELD(runtime_config_get_argument, size);
     FIELD(runtime_config_get_argument, key);

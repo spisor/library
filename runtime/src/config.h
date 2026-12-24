@@ -73,6 +73,8 @@ typedef struct runtime_config_request {
     int merges;
     const cJSON *access;
     char **note;
+    /** The key of the setting that holds the plugin's model map as a front door, NULL for none; a set keeps its note. */
+    const char *model_map;
 } runtime_config_request;
 
 /** A request for the settings of home over portable, every other field NULL or the default layer. */
@@ -100,6 +102,12 @@ spisor_status runtime_config_get_value(const runtime_config_request *request, cJ
 spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal);
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal);
+/** runtime_config_set_value without the note of chosen models, which chosen_models.h alone keeps around it. */
+spisor_status runtime_config_set_unnoted(const runtime_config_request *request, cJSON **previous, int *secret,
+                                         spisor_refusal *refusal);
+
+/** The runtime_settings_layer a set of `request` writes to, never the default one. */
+uint32_t runtime_config_layer_of(const runtime_config_request *request);
 
 /**
  * The settings file of the application layer a plugin's `request` reads, the one its set writes a key no declaration
