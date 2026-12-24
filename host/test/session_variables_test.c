@@ -354,6 +354,7 @@ static void an_application_is_not_started_without_its_front_doors_address(void) 
     cJSON *environment = host_launch_environment(&session, &loader, &models, &refusal);
     const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message"));
     CHECK(environment == NULL && message != NULL && strstr(message, "front door of acme-loader is not running") != NULL);
+    host_end_launch_models(&models);
     cJSON_Delete(environment);
     cJSON_Delete(refusal);
     cJSON_Delete(session.published);
