@@ -34,6 +34,11 @@ static const char *value_text(const spisor_value *record, const char *key) {
 }
 
 /** The declarations of a description's settings, which its scope's read has checked; 0 when memory runs out. */
+static uint32_t is_remembered(const spisor_value *declaration) {
+    const spisor_value *remembered = spisor_value_member(declaration, "remembered", 10);
+    return remembered != NULL && remembered->kind == SPISOR_VALUE_BOOLEAN && remembered->boolean ? 1u : 0u;
+}
+
 static int fill_declarations(void **storage, const spisor_value *description, runtime_config_plugin *config) {
     const spisor_value *settings = spisor_value_member(description, "settings", 8);
     runtime_setting_declaration *declarations = NULL;
@@ -48,19 +53,11 @@ static int fill_declarations(void **storage, const spisor_value *description, ru
         declarations[index].layer = runtime_settings_layer_named(value_text(&entry->value, "layer"));
         declarations[index].choices = spisor_value_member(&entry->value, "choices", 7);
         declarations[index].shape = spisor_value_member(&entry->value, "shape", 5);
+        declarations[index].remembered = is_remembered(&entry->value);
     }
     config->settings = declarations;
     config->setting_count = count;
     return 1;
-}
-
-/** The key after `setting:` of what the manifest names as its model map, NULL for none. */
-static const char *model_map_of(const spisor_value *description) {
-    static const char SETTING_TARGET[] = "setting:";
-    const spisor_value *front_door = spisor_value_member(description, "frontDoor", 9);
-    const char *target = front_door == NULL ? NULL : value_text(front_door, "modelMap");
-    int names_setting = target != NULL && strncmp(target, SETTING_TARGET, sizeof SETTING_TARGET - 1) == 0;
-    return names_setting ? target + sizeof SETTING_TARGET - 1 : NULL;
 }
 
 static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor_value *description,
@@ -78,7 +75,6 @@ static spisor_status fill_plugin(void **storage, const cJSON *json, const spisor
     config->config = spisor_value_member(description, "config", 6);
     config->places = host->places;
     config->access = spisor_value_member(description, "access", 6);
-    config->model_map = model_map_of(description);
     plugin->description = description;
     plugin->config = config;
     return SPISOR_OK;

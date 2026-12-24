@@ -232,6 +232,7 @@ static void print_config_layouts(void) {
     FIELD(runtime_setting_declaration, layer);
     FIELD(runtime_setting_declaration, choices);
     FIELD(runtime_setting_declaration, shape);
+    FIELD(runtime_setting_declaration, remembered);
     SIZE(runtime_setting_declaration);
     FIELD(runtime_config_plugin, size);
     FIELD(runtime_config_plugin, home);
@@ -243,7 +244,6 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_plugin, setting_count);
     FIELD(runtime_config_plugin, places);
     FIELD(runtime_config_plugin, access);
-    FIELD(runtime_config_plugin, model_map);
     SIZE(runtime_config_plugin);
     FIELD(runtime_config_get_argument, size);
     FIELD(runtime_config_get_argument, key);
@@ -257,6 +257,7 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_note_answer, size);
     FIELD(runtime_config_note_answer, note);
     FIELD(runtime_config_note_answer, storage);
+    FIELD(runtime_config_note_answer, is_lost);
     SIZE(runtime_config_note_answer);
     FIELD(runtime_config_definition, size);
     FIELD(runtime_config_definition, context);
@@ -415,6 +416,7 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_setting, json);
     FIELD(runtime_session_setting, unread);
     FIELD(runtime_session_setting, storage);
+    FIELD(runtime_session_setting, is_lost);
     SIZE(runtime_session_setting);
     FIELD(runtime_session_entry, size);
     FIELD(runtime_session_entry, secret);

@@ -73,8 +73,6 @@ typedef struct runtime_config_request {
     int merges;
     const cJSON *access;
     char **note;
-    /** The key of the setting that holds the plugin's model map as a front door, NULL for none; a set keeps its note. */
-    const char *model_map;
 } runtime_config_request;
 
 /** A request for the settings of home over portable, every other field NULL or the default layer. */
@@ -98,13 +96,17 @@ spisor_status runtime_config_check_request(const runtime_config_request *request
  */
 spisor_status runtime_config_all_values(const runtime_config_request *request, cJSON **values, spisor_refusal *refusal);
 spisor_status runtime_config_get_value(const runtime_config_request *request, cJSON **value, spisor_refusal *refusal);
-/** What config's `note` tells of `key`, freed. @return OK; NONE for nothing to tell; as runtime_config_get_value. */
-spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal);
+/**
+ * What config's `note` tells of `key`, freed, *is_lost 1 when it tells of a loss.
+ *
+ * @return OK; NONE for nothing to tell; as runtime_config_get_value.
+ */
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, int *is_lost, spisor_refusal *refusal);
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal);
-/** runtime_config_set_value without the note of chosen models, which chosen_models.h alone keeps around it. */
-spisor_status runtime_config_set_unnoted(const runtime_config_request *request, cJSON **previous, int *secret,
-                                         spisor_refusal *refusal);
+/** runtime_config_set_value without the note of a remembered setting, which remembered_settings.h alone keeps around it. */
+spisor_status runtime_config_set_unremembered(const runtime_config_request *request, cJSON **previous, int *secret,
+                                              spisor_refusal *refusal);
 
 /** The runtime_settings_layer a set of `request` writes to, never the default one. */
 uint32_t runtime_config_layer_of(const runtime_config_request *request);

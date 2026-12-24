@@ -403,6 +403,7 @@ static void expect_setting_at(const runtime_session *session, const char *key, c
     question.key = key;
     CHECK(session->setting(session->context, &question, &answer, NULL) == SPISOR_OK);
     check_text(answer.json == NULL ? "none" : answer.json, json, label);
+    CHECK(answer.is_lost == (uint32_t)(unread != NULL && strstr(unread, "is missing from your settings") != NULL));
     if ((answer.unread == NULL) != (unread == NULL) || (unread != NULL && !holds(answer.unread, unread))) {
         fprintf(stderr, "%s: unread is \"%s\"\n", label, answer.unread == NULL ? "(null)" : answer.unread);
         check_failures++;
@@ -415,20 +416,20 @@ static void expect_setting(const runtime_session *session, const char *json, con
     expect_setting_at(session, "theme", json, unread, label);
 }
 
-/** The note of a choice, in the settings the loader itself is switched in, outlives the file the choice was in. */
-static void a_front_door_is_told_when_the_models_its_user_chose_are_missing(void) {
+/** The note of a remembered setting outlives the file the setting was in. */
+static void a_scope_is_told_when_a_remembered_setting_is_lost(void) {
     static const char CHOSEN[] = "{\"routing\": {\"map\": {\"big\": [{\"model\": \"m\"}]}, \"port\": 1}}";
     static const char *const EMPTIED[] = {"{\"routing\": {\"map\": {\"big\": []}, \"port\": 1}}", "{\"routing\": {\"port\": 1}}", "{}"};
-    static const char MISSING[] = "the models you chose are missing from your settings, so choose them again or start with your own login";
+    static const char MISSING[] = "what you set as \"Routes\" is missing from your settings, so set it again or empty it";
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
     char *manifest = write_manifest(&place, "door.json", "{\"id\": \"door\", \"config\": {\"name\": \"door\"}, "
-                                                         "\"frontDoor\": {\"modelMap\": \"setting:routing.map\"}}");
+                                                         "\"settings\": {\"routing.map\": {\"type\": \"structured\", \"label\": \"Routes\", \"remembered\": true}}}");
     char *file = touch_file(place.config, "door.json", "{}", 0644);
     CHECK(remove(file) == 0);
     CHECK(open_scope(manifest, &scope) == WEIVEL_STATUS_OK);
     const runtime_session *session = session_of(&scope);
     expect_setting_at(session, "routing", "none", NULL, "nothing chosen yet");
-    char *noted = touch_file(place.config, "settings.json", "{\"plugins\": {\"door\": {\"modelsChosen\": true}}}", 0644);
+    char *noted = touch_file(place.config, "settings.json", "{\"remembered\": {\"door\": {\"routing\": {\"map\": true}}}}", 0644);
     expect_setting_at(session, "routing", "none", MISSING, "the file gone before the front door started");
     expect_setting_at(session, "routing.map", "none", MISSING, "the map itself asked for");
     expect_setting_at(session, "routing.port", "none", NULL, "a setting beside the map");
@@ -483,7 +484,7 @@ int main(void) {
     start_scope_place(&place, "scope-services", "secrets");
     a_scope_tells_what_its_session_was_to_run();
     a_scope_tells_a_setting_only_while_its_file_says_it_for_sure();
-    a_front_door_is_told_when_the_models_its_user_chose_are_missing();
+    a_scope_is_told_when_a_remembered_setting_is_lost();
     a_scope_asks_for_the_secret_as_the_plugin_it_is();
     secrets_round_trip_for_the_plugin_alone();
     secrets_refuse_what_runtime_cannot_keep();
