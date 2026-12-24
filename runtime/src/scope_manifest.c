@@ -227,6 +227,18 @@ static spisor_status check_all_remembered(const runtime_scope_manifest *manifest
     return SPISOR_OK;
 }
 
+/** The remembered setting that holds the setting at `key` among others, NULL when none. */
+static const char *remembered_around(const cJSON *settings, const char *key) {
+    const cJSON *declaration;
+    cJSON_ArrayForEach(declaration, settings) {
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "remembered")) &&
+            strlen(declaration->string) < strlen(key) && keys_overlap(declaration->string, key)) {
+            return declaration->string;
+        }
+    }
+    return NULL;
+}
+
 /** The declared secret setting a `setting:<key>` target overlaps, NULL when none. */
 static const char *secret_named(const cJSON *settings, const char *key) {
     const cJSON *declaration;
@@ -270,11 +282,13 @@ static int is_member_of_a_list(const cJSON *entry, const cJSON *member, const ch
  *
  * @implNote A secret lives in the secret store, which the plugin writes through weivel.secrets, so a target held there
  * would be the plugin's to move (rev 349). A list element cannot be read from the access store alone, so such a target
- * could never be reached; a list is named whole, with a `member` when it holds records.
+ * could never be reached; a list is named whole, with a `member` when it holds records. A target is kept in the access store,
+ * so a remembered setting around it would be split over two files and the loss of one part go unnoticed.
  */
 static spisor_status check_access_key(const runtime_scope_manifest *manifest, const char *key, const char *path,
                                       spisor_refusal *refusal) {
     const char *secret = secret_named(manifest->settings, key);
+    const char *remembered = remembered_around(manifest->settings, key);
     if (has_index_segment(key)) {
         return refuse_access_key(refusal, path, "names %s, a key reaching into a list, as an access target", key,
                                  "name the list itself as the target, with the member its records hold the url in");
@@ -283,6 +297,10 @@ static spisor_status check_access_key(const runtime_scope_manifest *manifest, co
         return refuse_access_key(refusal, path, "names the secret setting %s as an access target", secret,
                                  "name a setting that is not a secret as the target, since the plugin writes its own "
                                  "secrets");
+    }
+    if (remembered != NULL) {
+        return refuse_access_key(refusal, path, "names a part of the remembered setting %s as an access target", remembered,
+                                 "declare the part and the rest as settings of their own, and remember those");
     }
     return SPISOR_OK;
 }
