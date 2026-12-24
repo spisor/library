@@ -9,7 +9,10 @@
  * function answers 0 with *refusal set when no endpoint can be named, or with it NULL when memory runs out.
  */
 
-/** Notes that layer ended beside a front door that runs: it is started again, or stays away when no caller needs it. */
+/**
+ * Notes that layer ended beside a front door that runs: it is started again, or stays away when no caller needs it. One
+ * given up is ended if it runs, an answer it is still giving included, as nothing new would reach it.
+ */
 int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                            cJSON **refusal);
 

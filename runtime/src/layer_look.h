@@ -20,7 +20,8 @@ typedef enum runtime_layer_life {
 /**
  * A layer as one look finds it: `pid`, the process running it, 0 for none; `record`, its last ready record; `started`,
  * the start that proves pid to be that process, NaN when none does; `since`, for one that is starting, the time of
- * runtime_now_milliseconds it has been for, NaN when unknown.
+ * runtime_now_milliseconds it has been for, NaN when unknown; `is_last_started`, for one that is silent, whether none was
+ * started for the layer since, which it would notice and leave.
  */
 typedef struct runtime_layer_look {
     runtime_layer_life life;
@@ -28,6 +29,7 @@ typedef struct runtime_layer_look {
     cJSON *record;
     double started;
     double since;
+    int is_last_started;
 } runtime_layer_look;
 
 /** Looks at the layer of identity; 0 when memory runs out. Freed with runtime_end_look either way. */

@@ -49,6 +49,9 @@
 #define HANGING_OPEN_MILLISECONDS 16000
 /** Well below the rest of a hang, so what is gone within it was ended. */
 #define HUNG_ALLOWANCE 15000
+/** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
+#define UNHEARD_MILLISECONDS 9000
+#define HOUR_MILLISECONDS 3600000.0
 #define INTERRUPTED_CODE 130
 /** Within it a window is open, whatever ends meanwhile, on a busy machine too; below the 20 seconds two layers may take. */
 #define OPENING_MILLISECONDS 15000
@@ -909,6 +912,81 @@ static void the_next_launch_ends_a_hanging_layer_left_behind(const char *kind, c
     expect_no_hung_process(&world, PROVIDER, label);
     CHECK(repaired_after() >= 0);
     close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
+/** No layer beside it: the next launch would join the one left behind, or lose sight of it once it is long unheard. */
+static void a_later_launch_ends_a_front_door_that_hung_alone(const char *label, unsigned after) {
+    host_world world;
+    window windows[2];
+    install_session_world_requiring(&world, label, ONLY_CONSUMER);
+    tell_plugin(&world, CONSUMER, "load", HANGING_FOR);
+    start_window(&world, &windows[0], "killed");
+    await_hung_processes(&world, CONSUMER, 1);
+    kill_child(&windows[0].launcher.child);
+    release_child(&windows[0].launcher.child);
+    stop_telling(&world, CONSUMER, "load");
+    runtime_pause_milliseconds(after);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &windows[1], "next");
+    CHECK(has_application(&world, &windows[1], since));
+    printf("%s: the next window opened after %.0f ms\n", label, windows[1].started_after);
+    expect_no_hung_process(&world, CONSUMER, label);
+    close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
+/** Has the provider that hangs seem to have started an hour from now, as where the clock was set back since. */
+static void have_started_in_an_hour(const host_world *world) {
+    static const char *const files[] = {"processes/" PROVIDER_IDENTITY ".json", "processes/" PROVIDER_IDENTITY ".ready.json"};
+    static const char *const times[] = {"aliveAt", "publishedAt"};
+    for (int index = 0; index < 2; index++) {
+        cJSON *record = json_in(world->base.state, files[index]);
+        cJSON *time = cJSON_GetObjectItemCaseSensitive(record, times[index]);
+        CHECK(time != NULL);
+        (void)cJSON_SetNumberValue(time, runtime_now_milliseconds() + HOUR_MILLISECONDS);
+        char *text = cJSON_PrintUnformatted(record);
+        write_in(world->base.state, files[index], text);
+        cJSON_free(text);
+        cJSON_Delete(record);
+    }
+}
+
+static void a_hanging_provider_is_ended_though_the_clock_was_set_back(void) {
+    host_world world;
+    window only;
+    long hung = 0;
+    install_session_world(&world, "clock-set-back");
+    world.ready_timeout = "2500";
+    tell_plugin(&world, PROVIDER, "slow", HANGING_FOR);
+    open_reachable(&world, &only, "one");
+    CHECK(hung_processes(&world, PROVIDER, &hung, 1) == 1);
+    have_started_in_an_hour(&world);
+    CHECK(gone_within(hung, 2 * REPAIR_MILLISECONDS));
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** Nobody repairs the session any more when its provider hangs, and it would not notice that the window closes. */
+static void a_provider_that_hangs_once_ready_goes_with_the_last_window(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "hung-once-ready");
+    open_window(&world, &only, "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    CHECK(is_met_running(provider));
+    hold_still(provider, 1);
+    runtime_pause_milliseconds(UNHEARD_MILLISECONDS);
+    stop_telling(&world, CONSUMER, "crash");
+    close_window(&world, &only);
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    char *record = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
+    CHECK(spisor_probe_file(record) == SPISOR_FILE_MISSING);
+    spisor_memory_release(record);
+    stop_if_alive(provider);
     end_world(&world);
 }
 
@@ -2440,7 +2518,6 @@ static void a_front_door_that_crashes_for_ever_is_given_up(void) {
     end_world(&world);
 }
 
-/** A front door that is being replaced hangs up on whom it took last: who asks it then goes on. */
 /** Kills the front door and waits for another that answers in its place, said to be the times-th time. */
 static void expect_front_door_back(const host_world *world, int times) {
     long ended = layer_pid(world, LOADER_ID);
@@ -2461,6 +2538,20 @@ static int is_held_by_all(const host_world *world) {
     int holders = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "holders"));
     cJSON_Delete(record);
     return holders == 2 * 3;
+}
+
+/** The machine was started anew since that repair was cut off, and with it the clock its time is on. */
+static void a_repair_of_a_session_before_delays_none_of_this_one(void) {
+    static const char cut_off[] = "{\"secret\": \"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\", "
+                                  "\"endpoints\": {}, \"repairs\": {\"c\": {\"due\": 1e15}}}";
+    host_world world;
+    window only;
+    install_session_world_requiring(&world, "alone-before", ONLY_CONSUMER);
+    write_in(world.base.state, "wire/" LOADER_ID ".json", cut_off);
+    open_reachable(&world, &only, "one");
+    expect_front_door_back(&world, 1);
+    close_window(&world, &only);
+    end_world(&world);
 }
 
 /** A session of a front door and no other layer, as one with no provider is, is watched as any other. */
@@ -2513,6 +2604,7 @@ static void a_front_door_alone_that_crashes_for_ever_is_given_up(void) {
     end_world(&world);
 }
 
+/** A front door that is being replaced hangs up on whom it took last: who asks it then goes on. */
 static void asking_who_hung_up_ends_nobody(void) {
     struct sockaddr_in address = loopback(free_port());
     socket_handle listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -2851,6 +2943,7 @@ int main(int count, char **arguments) {
         a_repair_brings_in_a_layer_no_window_knew();
     }
     if (is_asked(only, "alone")) {
+        a_repair_of_a_session_before_delays_none_of_this_one();
         a_front_door_alone_is_started_again();
         a_front_door_alone_that_crashes_for_ever_is_given_up();
     }
@@ -2883,6 +2976,12 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "stuck") == 0) {
         no_hanging_provider_keeps_a_window_shut();
+    }
+    if (only != NULL && strcmp(only, "hung") == 0) {
+        a_later_launch_ends_a_front_door_that_hung_alone("hung-alone", 0);
+        a_later_launch_ends_a_front_door_that_hung_alone("hung-alone-long", 16000);
+        a_hanging_provider_is_ended_though_the_clock_was_set_back();
+        a_provider_that_hangs_once_ready_goes_with_the_last_window();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
         /* A provider that stands still is to be deaf and not silent for as long as a launch asks it. */

@@ -1126,6 +1126,25 @@ static void it_removes_a_result_file_untouched_for_a_day_and_keeps_a_fresh_one(v
     finish_cache();
 }
 
+/** Who takes a lock names its file as no other does, so what one leaves that was ended meanwhile stays for ever else. */
+static void it_removes_what_an_ended_taker_of_a_lock_left_a_day_ago_and_nothing_beside_it(void) {
+    start_cache("sweep-processes");
+    write_in(state, "processes/loader.lock.1-1.new", "1-1");
+    write_in(state, "processes/loader.lock.1-2.stale", "1-2");
+    write_in(state, "processes/loader.lock.2-1.new", "2-1");
+    write_in(state, "processes/loader.json", "{}");
+    age_in_state("processes/loader.lock.1-1.new", 25);
+    age_in_state("processes/loader.lock.1-2.stale", 25);
+    age_in_state("processes/loader.lock.2-1.new", 23);
+    age_in_state("processes/loader.json", 25);
+    expect_removed("[]", "what a taker of a lock left");
+    CHECK(!exists_in_state("processes/loader.lock.1-1.new"));
+    CHECK(!exists_in_state("processes/loader.lock.1-2.stale"));
+    CHECK(exists_in_state("processes/loader.lock.2-1.new"));
+    CHECK(exists_in_state("processes/loader.json"));
+    finish_cache();
+}
+
 /** A results folder that is a link leads outside the state place, so a sweep never deletes through it. */
 static void it_leaves_a_results_folder_that_is_a_link_alone(void) {
     start_cache("sweep-results-link");
@@ -1534,6 +1553,7 @@ int main(void) {
     it_answers_nothing_removed_for_a_cache_with_no_bundles();
     it_sweeps_library_versions_per_platform_like_bundles();
     it_removes_a_result_file_untouched_for_a_day_and_keeps_a_fresh_one();
+    it_removes_what_an_ended_taker_of_a_lock_left_a_day_ago_and_nothing_beside_it();
     it_leaves_a_results_folder_that_is_a_link_alone();
     it_leaves_a_library_version_with_no_completion_marker_alone();
     it_removes_an_unmarked_bundle_version_whose_newest_file_is_more_than_a_day_old();

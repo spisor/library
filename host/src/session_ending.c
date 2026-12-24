@@ -243,8 +243,11 @@ int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *la
     if (endpoint != NULL) {
         runtime_remove_endpoint(endpoint);
     }
-    return ends > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, why)
-                                           : start_again(session, wire, layer, look, ends, why, refusal);
+    if (ends > RUNTIME_REPAIR_MOST_ENDS) {
+        host_end_looked_at(look);
+        return set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, why);
+    }
+    return start_again(session, wire, layer, look, ends, why, refusal);
 }
 
 /** Lets a layer whose end was noted before join a new front door, unless it was given up or is still on trial. */

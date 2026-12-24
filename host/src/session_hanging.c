@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "alive_stamp.h"
 #include "file_times.h"
 #include "json_members.h"
 #include "processes_ready.h"
@@ -18,6 +19,7 @@
 #include "thread.h"
 
 #define LOCK_MILLISECONDS 1000
+#define LONGEST_ENDING_MILLISECONDS 60000
 /** How many times as long as a window waits for a layer that layer may take before it is ended. */
 #define WAITS_BEFORE_STUCK 6
 /** The same for one that waits for it: not at the first, as one that starts later is not connected to it any more. */
@@ -27,9 +29,27 @@ static double lateness_milliseconds(int is_stuck) {
     return (double)host_ready_timeout_milliseconds() * (is_stuck ? WAITS_BEFORE_STUCK : 1);
 }
 
+/** How long ago this launch first found trouble with the process that was looked at. */
+static double known_for(const launch_session *session, const char *trouble, const runtime_layer_look *look) {
+    char name[48];
+    double now = runtime_clock_milliseconds();
+    snprintf(name, sizeof name, "%s %.0f", trouble, host_process_of(look));
+    double met = runtime_number_or_nan(session->met, name);
+    if (isnan(met)) {
+        (void)cJSON_AddNumberToObject(session->met, name, now);
+    }
+    return isnan(met) ? 0 : now - met;
+}
+
+/** @implNote Where the clock was set back the process starts in a time to come, so its time counts from then on. */
 static double starting_for(const launch_session *session, const runtime_layer_look *look) {
-    return isnan(look->since) ? runtime_clock_milliseconds() - session->opened
-                              : runtime_now_milliseconds() - look->since;
+    double age = runtime_now_milliseconds() - look->since;
+    return age >= 0 ? age : known_for(session, "no age", look);
+}
+
+int host_outlives_end(const launch_session *session, const runtime_layer_look *look) {
+    return !host_end_looked_at(look) && look->started > 0 &&
+           known_for(session, "no end", look) < LONGEST_ENDING_MILLISECONDS;
 }
 
 int host_is_late(const launch_session *session, const runtime_layer_look *look) {
@@ -54,7 +74,7 @@ static void end_whole(const launch_session *session, const cJSON *wire, const cJ
     if (!host_end_looked_at(look)) {
         return;
     }
-    runtime_withdraw_ready(session->context->state, host_layer_identity(layer), look->pid);
+    runtime_withdraw_ready(session->context->state, host_layer_identity(layer), host_process_of(look));
     if (endpoint != NULL) {
         runtime_remove_endpoint(endpoint);
     }
@@ -66,7 +86,7 @@ int host_end_starting(const launch_session *session, const cJSON *wire) {
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
-        if (look.life == LAYER_STARTING) {
+        if (look.life == LAYER_STARTING || (look.life == LAYER_SILENT && look.is_last_started)) {
             end_whole(session, wire, layer, &look);
         }
         runtime_end_look(&look);

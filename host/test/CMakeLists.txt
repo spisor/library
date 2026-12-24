@@ -121,7 +121,7 @@ target_compile_definitions(session_keeper_test PRIVATE
 add_dependencies(session_keeper_test keeping_application)
 
 # What installs a world per case or waits out a layer's time is a run of its own.
-foreach(part shapes_0 shapes_1 shapes_2 endings stuck last_moment last_answer late unstartable unreached answers unjoined stranger)
+foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung last_moment last_answer late unstartable unreached answers unjoined stranger)
     add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()

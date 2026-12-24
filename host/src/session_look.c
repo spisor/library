@@ -47,8 +47,12 @@ runtime_session_place host_session_place(const launch_session *session) {
     return place;
 }
 
+double host_process_of(const runtime_layer_look *look) {
+    return look->record == NULL ? look->pid : runtime_number_or_nan(look->record, "pid");
+}
+
 int host_end_looked_at(const runtime_layer_look *look) {
-    double pid = look->record == NULL ? look->pid : runtime_number_or_nan(look->record, "pid");
+    double pid = host_process_of(look);
     if (runtime_end_process(pid, look->started)) {
         double until = runtime_clock_milliseconds() + ENDING_MILLISECONDS;
         while (runtime_is_process(pid, look->started) && runtime_clock_milliseconds() < until) {

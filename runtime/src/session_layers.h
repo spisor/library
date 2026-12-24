@@ -17,13 +17,15 @@
 
 /**
  * A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none; when
- * that started, as what started it noted, and since, when it last said that it runs, or was started, NaN for unknown.
+ * that started, as what started it noted, and since, when it last said that it runs, or was started, NaN for unknown;
+ * and named, the process last started for it, whether or not it said lately that it runs, which started and since are of.
  */
 typedef struct runtime_session_layer {
     double pid;
     cJSON *record;
     double started;
     double since;
+    double named;
 } runtime_session_layer;
 
 /**
@@ -33,23 +35,9 @@ typedef struct runtime_session_layer {
 int runtime_read_session_layer(const char *state, const char *identity, runtime_session_layer *layer);
 
 /**
- * A layer's process that is started but wrote no ready record yet: when it started, as what started it noted while it
- * held it, and since, the time of runtime_now_milliseconds it was started at.
+ * Whether a process still running, other than holder, holds the layer of identity, or who does cannot be read; -1 when
+ * memory runs out.
  */
-typedef struct runtime_unspoken_start {
-    double pid;
-    double started;
-    double since;
-} runtime_unspoken_start;
-
-/**
- * Whether the process last started for the layer of identity still runs without a record of its own, however long ago
- * that was, *start then who it is; 0 also when its start is not known or memory runs out, *out_of_memory then set.
- */
-int runtime_find_unspoken_start(const char *state, const char *identity, runtime_unspoken_start *start,
-                                int *out_of_memory);
-
-/** Whether a process still running, other than holder, holds the layer of identity; -1 when memory runs out. */
 int runtime_is_held_by_others(const char *state, const char *identity, double holder);
 
 /** Whether the running process holder holds the layer of identity, or no layer of it is recorded; 1 out of memory. */
