@@ -50,6 +50,7 @@
 #include "spisor/file.h"
 #include "naula/repo_file.h"
 #include "hooks.h"
+#include "recorded_hints.h"
 
 /**
  * @file
@@ -1800,15 +1801,14 @@ static void a_catalog_with_one_plugin(void) {
     write_text(bundles, "spisor-host.json", "{\"run\":{\"old\":\"0.1.0\"},\"next\":{}}\n");
 }
 
-/**
- * Whether the ecosystem host's run is p alone, which the install records last: referencing p first adds it to the run
- * the base holds, and only the record replaces that run.
- */
-static int recorded_the_run(void) {
-    runtime_host_references references = runtime_read_host_references(place.state, "spisor-host");
-    int recorded = cJSON_HasObjectItem(references.run, "p") && !cJSON_HasObjectItem(references.run, "old");
-    runtime_free_host_references(&references);
-    return recorded;
+/** Whether a set is in use that keeps nothing unfinished, which the install writes last. */
+static int finished_the_set(void) {
+    char cache_place[1100];
+    under_base(cache_place, sizeof cache_place, "cache");
+    cJSON *set = recorded_set(cache_place);
+    int finished = cJSON_HasObjectItem(set, "host") && !cJSON_HasObjectItem(set, "unfinished");
+    cJSON_Delete(set);
+    return finished;
 }
 
 static int is_only_text(const char *const *texts, size_t count, const char *expected) {
@@ -1876,7 +1876,7 @@ static void every_install_operation(void) {
     every_failure_of(&by_id);
     download_allow_plain_http(0);
     failure_case ecosystem = {"install's ecosystem", install_the_ecosystem, a_catalog_with_one_plugin, NULL,
-                              recorded_the_run, 1};
+                              finished_the_set, 1};
     every_failure_of(&ecosystem);
 }
 
