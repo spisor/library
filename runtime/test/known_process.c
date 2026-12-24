@@ -85,6 +85,15 @@ static int is_proven(long pid, double started) {
     return started > 0 && started_after_this_test(started) && runs_a_program_of_this_build(pid);
 }
 
+void meet_noted_process(long pid, double started) {
+    met_process *known = met_under(pid);
+    if (known != NULL) {
+        known->started = started;
+    } else if (pid > 0 && met_count < MET_PROCESSES) {
+        met[met_count++] = (met_process){pid, started};
+    }
+}
+
 void meet_process(long pid) {
     double started = runtime_process_start((double)pid);
     met_process *known = met_under(pid);
