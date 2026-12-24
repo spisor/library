@@ -2,6 +2,7 @@
 #define RUNTIME_INSTALL_RUN_H
 
 #include "cJSON.h"
+#include "directory_tree.h"
 
 /** One install: what it was given, the catalog it read, the set it prepares and the report it is filling. */
 typedef struct runtime_install_run {
@@ -29,6 +30,8 @@ typedef struct runtime_install_run {
     /** The record that keeps a sweep away from what is stored and not in use yet, and what it names. */
     char *hold;
     cJSON *held;
+    /** hold's removal, prepared before it is written, so that an install memory ran out in leaves none. */
+    runtime_file_removal *hold_removal;
 } runtime_install_run;
 
 /**

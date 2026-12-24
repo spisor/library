@@ -31,6 +31,7 @@ static int hold_catalog(runtime_install_run *run) {
     const cJSON *item;
     run->held = cJSON_CreateObject();
     run->hold = runtime_hold_path(run->state);
+    run->hold_removal = run->hold == NULL ? NULL : runtime_prepare_file_removal(run->hold);
     cJSON_ArrayForEach(item, member(run->catalog, "items")) {
         const cJSON *choice = member(member(run->values, "plugins"), item->string);
         const char *pin = runtime_json_text(choice, "pin");
@@ -40,7 +41,7 @@ static int hold_catalog(runtime_install_run *run) {
             return 0;
         }
     }
-    return run->held != NULL && run->hold != NULL;
+    return run->held != NULL && run->hold_removal != NULL;
 }
 
 int runtime_start_draft(runtime_install_run *run, cJSON **refusal) {
@@ -73,14 +74,16 @@ int runtime_start_draft(runtime_install_run *run, cJSON **refusal) {
 }
 
 void runtime_end_draft(runtime_install_run *run) {
-    if (run->hold != NULL) {
-        runtime_remove_file_entry(run->hold);
+    if (run->hold_removal != NULL) {
+        runtime_carry_out_file_removal(run->hold_removal);
     }
+    runtime_free_file_removal(run->hold_removal);
     spisor_memory_release(run->hold);
     cJSON_Delete(run->held);
     cJSON_Delete(run->stored);
     cJSON_Delete(run->in_use);
     cJSON_Delete(run->draft);
+    run->hold_removal = NULL;
     run->hold = NULL;
     run->held = NULL;
     run->stored = NULL;

@@ -390,6 +390,34 @@ runtime_entry_outcome runtime_remove_file_entry(const char *path) {
     return outcome;
 }
 
+/** wide is NULL for a path Windows has no form of, at which nothing can stand. */
+struct runtime_file_removal {
+    wchar_t *wide;
+};
+
+runtime_file_removal *runtime_prepare_file_removal(const char *path) {
+    int out_of_memory;
+    wchar_t *wide = wide_of(path, &out_of_memory);
+    runtime_file_removal *removal = out_of_memory ? NULL : spisor_memory_allocate(sizeof *removal);
+    if (removal == NULL) {
+        spisor_memory_release(wide);
+        return NULL;
+    }
+    removal->wide = wide;
+    return removal;
+}
+
+runtime_entry_outcome runtime_carry_out_file_removal(const runtime_file_removal *removal) {
+    return removal->wide == NULL ? RUNTIME_ENTRY_FAILED : remove_file_entry_at(removal->wide);
+}
+
+void runtime_free_file_removal(runtime_file_removal *removal) {
+    if (removal != NULL) {
+        spisor_memory_release(removal->wide);
+        spisor_memory_release(removal);
+    }
+}
+
 static runtime_entry_outcome remove_empty_directory_at(const wchar_t *wide) {
     DWORD attributes = GetFileAttributesW(wide);
     if (attributes == INVALID_FILE_ATTRIBUTES) {
@@ -510,6 +538,34 @@ runtime_entry_outcome runtime_remove_file_entry(const char *path) {
         return RUNTIME_ENTRY_KEPT;
     }
     return unlink(path) == 0 ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
+}
+
+struct runtime_file_removal {
+    char *path;
+};
+
+runtime_file_removal *runtime_prepare_file_removal(const char *path) {
+    size_t size = strlen(path) + 1;
+    runtime_file_removal *removal = spisor_memory_allocate(sizeof *removal);
+    char *copy = removal == NULL ? NULL : spisor_memory_allocate(size);
+    if (copy == NULL) {
+        spisor_memory_release(removal);
+        return NULL;
+    }
+    memcpy(copy, path, size);
+    removal->path = copy;
+    return removal;
+}
+
+runtime_entry_outcome runtime_carry_out_file_removal(const runtime_file_removal *removal) {
+    return runtime_remove_file_entry(removal->path);
+}
+
+void runtime_free_file_removal(runtime_file_removal *removal) {
+    if (removal != NULL) {
+        spisor_memory_release(removal->path);
+        spisor_memory_release(removal);
+    }
 }
 
 runtime_entry_outcome runtime_remove_empty_directory(const char *path) {
