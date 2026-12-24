@@ -6,14 +6,27 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: naula/workflows/.github/actions/prepare@main
+        with:
+          previous: ${{ github.event.before }}
+          token: ${{ github.token }}
+
   crash:
+    needs: prepare
     runs-on: macos-latest
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
-      - uses: intisy/workflows/.github/actions/checkout-dependencies@main
+      - uses: actions/download-artifact@v4
         with:
-          token: ${{ github.token }}
+          name: siblings
+          path: siblings
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON
       - run: cmake --build build -j 4 --target session_keeper_test
       - name: Start the host again until it crashes
