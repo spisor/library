@@ -681,7 +681,7 @@ static void a_window_opens_whatever_ends_beside_the_front_door(const session_sha
     finish_world(&world);
 }
 
-/** Every process a hanging run of plugin noted, each met, so none is taken for one that got its id since; the count. */
+/** Every process a hanging run of plugin noted, met by its start, as another may have its id by now; the count. */
 static int hung_processes(const host_world *world, const char *plugin, long *pids, int most) {
     char name[256];
     snprintf(name, sizeof name, "activations.txt.%s.processes", plugin);
@@ -689,8 +689,14 @@ static int hung_processes(const host_world *world, const char *plugin, long *pid
     char *text = read_text_file(path);
     int count = 0;
     for (char *line = text; line != NULL && *line != 0 && count < most; line = strchr(line, '\n') + 1) {
-        pids[count] = strtol(line, NULL, 10);
-        meet_process(pids[count++]);
+        char *start = NULL;
+        pids[count] = strtol(line, &start, 10);
+        double started = strtod(start, NULL);
+        if (started > 0) {
+            meet_noted_process(pids[count++], started);
+        } else {
+            meet_process(pids[count++]);
+        }
     }
     spisor_memory_release(text);
     spisor_memory_release(path);

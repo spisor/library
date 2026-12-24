@@ -13,7 +13,8 @@
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
  * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. While its library is
  * loaded it hangs for the milliseconds `<activations>.<plugin id>.load` holds, its id read from the folder it was
- * installed in, its process then noted in `<activations>.<plugin id>.processes`, as for one that starts slowly. On Linux
+ * installed in, its process and its start then noted in `<activations>.<plugin id>.processes`, as for one that starts
+ * slowly. On Linux
  * nobody else is told what its process has open when `<activations>.<plugin id>.hidden` is there.
  */
 
@@ -63,6 +64,7 @@ typedef int socket_handle;
 
 #include "numbers.h"
 #include "runtime/session.h"
+#include "process_alive.h"
 #include "quiet_send.h"
 #include "pause.h"
 #include "thread.h"
@@ -340,7 +342,7 @@ static void note_process(const char *plugin) {
     snprintf(name, sizeof name, "%s.processes", plugin);
     FILE *file = open_beside_activations(name, "ab");
     if (file != NULL) {
-        fprintf(file, "%ld\n", (long)process_id());
+        fprintf(file, "%ld %.17g\n", (long)process_id(), runtime_process_start((double)process_id()));
         fclose(file);
     }
 }
