@@ -934,7 +934,7 @@ static void a_provider_ready_at_the_last_moment_shuts_no_window(void) {
     int without = 0;
     install_session_world(&world, "last-moment");
     world.ready_timeout = SHORT_WAIT;
-    for (int slow = SHORT_WAIT_MILLISECONDS - 300; slow <= SHORT_WAIT_MILLISECONDS + 300; slow += 20) {
+    for (int slow = SHORT_WAIT_MILLISECONDS - 40; slow <= SHORT_WAIT_MILLISECONDS + 260; slow += 10) {
         char milliseconds[16];
         char tag[32];
         long process = 0;
@@ -945,6 +945,8 @@ static void a_provider_ready_at_the_last_moment_shuts_no_window(void) {
         start_window(&world, &only, tag);
         CHECK(has_application(&world, &only, since));
         int reached = reaches_the_provider(&process);
+        printf("PROBE slow %d opened %.0f reached %d\n", slow, only.started_after, reached);
+        fflush(stdout);
         whole += reached;
         without += !reached;
         close_window(&world, &only);
