@@ -1,0 +1,1251 @@
+# library
+
+The C code that installs and runs plugins for AI tools, with the program `spisor-host`.
+
+It installs a tool's plugins, starts the tool with them, and gives each plugin its settings, secrets, log and network
+access. It also holds the C conventions the other C repositories build on.
+
+## Part of
+
+- **weivel** is the plugin engine underneath: it loads plugins of several languages and lets them use each other.
+  [weivel/core](https://github.com/weivel/core) is its core.
+- **spisor** is the platform this repository implements.
+- **forebay**, an AI proxy, is what runs on it first;
+  [claude-code-loader](https://github.com/forebay/claude-code-loader) is a good place to see it used.
+
+## State
+
+Not released, and nobody has it installed yet. There is no published catalog to install from.
+
+## Build and test
+
+You need CMake, a C compiler and [naula](https://github.com/naula/naula), which checks out the other repositories at the
+commits `repo.json` names.
+
+```
+naula siblings
+cmake -S . -B build
+cmake --build build --config Debug
+ctest --test-dir build --output-on-failure -C Debug
+```
+
+## Reference
+
+The rest is for people who work on this repository or build on it.
+
+## What this is
+
+The C conventions every spisor and forebay library shares, as one static CMake target,
+`spisor_library`. A library written in C links it and gets, without writing any of it again:
+
+- **Status and refusal** (`spisor/status.h`): `spisor_status` (OK, NONE, MALFORMED, REFUSED, OUT_OF_MEMORY)
+  and the size-prefixed `spisor_refusal`, which every definition of a library built on this one answers, so no
+  public header of a library includes a weivel header. They restate weivel's `weivel_status` and
+  `weivel_standard_service_refusal`, and `restatement_test` holds every size, offset and number to weivel's.
+- **The value tree** (`spisor/value.h`): `spisor_value`, weivel's `weivel_standard_value` restated and held to it by
+  the same test, one typed tree (null, boolean, finite number, text,
+  list, record) for data a library only stores or hands back and whose shape belongs to someone else, such as a
+  setting's value; `spisor_value_check`, `spisor_value_build` and `spisor_value_release`. `spisor/json_value.h`
+  converts between a tree and the JSON a file on disk holds.
+- **Definition helpers** (`spisor/definition.h`): what every library's definitions share, so none keeps its own
+  copy: `SPISOR_SHAPE_THROUGH` and `spisor_has_shape` for reading a size-prefixed struct only through its first
+  shape, `SPISOR_IS_EMPTY_ANSWER`, `SPISOR_IS_EMPTY_COUNTED_ANSWER` and `SPISOR_CLEAR_ANSWER` for the empty answer
+  an operation fills, `spisor_refuse_as`, `spisor_refuse_shape` and `spisor_release_refusal` for refusing, and
+  `spisor_overwrite` for a secret's bytes before they are freed.
+- **One allocator** (`spisor/allocation.h`, `spisor/json_allocation.h`): every allocation in shipped code goes
+  through `spisor_memory_allocate` and its family, cJSON's included, so an out-of-memory test sees all of them.
+  `spisor_library` carries no allocator itself: each final binary links exactly one of `spisor_allocator` and the
+  test-only `spisor_allocator_counting`, and the configure refuses anything else.
+- **Setting shapes** (`spisor/setting_shape.h`): the closed vocabulary a setting's `shape` is written in, `"text"`,
+  `"non-empty-text"`, `"number"`, `"toggle"`, `"on"` (a toggle that is true), `{"any": [S]}` (one of several),
+  `{"list": S}`, `{"record": S}` and
+  `{"fields": {name: S}, "required": [name]}`, growing only by appending; `spisor_shape_is_readable` refuses anything
+  else, and `spisor_shape_holds` checks a value, naming the place inside it that does not hold. It is no JSON Schema:
+  no patterns, ranges or references.
+- **JSON reading** is naula's (`naula/json.h`): `naula_json_parse_keeping_last_value` reads one whole JSON
+  document exactly as `JSON.parse` reads it, for the files a library keeps on disk; the library keeps no reader of its
+  own. Nothing crosses a library's boundary as JSON.
+- **Paths** (`spisor/path.h`): Node's `path.join` and `path.isAbsolute` for both platform rules,
+  chosen by an argument rather than by the OS the code runs on, and basekit's `expandHome`.
+- **JavaScript semantics** (`spisor/javascript.h`): Node's lossy UTF-8 decoding, as
+  `readFileSync(file, "utf8")` reads a file; JavaScript's whitespace and `String.prototype.trim`;
+  and `String(value)` for a parsed JSON value, which is also what a value used as a property key
+  becomes. A library porting JavaScript takes these rather than writing its own.
+- **Files** (`spisor/file.h`): Node's `existsSync`, reading a whole file, creating a directory with
+  its parents, appending, and replacing a file so a reader sees the old content or the new, never a
+  mix. A replace follows a symlink and changes the target, leaving the link in place (a dotfiles
+  manager's), and refuses a dangling one; `spisor_replace_private_file` refuses any symlink instead
+  of following it, and keeps the temporary file and the result owner-only (0600) from creation.
+  `spisor_is_link` tells a link apart. UTF-8 paths on every OS.
+- **JSON out** (`spisor/json_write.h`): `spisor_json_stringify_pretty` and `spisor_json_stringify`, exactly what
+  `JSON.stringify(value, null, 2)` and `JSON.stringify(value)` return, down to JavaScript's key order.
+- **JSON files** (`spisor/json_file.h`): `spisor_read_json_file`, basekit's `readJson` without the
+  fallback (decode like Node, strip whole-line `//` comments, then `JSON.parse`), answering absent,
+  unreadable or parsed; and `spisor_strip_comment_lines` on its own.
+
+**What it is not.** It is not a library a plugin consumes: it has no declaration and no release of
+its own, and it is reached only by another library's build. It holds no product logic either; what
+an app registry means lives in `forebay/forebay-library`. `runtime`, below, is built on it and is a separate
+target.
+
+## The runtime library
+
+`runtime/` builds `runtime`, a shared library holding the behaviour behind a plugin's `ctx.paths`,
+`ctx.config`, `ctx.log` and `ctx.secrets`, so every language binding answers them the same way, and the registry of installed hosts with its change record, commands and install planning, which every host shares. It is a **host-only**
+library: the host opens it for its own use, and it is **never passed in a plugin's `libraries`**. It is
+not a plugin service, and it holds no events and no homes. Until publishing resumes it is opened
+from a local build (`cmake -S . -B build && cmake --build build --config Release` leaves it under
+`build/bin`).
+
+Every operation takes the home, the places and the plugin's facts in its argument and keeps no state
+between calls, so a settings file edited by hand is read afresh by the next call. The exceptions are
+`secrets`, which reads and writes the OS credential store (Credential Manager, Keychain, Secret
+Service), and that store may prompt the user, `weivel.host`, which holds one run from its start to its stop, and
+`weivel.scope`, which opens scopes in the host that run began and keeps that host's log writer. Every operation is
+safe from two threads at once: `secrets` serialises its rewrites of the secrets file under a lock file beside it,
+which keeps processes apart as well, and a replaced file's temporary name is unique to its process and call and
+created only where nothing stands.
+
+### The definitions
+
+Each service is a **definition**: a static C struct that begins with its `size`, then the provider's `context`,
+then one function pointer per operation and one release per kind of answer. A consumer gets it from the
+service's exported symbol, `runtime_<service>_definition_of`, a `const void *f(void)` whose struct lives until
+the library is unloaded, and calls its operations directly. An operation takes the `context` first and a
+size-prefixed argument struct, fills the caller's empty answer and, when it refuses, the caller's
+`spisor_refusal`, and answers a `spisor_status`; the caller hands each back to the release for its kind. A
+size-prefixed struct is read only up to its `size` and only ever grows at its end, so every struct's header
+comment says where its first shape ends. Text handed in is NUL-terminated UTF-8 borrowed for the call; what an
+answer points at is the provider's until its release. An empty answer has NULL storage and every count zero,
+an operation refuses an answer whose array count arrives without storage, and an out-of-memory answer is left
+empty.
+
+`runtime_short_shape_test` calls every operation of every definition `runtime/library.json` declares that takes a
+size-prefixed struct other than its refusal, through the built `runtime`, with each such argument and answer one byte
+short of its first shape, and `runtime_empty_answer_test` calls every operation whose answer counts an array with that
+count nonzero beside NULL storage; an operation taking no such struct is read and never called. Each call requires
+MALFORMED with every answer untouched, every other input passed empty (an unsized pointer NULL with its count 0, an
+enum its first value that is not 0, any other scalar 0), and an operation taking no refusal has every other input
+passed a valid value and is held to its status alone, so every operation checks its argument and answer shapes before
+a required input. A definition the first makes no call of fails, unless its caller names it as having no shape to
+shorten. Both walk the description each
+definition answers, its operations' parameters, its types' first shapes and the members its arrays name as their
+counts, so an operation added to a header is checked without a test changing. The walk is
+`testing/described_checks.c`, test-only, and `spisor_add_described_checks(LIBRARY <target> DECLARATION
+<library.json>)` adds the same two tests, named after the library, for another one; each also requires every
+declared description to answer the definition its service's function answers. `testing/another_definition.c` is the
+check a library's host load test runs to prove weivel/c's host refuses one service served by another's definition.
+`declaration_test` holds every
+header to one getter per definition struct it defines.
+
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.2.0, each service one
+function of kind `definition` and its `description`, `runtime_<service>_definition_description`, or for a standard
+service `weivel.<name>` the getter `runtime_standard_<name>_definition_of` and its `_description`, and a test keeps
+it complete against the headers; another loads the built `runtime` through `weivel/c`'s host, which checks every
+description with the standard's check, and calls `paths` and `weivel.scope` through the registered definitions, and
+refuses the declaration with `paths` served by `identity`'s getter under its own description. Each
+description is generated at build time by the weivel standard's `weivel_describe` from `spisor/status.h` and every
+`include/runtime` header, or for a standard service from the standard's headers, each naming as its `answered_by`
+the getter the service declares, so a language that cannot read a C header binds the definition from it, and
+`description_test` loads each one from the built `runtime` and runs the standard's own check on it. The symbol is the
+definition's name with `_description`, which is the name another library nesting a runtime definition looks for.
+`runtime` links `weivel_standard` statically, and no other weivel library. It declares no `release`, since
+every definition releases its own answers, and the binary exports its definitions and their descriptions and
+nothing else, which `runtime_exports_only_definitions_test` holds: what it links statically is hidden by
+`--exclude-libs` on Linux and by an exported symbols list on macOS, generated from the same headers the test reads.
+Each header documents its operations, what they take and answer, and every refusal; this file says what they
+do together. A translation of a header in another language is checked against the `layouts` test program,
+which prints every public struct's fields with offset, size and `sizeof`, and which the configure holds to the
+headers (`cmake/layouts_check.cmake`). Operation names are the service's own in snake case; dotted names below,
+such as `places.resolve`, mean that service's operation. No header a consumer reads names cJSON, though
+`spisor_library` links it publicly: every build compiles `public_headers_without_cjson`, which includes each
+`include/runtime` header, `spisor/status.h`, `spisor/value.h` and `spisor/definition.h` with cJSON poisoned and
+off the include path.
+`spisor_refuse_name_in_headers` (`cmake/header_isolation.cmake`) builds the same check for another library.
+
+| service | header | operations |
+|---|---|---|
+| `paths` | `include/runtime/paths.h` | `resolve` |
+| `identity` | `include/runtime/identity.h` | `parse`, `folder`, `resolve` |
+| `marketplace` | `include/runtime/marketplace.h` | `build`, `sources`, `read`, `lookup`, `remember` |
+| `places` | `include/runtime/places.h` | `resolve` |
+| `config` | `include/runtime/config.h` | `all`, `get`, `set`, `note` |
+| `settings` | `include/runtime/settings.h` | `all`, `set` |
+| `log` | `include/runtime/log.h` | `write` |
+| `secrets` | `include/runtime/secrets.h` | `get`, `set`, `remove`, `clear`, `reconcile` |
+| `registry` | `include/runtime/registry.h` | `register_host`, `get`, `list`, `forget` |
+| `changes` | `include/runtime/changes.h` | `apply`, `reverse` |
+| `commands` | `include/runtime/commands.h` | `request`, `rename`, `remove`, `add` |
+| `install` | `include/runtime/install.h` | `warnings`, `packages`, `plan`, `detect`, `entry`, `runtime`, `application`, `register_loader`, `by_id`, `ecosystem`, `plugins` |
+| `fetch` | `include/runtime/fetch.h` | `get` |
+| `catalog` | `include/runtime/catalog.h` | `read`, `sources`, `merge`, `check`, `current`, `resolve` |
+| `cache` | `include/runtime/cache.h` | `install`, `installed`, `check`, `damaged`, `locate`, `platform`, `sweep`, `deploy` |
+| `updates` | `include/runtime/updates.h` | `apply`, `check`, `rollback`, `recorded`, `run` |
+| `boot` | `include/runtime/boot.h` | `read`, `write`, `resolve`, `place` |
+| `processes` | `include/runtime/processes.h` | `hold`, `release`, `prune`, `ready`, `await_ready`, `record_run`, `live_runs`, `remove_runs`, `run_action` |
+| `hosts` | `include/runtime/hosts.h` | `register_host`, `list`, `remove`, `provenance`, `start`, `layer_start` |
+| `loader` | `include/runtime/loader.h` | `check`, `home`, `installed` |
+| `detect` | `include/runtime/detect.h` | `on_path` |
+| `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
+| `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
+| `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `session` (`include/runtime/session.h`): `providers_of` |
+
+25 services, 121 operations.
+
+A `places` argument is what `places.resolve` answers.
+
+### The standard services
+
+`include/runtime/standard.h` serves the weivel standard's own definitions under the standard's ids, with the
+standard's structs (`weivel/host.h`, `weivel/scope.h`). runtime describes each itself, generated by `weivel_describe`
+from the standard's own headers, since a description names the one function answering its definition and so cannot be
+shared by every library serving the service; the config, secrets, paths and log a scope holds are nested as the
+standard's own descriptions. runtime serves `weivel.host` and `weivel.scope` and declares none of `weivel.config`,
+`weivel.secrets`, `weivel.paths` and `weivel.log`, which a plugin reaches only through its own scope.
+
+`weivel.host` is what weivel's host program runs a loader's plugins on, one run a process, from a `start` answering OK
+to its `stop`. `start` takes the program's arguments, each form led by its layer's language, as a catalog names a
+plugin's: `<language> <loader id>` for a SERVE run, `<language> <loader id> in-process` for a SERVE run that serves the
+process it runs in alone, or `<language> <loader id> action <plugin> <action> <input JSON>` for an ACTION run, and this
+process's environment. An in-process run, as a host started inside another application's process makes, never reads or writes the
+loader's holders and ready records, so any number of them serve at once, each in its own process; it publishes no ready
+record, its ticks run no prune, and only a stop request ends it. The layer is the language-host item
+`<language>-host` at the version its boot hint names, beside every library the hint names, and `hosts.start` plans the
+run, a SERVE run as the loader's session start: only the enabled plugins the catalog lists in that language, and for an
+ACTION only the action's plugin and the providers of what it consumes; a language the catalog lists no language-host
+item for is refused, naming it. The layer holding the front door, that of the first plugin the loader standard
+requires, else the one language its plugins are written in, runs as the loader; any other runs as
+`<loader id>.<language>`, and publishes its ready record and is held under that identity. A first required plugin the
+catalog lists in no language, or a loader requiring none whose plugins span two languages, is refused, naming them, as
+no language could hold the front door. Only the front door's session start applies updates; every other layer's reuses
+the run it recorded, so one session applies once. So does an ACTION beside a live run, which adds the plugins enabled
+and installed since only when its own is one of them: a provider just installed can log in while windows are open, what
+the session runs stays at its version, and nothing is applied or recorded for the session. That apply records, beside the front door's own layer, the item of
+every other layer the loader's plugins run in at the version its boot hint names, so `updates.check` repairs a damaged
+copy of any of them. A plugin enabled while a session runs therefore reaches a layer other than the front door's only at
+the next session: that layer's start, even a later one in the same session, reuses the run the front door recorded. The plan loads every hinted
+library with a binary but runtime itself, which the program was started with, and activates every plugin of that plan
+`cache.locate` finds installed. An ACTION plan names its plugin by that plugin's manifest path, the very text the plan's
+plugin carries, since the program matches it exactly; it names the service and method the action's declared `call`
+names, which the program calls on the service the plugin registered, and its arguments are what `ui.action` merges from
+that manifest. A located plugin whose manifest names no entry installed beside it, a plugin the plan does not run, an
+undeclared action, arguments naming no run, a layer with no hinted version, an ACTION run from a program too old for its
+plan to hold the service and method, and a second start before a stop are refused at start, which then leaves no run
+record and no scopes begun; a refused SERVE start that is not in-process publishes its refusal to the ready record of
+its identity. The start begins the scopes last, over the loader's home and the places.
+
+Layers of one session call each other through weivel's wire (`weivel/wire.h`), planned by `hosts.start` for a SERVE
+session start that is not in-process. A capability a plugin consumes is imported from every other layer whose plugins
+provide it, the first such plugin's language each, whether or not a plugin of the consumer's own language provides it
+too, so a consumer of many implementations sees all of them; that layer exports what its own plugins provide, never a
+mirror. A crossing is planned only when a library both layers' boot hints name publishes the capability's contract in
+its `library.json` `contracts`; a consumer whose only providers are in other layers and whose contract no such library
+publishes is refused, naming the consumer, the provider and the contract. Only a library whose hint names a binary
+counts, since no layer loads another. A crossing whose consumer has a provider of its own language is dropped where it
+would make layers import from each other, so such a loader runs as if nothing crossed, and a layer that must import,
+directly or through others, from a layer that must import from it is refused, since each would wait for the other to
+listen. An ACTION run and an in-process run run one layer alone, so a consumer whose only providers are in another
+layer is refused there, as is a start that is no session start and one through `hosts.start`'s definition, whose answer
+carries no crossings.
+
+A session is its wire record, `<state>/wire/<loader id>.json`: one secret of 32 bytes from the operating system's
+random source, and for each exporting layer the endpoint its run listens at, named at random anew for every run, so an
+endpoint names one run. Each layer that crosses publishes in its ready record, as `session`, the endpoint it listens at,
+those it connected to, which of them it cannot do without, and what it runs; it belongs to the session when the record
+names them all
+(`runtime/src/session_layers.h`). The front door's session start keeps the endpoint of every living exporter that
+belongs and runs what this start plans, so it joins that one with the same secret, and names a new one for every other;
+the secret is drawn anew once no exporter lives. On Windows an endpoint is a pipe `\\.\pipe\spisor-<random>`; elsewhere
+it is a socket `<state>/wire/<random>.sock`, or, where that path is longer than the system's socket address holds,
+`<random>.sock` in `$XDG_RUNTIME_DIR/spisor` when that variable names a folder of the user's alone, else in
+`spisor-<user id>` in the system's temporary folder, refused when that one is a link, another user's or open to
+others. Only the user may read the wire folder and record: mode 0700 and 0600 on POSIX, and on Windows an access list of
+the user alone that inherits nothing, whatever drive the state lies on, one that keeps no access lists refused. What a
+killed run left at an endpoint is removed when the record stops naming it. The plan's `crossings` carry the secret, the
+layer's export, an import per layer it uses with the identity that layer publishes under, the identities importing from
+it and its `session`; the plan the standard host answers fills its `exports` and `imports` from them. A program whose
+plan's size holds neither is refused when a consumer on either side has no other provider, and otherwise runs without
+them, which the launch says.
+
+The record's `repairs` keep what became of the layers the session lost or never had (`runtime/src/session_repairs.h`):
+each such layer is *away*, with the text the user is told and its cause (given up, could not start or left out), or *started again* beside the session at an endpoint of its
+own, and how often it ended is remembered for 15 minutes. A front door's start imports from none of them. A layer whose
+session's front door was started without it, as when its first plugin was installed while a window was open, refuses to
+start with `waits` beside its refusal, since the front door connects to no layer later. What an ended run left at its
+endpoint is removed as its end is noted, though the front door still names it. While any launch or application still
+running holds the session, all of it lasts, even in a moment in which no layer runs. The first launch after that forms a
+new session, which keeps only the ends, so a layer that was given up is started once more, and given up again at its next
+end. A launch whose layer beside the front door ends before it is ready opens without it and says so, and the layer is
+started again while the application runs as after any end, or stays away once given up or when the front door has another
+provider for all it offers. So does one that refuses to serve, and so do several at once, each leaving the next attempt
+of that launch without it, and so does one that is ready but answers the front door no connection: it is left running and
+asked again after 2 seconds, and ended only when it does not answer the second time without having served in between, since a busy machine is slow too. One
+the front door had no thread or memory to ask is never ended for that. Only what the front door itself refuses, a contract that does not match included, refuses the launch. Each run's end is counted once, by its start time, and what a layer publishes as its `session`'s
+`build` (what it runs and when that was installed) starts the count anew once it differs.
+
+A host program connects to each import once and tells its provider nothing of a connection, so the run looks after
+the session itself (`runtime/src/host_run_session.h`). Before it publishes that it is ready, an importing run connects to
+each exporter as the program did and reads what it offers (`runtime/src/crossing_check.h`): a capability no provider
+there offers under this layer's contract is its refusal when its consumers have no other provider, and a warning launch
+writes to stderr when they have. While it serves it looks every second at the exporters it connected to. Once one ended,
+calls to it fail, and the run goes on: when each consumer has another provider, and otherwise for as long as the record
+says that a launch repairs the layer or gave it up. When none says so it ends, so an application is refused its
+connection rather than answered without its provider and without a word. A run nobody holds
+stays while a layer importing from it runs, so in an ordinary close the importer leaves first and an application opened
+again before the exporter left joins that one.
+
+A plugin learns which others its session was to run from its scope's `session` (`include/runtime/session.h`), since the
+host hands it only the ones that are there. `providers_of` names every plugin that provides a capability or a service,
+with its state as the call finds it and the reason the window was told. Which there are belongs to the session and not
+to a run of it, since a front door that is replaced reads settings the user may have changed beside an open window. A
+plugin of the run's own layer stands as its activation went, never as a ready record says, which in an application is
+its anchor's (`runtime/src/session_view.h`). One of another layer stands as `repairs` and the layer's own look say
+(`runtime/src/session_standing.h`, `runtime/src/layer_look.h`, by which the launch judges too): a repair counts only
+while somebody renews it, and a layer that is ready serves only once this run is connected to it. What cannot be read
+is refused, never answered as none. A plugin serves on after the user switched it off, so whoever asks others for something
+asks `switched_off` first, which reads the loader's settings alone. Settings that cannot be read, or name no plugin at all,
+switch nothing on or off: what they last said holds, and the answer says why. A reason is for the user's screen, since it can hold paths and a plugin's own
+words.
+
+The first launch of a session writes that list beside the wire record (`runtime/src/session_list.h`), what each enabled
+plugin provides and which are not installed, and every later launch and every run takes it over until the last window
+closed. A plugin disabled meanwhile stays in it, *switched off* while it runs and *left out* once nothing runs it. One enabled since is *enabled
+since*, and joins the list when a front door of the session runs it. One that was enabled and not installed is refused
+until it is installed, and *left out* from then on; disabled without ever having been installed it was never part of
+the session. A list that is gone or cannot be read while somebody holds the session is refused. A front door inside its
+application keeps the list under its own process, which is the window there; were that file removed, the next host in
+the process would begin anew. A launch whose window is the first replaces what still runs of a session that was to run
+other plugins. It says which enabled plugins are not installed and, for a session without a provider, that prompts go
+to the application's own service although one was enabled since (`host/src/session_vendor.h`).
+
+`hosts.layer_start` is how anything starts those runs, so no caller decides a layer, an argument order or an identity:
+for a loader and a mode it answers each layer's language, identity, executable, arguments and environment. A SERVE
+start answers one layer per language of the plugins a start resolves, the front door's first; an IN_PROCESS start the
+front door's layer alone, refused when no plugin holds the front door or that language's host item carries no
+`inProcessEntry` in its bundle's `host.json`; an ACTION one layer, its plugin's. A layer of language `L` starts the
+entry of `L-host`'s bundle as that catalog item's runtime says: a native one runs the entry itself with
+`<runtime binary> L <loader id>`, a javascript one runs Node with the entry and the same arguments. Two languages on one
+runtime are two layers, each started from its own item. A layer reads each plugin's language from the catalog
+spisor-host's settings name, since install records the catalog source there alone.
+
+`spisor-host launch` (`host/src/launch_session.h`) forms or joins the session of a loader of two layers or more under
+its launch lock, `<state>/processes/<loader id>.launch.lock`, one launch at a time: it first joins every layer that
+runs, so none leaves for want of a holder, then keeps each that belongs to the session, and starts the others, the front
+door first and each once the one before it published that its run is planned and recorded, so they reuse the run and the
+crossings the front door recorded. A layer that belongs to the session no more is replaced: the new process waits up to
+10 seconds for the old one to finish and give up its port and files, then ends it. One that belongs is never replaced,
+so a layer that came too late for the front door that runs is left out, and launch names its plugins on stderr and that
+they run once every window of the loader is closed. Layers run on for a few seconds after the last window, so a launch
+that finds the session held by no other forms it anew when a layer came too late for it or is away. A layer that runs but has not said so lately, as after the machine
+slept, is given 3 seconds to say it. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
+before that is left out as above, and so is one whose program cannot be started, named with why and what to do. One that
+is not ready 10 seconds after its own start is late (`host/src/session_hanging.h`): the window opens without it and says
+so, it goes on starting, uncounted, and joins once it is ready, which the window says too. So several slow ones are
+waited for at once, and one that waits for another is late with it, but is not held to have ended when that one did; when
+it can do without that one it is started again without it after 20 seconds. A
+provider that needs 12 seconds is there after about 15, as the front door in use leaves within 5 once it is replaced.
+The window says so too when it only waits for a pause: a connection stays open for some seconds after an answer (6 between
+Claude Code and Node's server), so a turn that asks more often than that lets nothing in.
+That a layer is there is only said once the front door that serves reached it. When the front door could not be started
+again for it, the old one goes on, the window says when that is tried again, and after four failures that the layer
+stays out until every window is closed. The same goes for one that a front door did not reach and goes on without.
+Only one that is still not ready after 60 seconds is taken to be stuck: it is ended, which counts as one end, and
+started again. A window waits as long for a layer another window is starting again after its first end; it opens without
+one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch
+refused for it names the folder of the plugins' logs. A layer that is stuck cannot notice that nobody holds it, so a
+launch that fails, is interrupted or closes ends what is still starting once no other window is in the session, with its
+record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A window opened
+right after the last one closed takes up to 5 seconds more, until the front door that still runs has left.
+
+While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), and
+closing the application ends whatever it is at. A layer that ended is started again
+beside the front door, which is replaced only once the new one is ready, as it connects to a layer once; from the
+second end on the layer waits 2, then 8 seconds to be started, and has to last 5, then 20 before the front door is
+replaced for it. A front door that serves is replaced only while nobody is connected to it
+(`host/src/open_requests.h`), as that would cut the answer: the layer that is ready waits for each connection, for 10 minutes at
+most from when it was first seen, which is what an application gives one answer, and as long when the system does not say
+who is connected. After 20 minutes in all the front door is replaced whoever is connected, which can cut an answer, as
+clients that never pause would keep the layer out for ever. A window opened meanwhile says on stderr which plugins are paused, why, and when the layer is started
+again. After the fourth end within 15 minutes it stays away, but ends before a run of 10 minutes or more count no more. One whose consumers all have other providers
+is started again and joins as any other. Launch
+says on stderr which plugins stay away and why, and when the front door itself is given up or came back with another
+environment. When stderr is a terminal it says all of that once more after the application ended, which may have drawn
+over it. A window whose front door was given up holds no layer any more, but is noted as open under
+`<state>/wire/<loader id>.windows` (`runtime/src/session_windows.h`), so the next window joins its session: one is begun
+anew only once every window is closed, which the launch and a front door that starts ask in one place
+(`runtime/src/session_open.h`). When those notes cannot be read, the window says so and what to do. A repair reads the loader's layers again, so it starts them as they are installed by then. A process is
+only ever ended when something proves who has its id now; `runtime/src/process_alive.h` lists every proof there is.
+Launch
+starts the application with the front door's environment, but for the placeholder when the
+application has a login of its own as the standard's `application.proxy.ownLogin` describes it (a variable it names
+holds text, the placeholder's variable holds another token, or its state file records an account or a key). An account
+whose tokens the application emptied in its `tokenFile`, as Claude Code does when a renewal is refused, is no login, so
+the next target answers; a file that is missing or unclear, and a system named in its `notOn`, leave it one. Launch
+decides this in its own environment, since one run serves every launch holding it. When the proxy declares `modelVariables`
+(`tierModel` and `tierModelName`, in which `{{TIER}}` stands for a tier in upper case, and `model`), launch also reads
+the stored model map in the setting the front door declares as `frontDoor.modelMap`, `setting:<key>`, for the same
+reason, so a map edited while the front door serves reaches the next launch. A stored model map has one shape,
+`include/spisor/model_map.h`'s, which forebay-library's routing reads too and which `SPISOR_MODEL_MAP_SHAPE` states as
+the `shape` the setting holding it declares, `model_map_shape_test` holding both to one verdict on every vector of
+`test/vectors/model-map.json`: an object of tiers and `default` to chains,
+each a list of `{provider, model, name?}`, or `{ownLogin: true}` for the application's own service on the login the
+application sends, served first entry first. A slot that holds the own login at any place is handed no model, nor is what
+answers it asked for: that login answers only the names the application itself asks for. An application without a login is
+told so at the start. Each other tier hands its first entry's model and, as
+its name, the stored `name`, else the model id, since the catalog's name needs the plugin; `default` hands its model
+under `model`. A stored model the catalog no longer holds is handed as stored, and the proxy's resolve decides what
+serves it. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
+with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
+on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
+
+Launch adds what else the standard's proxy declares for a session (`host/src/launch_environment.h`), each only when the
+user's environment holds no variable of that name, an empty one included, so the user's own always stands:
+
+- **The tiers left out of the map.** An application keeps the sizes of its own models for a name it knows, whatever
+  answers it. So when a provider serves the session, launch asks the front door for each of `modelVariables.tiers` the map
+  gave no model, a GET of `listing`, `/` and the tier answering the `{id, ...}` its own routing would serve, and hands
+  that. Where the user mapped anything, only the mapped models set the session's limits below, and what answers a tier
+  left out is handed only when its window and output limit are known to reach them; else the tier gets the model mapped
+  for the default slot, or that of the first mapped of `tiers`. Where nothing is mapped, the models handed set the limits,
+  and one that holds back what else answers is named, with the setting to map a tier in. A tier nothing answers, or
+  a model whose id begins with `ownModels`, is left to the application. A tier is handed at the start alone, so what a
+  provider lists later than its layer is ready counts from the next start.
+- **A provider that may still join** (`host/src/session_awaited.h`), as its layer is late or started again. With nothing
+  mapped each tier is handed under its own name, `haiku` as `haiku`: the front door decides who answers that at every
+  request, and the application, knowing no such model, keeps to the session's window, while a name of its own would have it
+  count on its own model's. What such a provider offered at earlier starts counts for the window, else `assumed`, which is
+  learned as the application ends. While no provider is there at all the front door is not asked, since it passes a
+  question on as it does without providers. With something mapped a tier left out stays with what answers it at the start,
+  as what joins later may be smaller than what the user mapped. Either is said.
+- **`modelVariables.beside`**, as it stands, once a model is mapped or handed.
+- **The window.** A GET of `listing` answers `{data: [{id, ...}]}`, and `window.variable` is set to the smallest number
+  it holds under `window.member` for the models that can answer, fallbacks included. A model listed with none, or 0,
+  counts with the declared `assumed` one, and the line naming it says, in the words of `stateAs`, where to state the
+  real one. A model not listed at all belongs to a provider that is slow or to none: it counts as it did at an earlier
+  start, else with the assumed one, and its line says that instead. The sizes met are kept in
+  `<cache>/hosts/<loader id>/sizes.json`, asked for once more when the application ends if one was missing, so the
+  first starts beside a slow provider assume a size until one session outlives its answer. A kept size no model can have,
+  from a damaged file, is ignored.
+- **The reply limit**, unless a slot holds the application's own login, whose replies it would shorten too: the front door
+  then lowers the reply for whoever has a small model. A window under `window.output.below`, the user's own included (`64k` and `1m` are numbers), also
+  gets `window.output.variable`: `share` of the window, never over what the listing holds for that model under
+  `output.member` nor `most`, since an application keeps room for a whole reply free. A model whose window is under
+  `usableFrom` is named as too small for the application.
+- **Where a conversation on the application's own login is shortened** (`window.compaction`), once models stand beside that
+  login in the map. The application asks the login for a model it knows and goes by that model's context whatever
+  `window.variable` says, so a conversation would outgrow whoever is to take over. It is told to shorten it while the smallest
+  of those models still has room for it and a reply, and the user is told from how many tokens on. `variable` takes the
+  window it shortens `kept` tokens before, at least `least`; `percentVariable`, for a smaller model, the part of `least` without
+  its last `percentKept` that may be filled. From `unneededFrom` on it does so by itself and is handed nothing, and either variable
+  the user set stands (`src/session_compaction.c`).
+- **`sessionVariables.variables`**, when a provider serves the session, each switched by the loader's setting
+  `variables.<name>`, true or false, and by `sessionVariables.default` for a user who set none. Those that
+  `sessionVariables.onlyWithPlaceholder` names hold by that default only for an application handed the front door's
+  placeholder, so one with a login of its own keeps what they would cost it.
+
+A provider serves the session when an enabled plugin's manifest provides `providerCapability`. A session with no provider
+and nothing mapped gets none of these. A member the standard's `modelVariables` or `sessionVariables` misspells is
+refused, as is one naming `PATH` or a variable the proxy declares elsewhere.
+
+The application's environment carries `SPISOR_LAUNCH`, the launch's note (`host/src/launch_note.h`): the variables it set
+and the first 4096 bytes of what it told the user, with how many lines more. A launch inside the application drops each variable that still holds the value noted, so only
+what the user set counts as the user's; a value of the user's that the launch around it replaced from the map is lost to it. `spisor-host hook <loader id> told-at-launch <member>` prints what was told as
+`{"<member>": text}`, and nothing when there was nothing, so an application whose start hook shows such a member to its
+user shows the lines its own screen drew over.
+
+On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a
+command at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
+(`host/src/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
+writes, the program is an `.exe` or `.com` and the interpreter is not `cmd`. Any other batch file still runs in the
+command shell, and an argument holding a line break or one of `" % ! & | < > ^` is refused with its reason: a batch file
+that starts another one, calls it or sets a variable to its arguments has them read once more than they can be escaped
+for, which would run what follows an `&` or replace a name by a variable's value. A longer line is refused too, as is
+one past the 32,766 characters Windows hands any program. `spisor-host action` runs the one layer
+an action answers. NO_COLOR counts, in every start, only when it is set and not empty (no-color.org), and `ui.session`
+answers that decision as `no_color`, so the interface draws without colour exactly when C does.
+
+`processes.run_action` is how an interface runs a declared action, so the program starts no process itself: it asks
+`hosts.layer_start` for the ACTION start with a result path under `<state>/results/` named by its pid, a counter and 64
+bits from the OS's random source, so two processes sharing a pid and a state place never share a name, and never one
+something already stands at; it starts the child with its standard output on the null device, and its standard input too unless the action takes a
+secret, the environment given and, on Windows, `CREATE_NO_WINDOW`, waits for it, then reads the result file and deletes it,
+whatever happened once the child ran. A failed run's `failure` is the reason its plugin's action failed with, and without one the last 4096 bytes of its
+standard error, where its
+error is, starting at a character, each invalid byte and NUL as U+FFFD; its `exitCode` is never negative, a Windows code
+being the unsigned one Windows reports. An environment given as NULL with a count of 0 is this process's own, in
+`run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
+it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
+stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
+`cancelled` 1 with a failure saying so. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
+or `setsid` elsewhere, is let go on every OS, as a host an action starts to outlive it must be. A request after the child
+exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
+no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at
+once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
+on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
+spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's
+entry, run with `ui <runtime binary> [<loader>] [--window]`. With a loader it runs in the terminal as
+spisor-host's child, which starts that loader's application when the interface says so, and without one in spisor-host's
+place, unless
+`--window` is given or no terminal is attached; a window is started detached, so the command that opened it returns at
+once and, on Windows, the console-subsystem interface has a hidden console of its own, which every console program it
+starts shares, so none of them opens a console window. A headless install refuses, the fix naming the
+`interface` setting and the catalog's interface items.
+
+`started` takes every plugin's outcome, and a plugin that was refused or failed is left out while the run carries on
+with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
+`finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
+ready when every plugin activated, and otherwise a refusal naming the first that did not. Before that, once its start
+is planned, a SERVE run that is not in-process publishes that it is planned, and a run whose plan imports waits in its
+start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
+layer's refusal or its end is the run's own refusal, naming both layers, and the wait ends once nobody holds the run,
+as when its launch gave up. Each record is `{pid, started, publishedAt}`, `started` telling the process from a later one
+of its id, with `environment`, `refused` and `fix`, or
+`planned: true`, `waits` beside a refusal, and `session` and `warnings` for a layer that crosses; processes' `await_ready` waits past a
+planned record, and a crossing run that ends takes its record away unless it is a refusal. The layer holding the front
+door of a loader whose standard, as its `hosts.start` read it, declares `application.proxy` publishes the proxy's `baseUrlVariable` as
+`http://127.0.0.1:<port>` and its placeholder's `variable`. The front door declares that port as `port` access with
+mode `listen`, a number or `setting:<key>`, and the setting holding the authorization it accepts as
+`frontDoor.placeholderAuthorization`, `setting:<key>`; the run reads both after `started` from that plugin's settings,
+so the plugin reports nothing, and hands the application the token that setting holds after the standard's
+`authorizationPrefix`, so the placeholder has one owner (S-126). Any other layer, and a loader with no proxy,
+publishes an empty environment (S-114). `tick` is a
+SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only through its `now`: at hosts.start's timers
+it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
+`cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking
+both, and answers the earlier due time as its next tick. A prune that finds no holder alive or another live process
+recorded as the loader's host, or six failed turns in a row, ends the run; a recorded host whose process is dead counts
+as none, so a host that crashed or ended never ends the next one. Each failed turn, a refused check and each version a
+check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
+`stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request
+or its holders' word and for an action that answered, 1 for an action that threw or never ran and for a run a call of
+which failed before it ended.
+
+When another program listens on that port as a run of the front door starts, the run takes the next free one, writes it to
+the setting in the application's own layer, since the portable one can be another machine's too, and has the launch tell
+the user (`runtime/src/host_front_door.h`). A setting an access entry names as a `port` takes a whole number from 1 to
+65535 and nothing else.
+
+`standard_host_test` holds each argument form and refusal of a start, `host_progress_test` the ready record, the
+timers, an in-process run beside another host, a dead recorded host, the exit codes and every call out of its order,
+`host_tick_threads_test` a plugin's `config.get` through its scope while another thread's tick waits on a stalled
+catalog source, and `out_of_memory_host_test` fails every allocation of a start and its stop, and of the calls between
+them.
+
+A scope opens only once a host has begun the scopes, as `weivel.host`'s start does, and its `open` reads the
+plugin's manifest: the `id`, the `config` record and the `settings`, each declaration a record whose `layer` is
+`application` or `portable` when it has one, whose `type` is one of `text` (also when it has none), `secret`, `number`,
+`toggle`, `choice`, `multi-choice`, `path`, `list`, `key-value` and `structured`, whose `choices` are a list of texts
+when it has them, and whose `shape`, when it has one, is read as `spisor/setting_shape.h` reads one and narrows its
+type: a `list` takes only `{"list": "text"}` or `{"list": "non-empty-text"}`, a `key-value` only the same as a
+`record`, a `structured` any shape, and no other type one. A `choice` or `multi-choice` needs a non-empty `choices`.
+It refuses at open a manifest one typo breaks, an unknown layer or type, choices that are not texts, a choice with no
+choices, a shape it cannot read or on a type it cannot narrow, a default in `config.defaults` that its setting's
+declaration would refuse on a set, a declaration or `config` that is no record, no `id`, or a config name or id no
+settings file can be named by, so one typo refuses that plugin rather than every later read. The scope's `config` answers `config.all`, `get`, `set`,
+`get_tree` and `settings_file` for that plugin alone. `all` and `get` are flattened: a record's members become dotted
+keys, a text, number or boolean is offered as the standard's kind, and a null, a list, a member whose name is empty or
+holds a dot, and a declared secret are not offered, so a get answers NONE for them. `get_tree` answers the setting at a
+dotted key whole as the standard's value tree, a list or a record as well as a text, number, boolean or null, and NONE
+for an absent key, a declared secret or a key inside one. `settings_file` answers the absolute path of the plugin's
+application settings file, `<config folder>/<config name>.json`, the one its `set` writes a key no declaration places
+elsewhere, which need not exist yet. A set of a declared secret is refused, since only `weivel.secrets` reaches one. Its
+`secrets` are runtime's `secrets` under the plugin's id alone, in the host's secret places; a secret is UTF-8 text
+without a NUL byte, as every place runtime keeps one holds, and other bytes are refused. Its `paths` answer folders that
+are the plugin's alone, named by its id: `cache` its folder in the cache place, and `config` and `plugin` its own
+folder, `<portable>/plugins/<id>`, which holds its portable `config.json`, or its folder in the application's plugin
+folder for a host with no portable layer; each is resolved once at open. Its `log` hands each entry, its fields appended
+as compact JSON, to one writer thread the started host owns, which appends it through runtime's `log`, so a write never
+waits on a file; the writer holds at most 1024 entries, a write beyond them is refused, and the host's end writes every
+entry handed over before it returns, after which a write is refused until the next begin. A TRACE entry is dropped,
+since runtime's log keeps no such level. A scope keeps its own copy of the host and the manifest, so it outlives the
+host's end, and releasing it frees everything it holds once the writer has written every entry it handed over.
+`scope_test`, `scope_services_test` and `out_of_memory_scope_test` hold it, the first also running the described
+checks over all four definitions an opened scope answers, which call config's operations and secrets' `get` and read
+paths, log's `write` and secrets' `set` and `remove` without calling them, and the last failing every allocation of
+the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
+once.
+
+Beside the four, a scope answers its plugin `session`, told of with the session above, and `http`
+(`include/runtime/http.h`), made for that plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no library
+declares it and no function answers it. It sends a plugin's HTTPS requests, and its plain http ones to this machine,
+through intisy/download, the one client every request in runtime takes. `open` refuses, before anything is sent, a url
+whose origin (scheme, host and port, the scheme's own port standing in for none) is not the origin of one of the
+plugin's `network` access entries of mode `connect`, its refusal naming the origin and the access entry to declare: a
+`setting:<key>` target is the url that setting holds, or each text of the list it holds, read through the plugin's own
+config at each `open` and each redirect, so a changed setting is honoured without a restart, and any other target is a
+url itself. An entry whose setting is a list of records names the `member` each holds its url in, `{"kind": "network",
+"mode": "connect", "target": "setting:endpoints", "member": "baseUrl"}`, so a plugin reaches exactly the origins the
+user listed there and nothing else. A target counts only as an https url, as plain http to `localhost`, `127.0.0.1` or
+`[::1]`, spelled so, or, in a setting alone, as plain http to an address of the private network (IPv4 10/8, 172.16/12,
+192.168/16 and 169.254/16, IPv6 `fc00::/7` and `fe80::/10`) that the user set there themselves: neither a literal
+target nor a default names one, and a name such as `nas.local` is https only, since it can lead elsewhere. A refusal
+over a private address says that a default does not count. The four addresses where a cloud machine hands out its own
+credentials (169.254.169.254, 169.254.170.2, `fd00:ec2::254` and `fd20:ce::254`) are refused by any scheme, listed or
+not, and the refusal says why. An item that names no such url, holds no text there or is no record is left out and the
+rest count; a refusal then names its place, such as `endpoints[2].baseUrl`, and never its value, which may hold a key.
+A member that is no text, on an entry that is no `network` one of mode `connect` or `proxy`, or beside a target that
+is no setting, is refused when the scope opens, as is a default that holds anything in a setting a member is named of,
+since such an entry reaches what the user listed and nothing more. A setting an access entry of any kind names as its
+`setting:<key>` target is the user's: the scope's `config.set` refuses it, and a record holding it or a key inside it,
+naming the key, and its value is never read from the settings files the plugin can write, so a plugin cannot grant
+itself a target; the user sets it through the host, which keeps it in the plugin's access store. A request through a
+proxy is checked against its url, and the proxy's own origin must be declared too, in a setting as an http url
+wherever it stands. A redirect is followed only to an origin the same check allows, through intisy/download's hop
+check, so a target that redirects elsewhere is refused without that hop being contacted; none leads from https to
+plain http. The request is copied before it is checked, and the copy is what is sent, so a caller rewriting its own
+text while `open` runs changes nothing. Origins are read and compared by intisy/download's own reader, so the check
+reads a url exactly as the transfer that sends it does. `open` answers once the response's head arrived, with its
+status and the headers the request asked for by name; behind it one thread per response runs
+`download_fetch_streamed`, handing each chunk over and waiting until `read` took it, so no more than one chunk is
+held, and `read` answers NONE at the body's end. A request names a cancel `open_cancel` made, and `cancel` on it stops
+that request from any thread at any point: an `open` waiting for its head, a `read` waiting on the body and every
+later one answer REFUSED saying it was cancelled, and a later `open` naming it is refused unsent. A cancel serves one
+request at a time, from its `open` until its response is released. Releasing a response still running stops its
+transfer and waits for its thread. A scope holds at most `RUNTIME_HTTP_OPEN_RESPONSES` (32) open responses, and a
+chunk left untaken holds its transfer no longer than the request's deadline or idle limit, after which the transfer is
+cut off, so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer
+still running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is
+freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log,
+`session` and `http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
+waits until every call already running has left before it frees anything; a call started after the release began
+answers REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
+release drops it, so the scope and the definitions its answers are released through live until the last answer is
+released; the scope's release waits for running calls, never for answers. A refusal names a url's origin alone:
+runtime words every transfer refusal itself from intisy/download's outcome, since download's own text names the url's
+path too. `scope_http_test` holds it against loopback servers over the download library's plain-http test hook, never
+the internet, `scope_endpoints_test` holds the member and plain http rules against the download library as it ships,
+and `out_of_memory_scope_test` fails every allocation of a refused `open` and of a scope opened, read through and
+released.
+
+Three things a plugin says where its user lists a url, and `http` answers what it needs for the second. **Every origin
+listed receives the key the plugin has for it, and every request.** **`travels_in_clear`** answers for one url whether
+other devices in the user's network can read what is sent there, key included, which holds for plain http to a private
+address alone, and `clear_note` answers what the user is told of such a url. **A server on this machine is written
+`127.0.0.1`, not `localhost`**: that name leads to `[::1]` first, where another program can hold the same port and be
+handed the key.
+
+**A saved url that travels in clear is told of wherever it is saved or shown, in one wording**
+(`runtime/src/access_note.c`): others in this network can read the prompts and the key, and in another network the
+same address is another machine, which then receives them. A set through `config` answers it as its `note`, and
+`config.note` answers it for a setting as it stands, so the interface shows it beside the field and after a save, a
+command line prints it, and a plugin's `clear_note` answers the same text for one url. It names each url by its place,
+such as `endpoints[1].baseUrl`, never by its text, and tells only of what the user saved in a setting a `network`
+entry of mode `connect` names. The interface has no part of this yet: it has to ask `config.note` for each field and
+show a set's `note`.
+
+A request to this machine, whatever its scheme, is never handed to a route plugin, nor is one in clear to the private
+network: a proxy could only carry it elsewhere, and it goes straight to its address. An https one still leaves through
+the proxy the user's system or environment names for it, if one is. So that nothing passes a route by, a redirect from
+such a request to anywhere a route would be asked for is refused while one is registered.
+
+Every write of a setting, the scope's `set`, `config.set`, `settings.set` and the interface's settings view through
+`config.set`, goes through one function, `runtime_config_set_value`, which checks every declared setting the write
+reaches (the key itself, one it lies inside, or one inside it) in the layer's tree as it would be written: null is
+always stored, and any other value must have its type's JSON shape (text for `text`, `secret` and `path`, a number, a
+boolean for `toggle`, one of `choices`, a list of `choices` without repeats, a list of texts, a record of texts, and any
+value for `structured`) and its `shape`. A refusal names the key written, the setting, its type, the place inside the
+value, such as `opus[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
+to the secrets store and must be text. A file edited by hand is not checked, so every reader still checks what it
+reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
+choices or shape a manifest's check would refuse is refused as malformed.
+
+A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
+`ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper
+than 16 is never rendered. `ui.action` answers the call a declared action makes, its arguments the declared
+argument, then the input, then the row's `item` and `items`, and refuses an action the manifest does not declare.
+
+An action may declare what it takes in its manifest's `inputs`, `{"endpoint": {"type": "text"}, "key": {"type":
+"secret", "label": "API key"}}`, each of the type `text`, `secret`, `choice`, one of the texts its `choices` list, or
+`list`, texts which a text given for it parts at its commas; `help` says in a few words what to type. Any other type is
+refused, so a misspelt `secret` is never read as text, and an action that declares its inputs is given no other. Each is needed unless it declares
+`"optional": true` or the action's own `call.argument` holds it, and a run that lacks one is refused naming it; an empty
+text and a blank secret count as lacking. A **secret** never stands on a command line, which every program of the same
+user can read:
+
+- `spisor-host action ... --input key=...` is refused without repeating the value, and `hosts.layer_start` refuses an
+  ACTION input that holds a secret, so no caller puts one on a layer's command line.
+- `spisor-host action` checks the texts of `--input` before it asks for a secret or reads one.
+- In a terminal it asks for each secret by its label and shows nothing of what is typed. Line breaks before the secret
+  are passed over, and a blank answer is asked for again unless the secret is optional. What still arrives until nothing
+  came for 300 ms is read and dropped, so no part of a paste reaches the shell, and when that was more than line ends
+  and blanks, nothing is taken and the command says so. Nor is anything taken when the question ends early, by a signal
+  or the terminal's end, or for a control character or what is no UTF-8. After an end no program can act on, such as
+  SIGKILL, `stty sane` has a POSIX terminal show typing again.
+- Otherwise it reads standard input to its end, a line for each secret in the order declared, the last one taking
+  everything left, so one of several lines stands last. The line end after each is dropped, a byte order mark at the
+  start too, and an empty one is refused unless it is optional. The terminal of MSYS or Cygwin that hands Windows
+  programs a pipe shows what is typed whatever a program asks, so it is refused with the terminals that work.
+- `processes.run_action` takes the whole input in memory, as an interface has it, and splits the secrets off itself.
+- The run is handed its secrets as its standard input, already filled and ended when it starts (`runtime/src/secret_pipe.h`):
+  an anonymous pipe on Windows and a pair of sockets elsewhere, since Linux lets a user's every process open a pipe
+  through `/proc` and never a socket. All of them take at most 64 KiB. `weivel.host`'s `start` reads them there and
+  refuses a run of such an action that was handed none. No file and no environment variable holds one.
+- A secret of 8 characters or more is replaced by `<name>` in what the run writes through `weivel.log`, in why its action
+  failed, and in the `failure` `run_action` answers, the longest first; a `failure` whose beginning was cut off inside a
+  secret loses the rest of that secret too. What a plugin prints itself, or answers as its result, is its own.
+
+An action that declares no `inputs` may still be given one by `--input`. When its name ends in `key`, `token`, `secret`,
+`password`, `passwd`, `passphrase` or `credential`, the command warns on stderr that the value stood on the command line
+and goes on, since only the plugin knows whether it is a secret.
+
+**What an action says of itself to an interface**, beside its `label`, `inputs` and `call`, each left out when it does not
+apply and refused with the manifest when it has another shape:
+
+| member | means |
+| --- | --- |
+| `confirm` | the question the user answers with yes before the action runs |
+| `tone` | `danger` for an action that destroys something |
+| `answers` | `items` for the one action that lists what the plugin manages, such as its accounts |
+| `item` | the input that takes the id of the listed item the action runs on, so it is offered at each item and not on its own |
+| `states` | the states of an item it is offered for, every state when left out |
+| `setting` | the user's change of one of the plugin's settings, a list of records: `{"key", "add": {<member>: <input>}}` puts a record made of the inputs at its end, `{"key", "remove": {<member>: <input>}}` takes the records with those members out; an `add` may not take the `item`, whose id is the plugin's own word |
+
+`setting` is there because a plugin may not write a setting that names what it may reach (an access setting): the change
+is made by `run_action` and by `spisor-host action`, on the word of the user who runs the action, before its call. An
+`add` is refused when the list holds a record with the same first member already, letter case aside, and is taken back
+when the call fails, so an endpoint whose key was refused is not left behind; a `remove` is refused when it finds none. No
+input that is a secret may be named in it.
+
+A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
+
+An address to add that no request could go to is refused first, as `http` would refuse it. A change of an access setting
+needs the user's word for the very address: `action_reach` answers what a run would let the
+plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
+`run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
+`--allow <address>` without one.
+
+An action that `answers` items answers `{"items": [...], "provider"?, "models"?: [{"id", "name"?, "item"?}]}`. An item is `{"id",
+"label"?, "state", "said"?, "until"?, "fix"?}`: `state` is `ready`, `limited`, `paused`, `problem` or `unused`, `said` one
+sentence that claims no more than the plugin knows, `until` when a limit ends, in milliseconds since the Unix epoch, and
+`fix` what the user can do about it. `models` are the models it offers, `item` the one that serves such a model, and `provider` the name it offers them under, as
+a model map names both. An action that needs one more thing answers `{"ask": {"input", "say", "url"?}}`: an interface
+shows `say` and `url`, asks for that input and runs the action again with it added, which is how a sign-in by a pasted
+code goes. An action whose inputs may all be left out runs without a form, and asks this way for what it then lacks.
+
+An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
+runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.
+A background host whose registration records its own start takes every input on its command line, so an action that takes
+a secret is refused there.
+`ui.session` answers everything an interface draws a host's home from, so the interface reads no manifest and no
+settings file: given the places and a loader id, or none for spisor-host's own, the plugins that host's settings
+enable with a version the cache holds, each with its manifest checked as its scope checks it and the
+`runtime_config_plugin` its settings are read and written through, the host's `ui` settings, the three groups
+`ui.plugin_list` takes (the plugins, every other catalog plugin with a version cached at the newest there, every
+catalog plugin with none), the `problems`, and the catalog sources they were read from. A plugin the home cannot draw
+(enabled with no version installed, a version the cache's locate cannot run, a manifest its scope refuses) is left out
+and listed under `problems` with its detail, naming its manifest, and a fix, as are sources none of which yields a
+catalog, so one broken plugin never blanks the home. For a loader it answers what that loader's `host.json` says of its
+application: its name, the capability its providers provide (the only one its front door consumes, where the loader
+names none), and the front door's setting that maps the models it asks
+for, with their names, and what its `application.proxy.ownLogin.label` calls the application's own login, which an
+interface offers as a target beside the providers' models. A row of a plugin that is not enabled holds the `displayName` and `provides` its catalog states,
+which `spisor-host catalog build` copies from the plugin's manifest. A plugin the user switched off (`enabled` false) and
+that is installed is a `detected` row with `switchedOff`, whatever a catalog lists, so an interface can offer to switch it
+on. The application's own login is named only where the shape the front door declares for its model map takes
+`{"ownLogin": true}`. It writes nothing, and refuses only as the host's start refuses,
+for the host itself. `ui_session_test` and `out_of_memory_ui_session_test` hold it over a home `runtime-testing` lays
+out.
+
+### Bound from TypeScript and Java
+
+`test/bindings/` proves that a language which cannot read a C header binds runtime from its descriptions alone,
+through weivel's generic binding: no file translates a runtime header, and the tests name
+`weivel_standard_host_plan.plugins` only as a string, the data a check is about. `bindings_typescript` and `bindings_java` load
+the built `runtime` through weivel/typescript's and weivel/java's hosts, given the standard's check, over a home
+`home.cmake` lays out with one installed plugin: `weivel.host`'s `start` answers its plan as nested structs,
+`weivel.scope` opens that plugin's scope, and its `config` reads the plugin's settings back, one by one and all at
+once; a copy of `weivel.host`'s description with one member moved by 8 bytes is refused by each binding naming the
+member, and the same copy unmoved binds. `bindings_typescript_program` runs weivel/typescript's bundled host program
+as a child process with `runtime` as its host library: a TypeScript plugin reads its own config through
+`weivel.scope`, writes it out and answers its action, and in a second run a plugin whose manifest declares an
+unknown settings layer is refused alone while the run carries on and exits 0. `bindings_typescript_cost` and
+`bindings_java_cost` print a `spisor-bindings-measurement` line, the median time of a scoped `config.get` beside the
+binding's own echo benchmark, which nothing judges (call 10); every such `get` reads the plugin's settings files
+afresh, so it costs a file read where echo costs a copy.
+
+`host_crossing_proof_test` and `host_crossing_reopen_test` run the same package's program as the front door's layer
+beside weivel/c's, staged by the shipped `typescript-host` script, and the wire's addon is built into the package for
+them. A TypeScript consumer calls a C provider through one `spisor-host launch`, over the contract `crossing.words`,
+which `host/test/crossing/` declares in a library that publishes it and implements nothing; the fixture catalog lists
+that library as `forebay-library`, the one id an install hints every language host with. The proof covers a call, a
+refusal, a stream read to its end, one released half way, a cancel crossing while a read of its stream waits, the
+provider's process killed during a read, and a stop that leaves no layer, socket or pipe. The reopen test launches
+while layers of the session before still live: closed a moment ago, or one of them killed.
+
+weivel/typescript and weivel/java come from `siblings/typescript` and `siblings/java` at the commits `repo.json`
+pins, or from `SPISOR_WEIVEL_TYPESCRIPT_DIR` and `SPISOR_WEIVEL_JAVA_DIR`, and are built into the build tree, never
+into the checkout: the package's dependencies installed with `npm ci` and its sources compiled beside them, and the
+jar built by the checkout's own Gradle wrapper into `test/bindings/weivel-java`. The TypeScript tests need the node
+weivel/typescript's `engines` names and npm on the `PATH`, and the Java tests a JDK of release 22 or later at
+`SPISOR_BINDINGS_JAVA_HOME`, which defaults to `JAVA_HOME`. Without them, without a checkout, on a sanitized build
+or on a 32-bit platform each test is registered as skipped, saying why, and so are the Java tests when the weivel/java
+checkout is built against another weivel/standard than the one `repo.json` pins, since its binding would refuse a
+description kind that standard added. Nothing under `test/bindings/` is linked
+into, staged beside or installed with any shipped artifact.
+`install_pins_test` fails when the tree this repository's `repo.json` describes carries one repository at more than
+one commit, so every binary an install carries builds from one commit of each: one library, one forebay-library, one
+weivel core and standard. The rule is scoped to what an install ships: every checkout `repo.json` pins, at any path,
+and the `core` and `standard` each weivel language host it pins (`siblings/typescript`, `siblings/rust`) names in its
+own `repo.json`, which is what that host carries, and what a pin's `nested` names, at the commit that dependency's own
+`repo.json` has for it. A `nested` name through a second repository (`forebay-library/library`) needs that one named
+there too, so its `repo.json` is on disk. A sibling's other pins are its own tests' checkouts and are not
+read: weivel/c, weivel/java and weivel/standard each pin a core their own tests run against, naula pins its own
+conformance kit, and a plugin pins the forebay-library its own tests load, none of which an install builds.
+`cmake/check_install_pins.cmake` is the check; any repository that assembles an install runs it over its own root:
+`forebay-library` does, and each loader does over the whole install it carries.
+
+### The places
+
+`places.resolve` answers four places for the OS, and where a host's PATH entries go, from the user's home and an
+`environment` the host passes (it reads no process state). Without a `home` argument the user's home is derived from that
+environment (`USERPROFILE` on Windows, else `HOME`) and answered as `home`. An override is used only when it is a non-empty absolute path
+and is ignored otherwise.
+
+| place | Windows | macOS | Linux |
+|---|---|---|---|
+| portable (`SPISOR_HOME`) | `%USERPROFILE%\.spisor` | `~/.spisor` | `~/.spisor` |
+| machine state (`SPISOR_STATE`) | `%LOCALAPPDATA%\spisor` | `~/Library/Application Support/spisor` | `$XDG_STATE_HOME/spisor`, else `~/.local/state/spisor` |
+| cache (`SPISOR_CACHE`) | `%LOCALAPPDATA%\spisor\cache` | `~/Library/Caches/spisor` | `$XDG_CACHE_HOME/spisor`, else `~/.cache/spisor` |
+| secrets file (`SPISOR_SECRETS`, a directory) | `<machine state>/secrets.json` | same | same |
+| PATH entries (`SPISOR_PATH_ENTRIES`, a directory) | the user's `Path` under `HKCU\Environment` | the shell profiles in the home | same as macOS |
+
+Windows has no guessed default: without a usable `LOCALAPPDATA` the machine state and cache cannot
+be placed, so it is refused unless overrides cover the places that need it. `SPISOR_SECRETS` also
+forces the file store (`forceFileStore`). `SPISOR_PATH_ENTRIES` names an existing folder that stands in for the
+user's own PATH, so an install with every place given touches nothing of the user's: answered as `path_entries`
+(`pathEntries`) by `places.resolve` and in `hosts.start`'s places, and NULL when it is not set, meaning the user's
+own PATH. `commands` reads it from the environment
+its call carries and records it on each `path-entry` as its `place`. Unlike the other overrides, `commands` never
+passes over one that is set but unusable: an empty or relative value, a missing folder or something that is not a
+folder is refused, the message naming the variable and its value, since passing it over would write the user's own
+PATH, the one thing a caller setting it means to keep untouched. A call that does not set it uses the place a host
+of the same state already recorded the shims folder's `path-entry` in, the call's own host first, and the user's own
+PATH only when no host did: a state installed into a place stays there, so a later start or session-start hook
+started without the install's environment never writes the user's PATH. Moving such a state to the user's own PATH
+means removing its hosts and installing again without the variable.
+
+### The host registry
+
+`registry` keeps one record per installed host in the machine state place, `<state>/hosts/<id>.json`,
+written with the atomic replacement, so two hosts registering at once never contend for one file. The
+host's own files live in `<state>/hosts/<id>/` and `<cache>/hosts/<id>/`. A host id is a portable path
+segment, trimmed as it is, else the call is refused.
+
+A registration is `{ id, kind: "host", version, home, application?, provenance, requiresCommand,
+start?, commands, changes }`, `home` being an absolute path, without which `register_host` and
+`hosts.register_host` refuse it, and `start` being `{ runtime, entry }`: the language runtime the host needs
+(`javascript`, `jvm` or `native`) and its entry, a relative path inside its installed bundle, which is
+what a launcher starts a background host through. `register_host` replaces `version`, `home`,
+`application`, `provenance`, `requiresCommand` and `start` and keeps the stored `commands` and
+`changes`, which the services that record them own, so a host may call it on every start.
+`hosts.register_host` is what a host calls on every start: it keeps the provenance its first start
+recorded, decided under the registry lock, then requests its commands. `get` answers the registration, or NONE for an unknown
+host. `list` answers every host sorted by id with an `orphan` flag, set when `provenance.location` no
+longer exists, plus the ids of registrations it could not read in `unreadable`. `forget` deletes the
+registration and the host's two folders, and is refused while a change in `changes` is not marked
+`"reversed": true`. A registration that exists but cannot be read is reported and never overwritten.
+
+A provenance is `{ method, version, location, os, architecture, installedAt, ... }`, every named
+member a non-empty string and kept whole with any further members the host adds: `method` is how
+the host was installed (`npm`, `winget`, `forebay-installer`), `version` the version that method
+installed, `location` the absolute path it lives at, `os` and `architecture` the platform it was
+installed for, and `installedAt` when, as an ISO 8601 UTC timestamp, `YYYY-MM-DDTHH:MM:SS` with an
+optional fraction and a closing `Z`, which is what JavaScript's `toISOString` writes. Only that
+shape is checked, not the calendar.
+
+### The change record
+
+Everything a host changes outside its own folders goes through `changes.apply`, so removing it can
+replay the record and leave the machine as it was, even once the host's binary is gone. Each entry
+in `changes` is `{ sequence, kind, state, reversed, ... }`. Every path in it is absolute and stored
+normalized (one separator form, no trailing separator), and two paths name one target when they are
+equal so, ignoring ASCII case on Windows:
+
+| kind | the change carries | the record keeps | reversal |
+|---|---|---|---|
+| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes | deletes what stands at `path`, a link itself and never its target; a directory there is left and reported |
+| `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
+| `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
+| `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
+| `profile-line` | `file`, `line`, `create`? | `file`, `line`, `separated`, `created`? | removes the exact line, and the newline added before it; a file it created is deleted once nothing else is left in it |
+| `path-entry` | `directory`, `home`, `shell`?, `place`? | Windows: `directory`, `home`, `place`?, `entry`, `separated`, `created`; POSIX: `directory`, `home`, `place`?, and a `profile-line` child per profile | Windows: removes the exact entry it added to the `Path` it went to, and the value or file when it created it; POSIX: its children do |
+
+A `json-key` edits its file in place: every byte it does not own is kept, a present key has only
+its value's bytes replaced, and a missing one is added as the last member of its object (inside any
+objects it has to create) in that object's own indentation, line ending and spacing, or compact on
+one line when the object is on one line or nothing in the file shows a style. A `file` is refused
+over anything that already exists, a `json-key` over a file that is not a readable JSON object or
+is missing unless it asks to `create` it (made as `JSON.stringify(document, null, 2)` and a newline), a `profile-line` over a missing file unless it asks to `create` it, and a kind runtime does not know
+is refused before anything is written. A `directory` or `profile-line` the user already has, or a
+`json-key` already holding its value, is not recorded (`recorded: false`). Exactly three kinds are
+reference-counted across every registration: `profile-line`, `directory` and `path-entry`. One held
+by another unreversed record, of this host or another, is recorded again and stays until the last
+holder is reversed; a registration that cannot be read counts as a holder. A `json-key` and a `file`
+are not: each record is undone on its own. A change this host
+already holds unreversed (a `file` at the same path, a `json-key` setting the same value at the same
+key, or the same target of a shared kind) is answered with that record's sequence and `recorded:
+false`, and nothing is recorded, so a host may apply its changes on every start. A `file` asked
+for again with different content is rewritten in place under the same record (created again if it
+is gone, refused if a directory or link stands there) and answered the same way.
+
+A `path-entry` puts `directory` on the user's PATH, or, with a `place`, on the PATH that folder stands for. On
+Windows it is one entry of the `Path` value under `HKCU\Environment`, read unexpanded and written back with its type
+(`REG_EXPAND_SZ` when the value is created), followed by a `WM_SETTINGCHANGE` broadcast; with a `place` it is one
+entry of the same text kept as UTF-8 in `<place>/Path`, created when missing and deleted when the entry it added was
+all it held, and nothing is broadcast. A directory already on that `Path` and held by no host is the user's, is not
+recorded and is never removed. On POSIX it is recorded with one
+`profile-line` child, `export PATH="<directory>:$PATH"`, for each of `<place or home>/.profile`, `.bashrc`,
+`.zshrc` and `.zprofile` that exists, and for the login shell's profile, which is created when
+missing: `.zprofile` when `shell` (the caller's `SHELL`) ends in `zsh` or the OS is macOS, otherwise
+`.profile`. A created profile is recorded `created` and deleted on reversal only if nothing but the
+line was in it; a record of a line another host holds inherits that host's `created`. Each child is
+an entry of its own with `parent` set to the `path-entry`'s sequence, so it is reference-counted and
+reversed like any other line. Applying it again adds children only for profiles without this host's
+line, under the first apply's `path-entry`. A `path-entry` is reference-counted by its directory and its place, and on
+POSIX its home too. A build with `SPISOR_PATH_ENTRY_TEST_HOOKS`, which every test links and the library never does,
+refuses a Windows `path-entry` with no place, so no test can write the PATH of whoever runs it. A directory holding `;`, `%`, `"` (Windows) or `"`, `\`, `$`, `` ` ``, `:` (POSIX) is refused.
+
+The entry is stored with `state: "pending"` before the disk is touched and marked `"applied"`
+after; a pending entry found by the next call is completed when its effect is on the disk and
+dropped otherwise. A sequence is never handed out twice: the registration keeps a `nextSequence`
+counter, which `registry.register_host` carries over like `changes`. `reverse` stores `"reversed": true` (and `"drifted": true` for a drift) after
+each change, so an interrupted removal resumes where it stopped and reverses nothing twice.
+`reversed` counts the drifted entries too. A JSON file is rewritten as `JSON.stringify(value, null,
+2)` with its original final newline.
+
+Every read-modify-write of a registration (`registry.register_host`, `registry.forget`, `changes.apply`,
+and each step of `changes.reverse`, from its holder check to its store) holds one OS file lock on
+`<state>/hosts/.lock`, so two hosts racing on a shared line or directory, or a host registering while
+another call records its change, never lose or orphan anything. The OS releases the lock when a
+process exits, so a crash never leaves it held. A `commands` call holds it once for the whole call
+and applies its changes under it, so it never takes it twice.
+
+### Commands
+
+A host's commands are shims in `<state>/bin`, recorded as `file` changes of that host. On POSIX
+the shim is `<name>`, an `sh` script running `exec '<target>' '<argument>'... "$@"`, every word
+single-quoted. On Windows it is `<name>.exe`, a copy of `runtime-launcher.exe`, beside `<name>.shim`,
+UTF-8 lines: `spisor-shim 1`, the target's path, then each fixed argument. The launcher reads the
+`.shim` next to its own path, refuses one without that first line, runs the target with the fixed
+arguments quoted as `CommandLineToArgvW` reads them back and then its own arguments exactly as given,
+and exits with the target's exit code. `arguments`, absent meaning none, are the fixed arguments a
+command always passes before the caller's, so a target can be an interpreter and its script. It replaces a `.cmd` shim because `cmd.exe` reads a
+batch file in the console's code page, which garbles a non-ASCII target. The launcher is built with
+the library and found beside the module that holds it, so it ships beside `runtime.dll`. The first
+command also records `<state>/bin` as a `directory` and a `path-entry` in the user's home, with the
+call's `SHELL` and its place (`SPISOR_PATH_ENTRIES`, else the one the state already keeps `<state>/bin` in), so
+removing the last host that has one takes the directory off PATH. Each command is an entry `{ name, requested, owner: "host" | "user", state: "active" | "deleted" }` in the
+registration's `commands`; `requested` is `null` for a command the user added, which no host asked
+for.
+
+A name is held by an active command of any host, by anything already in `<state>/bin`, and by an
+executable on the `PATH` the call carries, `<state>/bin` left out: on Windows `<directory>/<name>`
+with an extension of `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when it is absent) or `.PS1`, on POSIX an executable
+`<directory>/<name>`. `request` refuses a held name, naming what holds it, and gives no other in its place: a host lists
+several names, and one that is held is left out and said (`refusedCommands`) while the others are given, so a host asking
+for `cc` where the C compiler is installed never shadows it. Only a host that requires a command and got none is refused.
+A name held by a program on the `PATH` is taken over only with `take_over`, which its caller sets once the user approved
+that one name; one held by another host's command never is. Where the shims come first on the `PATH`, on POSIX, the
+program stays as it is. On Windows they come last, so each file that starts the name before them is moved to its own name
+with `.before-spisor` after it, a `moved-file` change that removing the host reverses: every form of the program there
+(`cc.cmd`, `cc.ps1` and the `cc` without an extension that Git Bash starts), and nothing behind the shims.
+`runtime_command_files_ahead` answers these files, which is how `spisor-host install` names each before it asks. A program
+that writes its file again answers the name again: the next install says so, and taking the name once more moves the newer
+file aside too, to the first free of `.before-spisor-2`, `-3` and so on, as a change that `stays`. No file moved is ever
+written over: removing the host puts back the one that was there first and names where each newer one lies.
+`request`, `rename` and `add` refuse a call whose `environment` carries no `PATH` string (`Path` on
+Windows matches too), since without one every name would look free.
+A host asking again for a name it requested is answered with that entry as it stands, and its
+shim is rewritten in place, under the record it already has, when the target or the arguments
+changed, but the entry itself is never changed by a host: a name
+the user renamed stays renamed, a command the user deleted stays deleted, and a command the user
+added under the same name is never matched by a host's request. `rename`, `remove` and
+`add` are the user's, mark the entry `owner: "user"`, and refuse a held name.
+`remove` refuses the last active command of a host with `requiresCommand`; renaming it is allowed.
+A name is a letter or digit followed by letters, digits, `-`, `_` or `.`, at most 64; a target is
+an absolute path with no line break, and `arguments` an array of strings with none.
+
+### Install
+
+`install` decides; it runs nothing, and a host executes the steps it answers. `install.packages`
+merges an item's package for each install method: the manifest's mappings first, then the item's
+entry in `<portable>/packages.json`, whose mapping for a method replaces the manifest's for that
+method only. A mapping is a package name or `{ name, options? }` and is answered in the object form;
+an absent file adds nothing, and a file that is unreadable, not an object, or holding a mapping of
+another shape is refused with a fix naming it.
+
+`install.plan` turns the method the user chose into steps. `chosen` must be one of `methods`.
+`marketplace`, fetching straight from a marketplace source, is built into every host: it is always
+plannable and needs no package or provider. Any other method needs a package mapping and a provider:
+when `chosen` is not in `installedProviders`, the first `catalog` entry whose `installMethod` is
+`chosen` is installed first as an `install-provider` step, and none is a refusal naming the method.
+The caller orders `catalog`, so earlier marketplaces take precedence.
+
+`install.plugins` is what a row of an interface's Plugins screen installs: given the places, a host id, or none for
+spisor-host, and plugin ids, it reads the catalog as that host's layers read it, with no source checked, installs each
+plugin at the host's pin or the catalog's latest, references it for that host and enables it in that host's own
+application layer, so no other loader and no shared portable setting changes. A plugin's language host installs only
+while its hint names no version, on the runtime and forebay-library spisor-host runs, with Node when it runs on
+JavaScript. A plugin the catalog does not list, or whose language it lists no host for, is refused before anything is
+written. `install.ecosystem` stays the whole install: every source checked, every application's loader installed, and
+plugins enabled in the portable layer every host reads. `install_plugins_test` and `out_of_memory_install_plugins_test`
+hold it over an installed ecosystem with two loaders.
+
+### The portable layer
+
+The portable place holds `settings.json` (the ecosystem settings, which `log.write` reads) and
+`plugins/<manifest id>/config.json` per plugin, named by the manifest `id`, never `config.name`;
+that folder is the plugin's `portable` path from `paths.resolve`, beside its `pluginCache` folder in
+the cache place. `config` reads defaults, then the portable file, then the application file, later
+winning and objects merging key by key. `config.set` writes the application file unless `layer` is `"portable"`, or,
+when no `layer` is given, unless the key is declared: a declared key goes to the layer its declaration names, and to the
+portable one when it names none. A host with no portable layer omits `portable` and a portable write is refused. An
+unreadable file is never overwritten, and a write through a symlinked portable file changes the target and leaves the
+link.
+
+### Secrets and their stores
+
+A secret is named `spisor/<plugin id>/<name>` in every store and in the file, and is a UTF-8 string
+of at most 2,560,000 bytes on every OS (`RUNTIME_SECRET_VALUE_CAP_BYTES`); a longer one is refused
+before either place is touched, and a hand-edited file entry over it is left in the file and skipped
+by the move. `get` reads the file first, then the store: a file entry exists only when written
+while the store refused, and every later successful store write empties the file, so a file value is
+always newer, and a file-held secret causes no store access. Each time the store takes a value,
+every secret in the file moves into it, written to the store before it leaves the file, so an
+interruption never loses one. The file is owner-only, and a secrets file that is a symlink is never
+written through: the set is refused and names `SPISOR_SECRETS`, which is how the file moves.
+`forceFileStore` keeps every secret in the file and never touches the store.
+
+- **Windows** (Credential Manager) holds about 2.5 KB per entry, so a longer value is split into
+  generation-tagged chunk entries under their own root, `spisor-chunks/<plugin id>/<name>#<generation>#<n>`,
+  and the base entry, written last, names the generation and count. A failed rewrite leaves the old
+  value readable. 1000 chunks are the cap above.
+- **macOS** keeps generic-password Keychain items under the service `spisor`.
+- **Linux** loads libsecret at run time, so a machine without Secret Service falls back to the file
+  instead of failing to load. Items carry the attributes `entry` and `owner` = `spisor`, and `list`
+  searches by `owner`. A session bus of `autolaunch:` counts as no bus.
+
+It is held to recorded answers in its own CI: `parity_test` lays out each case under `parity/cases`,
+calls the built runtime through its definitions as a host does, and compares every answer and the
+files it left with `parity/expected`, which holds basekit's answers with the rulings that depart from
+basekit folded in.
+
+## Using it
+
+Check it out at `siblings/library` beside weivel's `core` and `standard` at `siblings/core` and `siblings/standard`,
+libffi at `siblings/libffi`, naula at `siblings/naula` and download at `siblings/download`, each at the commit your `repo.json` pins, as CI's dependency checkout does, and add it as a subdirectory:
+
+```cmake
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/siblings/library ${PROJECT_BINARY_DIR}/siblings/library)
+target_link_libraries(your_library PRIVATE spisor_library)
+```
+
+The library reads weivel and naula from the TOP-LEVEL project's `siblings/`, so the consumer's pins are the ones built, and
+it stops with an error naming the missing checkout otherwise. Both targets are built position independent, so they
+link into a shared library on Linux. Tests are built only when this repository is the top-level project.
+
+## Reading a JSON file
+
+A library reads every JSON file it keeps (a registry file, say) through naula's
+`naula_json_parse_keeping_last_value` instead of calling cJSON directly, and is told whether memory or the text failed
+(`NAULA_OUT_OF_MEMORY` or `NAULA_MALFORMED`). It reads a document as `JSON.parse` does:
+
+- **Invalid UTF-8 is refused**, because cJSON accepts it. A library reading a file the way Node
+  does decodes it with `spisor_decode_utf8_lossy` first, so the replacement happens where Node's
+  does and the parse never sees invalid bytes.
+- **The grammar is `JSON.parse`'s, checked before cJSON reads the text**, because cJSON is laxer:
+  it skips a UTF-8 BOM, takes any byte up to 0x20 as whitespace, accepts raw control characters in
+  a string, and reads `01` and `1.`. So a document starting with a BOM is refused, as `JSON.parse`
+  refuses it; whitespace is SP, TAB, LF and CR only; only whitespace may follow the value.
+- **A string holding a NUL, key or value at any depth, is refused**, because cJSON would silently
+  cut it short at the NUL.
+- **An unpaired surrogate escape such as `\ud800` reads as U+FFFD**, which is what Node's UTF-8
+  encoding of such a string holds; `JSON.stringify` emits one for an unpaired UTF-16 value, which a
+  Windows environment variable or argument can carry. cJSON refuses it, so naula rewrites the escape
+  before cJSON reads the text.
+- **A duplicated key keeps its first position and its last value**, so every cJSON lookup and
+  iteration over the tree sees what JavaScript sees.
+- **Environment names are case-sensitive, except on Windows**, where they match ordinally ignoring
+  case, as Windows compares them: every check, read and block C makes of an environment matches names
+  through `runtime_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
+  and refused, and two variables elsewhere.
+
+## The one command
+
+`install/install.sh` (macOS and Linux) and `install/install.ps1` (Windows) are what the one command
+runs. Each reads the catalog it is given, fetches the latest `spisor-host` build for this platform
+(the `spisor-host` executable, `spisor-boot`, and on Windows `runtime-launcher.exe`) into
+`<cache>/bundles/spisor-host/<version>/`, every file checked against its size and SHA-256, and runs
+that `spisor-host install --catalog=<catalog>` with the rest of its arguments, which installs
+everything else. A file already there with its hash is not fetched again. They need only what each
+OS ships: curl, `sha256sum` or `shasum`, and awk on macOS and Linux (a Linux without curl is told to
+install it), PowerShell on Windows.
+
+No catalog is published yet, so a run without one is refused. Pass a local one built by
+`spisor-host catalog build`:
+
+```
+sh install/install.sh <path to catalog.json> [install options]
+powershell -ExecutionPolicy Bypass -File install/install.ps1 <path to catalog.json> [install options]
+```
+
+A language's host item and an interface item are staged by `stage-bundle`, which names no language and no item:
+
+```
+stage-bundle language-host <directory> <version> <language> <runtime> <entry> <host-data json> <weivel_core> <weivel_standard> [<file or directory>...]
+stage-bundle interface <directory> <version> <interface id> <binary> <weivel_core> <weivel_standard>
+```
+
+`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version", "language",
+"runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
+directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
+input, written by the build that stages the item: it must be a JSON object naming each member once, and neither
+`application` nor any of those six. The entry and the files are relative paths read from the working directory and
+keep that path in the bundle, under `<platform>/` for a `native` runtime, whose entry `host.json` then names as
+`<platform>/<entry>`. Every source must be a real file or folder: a link, or on Windows any reparse point, is refused
+wherever it stands, at the top of an argument or inside a folder. `interface`
+writes `{"kind": "interface", "id", "version", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
+binary and both libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's.
+Both modes check every argument before writing anything. `<directory>` loses its trailing separators and must name a
+folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling `<directory>.staging` and, once
+every file is in it, swapped in: the bundle before moves aside to the sibling `<directory>.previous`, the staging folder
+is renamed into place, and the previous folder is removed, or renamed back when the staging folder could not be. A
+staging or previous folder left by an earlier run is removed first. `<directory>`, the staging folder and the previous
+folder are replaced only when each is missing, empty, or a real folder holding a top-level `host.json`; anything else,
+a link, a file or a folder that is no bundle, is refused by name and left as it is. So a
+refusal at any step leaves the bundle staged before as it was. `stage-bundle platform` prints the platform key a
+bundle staged here is for. `spisor-host catalog build --host <bundle>@<platform>` lists each under the kind its `host.json` names.
+
+The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
+is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into
+`bundles/typescript-host` beside `spisor-host`'s bundles. The target runs `host/bundle/typescript_host_bundle.cmake`,
+which runs `node <checkout>/dist/bundle/bin.js program` on the `node` on the `PATH`, so it is not built by default and
+needs `siblings/typescript` (or `SPISOR_WEIVEL_TYPESCRIPT_DIR`) installed and built with `npm ci` and `npm run build`.
+It copies koffi's package with this platform's prebuilt only and the wire's addon `native/weivel_addon.node` the
+checkout's build left, where the bundled program looks for it beside itself to carry a plan's exports and imports,
+refusing a checkout whose build left none, writes the host data, and calls `stage-bundle language-host` with
+`weivel-host.mjs` as the entry and `weivel-host-in-process.mjs`, `node_modules/koffi` and `weivel_addon.node` as its
+files. The host data carries `inProcessEntry` and the Node every JavaScript host runs on, `node {pinned, minimum,
+builds}`: the pin and each platform's archive with its SHA-256 come from `host/bundle/node.json`, copied from
+nodejs.org's `SHASUMS256.txt` and never computed from a download, and the minimum, the lowest Node a `PATH` may offer
+instead, is weivel/typescript's `engines.node`. The script refuses a pin older than that minimum, a build that is not
+an https archive with a SHA-256, and a pin with no build for this platform, and install refuses a pinned archive
+whose url is not https as well. Moving Node is a change to `node.json` and
+a new `typescript-host`, never to `runtime`; every installed item started on `javascript` that pins Node must pin the
+same one.
+
+The `c-host` item every C plugin runs on, a `language-host` of `c` started on `native`, is weivel/c's host program,
+`weivel-host`, staged by the same build target as `spisor-host`'s bundles into `bundles/c-host` beside them. The target
+runs `host/bundle/c_host_bundle.cmake`, which calls `stage-bundle language-host` with `weivel-host` as the entry, the two
+shared libraries it links, `weivel_c` and `weivel_c_standard`, as its files, and empty host data: a C plugin links
+`weivel_c` too and shares the program's copy, and nothing but the program runs it, so the item carries no runtime of
+its own and no `inProcessEntry`. On macOS and Linux the program and its standard module find their libraries beside
+themselves, never at a path of the building machine. A layer of `c` runs `weivel-host <runtime binary> c <loader id>`,
+the program taking `runtime` as the provider library its `library.json` declares; a plugin's entry is its shared
+library exporting `weivel_c_plugin_entry`, and an action calls a method of a service the plugin registered with
+`weivel_c_context_register_methods`.
+
+`spisor-host marketplace build --list <path> --out <path> [--token-env <variable> --token-host <host>]` builds the generated copy of a marketplace
+list with `marketplace.build`, stamping it with the current UTC time, and writes it to `--out` atomically, creating the folder
+it lies in. `--out` may not be the list itself. A list and its copy are format 2. Each entry is resolved through naula from
+its `at` places along the repo's own history to its true tip, and the copy carries the places beside the name that
+tip states and the owner/name of the first home, in naula's order, serving it. Every entry is marked `firstContact`:
+a build keeps no record of any entry's places. A copy already at `--out` is the
+previous copy: an entry naula answers nothing current for is carried over from it unchanged, or, when it has none, printed as skipped with its reason, and
+the copy is still written. `--token-env` names an environment variable holding an access token, which naula's providers send
+only to the host the places name (never to another host, a redirect included) and which is never printed or written.
+`--token-host` is required with `--token-env` and names the one host the token is for, `github.com` for places on GitHub or
+the instance host; a variable that is unset, empty or not usable as a token is refused, and so is a list holding a place on
+another host, before anything is resolved. A list with entries whose copy would hold none (every home refused, rate limited,
+not found or lost to the network) is refused with the reasons seen and writes nothing; an empty list still writes an empty
+copy. Gitea, Forgejo and Codeberg answer 401 to a lookup by number without a token. A refusal writes nothing, leaves an existing
+copy as it was and exits 1; a name in a message is printed with its control characters escaped, and the JSON the commands
+print has 0x7F and U+0080 to U+009F escaped as well.
+
+What a loader's commands run is `spisor-host open <loader> [words]`. Without a word, in a terminal, it shows the interface
+over that loader; when the interface ends with the exit code 90 (`RUNTIME_INTERFACE_START_EXIT`), which is how it says
+that the user chose to start the application, the application runs in the same terminal and its exit code is the
+command's. An interface that was killed left the terminal as it drew on it, so `open` puts that back as it was
+(`host/src/terminal_state.h`). With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
+words are read here first: `--` hands everything after it to the application, and a word of the loader's
+`pathCommands.words` belongs to the loader, followed by nothing, by `providers`, `accounts`, `models` or `settings` to
+open the interface there, or by `action <plugin> <action> ...`. Without a terminal, in a script, in a pipe or in CI, a
+bare command is the application's too, since nobody could leave an interface there, and the loader's word is refused. An
+install whose `interface` setting is `none`, or whose catalog lists none, starts the application.
+
+A command name another program holds is left out of an install and named in its report (`refusedCommands`) and on
+standard error, with the file that starts it. On a terminal `spisor-host install` asks for each such name whether to take
+it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. It
+asks only where its standard output is a terminal, since a program run without a window has a console nobody sees, and
+what was typed before the question answers nothing.
+
+`spisor-host install --catalog <path or url>` prints its report on standard output and exits 1 when something stayed
+undone, each on standard error with its fix: a plugin or host it could not install, and an application that is not
+installed and was not found, that nothing here can install, or whose install failed. An application left out with
+`--application <id>=skip`, or by choosing skip on the terminal, counts as done.
+
+`spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>]
+[--accept-number <account>=<number>,...] [--accept-at <place>,...]` installs one
+plugin by the name a marketplace gives it, from the marketplaces listed under `marketplaces` in the portable `settings.json`,
+into the `plugin` folder (from `paths.resolve`) of the home of the registered application `--application` names; without
+`--application` it is refused. No host runs a plugin deployed this way yet, since hosts move to deployed plugins in plan four.
+It reads each source's copy with `marketplace.read` into a fresh folder under the cache that it removes again, and a source
+that cannot be read is printed with its fix and skipped while the others are still searched; a source that names a `provider`
+is printed as skipped, since only a plugin can ask it. `marketplace.lookup` settles the name: a name found under two ids lists
+each `<marketplace>/<name>` form and installs nothing, and one found nowhere says so. `marketplace.remember` checks the id
+and its places against the ones on record for that marketplace and name, and, for a bare name, for the bare name too, so a
+name that moves to another marketplace asks as a changed id does; a different id prints both ids and installs nothing until
+the command is run again with `--accept` naming the new id, and the same id at other places prints both lists and installs
+nothing until `--accept-at` names the offered places, so a copy that keeps an id and points it at a copy of the repo never
+installs unasked. The record, `<state>/marketplace-names.json`, is format 2; a record of format 1 is refused, with the fix to
+remove it. `install.by_id` then resolves the id from the remembered places through naula to the repo's true tip, where
+every home is equal, reads the index of the latest release of every home serving that tip, by number, takes the
+highest `latest` they state (a lagging mirror lacking it takes no part, and when two or more of them publish an index
+and one alone offers the version, a note names the version and that home), requires every home offering that version
+to state one whole commit and the same files (else `releases-disagree`), requires every home serving the tip, the
+offering one included, to say the tip holds that commit (a home that says no is named in the refusal; only another home
+witnesses it, so with no other such home the install goes ahead and prints a note that only the publishing home vouched
+for it; a binding is about the commit, not the bytes, so a release only one home publishes for a commit is that home's
+build), installs
+it into the cache and deploys it under the name the true tip states, and only once that has succeeded are the names
+recorded, so a failed first install records nothing. A history rewritten since naula kept its true tip (no
+admitted home that answered holds that tip any more, and every one of them serves one other line) prints both tips and installs nothing until
+`--accept-rewrite` names the offered one; accounts whose numbers the repo's
+records disagree on, which a deleted and re-registered account also causes, print each account and both numbers and install
+nothing until `--accept-number` lists each one as `<account>=<number>`; a refusal that is neither is printed as a refusal,
+and the four flags are never taken for each other. A cache naula could not keep the true tip in is printed as a
+warning, and an install whose places the cache showed no record of before prints a note that naula kept none. The JSON of
+what was installed, naula's verdict on every home among it, is printed, then what `install.warnings` finds the plugin
+depends on by a name. Everything printed that came from a source, a copy or a refusal is printed with its control characters
+escaped; the command takes no `--catalog` or `--plugin`.
+
+## Path vectors
+
+`test/vectors/path-join.json` is generated by `node scripts/path-vectors.mjs`, which runs Node's own
+`path.win32` and `path.posix` over the case list, and it is committed so the C tests need no Node.
+The tests check every vector under BOTH platform rules on whichever OS runs them. The vectors were
+generated with Node v26.3.1, whose Windows join also handles reserved device names (`CON`, `COM1`
+and the rest); regenerate them and re-run the tests when moving to another Node.
+
+## cJSON and JSON reading come from naula, the transport from download
+
+cJSON is naula's `naula_cjson` target, which `spisor_library` links publicly; naula vendors it unmodified, and it is
+the only cJSON a binary carries. Every JSON document is read through naula's `naula_json_parse_keeping_last_value`
+and UTF-8 is checked with `naula_json_is_valid_utf8`, so a binary that links `spisor_library` also links naula.
+`runtime` reaches hosts through `intisy/download`, pinned in `repo.json` at `siblings/download` like naula: `fetch.get`
+takes an https body with `download_fetch_into_file`, whose partial file and pinned hash are download's, into a
+staging file of the call's own beside the destination, and moves it into place only once the answer's texts are
+taken, so running out of memory writes nothing; it hashes through download's SHA-256. It keeps only what is its own:
+the `file:` urls of `fetch.get`, copied into the same staging file under the same hash check, and hashing a whole
+file. download keeps its own
+allocator, so an out-of-memory test fails none of its allocations. naula's allocations go through this repository's
+allocator: both `spisor_allocator` and `spisor_allocator_counting` also answer naula's (`src/naula_allocator.c`), so an
+out-of-memory test counts and fails them as well. Each binary installs cJSON's hooks once, with
+`spisor_json_use_library_allocator`, never with naula's own, since both would point the one cJSON at the same allocator. A binary whose fetch
+objects carry the test hooks links `naula_test_hooks`, which links `download_test_hooks`, which alone allows plain http
+to the loopback fixture; every other binary links `naula`, and with it `download`.
+
+## License
+
+[![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
