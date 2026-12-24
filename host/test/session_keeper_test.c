@@ -11,7 +11,7 @@
 #include "recorded_hints.h"
 
 #define KEEPER_WORD "session"
-#define RESTARTS 40
+#define RESTARTS 200
 #define THIRD_LANGUAGE "fixture-three"
 /** A plugin of a third layer that consumes what only the front door inside the application provides. */
 #define OUTER_CONSUMER "numbers-outer"
@@ -305,7 +305,7 @@ static void a_host_starts_again_in_one_process_as_often_as_it_ends(void) {
     long process = 0;
     install_keeper_world(&world, "again");
     long provider = open_server(&world, &only, "one");
-    for (int time = 1; time <= RESTARTS; time++) {
+    for (int time = 1; time <= RESTARTS && check_failures == 0; time++) {
         tell(&only, "stop");
         double since = runtime_now_milliseconds();
         while (count_starts(&only, "runs") <= time && runtime_now_milliseconds() - since < START_TIMEOUT) {
