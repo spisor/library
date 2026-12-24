@@ -143,7 +143,8 @@ static int is_told(const launch_session *session, const char *language, const ch
 
 void host_tell(const launch_session *session, const char *const *parts, size_t count) {
     char *text = runtime_cache_text(parts, count);
-    char *shown = text == NULL ? NULL : host_printable(text);
+    char *named = text == NULL ? NULL : host_shown_text(text);
+    char *shown = named == NULL ? NULL : host_printable(named);
     const char *line[2] = {shown == NULL ? "spisor ran out of memory" : shown, "\n"};
     host_write(1, line[0]);
     host_write(1, line[1]);
@@ -155,6 +156,7 @@ void host_tell(const launch_session *session, const char *const *parts, size_t c
     }
     spisor_memory_release(whole);
     spisor_memory_release(shown);
+    spisor_memory_release(named);
     spisor_memory_release(text);
 }
 

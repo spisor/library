@@ -97,6 +97,13 @@ char *host_shown_fix(const char *fix) {
     return named;
 }
 
+char *host_shown_text(const char *text) {
+    char *program = program_to_name == NULL ? NULL : program_to_name();
+    char *shown = program == NULL ? runtime_catalog_copy(text) : runtime_named_fix(text, program);
+    spisor_memory_release(program);
+    return shown;
+}
+
 void host_print_json(const cJSON *value) {
     cJSON *named = named_fixes(value);
     char *text = named == NULL ? NULL : spisor_json_stringify_for_terminal(named);
