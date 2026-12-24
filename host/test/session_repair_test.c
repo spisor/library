@@ -268,6 +268,22 @@ static void a_new_front_door_brings_in_what_was_installed_while_windows_are_open
     end_world(&world);
 }
 
+/** The window that repairs opened before the provider was installed, and the one that knew of it is closed. */
+static void a_window_brings_in_a_layer_only_a_closed_one_knew(void) {
+    host_world world;
+    window windows[2];
+    const char *extra[] = {"--plugin", PROVIDER, NULL};
+    install_session_world_requiring(&world, "installed-unknown", ONLY_CONSUMER);
+    open_reachable(&world, &windows[0], "one");
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    open_reachable(&world, &windows[1], "two");
+    close_window(&world, &windows[1]);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(repaired_after() >= 0);
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
 /** The provider ends its process after milliseconds, each time: it is given up, once said, and the rest goes on. */
 static void a_layer_that_crashes_for_ever_is_given_up(const char *milliseconds, const char *label) {
     host_world world;
@@ -2565,6 +2581,7 @@ int main(int count, char **arguments) {
     if (is_asked(only, "installed")) {
         a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
         a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
+        a_window_brings_in_a_layer_only_a_closed_one_knew();
         a_repair_brings_in_a_layer_no_window_knew();
     }
     if (is_asked(only, "alone")) {

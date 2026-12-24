@@ -232,7 +232,6 @@ static void compare_published(launch_session *session, cJSON *published) {
 
 /** With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole. */
 static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **refusal) {
-    renew_layers(session);
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
     int formed = host_join_layers(session, session->holder, refusal) && host_form_layers(session, deadline, refusal);
     spisor_unlock(lock);
@@ -302,9 +301,15 @@ static int is_front_door_due(const launch_session *session, cJSON *wire, const r
     return isnan(due) || now >= due;
 }
 
-/** Notes what became of the other layers and writes it, for the front door about to start; 0 as host_note_with_front. */
+/**
+ * Notes what became of the other layers as they are installed now, and writes it, for the front door about to start; 0 as
+ * host_note_with_front.
+ *
+ * @implNote One this launch never knew may stand as left out, which another window noted that is closed by now.
+ */
 static int note_others(launch_session *session, cJSON *wire, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
+    renew_layers(session);
     int noted = runtime_set_layer_back(wire, language_of(front_of(session)), 0);
     for (const cJSON *layer = front_of(session)->next; noted && layer != NULL; layer = layer->next) {
         noted = host_note_with_front(session, wire, layer, refusal);
