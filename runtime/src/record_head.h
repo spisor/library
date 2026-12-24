@@ -18,8 +18,9 @@
  *
  * A file that is empty or cut off is no record at all.
  *
- * `started` is, on Windows and macOS, microseconds since 1970, and on Linux the clock ticks since the system started that
- * `/proc/<pid>/stat` states, with a mark of that start above them (process_alive.c).
+ * `started` is, on Windows and macOS, microseconds since 1970. On Linux it is the 22nd field of `/proc/<pid>/stat`, the clock
+ * ticks from the system's start to the process's, plus 2 to the power of 36 times the number the first four hexadecimal
+ * digits of `/proc/sys/kernel/random/boot_id` make, 0 where there is no such file.
  *
  * As frozen as the head is where an older version looks for these records and what keeps one from changing while it does,
  * since it finds nothing that moved and says nothing of it:
