@@ -309,6 +309,10 @@ static int is_approved(const runtime_action_change *change, cJSON **refusal) {
     return approved;
 }
 
+int runtime_is_question(const cJSON *answered) {
+    return cJSON_IsObject(member(answered, "ask"));
+}
+
 int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal) {
     const cJSON *setting = runtime_action_setting(change->description, change->action);
     setting_place place;

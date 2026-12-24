@@ -708,7 +708,8 @@ apply and refused with the manifest when it has another shape:
 `setting` is there because a plugin may not write a setting that names what it may reach (an access setting): the change
 is made by `run_action` and by `spisor-host action`, on the word of the user who runs the action, before its call. An
 `add` is refused when the list holds a record with the same first member already, letter case aside, and is taken back
-when the call fails, so an endpoint whose key was refused is not left behind; a `remove` is refused when it finds none. No
+when the call fails or answers a question, so an endpoint whose key was refused or that is only half described is not left
+behind; a `remove` is refused when it finds none. No
 input that is a secret may be named in it.
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.

@@ -368,6 +368,16 @@ static void an_action_that_fails_takes_back_what_it_added(void) {
     finish_base();
 }
 
+/** A run that ends with a question has not done yet what it was started for, and is run again once that was answered. */
+static void an_action_that_asks_for_more_takes_back_what_it_added(void) {
+    start_child_world("setting-asked");
+    CHECK(runs_with("ask-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"near\",\"key\":\"k\"}", NULL));
+    expect_places("[]", "the places after a question");
+    CHECK(runs_with("ask-place", ADD_NEAR, NULL));
+    expect_places("[" NEAR_PLACE "]", "the places after its answer");
+    finish_base();
+}
+
 static void a_choice_that_is_none_is_refused_and_changes_nothing(void) {
     start_child_world("choice");
     CHECK(runs_with("add-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"middle\",\"key\":\"k\"}",
@@ -935,6 +945,7 @@ int main(int count, char **arguments) {
     an_address_that_is_none_is_refused_before_it_is_asked_for();
     a_plugin_grants_itself_no_address_through_an_item_it_listed();
     an_action_that_fails_takes_back_what_it_added();
+    an_action_that_asks_for_more_takes_back_what_it_added();
     a_choice_that_is_none_is_refused_and_changes_nothing();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();
