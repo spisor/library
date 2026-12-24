@@ -12,7 +12,6 @@
 
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
-#define _DARWIN_C_SOURCE
 #endif
 
 #include <stdio.h>
@@ -33,45 +32,6 @@
 
 #include "pause.h"
 #include "thread.h"
-
-#if defined(__APPLE__)
-#include <dlfcn.h>
-#include <mach-o/dyld.h>
-
-const char *__asan_default_options(void);
-const char *__asan_default_options(void) {
-    return "handle_segv=0:handle_sigbus=0:handle_abort=0:handle_sigill=0:handle_sigfpe=0:abort_on_error=1";
-}
-
-static void say_line(const char *what, const void *header) {
-    Dl_info info;
-    FILE *file = fopen("/tmp/images.log", "ab");
-    memset(&info, 0, sizeof info);
-    if (header != NULL) {
-        dladdr(header, &info);
-    }
-    fprintf(file, "%d %s %p %s\n", (int)getpid(), what, header, info.dli_fname == NULL ? "" : info.dli_fname);
-    fclose(file);
-}
-
-static void say_added(const struct mach_header *header, intptr_t slide) {
-    (void)slide;
-    say_line("added", header);
-}
-
-static void say_removed(const struct mach_header *header, intptr_t slide) {
-    (void)slide;
-    say_line("removed", header);
-}
-
-static void watch_images(void) {
-    _dyld_register_func_for_add_image(say_added);
-    _dyld_register_func_for_remove_image(say_removed);
-}
-#else
-#define say_line(what, header) ((void)0)
-#define watch_images() ((void)0)
-#endif
 
 #define LOOK_MILLISECONDS 20
 /** How long the entry waits after a host that ended at once, so one that cannot start is not started without pause. */
@@ -279,7 +239,6 @@ static int serve_once(application *self) {
     weivel_c_running_program_free(run.program);
     snprintf(text, sizeof text, "ended %u", (unsigned)run.exit_code);
     note(self, text);
-    say_line("run ends", NULL);
     return goes_on;
 }
 
@@ -289,7 +248,6 @@ int main(int count, char **arguments) {
     if (count != 7) {
         return 2;
     }
-    watch_images();
     memset(&self, 0, sizeof self);
     self.spisor_host = arguments[1];
     self.runtime = arguments[2];
