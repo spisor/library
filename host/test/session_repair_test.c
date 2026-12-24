@@ -701,6 +701,50 @@ static int hung_processes(const host_world *world, const char *plugin, long *pid
     return count;
 }
 
+/** Lists every process that names the world, with its parent and start. */
+static void list_processes_of(const host_world *world) {
+    char command[2048];
+#if defined(_WIN32)
+    const char *slash = strrchr(world->base.root, '/');
+    snprintf(command, sizeof command,
+             "powershell -NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' "
+             "-and $_.Name -ne 'powershell.exe' -and $_.Name -ne 'cmd.exe' } | ForEach-Object { '{0} of {1} since {2:o}: "
+             "{3}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate, $_.CommandLine }\" 1>&2",
+             slash == NULL ? world->base.root : slash + 1);
+#else
+    snprintf(command, sizeof command, "ps -Ao pid,ppid,lstart,args | grep '%s' | grep -v grep 1>&2", world->base.root);
+#endif
+    fflush(stderr);
+    (void)!system(command);
+}
+
+static void show_state_file(const host_world *world, const char *name) {
+    char *path = runtime_joined(world->base.state, name);
+    char *text = read_text_file(path);
+    fprintf(stderr, "%s: %s\n", name, text);
+    spisor_memory_release(text);
+    spisor_memory_release(path);
+}
+
+/**
+ * Tells what is known of the process of the run at index of count that outlived its end, and keeps the world's folder,
+ * its logs included, beside where it was.
+ */
+static void tell_of_left_behind(const host_world *world, long pid, int index, int count) {
+    char kept[1280];
+    fprintf(stderr, "process %ld runs since %.17g and is run %d of %d: %s should have ended it\n", pid,
+            runtime_process_start((double)pid), index + 1, count,
+            index + 1 < count ? "the window's watch before it started the next run, or that run, which waits for its end,"
+                              : "the window's watch as it gave the provider up, or the launcher as the window closed,");
+    show_state_file(world, "processes/" PROVIDER_IDENTITY ".json");
+    show_state_file(world, "processes/" PROVIDER_IDENTITY ".ready.json");
+    show_state_file(world, "wire/" LOADER_ID ".json");
+    list_processes_of(world);
+    snprintf(kept, sizeof kept, "%s-left-behind", world->base.root);
+    copy_tree(world->base.root, kept);
+    fprintf(stderr, "its folder is kept at %s\n", kept);
+}
+
 /** Expects plugin to have hung and no process of those runs to be left, most of them running to begin with. */
 static void expect_no_hung_process(const host_world *world, const char *plugin, const char *label) {
     long pids[MOST_HUNG];
@@ -713,6 +757,7 @@ static void expect_no_hung_process(const host_world *world, const char *plugin, 
         if (!gone_within(pids[index], HUNG_ALLOWANCE)) {
             fprintf(stderr, "%s: process %ld of %s was left behind\n", label, pids[index], plugin);
             check_failures++;
+            tell_of_left_behind(world, pids[index], index, count);
             stop_if_alive(pids[index]);
         }
     }
