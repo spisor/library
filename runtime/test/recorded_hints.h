@@ -73,7 +73,9 @@ static inline void record_hint(const char *cache, const char *host, const char *
         cJSON_DeleteItemFromObjectCaseSensitive(set, "host");
         while (hint != NULL && hint->child != NULL) {
             cJSON *member = cJSON_DetachItemViaPointer(hint, hint->child);
-            cJSON_AddItemToObject(set, member->string, member);
+            if (!cJSON_AddItemToObject(set, member->string, member)) {
+                cJSON_Delete(member);
+            }
         }
         cJSON_Delete(hint);
     } else {
