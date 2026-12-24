@@ -1733,7 +1733,26 @@ static void a_young_answer_is_whole_however_long_a_provider_waits(void) {
     CHECK(awaits_told(&only, "joins at the next pause", REPAIR_MILLISECONDS));
     age_what_is_ready(&world, 10 * 60 * 1000.0 - 5000);
     expect_long_answer(running, "a young answer");
-    CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    double since_answer = runtime_now_milliseconds();
+    int is_back = awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS);
+    printf("BACK after %.0f ms: %d\n", runtime_now_milliseconds() - since_answer, is_back);
+    if (!is_back) {
+        check_failures++;
+        for (int look = 0; look < 2; look++) {
+            char *told = read_text_file(only.launcher.err_path);
+            fprintf(stderr, "PROBE at %.0f told: %s\n", runtime_now_milliseconds(), told);
+            spisor_memory_release(told);
+            show_state_file(&world, "processes/" LOADER_ID ".json");
+            show_state_file(&world, "processes/" LOADER_ID ".ready.json");
+            show_state_file(&world, "processes/" PROVIDER_IDENTITY ".json");
+            show_state_file(&world, "processes/" PROVIDER_IDENTITY ".ready.json");
+            show_state_file(&world, "wire/" LOADER_ID ".json");
+            list_processes_of(&world);
+            awaits_told(&only, "has " PROVIDER " now", 30000);
+        }
+        fprintf(stderr, "PROBE later: %d after %.0f ms\n", awaits_told(&only, "has " PROVIDER " now", 10),
+                runtime_now_milliseconds() - since_answer);
+    }
     close_shape(&world, &only, &shape);
 }
 
