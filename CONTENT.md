@@ -326,7 +326,8 @@ to the application's own service although one was enabled since (`host/src/sessi
 
 A loader may declare under `application.entry.earlier` which files a version of it from before spisor left in the
 application's folder: `{paths, message, fix}`, each path under `{{home}}` or `{{entryRoot}}`. An install that writes the
-entry names those that lie there, on standard error and in the loader's row, and neither moves nor reads them.
+entry names those it finds there in the loader's row, and neither moves nor reads them. Only the `install` command also
+says it on standard error.
 
 A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
 standard), is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,

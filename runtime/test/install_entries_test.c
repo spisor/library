@@ -425,6 +425,19 @@ static void keeps_a_plugin_directory_the_user_already_had(void) {
     finish_install_base(&base);
 }
 
+static void expect_bytes(const char *directory, const char *rest, const char *expected) {
+    char *path = runtime_joined(directory, rest);
+    char held[64] = "";
+    FILE *file = path == NULL ? NULL : fopen(path, "rb");
+    size_t length = file == NULL ? 0 : fread(held, 1, sizeof held - 1, file);
+    held[length] = 0;
+    check_text(held, expected, rest);
+    if (file != NULL) {
+        fclose(file);
+    }
+    spisor_memory_release(path);
+}
+
 static void names_the_earlier_files_that_lie_there_and_touches_none(void) {
     install_base base;
     start_install_base(&base, "entries", "earlier");
@@ -442,7 +455,8 @@ static void names_the_earlier_files_that_lie_there_and_touches_none(void) {
     CHECK(message != NULL && strstr(message, "old.js, ") != NULL && strstr(message, "gone.js") == NULL);
     CHECK(message != NULL && strstr(message, "door") != NULL);
     check_text(text_at(answer.tree, "fix"), "move it away", "the declared fix");
-    CHECK(exists_in(home, "plugin/old.js") && exists_in(home, "door/app.mjs"));
+    expect_bytes(home, "plugin/old.js", "old");
+    expect_bytes(home, "door/app.mjs", "older");
     cJSON_Delete(answer.tree);
     cJSON_Delete(without.tree);
     spisor_memory_release(home);

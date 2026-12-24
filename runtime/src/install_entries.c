@@ -316,17 +316,18 @@ static void take_back(const entry_loader *loader, runtime_changes_journal *journ
     }
 }
 
-/** message with each of paths that is there after it, freed; "" for none, NULL when memory runs out. */
+/** message with each of paths that is seen there after it, freed; "" for none, NULL when memory runs out. */
 static char *earlier_message(const cJSON *paths, const char *message, const runtime_entry_values *values) {
     char *said = runtime_catalog_copy("");
     const cJSON *earlier;
     cJSON_ArrayForEach(earlier, paths) {
         char *path = said == NULL ? NULL : expanded_path(earlier->valuestring, values);
         runtime_entry_kind kind = path == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(path);
+        int is_unseen = kind == RUNTIME_ENTRY_MISSING || kind == RUNTIME_ENTRY_UNKNOWN;
         const char *parts[4] = {said, said == NULL || said[0] == 0 ? message : "",
                                 said == NULL || said[0] == 0 ? ": " : ", ", path};
         char *longer = kind == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? NULL
-                       : kind == RUNTIME_ENTRY_MISSING           ? runtime_catalog_copy(said)
+                       : is_unseen                               ? runtime_catalog_copy(said)
                                                                  : runtime_cache_text(parts, 4);
         spisor_memory_release(path);
         spisor_memory_release(said);

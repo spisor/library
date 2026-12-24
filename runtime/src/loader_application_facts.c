@@ -554,7 +554,9 @@ static void check_directory(issue_list *list, const cJSON *directory, int index)
 static void check_earlier_path(issue_list *list, const cJSON *earlier, int index) {
     char path[PATH_LIMIT];
     snprintf(path, sizeof path, "/application/entry/earlier/paths/%d", index);
-    require_path(list, earlier, path);
+    if (!is_reversible_path(earlier)) {
+        runtime_loader_add_issue(list, path, "this path does not stay below a folder of the application", ROOTS_FIX);
+    }
 }
 
 static void check_earlier(issue_list *list, const cJSON *earlier) {
