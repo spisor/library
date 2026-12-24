@@ -166,9 +166,24 @@ static inline void list_c_plugin(host_world *world, const char *id, const char *
     spisor_memory_release(manifest);
 }
 
+/** Lists the file each action's `ready` names, which stands beside the manifest at manifest_path. */
+static inline void list_ready_files(host_world *world, cJSON *item, const cJSON *manifest, const char *manifest_path) {
+    const cJSON *action;
+    cJSON_ArrayForEach(action, cJSON_GetObjectItemCaseSensitive(manifest, "actions")) {
+        const char *file = text_at(cJSON_GetObjectItemCaseSensitive(action, "ready"), "file");
+        if (file != NULL) {
+            char path[1024];
+            int folder_length = (int)(strlen(manifest_path) - strlen("plugin.json"));
+            CHECK((size_t)snprintf(path, sizeof path, "%.*s%s", folder_length, manifest_path, file) < sizeof path);
+            list_platform_copy(&world->base, item, text_at(manifest, "id"), text_at(manifest, "version"), file, path);
+        }
+    }
+}
+
 /**
- * A built plugin listed from its own manifest at manifest_path, its id, language, version and entry read from it, and
- * its entry the file at entry_path: how a plugin repo puts the plugin it builds in a world.
+ * A built plugin listed from its own manifest at manifest_path, its id, language, version and entry read from it, its
+ * entry the file at entry_path, and what its actions have ready beside it: how a plugin repo puts the plugin it builds in
+ * a world.
  */
 static inline void list_built_plugin(host_world *world, const char *manifest_path, const char *entry_path) {
     char *text = read_text_file(manifest_path);
@@ -182,6 +197,7 @@ static inline void list_built_plugin(host_world *world, const char *manifest_pat
         cJSON *item = catalog_item(&world->base, id, "plugin", language, version);
         list_platform_copy(&world->base, item, id, version, "plugin.json", manifest_path);
         list_platform_copy(&world->base, item, id, version, entry, entry_path);
+        list_ready_files(world, item, manifest, manifest_path);
     }
     cJSON_Delete(manifest);
     spisor_memory_release(text);

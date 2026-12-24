@@ -378,6 +378,55 @@ static void an_action_that_asks_for_more_takes_back_what_it_added(void) {
     finish_base();
 }
 
+#define ULM_PLACE                                                                                      \
+    "{\"id\":\"ulm\",\"url\":\"https://ulm.test\",\"kind\":\"far\",\"town\":\"ulm\",\"river\":\"Danube\"}"
+
+/** What the user picks fills in the inputs they did not give and what its record holds beside them, and never more. */
+static void a_picked_entry_gives_the_inputs_the_user_did_not(void) {
+    start_child_world("ready");
+    uint32_t adds = 0;
+    char *reach = reach_with("add-place", "{\"town\":\"ulm\",\"key\":\"k\"}", &adds);
+    check_text(reach, "https://ulm.test", "what the entry lets it reach");
+    spisor_memory_release(reach);
+    CHECK(runs_with("add-place", "{\"town\":\"ulm\",\"key\":\"" SECRET "\"}", NULL));
+    expect_places("[" ULM_PLACE "]", "the place of the entry");
+    cJSON *reported = report();
+    const char *given = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(reported, "arguments"), 6));
+    check_text(given, "{\"town\":\"ulm\",\"name\":\"ulm\",\"url\":\"https://ulm.test\",\"kind\":\"far\"}", "the run's input");
+    cJSON_Delete(reported);
+    CHECK(runs_with("remove-place", "{\"name\":\"ulm\"}", NULL));
+    CHECK(runs_with("add-place", "{\"town\":\"ulm\",\"url\":\"https://own.test\",\"key\":\"k\"}", NULL));
+    expect_places("[{\"id\":\"ulm\",\"url\":\"https://own.test\",\"kind\":\"far\",\"town\":\"ulm\",\"river\":\"Danube\"}]",
+                  "the place with an address of the user's own");
+    finish_base();
+}
+
+static void a_pick_that_is_none_or_leaves_an_input_open_is_refused(void) {
+    start_child_world("ready-none");
+    CHECK(runs_with("add-place", "{\"town\":\"rome\",\"key\":\"k\"}", "there is no town called rome"));
+    CHECK(runs_with("add-place", "{\"town\":\"bonn\",\"key\":\"k\"}", "needs the input name"));
+    CHECK(runs_with("add-place", "{\"town\":\"ulm\"}", "needs the input key"));
+    expect_places("null", "the places");
+    finish_base();
+}
+
+static void a_file_of_entries_that_is_wrong_is_named(void) {
+    static const char *const files[][2] = {
+        {"[", "cannot be read"},
+        {"{}", "has no list called ready"},
+        {"{\"ready\":[{\"id\":\"a\"}]}", "an entry without an id or a label"},
+        {"{\"ready\":[{\"id\":\"a\",\"label\":\"A\",\"input\":[]}]}", "whose input or record is no record"},
+        {"{\"ready\":[{\"id\":\"a\",\"label\":\"A\",\"input\":{\"key\":\"k\"}}]}", "or a secret one"},
+        {"{\"ready\":[{\"id\":\"a\",\"label\":\"A\",\"input\":{\"more\":1}}]}", "gives an input the action does not take"}};
+    start_child_world("ready-wrong");
+    for (size_t index = 0; index < sizeof files / sizeof *files; index++) {
+        write_in(cache, "bundles/" PLUGIN "/1.0.0/towns.json", files[index][0]);
+        CHECK(runs_with("add-place", ADD_NEAR, files[index][1]));
+        CHECK(runs_with("add-place", ADD_NEAR, "towns.json"));
+    }
+    finish_base();
+}
+
 static void a_choice_that_is_none_is_refused_and_changes_nothing(void) {
     start_child_world("choice");
     CHECK(runs_with("add-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"middle\",\"key\":\"k\"}",
@@ -949,6 +998,9 @@ int main(int count, char **arguments) {
     a_plugin_grants_itself_no_address_through_an_item_it_listed();
     an_action_that_fails_takes_back_what_it_added();
     an_action_that_asks_for_more_takes_back_what_it_added();
+    a_picked_entry_gives_the_inputs_the_user_did_not();
+    a_pick_that_is_none_or_leaves_an_input_open_is_refused();
+    a_file_of_entries_that_is_wrong_is_named();
     a_choice_that_is_none_is_refused_and_changes_nothing();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();

@@ -10,6 +10,7 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "places.h"
+#include "ready_entries.h"
 #include "url_fault.h"
 
 /** Where the action's setting is read and written: the plugin's request over the host's own home. */
@@ -135,7 +136,22 @@ static cJSON *name_of(const cJSON *add) {
     return name;
 }
 
-static cJSON *record_of(const cJSON *add, const cJSON *input) {
+/** Adds to record what the entry the user picked has for it and no input gave; 0 when memory runs out. */
+static int add_picked(const runtime_action_change *change, cJSON *record) {
+    const cJSON *given = member(runtime_picked_entry(change->description, change->action, change->input), "record");
+    const cJSON *item;
+    cJSON_ArrayForEach(item, given) {
+        if (member(record, item->string) == NULL &&
+            !runtime_add_owned(record, item->string, cJSON_Duplicate(item, 1))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** The record the change adds; NULL out of memory. */
+static cJSON *record_of(const runtime_action_change *change, const cJSON *add) {
+    const cJSON *input = change->input;
     cJSON *record = cJSON_CreateObject();
     const cJSON *source;
     cJSON_ArrayForEach(source, add) {
@@ -145,6 +161,10 @@ static cJSON *record_of(const cJSON *add, const cJSON *input) {
             return NULL;
         }
     }
+    if (record != NULL && !add_picked(change, record)) {
+        cJSON_Delete(record);
+        return NULL;
+    }
     return record;
 }
 
@@ -153,7 +173,8 @@ static cJSON *named_refusal(const char *before, const cJSON *named, const char *
     return runtime_cache_refusal(parts, 3, fix);
 }
 
-static int add_record(cJSON *list, const cJSON *add, const cJSON *input, cJSON **refusal) {
+static int add_record(cJSON *list, const runtime_action_change *change, const cJSON *add, cJSON **refusal) {
+    const cJSON *input = change->input;
     cJSON *name = name_of(add);
     const cJSON *record;
     cJSON_ArrayForEach(record, list) {
@@ -164,7 +185,7 @@ static int add_record(cJSON *list, const cJSON *add, const cJSON *input, cJSON *
             return 0;
         }
     }
-    cJSON *added = name == NULL ? NULL : record_of(add, input);
+    cJSON *added = name == NULL ? NULL : record_of(change, add);
     cJSON_Delete(name);
     if (added == NULL || !cJSON_AddItemToArray(list, added)) {
         cJSON_Delete(added);
@@ -173,11 +194,12 @@ static int add_record(cJSON *list, const cJSON *add, const cJSON *input, cJSON *
     return 1;
 }
 
-static int change_list(cJSON *list, const cJSON *setting, const cJSON *input, cJSON **refusal) {
+static int change_list(cJSON *list, const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
+    const cJSON *input = change->input;
     const cJSON *add = member(setting, "add");
     const cJSON *remove = member(setting, "remove");
     if (add != NULL) {
-        return add_record(list, add, input, refusal);
+        return add_record(list, change, add, refusal);
     }
     if (take_out(list, remove, input) > 0) {
         return 1;
@@ -274,7 +296,7 @@ int runtime_action_reach(const runtime_action_change *change, char **reach, cJSO
         return 1;
     }
     if (add != NULL) {
-        cJSON *record = record_of(add, change->input);
+        cJSON *record = record_of(change, add);
         int named = record != NULL && check_addresses(change->description, key, record, refusal) &&
                     reach_of(change->description, key, record, reach);
         cJSON_Delete(record);
@@ -326,7 +348,7 @@ int runtime_make_action_change(const runtime_action_change *change, cJSON **refu
         return 0;
     }
     cJSON *list = read_list(&place, refusal);
-    int made = list != NULL && change_list(list, setting, change->input, refusal) && write_list(&place, list, refusal);
+    int made = list != NULL && change_list(list, change, setting, refusal) && write_list(&place, list, refusal);
     cJSON_Delete(list);
     close_place(&place);
     return made;

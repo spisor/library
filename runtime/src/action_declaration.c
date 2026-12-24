@@ -4,6 +4,8 @@
 
 #include "json_members.h"
 
+#define FILE_ENDING ".json"
+
 typedef const char *(*member_rule)(const cJSON *description, const cJSON *action, const cJSON *value);
 
 typedef struct member_check {
@@ -35,9 +37,13 @@ static const char *answers_problem(const cJSON *description, const cJSON *action
                                                                              : "with an answers that is not items";
 }
 
-static int is_shown_input(const cJSON *action, const cJSON *name) {
-    const cJSON *declaration = cJSON_IsString(name) ? member(member(action, "inputs"), name->valuestring) : NULL;
+int runtime_is_shown_input(const cJSON *action, const char *name) {
+    const cJSON *declaration = member(member(action, "inputs"), name);
     return declaration != NULL && !runtime_is_secret_input(declaration);
+}
+
+static int is_shown_input(const cJSON *action, const cJSON *name) {
+    return cJSON_IsString(name) && runtime_is_shown_input(action, name->valuestring);
 }
 
 static const char *item_problem(const cJSON *description, const cJSON *action, const cJSON *value) {
@@ -104,6 +110,28 @@ static const char *setting_problem(const cJSON *description, const cJSON *action
                : NULL;
 }
 
+/** Whether name is a JSON file right beside the manifest, on every system. */
+static int is_plain_file(const char *name) {
+    size_t length = name == NULL ? 0 : strlen(name);
+    size_t ending = sizeof FILE_ENDING - 1;
+    return length > ending && name[0] != '.' && strcmp(name + length - ending, FILE_ENDING) == 0 &&
+           strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == length;
+}
+
+const char *runtime_ready_problem(const cJSON *action, const cJSON *value) {
+    if (!is_plain_file(runtime_json_text(value, "file"))) {
+        return "with a ready that names no JSON file beside the manifest";
+    }
+    return is_shown_input(action, member(value, "input"))
+               ? NULL
+               : "with a ready whose input is none of its inputs, or a secret one";
+}
+
+static const char *ready_problem(const cJSON *description, const cJSON *action, const cJSON *value) {
+    (void)description;
+    return runtime_ready_problem(action, value);
+}
+
 static const member_check CHECKS[] = {
     {"confirm", confirm_problem, "write confirm as the question the user answers before the action runs"},
     {"tone", tone_problem, "write tone as danger for an action that destroys something, or leave it out"},
@@ -112,6 +140,7 @@ static const member_check CHECKS[] = {
     {"states", states_problem, "list in states the states of an item the action is offered for, beside an item"},
     {"setting", setting_problem,
      "declare setting as {\"key\": <a setting that is a list>, \"add\" or \"remove\": {<member>: <input>}}"},
+    {"ready", ready_problem, "declare ready as {\"file\": <a .json file beside the manifest>, \"input\": <an input>}"},
 };
 
 static int is_action(const cJSON *description, const cJSON *action, runtime_action_input_fault *fault) {

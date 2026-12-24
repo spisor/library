@@ -65,6 +65,11 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "ready": {
+          "description": "What a user can pick for one of the plugin's actions instead of typing its inputs, as the file the action's `ready` names lists it, so an interface can offer it before fetching the plugin.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/readyEntry" }
+        },
         "installMethod": {
           "description": "The install method this plugin is a provider for, for example npm; an install planner matches a provider by exactly this member.",
           "type": "string",
@@ -256,6 +261,21 @@
           "type": "integer",
           "minimum": 0
         }
+      }
+    },
+    "readyEntry": {
+      "description": "One thing to pick: the action it is for, the entry's own id, which the action's run is given, what it is called and a few words beside that.",
+      "type": "object",
+      "required": [
+        "action",
+        "id",
+        "label"
+      ],
+      "properties": {
+        "action": { "type": "string" },
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "said": { "type": "string" }
       }
     },
     "application": {

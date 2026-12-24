@@ -244,7 +244,7 @@ static int check_string(checker *check, const cJSON *value) {
     return cJSON_IsString(value) ? 1 : fail_type(check, "string");
 }
 
-static int check_strings(checker *check, const cJSON *value) {
+static int check_list(checker *check, const cJSON *value, int (*rule)(checker *check, const cJSON *entry)) {
     int index = 0;
     if (!cJSON_IsArray(value)) {
         return fail_type(check, "array");
@@ -253,13 +253,17 @@ static int check_strings(checker *check, const cJSON *value) {
         char key[24];
         snprintf(key, sizeof key, "%d", index);
         size_t before = enter(check, key);
-        int valid = check_string(check, entry);
+        int valid = rule(check, entry);
         leave(check, before);
         if (!valid) {
             return 0;
         }
     }
     return 1;
+}
+
+static int check_strings(checker *check, const cJSON *value) {
+    return check_list(check, value, check_string);
 }
 
 static int check_length(checker *check, const cJSON *value, runtime_catalog_bound_index index) {
@@ -499,12 +503,25 @@ static int check_item_rules(checker *check, const cJSON *item) {
             check_kind_rule(check, item, REQUIRED_PLUGIN_RULE_THEN, REQUIRED_PLUGIN_RULE_NOT, FIX_PLUGIN_RUNTIME));
 }
 
+static const runtime_catalog_property_rule READY_PROPERTIES[] = {
+    {"action", check_string}, {"id", check_string}, {"label", check_string}, {"said", check_string}, {NULL, NULL}};
+
+static int check_ready_entry(checker *check, const cJSON *value) {
+    return check_object(check, value) && has_required(check, value, REQUIRED_READY_ENTRY) &&
+           check_properties(check, value, READY_PROPERTIES);
+}
+
+static int check_ready(checker *check, const cJSON *value) {
+    return check_list(check, value, check_ready_entry);
+}
+
 static const runtime_catalog_property_rule ITEM_PROPERTIES[] = {{"kind", check_kind},
                                                                 {"versions", check_versions},
                                                                 {"latest", check_latest},
                                                                 {"application", check_application},
                                                                 {"displayName", check_string},
                                                                 {"provides", check_strings},
+                                                                {"ready", check_ready},
                                                                 {"installMethod", check_install_method},
                                                                 {"runtime", check_runtime},
                                                                 {"language", check_language},
@@ -530,6 +547,7 @@ const runtime_catalog_schema_properties runtime_catalog_schema_property_sets[] =
     {"/definitions/version/properties", VERSION_PROPERTIES},
     {"/definitions/version/properties/platforms/additionalProperties/properties", PLATFORM_PROPERTIES},
     {"/definitions/fileRef/properties", FILE_REFERENCE_PROPERTIES},
+    {"/definitions/readyEntry/properties", READY_PROPERTIES},
     {"/definitions/application/properties", APPLICATION_PROPERTIES},
     {"/definitions/application/properties/home/properties", HOME_PROPERTIES},
     {PACKAGE_PROPERTIES_POINTER, PACKAGE_PROPERTIES},
