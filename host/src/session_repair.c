@@ -8,7 +8,6 @@
 #include "config.h"
 #include "file_times.h"
 #include "host_holds.h"
-#include "host_output.h"
 #include "host_start.h"
 #include "json_members.h"
 #include "open_requests.h"
@@ -122,11 +121,9 @@ static void release_layers(const launch_session *session, double holder) {
 /** Tells the user of a layer that what, and the fix for it. */
 static void tell_about_layer(const launch_session *session, const char *what, const char *fix) {
     const char *parts[3] = {"spisor: a layer of ", session->loader_id, what};
-    char *shown = host_shown_fix(fix);
-    const char *way_out[2] = {"fix: ", shown == NULL ? fix : shown};
+    const char *way_out[2] = {"fix: ", fix};
     host_tell(session, parts, 3);
     host_tell(session, way_out, 2);
-    spisor_memory_release(shown);
 }
 
 static void tell_of_giving_up(const launch_session *session, const cJSON *refusal) {
