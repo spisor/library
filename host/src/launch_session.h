@@ -22,7 +22,6 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `unheld`,
  * {host id: true} of layers that run but that this launch cannot hold, and `is_unheld`, whether its watch tries again to
  * hold what it or its application could not; `waited_enough`, whether its last attempt ended as a layer was late;
- * `unready`, the process of a front door that was not ready when an attempt's time ran out, 0 for none;
  * `home`, the loader's, whose logs a refusal names; `left_out`, {host id: true} of the layers it goes on without;
  * `published`, the environment the front door published, and `asks_entry`, whether it lets in only who has the session's
  * secret (session_entry.h); `said`, {language: text} of what the user was told; `refusal`,
@@ -45,7 +44,6 @@ typedef struct launch_session {
     cJSON *started;
     double opened;
     int waited_enough;
-    double unready;
     cJSON *unheld;
     int is_unheld;
     cJSON *left_out;
