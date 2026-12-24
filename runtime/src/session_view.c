@@ -357,7 +357,7 @@ static cJSON *tell_entry(const char *plugin, cJSON **refusal) {
     const char *front_door = runtime_json_text(served.run, "entryOf");
     int is_asked_by_it = front_door != NULL && strcmp(front_door, plugin) == 0;
     char *secret = is_asked_by_it ? entry_of(served.run, served.entry, refusal) : NULL;
-    runtime_earlier_entries earlier;
+    runtime_earlier_entries earlier = {{{0}}, 0};
     int is_read = secret != NULL && runtime_read_earlier_entries(runtime_json_text(member(served.run, "places"), "state"),
                                                                  runtime_json_text(served.run, "loader"), &earlier);
     spisor_mutex_unlock(&served.lock);

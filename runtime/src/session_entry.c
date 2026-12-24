@@ -122,7 +122,7 @@ int runtime_make_entry(const char *state, const char *host_id, cJSON **refusal) 
 /** Puts the secret there is before the earlier ones, the oldest given up for it; 0 as runtime_make_entry. */
 static int keep_among_earlier(const char *state, const char *host_id, cJSON **refusal) {
     char kept[RUNTIME_EARLIER_ENTRIES * SECRET_DIGITS];
-    runtime_earlier_entries earlier;
+    runtime_earlier_entries earlier = {{{0}}, 0};
     int out_of_memory = 0;
     char *ending = runtime_read_entry(state, host_id, &out_of_memory);
     if (ending == NULL) {
