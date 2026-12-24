@@ -34,6 +34,8 @@
 #define WAKING_MILLISECONDS 3000.0
 /** How long a layer whose end failed a launch is given to be seen ended. */
 #define ENDING_MILLISECONDS 1000
+/** What a front door may take to ask the layers it connects to: 5 seconds for a connection, 5 for its own check. */
+#define ASKING_MILLISECONDS 10000.0
 #define NOT_READY_FIX "try the launch again; if the session host keeps failing to start, turn off the plugins the settings enable"
 
 /** How far a layer has to have come for a wait to end. */
@@ -99,6 +101,15 @@ static cJSON *timeout_refusal(const launch_session *session, const char *host_id
     char seconds[32];
     snprintf(seconds, sizeof seconds, "%g", host_forming_milliseconds(session) / 1000.0);
     const char *parts[5] = {"the session host of ", host_id, " did not become ready within ", seconds, " seconds"};
+    return unready_refusal(session, parts, 5);
+}
+
+/** The refusal of a launch whose front door alone was not ready, in milliseconds since the last layer beside it was. */
+static cJSON *front_door_refusal(const launch_session *session, double milliseconds) {
+    char seconds[32];
+    snprintf(seconds, sizeof seconds, "%g", milliseconds / 1000.0);
+    const char *parts[5] = {"the front door of ", session->loader_id, " did not become ready within ", seconds,
+                            " seconds, though it waited for no other layer any more"};
     return unready_refusal(session, parts, 5);
 }
 
@@ -311,13 +322,13 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
 }
 
 /**
- * Looks once at the first count layers: 1 once each arrived at goal, 0 when one has not, *waited then its identity, -1
+ * Looks once at the first count layers: how many have not arrived at goal, *waited then the identity of the first, -1
  * with *refusal set when one refused or ended, or with it NULL when memory runs out.
  *
  * @implNote The last first, so an exporter's own refusal is reported before the importer's that names it.
  */
-static int have_arrived(launch_session *session, int count, layer_goal goal, const char **waited, cJSON **refusal) {
-    int arrived = 1;
+static int count_awaited(launch_session *session, int count, layer_goal goal, const char **waited, cJSON **refusal) {
+    int awaited = 0;
     for (int index = count - 1; index >= 0; index--) {
         const cJSON *layer = cJSON_GetArrayItem(session->layers, index);
         layer_arrival arrival = is_left_out(session, layer) ? ARRIVAL_DONE : arrival_of(session, layer, goal, refusal);
@@ -326,10 +337,10 @@ static int have_arrived(launch_session *session, int count, layer_goal goal, con
         }
         if (arrival == ARRIVAL_AWAITED) {
             *waited = host_layer_identity(layer);
-            arrived = 0;
+            awaited++;
         }
     }
-    return arrived;
+    return awaited;
 }
 
 /** Whether a layer beside the front door is still starting, so the time was not the front door's alone. */
@@ -348,27 +359,32 @@ static int is_any_beside_starting(const launch_session *session) {
     return 0;
 }
 
-/** Keeps which front door is still starting, with which the next attempt goes on without the layers it waits for. */
-static void note_unready_front_door(launch_session *session) {
-    runtime_layer_look front;
-    int looked = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &front);
-    session->unready = looked && front.life == LAYER_STARTING ? front.pid : 0;
-    runtime_end_look(&front);
+static int is_front_door(const launch_session *session, const char *identity) {
+    return identity != NULL && strcmp(identity, host_layer_identity(session->layers->child)) == 0;
 }
 
+/**
+ * Waits until the first count layers arrived at goal, until deadline; 1 once they did. A front door is given time of its
+ * own from when every layer beside it had arrived, enough to ask each and to say which gave no answer.
+ */
 static int await_layers(launch_session *session, int count, layer_goal goal, double deadline, cJSON **refusal) {
+    double own = host_ready_timeout_milliseconds() + ASKING_MILLISECONDS;
+    double alone_since = NAN;
     const char *waited = NULL;
-    int arrived = have_arrived(session, count, goal, &waited, refusal);
-    while (arrived == 0 && runtime_clock_milliseconds() < deadline && !host_is_stopping(session)) {
+    int awaited = count_awaited(session, count, goal, &waited, refusal);
+    while (awaited > 0 && !host_is_stopping(session)) {
+        int is_alone = count > 1 && goal == GOAL_READY && awaited == 1 && is_front_door(session, waited);
+        double now = runtime_clock_milliseconds();
+        alone_since = !is_alone ? NAN : isnan(alone_since) ? now : alone_since;
+        if (now >= (is_alone ? alone_since + own : deadline)) {
+            session->waited_enough = is_any_beside_starting(session);
+            *refusal = is_alone ? front_door_refusal(session, own) : timeout_refusal(session, waited);
+            return 0;
+        }
         runtime_pause_milliseconds(POLL_MILLISECONDS);
-        arrived = have_arrived(session, count, goal, &waited, refusal);
+        awaited = count_awaited(session, count, goal, &waited, refusal);
     }
-    if (arrived == 0 && !host_is_stopping(session)) {
-        session->waited_enough = is_any_beside_starting(session);
-        note_unready_front_door(session);
-        *refusal = timeout_refusal(session, waited);
-    }
-    return arrived == 1;
+    return awaited == 0;
 }
 
 /**
@@ -434,23 +450,46 @@ static int leave_out_unstartable(launch_session *session, const cJSON *layer, cJ
     return 0;
 }
 
+/** When the process that a new one takes the place of started, if it is still starting itself; 0 for any other. */
+static double start_of_unready(const launch_session *session, const cJSON *layer, double replaced) {
+    runtime_layer_look look = {LAYER_NONE, 0, NULL, NAN, NAN};
+    int looked = replaced != 0 && runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+    double started = looked && look.life == LAYER_STARTING && look.pid == replaced && look.started > 0 ? look.started : 0;
+    runtime_end_look(&look);
+    return started;
+}
+
 /**
- * Ends the process that a new one takes the place of when it is still starting; 0 when memory runs out.
+ * Ends the replaced process that started then, unless it got ready since.
  *
- * @implNote It serves nobody yet, and may not look whether it was replaced before a layer answers it, for all of which
+ * @implNote It serves nobody yet, and may look only once a layer answered it whether it was replaced, for all of which
  * time the new one waits for its end.
  */
-static int end_replaced_start(const launch_session *session, const cJSON *layer, double replaced) {
-    runtime_layer_look look;
-    if (replaced == 0) {
-        return 1;
+static void end_unready(const launch_session *session, const cJSON *layer, double replaced, double started) {
+    int out_of_memory = 0;
+    if (started == 0) {
+        return;
     }
-    int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
-    if (looked && look.life == LAYER_STARTING && look.pid == replaced) {
-        host_end_looked_at(&look);
+    cJSON *record = runtime_read_ready_record(session->context->state, host_layer_identity(layer), &out_of_memory);
+    if (!out_of_memory && !(is_written_by(record, replaced) && is_at(record, GOAL_READY))) {
+        runtime_layer_look replaced_look = {LAYER_STARTING, replaced, NULL, started, NAN};
+        host_end_looked_at(&replaced_look);
     }
-    runtime_end_look(&look);
-    return looked;
+    cJSON_Delete(record);
+}
+
+/** Holds layer in the place of whatever runs it wrongly; 0 with *refusal set or out of memory. */
+static int hold_in_place(launch_session *session, const cJSON *layer, cJSON **refusal) {
+    double replaced = 0;
+    if (!find_replaced(session, layer, &replaced) || !expect_new_run(session, layer, refusal)) {
+        return 0;
+    }
+    double started = start_of_unready(session, layer, replaced);
+    if (!host_hold_layer(session, layer, replaced, refusal)) {
+        return !is_left_unheld(session, layer) && leave_out_unstartable(session, layer, refusal);
+    }
+    end_unready(session, layer, replaced, started);
+    return 1;
 }
 
 /** Holds every layer not left out, each once the one before has planned its run. */
@@ -459,12 +498,8 @@ static int hold_layers(launch_session *session, double deadline, cJSON **refusal
     int held = 1;
     for (int index = 0; held && index < count; index++) {
         const cJSON *layer = cJSON_GetArrayItem(session->layers, index);
-        double replaced = 0;
         held = is_left_out(session, layer) ||
-               (find_replaced(session, layer, &replaced) && expect_new_run(session, layer, refusal) &&
-                end_replaced_start(session, layer, replaced) &&
-                (host_hold_layer(session, layer, replaced, refusal) ||
-                 (!is_left_unheld(session, layer) && leave_out_unstartable(session, layer, refusal))) &&
+               (hold_in_place(session, layer, refusal) &&
                 (count == 1 || await_layers(session, index + 1, GOAL_PLANNED, deadline, refusal)));
     }
     return held;

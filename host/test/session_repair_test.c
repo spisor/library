@@ -9,6 +9,7 @@
 #include "session/session_world.h"
 #include "process_alive.h"
 #include "session_list.h"
+#include "spisor/lock.h"
 
 #include <math.h>
 
@@ -912,6 +913,8 @@ static int is_denied_nothing(void) {
 #define SHORT_WAIT_MILLISECONDS 3000
 /** Enough for a layer that is ready to have looked at who holds it. */
 #define FIRST_TURN_MILLISECONDS 500
+/** How long another launch holds the lock: it leaves one of three layers 1.5 of the 3 seconds it may take. */
+#define LOCKED_MILLISECONDS 7000
 
 /** Has window reach the provider within milliseconds, answering after how long it did. */
 static double reached_after(const char *what, double milliseconds) {
@@ -1153,6 +1156,112 @@ static long open_beside_a_silent_provider(host_world *world, window *only) {
     CHECK(ends_of_provider(world) == 0);
     printf("a provider that answers no connection: the window opened after %.0f ms\n", only->started_after);
     return silent;
+}
+
+/** Installs a third provider in a layer of its own beside the two of the session. */
+static void install_two_providers(host_world *world, const char *label) {
+    const char *extra[] = {"--plugin", THIRD_PROVIDER, NULL};
+    install_session_world(world, label);
+    list_numbers_plugin(world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
+    list_c_host_program_as(world, THIRD_LANGUAGE);
+    write_catalog(&world->base);
+    CHECK(world_install(world, extra, world->bin) == 0);
+    world->ready_timeout = SHORT_WAIT;
+}
+
+/**
+ * The launch's time runs out, most of it lost to another launch, while one provider is starting and not late yet: the
+ * one that is ready stays, as does the other.
+ */
+static void a_provider_that_answers_never_pays_for_a_late_one(void) {
+    host_world world;
+    window only;
+    spisor_lock *lock = NULL;
+    long process = 0;
+    install_two_providers(&world, "two-providers");
+    char *path = runtime_joined(world.base.state, "processes/" LOADER_ID ".launch.lock");
+    CHECK(spisor_make_directories(world.base.state) == SPISOR_OK);
+    char *folder = runtime_joined(world.base.state, "processes");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, &lock) == SPISOR_OK);
+    tell_plugin(&world, THIRD_PROVIDER, "slow", "2500");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    runtime_pause_milliseconds(LOCKED_MILLISECONDS);
+    spisor_unlock(lock);
+    CHECK(has_application(&world, &only, since));
+    printf("one provider late, one there: the window opened after %.0f ms\n", only.started_after);
+    CHECK(reaches_the_provider(&process));
+    expect_told(&only, "goes on for now without", 0, "both providers are well");
+    CHECK(starts_of(&world, PROVIDER) == 1 && starts_of(&world, THIRD_PROVIDER) == 1);
+    close_window(&world, &only);
+    end_world(&world);
+    spisor_memory_release(folder);
+    spisor_memory_release(path);
+}
+
+/** The front door takes longer than the launch's time by itself: the window opens with the provider all the same. */
+static void a_front_door_slow_by_itself_costs_no_provider(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    install_session_world(&world, "slow-front");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, CONSUMER, "load", "8000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    printf("a front door slow by itself: the window opened after %.0f ms\n", only.started_after);
+    CHECK(reaches_the_provider(&process));
+    expect_told(&only, "goes on for now without", 0, "the provider is well");
+    CHECK(starts_of(&world, PROVIDER) == 1 && starts_of(&world, CONSUMER) == 1);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** The front door never gets ready: the error names it and not the provider, which did nothing wrong. */
+static void a_front_door_that_hangs_is_named_as_what_failed(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "hanging-front");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, CONSUMER, "load", HANGING_FOR);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(!has_application(&world, &only, since));
+    printf("a front door that hangs: the launch answered after %.0f ms\n", only.started_after);
+    CHECK(launcher_answer(&only) == 1);
+    expect_contains(only.launcher.err, "the front door of " LOADER_ID " did not become ready within 13 seconds",
+                    "the front door that hangs");
+    CHECK(strstr(only.launcher.err, PROVIDER) == NULL);
+    CHECK(ends_of_provider(&world) == 0);
+    program_free(&only.launcher);
+    stop_telling(&world, CONSUMER, "load");
+    end_world(&world);
+}
+
+/** Two windows wait for one front door that is replaced as it still starts: both open. */
+static void a_second_window_opens_when_the_front_door_it_waits_for_is_ended(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "ended-front");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", HANGING_FOR);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &windows[0], "one");
+    runtime_pause_milliseconds(1000);
+    start_window(&world, &windows[1], "two");
+    CHECK(has_application(&world, &windows[0], since) && has_application(&world, &windows[1], since));
+    printf("two windows and a front door that is ended: opened after %.0f and %.0f ms\n", windows[0].started_after,
+           windows[1].started_after);
+    CHECK(is_reachable());
+    long front = layer_pid(&world, LOADER_ID);
+    CHECK(front != 0 && is_met_running(front));
+    stop_telling(&world, PROVIDER, "slow");
+    reached_after("two windows without their provider", 3 * REPAIR_MILLISECONDS);
+    close_window(&world, &windows[0]);
+    CHECK(is_reachable());
+    close_window(&world, &windows[1]);
+    end_world(&world);
 }
 
 /** One sign may be a busy machine's: the provider is left out, asked again, and there as soon as it answers. */
@@ -2690,10 +2799,16 @@ int main(int count, char **arguments) {
     }
     if (only != NULL && strcmp(only, "last_moment") == 0) {
         a_provider_ready_at_the_last_moment_shuts_no_window();
-        a_provider_ready_late_and_silent_shuts_no_window("silent-too-late", SHORT_WAIT, "3060",
+    }
+    if (only != NULL && strcmp(only, "last_answer") == 0) {
+        a_provider_ready_late_and_silent_shuts_no_window("silent-too-late", SHORT_WAIT, "3600",
                                                          "was not ready within 3 seconds");
-        a_provider_ready_late_and_silent_shuts_no_window("silent-in-time", SHORT_WAIT, "2700", "could not be reached");
-        a_provider_ready_late_and_silent_shuts_no_window("silent-for-long", NULL, "9500", "goes on for now without");
+        a_provider_ready_late_and_silent_shuts_no_window("silent-in-time", SHORT_WAIT, "2000", "goes on for now without");
+        a_provider_ready_late_and_silent_shuts_no_window("silent-for-long", NULL, "9000", "goes on for now without");
+        a_provider_that_answers_never_pays_for_a_late_one();
+        a_front_door_slow_by_itself_costs_no_provider();
+        a_front_door_that_hangs_is_named_as_what_failed();
+        a_second_window_opens_when_the_front_door_it_waits_for_is_ended();
     }
     if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();
