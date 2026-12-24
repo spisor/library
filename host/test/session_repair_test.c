@@ -726,21 +726,36 @@ static void show_state_file(const host_world *world, const char *name) {
     spisor_memory_release(path);
 }
 
+/** Shows what every layer noted of itself and who holds it. */
+static void show_process_files(const host_world *world) {
+    runtime_directory_listing listing = {NULL, 0};
+    char *folder = runtime_joined(world->base.state, "processes");
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    for (size_t index = 0; index < listing.count; index++) {
+        char name[512];
+        snprintf(name, sizeof name, "processes/%s", listing.entries[index].name);
+        if (strstr(name, ".json") != NULL) {
+            show_state_file(world, name);
+        }
+    }
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+}
+
 /**
  * Tells what is known of the process of the run at index of count that outlived its end, and keeps the world's folder,
- * its logs included, beside where it was.
+ * its logs included, in the place of one kept before.
  */
 static void tell_of_left_behind(const host_world *world, long pid, int index, int count) {
-    char kept[1280];
+    static const char kept[] = TEST_BUILD_FOLDER "/left-behind";
     fprintf(stderr, "process %ld runs since %.17g and is run %d of %d: %s should have ended it\n", pid,
             runtime_process_start((double)pid), index + 1, count,
             index + 1 < count ? "the window's watch before it started the next run, or that run, which waits for its end,"
                               : "the window's watch as it gave the provider up, or the launcher as the window closed,");
-    show_state_file(world, "processes/" PROVIDER_IDENTITY ".json");
-    show_state_file(world, "processes/" PROVIDER_IDENTITY ".ready.json");
+    show_process_files(world);
     show_state_file(world, "wire/" LOADER_ID ".json");
     list_processes_of(world);
-    snprintf(kept, sizeof kept, "%s-left-behind", world->base.root);
+    runtime_remove_tree(kept);
     copy_tree(world->base.root, kept);
     fprintf(stderr, "its folder is kept at %s\n", kept);
 }

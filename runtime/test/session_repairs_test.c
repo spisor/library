@@ -37,6 +37,9 @@
 #define NOW 1000000.0
 #define NEVER_AN_ID 4294967295.0
 #define LOOKS 3000
+#define LOOKING_MILLISECONDS 10000
+/** How long the looks go on until they met the layer both with and without its record. */
+#define BOTH_MILLISECONDS 60000
 
 static cJSON *wire_naming(const char *endpoint) {
     cJSON *wire = cJSON_CreateObject();
@@ -229,26 +232,57 @@ static void a_window_is_noted_only_with_its_start(void) {
     runtime_remove_tree(state);
 }
 
-/** Writes and withdraws the first record of the layer again and again. */
-static void plan_and_withdraw(void *state) {
-    for (int turn = 0; turn < LOOKS; turn++) {
+/** A layer that writes and withdraws its first record until it is told to stop, and how often it could not write it. */
+typedef struct record_writer {
+    const char *state;
+    spisor_mutex lock;
+    int is_stopped;
+    int unwritten;
+} record_writer;
+
+static int is_told_to_stop(record_writer *writer) {
+    spisor_mutex_lock(&writer->lock);
+    int is_stopped = writer->is_stopped;
+    spisor_mutex_unlock(&writer->lock);
+    return is_stopped;
+}
+
+static void tell_to_stop(record_writer *writer) {
+    spisor_mutex_lock(&writer->lock);
+    writer->is_stopped = 1;
+    spisor_mutex_unlock(&writer->lock);
+}
+
+static void plan_and_withdraw(void *argument) {
+    record_writer *writer = argument;
+    double own = (double)current_process_id();
+    while (!is_told_to_stop(writer)) {
         cJSON *refusal = NULL;
-        double own = (double)current_process_id();
-        runtime_processes_publication planned = {.state = state, .host_id = "layer", .pid = own, .planned = 1};
-        runtime_processes_ready(&planned, &refusal);
+        runtime_processes_publication planned = {.state = writer->state, .host_id = "layer", .pid = own, .planned = 1};
+        writer->unwritten += !runtime_processes_ready(&planned, &refusal);
         cJSON_Delete(refusal);
-        runtime_withdraw_ready(state, "layer", own);
+        runtime_withdraw_ready(writer->state, "layer", own);
     }
+}
+
+/** Whether it is worth another look, milliseconds after the first: the layer is to be met with and without its record. */
+static int is_to_look_on(int recorded, int unrecorded, double milliseconds) {
+    int has_met_both = recorded > 0 && unrecorded > 0;
+    return has_met_both ? recorded + unrecorded < LOOKS && milliseconds < LOOKING_MILLISECONDS
+                        : milliseconds < BOTH_MILLISECONDS;
 }
 
 /** Without its start it could not be ended, and without its time it would be taken for as old as the window. */
 static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void) {
-    static char state[] = RUNTIME_SCRATCH_PATH "/first-record";
+    static const char state[] = RUNTIME_SCRATCH_PATH "/first-record";
     char holders[512];
     double own = (double)current_process_id();
     double now = runtime_now_milliseconds();
-    runtime_thread writer;
+    record_writer writer = {.state = state, .lock = SPISOR_MUTEX_INIT};
+    runtime_thread thread;
     int unknown = 0;
+    int recorded = 0;
+    int unrecorded = 0;
     start_empty_directory(state);
     start_empty_directory(RUNTIME_SCRATCH_PATH "/first-record/processes");
     snprintf(holders, sizeof holders,
@@ -256,16 +290,21 @@ static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void)
              now, own, runtime_process_start(own));
     CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/first-record/processes/layer.json", (const uint8_t *)holders,
                               strlen(holders)) == SPISOR_OK);
-    CHECK(runtime_thread_start(&writer, plan_and_withdraw, state));
-    for (int turn = 0; turn < LOOKS; turn++) {
+    CHECK(runtime_thread_start(&thread, plan_and_withdraw, &writer));
+    double since = runtime_clock_milliseconds();
+    while (is_to_look_on(recorded, unrecorded, runtime_clock_milliseconds() - since)) {
         runtime_layer_look look;
         CHECK(runtime_look_at_layer(state, "layer", &look));
         unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(now));
+        recorded += look.record != NULL;
+        unrecorded += look.record == NULL;
         runtime_end_look(&look);
     }
-    runtime_thread_join(&writer);
+    tell_to_stop(&writer);
+    runtime_thread_join(&thread);
+    CHECK(recorded > 0 && unrecorded > 0 && writer.unwritten == 0);
     if (unknown > 0) {
-        fprintf(stderr, "%d of %d looks did not know the starting layer\n", unknown, LOOKS);
+        fprintf(stderr, "%d of %d looks did not know the starting layer\n", unknown, recorded + unrecorded);
         check_failures++;
     }
     runtime_remove_tree(state);
