@@ -7,6 +7,8 @@
 #include "cache_refusal.h"
 #include "catalog_answer.h"
 #include "catalog_semver.h"
+#include "config.h"
+#include "definition_support.h"
 #include "hosts_layers.h"
 #include "json_service.h"
 #include "node_json_file.h"
@@ -443,6 +445,32 @@ static int add_model_map(cJSON *loader, const cJSON *front_door, const cJSON *st
                                (tiers == NULL || runtime_add_owned(loader, "slots", cJSON_Duplicate(tiers, 1))));
 }
 
+/**
+ * Adds to problems why the settings holding the front door's model map cannot be read, nothing when they can; 0 out of memory.
+ *
+ * @implNote A page reads a file that is damaged as one that says nothing, which would show a choice that is there as none.
+ */
+static int add_unread_map(cJSON *problems, const cJSON *front_door, const char *home, const char *portable) {
+    runtime_config_request request = runtime_config_request_of(home, portable);
+    spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
+    cJSON *map = NULL;
+    int seen = 0;
+    request.key = model_map_setting(front_door);
+    if (request.key == NULL) {
+        return 1;
+    }
+    request.plugin = runtime_json_text(front_door, "id");
+    request.config = cJSON_GetObjectItemCaseSensitive(front_door, "config");
+    request.access = cJSON_GetObjectItemCaseSensitive(front_door, "access");
+    spisor_status status = runtime_config_sure_value(&request, &seen, &map, &doubt);
+    int added = status != SPISOR_OUT_OF_MEMORY &&
+                (status == SPISOR_OK || add_problem(problems, request.plugin, runtime_json_text(front_door, "version"),
+                                                    doubt.detail, doubt.fix));
+    spisor_refusal_release(&doubt);
+    cJSON_Delete(map);
+    return added;
+}
+
 /** Adds the loader's own facts to session, nothing for a host that is none; 0 when memory runs out. */
 static int add_loader(cJSON *session, const cJSON *standard) {
     static const char *const label_path[] = {"application", "label", NULL};
@@ -476,6 +504,8 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
                 runtime_add_owned(session, "ui", ui_settings(layers->settings)) &&
                 add_groups(session, cJSON_GetObjectItemCaseSensitive(session, "plugins"), problems, layers, cache) &&
                 add_unyielding(problems, layers) && add_loader(session, layers->standard) &&
+                add_unread_map(problems, front_door_of(session, layers->standard),
+                               runtime_json_text(layers->registration, "home"), runtime_json_text(places, "portable")) &&
                 runtime_add_owned(session, "sources", cJSON_Duplicate(layers->sources, 1));
     if (built) {
         built = runtime_add_owned(session, "problems", problems);

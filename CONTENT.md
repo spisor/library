@@ -436,11 +436,15 @@ told so at the start. Each other tier is handed its own name, `opus` as `opus`, 
 front door answers such a name with what the map holds at that request, so an open window follows a map changed since,
 which it could not by a model's id; what it shows, and its limits, stay those of its start. A fault in the map (no object, a tier that is not letters, digits and _, a chain of another shape, a value
 with a control character or a space at either end, a tier whose variable an earlier one set) is skipped with a warning
-on stderr and never stops the application starting; only a front door declaring no `frontDoor.modelMap` is refused.
+on stderr and never stops the application starting, and so are settings that cannot be read; only a front door declaring no `frontDoor.modelMap` is refused.
 
 Launch adds what else the standard's proxy declares for a session (`host/src/launch_environment.h`), each only when the
 user's environment holds no variable of that name, an empty one included, so the user's own always stands:
 
+- **Nothing while nothing is mapped**, for an application whose own login a map can name (`ownLogin.label`): that login
+  answers until the user maps a model, and its service knows the application's own names for its models alone. So the front
+  door is asked nothing, no tier is named, no limit set and no provider warned of. What follows holds once a model is
+  mapped, and for an application whose login has no label.
 - **The tiers left out of the map.** An application keeps the sizes of its own models for a name it knows, whatever
   answers it. So when a provider serves the session, launch asks the front door for each of `modelVariables.tiers` the map
   gave no model, a GET of `listing`, `/` and the tier answering the `{id, ...}` its own routing would serve. The tier is

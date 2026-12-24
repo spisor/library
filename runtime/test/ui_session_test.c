@@ -652,6 +652,27 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
     finish_session_home(&home);
 }
 
+/** A page would read a damaged file as one that says nothing, and show models that are chosen as none. */
+static void settings_of_the_front_door_that_cannot_be_read_are_a_problem(void) {
+    static const char *const manifests[1] = {DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
+    session_home home;
+    lay_out_session_home(&home, "damaged-map", LOADER, manifests, 1, NULL);
+    write_standard(&home, PROXY_STANDARD);
+    char *folder = runtime_joined(home.places.portable, "plugins/door");
+    char *settings = runtime_joined(folder, "config.json");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_text(settings, "{\"routes\": {\"map\": {\"big\": [{\"ownLo");
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1);
+    expect_one_problem(&home, "door", "1.0.0", "config.json cannot be read");
+    write_text(settings, "{\"routes\": {\"map\": {}}}");
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.problems->count == 0);
+    spisor_memory_release(settings);
+    spisor_memory_release(folder);
+    finish_session_home(&home);
+}
+
 /** The session of a loader that requires another front door leaves it out, which the plugin list says. */
 static void a_front_door_of_another_application_is_said_to_be_left_out(void) {
     static const char *const manifests[2] = {ALPHA, DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
@@ -754,6 +775,7 @@ int main(void) {
     answers_malformed_for_places_that_are_not_absolute_and_a_loader_that_is_no_host_id();
     a_loader_answers_its_application_and_where_its_models_are_mapped();
     the_own_login_is_named_only_where_the_front_door_takes_it();
+    settings_of_the_front_door_that_cannot_be_read_are_a_problem();
     a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists();
     what_is_ready_to_pick_is_answered_for_a_plugin_that_runs_and_one_that_is_off();
     a_catalog_s_row_says_what_is_ready_to_pick();

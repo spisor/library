@@ -6,9 +6,9 @@
 #include "cache_locate.h"
 #include "cache_refusal.h"
 #include "config.h"
+#include "definition_support.h"
 #include "file_times.h"
 #include "json_members.h"
-#include "merge.h"
 #include "node_json_file.h"
 #include "registry.h"
 #include "run_records.h"
@@ -270,20 +270,35 @@ static int note_setting(const map_reading *reading) {
     return reading->mapped->setting != NULL;
 }
 
+static int warn_of_doubt(const map_reading *reading, const char *why) {
+    const char *parts[3] = {" could not be read, as ", why == NULL ? "its settings are damaged" : why, ", so no models were handed"};
+    char *problem = runtime_cache_text(parts, 3);
+    int warned = problem != NULL && warn(reading, NULL, problem);
+    spisor_memory_release(problem);
+    return warned;
+}
+
 /** Reads the stored map of the front door whose manifest is `manifest` and hands it; 0 when memory runs out. */
 static int hand_stored_map(const runtime_front_door_places *places, const cJSON *manifest, map_reading *reading) {
-    int failed = 0;
-    cJSON *settings = runtime_read_settings(places->loader_home, NULL, places->portable, reading->plugin,
-                                            member(manifest, "config"), member(manifest, "access"), &failed);
-    cJSON *claimed = settings == NULL ? NULL : cJSON_CreateObject();
-    int handed;
-    if (settings == NULL) {
-        return warn(reading, NULL, " could not be read, so no models were handed");
+    runtime_config_request request = runtime_config_request_of(places->loader_home, places->portable);
+    spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
+    cJSON *map = NULL;
+    int seen = 0;
+    int handed = 0;
+    request.plugin = reading->plugin;
+    request.config = member(manifest, "config");
+    request.access = member(manifest, "access");
+    request.key = reading->key;
+    spisor_status status = runtime_config_sure_value(&request, &seen, &map, &doubt);
+    if (status == SPISOR_OK) {
+        reading->claimed = cJSON_CreateObject();
+        handed = reading->claimed != NULL && note_setting(reading) && hand_map(reading, map);
+        cJSON_Delete(reading->claimed);
+    } else if (status != SPISOR_OUT_OF_MEMORY) {
+        handed = warn_of_doubt(reading, doubt.detail);
     }
-    reading->claimed = claimed;
-    handed = claimed != NULL && note_setting(reading) && hand_map(reading, runtime_walk(settings, reading->key));
-    cJSON_Delete(claimed);
-    cJSON_Delete(settings);
+    spisor_refusal_release(&doubt);
+    cJSON_Delete(map);
     return handed;
 }
 
