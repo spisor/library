@@ -54,7 +54,17 @@ static int look_without_stamp(const char *state, const char *identity, runtime_l
     return !out_of_memory;
 }
 
-/** @implNote One stuck before its first record never says it runs, so it is looked for by its start and not its stamp. */
+/** Has look be of a process that runs and had no record of its own when it was read. */
+static void take_unrecorded(runtime_layer_look *look, const runtime_session_layer *read) {
+    look->life = LAYER_STARTING;
+    look->started = read->started;
+    look->since = read->since;
+}
+
+/**
+ * @implNote One stuck before its first record never says it runs, so it is looked for by its start and not its stamp.
+ * One that says so is not read again, as it may write that record in between and then be neither.
+ */
 int runtime_look_at_layer(const char *state, const char *identity, runtime_layer_look *look) {
     runtime_session_layer read;
     *look = (runtime_layer_look){LAYER_NONE, 0, NULL, NAN, NAN};
@@ -68,7 +78,10 @@ int runtime_look_at_layer(const char *state, const char *identity, runtime_layer
         take_proof_of_record(look);
         return 1;
     }
-    look->life = look->pid != 0 ? LAYER_STARTING : LAYER_NONE;
+    if (look->pid != 0) {
+        take_unrecorded(look, &read);
+        return 1;
+    }
     return look_for_unspoken(state, identity, look) &&
            (look->life == LAYER_STARTING || look_without_stamp(state, identity, look));
 }
@@ -79,7 +92,7 @@ void runtime_end_look(runtime_layer_look *look) {
 }
 
 int runtime_is_look_whole(const runtime_layer_look *look, const char *language, const cJSON *wire) {
-    runtime_session_layer read = {look->pid, look->record};
+    runtime_session_layer read = {.pid = look->pid, .record = look->record};
     int runs = look->life == LAYER_STARTING || look->life == LAYER_READY;
     return runs && runtime_is_layer_whole(&read, language, member(wire, "endpoints"));
 }

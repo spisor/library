@@ -85,6 +85,8 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
     int out_of_memory = 0;
     cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
     layer->pid = running_pid(holders);
+    layer->started = runtime_number_or_nan(holders, "processStart");
+    layer->since = runtime_number_or_nan(holders, "aliveAt");
     layer->record = out_of_memory || isnan(layer->pid) ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
     cJSON_Delete(holders);
     if (layer->record != NULL && runtime_number_or_nan(layer->record, "pid") != layer->pid) {
@@ -127,8 +129,7 @@ int runtime_is_held_by(const char *state, const char *identity, double holder) {
 
 void runtime_free_session_layer(runtime_session_layer *layer) {
     cJSON_Delete(layer->record);
-    layer->record = NULL;
-    layer->pid = NAN;
+    *layer = (runtime_session_layer){NAN, NULL, NAN, NAN};
 }
 
 const cJSON *runtime_layer_session(const runtime_session_layer *layer) {

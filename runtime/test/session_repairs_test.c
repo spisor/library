@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -13,12 +14,16 @@
 
 #include "check.h"
 #include "directory_tree.h"
+#include "file_times.h"
+#include "layer_look.h"
 #include "process_alive.h"
+#include "processes_ready.h"
 #include "scratch_directory.h"
 #include "session_layers.h"
 #include "session_repairs.h"
 #include "session_windows.h"
 #include "spisor/file.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -31,6 +36,7 @@
 #define LANGUAGE "fixture-two"
 #define NOW 1000000.0
 #define NEVER_AN_ID 4294967295.0
+#define LOOKS 3000
 
 static cJSON *wire_naming(const char *endpoint) {
     cJSON *wire = cJSON_CreateObject();
@@ -139,8 +145,8 @@ static void another_build_is_told_from_the_one_before(void) {
 static void a_layer_that_wrote_no_record_yet_belongs_while_it_runs(void) {
     cJSON *wire = wire_naming("one");
     const cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(wire, "endpoints");
-    runtime_session_layer starting = {42, NULL};
-    runtime_session_layer gone = {NAN, NULL};
+    runtime_session_layer starting = {.pid = 42};
+    runtime_session_layer gone = {.pid = NAN};
     CHECK(runtime_is_layer_whole(&starting, LANGUAGE, endpoints));
     CHECK(!runtime_is_layer_whole(&gone, LANGUAGE, endpoints));
     cJSON_Delete(wire);
@@ -223,6 +229,48 @@ static void a_window_is_noted_only_with_its_start(void) {
     runtime_remove_tree(state);
 }
 
+/** Writes and withdraws the first record of the layer again and again. */
+static void plan_and_withdraw(void *state) {
+    for (int turn = 0; turn < LOOKS; turn++) {
+        cJSON *refusal = NULL;
+        double own = (double)current_process_id();
+        runtime_processes_publication planned = {.state = state, .host_id = "layer", .pid = own, .planned = 1};
+        runtime_processes_ready(&planned, &refusal);
+        cJSON_Delete(refusal);
+        runtime_withdraw_ready(state, "layer", own);
+    }
+}
+
+/** Without its start it could not be ended, and without its time it would be taken for as old as the window. */
+static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void) {
+    static char state[] = RUNTIME_SCRATCH_PATH "/first-record";
+    char holders[512];
+    double own = (double)current_process_id();
+    double now = runtime_now_milliseconds();
+    runtime_thread writer;
+    int unknown = 0;
+    start_empty_directory(state);
+    start_empty_directory(RUNTIME_SCRATCH_PATH "/first-record/processes");
+    snprintf(holders, sizeof holders,
+             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"processStart\":%.17g}", own,
+             now, own, runtime_process_start(own));
+    CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/first-record/processes/layer.json", (const uint8_t *)holders,
+                              strlen(holders)) == SPISOR_OK);
+    CHECK(runtime_thread_start(&writer, plan_and_withdraw, state));
+    for (int turn = 0; turn < LOOKS; turn++) {
+        runtime_layer_look look;
+        CHECK(runtime_look_at_layer(state, "layer", &look));
+        unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(now));
+        runtime_end_look(&look);
+    }
+    runtime_thread_join(&writer);
+    if (unknown > 0) {
+        fprintf(stderr, "%d of %d looks did not know the starting layer\n", unknown, LOOKS);
+        check_failures++;
+    }
+    runtime_remove_tree(state);
+}
+
 int main(void) {
     ends_are_counted_within_their_span();
     misses_are_counted_until_the_layer_serves();
@@ -234,5 +282,6 @@ int main(void) {
     a_layer_that_wrote_no_record_yet_belongs_while_it_runs();
     what_an_ended_run_left_goes_with_its_endpoint();
     a_window_is_noted_only_with_its_start();
+    a_layer_is_known_by_its_start_while_it_writes_its_first_record();
     return check_summary("session_repairs_test");
 }
