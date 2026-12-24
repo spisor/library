@@ -506,13 +506,17 @@ static void what_is_ready_to_pick_is_answered_for_a_plugin_that_runs_and_one_tha
                                         RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal));
     write_catalog_index(index);
     open_session(&home, LOADER);
-    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1 && home.answer.detected->count == 1);
-    if (home.status == SPISOR_OK && home.answer.plugin_count == 1 && home.answer.detected->count == 1) {
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 2 && home.answer.detected->count == 1);
+    if (home.status == SPISOR_OK && home.answer.plugin_count == 2 && home.answer.detected->count == 1) {
         const spisor_value *ready = at_member(at_member(at_member(home.answer.plugins[0].description, "actions"), "add"), "ready");
         expect_ulm(at_member(ready, "entries"), "the entry of the plugin that runs");
         expect_ulm(at_member(&home.answer.detected->items[0], "ready"), "the entry of the plugin that is off");
+        const spisor_value *wrong = at_member(at_member(at_member(home.answer.plugins[1].description, "actions"), "add"), "ready");
+        const char *problem = value_text(wrong, "problem");
+        CHECK(at_member(wrong, "entries") == NULL);
+        CHECK(problem != NULL && strstr(problem, "towns.json has no list called ready") != NULL);
     }
-    expect_one_problem(&home, "gamma", "1.0.0", "towns.json has no list called ready");
+    CHECK(home.answer.problems->count == 0);
     cJSON_Delete(index);
     cJSON_Delete(disabled);
     cJSON_Delete(refusal);

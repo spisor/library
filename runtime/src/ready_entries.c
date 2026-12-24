@@ -9,8 +9,6 @@
 #include "json_service.h"
 #include "node_json_file.h"
 
-#define FILE_FIX "repair the file in the plugin, or reinstall the plugin"
-
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
@@ -43,9 +41,12 @@ static const char *entries_problem(const cJSON *action, const cJSON *entries) {
     return problem;
 }
 
-static cJSON *file_refusal(const char *path, const char *problem) {
+static int say_problem(cJSON *ready, const char *path, const char *problem) {
     const char *parts[4] = {"the file ", path, " ", problem};
-    return runtime_cache_refusal(parts, 4, FILE_FIX);
+    char *said = runtime_cache_text(parts, 4);
+    int told = said != NULL && cJSON_AddStringToObject(ready, "problem", said) != NULL;
+    spisor_memory_release(said);
+    return told;
 }
 
 /** The path of name beside the manifest; NULL when memory runs out. */
@@ -63,14 +64,14 @@ static char *beside(const char *manifest, const char *name) {
     return path;
 }
 
-static int read_entries(const cJSON *action, cJSON *ready, const char *manifest, cJSON **refusal) {
+static int read_entries(const cJSON *action, cJSON *ready, const char *manifest) {
     int out_of_memory = 0;
     char *path = beside(manifest, runtime_json_text(ready, "file"));
     cJSON *file = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
     const char *problem = file == NULL ? "cannot be read" : entries_problem(action, member(file, "ready"));
     int read = 0;
     if (path != NULL && !out_of_memory && problem != NULL) {
-        *refusal = file_refusal(path, problem);
+        read = say_problem(ready, path, problem);
     } else if (file != NULL) {
         cJSON *entries = cJSON_DetachItemFromObjectCaseSensitive(file, "ready");
         read = runtime_add_owned(ready, "entries", entries);
@@ -80,17 +81,29 @@ static int read_entries(const cJSON *action, cJSON *ready, const char *manifest,
     return read;
 }
 
-int runtime_read_ready_entries(cJSON *description, const char *manifest, cJSON **refusal) {
+int runtime_read_ready_entries(cJSON *description, const char *manifest) {
     const cJSON *action;
     cJSON_ArrayForEach(action, member(description, "actions")) {
         cJSON *ready = cJSON_GetObjectItemCaseSensitive(action, "ready");
         cJSON_DeleteItemFromObjectCaseSensitive(ready, "entries");
+        cJSON_DeleteItemFromObjectCaseSensitive(ready, "problem");
         if (ready != NULL && runtime_ready_problem(action, ready) == NULL &&
-            !read_entries(action, ready, manifest, refusal)) {
+            !read_entries(action, ready, manifest)) {
             return 0;
         }
     }
     return 1;
+}
+
+const char *runtime_ready_fault(const cJSON *description) {
+    const cJSON *action;
+    cJSON_ArrayForEach(action, member(description, "actions")) {
+        const char *problem = runtime_json_text(member(action, "ready"), "problem");
+        if (problem != NULL) {
+            return problem;
+        }
+    }
+    return NULL;
 }
 
 /** The value input gives the one that picks an entry of the action; NULL when the action has none or it is left out. */
@@ -118,6 +131,10 @@ const cJSON *runtime_picked_entry(const cJSON *description, const char *action, 
 }
 
 static cJSON *unknown_refusal(const cJSON *ready, const char *pick) {
+    const char *problem = runtime_json_text(ready, "problem");
+    if (problem != NULL) {
+        return runtime_cache_refusal(&problem, 1, "repair the file in the plugin, or reinstall the plugin");
+    }
     const char *parts[4] = {"there is no ", runtime_json_text(ready, "input"), " called ", pick};
     return runtime_cache_refusal(parts, 4, "pick one of those the plugin lists, or leave it out and give the inputs yourself");
 }

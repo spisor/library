@@ -91,6 +91,15 @@ static int takes_item(const cJSON *action, const cJSON *members) {
     return 0;
 }
 
+/** Whether a setting that adds a record names in `until`, where it has one, an input and the setting it waits in. */
+static int is_until(const cJSON *description, const cJSON *action, const cJSON *setting) {
+    const cJSON *until = member(setting, "until");
+    const char *key = runtime_json_text(until, "key");
+    return until == NULL ||
+           (member(setting, "add") != NULL && is_shown_input(action, member(until, "input")) && key != NULL &&
+            strcmp(key, runtime_json_text(setting, "key")) != 0 && member(member(description, "settings"), key) != NULL);
+}
+
 /** @implNote A secret is refused in a setting, since a settings file is no place for one. */
 static const char *setting_problem(const cJSON *description, const cJSON *action, const cJSON *value) {
     const char *key = runtime_json_text(value, "key");
@@ -101,6 +110,9 @@ static const char *setting_problem(const cJSON *description, const cJSON *action
     }
     if ((add == NULL) == (remove == NULL)) {
         return "with a setting that does not say either what it adds or what it removes";
+    }
+    if (!is_until(description, action, value)) {
+        return "with a setting whose until names no input that is asked for and no other setting to wait in";
     }
     if (!maps_inputs(action, add == NULL ? remove : add)) {
         return "with a setting whose members do not each name an input of the action that is no secret";

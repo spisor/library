@@ -12,18 +12,21 @@
  */
 
 /**
- * Reads the file of each action of `description`, the manifest at `manifest`, into its `ready` as `entries`; 1, or 0 with
- * *refusal naming the file and what is wrong with it, or with it NULL when memory runs out. A `ready` that is none is passed
- * over, since runtime_are_actions refuses it.
+ * Reads the file of each action of `description`, the manifest at `manifest`, into its `ready` as `entries`, or as `problem`
+ * what is wrong with the file, which takes the entries away and nothing else; 0 when memory runs out. A `ready` that is
+ * none is passed over, since runtime_are_actions refuses it.
  */
-int runtime_read_ready_entries(cJSON *description, const char *manifest, cJSON **refusal);
+int runtime_read_ready_entries(cJSON *description, const char *manifest);
+
+/** The first `problem` runtime_read_ready_entries left, borrowed; NULL when there is none. */
+const char *runtime_ready_fault(const cJSON *description);
 
 /** The entry `input` picks for the action, borrowed from the description; NULL when it picks none. */
 const cJSON *runtime_picked_entry(const cJSON *description, const char *action, const cJSON *input);
 
 /**
  * Adds to `input` each input the picked entry has and it has not; 1, or 0 with *refusal set when it picks one there is none
- * of, or with it NULL when memory runs out.
+ * of or its file is wrong, or with it NULL when memory runs out.
  */
 int runtime_fill_from_entry(const cJSON *description, const char *action, cJSON *input, cJSON **refusal);
 
