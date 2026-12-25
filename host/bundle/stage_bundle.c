@@ -15,7 +15,9 @@
 #include "directory_tree.h"
 #include "hosts_layers.h"
 #include "loader.h"
+#include "native_host.h"
 #include "node_json_file.h"
+#include "json_members.h"
 #include "paths.h"
 #include "platform_key.h"
 #include "spisor/file.h"
@@ -47,10 +49,13 @@
     "       stage-bundle language-host <directory> <version> <language> <runtime> <entry> <host-data json> "           \
     "<weivel_core> <weivel_standard> [<file or directory>...]\n"                                                      \
     "       stage-bundle interface <directory> <version> <interface id> <binary> <weivel_core> <weivel_standard>\n"   \
+    "       stage-bundle native-host <directory> <host.json> <program> <weivel_core> <weivel_standard> "             \
+    "[<file or directory>...]\n"                                                                                     \
     "       stage-bundle loader <directory> <standard.json>\n"                                                       \
     "       stage-bundle platform\n"
 #define LANGUAGE_HOST_ARGUMENTS 10
 #define INTERFACE_ARGUMENTS 8
+#define NATIVE_HOST_ARGUMENTS 7
 #define STAGING_ENDING ".staging"
 #define PREVIOUS_ENDING ".previous"
 #define CORE_LIBRARY SHARED_LIBRARY_PREFIX "weivel_core" SHARED_LIBRARY_ENDING
@@ -62,6 +67,10 @@ static const char *const OWN_MEMBERS[] = {"kind", "id", "version", "language", "
 
 /** The members stage-bundle writes into a loader's host.json itself, which its standard may not name. */
 static const char *const LOADER_MEMBERS[] = {"kind", "id", "version", "runtime"};
+
+/** The members stage-bundle writes into a native host's host.json itself, which its author's may not name. */
+static const char *const NATIVE_HOST_MEMBERS[] = {"kind", RUNTIME_LIBRARY_FORM_MEMBER, "runtime", "entry"};
+#define NATIVE_HOST_MEMBER_COUNT (sizeof NATIVE_HOST_MEMBERS / sizeof NATIVE_HOST_MEMBERS[0])
 
 static const char *const RUNTIMES[] = {RUNTIME_LAYER_JAVASCRIPT, RUNTIME_LAYER_JVM, RUNTIME_LAYER_NATIVE};
 
@@ -661,6 +670,86 @@ static int stage_interface(int count, char **arguments) {
     return staged ? 0 : 1;
 }
 
+/** Whether manifest is a native host's as its author writes it, printing the first thing that is wrong. */
+static int is_native_host_manifest(const cJSON *manifest, const char *path) {
+    const cJSON *member;
+    cJSON_ArrayForEach(member, manifest) {
+        if (is_one_of(member->string, NATIVE_HOST_MEMBERS, NATIVE_HOST_MEMBER_COUNT)) {
+            fprintf(stderr, "stage-bundle: the host.json %s names %s, which stage-bundle writes itself\n", path,
+                    member->string);
+            return 0;
+        }
+    }
+    cJSON *refusal = NULL;
+    int usable = runtime_is_native_host(path, manifest, &refusal);
+    if (refusal != NULL) {
+        fprintf(stderr, "stage-bundle: %s; %s\n", runtime_json_text(refusal, "message"),
+                runtime_json_text(refusal, "fix"));
+    } else if (!usable) {
+        fputs("stage-bundle: memory ran out\n", stderr);
+    }
+    cJSON_Delete(refusal);
+    return usable;
+}
+
+/** Whether each file from index on can be copied beside program without replacing it or a library beside it. */
+static int are_files_beside(int count, char **arguments, int index, const char *program) {
+    for (; index < count; index++) {
+        const char *file = arguments[index];
+        if (!is_relative_inside(file, "file") || !is_real_source(file, "file", 1)) {
+            return 0;
+        }
+        if (equals_ignoring_case(file, program) || equals_ignoring_case(file, CORE_LIBRARY) ||
+            equals_ignoring_case(file, STANDARD_LIBRARY)) {
+            fprintf(stderr, "stage-bundle: the file %s is the name of a file the bundle carries already\n", file);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Stages the native host manifest describes, its program named program; manifest is emptied. */
+static int stage_program(int count, char **arguments, cJSON *manifest, const char *program) {
+    staged_item item = {NULL, NULL, NULL, NULL, NULL, 0};
+    int staged = begin_item(&item, arguments[2], "host", runtime_json_text(manifest, "id"),
+                            runtime_json_text(manifest, "version"), 1) &&
+                 cJSON_AddNumberToObject(item.manifest, RUNTIME_LIBRARY_FORM_MEMBER, RUNTIME_LIBRARY_FORM) != NULL &&
+                 add_start(&item, RUNTIME_LAYER_NATIVE, program, 1);
+    if (staged) {
+        cJSON_DeleteItemFromObjectCaseSensitive(manifest, "id");
+        cJSON_DeleteItemFromObjectCaseSensitive(manifest, "version");
+        merge_host_data(&item, manifest);
+    }
+    staged = staged && copy_into(arguments[4], item.files, program) &&
+             copy_weivel_libraries(&item, arguments[5], arguments[6]) &&
+             copy_files(&item, count, arguments, NATIVE_HOST_ARGUMENTS) && finish_item(&item);
+    end_item(&item);
+    return staged;
+}
+
+/**
+ * A native host, a program of its own: host.json {kind: host, id, version, libraryForm, runtime: native, entry}
+ * followed by the other members of the manifest it is staged from, and `<platform>/` holding the program, named by the
+ * id, beside the core, the standard and the files, which are relative paths read from the working directory.
+ */
+static int stage_native_host(int count, char **arguments) {
+    if (count < NATIVE_HOST_ARGUMENTS) {
+        fputs(USAGE, stderr);
+        return 2;
+    }
+    cJSON *manifest = read_object(arguments[3], "host.json");
+    int usable = manifest != NULL && is_native_host_manifest(manifest, arguments[3]);
+    const char *parts[2] = {usable ? runtime_json_text(manifest, "id") : "", EXECUTABLE_ENDING};
+    char *program = usable ? spisor_joined_text(parts, 2) : NULL;
+    int staged = program != NULL && is_real_source(arguments[4], "program", 0) &&
+                 are_libraries(arguments[5], arguments[6]) &&
+                 are_files_beside(count, arguments, NATIVE_HOST_ARGUMENTS, program) &&
+                 stage_program(count, arguments, manifest, program);
+    spisor_memory_release(program);
+    cJSON_Delete(manifest);
+    return staged ? 0 : 1;
+}
+
 /** The file name in the folder holding path, which is the working directory when path names no folder. */
 static char *beside(const char *path, const char *name) {
     size_t folder = (size_t)(base_name_of(path) - path);
@@ -770,6 +859,9 @@ static int run(int count, char **arguments) {
     }
     if (count >= 2 && strcmp(arguments[1], "interface") == 0) {
         return stage_interface(count, arguments);
+    }
+    if (count >= 2 && strcmp(arguments[1], "native-host") == 0) {
+        return stage_native_host(count, arguments);
     }
     if (count >= 2 && strcmp(arguments[1], "loader") == 0) {
         return stage_loader(count, arguments);

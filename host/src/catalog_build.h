@@ -24,7 +24,7 @@ typedef struct catalog_input {
     char *install_method;
     char *runtime;
     char *language;
-    /** What a plugin's manifest says of it to a catalog's reader, {displayName?, provides?, ready?}; NULL for any other. */
+    /** What a catalog's reader is told: a plugin's {displayName?, provides?, ready?}, a native host's {displayName}. */
     cJSON *about;
     /** Whether it states the form a library offers itself in (library_form.h), as a library and what loads one do. */
     int states_library_form;
@@ -38,8 +38,8 @@ typedef struct catalog_inputs {
 } catalog_inputs;
 
 /*
- * A library, language host or interface of another library form than this build's (library_form.h) is left out, with a
- * line on stderr naming it, since no program and library of two forms work together.
+ * A library, language host, interface or native host of another library form than this build's (library_form.h) is
+ * left out, with a line on stderr naming it, since no program and library of two forms work together.
  */
 
 /** Adds a directory spisor-host bundle wrote: its plugin.json, the entry it names and that entry's module marker. */
@@ -47,8 +47,9 @@ int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJ
 
 /**
  * Adds a host bundle directory, for platform when not NULL: every file in it with its id, version, runtime and kind
- * from host.json, `host` when it names none, a `language-host` also with its language, or for a loader, whose
- * host.json declares an application, that one data-only file and the application.
+ * from host.json, `host` when it names none, a `language-host` also with its language and a native host (native_host.h)
+ * with its label and its library form, or for a loader, whose host.json declares an application, that one data-only
+ * file and the application.
  */
 int host_read_host_directory(catalog_inputs *inputs, const char *directory, const char *platform, cJSON **refusal);
 
