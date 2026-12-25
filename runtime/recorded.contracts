@@ -1779,7 +1779,7 @@ enum runtime_updates_definition runtime_updates_source_outcome
   entry RUNTIME_UPDATES_FAILED 4
 contract boot 1
   answered-by runtime_boot_definition_of
-definition runtime_boot_definition 8
+definition runtime_boot_definition 6
 operation runtime_boot_definition read status
   parameter context context input none - - -
   parameter argument pointer input struct runtime_boot_host_argument - -
@@ -1795,20 +1795,12 @@ operation runtime_boot_definition resolve status
   parameter argument pointer input struct runtime_boot_resolve_argument - -
   parameter answer pointer answer struct runtime_boot_resolve_answer - release_resolve_answer
   parameter refusal pointer refusal struct spisor_refusal - release_refusal
-operation runtime_boot_definition place status
-  parameter context context input none - - -
-  parameter argument pointer input struct runtime_boot_place_argument - -
-  parameter answer pointer answer struct runtime_boot_place_answer - release_place_answer
-  parameter refusal pointer refusal struct spisor_refusal - release_refusal
 operation runtime_boot_definition release_hint_answer nothing
   parameter context context input none - - -
   parameter answer pointer answer struct runtime_boot_hint_answer - -
 operation runtime_boot_definition release_resolve_answer nothing
   parameter context context input none - - -
   parameter answer pointer answer struct runtime_boot_resolve_answer - -
-operation runtime_boot_definition release_place_answer nothing
-  parameter context context input none - - -
-  parameter answer pointer answer struct runtime_boot_place_answer - -
 operation runtime_boot_definition release_refusal nothing
   parameter context context input none - - -
   parameter refusal pointer refusal struct spisor_refusal - -
@@ -1856,14 +1848,6 @@ struct runtime_boot_definition runtime_boot_resolve_answer sized 7
   member argument_count size none - - -
   member version text none - - -
   member directory text none - - -
-  member storage storage none - - -
-struct runtime_boot_definition runtime_boot_place_argument sized 2
-  member size u32 none - - -
-  member cache text none - - -
-struct runtime_boot_definition runtime_boot_place_answer sized 4
-  member size u32 none - - -
-  member placed u32 none - - -
-  member path text none - - -
   member storage storage none - - -
 struct runtime_boot_definition runtime_boot_definition sized 2
   member size u32 none - - -
@@ -3406,4 +3390,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3408
+end 3392
