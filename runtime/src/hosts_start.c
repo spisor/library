@@ -39,6 +39,21 @@
 #include "json_members.h"
 #include "definition_support.h"
 
+#include "file_times.h"
+
+static void trace_settings(const char *what, const cJSON *settings, const cJSON *doubt) {
+    const char *state = getenv("SPISOR_STATE");
+    char path[1200];
+    char *text = cJSON_PrintUnformatted(settings);
+    snprintf(path, sizeof path, "%s/trace.log", state == NULL ? "." : state);
+    FILE *file = fopen(path, "ab");
+    if (file != NULL) {
+        fprintf(file, "%.0f %s %s%s\n", runtime_now_milliseconds(), what, text == NULL ? "(none)" : text, doubt == NULL ? "" : " DOUBT");
+        fclose(file);
+    }
+    cJSON_free(text);
+}
+
 #define WRITABLE_STATE_FIX "check that SPISOR_STATE names a writable folder, then try again"
 
 /**
@@ -178,6 +193,7 @@ static int prepare(start_context *context, cJSON **refusal) {
                             ? NULL
                             : settings_of(runtime_json_text(context->identity, "home"), context->portable,
                                           &context->doubt, refusal);
+    trace_settings("plan", context->settings, context->doubt);
     context->running = context->settings == NULL
                            ? NULL
                            : running_of(&context->argument, runtime_json_text(context->identity, "version"));
