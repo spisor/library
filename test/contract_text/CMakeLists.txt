@@ -34,3 +34,8 @@ foreach(service http routes session)
         SERVICE runtime_${service} SYMBOL compare_${service}_description)
 endforeach()
 spisor_bound_tests()
+
+add_executable(read_time read_time.c)
+target_link_libraries(read_time PRIVATE weivel_standard)
+add_test(NAME read_time COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:read_time>
+    -DTEXT=${CMAKE_CURRENT_BINARY_DIR}/contracts.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/read_time.cmake)

@@ -32,3 +32,11 @@ jobs:
       cmake_configure: '-S . -B build -A Win32'
       cmake_build: '--build build --config Debug --target contract_text_compare'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -V -R "^contract_text_compare$"'
+  read-time:
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      runners: '["ubuntu-latest","windows-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build build --config Release --target contract_text_compare read_time'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -V -R "^read_time$"'

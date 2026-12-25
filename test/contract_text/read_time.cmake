@@ -1,0 +1,15 @@
+# -DPROGRAM=<read_time> -DTEXT=<text> prints the least, the median and the most of 101 first readings.
+cmake_minimum_required(VERSION 3.18)
+foreach(run RANGE 100)
+    execute_process(COMMAND ${PROGRAM} ${TEXT} RESULT_VARIABLE code OUTPUT_VARIABLE microseconds
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT code STREQUAL "0")
+        message(FATAL_ERROR "${PROGRAM} exited ${code}")
+    endif()
+    list(APPEND all ${microseconds})
+endforeach()
+list(SORT all COMPARE NATURAL)
+list(GET all 0 least)
+list(GET all 50 median)
+list(GET all 100 most)
+message(STATUS "a first reading in microseconds: least ${least}, median ${median}, most ${most}")
