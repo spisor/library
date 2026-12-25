@@ -3353,7 +3353,10 @@ int main(int count, char **arguments) {
     guard_user_path(&guard);
     session_hurry = HURRY;
     for (int turn = 0; only != NULL && strcmp(only, "probe") == 0 && turn < atoi(arguments[2]); turn++) {
-        a_front_door_waits_until_the_settings_can_be_read();
+        a_front_door_waits_until_the_settings_can_be_read("unread-settings", 1);
+        if (turn % 5 == 0) {
+            a_front_door_waits_until_the_settings_can_be_read("unread-sources", 0);
+        }
     }
     if (is_asked(only, "hung-up")) {
         asking_who_hung_up_ends_nobody();

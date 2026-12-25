@@ -193,7 +193,7 @@ static int prepare(start_context *context, cJSON **refusal) {
                             ? NULL
                             : settings_of(runtime_json_text(context->identity, "home"), context->portable,
                                           &context->doubt, refusal);
-    trace_settings("plan", context->settings, context->doubt);
+    trace_settings("plan", context->settings, context->doubt.refusal);
     context->running = context->settings == NULL
                            ? NULL
                            : running_of(&context->argument, runtime_json_text(context->identity, "version"));
