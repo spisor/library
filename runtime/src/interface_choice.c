@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "json_members.h"
 
 static int is_interface(const cJSON *item) {
@@ -52,12 +52,12 @@ void runtime_free_interface_choice(runtime_interface_choice *choice) {
 }
 
 char *runtime_joined_interface_ids(const cJSON *ids) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, "");
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, "");
     for (const cJSON *id = ids->child; id != NULL; id = id->next) {
-        runtime_catalog_text_add(&text, id == ids->child ? "" : ", ");
-        runtime_catalog_text_add(&text, id->valuestring);
+        spisor_text_add(&text, id == ids->child ? "" : ", ");
+        spisor_text_add(&text, id->valuestring);
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }

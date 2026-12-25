@@ -8,7 +8,7 @@
 
 #include "catalog_patterns.h"
 #include "catalog_schema.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "cJSON.h"
 #include "spisor/json_write.h"
 
@@ -29,7 +29,7 @@
 #define FIX_PLUGIN_RUNTIME "remove runtime: a plugin's language decides the host that runs it, and that host's item its runtime"
 
 struct runtime_catalog_checker {
-    runtime_catalog_text pointer;
+    spisor_text pointer;
     runtime_catalog_refusal *refusal;
     spisor_status status;
 };
@@ -51,20 +51,20 @@ static const char *pattern(runtime_catalog_pattern_index index) {
 }
 
 static int fail(checker *check, const char *message, const char *fix, const char *appended) {
-    runtime_catalog_text detail;
-    runtime_catalog_text_start(&detail);
-    runtime_catalog_text_add(&detail, "the catalog index ");
-    runtime_catalog_text_add(&detail, message);
-    runtime_catalog_text path;
-    runtime_catalog_text_start(&path);
-    runtime_catalog_text_add_bytes(&path, check->pointer.bytes == NULL ? "" : check->pointer.bytes,
+    spisor_text detail;
+    spisor_text_start(&detail);
+    spisor_text_add(&detail, "the catalog index ");
+    spisor_text_add(&detail, message);
+    spisor_text path;
+    spisor_text_start(&path);
+    spisor_text_add_bytes(&path, check->pointer.bytes == NULL ? "" : check->pointer.bytes,
                                    check->pointer.length);
     if (appended != NULL) {
-        runtime_catalog_text_add_character(&path, '/');
-        runtime_catalog_text_add(&path, appended);
+        spisor_text_add_character(&path, '/');
+        spisor_text_add(&path, appended);
     }
-    check->status = runtime_catalog_refuse(check->refusal, runtime_catalog_text_finish(&detail), fix,
-                                           runtime_catalog_text_finish(&path));
+    check->status = runtime_catalog_refuse(check->refusal, spisor_text_finish(&detail), fix,
+                                           spisor_text_finish(&path));
     return 0;
 }
 
@@ -92,12 +92,12 @@ static int fail_bound(checker *check, const char *shape, runtime_catalog_bound_i
 }
 
 static int fail_pattern(checker *check, runtime_catalog_pattern_index index, const char *key) {
-    runtime_catalog_text message;
-    runtime_catalog_text_start(&message);
-    runtime_catalog_text_add(&message, "must match pattern \"");
-    runtime_catalog_text_add(&message, pattern(index));
-    runtime_catalog_text_add_character(&message, '"');
-    char *finished = runtime_catalog_text_finish(&message);
+    spisor_text message;
+    spisor_text_start(&message);
+    spisor_text_add(&message, "must match pattern \"");
+    spisor_text_add(&message, pattern(index));
+    spisor_text_add_character(&message, '"');
+    char *finished = spisor_text_finish(&message);
     int result = finished == NULL ? fail_out_of_memory(check) : fail(check, finished, FIX_PATTERN, key);
     spisor_memory_release(finished);
     return result;
@@ -105,21 +105,21 @@ static int fail_pattern(checker *check, runtime_catalog_pattern_index index, con
 
 static size_t enter(checker *check, const char *key) {
     size_t before = check->pointer.length;
-    runtime_catalog_text_add_character(&check->pointer, '/');
+    spisor_text_add_character(&check->pointer, '/');
     for (const char *at = key; *at != 0; at++) {
         if (*at == '~') {
-            runtime_catalog_text_add(&check->pointer, "~0");
+            spisor_text_add(&check->pointer, "~0");
         } else if (*at == '/') {
-            runtime_catalog_text_add(&check->pointer, "~1");
+            spisor_text_add(&check->pointer, "~1");
         } else {
-            runtime_catalog_text_add_character(&check->pointer, *at);
+            spisor_text_add_character(&check->pointer, *at);
         }
     }
     return before;
 }
 
 static void leave(checker *check, size_t before) {
-    runtime_catalog_text_cut(&check->pointer, before);
+    spisor_text_cut(&check->pointer, before);
 }
 
 static int is_one_of(const cJSON *value, const char *const *allowed) {
@@ -219,11 +219,11 @@ static spisor_status passes_quietly(const cJSON *value, value_rule rule) {
     runtime_catalog_refusal refusal;
     memset(&refusal, 0, sizeof refusal);
     checker quiet;
-    runtime_catalog_text_start(&quiet.pointer);
+    spisor_text_start(&quiet.pointer);
     quiet.refusal = &refusal;
     quiet.status = SPISOR_OK;
     int passes = rule(&quiet, value);
-    runtime_catalog_text_discard(&quiet.pointer);
+    spisor_text_discard(&quiet.pointer);
     runtime_catalog_free_refusal(&refusal);
     return passes ? SPISOR_OK : quiet.status;
 }
@@ -557,13 +557,13 @@ const size_t runtime_catalog_schema_property_set_count =
 
 spisor_status runtime_catalog_check_schema(const cJSON *document, runtime_catalog_refusal *refusal) {
     checker check;
-    runtime_catalog_text_start(&check.pointer);
+    spisor_text_start(&check.pointer);
     check.refusal = refusal;
     check.status = SPISOR_OK;
     int valid = check_object(&check, document) && has_required(&check, document, REQUIRED_ROOT) &&
                 check_properties(&check, document, ROOT_PROPERTIES);
     int pointed = !check.pointer.failed;
-    runtime_catalog_text_discard(&check.pointer);
+    spisor_text_discard(&check.pointer);
     if (valid && !pointed) {
         return SPISOR_OUT_OF_MEMORY;
     }

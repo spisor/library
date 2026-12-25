@@ -11,7 +11,7 @@
 #include <weivel/host.h>
 
 #include "alive_stamp.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "crossing_check.h"
 #include "hosts_session.h"
 #include "json_members.h"
@@ -153,7 +153,7 @@ static cJSON *exporter_refusal(const runtime_host_run *run, const char *language
                                const char *fix) {
     const char *parts[8] = {"the ", language, " layer of ", run->host_id, " imports from its ",
                             runtime_json_text(import, "layer"), " layer, which did not start: ", why};
-    return runtime_cache_refusal(parts, 8, fix == NULL ? LAUNCH_FIX : fix);
+    return spisor_refusal_json(parts, 8, fix == NULL ? LAUNCH_FIX : fix);
 }
 
 /** Whether record is of the very run of the exporter that listens where import connects. */
@@ -304,7 +304,7 @@ static char *missing_text(const runtime_host_run *run, const cJSON *missing, con
     const char *parts[9] = {run->run_id, " finds no provider of ", runtime_json_text(missing, "capability"), " in the ",
                             runtime_json_text(missing, "layer"), " layer of ", run->host_id, consequence,
                             runtime_json_text(missing, "why")};
-    return runtime_cache_text(parts, 9);
+    return spisor_joined_text(parts, 9);
 }
 
 static cJSON *missing_refusal(const runtime_host_run *run, const cJSON *missing) {

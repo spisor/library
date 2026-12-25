@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "file_times.h"
 #include "json_service.h"
@@ -162,14 +162,14 @@ static cJSON *environment_answer(const cJSON *record) {
 static cJSON *published_refusal(const cJSON *record) {
     const cJSON *fix = cJSON_GetObjectItemCaseSensitive(record, "fix");
     const char *parts[1] = {cJSON_GetObjectItemCaseSensitive(record, "refused")->valuestring};
-    return runtime_cache_refusal(parts, 1, cJSON_IsString(fix) ? fix->valuestring : NOT_READY_FIX);
+    return spisor_refusal_json(parts, 1, cJSON_IsString(fix) ? fix->valuestring : NOT_READY_FIX);
 }
 
 static cJSON *timeout_refusal(const char *host_id, double timeout_milliseconds) {
     char seconds[32];
     snprintf(seconds, sizeof seconds, "%g", timeout_milliseconds / 1000.0);
     const char *parts[5] = {"the session host of ", host_id, " did not become ready within ", seconds, " seconds"};
-    return runtime_cache_refusal(parts, 5, NOT_READY_FIX);
+    return spisor_refusal_json(parts, 5, NOT_READY_FIX);
 }
 
 static int is_refusal_record(const cJSON *record) {

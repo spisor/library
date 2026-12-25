@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "change_kinds.h"
 #include "changes.h"
 #include "directory_tree.h"
@@ -34,7 +34,7 @@ static int is_within(const char *root, const char *path, int *out_of_memory) {
         (path[length] != 0 && path[length] != '/' && path[length] != '\\')) {
         return 0;
     }
-    char *beginning = runtime_catalog_copy_bytes(path, length);
+    char *beginning = spisor_copy_bytes(path, length);
     int within = beginning != NULL && runtime_change_paths_equal(root, beginning);
     *out_of_memory = beginning == NULL;
     spisor_memory_release(beginning);
@@ -210,15 +210,15 @@ static int find_leftovers(const char *state, const char *loader, const char *roo
 
 /** @implNote What the answer said already, of files from before spisor, is said again by the next entry written. */
 static int say_what_stayed(const cJSON *paths, const char *message, const char *fix, cJSON *answer) {
-    runtime_catalog_text text;
+    spisor_text text;
     const cJSON *path;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, message);
+    spisor_text_start(&text);
+    spisor_text_add(&text, message);
     cJSON_ArrayForEach(path, paths) {
-        runtime_catalog_text_add(&text, path == paths->child ? "" : ", ");
-        runtime_catalog_text_add(&text, path->valuestring);
+        spisor_text_add(&text, path == paths->child ? "" : ", ");
+        spisor_text_add(&text, path->valuestring);
     }
-    char *said = runtime_catalog_text_finish(&text);
+    char *said = spisor_text_finish(&text);
     cJSON_DeleteItemFromObjectCaseSensitive(answer, "message");
     cJSON_DeleteItemFromObjectCaseSensitive(answer, "fix");
     int complete = said != NULL && runtime_json_add_text(answer, "message", said) &&

@@ -32,7 +32,7 @@ static int run_application(const host_world *world, const char *binary, const ch
     cJSON *environment = world_environment(world);
     int exit_code = -1;
     *refusal = NULL;
-    host_child_watch watch = {on_started, NULL, 0, &run};
+    cli_child_watch watch = {on_started, NULL, 0, &run};
     int ran = host_run_application(binary, list, environment, &watch, &exit_code, refusal);
     cJSON_Delete(environment);
     cJSON_Delete(list);

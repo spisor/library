@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "cli/output.h"
 #include "record_head.h"
 #include "session_forming.h"
 
@@ -11,7 +12,7 @@
 
 #include "allocation.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "file_times.h"
 #include "holders.h"
 #include "host_output.h"
@@ -91,8 +92,8 @@ double host_forming_milliseconds(const launch_session *session) {
 /** The refusal parts make, its fix naming where the plugins write what went wrong. */
 static cJSON *unready_refusal(const launch_session *session, const char *const *parts, size_t count) {
     const char *fix[3] = {NOT_READY_FIX "; what they wrote is in the newest file under ", session->home, "/logs"};
-    char *whole = session->home == NULL ? NULL : runtime_cache_text(fix, 3);
-    cJSON *refusal = runtime_cache_refusal(parts, count, whole == NULL ? NOT_READY_FIX : whole);
+    char *whole = session->home == NULL ? NULL : spisor_joined_text(fix, 3);
+    cJSON *refusal = spisor_refusal_json(parts, count, whole == NULL ? NOT_READY_FIX : whole);
     spisor_memory_release(whole);
     return refusal;
 }
@@ -116,8 +117,8 @@ static cJSON *front_door_refusal(const launch_session *session, double milliseco
 static cJSON *lock_refusal(const launch_session *session, const char *path, int waited) {
     const char *busy[3] = {"another launch of ", session->loader_id, " is still starting its layers"};
     const char *unusable[2] = {"the launch lock could not be taken at ", path};
-    return waited ? runtime_cache_refusal(busy, 3, "try the launch again once that one has started its application")
-                  : runtime_cache_refusal(unusable, 2, "check that SPISOR_STATE names a writable folder, then try again");
+    return waited ? spisor_refusal_json(busy, 3, "try the launch again once that one has started its application")
+                  : spisor_refusal_json(unusable, 2, "check that SPISOR_STATE names a writable folder, then try again");
 }
 
 /** Tries for the lock at path until deadline: SPISOR_NONE when another launch held it all that time. */
@@ -193,7 +194,7 @@ static int find_replaced(const launch_session *session, const cJSON *layer, doub
 int host_hold_layer(launch_session *session, const cJSON *layer, double replaced, cJSON **refusal) {
     const char *refused[1] = {runtime_json_text(layer, "refused")};
     if (refused[0] != NULL) {
-        *refusal = runtime_cache_refusal(refused, 1, runtime_json_text(layer, "fix"));
+        *refusal = spisor_refusal_json(refused, 1, runtime_json_text(layer, "fix"));
         return 0;
     }
     runtime_processes_hold_request request = {
@@ -240,7 +241,7 @@ static int leave_out(launch_session *session, const cJSON *layer, const char *te
 static cJSON *published_refusal(const cJSON *record) {
     const char *parts[1] = {runtime_json_text(record, "refused")};
     const char *fix = runtime_json_text(record, "fix");
-    return runtime_cache_refusal(parts, 1, fix == NULL ? NOT_READY_FIX : fix);
+    return spisor_refusal_json(parts, 1, fix == NULL ? NOT_READY_FIX : fix);
 }
 
 static cJSON *ended_refusal(const launch_session *session, const cJSON *layer) {
@@ -284,7 +285,7 @@ static layer_arrival arrival_apart(launch_session *session, const cJSON *layer, 
     const char *fix = runtime_json_text(record, "fix");
     const char *parts[7] = {session->loader_id, " goes on without its ", language_of(layer), " layer: ",
                             runtime_json_text(record, "refused"), "; to have it, ", fix == NULL ? NOT_READY_FIX : fix};
-    char *text = runtime_cache_text(parts, 7);
+    char *text = spisor_joined_text(parts, 7);
     int left = text != NULL && leave_out(session, layer, text, refusal);
     spisor_memory_release(text);
     return left ? ARRIVAL_DONE : ARRIVAL_FAILED;
@@ -866,10 +867,10 @@ static cJSON *environment_in(const cJSON *record) {
 static void write_warnings(const cJSON *record) {
     const cJSON *warning;
     cJSON_ArrayForEach(warning, member(record, "warnings")) {
-        char *shown = cJSON_IsString(warning) ? host_printable(warning->valuestring) : NULL;
-        host_write(1, "spisor: ");
-        host_write(1, shown == NULL ? "" : shown);
-        host_write(1, "\n");
+        char *shown = cJSON_IsString(warning) ? cli_printable(warning->valuestring) : NULL;
+        cli_write(1, "spisor: ");
+        cli_write(1, shown == NULL ? "" : shown);
+        cli_write(1, "\n");
         spisor_memory_release(shown);
     }
 }

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "ascii.h"
 
 #define IPV6_PIECES 8
@@ -268,9 +268,9 @@ static spisor_status ipv6_host(const char *input, size_t length, char **host) {
         return SPISOR_MALFORMED;
     }
     int compress = longest_zero_run(address);
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add_character(&text, '[');
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add_character(&text, '[');
     int ignoring_zero = 0;
     for (int index = 0; index < IPV6_PIECES; index++) {
         if (ignoring_zero && address[index] == 0) {
@@ -278,19 +278,19 @@ static spisor_status ipv6_host(const char *input, size_t length, char **host) {
         }
         ignoring_zero = 0;
         if (compress == index) {
-            runtime_catalog_text_add(&text, index == 0 ? "::" : ":");
+            spisor_text_add(&text, index == 0 ? "::" : ":");
             ignoring_zero = 1;
             continue;
         }
         char piece[8];
         snprintf(piece, sizeof piece, "%x", (unsigned)address[index]);
-        runtime_catalog_text_add(&text, piece);
+        spisor_text_add(&text, piece);
         if (index != IPV6_PIECES - 1) {
-            runtime_catalog_text_add_character(&text, ':');
+            spisor_text_add_character(&text, ':');
         }
     }
-    runtime_catalog_text_add_character(&text, ']');
-    *host = runtime_catalog_text_finish(&text);
+    spisor_text_add_character(&text, ']');
+    *host = spisor_text_finish(&text);
     return *host == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 

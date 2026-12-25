@@ -4,7 +4,7 @@
 
 #include "active_versions.h"
 #include "cache_locate.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "catalog_semver.h"
 #include "config.h"
@@ -218,7 +218,7 @@ static int add_uninstalled(cJSON *problems, const runtime_loader_layers *layers)
     cJSON_ArrayForEach(candidate, candidates) {
         const char *id = runtime_json_text(candidate, "id");
         const char *parts[2] = {id, " is enabled but not installed"};
-        char *detail = cJSON_HasObjectItem(layers->plugins, id) ? NULL : runtime_cache_text(parts, 2);
+        char *detail = cJSON_HasObjectItem(layers->plugins, id) ? NULL : spisor_joined_text(parts, 2);
         added = cJSON_HasObjectItem(layers->plugins, id) ||
                 (detail != NULL &&
                  add_problem(problems, id, wanted_version(layers->resolved, candidate), detail, NOT_INSTALLED_FIX));
@@ -239,7 +239,7 @@ static int add_left_out(cJSON *problems, const runtime_loader_layers *layers) {
             continue;
         }
         const char *parts[2] = {choice->string, " serves another application and runs only in its sessions"};
-        char *detail = runtime_cache_text(parts, 2);
+        char *detail = spisor_joined_text(parts, 2);
         int added = detail != NULL && add_problem(problems, choice->string, NULL, detail, LEFT_OUT_FIX);
         spisor_memory_release(detail);
         if (!added) {

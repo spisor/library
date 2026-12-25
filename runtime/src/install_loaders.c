@@ -4,9 +4,9 @@
 #include "active_set.h"
 #include "boot_stub.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "commands.h"
 #include "hosts.h"
 #include "hosts_layers.h"
@@ -200,7 +200,7 @@ static char *front_door_language(const runtime_install_run *run, const catalog_l
         return NULL;
     }
     int read = runtime_read_front_door(&layers, refusal);
-    language = read && layers.front_door != NULL ? runtime_catalog_copy(layers.front_door) : NULL;
+    language = read && layers.front_door != NULL ? spisor_copy_text(layers.front_door) : NULL;
     *out_of_memory = read ? layers.front_door != NULL && language == NULL : *refusal == NULL;
     runtime_free_loader_layers(&layers);
     return language;
@@ -245,7 +245,7 @@ static cJSON *entry_of(const runtime_install_run *run, const catalog_loader *loa
 /** Adds name to refused, saying that `file` answers it first; 0 when memory runs out. */
 static int say_who_answers(cJSON *refused, const char *name, const char *file) {
     const char *parts[4] = {"the name ", name, " starts ", file};
-    char *detail = runtime_cache_text(parts, 4);
+    char *detail = spisor_joined_text(parts, 4);
     cJSON *entry = detail == NULL ? NULL : cJSON_CreateObject();
     int said = entry != NULL && cJSON_AddStringToObject(entry, "name", name) != NULL &&
                cJSON_AddStringToObject(entry, "detail", detail) != NULL &&
@@ -313,7 +313,7 @@ static int learn(const runtime_install_run *run, catalog_loader *loader, cJSON *
     cJSON *home = runtime_application_home(cJSON_GetObjectItemCaseSensitive(loader->application, "home"),
                                            run->environment, refusal);
     const char *path = runtime_json_text(home, "home");
-    loader->home = path == NULL ? NULL : runtime_catalog_copy(path);
+    loader->home = path == NULL ? NULL : spisor_copy_text(path);
     cJSON_Delete(home);
     return loader->home != NULL;
 }
@@ -341,7 +341,7 @@ static const cJSON *first_unlisted_plugin(const runtime_install_run *run, const 
 static cJSON *unlisted_plugin_refusal(const catalog_loader *loader, const char *plugin) {
     const char *parts[5] = {"the loader ", loader->id, " cannot run without the plugin ", plugin,
                             ", which no catalog lists"};
-    char *message = runtime_cache_text(parts, 5);
+    char *message = spisor_joined_text(parts, 5);
     cJSON *refusal = message == NULL ? NULL
                                      : runtime_refusal(message,
                                                        "add a catalog that lists the plugin with spisor-host install "
@@ -362,8 +362,8 @@ static int report_disabled_plugin(runtime_install_run *run, const catalog_loader
     spisor_memory_release(key);
     const char *message_parts[5] = {"the plugin ", id, " that ", loader->id, " requires is disabled"};
     const char *fix_parts[4] = {"set plugins.", id, ".enabled to true in ", file};
-    char *message = file == NULL ? NULL : runtime_cache_text(message_parts, 5);
-    char *fix = message == NULL ? NULL : runtime_cache_text(fix_parts, 4);
+    char *message = file == NULL ? NULL : spisor_joined_text(message_parts, 5);
+    char *fix = message == NULL ? NULL : spisor_joined_text(fix_parts, 4);
     int reported = fix != NULL && runtime_install_report_unavailable(run->report, id, message, fix);
     spisor_memory_release(fix);
     spisor_memory_release(message);

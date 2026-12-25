@@ -9,7 +9,7 @@
 #include "boot.h"
 #include "boot_hint.h"
 #include "cache_locate.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "exposed_input.h"
 #include "held_secrets.h"
 #include "secret_pipe.h"
@@ -66,7 +66,7 @@ typedef struct host_request {
 } host_request;
 
 static cJSON *refused(const char *const *parts, size_t count, const char *fix) {
-    return runtime_cache_refusal(parts, count, fix);
+    return spisor_refusal_json(parts, count, fix);
 }
 
 /** 1 with `request` filled; 0 with `*refusal` set for arguments naming no run, or NULL when memory runs out. */
@@ -309,7 +309,7 @@ static int has_every_entry(const cJSON *located, cJSON **refusal) {
         if (runtime_json_text(found, "entry") == NULL) {
             const char *parts[5] = {runtime_json_text(found, "id"), "@", runtime_json_text(found, "version"),
                                     "'s manifest ", runtime_json_text(found, "manifest")};
-            char *start = runtime_cache_text(parts, 5);
+            char *start = spisor_joined_text(parts, 5);
             const char *message[2] = {start, " names no entry installed beside it, so the host cannot activate it"};
             *refusal = start == NULL ? NULL : refused(message, 2, RUNTIME_REINSTALL_FIX);
             spisor_memory_release(start);

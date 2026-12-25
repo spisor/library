@@ -8,9 +8,9 @@
 
 #include "cJSON.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_patterns.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "directory_tree.h"
 #include "hosts_layers.h"
 #include "loader.h"
@@ -24,7 +24,7 @@
 #include "host_path.h"
 
 #if defined(_WIN32)
-#include "host_arguments.h"
+#include "cli/arguments.h"
 #include "windows_file.h"
 #define EXECUTABLE_ENDING ".exe"
 #define SHARED_LIBRARY_PREFIX ""
@@ -391,7 +391,7 @@ static cJSON *read_host_data(const char *path) {
 /** The item's entry as host.json names it, with / separators: name itself, or `<platform>/<name>` per platform. */
 static char *entry_named(const char *name, int per_platform) {
     const char *parts[3] = {runtime_platform_key(), "/", name};
-    return per_platform ? runtime_cache_text(parts, 3) : runtime_catalog_copy(name);
+    return per_platform ? spisor_joined_text(parts, 3) : spisor_copy_text(name);
 }
 
 /**
@@ -399,7 +399,7 @@ static char *entry_named(const char *name, int per_platform) {
  * NULL, printing why, when what is left names no folder of its own: a root, a drive, `.` or `..`.
  */
 static char *bundle_folder(const char *directory) {
-    char *folder = runtime_catalog_copy(directory);
+    char *folder = spisor_copy_text(directory);
     if (folder == NULL) {
         fputs("stage-bundle: memory ran out\n", stderr);
         return NULL;
@@ -489,11 +489,11 @@ static int begin_item(staged_item *item, const char *directory, const char *kind
     }
     const char *parts[2] = {item->directory, STAGING_ENDING};
     const char *previous_parts[2] = {item->directory, PREVIOUS_ENDING};
-    item->staging = runtime_cache_text(parts, 2);
-    item->previous = runtime_cache_text(previous_parts, 2);
+    item->staging = spisor_joined_text(parts, 2);
+    item->previous = spisor_joined_text(previous_parts, 2);
     item->files = item->staging == NULL ? NULL
                   : per_platform        ? runtime_joined(item->staging, runtime_platform_key())
-                                        : runtime_catalog_copy(item->staging);
+                                        : spisor_copy_text(item->staging);
     item->manifest = cJSON_CreateObject();
     int built = item->files != NULL && item->previous != NULL && item->manifest != NULL &&
                 cJSON_AddStringToObject(item->manifest, "kind", kind) != NULL &&
@@ -660,7 +660,7 @@ static int stage_interface(int count, char **arguments) {
 static char *beside(const char *path, const char *name) {
     size_t folder = (size_t)(base_name_of(path) - path);
     const char *parts[2] = {path, name};
-    char *text = runtime_cache_text(parts, 2);
+    char *text = spisor_joined_text(parts, 2);
     if (text != NULL) {
         memmove(text + folder, text + strlen(path), strlen(name) + 1);
     }
@@ -779,9 +779,9 @@ static int run(int count, char **arguments) {
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
-    char **arguments = host_utf8_arguments(count, wide);
+    char **arguments = cli_utf8_arguments(count, wide);
     int code = arguments == NULL ? 2 : run(count, arguments);
-    host_free_arguments(arguments, count);
+    cli_free_arguments(arguments, count);
     return code;
 }
 

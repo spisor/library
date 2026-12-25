@@ -10,7 +10,7 @@
 
 #include "allocation.h"
 #include "cache_locate.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "host_references.h"
@@ -130,7 +130,7 @@ static char *list_folder(const char *state) {
 static char *list_path(const char *state, const char *host_id) {
     const char *name[2] = {host_id, LIST_EXTENSION};
     char *folder = runtime_is_plain_host_id(host_id) ? list_folder(state) : NULL;
-    char *file = folder == NULL ? NULL : runtime_cache_text(name, 2);
+    char *file = folder == NULL ? NULL : spisor_joined_text(name, 2);
     char *path = file == NULL ? NULL : runtime_joined(folder, file);
     spisor_memory_release(file);
     spisor_memory_release(folder);
@@ -188,7 +188,7 @@ int runtime_write_session_list(const char *state, const char *host_id, const cJS
     spisor_status status = made ? write_list(path, list) : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"what the session runs could not be written at ", path};
-        *refusal = runtime_cache_refusal(parts, 2, runtime_probe_entry(path) == RUNTIME_ENTRY_DIRECTORY ? FOLDER_FIX : LIST_FIX);
+        *refusal = spisor_refusal_json(parts, 2, runtime_probe_entry(path) == RUNTIME_ENTRY_DIRECTORY ? FOLDER_FIX : LIST_FIX);
     }
     spisor_memory_release(path);
     spisor_memory_release(folder);

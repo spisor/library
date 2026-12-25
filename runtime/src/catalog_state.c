@@ -5,7 +5,7 @@
 
 #include "allocation.h"
 #include "catalog_path.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "catalog_url.h"
 #include "download/sha256.h"
 #include "paths.h"
@@ -29,20 +29,20 @@ char *runtime_catalog_state_path(const char *cache, const char *location) {
 }
 
 char *runtime_catalog_location_of(const runtime_catalog_location *source) {
-    return source->local ? runtime_catalog_resolve_path(source->location) : runtime_catalog_copy(source->location);
+    return source->local ? runtime_catalog_resolve_path(source->location) : spisor_copy_text(source->location);
 }
 
 spisor_status runtime_catalog_origin_of(const runtime_catalog_location *source, const char *location, char **origin) {
     if (source->local) {
         return runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, location, origin);
     }
-    *origin = runtime_catalog_copy(source->location);
+    *origin = spisor_copy_text(source->location);
     return *origin == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
 static char *copied_member(const cJSON *object, const char *name) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
-    return cJSON_IsString(item) ? runtime_catalog_copy(item->valuestring) : NULL;
+    return cJSON_IsString(item) ? spisor_copy_text(item->valuestring) : NULL;
 }
 
 static int copied_every_member(const cJSON *kept, runtime_catalog_state *state) {
@@ -77,7 +77,7 @@ static char *parent_of(const char *path) {
     const char *slash = strrchr(path, '/');
     const char *backslash = RUNTIME_HOST_IS_WINDOWS ? strrchr(path, '\\') : NULL;
     const char *last = backslash != NULL && (slash == NULL || backslash > slash) ? backslash : slash;
-    return last == NULL ? NULL : runtime_catalog_copy_bytes(path, (size_t)(last - path));
+    return last == NULL ? NULL : spisor_copy_bytes(path, (size_t)(last - path));
 }
 
 static spisor_status replace_with_text(const char *path, const char *text) {

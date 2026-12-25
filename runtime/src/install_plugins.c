@@ -5,7 +5,7 @@
 
 #include "active_set.h"
 #include "active_versions.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
 #include "install_draft.h"
@@ -47,7 +47,7 @@ static const cJSON *catalog_item(const cJSON *catalog, const char *id) {
 
 static cJSON *unlisted_refusal(const char *id) {
     const char *parts[3] = {"the catalog sources, as they stand, list no plugin ", id, ", so it cannot be installed"};
-    return runtime_cache_refusal(parts, 3, UNLISTED_FIX);
+    return spisor_refusal_json(parts, 3, UNLISTED_FIX);
 }
 
 /**

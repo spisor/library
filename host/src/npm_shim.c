@@ -5,11 +5,11 @@
 
 #include "allocation.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "on_path.h"
 #include "process_environment.h"
 #include "spisor/file.h"
-#include "windows_command.h"
+#include "cli/windows_command.h"
 
 #define SHIM_HEAD                                                                                     \
     "@ECHO off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\n"
@@ -167,7 +167,7 @@ static char *found_on_path(const char *name, const cJSON *environment, int *out_
 /** The program running the shim's target, freed; NULL when there is none, or with *out_of_memory set. */
 static char *interpreter_of(const char *batch, const host_npm_shim *shim, const cJSON *environment, int *out_of_memory) {
     const char *parts[2] = {shim->interpreter, ".exe"};
-    char *name = runtime_cache_text(parts, 2);
+    char *name = spisor_joined_text(parts, 2);
     char *path = name == NULL ? NULL : beside(batch, name);
     int stands = path != NULL && spisor_probe_file(path) == SPISOR_FILE_PRESENT;
     *out_of_memory = path == NULL;
@@ -214,7 +214,7 @@ static cJSON *start_named_by(const char *batch, const host_npm_shim *shim, const
         interpreter = interpreter_of(batch, shim, environment, out_of_memory);
     }
     const char *executable = shim->interpreter == NULL ? target : interpreter;
-    if (!*out_of_memory && executable != NULL && !host_needs_command_shell(executable)) {
+    if (!*out_of_memory && executable != NULL && !cli_needs_command_shell(executable)) {
         start = start_of(shim, interpreter, target, arguments);
         *out_of_memory = start == NULL;
     }

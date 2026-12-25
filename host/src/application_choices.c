@@ -6,29 +6,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "catalog_text.h"
+#include "text_builder.h"
 
 #define SKIP "skip"
 #define MOST_ATTEMPTS 3
 
 char *host_method_question(const char *id, const cJSON *methods) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    int built = runtime_catalog_text_add(&text, id) &&
-                runtime_catalog_text_add(&text, " is not installed and was not found. Install it through:\n");
+    spisor_text text;
+    spisor_text_start(&text);
+    int built = spisor_text_add(&text, id) &&
+                spisor_text_add(&text, " is not installed and was not found. Install it through:\n");
     int number = 0;
     char line[64];
     for (const cJSON *method = methods == NULL ? NULL : methods->child; built && method != NULL; method = method->next) {
         snprintf(line, sizeof line, "  %d) ", ++number);
-        built = cJSON_IsString(method) && runtime_catalog_text_add(&text, line) &&
-                runtime_catalog_text_add(&text, method->valuestring) && runtime_catalog_text_add(&text, "\n");
+        built = cJSON_IsString(method) && spisor_text_add(&text, line) &&
+                spisor_text_add(&text, method->valuestring) && spisor_text_add(&text, "\n");
     }
     snprintf(line, sizeof line, "  %d) " SKIP "\nChoose 1-%d: ", number + 1, number + 1);
-    if (!built || !runtime_catalog_text_add(&text, line)) {
-        runtime_catalog_text_discard(&text);
+    if (!built || !spisor_text_add(&text, line)) {
+        spisor_text_discard(&text);
         return NULL;
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 /** The method answer picks among methods and skip, or NULL when it picks none. */

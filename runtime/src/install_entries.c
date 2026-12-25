@@ -6,9 +6,9 @@
 #include "active_set.h"
 #include "allocation.h"
 #include "boot_stub.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_patterns.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "changes.h"
 #include "directory_tree.h"
 #include "entry_leftovers.h"
@@ -73,11 +73,11 @@ static void finish_context(entry_context *context) {
 static int start_layer_paths(entry_context *context, const entry_loader *loader) {
     const char *suffix[2] = {loader->language, "-host"};
     if (loader->language == NULL) {
-        context->hint = runtime_catalog_copy("");
-        context->language_host = runtime_catalog_copy("");
-        context->bundles = runtime_catalog_copy("");
+        context->hint = spisor_copy_text("");
+        context->language_host = spisor_copy_text("");
+        context->bundles = spisor_copy_text("");
     } else {
-        context->language_host = runtime_cache_text(suffix, 2);
+        context->language_host = spisor_joined_text(suffix, 2);
         const char *bundle_segments[3] = {loader->cache, "bundles", context->language_host};
         context->hint = runtime_active_set_path(loader->cache);
         context->bundles = context->language_host == NULL ? NULL : runtime_joined_segments(bundle_segments, 3);
@@ -140,7 +140,7 @@ static char *json_content(cJSON *value) {
     char *pretty = value == NULL ? NULL : spisor_json_stringify_pretty(value);
     cJSON_Delete(value);
     const char *parts[2] = {pretty, "\n"};
-    char *content = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *content = pretty == NULL ? NULL : spisor_joined_text(parts, 2);
     spisor_memory_release(pretty);
     return content;
 }
@@ -195,7 +195,7 @@ static int declares_entry_root(const cJSON *directories) {
  * still take it.
  */
 static int add_directories(const entry_context *context, const cJSON *directories, cJSON *changes) {
-    if (declares_entry_root(directories) && !add_directory(changes, runtime_catalog_copy(context->entries))) {
+    if (declares_entry_root(directories) && !add_directory(changes, spisor_copy_text(context->entries))) {
         return 0;
     }
     const cJSON *directory;
@@ -319,7 +319,7 @@ static void take_back(const entry_loader *loader, runtime_changes_journal *journ
 
 /** message with each of paths that is seen there after it, freed; "" for none, NULL when memory runs out. */
 static char *earlier_message(const cJSON *paths, const char *message, const runtime_entry_values *values) {
-    char *said = runtime_catalog_copy("");
+    char *said = spisor_copy_text("");
     const cJSON *earlier;
     cJSON_ArrayForEach(earlier, paths) {
         char *path = said == NULL ? NULL : expanded_path(earlier->valuestring, values);
@@ -328,8 +328,8 @@ static char *earlier_message(const cJSON *paths, const char *message, const runt
         const char *parts[4] = {said, said == NULL || said[0] == 0 ? message : "",
                                 said == NULL || said[0] == 0 ? ": " : ", ", path};
         char *longer = kind == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? NULL
-                       : is_unseen                               ? runtime_catalog_copy(said)
-                                                                 : runtime_cache_text(parts, 4);
+                       : is_unseen                               ? spisor_copy_text(said)
+                                                                 : spisor_joined_text(parts, 4);
         spisor_memory_release(path);
         spisor_memory_release(said);
         said = longer;
@@ -411,8 +411,8 @@ static cJSON *written_locked(const entry_loader *loader, const cJSON *changes, c
 static cJSON *not_written(const entry_loader *loader) {
     const char *message_parts[2] = {"this host writes no entry for the application ", loader->application};
     const char *fix_parts[3] = {"start ", loader->label, " through the command the loader requested"};
-    char *message = runtime_cache_text(message_parts, 2);
-    char *fix = runtime_cache_text(fix_parts, 3);
+    char *message = spisor_joined_text(message_parts, 2);
+    char *fix = spisor_joined_text(fix_parts, 3);
     cJSON *answer = message == NULL || fix == NULL ? NULL : cJSON_CreateObject();
     if (answer != NULL && (cJSON_AddFalseToObject(answer, "written") == NULL ||
                            cJSON_AddStringToObject(answer, "message", message) == NULL ||
@@ -450,13 +450,13 @@ static int read_loader(const cJSON *places, const cJSON *loader, entry_loader *r
 static char *with_issue(char *message, const cJSON *issue) {
     const char *parts[6] = {message, " (", runtime_json_text(issue, "path"), ": ",
                             runtime_json_text(issue, "detail"), ")"};
-    char *extended = runtime_cache_text(parts, 6);
+    char *extended = spisor_joined_text(parts, 6);
     spisor_memory_release(message);
     return extended;
 }
 
 static char *issues_message(const cJSON *issues) {
-    char *message = runtime_catalog_copy("the application's facts are unusable");
+    char *message = spisor_copy_text("the application's facts are unusable");
     const cJSON *issue;
     cJSON_ArrayForEach(issue, issues) {
         message = message == NULL ? NULL : with_issue(message, issue);

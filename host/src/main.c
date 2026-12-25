@@ -2,16 +2,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/output.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "host_commands.h"
 #include "host_output.h"
-#include "own_executable.h"
+#include "cli/own_executable.h"
 #include "spisor/json_allocation.h"
 
 #if defined(_WIN32)
-#include "host_arguments.h"
-#include "host_child.h"
+#include "cli/arguments.h"
+#include "cli/child.h"
 #endif
 
 typedef int (*host_command)(int count, char **arguments);
@@ -31,7 +32,7 @@ static const named_command COMMANDS[] = {
 /** Names the first word alone, since what follows a misspelt command may be a secret. */
 static int unknown_command(int count, char **arguments) {
     const char *parts[2] = {"unknown command: ", count == 0 ? "(none)" : arguments[0]};
-    char *message = runtime_cache_text(parts, 2);
+    char *message = spisor_joined_text(parts, 2);
     int code = host_misuse(message == NULL ? "unknown command" : message);
     spisor_memory_release(message);
     return code;
@@ -55,15 +56,15 @@ int host_run_command_line(int count, char **arguments) {
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
-    host_take_errors_silently();
+    cli_take_errors_silently();
     spisor_json_use_library_allocator();
-    host_name_program_by(host_own_executable);
-    char **arguments = host_utf8_arguments(count, wide);
+    host_name_program_by(cli_own_executable);
+    char **arguments = cli_utf8_arguments(count, wide);
     if (arguments == NULL) {
         return host_misuse("an argument is not valid text");
     }
     int code = host_run_command_line(count - 1, arguments + 1);
-    host_free_arguments(arguments, count);
+    cli_free_arguments(arguments, count);
     return code;
 }
 
@@ -71,7 +72,7 @@ int wmain(int count, wchar_t **wide) {
 
 int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
-    host_name_program_by(host_own_executable);
+    host_name_program_by(cli_own_executable);
     return host_run_command_line(count - 1, arguments + 1);
 }
 

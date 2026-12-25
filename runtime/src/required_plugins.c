@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "active_versions.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
 #include "registry.h"
 #include "runtime/cache.h"
@@ -18,7 +18,7 @@ int runtime_plugin_enabled(const cJSON *values, const char *id) {
 
 char *runtime_plugin_enabled_key(const char *id) {
     const char *parts[3] = {"plugins.", id, ".enabled"};
-    return runtime_cache_text(parts, 3);
+    return spisor_joined_text(parts, 3);
 }
 
 typedef enum { PLUGIN_ABSENT, PLUGIN_PRESENT, PLUGIN_UNKNOWN } plugin_presence;
@@ -53,7 +53,7 @@ static plugin_presence presence_of(const char *cache, const cJSON *bundles, cons
 
 static cJSON *refusal_with(const char *id, const char *loader_id, const char *state, const char *fix) {
     const char *parts[5] = {"the plugin ", id, " that ", loader_id, state};
-    return runtime_cache_refusal(parts, 5, fix);
+    return spisor_refusal_json(parts, 5, fix);
 }
 
 static cJSON *not_installed(const char *id, const char *loader_id) {

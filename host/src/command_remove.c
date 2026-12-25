@@ -1,4 +1,5 @@
 #include "host_commands.h"
+#include "cli/output.h"
 #include "host_context.h"
 #include "host_definition.h"
 #include "host_output.h"
@@ -18,12 +19,12 @@ static int remove_host(const host_context *context, const char *id) {
         cJSON_Delete(summary);
         cJSON_Delete(swept);
         cJSON_Delete(removed);
-        return host_refuse(refusal);
+        return cli_refuse(refusal);
     }
     cJSON_AddItemToObject(summary, "swept", swept);
     host_print_json(summary);
     cJSON_Delete(summary);
-    return HOST_EXIT_DONE;
+    return CLI_EXIT_DONE;
 }
 
 int host_command_remove(int count, char **arguments) {
@@ -32,7 +33,7 @@ int host_command_remove(int count, char **arguments) {
     }
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? remove_host(&context, arguments[0]) : host_refuse(refusal);
+    int code = host_open_context(&context, &refusal) ? remove_host(&context, arguments[0]) : cli_refuse(refusal);
     host_close_context(&context);
     return code;
 }

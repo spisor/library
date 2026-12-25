@@ -1,6 +1,7 @@
 #ifndef HOST_TAKEN_COMMANDS_H
 #define HOST_TAKEN_COMMANDS_H
 
+#include "cli/output.h"
 #include "application_choices.h"
 #include "cJSON.h"
 #include "host_context.h"
@@ -14,7 +15,7 @@ cJSON *host_approve_taken_commands(const host_context *context, const cJSON *loa
 
 /**
  * Says on standard error of each name left out of loaders, an install report's rows, what starts it and how it is taken.
- * The exit code: HOST_EXIT_REFUSED when one of asked, the names the user wanted taken, is among them, else HOST_EXIT_DONE.
+ * The exit code: CLI_EXIT_REFUSED when one of asked, the names the user wanted taken, is among them, else CLI_EXIT_DONE.
  */
 int host_report_names_left_out(const cJSON *loaders, const cJSON *asked);
 

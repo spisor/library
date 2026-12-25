@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "catalog_url_host.h"
 #include "ascii.h"
 
@@ -57,18 +57,18 @@ static int in_userinfo_set(unsigned char byte) {
 }
 
 static char *encoded(const char *bytes, size_t length, encode_set in_set) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, "");
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, "");
     for (size_t index = 0; index < length; index++) {
         unsigned char byte = (unsigned char)bytes[index];
         if (in_set(byte)) {
-            runtime_catalog_text_add_escaped_byte(&text, byte);
+            spisor_text_add_escaped_byte(&text, byte);
         } else {
-            runtime_catalog_text_add_character(&text, (char)byte);
+            spisor_text_add_character(&text, (char)byte);
         }
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static int is_slash(char character) {
@@ -150,7 +150,7 @@ static void free_url(parsed_url *url) {
 }
 
 static char *copy_or_null(const char *text) {
-    return text == NULL ? NULL : runtime_catalog_copy(text);
+    return text == NULL ? NULL : spisor_copy_text(text);
 }
 
 static spisor_status allocated(const void *block) {
@@ -160,7 +160,7 @@ static spisor_status allocated(const void *block) {
 static spisor_status copy_path(url_path *to, const url_path *from) {
     spisor_status status = SPISOR_OK;
     for (size_t index = 0; status == SPISOR_OK && index < from->count; index++) {
-        status = push_segment(to, runtime_catalog_copy(from->segments[index]));
+        status = push_segment(to, spisor_copy_text(from->segments[index]));
     }
     return status;
 }
@@ -211,7 +211,7 @@ static spisor_status add_segment(parsed_url *url, char *segment, int ended_by_sl
     }
     if (dots != 0) {
         spisor_memory_release(segment);
-        return ended_by_slash ? SPISOR_OK : push_segment(&url->path, runtime_catalog_copy(""));
+        return ended_by_slash ? SPISOR_OK : push_segment(&url->path, spisor_copy_text(""));
     }
     if (url->scheme == SCHEME_FILE && url->path.count == 0 && is_windows_drive(segment, strlen(segment))) {
         segment[1] = ':';
@@ -242,22 +242,22 @@ static char *userinfo_of(const char *start, const char *end) {
     const char *colon = memchr(start, ':', (size_t)(end - start));
     const char *user_end = colon == NULL ? end : colon;
     char *user = encoded(start, (size_t)(user_end - start), in_userinfo_set);
-    char *password = colon == NULL ? runtime_catalog_copy("")
+    char *password = colon == NULL ? spisor_copy_text("")
                                    : encoded(colon + 1, (size_t)(end - colon - 1), in_userinfo_set);
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
+    spisor_text text;
+    spisor_text_start(&text);
     if (user == NULL || password == NULL) {
         text.failed = 1;
     } else {
-        runtime_catalog_text_add(&text, user);
+        spisor_text_add(&text, user);
         if (password[0] != 0) {
-            runtime_catalog_text_add_character(&text, ':');
-            runtime_catalog_text_add(&text, password);
+            spisor_text_add_character(&text, ':');
+            spisor_text_add(&text, password);
         }
     }
     spisor_memory_release(user);
     spisor_memory_release(password);
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static const char *port_colon(const char *start, const char *end) {
@@ -403,14 +403,14 @@ static spisor_status parse_file_slash(parsed_url *url, const char *at, const par
     }
     if (base != NULL) {
         spisor_memory_release(url->host);
-        url->host = runtime_catalog_copy(base->host);
+        url->host = spisor_copy_text(base->host);
         if (url->host == NULL) {
             return SPISOR_OUT_OF_MEMORY;
         }
         spisor_status status = SPISOR_OK;
         if (!starts_with_windows_drive(at) && base->path.count > 0 &&
             is_normalized_windows_drive(base->path.segments[0])) {
-            status = push_segment(&url->path, runtime_catalog_copy(base->path.segments[0]));
+            status = push_segment(&url->path, spisor_copy_text(base->path.segments[0]));
         }
         if (status != SPISOR_OK) {
             return status;
@@ -421,7 +421,7 @@ static spisor_status parse_file_slash(parsed_url *url, const char *at, const par
 
 static spisor_status parse_file_relative(parsed_url *url, const char *at, const parsed_url *base) {
     spisor_memory_release(url->host);
-    url->host = runtime_catalog_copy(base->host);
+    url->host = spisor_copy_text(base->host);
     url->query = copy_or_null(base->query);
     int copied = url->host != NULL && (base->query == NULL || url->query != NULL);
     spisor_status status = copied ? copy_path(&url->path, &base->path) : SPISOR_OUT_OF_MEMORY;
@@ -442,7 +442,7 @@ static spisor_status parse_file_relative(parsed_url *url, const char *at, const 
 }
 
 static spisor_status parse_file(parsed_url *url, const char *at, const parsed_url *base) {
-    url->host = runtime_catalog_copy("");
+    url->host = spisor_copy_text("");
     if (url->host == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -550,44 +550,44 @@ static spisor_status parse_url(const char *input, const parsed_url *base, parsed
     return parsed;
 }
 
-static void add_path(runtime_catalog_text *text, const url_path *path) {
+static void add_path(spisor_text *text, const url_path *path) {
     for (size_t index = 0; index < path->count; index++) {
-        runtime_catalog_text_add_character(text, '/');
-        runtime_catalog_text_add(text, path->segments[index]);
+        spisor_text_add_character(text, '/');
+        spisor_text_add(text, path->segments[index]);
     }
 }
 
 static char *pathname_of(const parsed_url *url) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, "");
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, "");
     add_path(&text, &url->path);
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static char *href_of(const parsed_url *url) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, url->scheme == SCHEME_FILE ? "file://" : "https://");
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, url->scheme == SCHEME_FILE ? "file://" : "https://");
     if (url->userinfo != NULL) {
-        runtime_catalog_text_add(&text, url->userinfo);
-        runtime_catalog_text_add_character(&text, '@');
+        spisor_text_add(&text, url->userinfo);
+        spisor_text_add_character(&text, '@');
     }
-    runtime_catalog_text_add(&text, url->host);
+    spisor_text_add(&text, url->host);
     if (url->port != NULL) {
-        runtime_catalog_text_add_character(&text, ':');
-        runtime_catalog_text_add(&text, url->port);
+        spisor_text_add_character(&text, ':');
+        spisor_text_add(&text, url->port);
     }
     add_path(&text, &url->path);
     if (url->query != NULL) {
-        runtime_catalog_text_add_character(&text, '?');
-        runtime_catalog_text_add(&text, url->query);
+        spisor_text_add_character(&text, '?');
+        spisor_text_add(&text, url->query);
     }
     if (url->fragment != NULL) {
-        runtime_catalog_text_add_character(&text, '#');
-        runtime_catalog_text_add(&text, url->fragment);
+        spisor_text_add_character(&text, '#');
+        spisor_text_add(&text, url->fragment);
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 /** Whether resolved lies in index's own directory, both hostless: SPISOR_OK, SPISOR_REFUSED, or OUT_OF_MEMORY. */
@@ -636,21 +636,21 @@ spisor_status runtime_catalog_resolve_within_origin(const char *url, const char 
     return status == SPISOR_MALFORMED ? SPISOR_REFUSED : status;
 }
 
-static void add_path_characters(runtime_catalog_text *text, const char *path, int windows) {
+static void add_path_characters(spisor_text *text, const char *path, int windows) {
     for (const char *at = path; *at != 0; at++) {
         int escaped = strchr("%\n\r\t#?", *at) != NULL || (!windows && *at == '\\');
         if (escaped) {
-            runtime_catalog_text_add_escaped_byte(text, (unsigned char)*at);
+            spisor_text_add_escaped_byte(text, (unsigned char)*at);
         } else {
-            runtime_catalog_text_add_character(text, *at);
+            spisor_text_add_character(text, *at);
         }
     }
 }
 
-static void add_unc_location(runtime_catalog_text *text, const char *path) {
+static void add_unc_location(spisor_text *text, const char *path) {
     size_t prefix = strncmp(path, "\\\\?\\UNC\\", 8) == 0 ? 8 : 2;
     const char *host_end = strchr(path + prefix, '\\');
-    runtime_catalog_text_add_bytes(text, path + prefix, (size_t)(host_end - (path + prefix)));
+    spisor_text_add_bytes(text, path + prefix, (size_t)(host_end - (path + prefix)));
     add_path_characters(text, host_end, 1);
 }
 
@@ -666,16 +666,16 @@ spisor_status runtime_catalog_file_url_of_path(int windows, const char *path, ch
     if (unc && is_unc_without_host(path)) {
         return SPISOR_MALFORMED;
     }
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, "file://");
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, "file://");
     if (unc) {
         add_unc_location(&text, path);
     } else {
-        runtime_catalog_text_add(&text, windows ? "/" : "");
+        spisor_text_add(&text, windows ? "/" : "");
         add_path_characters(&text, path, windows);
     }
-    char *written = runtime_catalog_text_finish(&text);
+    char *written = spisor_text_finish(&text);
     if (written == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }

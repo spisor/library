@@ -13,9 +13,9 @@
 #include "boot_hint.h"
 #include "install_run.h"
 #include "boot_resolve.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_semver.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "directory_tree.h"
 #include "prepared_undo.h"
 #include "runtime/fetch.h"
@@ -154,7 +154,7 @@ static int is_fetchable_pin(const char *url) {
 
 static cJSON *refused(const char *message, const char *subject, const char *fix) {
     const char *parts[2] = {message, subject};
-    return runtime_cache_refusal(parts, 2, fix);
+    return spisor_refusal_json(parts, 2, fix);
 }
 
 /** Marks the acquisition out of memory: NULL, which with the mark is no success. */
@@ -222,15 +222,15 @@ static char *staging_folder(const char *cache, const char *version, const char *
 static char *archive_stem(const char *version, const char *platform) {
     int windows = strncmp(platform, "win32-", strlen("win32-")) == 0;
     const char *parts[4] = {"node-v", version, windows ? "-win-" : "-", windows ? platform + strlen("win32-") : platform};
-    return runtime_cache_text(parts, 4);
+    return spisor_joined_text(parts, 4);
 }
 
 static int lay_out(acquisition *runtime, const char *cache, const char *platform) {
     runtime->stem = archive_stem(runtime->version, platform);
     const char *archive_parts[2] = {runtime->stem, runtime->zip ? ZIP_ENDING : TAR_GZ_ENDING};
-    runtime->archive_name = runtime->stem == NULL ? NULL : runtime_cache_text(archive_parts, 2);
+    runtime->archive_name = runtime->stem == NULL ? NULL : spisor_joined_text(archive_parts, 2);
     const char *member_parts[2] = {runtime->stem, runtime->zip ? "/node.exe" : "/bin/node"};
-    runtime->member = runtime->stem == NULL ? NULL : runtime_cache_text(member_parts, 2);
+    runtime->member = runtime->stem == NULL ? NULL : spisor_joined_text(member_parts, 2);
     const char *versions_segments[3] = {cache, "runtimes", RUNTIME_NAME};
     const char *directory_segments[5] = {cache, "runtimes", RUNTIME_NAME, runtime->version, platform};
     runtime->versions = runtime_joined_segments(versions_segments, 3);
@@ -318,7 +318,7 @@ static char *system_tar(int *out_of_memory) {
     char *tar = runtime_joined_segments(segments, 2);
 #else
     int has_usr_tar = spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT;
-    char *tar = runtime_catalog_copy(has_usr_tar ? "/usr/bin/tar" : "/bin/tar");
+    char *tar = spisor_copy_text(has_usr_tar ? "/usr/bin/tar" : "/bin/tar");
 #endif
     spisor_file_presence presence = tar == NULL ? SPISOR_FILE_OUT_OF_MEMORY : spisor_probe_file(tar);
     *out_of_memory = presence == SPISOR_FILE_OUT_OF_MEMORY;
@@ -418,7 +418,7 @@ static cJSON *marker_refusal(acquisition *runtime) {
     spisor_status written = spisor_sha256_file(runtime->staged.executable, executable_hash);
     if (written == SPISOR_OK) {
         const char *parts[4] = {runtime->build.sha256, "\n", executable_hash, "\n"};
-        text = runtime_cache_text(parts, 4);
+        text = spisor_joined_text(parts, 4);
         written = text == NULL ? SPISOR_OUT_OF_MEMORY
                                : spisor_replace_file(runtime->staged.marker, (const uint8_t *)text, strlen(text));
     }
@@ -550,13 +550,13 @@ static cJSON *answer_of(const char *version, const char *executable, int fetched
 static char *unpinned_fix(const node_pin *pin) {
     const char *parts[3] = {"install on a platform the installed hosts pin a Node build for, or put Node ",
                             pin->minimum, " or newer on the PATH"};
-    return runtime_cache_text(parts, 3);
+    return spisor_joined_text(parts, 3);
 }
 
 static cJSON *unpinned_refusal(const node_pin *pin, const char *message, const char *subject) {
     char *fix = unpinned_fix(pin);
     const char *parts[4] = {RUNTIME_NAME " ", pin->pinned, message, subject};
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 4, fix);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 4, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -606,7 +606,7 @@ static char *trimmed(const char *text) {
                           text[length - 1] == '\n')) {
         length--;
     }
-    return runtime_catalog_copy_bytes(text, length);
+    return spisor_copy_bytes(text, length);
 }
 
 /**
@@ -663,7 +663,7 @@ static int record_runtime(const char *cache, const cJSON *answer, int *out_of_me
     char *file = runtime_joined_segments(file_segments, 3);
     char *pretty = spisor_json_stringify_pretty(answer);
     const char *parts[2] = {pretty, "\n"};
-    char *text = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *text = pretty == NULL ? NULL : spisor_joined_text(parts, 2);
     spisor_status recorded = folder == NULL || file == NULL || text == NULL ? SPISOR_OUT_OF_MEMORY
                                                                              : spisor_make_directories(folder);
     if (recorded == SPISOR_OK) {
@@ -715,8 +715,8 @@ static cJSON *disagreeing_refusal(const char *first, const cJSON *first_manifest
                             " pins Node ", second_pin == NULL ? "(none)" : second_pin,
                             ", and every host started on JavaScript runs on one Node"};
     const char *fix_parts[5] = {"install versions of ", first, " and ", second, " that pin the same Node"};
-    char *fix = runtime_cache_text(fix_parts, 5);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 8, fix);
+    char *fix = spisor_joined_text(fix_parts, 5);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 8, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -737,7 +737,7 @@ static void take_pin(const char *cache, const char *host_id, const char *version
     } else if (pins_node(manifest) && *chosen == NULL) {
         *chosen = manifest;
         manifest = NULL;
-        *id = runtime_catalog_copy(host_id);
+        *id = spisor_copy_text(host_id);
         *out_of_memory = *id == NULL;
     }
     cJSON_Delete(manifest);
@@ -853,7 +853,7 @@ static char *recorded_executable(const char *cache, int *out_of_memory) {
     const char *executable = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(recorded, "executable"));
     int out_of_memory_asking = 0;
     int followed = executable != NULL && runtime_is_followed_file(executable, 0, &out_of_memory_asking);
-    char *copy = followed ? runtime_catalog_copy(executable) : NULL;
+    char *copy = followed ? spisor_copy_text(executable) : NULL;
     *out_of_memory = *out_of_memory || out_of_memory_asking || (followed && copy == NULL);
     cJSON_Delete(recorded);
     spisor_memory_release(record);
@@ -868,7 +868,7 @@ char *runtime_javascript_executable(const char *cache, const cJSON *environment,
     }
     cJSON *acquired = acquire_javascript(cache, runtime_platform_key(), environment, refusal);
     const char *found = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acquired, "executable"));
-    executable = found == NULL ? NULL : runtime_catalog_copy(found);
+    executable = found == NULL ? NULL : spisor_copy_text(found);
     if (acquired != NULL && found == NULL) {
         *refusal = refused("the JavaScript runtime acquired again could not be read back under ", cache, CACHE_FIX);
     }

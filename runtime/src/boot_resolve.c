@@ -9,7 +9,7 @@
 #include "cache_folders.h"
 #include "cache_marker.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "identity.h"
 #include "node_json_file.h"
 #include "registry.h"
@@ -20,7 +20,7 @@
 #define WINDOWS_EXECUTABLE_EXTENSION ".exe"
 
 static cJSON *refused(const char *const *parts, size_t count) {
-    return runtime_cache_refusal(parts, count, RUNTIME_REINSTALL_FIX);
+    return spisor_refusal_json(parts, count, RUNTIME_REINSTALL_FIX);
 }
 
 /**
@@ -32,7 +32,7 @@ static char *hinted_version(const char *cache, const char *host_id, cJSON **refu
     cJSON *hint = runtime_read_boot_hint(cache, host_id, &out_of_memory);
     const cJSON *host = cJSON_GetObjectItemCaseSensitive(hint, "host");
     const char *parts[1] = {cJSON_IsString(host) ? host->valuestring : NULL};
-    char *version = parts[0] == NULL ? NULL : runtime_cache_text(parts, 1);
+    char *version = parts[0] == NULL ? NULL : spisor_joined_text(parts, 1);
     cJSON_Delete(hint);
     if (parts[0] == NULL && !out_of_memory && runtime_is_set_usable(cache, refusal)) {
         const char *message[4] = {"no host version is recorded for ", host_id, " in ", cache};
@@ -83,7 +83,7 @@ static int is_verified(const char *host_id, const char *directory, cJSON **refus
 static char *executable_key(const char *host_id, const char *platform) {
     int windows = strncmp(platform, WINDOWS_PLATFORM_PREFIX, strlen(WINDOWS_PLATFORM_PREFIX)) == 0;
     const char *parts[4] = {platform, "/", host_id, windows ? WINDOWS_EXECUTABLE_EXTENSION : ""};
-    return runtime_cache_text(parts, 4);
+    return spisor_joined_text(parts, 4);
 }
 
 static int marker_lists(const char *directory, const char *key, int *out_of_memory) {

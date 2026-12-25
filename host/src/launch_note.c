@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "json_members.h"
 #include "paths.h"
 #include "spisor/allocation.h"
@@ -123,7 +123,7 @@ char *host_told_at_launch(const cJSON *environment, const char *loader_id) {
     const cJSON *line;
     cJSON_ArrayForEach(line, lines) {
         const char *parts[2] = {told == NULL ? "" : told, cJSON_GetStringValue(line)};
-        char *longer = parts[1] == NULL ? NULL : runtime_cache_text(parts, 2);
+        char *longer = parts[1] == NULL ? NULL : spisor_joined_text(parts, 2);
         if (longer != NULL) {
             spisor_memory_release(told);
             told = longer;

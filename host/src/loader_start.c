@@ -1,4 +1,5 @@
 #include "loader_start.h"
+#include "cli/output.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -112,10 +113,10 @@ static void register_again(const host_context *context, const char *id, const ch
                                                                           &declined);
     if (status != SPISOR_OK) {
         cJSON *refusal = host_refusal_json(&declined);
-        host_write(1, "spisor could not register ");
-        host_write(1, id);
-        host_write(1, " again: ");
-        host_print_refusal(refusal);
+        cli_write(1, "spisor could not register ");
+        cli_write(1, id);
+        cli_write(1, " again: ");
+        cli_print_refusal(refusal);
         cJSON_Delete(refusal);
     }
     install->release_register_loader_answer(install->context, &registered);

@@ -8,7 +8,7 @@
 #include "allocation.h"
 #include "boot_resolve.h"
 #include "boot_stub.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "install_run.h"
 #include "json_service.h"
 #include "paths.h"
@@ -93,7 +93,7 @@ cJSON *runtime_boot_place(const char *cache, cJSON **refusal) {
         const char *parts[2] = {"spisor-boot could not be put at ", stub};
         cJSON_Delete(answer);
         answer = NULL;
-        *refusal = copied == SPISOR_OUT_OF_MEMORY ? NULL : runtime_cache_refusal(parts, 2, PLACEMENT_FIX);
+        *refusal = copied == SPISOR_OUT_OF_MEMORY ? NULL : spisor_refusal_json(parts, 2, PLACEMENT_FIX);
     }
     spisor_memory_release(carried);
     spisor_memory_release(stub);

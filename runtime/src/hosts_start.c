@@ -8,7 +8,7 @@
 #include "active_set.h"
 #include "cache_locate.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog.h"
 #include "catalog_answer.h"
 #include "catalog_patterns.h"
@@ -137,7 +137,7 @@ static int is_registered_as_installed(const start_context *context, const cJSON 
     if (!same) {
         const char *parts[4] = {"the last update of ", context->argument.host_id, " is not finished: ",
                                 runtime_json_text(unfinished, "message")};
-        *refusal = runtime_cache_refusal(parts, 4, RUNTIME_MEND_FIX);
+        *refusal = spisor_refusal_json(parts, 4, RUNTIME_MEND_FIX);
     }
     cJSON_Delete(set);
     return same && !out_of_memory;
@@ -645,8 +645,8 @@ static cJSON *misplaced_action_refusal(const char *plugin, const cJSON *describe
     const char *unlisted[2] = {plugin, " is listed in no catalog source as a plugin, so no layer runs its action"};
     const char *fix_parts[3] = {"start the action in the ", own, " layer, as spisor-host action does"};
     const char *unlisted_fix[3] = {"add a catalog source listing ", plugin, ", then run the action again"};
-    char *fix = runtime_cache_text(own == NULL ? unlisted_fix : fix_parts, 3);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(own == NULL ? unlisted : parts, own == NULL ? 2 : 6, fix);
+    char *fix = spisor_joined_text(own == NULL ? unlisted_fix : fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(own == NULL ? unlisted : parts, own == NULL ? 2 : 6, fix);
     spisor_memory_release(fix);
     return refusal;
 }

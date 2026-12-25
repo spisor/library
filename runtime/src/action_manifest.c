@@ -1,7 +1,7 @@
 #include "action_manifest.h"
 
 #include "cache_locate.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "node_json_file.h"
@@ -21,12 +21,12 @@ static cJSON *only(const char *plugin, const char *version) {
 
 static cJSON *not_run_refusal(const char *host_id, const char *plugin) {
     const char *parts[4] = {plugin, " is not among the plugins ", host_id, " runs"};
-    return runtime_cache_refusal(parts, 4, "enable the plugin in the loader's settings and install it, then try again");
+    return spisor_refusal_json(parts, 4, "enable the plugin in the loader's settings and install it, then try again");
 }
 
 static cJSON *unreadable_refusal(const char *plugin, const char *manifest) {
     const char *parts[4] = {"the manifest ", manifest, " cannot be read, which declares the actions of ", plugin};
-    return runtime_cache_refusal(parts, 4, RUNTIME_REINSTALL_FIX);
+    return spisor_refusal_json(parts, 4, RUNTIME_REINSTALL_FIX);
 }
 
 cJSON *runtime_manifest_among(const char *cache, const cJSON *plugins, const char *host_id, const char *plugin,

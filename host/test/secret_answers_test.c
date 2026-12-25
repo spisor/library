@@ -11,7 +11,7 @@
 #include "check.h"
 #include "pause.h"
 #include "secret_answers.h"
-#include "secret_question.h"
+#include "cli/secret_question.h"
 #include "spisor/allocation.h"
 
 /**
@@ -114,7 +114,7 @@ static double milliseconds_now(void) {
 #include "monotonic_clock.h"
 
 static double milliseconds_now(void) {
-    return runtime_monotonic_milliseconds();
+    return spisor_monotonic_milliseconds();
 }
 #endif
 
@@ -412,9 +412,9 @@ static pid_t ask_in_a_child(const pseudoterminal *opened, const char *expected) 
     if (child == 0) {
         char *answer = NULL;
         setsid();
-        host_terminal terminal = {opened->path, opened->path};
-        host_secret_outcome outcome = host_ask_secret(QUESTION, &terminal, 0, &answer);
-        _exit(outcome == HOST_SECRET_GIVEN && strcmp(answer, expected) == 0 ? 0 : 3);
+        cli_terminal terminal = {opened->path, opened->path};
+        cli_secret_outcome outcome = cli_ask_secret(QUESTION, &terminal, 0, &answer);
+        _exit(outcome == CLI_SECRET_GIVEN && strcmp(answer, expected) == 0 ? 0 : 3);
     }
     return child;
 }
@@ -681,9 +681,9 @@ static void shows_typing_again_when_a_signal_ends_the_question(size_t index) {
 
 static void asks_nothing_without_a_terminal(size_t index) {
     (void)index;
-    host_terminal terminal = {"/dev/null", "/dev/null"};
+    cli_terminal terminal = {"/dev/null", "/dev/null"};
     char *answer = NULL;
-    CHECK(host_ask_secret(QUESTION, &terminal, 0, &answer) == HOST_SECRET_NO_TERMINAL && answer == NULL);
+    CHECK(cli_ask_secret(QUESTION, &terminal, 0, &answer) == CLI_SECRET_NO_TERMINAL && answer == NULL);
 }
 
 /** Waits CASE_SECONDS for the process of a case; whether it ended by itself with status. */

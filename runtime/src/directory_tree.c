@@ -342,7 +342,7 @@ runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *b
                      met_a_file_being_deleted(error, status);
         return exists ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = runtime_write_all(handle, bytes, length);
+    int written = spisor_write_all(handle, bytes, length);
     int closed = CloseHandle(handle) != 0;
     if (!written || !closed) {
         DeleteFileW(wide);
@@ -516,7 +516,7 @@ runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *b
     if (descriptor < 0) {
         return errno == EEXIST ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = runtime_write_all(descriptor, bytes, length);
+    int written = spisor_write_all(descriptor, bytes, length);
     int closed = close(descriptor) == 0;
     if (!written || !closed) {
         unlink(path);

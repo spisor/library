@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "front_door_listing.h"
 #include "json_members.h"
 
@@ -44,7 +44,7 @@ static const cJSON *known_size(const cJSON *known, const char *id) {
 }
 
 static int warn(cJSON *warnings, const char *const *parts, size_t count) {
-    char *warning = runtime_cache_text(parts, count);
+    char *warning = spisor_joined_text(parts, count);
     int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
     spisor_memory_release(warning);
     return added;

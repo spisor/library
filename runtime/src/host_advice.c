@@ -7,9 +7,9 @@
 #include "ascii.h"
 #include "cache_folders.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_semver.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "host_path.h"
 #include "install_run.h"
 #include "json_members.h"
@@ -103,7 +103,7 @@ static int names_program(const char *text, const char *at) {
  *
  * @implNote On Windows as PowerShell reads it, where a path in quotes alone is a text and no program.
  */
-static void add_program(runtime_catalog_text *text, const char *executable) {
+static void add_program(spisor_text *text, const char *executable) {
     int is_plain = strpbrk(executable, " &()'`$;,!%^") == NULL;
 #if defined(_WIN32)
     const char *before = is_plain ? "" : "& \"";
@@ -112,9 +112,9 @@ static void add_program(runtime_catalog_text *text, const char *executable) {
     const char *before = is_plain ? "" : "'";
     const char *after = before;
 #endif
-    runtime_catalog_text_add(text, before);
-    runtime_catalog_text_add(text, executable);
-    runtime_catalog_text_add(text, after);
+    spisor_text_add(text, before);
+    spisor_text_add(text, executable);
+    spisor_text_add(text, after);
 }
 
 int runtime_names_host(const char *fix) {
@@ -127,24 +127,24 @@ int runtime_names_host(const char *fix) {
 }
 
 char *runtime_named_fix(const char *fix, const char *executable) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
+    spisor_text text;
+    spisor_text_start(&text);
     for (const char *at = fix; *at != 0; at++) {
         if (names_program(fix, at)) {
             add_program(&text, executable);
             at += strlen(RUNTIME_ECOSYSTEM_HOST_ID) - 1;
         } else {
-            runtime_catalog_text_add_character(&text, *at);
+            spisor_text_add_character(&text, *at);
         }
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 char *runtime_runnable_mend_fix(const char *cache) {
     int out_of_memory = 0;
     char *executable = runtime_host_to_name(cache, &out_of_memory);
     char *fix = out_of_memory        ? NULL
-                : executable == NULL ? runtime_catalog_copy(RUNTIME_RELEASE_FIX)
+                : executable == NULL ? spisor_copy_text(RUNTIME_RELEASE_FIX)
                                      : runtime_named_fix(RUNTIME_MEND_FIX, executable);
     spisor_memory_release(executable);
     return fix;

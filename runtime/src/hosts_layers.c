@@ -5,7 +5,7 @@
 
 #include "boot.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog.h"
 #include "config.h"
 #include "front_door_choices.h"
@@ -20,7 +20,7 @@
 
 char *runtime_language_host_id(const char *language) {
     const char *parts[2] = {language, "-host"};
-    return runtime_cache_text(parts, 2);
+    return spisor_joined_text(parts, 2);
 }
 
 const cJSON *runtime_language_host_item(const cJSON *catalog, const char *language, int *out_of_memory) {
@@ -37,8 +37,8 @@ cJSON *runtime_unhosted_language_refusal(const char *language) {
     const char *parts[5] = {"plugins written in ", language, " have no host: no catalog source lists ", id,
                             ", the language-host item that runs them"};
     const char *fix_parts[4] = {"add a catalog source listing ", id, ", or disable the plugins written in ", language};
-    char *fix = id == NULL ? NULL : runtime_cache_text(fix_parts, 4);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 5, fix);
+    char *fix = id == NULL ? NULL : spisor_joined_text(fix_parts, 4);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 5, fix);
     spisor_memory_release(fix);
     spisor_memory_release(id);
     return refusal;
@@ -51,7 +51,7 @@ cJSON *runtime_layer_hint(const char *cache, const char *layer_id, cJSON **refus
     if (read != NULL && runtime_json_text(hint, "host") == NULL) {
         const char *parts[5] = {"no ", layer_id, " version is recorded in ", cache,
                                 ", which runs the plugins the loader's settings enable"};
-        *refusal = runtime_cache_refusal(parts, 5, RUNTIME_REINSTALL_FIX);
+        *refusal = spisor_refusal_json(parts, 5, RUNTIME_REINSTALL_FIX);
         cJSON_Delete(hint);
         hint = NULL;
     }
@@ -86,7 +86,7 @@ int runtime_names_plugin_in(const cJSON *catalog, const cJSON *plugins, const ch
 
 char *runtime_run_identity(const char *host_id, const char *language, const char *front_door) {
     const char *parts[3] = {host_id, ".", language};
-    return runtime_cache_text(parts, front_door == NULL || strcmp(front_door, language) == 0 ? 1 : 3);
+    return spisor_joined_text(parts, front_door == NULL || strcmp(front_door, language) == 0 ? 1 : 3);
 }
 
 /** spisor-host's settings values, NULL when it is not registered usably, and NULL with *out_of_memory set when memory runs out. */
@@ -137,8 +137,8 @@ static cJSON *doorless_refusal(const char *plugin) {
     const char *parts[2] = {plugin, ", the first plugin the loader requires, is listed in no catalog source as a "
                                     "plugin, so no language can hold the loader's front door"};
     const char *fix_parts[3] = {"add a catalog source listing ", plugin, ", then install the loader again"};
-    char *fix = runtime_cache_text(fix_parts, 3);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 2, fix);
+    char *fix = spisor_joined_text(fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 2, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -147,7 +147,7 @@ static cJSON *doorless_refusal(const char *plugin) {
 static cJSON *two_doors_refusal(const char *first, const char *second) {
     const char *parts[5] = {"the loader requires no plugin, and the plugins its settings enable are written in ",
                             first, " and ", second, ", so no one language holds its front door"};
-    return runtime_cache_refusal(parts, 5, "require the plugin that holds the front door in the loader's standard, or "
+    return spisor_refusal_json(parts, 5, "require the plugin that holds the front door in the loader's standard, or "
                                            "enable plugins of one language only, then install the loader again");
 }
 

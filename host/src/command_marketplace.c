@@ -3,13 +3,14 @@
 #include <string.h>
 #include <time.h>
 
+#include "cli/output.h"
 #include "catalog_time.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "definition_support.h"
 #include "host_commands.h"
 #include "host_context.h"
-#include "host_options.h"
+#include "cli/options.h"
 #include "host_output.h"
 #include "host_service.h"
 #include "identity_naula.h"
@@ -25,7 +26,7 @@
 
 static cJSON *refusal_naming(const char *first, const char *second, const char *fix) {
     const char *parts[2] = {first, second};
-    return runtime_cache_refusal(parts, 2, fix);
+    return spisor_refusal_json(parts, 2, fix);
 }
 
 static cJSON *read_list(const char *path, cJSON **refusal) {
@@ -128,7 +129,7 @@ static cJSON *built_copy(const build_inputs *inputs, cJSON **skipped, cJSON **re
 static int write_copy(const cJSON *copy, const char *path) {
     char *pretty = spisor_json_stringify_pretty(copy);
     const char *parts[2] = {pretty, "\n"};
-    char *text = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *text = pretty == NULL ? NULL : spisor_joined_text(parts, 2);
     const char *parent_segments[2] = {path, ".."};
     char *parent = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, parent_segments, 2);
     int written = text != NULL && parent != NULL && spisor_make_directories(parent) == SPISOR_OK &&
@@ -142,28 +143,28 @@ static int write_copy(const cJSON *copy, const char *path) {
 static void print_skipped(const cJSON *skipped) {
     const cJSON *row;
     cJSON_ArrayForEach(row, skipped) {
-        char *id = host_printable(host_text(row, "id"));
-        char *reason = host_printable(host_text(row, "reason"));
-        host_write(1, "skipped ");
-        host_write(1, id == NULL ? "" : id);
-        host_write(1, ": ");
-        host_write(1, reason == NULL ? "" : reason);
-        host_write(1, "\n");
+        char *id = cli_printable(host_text(row, "id"));
+        char *reason = cli_printable(host_text(row, "reason"));
+        cli_write(1, "skipped ");
+        cli_write(1, id == NULL ? "" : id);
+        cli_write(1, ": ");
+        cli_write(1, reason == NULL ? "" : reason);
+        cli_write(1, "\n");
         spisor_memory_release(reason);
         spisor_memory_release(id);
     }
 }
 
 static int print_wrote(const char *path, const cJSON *copy) {
-    char *safe_path = host_printable(path);
+    char *safe_path = cli_printable(path);
     char count[32];
     snprintf(count, sizeof count, " listing %d entries\n",
              cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(copy, "entries")));
-    host_write(0, "wrote ");
-    host_write(0, safe_path == NULL ? "" : safe_path);
-    host_write(0, count);
+    cli_write(0, "wrote ");
+    cli_write(0, safe_path == NULL ? "" : safe_path);
+    cli_write(0, count);
     spisor_memory_release(safe_path);
-    return HOST_EXIT_DONE;
+    return CLI_EXIT_DONE;
 }
 
 /** Whether both paths name one file as written, made absolute and normalised first; a link to it is not seen through. */
@@ -271,9 +272,9 @@ static int build_into(const build_paths *paths) {
     } else {
         copy = built_and_written(paths, &skipped, &refusal);
     }
-    int code = HOST_EXIT_DONE;
+    int code = CLI_EXIT_DONE;
     if (copy == NULL) {
-        code = host_refuse_printably(refusal);
+        code = cli_refuse_printably(refusal);
     } else {
         code = print_wrote(paths->out, copy);
         print_skipped(skipped);
@@ -285,21 +286,21 @@ static int build_into(const build_paths *paths) {
 
 /** marketplace build: the generated copy of the marketplace list at --list, written to --out. */
 int host_command_marketplace_build(int count, char **arguments) {
-    host_option options[4] = {{"list", NULL}, {"out", NULL}, {"token-env", NULL}, {"token-host", NULL}};
+    cli_option options[4] = {{"list", NULL}, {"out", NULL}, {"token-env", NULL}, {"token-host", NULL}};
     char *problem = NULL;
-    int code = HOST_EXIT_DONE;
-    if (!host_parse_options(count, arguments, options, 4, NULL, &problem)) {
+    int code = CLI_EXIT_DONE;
+    if (!cli_parse_options(count, arguments, options, 4, NULL, &problem)) {
         code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
-    } else if (host_last_value(&options[0]) == NULL || host_last_value(&options[1]) == NULL) {
+    } else if (cli_last_value(&options[0]) == NULL || cli_last_value(&options[1]) == NULL) {
         code = host_misuse("--list <path> and --out <path> are both required");
-    } else if (host_last_value(&options[2]) != NULL && host_last_value(&options[3]) == NULL) {
+    } else if (cli_last_value(&options[2]) != NULL && cli_last_value(&options[3]) == NULL) {
         code = host_misuse("--token-env needs --token-host <host>: github.com for places on GitHub, or the instance host");
     } else {
-        build_paths paths = {host_last_value(&options[0]), host_last_value(&options[1]), host_last_value(&options[2]),
-                             host_last_value(&options[3])};
+        build_paths paths = {cli_last_value(&options[0]), cli_last_value(&options[1]), cli_last_value(&options[2]),
+                             cli_last_value(&options[3])};
         code = build_into(&paths);
     }
     spisor_memory_release(problem);
-    host_free_options(options, 4);
+    cli_free_options(options, 4);
     return code;
 }

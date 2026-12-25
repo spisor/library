@@ -7,7 +7,7 @@
 
 #include "boot_hint.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "host_references.h"
 #include "install_holds.h"
 #include "install_run.h"
@@ -19,7 +19,7 @@
 
 static int add_reference(cJSON *referenced, const char *id, const char *version) {
     const char *parts[3] = {id, "@", version};
-    char *name = runtime_cache_text(parts, 3);
+    char *name = spisor_joined_text(parts, 3);
     int added = name != NULL && (cJSON_GetObjectItemCaseSensitive(referenced, name) != NULL ||
                                  cJSON_AddTrueToObject(referenced, name) != NULL);
     spisor_memory_release(name);

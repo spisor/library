@@ -5,7 +5,7 @@
 
 #include "boot_hint.h"
 #include "boot_resolve.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "host_references.h"
 #include "hosts_lock.h"
@@ -116,7 +116,7 @@ static char *recorded_host(const char *cache, const char *host_id, const char *g
     cJSON *hint = given == NULL ? runtime_read_boot_hint(cache, host_id, out_of_memory) : NULL;
     const char *recorded = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hint, "host"));
     const char *parts[1] = {given != NULL ? given : recorded};
-    char *copy = parts[0] == NULL ? NULL : runtime_cache_text(parts, 1);
+    char *copy = parts[0] == NULL ? NULL : spisor_joined_text(parts, 1);
     *out_of_memory = *out_of_memory || (parts[0] != NULL && copy == NULL);
     cJSON_Delete(hint);
     return copy;

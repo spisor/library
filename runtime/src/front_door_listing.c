@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "download/fetch.h"
 #include "json_members.h"
 
@@ -11,7 +11,7 @@
 
 /** The JSON a GET of the url the parts make answers with a 2xx, or NULL. */
 static cJSON *answered_json(const char *const *parts, size_t count, unsigned deadline_milliseconds) {
-    char *url = runtime_cache_text(parts, count);
+    char *url = spisor_joined_text(parts, count);
     download_request request;
     download_answer answer;
     cJSON *json = NULL;

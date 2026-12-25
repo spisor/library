@@ -8,10 +8,10 @@
 #include "cache_folders.h"
 #include "cache_marker.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog.h"
 #include "catalog_source.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "config.h"
 #include "definition_support.h"
 #include "directory_tree.h"
@@ -239,7 +239,7 @@ static spisor_status record_file(const char *path, const char *key, cJSON *hashe
 /** The key of name below prefix, with / separators as a marker records it; NULL when memory runs out. */
 static char *key_below(const char *prefix, const char *name) {
     const char *parts[3] = {prefix, "/", name};
-    return prefix == NULL ? runtime_catalog_copy(name) : runtime_cache_text(parts, 3);
+    return prefix == NULL ? spisor_copy_text(name) : spisor_joined_text(parts, 3);
 }
 
 /** Copies the folder from into to, recording each file under its key below prefix, NULL for the folder itself. */

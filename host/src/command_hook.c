@@ -1,6 +1,7 @@
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "cli/output.h"
+#include "refusal_json.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
@@ -16,7 +17,7 @@ static int answer(const char *loader_id, const char *event, cJSON **refusal) {
         cJSON *quoted = cJSON_CreateString(event);
         char *printed = quoted == NULL ? NULL : cJSON_PrintUnformatted(quoted);
         const char *parts[3] = {"the hook event ", printed == NULL ? event : printed, " is not one this host answers"};
-        *refusal = runtime_cache_refusal(parts, 3, "run the hook with one of: " SESSION_START ", " TOLD_AT_LAUNCH);
+        *refusal = spisor_refusal_json(parts, 3, "run the hook with one of: " SESSION_START ", " TOLD_AT_LAUNCH);
         cJSON_free(printed);
         cJSON_Delete(quoted);
         return 0;
@@ -64,8 +65,8 @@ int host_command_hook(int count, char **arguments) {
     }
     cJSON *refusal = NULL;
     if (!(is_told ? print_told(arguments[0], arguments[2], &refusal) : answer(arguments[0], arguments[1], &refusal))) {
-        host_print_refusal(refusal);
+        cli_print_refusal(refusal);
         cJSON_Delete(refusal);
     }
-    return HOST_EXIT_DONE;
+    return CLI_EXIT_DONE;
 }

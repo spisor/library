@@ -1,4 +1,5 @@
 #include "install_warning_report.h"
+#include "cli/output.h"
 #include "allocation.h"
 
 #include <stdio.h>
@@ -105,17 +106,17 @@ static cJSON *manifest_at(const char *path, int *out_of_memory) {
 }
 
 static void print_line(const char *plugin_id, const char *subject, const char *detail) {
-    char *safe_plugin = host_printable(plugin_id == NULL ? "" : plugin_id);
-    char *safe_subject = subject == NULL ? NULL : host_printable(subject);
-    host_write(1, "warning: ");
-    host_write(1, safe_plugin == NULL ? "" : safe_plugin);
-    host_write(1, ": ");
+    char *safe_plugin = cli_printable(plugin_id == NULL ? "" : plugin_id);
+    char *safe_subject = subject == NULL ? NULL : cli_printable(subject);
+    cli_write(1, "warning: ");
+    cli_write(1, safe_plugin == NULL ? "" : safe_plugin);
+    cli_write(1, ": ");
     if (safe_subject != NULL) {
-        host_write(1, safe_subject);
-        host_write(1, ": ");
+        cli_write(1, safe_subject);
+        cli_write(1, ": ");
     }
-    host_write(1, detail);
-    host_write(1, "\n");
+    cli_write(1, detail);
+    cli_write(1, "\n");
     spisor_memory_release(safe_subject);
     spisor_memory_release(safe_plugin);
 }

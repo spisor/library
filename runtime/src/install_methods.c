@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "install.h"
 #include "install_support.h"
 #include "json_service.h"
@@ -87,7 +87,7 @@ int runtime_install_operate(const cJSON *places, const char *method_name, const 
     const runtime_install_method *method = runtime_install_method_named(method_name);
     if (method == NULL) {
         const char *parts[3] = {"this runtime has no ", method_name, " install method built in"};
-        *refusal = runtime_cache_refusal(parts, 3, "choose another method, or use the package manager yourself");
+        *refusal = spisor_refusal_json(parts, 3, "choose another method, or use the package manager yourself");
         return 0;
     }
     return method->operate(places, operation, mapped, refusal);

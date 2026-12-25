@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_time.h"
 #include "definition_support.h"
 #include "file_times.h"
@@ -52,7 +52,7 @@ static const char *state_of(const runtime_host_run *run) {
 
 /** Refuses with the message `parts` join, so a plugin's detail is never cut short. */
 static spisor_status refuse_joined(spisor_refusal *refusal, const char *const *parts, size_t count, const char *fix) {
-    char *message = runtime_cache_text(parts, count);
+    char *message = spisor_joined_text(parts, count);
     spisor_status status = message == NULL ? SPISOR_OUT_OF_MEMORY
                                            : spisor_refuse_as(refusal, SPISOR_REFUSED, message, fix);
     spisor_memory_release(message);
@@ -131,8 +131,8 @@ static spisor_status publish_not_started(const runtime_host_run *run, const weiv
     const char *parts[3] = {plugin_id, " is enabled but did not start: ",
                             has_detail ? outcome->detail : "it is not running"};
     const char *fix_parts[2] = {"fix or disable ", plugin_id};
-    char *refused = runtime_cache_text(parts, 3);
-    char *fix = refused == NULL ? NULL : runtime_cache_text(fix_parts, 2);
+    char *refused = spisor_joined_text(parts, 3);
+    char *fix = refused == NULL ? NULL : spisor_joined_text(fix_parts, 2);
     spisor_status status = fix == NULL ? SPISOR_OUT_OF_MEMORY : publish(run, NULL, NULL, refused, fix, refusal);
     spisor_memory_release(fix);
     spisor_memory_release(refused);
@@ -221,7 +221,7 @@ static void log_warning(const runtime_host_run *run, int64_t now, const char *co
     if (!runtime_catalog_format_time((double)now, at) || runtime_scopes_host(&host) != SPISOR_OK) {
         return;
     }
-    message = runtime_cache_text(parts, count);
+    message = spisor_joined_text(parts, count);
     memset(&entry, 0, sizeof entry);
     entry.home = runtime_json_text(member(run->started, "identity"), "home");
     entry.portable = runtime_json_text(member(run->started, "places"), "portable");
@@ -266,7 +266,7 @@ static int keep_unstarted(runtime_host_run *run, const weivel_standard_host_outc
         if (own != NULL && strcmp(outcome->manifest, own) == 0 && outcome->state != WEIVEL_STANDARD_HOST_ACTIVATED &&
             outcome->detail != NULL && outcome->detail[0] != '\0') {
             const char *parts[3] = {runtime_json_text(plugin, "id"), " did not start: ", outcome->detail};
-            run->unstarted = runtime_cache_text(parts, 3);
+            run->unstarted = spisor_joined_text(parts, 3);
             return run->unstarted != NULL;
         }
     }

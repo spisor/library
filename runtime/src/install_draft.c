@@ -6,7 +6,7 @@
 #include "allocation.h"
 #include "boot_hint.h"
 #include "cache_marker.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "hosts_lock.h"
 #include "directory_tree.h"
 #include "install_entries.h"
@@ -120,8 +120,8 @@ static int report_pin(runtime_install_run *run, const char *id, const char *pin)
                             ", which the catalog does not list and which is not installed"};
     const char *fix_parts[3] = {"take plugins.", id,
                                 ".pin out of the settings or set it to a version the catalog lists, then try again"};
-    char *message = runtime_cache_text(parts, 5);
-    char *fix = runtime_cache_text(fix_parts, 3);
+    char *message = spisor_joined_text(parts, 5);
+    char *fix = spisor_joined_text(fix_parts, 3);
     int reported = message != NULL && fix != NULL && runtime_install_report_unavailable(run->report, id, message, fix);
     spisor_memory_release(fix);
     spisor_memory_release(message);
@@ -230,7 +230,7 @@ static int is_whole(runtime_install_run *run) {
         }
         const char *parts[4] = {item->string, "@", runtime_json_text(item, "version"),
                                 " is gone or changed since it was stored"};
-        char *message = out_of_memory ? NULL : runtime_cache_text(parts, 4);
+        char *message = out_of_memory ? NULL : spisor_joined_text(parts, 4);
         int reported = message != NULL &&
                        runtime_install_report_unavailable(run->report, item->string, message, "install again");
         spisor_memory_release(message);
