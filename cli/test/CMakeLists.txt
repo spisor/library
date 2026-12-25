@@ -13,3 +13,9 @@ target_compile_definitions(cli_program_test PRIVATE ORCHARD_PATH="$<TARGET_FILE:
 spisor_strict_warnings(cli_program_test)
 add_dependencies(cli_program_test orchard)
 add_test(NAME cli_program_test COMMAND cli_program_test)
+
+add_executable(cli_answer_test answer_test.c $<TARGET_OBJECTS:spisor_cli_objects>)
+target_include_directories(cli_answer_test PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(cli_answer_test PRIVATE spisor_library spisor_allocator_counting naula)
+spisor_strict_warnings(cli_answer_test)
+add_test(NAME cli_answer_test COMMAND cli_answer_test)

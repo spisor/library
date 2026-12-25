@@ -5,7 +5,12 @@
 #include <string.h>
 
 #if !defined(_WIN32)
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
 #endif
 
 #include "check.h"
@@ -61,5 +66,47 @@ static inline void expect_run(const char *words, int code, const char *said) {
         check_failures++;
     }
 }
+
+#if !defined(_WIN32)
+/**
+ * Runs orchard with words, variable set unless NULL, with its output a terminal of its own that is width columns wide, and
+ * expects it to answer done having shown said there.
+ */
+static inline void expect_run_in_a_terminal(const char *words, const char *variable, unsigned short width,
+                                            const char *said) {
+    char command[4096];
+    char shown[8192];
+    size_t length = 0;
+    struct winsize size = {24, width, 0, 0};
+    snprintf(command, sizeof command, "exec env TERM=xterm %s \"%s\" %s", variable == NULL ? "" : variable, ORCHARD_PATH,
+             words);
+    int controller = posix_openpt(O_RDWR | O_NOCTTY);
+    CHECK(controller >= 0 && grantpt(controller) == 0 && unlockpt(controller) == 0);
+    int terminal = open(ptsname(controller), O_RDWR | O_NOCTTY);
+    CHECK(terminal >= 0 && ioctl(terminal, TIOCSWINSZ, &size) == 0);
+    pid_t child = fork();
+    if (child == 0) {
+        unsetenv("NO_COLOR");
+        dup2(terminal, STDOUT_FILENO);
+        close(terminal);
+        close(controller);
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        _exit(127);
+    }
+    int status = -1;
+    CHECK(child > 0 && waitpid(child, &status, 0) == child);
+    CHECK(fcntl(controller, F_SETFL, O_NONBLOCK) == 0);
+    for (ssize_t got; length < sizeof shown - 1 &&
+                      (got = read(controller, shown + length, sizeof shown - 1 - length)) > 0;) {
+        length += (size_t)got;
+    }
+    shown[length] = 0;
+    close(terminal);
+    close(controller);
+    drop_carriage_returns(shown);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    check_text(shown, said, words);
+}
+#endif
 
 #endif
