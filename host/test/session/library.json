@@ -1,11 +1,8 @@
 {
   "importName": "session-numbers",
   "version": "1.0.0",
+  "describedBy": "session_numbers_contracts",
   "contracts": [
-    {
-      "capability": "session.numbers",
-      "revision": 1,
-      "description": "session_numbers_definition_description"
-    }
+    { "capability": "session.numbers", "revision": 1 }
   ]
 }

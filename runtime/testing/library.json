@@ -1,18 +1,8 @@
 {
   "importName": "runtime-testing",
   "version": "0.1.0",
+  "describedBy": "runtime_testing_contracts",
   "services": [
-    {
-      "id": "runtime.testing",
-      "revision": 1,
-      "description": "runtime_testing_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_testing_definition_of",
-          "kind": "definition"
-        }
-      ]
-    }
+    { "id": "runtime.testing", "revision": 1, "kind": "definition" }
   ]
 }

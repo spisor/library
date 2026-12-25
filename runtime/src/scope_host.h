@@ -26,7 +26,8 @@ typedef struct runtime_scope_host {
 
 /**
  * A copy of a runtime_scope_host its holder owns, freed with runtime_scope_host_free, with the `start` of the host's
- * session, the toISOString time its begin read, which names the session's log files.
+ * session, the toISOString time its begin read, which names the session's log files, and, while `holds_contracts` is 1, a hold
+ * of what runtime's own text says (own_contracts.h), by which a scope describes the services it lists.
  */
 typedef struct runtime_owned_scope_host {
     char *home;
@@ -37,6 +38,7 @@ typedef struct runtime_owned_scope_host {
     uint32_t force_file_store;
     uint32_t no_color;
     char start[RUNTIME_CATALOG_TIME_SIZE];
+    int holds_contracts;
 } runtime_owned_scope_host;
 
 /**

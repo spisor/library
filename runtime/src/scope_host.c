@@ -5,6 +5,7 @@
 #include "allocation.h"
 #include "file_times.h"
 #include "log_writer.h"
+#include "own_contracts.h"
 #include "paths.h"
 #include "thread.h"
 
@@ -21,6 +22,9 @@ void runtime_scope_host_free(runtime_owned_scope_host *copy) {
     spisor_memory_release(copy->cache);
     spisor_memory_release(copy->secrets_file);
     cJSON_Delete(copy->names);
+    if (copy->holds_contracts) {
+        runtime_own_contracts_release();
+    }
     memset(copy, 0, sizeof *copy);
 }
 
@@ -28,8 +32,13 @@ static char *copy_optional(const char *text) {
     return text == NULL ? NULL : spisor_memory_duplicate_text(text);
 }
 
-/** A copy of `host` into an empty `copy`, `start` naming its session; 0, with `copy` left empty, out of memory. */
-static int copy_host(const runtime_scope_host *host, const char *start, runtime_owned_scope_host *copy) {
+/** A copy of `host` into an empty `copy`, `start` naming its session; `copy` is left empty unless the answer is OK. */
+static spisor_status copy_host(const runtime_scope_host *host, const char *start, runtime_owned_scope_host *copy) {
+    spisor_status held = runtime_own_contracts_hold();
+    if (held != SPISOR_OK) {
+        return held;
+    }
+    copy->holds_contracts = 1;
     copy->home = spisor_memory_duplicate_text(host->home);
     copy->portable = copy_optional(host->portable);
     copy->cache = spisor_memory_duplicate_text(host->cache);
@@ -41,9 +50,9 @@ static int copy_host(const runtime_scope_host *host, const char *start, runtime_
     if (copy->home == NULL || copy->cache == NULL || copy->secrets_file == NULL ||
         (host->portable != NULL && copy->portable == NULL) || (host->names != NULL && copy->names == NULL)) {
         runtime_scope_host_free(copy);
-        return 0;
+        return SPISOR_OUT_OF_MEMORY;
     }
-    return 1;
+    return SPISOR_OK;
 }
 
 static runtime_scope_host borrowed(const runtime_owned_scope_host *owned) {
@@ -69,8 +78,9 @@ static spisor_status replace_started(const runtime_scope_host *host, const char 
     runtime_owned_scope_host fresh;
     runtime_owned_scope_host replaced;
     memset(&fresh, 0, sizeof fresh);
-    if (!copy_host(host, start, &fresh)) {
-        return SPISOR_OUT_OF_MEMORY;
+    spisor_status status = copy_host(host, start, &fresh);
+    if (status != SPISOR_OK) {
+        return status;
     }
     spisor_mutex_lock(&host_lock);
     replaced = started;
@@ -121,7 +131,7 @@ spisor_status runtime_scopes_host(runtime_owned_scope_host *copy) {
     spisor_mutex_lock(&host_lock);
     if (started.home != NULL) {
         host = borrowed(&started);
-        status = copy_host(&host, started.start, copy) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+        status = copy_host(&host, started.start, copy);
     }
     spisor_mutex_unlock(&host_lock);
     return status;

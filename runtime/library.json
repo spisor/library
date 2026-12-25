@@ -1,331 +1,37 @@
 {
   "importName": "runtime",
   "version": "0.5.1",
+  "describedBy": "runtime_contracts",
   "services": [
-    {
-      "id": "paths",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_paths_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_paths_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "identity",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_identity_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_identity_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "marketplace",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_marketplace_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_marketplace_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "places",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_places_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_places_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "config",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_config_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_config_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "settings",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_settings_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_settings_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "log",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_log_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_log_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "secrets",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_secrets_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_secrets_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "registry",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_registry_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_registry_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "changes",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_changes_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_changes_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "commands",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_commands_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_commands_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "install",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_install_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_install_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "fetch",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_fetch_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_fetch_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "catalog",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_catalog_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_catalog_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "cache",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_cache_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_cache_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "updates",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_updates_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_updates_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "boot",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_boot_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_boot_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "processes",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_processes_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_processes_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "hosts",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_hosts_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_hosts_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "loader",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_loader_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_loader_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "detect",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_detect_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_detect_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "lists",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_lists_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_lists_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "ui",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_ui_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_ui_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "weivel.host",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_standard_host_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_standard_host_definition_of",
-          "kind": "definition"
-        }
-      ]
-    },
-    {
-      "id": "weivel.scope",
-      "revision": 1,
-      "hostOnly": true,
-      "description": "runtime_standard_scope_definition_description",
-      "functions": [
-        {
-          "name": "definition",
-          "symbol": "runtime_standard_scope_definition_of",
-          "kind": "definition"
-        }
-      ]
-    }
+    { "id": "paths", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "identity", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "marketplace", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "places", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "config", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "settings", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "log", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "secrets", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "registry", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "changes", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "commands", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "install", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "fetch", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "catalog", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "cache", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "updates", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "boot", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "processes", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "hosts", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "loader", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "detect", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "lists", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "ui", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "weivel.host", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "weivel.scope", "revision": 1, "hostOnly": true, "kind": "definition" }
+  ],
+  "madeAtRunTime": [
+    { "id": "spisor.http", "revision": 1 },
+    { "id": "spisor.routes", "revision": 1 },
+    { "id": "spisor.session", "revision": 1 }
   ]
 }

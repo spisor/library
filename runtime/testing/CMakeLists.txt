@@ -16,7 +16,7 @@ target_link_libraries(runtime_testing PRIVATE runtime_testing_objects spisor_lib
     ${runtime_secret_store_libraries} ${runtime_path_entry_libraries} ${runtime_loopback_port_libraries})
 runtime_link_naula(runtime_testing)
 set_target_properties(runtime_testing PROPERTIES C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
-set(runtime_testing_exports runtime_testing_definition_of runtime_testing_definition_description)
+set(runtime_testing_exports runtime_testing_definition_of runtime_testing_contracts)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     string(JOIN "; " runtime_testing_export_names ${runtime_testing_exports})
     set(runtime_testing_version_script ${CMAKE_CURRENT_BINARY_DIR}/runtime_testing.map)
@@ -34,18 +34,14 @@ elseif(APPLE)
 endif()
 spisor_strict_warnings(runtime_testing)
 
-weivel_describe(runtime_testing
+weivel_contract(runtime_testing runtime.testing DEFINITION runtime_testing_definition
+    ANSWERED_BY runtime_testing_definition_of
     HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/definition.h
         ${PROJECT_SOURCE_DIR}/include/runtime/environment.h ${PROJECT_SOURCE_DIR}/include/runtime/item_version.h
         ${PROJECT_SOURCE_DIR}/include/runtime/boot.h ${CMAKE_CURRENT_SOURCE_DIR}/include/runtime_testing/home.h
-    PREFIX runtime_testing_described_
-    EXPORT RUNTIME_TESTING_API
-    STATUS spisor_status
-    REFUSAL spisor_refusal
-    VALUE spisor_value
-    TREE spisor_value_tree
-    SERVICE runtime_testing_definition SYMBOL runtime_testing_definition_description
-        ANSWERED_BY runtime_testing_definition_of)
+    ${spisor_contract_roles})
+weivel_carry_contracts(runtime_testing FUNCTION runtime_testing_contracts
+    EXPORT RUNTIME_TESTING_API INCLUDE include/runtime_testing/home.h)
 
 set(runtime_declaration_path ${PROJECT_SOURCE_DIR}/runtime/library.json)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${runtime_declaration_path})
