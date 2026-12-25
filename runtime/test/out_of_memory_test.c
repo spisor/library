@@ -22,6 +22,7 @@
 #include "spisor/json_allocation.h"
 #include "runtime/cache.h"
 #include "runtime/catalog.h"
+#include "changes.h"
 #include "runtime/changes.h"
 #include "runtime/commands.h"
 #include "runtime/config.h"
@@ -608,6 +609,86 @@ static spisor_status reverse_a_change(void) {
     return status;
 }
 
+#define ENTRY_HOST "changer"
+
+static void entry_path(char *path, size_t capacity, const char *relative) {
+    snprintf(path, capacity, "%s/entries/" ENTRY_HOST "/%s", place.state, relative);
+}
+
+static void record_an_entry_file(const char *relative) {
+    char path[1300];
+    entry_path(path, sizeof path, relative);
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "file");
+    cJSON_AddStringToObject(change, "path", path);
+    cJSON_AddStringToObject(change, "content", "of the version before");
+    CHECK(runtime_changes_apply(place.state, ENTRY_HOST, change).answer == RUNTIME_CHANGES_RECORDED);
+    cJSON_Delete(change);
+}
+
+/** An entry of a version before: a file the next one rewrites, one it no longer has, and one the user changed since. */
+static void an_earlier_entry(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    record_an_entry_file("kept.txt");
+    record_an_entry_file("gone.txt");
+    record_an_entry_file("mine.txt");
+    write_text(folder, "mine.txt", "of the user");
+}
+
+static spisor_status settle_an_entry(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    char root[1300];
+    char kept[1300];
+    char added[1300];
+    runtime_change files[2] = {SPISOR_INIT(runtime_change), SPISOR_INIT(runtime_change)};
+    const runtime_settled_change settled[2] = {{&files[0]}, {&files[1]}};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "");
+    entry_path(kept, sizeof kept, "kept.txt");
+    entry_path(added, sizeof added, "added.txt");
+    files[0].kind = files[1].kind = RUNTIME_CHANGE_KIND_FILE;
+    files[0].path = kept;
+    files[1].path = added;
+    files[0].content = files[1].content = "of this version";
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    argument.changes = settled;
+    argument.change_count = 2;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    if (status == SPISOR_OK && answer.left_count != 1) {
+        status = SPISOR_REFUSED;
+    }
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static int entry_file_is(const char *relative, const char *content) {
+    char path[1300];
+    size_t length = 0;
+    entry_path(path, sizeof path, relative);
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    int is_same = bytes == NULL ? content == NULL
+                                : content != NULL && length == strlen(content) && memcmp(bytes, content, length) == 0;
+    spisor_memory_release(bytes);
+    return is_same;
+}
+
+/** Whether a settle left the entry of the version before whole, or the new one, never a part of each. */
+static int settled_whole_or_not_at_all(void) {
+    int is_before = entry_file_is("kept.txt", "of the version before") && entry_file_is("added.txt", NULL) &&
+                    entry_file_is("gone.txt", "of the version before");
+    int is_after = entry_file_is("kept.txt", "of this version") && entry_file_is("added.txt", "of this version");
+    return (is_before || is_after) && entry_file_is("mine.txt", "of the user");
+}
+
 /**
  * Whether host's registration holds at most `count` applied changes.
  *
@@ -1185,6 +1266,7 @@ static void every_service_but_commands(void) {
     every_failure_answers_out_of_memory("changes' apply after settling", apply_after_settling,
                                         settled_and_changed_nothing);
     every_failure_answers_out_of_memory("changes' reverse", reverse_a_change, NULL);
+    every_failure_after_preparing("changes' settle", settle_an_entry, an_earlier_entry, settled_whole_or_not_at_all);
     every_failure_answers_out_of_memory("lists' plugins", list_plugins, NULL);
     every_failure_answers_out_of_memory("lists' applications", list_applications, NULL);
     every_failure_answers_out_of_memory("marketplace's remember", remember_a_name, remembered_nothing);
