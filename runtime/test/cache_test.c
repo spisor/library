@@ -1011,7 +1011,7 @@ static void it_sweeps_nothing_while_what_is_in_use_cannot_be_told(void) {
 static void it_sweeps_nothing_and_keeps_the_record_a_newer_version_wrote(void) {
     char newer[128];
     snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %d, \"uses\": [\"a@1.0.0\"]}", (int)current_process_id());
-    static const char *const records[] = {"bundles/runs/claude-code/5.json", "bundles/installs/5.json", "bundles/claude-code.json"};
+    static const char *const records[] = {"bundles/runs/some-host/5.json", "bundles/installs/5.json", "bundles/some-host.json"};
     for (size_t index = 0; index < sizeof records / sizeof records[0]; index++) {
         start_cache("sweep-newer");
         installed_bundle("a", "1.0.0", 1);

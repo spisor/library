@@ -51,8 +51,7 @@ static void install_refusal_world(host_world *world, const http_fixture *server)
     list_fetcher(world, KEPT, NEEDED(RUNTIME_HTTP_SERVICE), "", server);
     list_fetcher(world, LATER, NEEDED(RUNTIME_HTTP_SERVICE), "\"contracts\": {\"" RUNTIME_HTTP_SERVICE "\": 2}, ", server);
     list_fetcher(world, INSIDER, NEEDED_BESIDE_HTTP(HOST_ONLY_SERVICE), "", server);
-    list_file(base, catalog_item(base, "forebay-library", "library", NULL, "0.1.2"), "forebay-library", "0.1.2",
-              "package.json", "{\"version\": \"0.1.2\"}", 1);
+    list_hinted_library(base);
     list_staged_c_host(base);
     write_catalog(base);
     CHECK(world_install(world, NULL, world->bin) == 0);
