@@ -29,7 +29,8 @@ static const cli_word WORDS[] = {
      "--name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>] "
      "[--accept-number <account>=<number>,...] [--accept-at <place>,...]",
      "installs what a catalog lists, or one plugin by its name", host_command_install, NULL, 0},
-    {"status", NULL, "says which hosts there are, what is installed and what is damaged", host_command_status, NULL, 0},
+    {"status", "[--json]", "says which hosts there are, what is installed and what is damaged",
+     host_command_status, NULL, 0},
     {"update", NULL, "moves everything to the newest set the catalog lists", host_command_update, NULL, 0},
     {"remove", "<host-id>", "takes a host out and undoes its changes", host_command_remove, NULL, 0},
     {"open", "<loader-id> [-- arguments for the application | words]...",

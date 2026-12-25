@@ -1,5 +1,6 @@
 #if !defined(_WIN32)
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
+#define _DARWIN_C_SOURCE
 #endif
 
 #include "orchard_run.h"
@@ -9,6 +10,7 @@
     "usage: orchard <command>\n"                                                                                     \
     "\n"                                                                                                              \
     "  trees  counts the trees that are named\n"                                                                      \
+    "  list   lists the trees\n"                                                                                       \
     "  start  starts a program, orchard itself without one\n"                                                         \
     "  fruit  what is done with the fruit\n"                                                                          \
     "\n"                                                                                                              \
@@ -76,7 +78,36 @@ static void help_after_an_argument_belongs_to_the_command(void) {
     expect_run("start \"" ORCHARD_PATH "\" fruit --help", 0, FRUIT_HELP);
 }
 
+#define LISTED_JSON "{\n  \"apple\": \"ripe\",\n  \"an old pear tree behind the house\": \"fallen\"\n}\n"
+
+static void a_program_that_reads_the_answer_gets_json(void) {
+    expect_run("list", 0, LISTED_JSON);
+    expect_run("list --json", 0, LISTED_JSON);
+}
+
+#if !defined(_WIN32)
+static void a_person_gets_a_table_as_wide_as_the_terminal(void) {
+    expect_run_in_a_terminal("list", NULL, 30,
+                             "\x1b[1mTree\x1b[0m                    \x1b[1mState\x1b[0m\n"
+                             "apple                   \x1b[32mripe\x1b[0m\n"
+                             "an old pear tree be...  \x1b[31mfallen\x1b[0m\n");
+    expect_run_in_a_terminal("list --json", NULL, 30, LISTED_JSON);
+}
+
+static void no_colour_is_shown_where_none_is_wanted(void) {
+    static const char plain[] =
+        "Tree                    State\napple                   ripe\nan old pear tree be...  fallen\n";
+    expect_run_in_a_terminal("list", "NO_COLOR=1", 30, plain);
+    expect_run_in_a_terminal("list", "TERM=dumb", 30, plain);
+}
+#endif
+
 int main(void) {
+    a_program_that_reads_the_answer_gets_json();
+#if !defined(_WIN32)
+    a_person_gets_a_table_as_wide_as_the_terminal();
+    no_colour_is_shown_where_none_is_wanted();
+#endif
     a_misspelt_word_and_a_secret_after_it_are_never_printed();
     no_word_is_misused_and_shows_the_words();
     help_says_what_there_is_and_how_each_word_is_used();

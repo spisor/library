@@ -71,6 +71,74 @@ static void checks_every_host_for_updates_and_updates_an_application_through_its
     finish_world(&world);
 }
 
+/** Whether one line of text holds each part, in their order. */
+static int has_line_with(const char *text, const char *first, const char *second, const char *third) {
+    const char *parts[3] = {first, second, third};
+    for (const char *line = text; line != NULL && *line != 0; line = strchr(line, '\n')) {
+        line += *line == '\n';
+        const char *end = strchr(line, '\n');
+        const char *at = line;
+        int held = 0;
+        while (held < 3 && at != NULL && (at = strstr(at, parts[held])) != NULL && (end == NULL || at < end)) {
+            at += strlen(parts[held++]);
+        }
+        if (held == 3) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Runs status, with one argument unless it is NULL, with standard output taken for a terminal that shows no colour. */
+static int run_status_for_a_person(host_world *world, program *run, const char *argument) {
+    const char *arguments[] = {"status", argument, NULL};
+    world->terminal_attached = 1;
+    world->terminal = "dumb";
+    return run_command(world, run, arguments);
+}
+
+static void a_person_gets_tables_of_the_status_and_json_when_asked_for(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "status-person", 0);
+    program run;
+    CHECK(run_status_for_a_person(&world, &run, NULL) == 0);
+    CHECK(has_line_with(run.out, "Host", "Version", "State"));
+    CHECK(has_line_with(run.out, LOADER_ID, "1.0.0", "ok"));
+    CHECK(has_line_with(run.out, "Installed", "Kind", "Version"));
+    CHECK(has_line_with(run.out, "runtime", "library", "0.1.0"));
+    CHECK(strchr(run.out, '{') == NULL);
+    program asked;
+    CHECK(run_status_for_a_person(&world, &asked, "--json") == 0);
+    cJSON *status = parsed(asked.out);
+    CHECK(lists_host(status, LOADER_ID));
+    program piped;
+    world.terminal_attached = 0;
+    const char *arguments[] = {"status", NULL};
+    CHECK(run_command(&world, &piped, arguments) == 0);
+    check_text(piped.out, asked.out, "the same JSON without a terminal");
+    cJSON_Delete(status);
+    program_free(&piped);
+    program_free(&asked);
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void a_damaged_item_is_marked_and_refused_in_both_forms(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "status-damaged", 0);
+    write_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0/host.json", "damaged");
+    program shown;
+    CHECK(run_status_for_a_person(&world, &shown, NULL) == 1);
+    CHECK(has_line_with(shown.out, LOADER_ID, "1.0.0", "damaged"));
+    expect_contains(shown.err, "fix: ", "with the fix");
+    program json;
+    CHECK(run_status_for_a_person(&world, &json, "--json") == 1);
+    check_text(json.err, shown.err, "the same refusal");
+    program_free(&json);
+    program_free(&shown);
+    finish_world(&world);
+}
+
 #define ENTRY_APPLICATION "sample"
 
 static cJSON *application_with_entry(void) {
@@ -238,6 +306,8 @@ int main(void) {
     guard_user_path(&guard);
     a_misspelt_command_prints_neither_itself_nor_the_secret_after_it();
     reports_every_registered_host_and_what_the_cache_holds();
+    a_person_gets_tables_of_the_status_and_json_when_asked_for();
+    a_damaged_item_is_marked_and_refused_in_both_forms();
     checks_every_host_for_updates_and_updates_an_application_through_its_recorded_method();
     an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_longer_has();
     removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs();

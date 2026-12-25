@@ -1396,10 +1396,20 @@ escaped; the command takes no `--catalog` or `--plugin`.
 ## The command line library
 
 `cli/` holds what a program written in C needs for its command line, linked into it as the CMake target `spisor_cli`:
-options, output and refusals, questions and secrets, the terminal it runs in, and the programs it starts. `spisor-host`,
+words and options, answers and refusals, questions and secrets, the terminal it runs in, and the programs it starts. `spisor-host`,
 `spisor-boot` and `stage-bundle` are linked with it. It needs `spisor_library` and nothing of `runtime`, and it names no
 host: a program says once who it is, with `cli_speak_for` (`cli/output.h`). `cli/test/orchard.c`, a program of an invented
-name, is linked from its every object without `runtime`, so what needs more does not build. Its headers are included as
+name, is linked from its every object without `runtime`, so what needs more does not build.
+
+- **Words** (`cli/words.h`): a table of words with a line of help each, and words below a word. `--help` in place of a word
+  or right after one says what there is. A word that is not there is refused without repeating it or what follows, since
+  either may be a secret.
+- **Answers** (`cli/answer.h`): a table for a person, cut to the terminal's width and with no colour where `NO_COLOR`, a dumb
+  terminal or no terminal asks for none; JSON where standard output is no terminal or `--json` is given. `spisor-host status`
+  answers this way.
+- **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
+
+Its headers are included as
 `cli/<name>.h` and are offered to no other repository yet.
 
 ## Path vectors

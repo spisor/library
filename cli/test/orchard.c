@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "cli/answer.h"
 #include "cli/arguments.h"
 #include "cli/child.h"
 #include "cli/options.h"
@@ -65,6 +66,29 @@ static int start(int count, char **arguments) {
     return code;
 }
 
+static int list(int count, char **arguments) {
+    static const char *const heads[] = {"Tree", "State"};
+    int json_asked = cli_take_json_option(&count, arguments);
+    if (count > 0) {
+        return cli_misuse("list takes no argument but --json");
+    }
+    if (!cli_answers_a_person(json_asked)) {
+        cJSON *trees = cJSON_Parse("{\"apple\": \"ripe\", \"an old pear tree behind the house\": \"fallen\"}");
+        cli_print_json(trees);
+        cJSON_Delete(trees);
+        return CLI_EXIT_DONE;
+    }
+    const cli_cell apple[] = {{"apple", CLI_LOOK_PLAIN}, {"ripe", CLI_LOOK_GOOD}};
+    const cli_cell pear[] = {{"an old pear tree behind the house", CLI_LOOK_PLAIN}, {"fallen", CLI_LOOK_BAD}};
+    cli_table table;
+    cli_start_table(&table, heads, 2);
+    cli_add_row(&table, apple);
+    cli_add_row(&table, pear);
+    int code = cli_print_table(&table) ? CLI_EXIT_DONE : cli_refuse(NULL);
+    cli_free_table(&table);
+    return code;
+}
+
 static int press(int count, char **arguments) {
     (void)arguments;
     return count == 0 ? CLI_EXIT_DONE : cli_misuse("press takes no arguments");
@@ -77,6 +101,7 @@ static const cli_word FRUIT[] = {
 
 static const cli_word WORDS[] = {
     {"trees", "--tree <name>...", "counts the trees that are named", count_trees, NULL, 0},
+    {"list", "[--json]", "lists the trees", list, NULL, 0},
     {"start", "[<program>]\n<program> <argument>...", "starts a program, orchard itself without one", start, NULL, 0},
     {"fruit", NULL, "what is done with the fruit", NULL, FRUIT, sizeof FRUIT / sizeof *FRUIT},
 };
