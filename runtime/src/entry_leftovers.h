@@ -6,7 +6,7 @@
 #include "cJSON.h"
 
 /** Why the user finds something of an earlier entry still there, and what to do about it. */
-#define RUNTIME_LEFT_STUCK_REASON "it could not be deleted"
+#define RUNTIME_LEFT_STUCK_REASON "it, or something put there after it, could not be deleted"
 #define RUNTIME_LEFT_STUCK_FIX "close the programs that use it, then "
 #define RUNTIME_LEFT_CHANGED_REASON "you changed it, or put something into it, since it was written"
 #define RUNTIME_LEFT_CHANGED_FIX "move it to another folder or delete it, then "
@@ -25,8 +25,9 @@ typedef struct runtime_entry_leftovers {
 /**
  * Fills *found with what `host` recorded at or beneath `root`, the folder of its entry, and `changes`, the entry as it
  * is declared now, no longer holds. A file the user changed since, a folder that holds one or anything no record
- * names, and what lies behind a link are among the changed. The caller holds runtime_hosts_lock and has applied
- * changes; 0 when memory ran out.
+ * names, and what lies behind a link are among the changed. A member of a JSON file and a profile line are the host's
+ * own there and are taken out, whatever else the file holds by then. The caller holds runtime_hosts_lock and has
+ * applied changes; 0 when memory ran out.
  *
  * @implNote Only the entry's own folder is looked at, since the host's plugins record changes under the same id and
  * nothing tells theirs from the entry's anywhere else.
