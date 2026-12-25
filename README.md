@@ -138,7 +138,7 @@ check a library's host load test runs to prove weivel/c's host refuses one servi
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.4.0, each service one
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.5.0, each service one
 function of kind `definition` and its `description`, `runtime_<service>_definition_description`, or for a standard
 service `weivel.<name>` the getter `runtime_standard_<name>_definition_of` and its `_description`, and a test keeps
 it complete against the headers; another loads the built `runtime` through `weivel/c`'s host, which checks every
@@ -189,7 +189,28 @@ off the include path.
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
-| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `session` (`include/runtime/session.h`): `providers_of` |
+| `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `spisor.http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `spisor.session` (`include/runtime/session.h`): `providers_of` |
+
+Every one of these services is `hostOnly`: a host that loads the library gets it, and no plugin does. A plugin that needs one is
+refused with `needs "install", which is not offered`, and reaches runtime through its own scope alone.
+
+A file runtime keeps states its `format`; one that states none is of format 1 (`runtime/src/kept_format.h`). A file of any other
+format was written by a newer version beside this one, and is neither read, written over nor deleted: secrets, the registry, the
+record of what is in use, and a host's versions. Whoever needs what it holds is refused, naming the file, and nothing is swept
+from the cache while such a record stands.
+
+A record of a running process, who holds a run, that it is ready, what it runs and what an install keeps, begins with a head that
+is frozen for good: `format`, `pid`, `started` (`runtime/src/record_head.h`). So every version can tell whether the writer of a
+newer record still runs, and one function judges it for a launch, a repair, the end of a layer, a wait, a sweep and an install:
+
+- while it runs, an older launch beside it refuses, names what helps, starts neither the application nor a layer, and ends
+  nothing; an older window that is already open leaves the session to the newer one;
+- once it is gone, or where the record names no process, it is stale like one of this version, and is written over or deleted
+  where a stale one is; so are a session's wire record and list, which name none, while no layer of that loader is a newer one's. That is the
+  one exception to never deleting a newer version's file.
+
+A launch never starts an application whose front door is missing: told of no address, it would send every prompt to its own
+service, whatever the user chose.
 
 25 services, 121 operations.
 
@@ -296,7 +317,7 @@ connection rather than answered without its provider and without a word. A run n
 stays while a layer importing from it runs, so in an ordinary close the importer leaves first and an application opened
 again before the exporter left joins that one.
 
-A plugin learns which others its session was to run from its scope's `session` (`include/runtime/session.h`), since the
+A plugin learns which others its session was to run from its scope's `spisor.session` (`include/runtime/session.h`), since the
 host hands it only the ones that are there. `providers_of` names every plugin that provides a capability or a service,
 with its state as the call finds it and the reason the window was told. Which there are belongs to the session and not
 to a run of it, since a front door that is replaced reads settings the user may have changed beside an open window. A
@@ -369,7 +390,8 @@ crossings the front door recorded. A layer that belongs to the session no more i
 so a layer that came too late for the front door that runs is left out, and launch names its plugins on stderr and that
 they run once every window of the loader is closed. Layers run on for a few seconds after the last window, so a launch
 that finds the session held by no other forms it anew when a layer came too late for it or is away. A layer that runs but has not said so lately, as after the machine
-slept, is given 3 seconds to say it. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
+slept, is given 3 seconds to say it, and one that is leaving 10 to end its plugins, which then does not count against the
+time the layers have to start. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
 before that is left out as above, and so is one whose program cannot be started, named with why and what to do. One that
 is not ready 10 seconds after its own start is late (`host/src/session_hanging.h`): the window opens without it and says
 so, it goes on starting, uncounted, and joins once it is ready, which the window says too. So several slow ones are
@@ -386,8 +408,11 @@ started again. A window waits as long for a layer another window is starting aga
 one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch
 refused for it names the folder of the plugins' logs. A layer that is stuck cannot notice that nobody holds it, so a
 launch that fails, is interrupted or closes ends what is still starting once no other window is in the session, with its
-record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A window opened
-right after the last one closed takes up to 5 seconds more, until the front door that still runs has left.
+record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A layer nobody
+holds has its holders name nobody and then ends its plugins; where the window closes meanwhile, it waits up to 10 seconds
+for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody. A
+window opened right after the last one closed takes up to 5 seconds more, until the front door that still runs has left,
+and as long as a plugin of that session takes to end, at most 10 seconds.
 
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
 it forms or joins the session as launch does, holds it for a process it did not start, and looks after it as launch does
@@ -541,7 +566,7 @@ starts shares, so none of them opens a console window. A headless install refuse
 
 `started` takes every plugin's outcome, and a plugin that was refused or failed is left out while the run carries on
 with the rest, as the archived host quarantined one; an ACTION run whose own plugin was not activated is told to
-`finished` as a failure by the program. A SERVE run then publishes to the ready record of its identity that it is
+`finished` as a failure by the program, and the user reads the plugin's own reason in its place. A SERVE run then publishes to the ready record of its identity that it is
 ready when every plugin activated, and otherwise a refusal naming the first that did not. Before that, once its start
 is planned, a SERVE run that is not in-process publishes that it is planned, and any run whose plan imports waits in its
 start for each layer it imports from to be ready, so the program finds that layer listening when it connects; that
@@ -619,7 +644,7 @@ paths, log's `write` and secrets' `set` and `remove` without calling them, and t
 the open, the release and each operation of all four definitions; `scope_threads_test` calls a scope from two threads at
 once.
 
-Beside the four, a scope answers its plugin `session`, told of with the session above, and `http`
+Beside the four, a scope answers its plugin `spisor.session`, told of with the session above, and `spisor.http`
 (`include/runtime/http.h`), made for that plugin alone and handed over with runtime's description of it, so a host program in any language binds it; no library
 declares it and no function answers it. It sends a plugin's HTTPS requests, and its plain http ones to this machine,
 through intisy/download, the one client every request in runtime takes. `open` refuses, before anything is sent, a url
@@ -660,7 +685,7 @@ chunk left untaken holds its transfer no longer than the request's deadline or i
 cut off, so a plugin cannot keep threads and connections past its own limits. The scope's release ends every transfer
 still running; a response the plugin still holds keeps a reference to the scope, answers every read REFUSED, and is
 freed whole at its own release. Every operation of every service a scope answers, config, secrets, paths, log,
-`session` and `http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
+`spisor.session` and `spisor.http` alike, counts itself into the scope and out again, and the scope's release, once it has ended every transfer,
 waits until every call already running has left before it frees anything; a call started after the release began
 answers REFUSED. Every answer and refusal such an operation fills with storage holds a reference on the scope, and its
 release drops it, so the scope and the definitions its answers are released through live until the last answer is
@@ -671,7 +696,7 @@ the internet, `scope_endpoints_test` holds the member and plain http rules again
 and `out_of_memory_scope_test` fails every allocation of a refused `open` and of a scope opened, read through and
 released.
 
-Three things a plugin says where its user lists a url, and `http` answers what it needs for the second. **Every origin
+Three things a plugin says where its user lists a url, and `spisor.http` answers what it needs for the second. **Every origin
 listed receives the key the plugin has for it, and every request.** **`travels_in_clear`** answers for one url whether
 other devices in the user's network can read what is sent there, key included, which holds for plain http to a private
 address alone, and `clear_note` answers what the user is told of such a url. **A server on this machine is written
@@ -703,15 +728,20 @@ to the secrets store and must be text. A file edited by hand is not checked, so 
 reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
 choices or shape a manifest's check would refuse is refused as malformed.
 
-**A setting declared `remembered` is told from one that was never set once it is lost**, as when its file is deleted, for a
-plugin to which the difference matters. The same function notes that it holds something, anything but null or a list or record
-of nothing but such, as `remembered.<plugin>.<setting>` in the ecosystem settings of the layer the value is in: whoever shares
-the value shares the note, and the note is in another file. It is written before the value and taken away once nothing is held
-any more, so a write cut short leaves a loss the user is told of, never one nobody notices. A set that reaches such a setting
-is refused whole while a file it reads for this is damaged. A launch notes the front door's setting it reads, however it was
-stored, and warns of its loss. While the note stands and nothing is held, or the note cannot be read, `config`'s `note` says so
-to whoever shows the setting and `session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged
-file for one that has words of its own for it. A caller of `config` that hands no declarations keeps no note.
+**A setting declared `remembered` is told from one that was never set once it is lost**, as when its file is deleted,
+for a plugin to which the difference matters. The same function notes that it holds something, anything but null or a
+list or record of nothing but such, as `remembered.<plugin>.<setting>` in the ecosystem settings of each layer that
+holds it, whatever the other one holds: whoever shares the value shares the note, and the note is in another file. It is
+written before the value and taken away once nothing is held any more, so a write cut short leaves a loss the user is
+told of, never one nobody notices. A set that reaches such a setting is refused whole while a file it reads for this is
+damaged. A launch notes the front door's setting it reads, however it was stored, and warns of its loss. While a layer's
+note stands and that layer holds nothing, or the note cannot be read, `config`'s `note` says so to whoever shows the
+setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged file for
+one that has words of its own for it. Where only the application's own value is lost, the portable one applies and the
+plugin is answered it; a launch and `note` tell the user so, `is_lost` too. A caller of `config` that hands no
+declarations keeps no note. A manifest is refused that declares `remembered` as anything but true or false, on a secret,
+on a setting with a default, which would hide the loss, on a setting that holds an access target among others, or on two
+settings of which one lies in the other.
 
 A host opens a screen by calling `ui.plan` in rounds, answering the calls each names through its own engine, and
 `ui.render` once a plan names none; `ui.plan` refuses a seventeenth round, so a screen whose bindings chain deeper
@@ -795,7 +825,7 @@ to the catalog item's `ready`, so an interface offers it before the plugin is fe
 
 A setting's declaration takes `"advanced": true` for one few users ever need, which an interface shows below the others.
 
-An address to add that no request could go to is refused first, as `http` would refuse it. A change of an access setting
+An address to add that no request could go to is refused first, as `spisor.http` would refuse it. A change of an access setting
 needs the user's word for the very address: `action_reach` answers what a run would let the
 plugin reach, or no longer reach, and changes nothing; the interface shows it and hands it back as `approved_reach`, and
 `run_action` refuses such a change without it, or with another. `spisor-host action` asks on a terminal, and takes
