@@ -3,7 +3,6 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "text_builder.h"
 #include "change_kinds.h"
 #include "changes.h"
 #include "directory_tree.h"
@@ -12,20 +11,8 @@
 #include "host_path.h"
 #include "registry.h"
 #include "spisor/file.h"
+#include "text_builder.h"
 #include "text_copy.h"
-
-#define STUCK_MESSAGE "what a version before put into the entry could not be taken back: "
-#define STUCK_FIX "close the programs that use it, then " RUNTIME_REINSTALL_FIX
-#define CHANGED_MESSAGE "a version before put this into the entry and you changed it since, so it was left: "
-#define CHANGED_FIX "move it to another folder or delete it, then " RUNTIME_REINSTALL_FIX
-
-/** What only a version before declared: the changes to take back, and the paths the user changed since. */
-typedef struct leftovers {
-    double *sequences;
-    size_t count;
-    cJSON *paths;
-    cJSON *changed;
-} leftovers;
 
 /** Whether path is root or lies beneath it; 0 with *out_of_memory set when memory runs out. */
 static int is_within(const char *root, const char *path, int *out_of_memory) {
@@ -125,11 +112,11 @@ static int holds_other_bytes(const char *path, const char *written, int *out_of_
     return !*out_of_memory && (written == NULL || strcmp(written, digest) != 0);
 }
 
-/** Whether what record names is no longer as the host left it, or a link now stands in its path beneath state. */
-static int is_changed(const char *state, const cJSON *records, const cJSON *record, int *out_of_memory) {
+/** Whether what record names is no longer as the host left it, or a link now stands in its path beneath trusted. */
+static int is_changed(const char *trusted, const cJSON *records, const cJSON *record, int *out_of_memory) {
     const char *kind = runtime_json_text(record, "kind");
     const char *path = runtime_json_text(record, "path");
-    if (is_through_a_link(state, path, out_of_memory) || *out_of_memory) {
+    if (is_through_a_link(trusted, path, out_of_memory) || *out_of_memory) {
         return !*out_of_memory;
     }
     return kind != NULL && strcmp(kind, "file") == 0
@@ -157,22 +144,37 @@ static int add_path(cJSON *paths, const char *path) {
     return 1;
 }
 
-static void free_leftovers(leftovers *found) {
+void runtime_free_entry_leftovers(runtime_entry_leftovers *found) {
     cJSON_Delete(found->changed);
     cJSON_Delete(found->paths);
     spisor_memory_release(found->sequences);
+    memset(found, 0, sizeof *found);
 }
 
-/** Sorts one record of the loader's into found: 0 when memory runs out. */
-static int sort_leftover(const char *state, const char *root, const cJSON *changes, const cJSON *records,
-                         const cJSON *record, int among_changed, leftovers *found) {
+/**
+ * The folder above which no link is asked about: the state place for a root in it, else the folder that holds the
+ * root, freed; NULL when memory runs out.
+ */
+static char *trusted_folder(const char *state, const char *root) {
+    int out_of_memory = 0;
+    int is_in_state = is_within(state, root, &out_of_memory);
+    size_t length = strlen(root);
+    while (length > 0 && !spisor_is_host_separator(root[length - 1])) {
+        length--;
+    }
+    return out_of_memory ? NULL : is_in_state ? spisor_copy_text(state) : spisor_copy_bytes(root, length);
+}
+
+/** Sorts one record of the host's into found: 0 when memory runs out. */
+static int sort_leftover(const char *trusted, const char *root, const cJSON *changes, const cJSON *records,
+                         const cJSON *record, int among_changed, runtime_entry_leftovers *found) {
     int out_of_memory = 0;
     const char *path = runtime_json_text(record, "path");
     if (!is_leftover(root, changes, record, &out_of_memory)) {
         return !out_of_memory;
     }
     if (among_changed) {
-        return is_changed(state, records, record, &out_of_memory) ? add_path(found->changed, path) : !out_of_memory;
+        return is_changed(trusted, records, record, &out_of_memory) ? add_path(found->changed, path) : !out_of_memory;
     }
     if (holds_one_of(path, found->changed, &out_of_memory) || out_of_memory) {
         return !out_of_memory;
@@ -181,19 +183,9 @@ static int sort_leftover(const char *state, const char *root, const cJSON *chang
     return add_path(found->paths, path);
 }
 
-/**
- * Fills found from the loader's stored record, the changed files first, so that a folder holding one is left with it;
- * 0 when memory runs out. The caller frees it either way.
- */
-static int find_leftovers(const char *state, const char *loader, const char *root, const cJSON *changes,
-                          leftovers *found) {
-    memset(found, 0, sizeof *found);
-    cJSON *registration = NULL;
-    runtime_registry_answer loaded = runtime_registry_load(state, loader, &registration);
-    if (loaded != RUNTIME_REGISTRY_OK) {
-        return loaded != RUNTIME_REGISTRY_OUT_OF_MEMORY;
-    }
-    const cJSON *records = cJSON_GetObjectItemCaseSensitive(registration, "changes");
+/** Fills found from the host's stored records, the changed files first, so a folder holding one is left with it. */
+static int sort_records(const char *trusted, const char *root, const cJSON *changes, const cJSON *records,
+                        runtime_entry_leftovers *found) {
     found->sequences = spisor_memory_allocate(((size_t)cJSON_GetArraySize(records) + 1) * sizeof *found->sequences);
     found->paths = cJSON_CreateArray();
     found->changed = cJSON_CreateArray();
@@ -201,46 +193,51 @@ static int find_leftovers(const char *state, const char *loader, const char *roo
     for (int among_changed = 1; among_changed >= 0; among_changed--) {
         const cJSON *record;
         cJSON_ArrayForEach(record, records) {
-            complete = complete && sort_leftover(state, root, changes, records, record, among_changed, found);
+            complete = complete && sort_leftover(trusted, root, changes, records, record, among_changed, found);
         }
     }
+    return complete;
+}
+
+static int find_beneath(const char *state, const char *host, const char *root, const cJSON *changes,
+                        runtime_entry_leftovers *found) {
+    cJSON *registration = NULL;
+    runtime_registry_answer loaded = runtime_registry_load(state, host, &registration);
+    if (loaded != RUNTIME_REGISTRY_OK) {
+        return loaded != RUNTIME_REGISTRY_OUT_OF_MEMORY;
+    }
+    char *trusted = trusted_folder(state, root);
+    int complete = trusted != NULL &&
+                   sort_records(trusted, root, changes, cJSON_GetObjectItemCaseSensitive(registration, "changes"),
+                                found);
+    spisor_memory_release(trusted);
     cJSON_Delete(registration);
     return complete;
 }
 
-/** @implNote What the answer said already, of files from before spisor, is said again by the next entry written. */
-static int say_what_stayed(const cJSON *paths, const char *message, const char *fix, cJSON *answer) {
-    spisor_text text;
-    const cJSON *path;
-    spisor_text_start(&text);
-    spisor_text_add(&text, message);
-    cJSON_ArrayForEach(path, paths) {
-        spisor_text_add(&text, path == paths->child ? "" : ", ");
-        spisor_text_add(&text, path->valuestring);
-    }
-    char *said = spisor_text_finish(&text);
-    cJSON_DeleteItemFromObjectCaseSensitive(answer, "message");
-    cJSON_DeleteItemFromObjectCaseSensitive(answer, "fix");
-    int complete = said != NULL && runtime_json_add_text(answer, "message", said) &&
-                   runtime_json_add_text(answer, "fix", fix);
-    spisor_memory_release(said);
+int runtime_find_entry_leftovers(const char *state, const char *host, const char *root, const cJSON *changes,
+                                 runtime_entry_leftovers *found) {
+    memset(found, 0, sizeof *found);
+    char *normal_state = runtime_change_normal_path(state);
+    char *normal_root = runtime_change_normal_path(root);
+    int complete = normal_state != NULL && normal_root != NULL &&
+                   find_beneath(normal_state, host, normal_root, changes, found);
+    spisor_memory_release(normal_root);
+    spisor_memory_release(normal_state);
     return complete;
 }
 
-int runtime_take_back_entry_leftovers(const char *state, const char *loader, const char *root, const cJSON *changes,
-                                      cJSON *answer) {
-    leftovers found;
+int runtime_take_back_entry_leftovers(const char *state, const char *host, const char *root, const cJSON *changes,
+                                      runtime_entry_leftovers *found) {
     int out_of_memory = 0;
-    int complete = find_leftovers(state, loader, root, changes, &found);
-    int is_stuck = complete && found.count > 0 &&
-                   !runtime_changes_reverse_listed_held(state, loader, found.sequences, found.count, &out_of_memory);
+    int is_stuck = found->count > 0 && !runtime_changes_reverse_listed_held(state, host, found->sequences,
+                                                                            found->count, &out_of_memory);
     if (is_stuck && !out_of_memory) {
-        free_leftovers(&found);
-        complete = find_leftovers(state, loader, root, changes, &found) &&
-                   say_what_stayed(found.paths, STUCK_MESSAGE, STUCK_FIX, answer);
-    } else if (complete && !out_of_memory && cJSON_GetArraySize(found.changed) > 0) {
-        complete = say_what_stayed(found.changed, CHANGED_MESSAGE, CHANGED_FIX, answer);
+        runtime_free_entry_leftovers(found);
+        return runtime_find_entry_leftovers(state, host, root, changes, found);
     }
-    free_leftovers(&found);
-    return complete && !out_of_memory;
+    cJSON_Delete(found->paths);
+    found->paths = NULL;
+    found->count = 0;
+    return !out_of_memory;
 }

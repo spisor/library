@@ -11,6 +11,7 @@
 #include "text_builder.h"
 #include "changes.h"
 #include "directory_tree.h"
+#include "changes_settle.h"
 #include "entry_leftovers.h"
 #include "entry_template.h"
 #include "host_advice.h"
@@ -30,6 +31,8 @@
     "send {\"places\": {\"state\": \"<absolute directory>\", \"cache\": \"<absolute directory>\"}, \"loader\": " \
     "{\"id\", \"application\": {\"id\", \"label\", \"entry\"}, \"home\": \"<absolute directory>\", "       \
     "\"language\"?: \"<the front door's language>\"}}"
+#define STUCK_MESSAGE "what a version before put into the entry could not be taken back: "
+#define CHANGED_MESSAGE "a version before put this into the entry and you changed it since, so it was left: "
 #define DOORLESS_FIX "require the plugin that holds the loader's front door in its standard, then install it again"
 
 typedef struct entry_loader {
@@ -270,51 +273,16 @@ static int add_declared_changes(const entry_loader *loader, cJSON *changes) {
     return built;
 }
 
-/** Applies one change, keeping its sequence when it was recorded; 0 with *refusal set, or NULL for memory. */
-static int apply_one(const entry_loader *loader, const cJSON *change, runtime_changes_journal *journal,
-                     cJSON *sequences, cJSON **refusal) {
-    runtime_changes_outcome outcome = runtime_changes_apply_journaled(loader->state, loader->id, change, journal);
-    int applied = outcome.answer == RUNTIME_CHANGES_RECORDED || outcome.answer == RUNTIME_CHANGES_UNNEEDED;
-    int is_new = outcome.answer == RUNTIME_CHANGES_RECORDED && outcome.sequence > 0;
-    *refusal = applied ? NULL : runtime_changes_refusal(&outcome);
-    return applied && (!is_new || cJSON_AddItemToArray(sequences, cJSON_CreateNumber((double)outcome.sequence)));
-}
-
-static cJSON *applied(const entry_loader *loader, const cJSON *changes, runtime_changes_journal *journal,
-                      cJSON **refusal) {
-    cJSON *sequences = cJSON_CreateArray();
-    for (const cJSON *change = sequences == NULL ? NULL : changes->child; change != NULL; change = change->next) {
-        if (!apply_one(loader, change, journal, sequences, refusal)) {
-            cJSON_Delete(sequences);
-            return NULL;
-        }
-    }
-    return sequences;
-}
-
-static cJSON *written(cJSON *sequences, const cJSON *entry) {
-    cJSON *answer = sequences == NULL ? NULL : cJSON_CreateObject();
+static cJSON *written(const cJSON *sequences, const cJSON *entry) {
+    cJSON *answer = cJSON_CreateObject();
     int in_process = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "runsInProcess"));
     if (answer == NULL || cJSON_AddTrueToObject(answer, "written") == NULL ||
         (in_process && cJSON_AddTrueToObject(answer, "runsInProcess") == NULL) ||
-        !cJSON_AddItemToObject(answer, "sequences", sequences)) {
-        cJSON_Delete(sequences);
+        !runtime_install_copy_into(answer, "sequences", sequences)) {
         cJSON_Delete(answer);
         return NULL;
     }
     return answer;
-}
-
-/**
- * Takes back every change the entry recorded, so an entry refused or stopped by memory leaves the loader as it was;
- * what the disk refuses to take back stays recorded for the loader's removal to reverse.
- */
-static void take_back(const entry_loader *loader, runtime_changes_journal *journal, cJSON **refusal) {
-    int out_of_memory = 0;
-    if (!runtime_changes_take_back(loader->state, loader->id, journal, &out_of_memory) && out_of_memory) {
-        cJSON_Delete(*refusal);
-        *refusal = NULL;
-    }
 }
 
 /** message with each of paths that is seen there after it, freed; "" for none, NULL when memory runs out. */
@@ -359,16 +327,45 @@ static int add_earlier_files(const entry_loader *loader, cJSON *answer) {
     return added;
 }
 
-/**
- * Takes back what only a version before declared, once the entry stands written and its answer is built, since a file
- * that is deleted cannot be given back; answer, or NULL with it freed when memory runs out.
- */
-static cJSON *without_leftovers(const entry_loader *loader, const cJSON *changes, cJSON *answer) {
-    const char *segments[3] = {loader->state, "entries", loader->id};
-    char *root = runtime_joined_segments(segments, 3);
-    int taken = root != NULL && runtime_take_back_entry_leftovers(loader->state, loader->id, root, changes, answer);
-    spisor_memory_release(root);
-    if (!taken) {
+/** @implNote What the answer said already, of files from before spisor, is said again by the next entry written. */
+static int say_what_stayed(const cJSON *paths, const char *message, const char *fix, cJSON *answer) {
+    spisor_text text;
+    const cJSON *path;
+    if (cJSON_GetArraySize(paths) == 0) {
+        return 1;
+    }
+    spisor_text_start(&text);
+    spisor_text_add(&text, message);
+    cJSON_ArrayForEach(path, paths) {
+        spisor_text_add(&text, path == paths->child ? "" : ", ");
+        spisor_text_add(&text, path->valuestring);
+    }
+    char *said = spisor_text_finish(&text);
+    cJSON_DeleteItemFromObjectCaseSensitive(answer, "message");
+    cJSON_DeleteItemFromObjectCaseSensitive(answer, "fix");
+    int complete = said != NULL && runtime_json_add_text(answer, "message", said) &&
+                   runtime_json_add_text(answer, "fix", fix);
+    spisor_memory_release(said);
+    return complete;
+}
+
+static int say_leftovers(const runtime_entry_leftovers *left, cJSON *answer) {
+    return cJSON_GetArraySize(left->paths) > 0
+               ? say_what_stayed(left->paths, STUCK_MESSAGE, RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX, answer)
+               : say_what_stayed(left->changed, CHANGED_MESSAGE, RUNTIME_LEFT_CHANGED_FIX RUNTIME_REINSTALL_FIX,
+                                 answer);
+}
+
+/** The answer of the entry that now stands, with what an earlier one left taken back; NULL when memory runs out. */
+static cJSON *settled_answer(const entry_loader *loader, runtime_changes_settling *settling) {
+    cJSON *answer = written(settling->sequences, loader->entry);
+    if (answer == NULL || !add_earlier_files(loader, answer)) {
+        cJSON *no_refusal = NULL;
+        runtime_changes_settle_undo(settling, &no_refusal);
+        cJSON_Delete(answer);
+        return NULL;
+    }
+    if (!runtime_changes_settle_sweep(settling) || !say_leftovers(&settling->leftovers, answer)) {
         cJSON_Delete(answer);
         return NULL;
     }
@@ -382,29 +379,24 @@ static cJSON *without_leftovers(const entry_loader *loader, const cJSON *changes
  * between and each change's undo, prepared before it, still holds when the entry fails.
  */
 static cJSON *written_locked(const entry_loader *loader, const cJSON *changes, cJSON **refusal) {
+    const char *segments[3] = {loader->state, "entries", loader->id};
+    char *root = runtime_joined_segments(segments, 3);
     spisor_lock *guard = NULL;
-    spisor_status locked = runtime_hosts_lock(loader->state, &guard);
+    spisor_status locked = root == NULL ? SPISOR_OUT_OF_MEMORY : runtime_hosts_lock(loader->state, &guard);
     if (locked != SPISOR_OK) {
+        spisor_memory_release(root);
         *refusal = locked == SPISOR_OUT_OF_MEMORY
                        ? NULL
                        : runtime_refusal("the registry lock under the state place could not be taken",
                                          "check that the hosts directory under the state place can be written");
         return NULL;
     }
-    runtime_changes_journal journal;
-    memset(&journal, 0, sizeof journal);
-    cJSON *answer = written(applied(loader, changes, &journal, refusal), loader->entry);
-    if (answer != NULL && !add_earlier_files(loader, answer)) {
-        cJSON_Delete(answer);
-        answer = NULL;
-    }
-    if (answer == NULL) {
-        take_back(loader, &journal, refusal);
-    } else {
-        answer = without_leftovers(loader, changes, answer);
-    }
-    runtime_changes_end_journal(&journal);
+    runtime_changes_settling settling = {
+        .state = loader->state, .host = loader->id, .root = root, .changes = changes};
+    cJSON *answer = runtime_changes_settle_start(&settling, refusal) ? settled_answer(loader, &settling) : NULL;
+    runtime_changes_settle_end(&settling);
     spisor_unlock(guard);
+    spisor_memory_release(root);
     return answer;
 }
 

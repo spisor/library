@@ -656,12 +656,32 @@ static void print_changes_layouts(void) {
     FIELD(runtime_changes_reverse_answer, drifted_count);
     FIELD(runtime_changes_reverse_answer, storage);
     SIZE(runtime_changes_reverse_answer);
+    FIELD(runtime_settled_change, change);
+    SIZE(runtime_settled_change);
+    FIELD(runtime_changes_settle_argument, size);
+    FIELD(runtime_changes_settle_argument, state);
+    FIELD(runtime_changes_settle_argument, host);
+    FIELD(runtime_changes_settle_argument, root);
+    FIELD(runtime_changes_settle_argument, changes);
+    FIELD(runtime_changes_settle_argument, change_count);
+    SIZE(runtime_changes_settle_argument);
+    FIELD(runtime_change_left, path);
+    FIELD(runtime_change_left, reason);
+    FIELD(runtime_change_left, fix);
+    SIZE(runtime_change_left);
+    FIELD(runtime_changes_settle_answer, size);
+    FIELD(runtime_changes_settle_answer, left);
+    FIELD(runtime_changes_settle_answer, left_count);
+    FIELD(runtime_changes_settle_answer, storage);
+    SIZE(runtime_changes_settle_answer);
     FIELD(runtime_changes_definition, size);
     FIELD(runtime_changes_definition, context);
     FIELD(runtime_changes_definition, apply);
     FIELD(runtime_changes_definition, reverse);
     FIELD(runtime_changes_definition, release_reverse_answer);
     FIELD(runtime_changes_definition, release_refusal);
+    FIELD(runtime_changes_definition, settle);
+    FIELD(runtime_changes_definition, release_settle_answer);
     SIZE(runtime_changes_definition);
 }
 
