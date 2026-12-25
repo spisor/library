@@ -1314,6 +1314,37 @@ static void a_scope_holds_a_bounded_number_of_open_responses(void) {
     spisor_memory_release(manifest);
 }
 
+#define LONGEST_LIMIT_MILLISECONDS 16000
+
+/** Opens `request`; whether its one limit, which a refusal calls `named`, cut the opening off, never before it was over. */
+static int is_cut_off_opening(const runtime_http *http, const runtime_http_request *request, const char *named,
+                              runtime_http_response *response, spisor_status *status, spisor_refusal *refusal) {
+    double started = runtime_clock_milliseconds();
+    *status = open_request(http, request, response, refusal);
+    double passed = runtime_clock_milliseconds() - started;
+    int is_cut_off = *status == SPISOR_REFUSED && holds(refusal->detail, named);
+    CHECK(!is_cut_off || passed >= request->deadline_milliseconds + request->idle_milliseconds);
+    return is_cut_off;
+}
+
+/**
+ * Opens `request`, doubling its one limit while the opening itself outlasts it.
+ *
+ * @implNote The limits count from the start of the opening, so a busy machine can use a short one up before the response is
+ * there, which says nothing of a chunk left untaken.
+ */
+static spisor_status open_within_a_limit(const runtime_http *http, runtime_http_request *request, const char *named,
+                                         runtime_http_response *response, spisor_refusal *refusal) {
+    spisor_status status;
+    while (is_cut_off_opening(http, request, named, response, &status, refusal) &&
+           2 * (request->deadline_milliseconds + request->idle_milliseconds) <= LONGEST_LIMIT_MILLISECONDS) {
+        http->release_refusal(http->context, refusal);
+        request->deadline_milliseconds *= 2;
+        request->idle_milliseconds *= 2;
+    }
+    return status;
+}
+
 /** Opens a small body with the limits given, leaves its chunk untaken past them, and expects the read refused. */
 static void expect_an_untaken_chunk_cut_off(const runtime_http *http, http_fixture *server, uint32_t deadline,
                                             uint32_t idle, const char *named) {
@@ -1325,8 +1356,8 @@ static void expect_an_untaken_chunk_cut_off(const runtime_http *http, http_fixtu
     runtime_http_request request = request_of(url);
     request.deadline_milliseconds = deadline;
     request.idle_milliseconds = idle;
-    CHECK(open_request(http, &request, &response, &refusal) == SPISOR_OK);
-    runtime_pause_milliseconds((long)(deadline + idle) * 3);
+    CHECK(open_within_a_limit(http, &request, named, &response, &refusal) == SPISOR_OK);
+    runtime_pause_milliseconds((long)(request.deadline_milliseconds + request.idle_milliseconds) * 3);
     CHECK(http->read(http->context, &response, &chunk, &refusal) == SPISOR_REFUSED && chunk.storage == NULL);
     if (!holds(refusal.detail, named)) {
         fprintf(stderr, "expected a cut off naming %s, got \"%s\"\n", named,
