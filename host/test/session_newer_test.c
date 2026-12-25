@@ -7,6 +7,9 @@
  */
 
 #include "session/session_world.h"
+#include "holders.h"
+#include "holders_lock.h"
+#include "record_head.h"
 #include "refusal_json.h"
 
 #define ONE_LAYER "[\"" CONSUMER "\", \"" OWN_PROVIDER "\"]"
@@ -26,8 +29,20 @@ static void record_name(char *name, size_t capacity, const char *identity, int i
     snprintf(name, capacity, "processes/%s%s.json", identity, is_ready ? ".ready" : "");
 }
 
+/** The lock of identity's holders, which the layer takes too for every beat it reads and writes back. */
+static runtime_holders_guard *lock_holders_of(const host_world *world, const char *identity) {
+    char *problem = NULL;
+    runtime_holders_guard *guard = NULL;
+    char *lock = runtime_holders_path(world->base.state, identity, RUNTIME_HOLDERS_LOCK_EXTENSION, &problem);
+    CHECK(lock != NULL && runtime_lock_holders(lock, runtime_now_milliseconds(), &guard) == SPISOR_OK);
+    spisor_memory_release(lock);
+    spisor_memory_release(problem);
+    return guard;
+}
+
 /** Writes the record of identity as a newer version would: the head as it stands and nothing this version knows. */
 static void make_newer(const host_world *world, const char *identity, int is_ready) {
+    runtime_holders_guard *guard = lock_holders_of(world, identity);
     char name[256];
     record_name(name, sizeof name, identity, is_ready);
     cJSON *record = json_in(world->base.state, name);
@@ -38,6 +53,7 @@ static void make_newer(const host_world *world, const char *identity, int is_rea
     snprintf(newer, sizeof newer, "{\"format\":2,\"pid\":%.0f,\"started\":%.0f,\"serves\":{\"doors\":[7]}}",
              cJSON_GetNumberValue(pid), cJSON_GetNumberValue(started));
     write_in(world->base.state, name, newer);
+    runtime_unlock_holders(guard);
     cJSON_Delete(record);
 }
 
