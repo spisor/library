@@ -19,3 +19,11 @@ target_include_directories(cli_answer_test PRIVATE ${PROJECT_SOURCE_DIR} ${PROJE
 target_link_libraries(cli_answer_test PRIVATE spisor_library spisor_allocator_counting naula)
 spisor_strict_warnings(cli_answer_test)
 add_test(NAME cli_answer_test COMMAND cli_answer_test)
+
+if(WIN32)
+    add_executable(cli_terminal_look_test terminal_look_test.c)
+    target_include_directories(cli_terminal_look_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(cli_terminal_look_test PRIVATE spisor_cli spisor_allocator naula)
+    spisor_strict_warnings(cli_terminal_look_test)
+    add_test(NAME cli_terminal_look_test COMMAND cli_terminal_look_test)
+endif()

@@ -18,8 +18,8 @@
 
 static size_t told_width(void) {
     CONSOLE_SCREEN_BUFFER_INFO shown;
-    return GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &shown) && shown.srWindow.Right >= shown.srWindow.Left
-               ? (size_t)(shown.srWindow.Right - shown.srWindow.Left + 1)
+    return GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &shown) && shown.srWindow.Right > shown.srWindow.Left
+               ? (size_t)(shown.srWindow.Right - shown.srWindow.Left)
                : 0;
 }
 
