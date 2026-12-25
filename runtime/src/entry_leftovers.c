@@ -5,7 +5,7 @@
 #include "allocation.h"
 #include "change_kinds.h"
 #include "changes.h"
-#include "directory_tree.h"
+#include "entry_places.h"
 #include "json_members.h"
 #include "path_separator.h"
 #include "host_path.h"
@@ -28,42 +28,6 @@ static int is_within(const char *root, const char *path, int *out_of_memory) {
     return within;
 }
 
-static int is_declared(const cJSON *changes, const cJSON *record) {
-    const cJSON *change;
-    cJSON_ArrayForEach(change, changes) {
-        if (runtime_change_repeats(record, change)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/** The file or folder record is about: what the host made, or the file it put a member or a line into. */
-static const char *place_of(const cJSON *record) {
-    const char *path = runtime_json_text(record, "path");
-    return path != NULL ? path : runtime_json_text(record, "file");
-}
-
-/** Whether a change sets the member record set, to whatever value: taking record back would undo what now stands. */
-static int is_set_anew(const cJSON *changes, const cJSON *record) {
-    const cJSON *key = cJSON_GetObjectItemCaseSensitive(record, "key");
-    const cJSON *change;
-    cJSON_ArrayForEach(change, changes) {
-        const char *file = runtime_json_text(change, "file");
-        if (key != NULL && file != NULL && runtime_change_paths_equal(file, runtime_json_text(record, "file")) &&
-            cJSON_Compare(cJSON_GetObjectItemCaseSensitive(change, "key"), key, 1)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int is_leftover(const char *root, const cJSON *changes, const cJSON *record, int *out_of_memory) {
-    return !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "reversed")) &&
-           is_within(root, place_of(record), out_of_memory) && !is_declared(changes, record) &&
-           !is_set_anew(changes, record);
-}
-
 /** Whether path or a folder above it is a link, up to place, which is not asked; 0 with *out_of_memory set. */
 static int is_through_a_link(const char *place, const char *path, int *out_of_memory) {
     char *part = spisor_copy_text(path);
@@ -80,93 +44,6 @@ static int is_through_a_link(const char *place, const char *path, int *out_of_me
     }
     spisor_memory_release(part);
     return linked && !*out_of_memory;
-}
-
-/** Whether an unreversed record is about path, with only_whole one that made the file or folder there. */
-static int is_recorded(const cJSON *records, const char *path, int only_whole) {
-    const cJSON *record;
-    cJSON_ArrayForEach(record, records) {
-        const char *recorded = only_whole ? runtime_json_text(record, "path") : place_of(record);
-        if (recorded != NULL && runtime_change_paths_equal(recorded, path) &&
-            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "reversed"))) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/** Whether an unreversed record says the host left the file at path so, one of a profile line saying nothing of it. */
-static int is_as_recorded(const cJSON *records, const char *path, const char *digest) {
-    const cJSON *record;
-    cJSON_ArrayForEach(record, records) {
-        const char *place = place_of(record);
-        const char *own = runtime_json_text(record, "digest");
-        const char *written = own != NULL ? own : runtime_json_text(record, "after");
-        if (place != NULL && (written == NULL || strcmp(written, digest) == 0) &&
-            runtime_change_paths_equal(place, path) &&
-            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "reversed"))) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/** Whether the file at path holds bytes no record of the host's left, or cannot be read; one that is gone does not. */
-static int holds_other_bytes(const cJSON *records, const char *path, int *out_of_memory) {
-    runtime_entry_kind found = runtime_probe_entry(path);
-    *out_of_memory = found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY;
-    if (*out_of_memory || found == RUNTIME_ENTRY_MISSING) {
-        return 0;
-    }
-    size_t length = 0;
-    spisor_read_outcome outcome = SPISOR_READ_FAILED;
-    uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
-    *out_of_memory = outcome == SPISOR_READ_OUT_OF_MEMORY;
-    char digest[RUNTIME_CHANGE_DIGEST_SIZE] = "";
-    if (bytes != NULL) {
-        runtime_change_digest(bytes, length, digest);
-    }
-    spisor_memory_release(bytes);
-    return !*out_of_memory && !is_as_recorded(records, path, digest);
-}
-
-/**
- * Whether the folder at path holds what no record names, or more in a file of settings than the host put there; 0 with
- * *out_of_memory set when memory runs out.
- */
-static int holds_unrecorded(const cJSON *records, const char *path, int *out_of_memory) {
-    runtime_directory_listing listing;
-    spisor_status listed = runtime_list_directory(path, &listing);
-    *out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
-    if (listed != SPISOR_OK) {
-        return 0;
-    }
-    int is_found = 0;
-    for (size_t index = 0; index < listing.count && !is_found && !*out_of_memory; index++) {
-        const char *segments[2] = {path, listing.entries[index].name};
-        char *held = runtime_joined_segments(segments, 2);
-        *out_of_memory = held == NULL;
-        is_found = held != NULL && (!is_recorded(records, held, 0) ||
-                                    (!is_recorded(records, held, 1) &&
-                                     holds_other_bytes(records, held, out_of_memory)));
-        spisor_memory_release(held);
-    }
-    runtime_free_directory_listing(&listing);
-    return is_found;
-}
-
-/** Whether what record names is no longer as the host left it, or a link now stands in its path beneath trusted. */
-static int is_changed(const char *trusted, const cJSON *records, const cJSON *record, int *out_of_memory) {
-    const char *kind = runtime_json_text(record, "kind");
-    const char *path = place_of(record);
-    if (is_through_a_link(trusted, path, out_of_memory) || *out_of_memory) {
-        return !*out_of_memory;
-    }
-    if (kind == NULL || runtime_json_text(record, "path") == NULL) {
-        return 0;
-    }
-    return strcmp(kind, "file") == 0 ? holds_other_bytes(records, path, out_of_memory)
-                                     : holds_unrecorded(records, path, out_of_memory);
 }
 
 /** Whether one of paths lies at or beneath folder; 0 with *out_of_memory set when memory runs out. */
@@ -210,22 +87,40 @@ static char *trusted_folder(const char *state, const char *root) {
     return out_of_memory ? NULL : is_in_state ? spisor_copy_text(state) : spisor_copy_bytes(root, length);
 }
 
+/** runtime_entry_step_of, but what lies behind a link beneath trusted is the user's own; 0 when memory runs out. */
+static int step_of(const char *trusted, const cJSON *changes, const cJSON *records, const cJSON *record,
+                   runtime_entry_step *step) {
+    int out_of_memory = 0;
+    if (!runtime_entry_step_of(records, record, changes, step)) {
+        return 0;
+    }
+    if (*step == RUNTIME_ENTRY_TAKEN_BACK &&
+        is_through_a_link(trusted, runtime_entry_place(record), &out_of_memory)) {
+        *step = RUNTIME_ENTRY_LEFT;
+    }
+    return !out_of_memory;
+}
+
 /** Sorts one record of the host's into found: 0 when memory runs out. */
 static int sort_leftover(const char *trusted, const char *root, const cJSON *changes, const cJSON *records,
                          const cJSON *record, int among_changed, runtime_entry_leftovers *found) {
     int out_of_memory = 0;
-    const char *path = place_of(record);
-    if (!is_leftover(root, changes, record, &out_of_memory)) {
+    const char *path = runtime_entry_place(record);
+    runtime_entry_step step = RUNTIME_ENTRY_STANDS;
+    if (!is_within(root, path, &out_of_memory)) {
         return !out_of_memory;
     }
-    if (among_changed) {
-        return is_changed(trusted, records, record, &out_of_memory) ? add_path(found->changed, path) : !out_of_memory;
+    if (!step_of(trusted, changes, records, record, &step)) {
+        return 0;
     }
-    if (holds_one_of(path, found->changed, &out_of_memory) || out_of_memory) {
+    if (among_changed) {
+        return step != RUNTIME_ENTRY_LEFT || add_path(found->changed, path);
+    }
+    if (step != RUNTIME_ENTRY_TAKEN_BACK || holds_one_of(path, found->changed, &out_of_memory)) {
         return !out_of_memory;
     }
     found->sequences[found->count++] = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "sequence"));
-    return add_path(found->paths, path);
+    return !out_of_memory && add_path(found->paths, path);
 }
 
 /** Fills found from the host's stored records, the changed files first, so a folder holding one is left with it. */

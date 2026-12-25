@@ -190,11 +190,12 @@ typedef struct runtime_changes_definition {
      * no record names, what lies behind a link and what is held open is left, named in the answer, stays recorded, and
      * is looked at again by the next settle. The same entry again records nothing. A file, a folder or a JSON file of
      * the entry that is gone is made anew, so a deleted entry comes back whole; one that is there is not compared with
-     * what the host wrote, so what the user changed in it stays until the entry asks for other content.
+     * what the host wrote, so what the user changed in it stays until the entry asks for other content. CONTENT.md has
+     * the whole table, "An entry from one version to the next".
      *
      * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, or a change
-     * without the fields its kind needs, or two that write one file, nothing then changed; REFUSED when the host is not
-     * registered, its registration is not readable, or a change cannot be made or recorded, the entry then as it was,
+     * without the fields its kind needs, or two that want different things at one path, nothing then changed; REFUSED
+     * when the host is not registered, its registration is not readable, or a change cannot be made or recorded, the entry then as it was,
      * but for what the disk did not let be undone, which the refusal names and the next settle puts right;
      * OUT_OF_MEMORY, the entry as it was, or, when it was taking back what is left over, as `changes` say with the
      * rest still recorded.

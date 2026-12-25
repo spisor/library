@@ -80,9 +80,9 @@ runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const
                                                         runtime_changes_journal *journal);
 
 /**
- * Begins a call that applies every one of changes, normal or not, through journal: the host's record of a file or
- * folder the call asks for that is gone from the disk, also of a member of a JSON file that is gone, is dropped, so the
- * call makes it anew. UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply answers, nothing then changed.
+ * Begins a call that applies every one of changes, a host's whole entry, through journal: what runtime_entry_step_of
+ * calls forgotten or replaced leaves the record, a replaced file the disk too. UNNEEDED, or REFUSED, FAILED or
+ * OUT_OF_MEMORY as an apply answers, what was replaced by then being for the journal to give back.
  */
 runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
                                               runtime_changes_journal *journal);
@@ -117,8 +117,9 @@ int runtime_changes_take_back(const char *state, const char *host, runtime_chang
                               int *out_of_memory);
 
 /**
- * Has the registration trust no content of a file journal could not give its earlier bytes; 0 when memory runs out, the
- * record then as before the call, so that only an apply asking for other content than that writes the file.
+ * Has the registration trust no content of a file journal could not give its earlier bytes. 0 when memory runs out,
+ * the record then as before the call, as also when it cannot be written, so that only an apply asking for other content
+ * than that writes the file.
  */
 int runtime_changes_distrust_rewritten(const char *state, const char *host, const runtime_changes_journal *journal);
 

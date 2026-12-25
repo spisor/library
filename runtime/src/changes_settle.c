@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "entry_places.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "text_builder.h"
@@ -31,6 +32,11 @@ static int apply_every(runtime_changes_settling *settling, cJSON **refusal) {
 }
 
 static int begin(runtime_changes_settling *settling, cJSON **refusal) {
+    const char *conflict = runtime_entry_conflict(settling->changes);
+    if (conflict != NULL) {
+        *refusal = runtime_refusal(conflict, RUNTIME_ENTRY_CONFLICT_FIX);
+        return 0;
+    }
     runtime_changes_outcome outcome =
         runtime_changes_begin(settling->state, settling->host, settling->changes, &settling->journal);
     *refusal = runtime_changes_refusal(&outcome);
@@ -53,6 +59,10 @@ int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **ref
 /** refusal, freed, saying also which of the entry's files stay written; NULL when memory runs out. */
 static cJSON *refusal_naming_the_rest(const runtime_changes_settling *settling, cJSON *refusal) {
     cJSON *left = runtime_changes_left_by(settling->state, settling->host, &settling->journal);
+    if (left != NULL && left->child == NULL) {
+        cJSON_Delete(left);
+        return refusal;
+    }
     spisor_text text;
     spisor_text_start(&text);
     spisor_text_add(&text, runtime_json_text(refusal, "message"));

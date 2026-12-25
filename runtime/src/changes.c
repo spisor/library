@@ -7,6 +7,7 @@
 
 #include "change_kinds.h"
 #include "directory_tree.h"
+#include "entry_places.h"
 #include "hosts_lock.h"
 #include "json_service.h"
 #include "path_entry.h"
@@ -1113,35 +1114,67 @@ cJSON *runtime_changes_left_by(const char *state, const char *host, const runtim
     return paths;
 }
 
-/** Whether what own records, a file or folder the host made, is no longer there. */
-static int is_gone(const cJSON *own, int *out_of_memory) {
-    const char *kind = runtime_json_text(own, "kind");
-    int is_made = strcmp(kind, "file") == 0 || strcmp(kind, "directory") == 0;
-    int is_member = strcmp(kind, "json-key") == 0;
-    if (!is_made && !is_member) {
-        return 0;
+/** Deletes the file at path, keeping in journal what gives it back; 0 having concluded the session when it cannot. */
+static int took_away(apply_session *session, const cJSON *record, const char *path) {
+    prepared_undo undo;
+    memset(&undo, 0, sizeof undo);
+    spisor_status prepared = prepare_file_undo(path, UNDO_BY_RESTORING_FILE, &undo);
+    int is_ready = prepared == SPISOR_OK && journal_has_room(session->journal, 1);
+    runtime_entry_outcome removed = is_ready ? runtime_remove_file_entry(path) : RUNTIME_ENTRY_FAILED;
+    if (removed == RUNTIME_ENTRY_DONE) {
+        keep_rewrite(session->journal, record, &undo);
+    } else if (prepared == SPISOR_REFUSED || (is_ready && removed != RUNTIME_ENTRY_OUT_OF_MEMORY)) {
+        char reason[1024];
+        snprintf(reason, sizeof reason, "the file of the version before could not be deleted: %s", path);
+        conclude(session, RUNTIME_CHANGES_FAILED, reason);
+    } else {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     }
-    runtime_entry_kind found = runtime_probe_entry(runtime_json_text(own, is_made ? "path" : "file"));
-    *out_of_memory = found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY;
-    return found == RUNTIME_ENTRY_MISSING;
+    release_undo(&undo);
+    return removed == RUNTIME_ENTRY_DONE;
 }
 
-/** Drops the host's records of changes whose file or folder is gone: how many, or -1 when memory runs out. */
-static int drop_gone(cJSON *registration, const cJSON *changes) {
-    const cJSON *change;
-    int dropped = 0;
-    cJSON_ArrayForEach(change, changes) {
-        int out_of_memory = 0;
-        cJSON *own = own_record_of(registration, change);
-        if (own != NULL && is_gone(own, &out_of_memory)) {
-            cJSON_Delete(cJSON_DetachItemViaPointer(changes_of(registration), own));
-            dropped++;
-        }
-        if (out_of_memory) {
-            return -1;
+/** What the next entry makes of each record in force, in their order; NULL when memory runs out. */
+static runtime_entry_step *decided_steps(const cJSON *registration, const cJSON *changes) {
+    const cJSON *records = changes_of(registration);
+    runtime_entry_step *steps = spisor_memory_allocate(((size_t)cJSON_GetArraySize(records) + 1) * sizeof *steps);
+    size_t index = 0;
+    const cJSON *record;
+    cJSON_ArrayForEach(record, records) {
+        if (steps != NULL && !runtime_entry_step_of(records, record, changes, &steps[index++])) {
+            spisor_memory_release(steps);
+            steps = NULL;
         }
     }
-    return dropped;
+    return steps;
+}
+
+/**
+ * Has the record hold only what the new entry goes on from: what is forgotten or replaced leaves it, a replaced file
+ * the disk too. The sweep does the rest once the new entry stands.
+ */
+static void go_on_from_the_last(apply_session *session, const cJSON *changes) {
+    runtime_entry_step *steps = decided_steps(session->registration, changes);
+    cJSON *record = changes_of(session->registration) == NULL ? NULL : changes_of(session->registration)->child;
+    int is_changed = 0;
+    if (steps == NULL) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    }
+    for (size_t index = 0; steps != NULL && record != NULL; index++) {
+        cJSON *next = record->next;
+        if (steps[index] == RUNTIME_ENTRY_REPLACED && !took_away(session, record, runtime_entry_place(record))) {
+            break;
+        }
+        if (steps[index] == RUNTIME_ENTRY_REPLACED || steps[index] == RUNTIME_ENTRY_FORGOTTEN) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(changes_of(session->registration), record));
+            is_changed = 1;
+        }
+        record = next;
+    }
+    if (is_changed && session->outcome.answer == RUNTIME_CHANGES_UNNEEDED) {
+        stored(session);
+    }
+    spisor_memory_release(steps);
 }
 
 runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
@@ -1151,11 +1184,8 @@ runtime_changes_outcome runtime_changes_begin(const char *state, const char *hos
     if (loaded != RUNTIME_REGISTRY_OK) {
         return refusal_of_load(loaded, host);
     }
-    int dropped = began_journal(&session) ? drop_gone(session.registration, changes) : 0;
-    if (dropped < 0) {
-        conclude(&session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
-    } else if (dropped > 0) {
-        stored(&session);
+    if (began_journal(&session)) {
+        go_on_from_the_last(&session, changes);
     }
     cJSON_Delete(session.registration);
     return session.outcome;
