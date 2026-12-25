@@ -52,6 +52,9 @@ const char *runtime_change_defect(const cJSON *change);
  */
 cJSON *runtime_change_normalized(const cJSON *change);
 
+/** An absolute path in the normal form a record stores, freed; NULL when memory runs out. */
+char *runtime_change_normal_path(const char *path);
+
 /**
  * Whether two paths name one target: equal in normal form, compared ignoring ASCII case on Windows.
  *
@@ -95,18 +98,18 @@ cJSON *runtime_change_record_with(const cJSON *change, const char *const *member
 
 /**
  * Whether change asks the file record holds for content other than it was last written with, by the
- * "digest" the record keeps; a record with no digest counts as asking.
+ * "digest" the record keeps; a record with no digest counts as asking. 0 with *out_of_memory set when memory ran out.
  *
  * @implNote A source that is there but cannot be read now, held by another process, counts as asking
  * nothing new: the file stands as it was last written. A source that is gone counts as asking, so the
  * rewrite reports it in the request's answer.
  */
-int runtime_change_asks_new_content(const cJSON *record, const cJSON *change);
+int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, int *out_of_memory);
 
 /**
  * Writes change's content over the host's own file at record's path, creating it again when it is
- * gone, and stores the new digest in record. REFUSED, with the disk unchanged, when a directory or a
- * link now stands there.
+ * gone, and puts the new digest into record, which is of no more use unless the answer is DONE. Any other
+ * answer leaves the disk unchanged; REFUSED when a directory or a link now stands there.
  *
  * @implNote A link is refused rather than followed, so rewriting a shim can never write through to
  * the program the link points at.

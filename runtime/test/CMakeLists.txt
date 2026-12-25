@@ -94,6 +94,9 @@ if(NOT WIN32)
     target_link_libraries(changes_test PRIVATE Threads::Threads)
 endif()
 
+runtime_test(changes_settle_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
+    $<TARGET_OBJECTS:runtime_secret_store>)
+
 runtime_test(path_entry_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
 
 add_executable(command_probe command_probe.c)
