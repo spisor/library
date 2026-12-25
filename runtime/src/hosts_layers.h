@@ -37,24 +37,6 @@ const char *runtime_plugin_language(const cJSON *catalog, const char *id);
  */
 cJSON *runtime_loader_standard(const char *cache, const char *host_id, const char *version, int *out_of_memory);
 
-/**
- * The catalog sources a host's layers read their catalog from, as catalog.sources answers them: those spisor-host's
- * settings name, else those of settings, the host's own, when spisor-host is not registered or its registration
- * cannot be read. NULL with *refusal set, or with it NULL when memory runs out.
- */
-cJSON *runtime_layer_sources(const char *state, const char *portable, const cJSON *settings, cJSON **refusal);
-
-/**
- * The current catalog a host's layers read each plugin's language from: that of the runtime_layer_sources. NULL with
- * *refusal set, or with it NULL when memory runs out.
- *
- * @implNote install records a catalog source in spisor-host's own layer, which no other host reads, so a loader's own
- * settings name no catalog and no plugin would read as written in any language; updates' run lends that source to a
- * loader's check for the same reason.
- */
-cJSON *runtime_layer_catalog(const char *state, const char *cache, const char *portable, const cJSON *settings,
-                             cJSON **refusal);
-
 /** Whether plugins, an object keyed by plugin id, names one the catalog lists in language. */
 int runtime_names_plugin_in(const cJSON *catalog, const cJSON *plugins, const char *language);
 
@@ -67,16 +49,19 @@ char *runtime_run_identity(const char *host_id, const char *language, const char
 
 /**
  * What a host's layers stand on: its `registration` and the `portable` place its settings lie over, which its `places`
- * keep, the `sources` runtime_layer_sources answers, the `catalog` they hold and how many
- * of them are `yielding` it, the `plugins` a start of it resolves, an object of id to version, its `standard` at its
- * registered version, NULL when it carries none, and the language its `front_door` is in once
- * runtime_read_front_door has read it. Freed with runtime_free_loader_layers.
+ * keep, the catalog `sources` spisor-host's settings name, else its own settings when spisor-host is not registered or
+ * its registration cannot be read, `unread`, the refusal of a file of spisor-host's that could not be read, so that
+ * sources may be missing, NULL for none, the `catalog` the sources hold and how many of them are `yielding` it, the
+ * `plugins` a start of it resolves, an object of id to version, its `standard` at its registered version, NULL when it
+ * carries none, and the language its `front_door` is in once runtime_read_front_door has read it. Freed with
+ * runtime_free_loader_layers.
  */
 typedef struct runtime_loader_layers {
     cJSON *registration;
     const char *portable;
     cJSON *settings;
     cJSON *sources;
+    cJSON *unread;
     cJSON *catalog;
     size_t yielding;
     cJSON *resolved;
@@ -99,10 +84,17 @@ int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, cons
                                   runtime_loader_layers *layers, cJSON **refusal);
 
 /**
+ * What a start of a loader of home has to wait for: the refusal of its settings when they are not sure, or of
+ * spisor-host's when a file of them cannot be read; NULL when nothing is in doubt, or with *out_of_memory set.
+ */
+cJSON *runtime_unready_settings(const char *state, const char *home, const char *portable, int *out_of_memory);
+
+/**
  * Sets layers' front door: the language of the first plugin its standard requires, else the one language the catalog
  * lists its plugins in, NULL when it lists them in none. 1, or 0 with *refusal set when that first plugin is listed in
- * no language, or none is required and the plugins are written in two languages or more, naming them, so no language
- * can hold its front door. Layers still hold what they read either way.
+ * no language, *refusal then the layers' unread when that may be why, or none is required and the plugins are written
+ * in two languages or more, naming them, so no language can hold its front door. Layers still hold what they read
+ * either way.
  *
  * @implNote Kept out of runtime_read_loader_layers because only a start, and install's entry for one, needs a front
  * door: ui.session lists a loader's plugins whatever state its front door is in, the interface being where the user

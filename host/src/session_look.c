@@ -145,8 +145,8 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
 }
 
 void host_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
-    char *names = joined_names(plugins_of(session, runtime_json_text(layer, "language"), record), "a layer");
-    const char *parts[7] = {"spisor: waiting for ", names == NULL ? "a layer" : names, " of ", session->loader_id,
+    char *names = joined_names(plugins_of(session, runtime_json_text(layer, "language"), record), "a plugin");
+    const char *parts[7] = {"spisor: waiting for ", names == NULL ? "a plugin" : names, " of ", session->loader_id,
                             " to end, up to 10 seconds, as it may be saving something; Ctrl+C ", way_out, ""};
     host_tell_for_now(parts, 7);
     spisor_memory_release(names);

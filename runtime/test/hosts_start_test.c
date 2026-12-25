@@ -837,14 +837,19 @@ static void count_start(start_counts *counts) {
     cJSON_Delete(answer.tree);
 }
 
-/** A start that read the file broken and whole would pass for one whose plugin is enabled, and run without it. */
-static void a_start_while_the_settings_are_mended_runs_its_plugin_or_is_refused(void) {
-    lay_out_required_world("start-while-mended", "{}");
+/**
+ * A start that read the file of the settings in the folder home broken and whole would pass for one whose plugin is
+ * enabled and run without it, or blame the plugin for what the file could not say.
+ */
+static void a_start_while_settings_are_mended_runs_its_plugin_or_is_refused(const char *label, const char *home) {
+    char mended[1500];
+    lay_out_required_world(label, "{}");
+    snprintf(mended, sizeof mended, "%s/%s", scratch, home);
     name_sources_apart("{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
-    settings_writer writer = {.whole = text_in(application_home, "config/settings.json"), .lock = SPISOR_MUTEX_INIT};
+    settings_writer writer = {.whole = text_in(mended, "config/settings.json"), .lock = SPISOR_MUTEX_INIT};
     runtime_thread thread;
     start_counts counts = {0, 0, 0, 0};
-    snprintf(writer.path, sizeof writer.path, "%s/config/settings.json", application_home);
+    snprintf(writer.path, sizeof writer.path, "%s/config/settings.json", mended);
     CHECK(runtime_thread_start(&thread, break_and_mend, &writer));
     double since = runtime_clock_milliseconds();
     while ((counts.started < STARTS || counts.refused < STARTS) &&
@@ -860,6 +865,35 @@ static void a_start_while_the_settings_are_mended_runs_its_plugin_or_is_refused(
         check_failures++;
     }
     spisor_memory_release(writer.whole);
+    finish_base();
+}
+
+/** The start with the settings file in the folder home unreadable has to name that file and what is at stake. */
+static void expect_named(const char *home) {
+    char rest[128];
+    snprintf(rest, sizeof rest, "%s/config/settings.json", home);
+    write_in(scratch, rest, "{ half");
+    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    const char *message = text_at(started.tree, "message");
+    const char *file = message == NULL ? NULL : strstr(message, home);
+    if (started.status != SPISOR_REFUSED || file == NULL || strstr(file, "settings.json cannot be read") == NULL ||
+        strstr(file, "would be missing") == NULL) {
+        fprintf(stderr, "settings of the %s unreadable: %s\n", home, message == NULL ? "started" : message);
+        check_failures++;
+    }
+    cJSON_Delete(started.tree);
+}
+
+/** The shared settings enable the required plugin, so nothing but the file says that another could be missing. */
+static void a_start_that_would_miss_what_an_unreadable_file_sets_names_it(void) {
+    lay_out_required_world("start-own-unreadable", "{}");
+    name_sources_apart("{}");
+    write_in(portable, "settings.json", "{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    expect_named("application");
+    finish_base();
+    lay_out_required_world("start-sources-unreadable", "{}");
+    name_sources_apart("{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    expect_named("ecosystem");
     finish_base();
 }
 
@@ -2043,7 +2077,9 @@ int main(void) {
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
     a_start_whose_settings_cannot_be_read_says_so();
-    a_start_while_the_settings_are_mended_runs_its_plugin_or_is_refused();
+    a_start_while_settings_are_mended_runs_its_plugin_or_is_refused("start-while-mended", "application");
+    a_start_while_settings_are_mended_runs_its_plugin_or_is_refused("start-while-sources-mended", "ecosystem");
+    a_start_that_would_miss_what_an_unreadable_file_sets_names_it();
     a_start_that_would_run_without_a_required_plugin_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
     a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
