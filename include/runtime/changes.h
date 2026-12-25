@@ -185,14 +185,17 @@ typedef struct runtime_changes_definition {
     /**
      * Makes an entry what `changes` say, under the registry lock from the first change to the last: each is applied as
      * `apply` does, and either all of them stand or none, a file rewritten on the way getting its earlier bytes back.
-     * Then what the host recorded at or beneath `root` and no change names is taken back. What the user changed since,
-     * a folder holding such a file or one no record names, what lies behind a link and what is held open is left,
-     * named in the answer, stays recorded, and is looked at again by the next settle. The same entry again records
-     * nothing. A change the host already holds is not compared with the disk, as in `apply`.
+     * Then what the host recorded at or beneath `root` and no change names is taken back: files, folders, members of a
+     * JSON file and profile lines, but no PATH entry. What the user changed since, a folder holding such a file or one
+     * no record names, what lies behind a link and what is held open is left, named in the answer, stays recorded, and
+     * is looked at again by the next settle. The same entry again records nothing. A file, a folder or a JSON file of
+     * the entry that is gone is made anew, so a deleted entry comes back whole; one that is there is not compared with
+     * what the host wrote, so what the user changed in it stays until the entry asks for other content.
      *
      * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, or a change
-     * without the fields its kind needs, nothing then changed; REFUSED when the host is not registered, its
-     * registration is not readable, or a change cannot be made or recorded, the entry then as it was;
+     * without the fields its kind needs, or two that write one file, nothing then changed; REFUSED when the host is not
+     * registered, its registration is not readable, or a change cannot be made or recorded, the entry then as it was,
+     * but for what the disk did not let be undone, which the refusal names and the next settle puts right;
      * OUT_OF_MEMORY, the entry as it was, or, when it was taking back what is left over, as `changes` say with the
      * rest still recorded.
      */

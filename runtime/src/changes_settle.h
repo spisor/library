@@ -25,7 +25,10 @@ typedef struct runtime_changes_settling {
  */
 int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **refusal);
 
-/** Leaves the entry as runtime_changes_settle_start found it, *refusal freed and NULL when memory runs out. */
+/**
+ * Leaves the entry as runtime_changes_settle_start found it. What the disk does not let be undone stays with its
+ * record, for the next settle to put right, and *refusal then names it too; freed and NULL when memory runs out.
+ */
 void runtime_changes_settle_undo(runtime_changes_settling *settling, cJSON **refusal);
 
 /**

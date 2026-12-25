@@ -1007,8 +1007,12 @@ is gone, refused if a directory or link stands there) and answered the same way.
 `changes.settle` makes a host's whole entry in an application what a list of changes says: all of them stand or none
 does, a file rewritten on the way getting its earlier bytes back, and the registration its earlier content. It then
 takes back what the host recorded at or beneath `root`, the folder that belongs to the entry alone, and the list no
-longer names, and answers in `left` what stays there, with the reason and what to do: what the user changed, and what
-could not be deleted. Without a `root` nothing is taken back. An install writes a loader's entry through the same code.
+longer names, a setting of its own as well as a file, and answers in `left` what stays there, with the reason and what
+to do: what the user changed, and what could not be deleted. A folder or file of the entry the user deleted is written
+anew, so starting or installing again brings the whole entry back; who wants it gone removes the host. A file they
+changed stays theirs until the entry asks for other content. Where undoing a refused entry fails, the refusal names what
+stays written, the record says no more than what is on the disk, and the next one puts it right. Without a `root`
+nothing is taken back. An install writes a loader's entry through the same code.
 
 A `path-entry` puts `directory` on the user's PATH, or, with a `place`, on the PATH that folder stands for. On
 Windows it is one entry of the `Path` value under `HKCU\Environment`, read unexpanded and written back with its type

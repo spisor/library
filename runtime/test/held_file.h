@@ -47,4 +47,33 @@ static inline void let_go(const held_file *held) {
 #endif
 }
 
+/** A file nobody can read until show_file. */
+typedef struct hidden_file {
+#if defined(_WIN32)
+    HANDLE handle;
+#else
+    char path[2048];
+#endif
+} hidden_file;
+
+static inline int hide_file(hidden_file *hidden, const char *path) {
+#if defined(_WIN32)
+    wchar_t *wide = spisor_wide_path(path);
+    hidden->handle = CreateFileW(wide, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    spisor_memory_release(wide);
+    return hidden->handle != INVALID_HANDLE_VALUE;
+#else
+    snprintf(hidden->path, sizeof hidden->path, "%s", path);
+    return geteuid() != 0 && chmod(path, 0) == 0;
+#endif
+}
+
+static inline void show_file(const hidden_file *hidden) {
+#if defined(_WIN32)
+    CloseHandle(hidden->handle);
+#else
+    CHECK(chmod(hidden->path, 0600) == 0);
+#endif
+}
+
 #endif

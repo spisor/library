@@ -20,6 +20,8 @@
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
 #define NO_SEQUENCE (-1.0)
+/** Shorter than any digest, so it takes the place of one without allocating. */
+#define NO_DIGEST "unknown"
 
 typedef enum undo_kind {
     UNDO_BY_REVERSAL,
@@ -44,10 +46,15 @@ typedef struct prepared_undo {
     runtime_path_entry_undo path;
 } prepared_undo;
 
-/** A change a journal keeps: its undo, and whether another record held its target, so it changed nothing shared. */
+/**
+ * A change a journal keeps: its undo, whether another record held its target, so it changed nothing shared, whether it
+ * rewrote a file the host recorded before, and whether it is undone by now.
+ */
 struct runtime_changes_kept {
     prepared_undo undo;
     int held;
+    int is_rewrite;
+    int is_undone;
 };
 
 typedef struct prepared_child {
@@ -460,8 +467,8 @@ static void keep_undo(runtime_changes_journal *journal, const cJSON *entry, prep
     if (journal == NULL) {
         return;
     }
-    journal->kept[journal->count].undo = *undo;
-    journal->kept[journal->count].held = held;
+    runtime_changes_kept kept = {*undo, held, 0, 0};
+    journal->kept[journal->count] = kept;
     journal->sequences[journal->count] = cJSON_GetObjectItemCaseSensitive(entry, "sequence")->valuedouble;
     journal->count++;
     memset(undo, 0, sizeof *undo);
@@ -829,6 +836,7 @@ static void keep_rewrite(runtime_changes_journal *journal, const cJSON *own, pre
     keep_undo(journal, own, undo, 0);
     if (journal != NULL) {
         journal->sequences[journal->count - 1] = NO_SEQUENCE;
+        journal->kept[journal->count - 1].is_rewrite = 1;
     }
 }
 
@@ -852,8 +860,8 @@ static int rewritten_prepared(apply_session *session, cJSON *own, const prepared
 
 /**
  * @implNote The file is written before its new digest is stored, so a crash in between leaves the old
- * digest, and the next apply with the same content writes the same bytes again. A file that cannot be read is
- * rewritten without an undo.
+ * digest, and the next apply with the same content writes the same bytes again. A file that cannot be read could not
+ * be given back, so a call that may be taken back leaves it.
  */
 static void rewrite_own_file(apply_session *session, cJSON *own) {
     prepared_undo undo;
@@ -861,12 +869,13 @@ static void rewrite_own_file(apply_session *session, cJSON *own) {
     spisor_status prepared = prepare_file_undo(runtime_json_text(own, "path"), UNDO_BY_RESTORING_FILE, &undo);
     if (prepared == SPISOR_OUT_OF_MEMORY || !journal_has_room(session->journal, 1)) {
         conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else if (prepared != SPISOR_OK && session->journal != NULL) {
+        char reason[1024];
+        snprintf(reason, sizeof reason, "the host's file cannot be read, so it was not rewritten: %s",
+                 runtime_json_text(own, "path"));
+        conclude(session, RUNTIME_CHANGES_FAILED, reason);
     } else if (rewritten_prepared(session, own, &undo)) {
-        if (prepared == SPISOR_OK) {
-            keep_rewrite(session->journal, own, &undo);
-        } else {
-            journal_left_a_change(session->journal);
-        }
+        keep_rewrite(session->journal, own, &undo);
     }
     release_undo(&undo);
 }
@@ -1009,19 +1018,147 @@ runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const
     return apply_normalized(state, host, change, journal);
 }
 
-static int is_kept_undone(const runtime_changes_kept *kept) {
-    return kept->held || is_undone_as_prepared(&kept->undo);
+/** Undoes, newest first, the kept changes that are none of a rewrite up to the first that fails, or every rewrite. */
+static int undo_kept(runtime_changes_journal *journal, int are_rewrites) {
+    int undone = 1;
+    for (size_t left = journal->count; left > 0 && (undone || are_rewrites); left--) {
+        runtime_changes_kept *kept = &journal->kept[left - 1];
+        if (kept->is_rewrite == are_rewrites && !kept->is_undone) {
+            kept->is_undone = kept->held || is_undone_as_prepared(&kept->undo);
+            undone = undone && kept->is_undone;
+        }
+    }
+    return undone;
 }
 
-int runtime_changes_undo_journal(const runtime_changes_journal *journal) {
-    size_t left = journal->count;
-    while (left > 0 && is_kept_undone(&journal->kept[left - 1])) {
-        left--;
-    }
+runtime_changes_undoing runtime_changes_undo_journal(runtime_changes_journal *journal) {
     if (!journal->begun) {
-        return 1;
+        return RUNTIME_CHANGES_UNDONE;
     }
-    return left == 0 && journal->whole && runtime_registry_put_back(&journal->registration);
+    if (!undo_kept(journal, 0) || !journal->whole || !runtime_registry_put_back(&journal->registration)) {
+        return RUNTIME_CHANGES_STILL_RECORDED;
+    }
+    return undo_kept(journal, 1) ? RUNTIME_CHANGES_UNDONE : RUNTIME_CHANGES_REWRITTEN_ANEW;
+}
+
+/** Whether the change numbered sequence is no longer in force by what registration says. */
+static int is_reversed_in(const cJSON *registration, double sequence) {
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, changes_of(registration)) {
+        const cJSON *number = cJSON_GetObjectItemCaseSensitive(entry, "sequence");
+        if (cJSON_IsNumber(number) && number->valuedouble == sequence) {
+            return !is_unreversed(entry);
+        }
+    }
+    return 1;
+}
+
+static const char *path_of_kept(const runtime_changes_kept *kept) {
+    const char *path = kept->undo.kind == UNDO_BY_RESTORING_FILE ? kept->undo.restoration.target.path
+                                                                 : kept->undo.removal.path;
+    return path == NULL ? "an entry on the user's PATH" : path;
+}
+
+/** Has the record of the file at path match no content, so that the next apply writes it whatever it asks for. */
+static void forget_digest(cJSON *registration, const char *path) {
+    cJSON *entry;
+    cJSON_ArrayForEach(entry, changes_of(registration)) {
+        cJSON *digest = cJSON_GetObjectItemCaseSensitive(entry, "digest");
+        const char *recorded = runtime_json_text(entry, "path");
+        if (cJSON_IsString(digest) && recorded != NULL && is_unreversed(entry) &&
+            runtime_change_paths_equal(recorded, path)) {
+            cJSON_SetValuestring(digest, NO_DIGEST);
+        }
+    }
+}
+
+int runtime_changes_distrust_rewritten(const char *state, const char *host, const runtime_changes_journal *journal) {
+    cJSON *registration = NULL;
+    runtime_registry_answer answer = runtime_registry_load(state, host, &registration);
+    for (size_t index = 0; answer == RUNTIME_REGISTRY_OK && index < journal->count; index++) {
+        if (journal->kept[index].is_rewrite && !journal->kept[index].is_undone) {
+            forget_digest(registration, path_of_kept(&journal->kept[index]));
+        }
+    }
+    answer = answer == RUNTIME_REGISTRY_OK ? runtime_registry_store(state, registration) : answer;
+    cJSON_Delete(registration);
+    return answer != RUNTIME_REGISTRY_OUT_OF_MEMORY;
+}
+
+int runtime_changes_has_rewritten(const runtime_changes_journal *journal) {
+    for (size_t index = 0; index < journal->count; index++) {
+        if (journal->kept[index].is_rewrite) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+cJSON *runtime_changes_left_by(const char *state, const char *host, const runtime_changes_journal *journal) {
+    cJSON *paths = cJSON_CreateArray();
+    cJSON *registration = NULL;
+    int complete = paths != NULL && runtime_registry_load(state, host, &registration) != RUNTIME_REGISTRY_OUT_OF_MEMORY;
+    for (size_t index = 0; complete && index < journal->count; index++) {
+        const runtime_changes_kept *kept = &journal->kept[index];
+        if (!kept->is_undone && (kept->is_rewrite || !is_reversed_in(registration, journal->sequences[index]))) {
+            cJSON *path = cJSON_CreateString(path_of_kept(kept));
+            complete = path != NULL && cJSON_AddItemToArray(paths, path);
+        }
+    }
+    cJSON_Delete(registration);
+    if (!complete) {
+        cJSON_Delete(paths);
+        return NULL;
+    }
+    return paths;
+}
+
+/** Whether what own records, a file or folder the host made, is no longer there. */
+static int is_gone(const cJSON *own, int *out_of_memory) {
+    const char *kind = runtime_json_text(own, "kind");
+    int is_made = strcmp(kind, "file") == 0 || strcmp(kind, "directory") == 0;
+    int is_member = strcmp(kind, "json-key") == 0;
+    if (!is_made && !is_member) {
+        return 0;
+    }
+    runtime_entry_kind found = runtime_probe_entry(runtime_json_text(own, is_made ? "path" : "file"));
+    *out_of_memory = found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY;
+    return found == RUNTIME_ENTRY_MISSING;
+}
+
+/** Drops the host's records of changes whose file or folder is gone: how many, or -1 when memory runs out. */
+static int drop_gone(cJSON *registration, const cJSON *changes) {
+    const cJSON *change;
+    int dropped = 0;
+    cJSON_ArrayForEach(change, changes) {
+        int out_of_memory = 0;
+        cJSON *own = own_record_of(registration, change);
+        if (own != NULL && is_gone(own, &out_of_memory)) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(changes_of(registration), own));
+            dropped++;
+        }
+        if (out_of_memory) {
+            return -1;
+        }
+    }
+    return dropped;
+}
+
+runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
+                                              runtime_changes_journal *journal) {
+    apply_session session = {state, host, NULL, NULL, journal, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
+    runtime_registry_answer loaded = runtime_registry_load(state, host, &session.registration);
+    if (loaded != RUNTIME_REGISTRY_OK) {
+        return refusal_of_load(loaded, host);
+    }
+    int dropped = began_journal(&session) ? drop_gone(session.registration, changes) : 0;
+    if (dropped < 0) {
+        conclude(&session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else if (dropped > 0) {
+        stored(&session);
+    }
+    cJSON_Delete(session.registration);
+    return session.outcome;
 }
 
 void runtime_changes_end_journal(runtime_changes_journal *journal) {

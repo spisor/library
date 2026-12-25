@@ -242,11 +242,20 @@ int runtime_changes_reverse_listed_held(const char *state, const char *host, con
     return reverse_held(&session, out_of_memory);
 }
 
-int runtime_changes_take_back(const char *state, const char *host, const runtime_changes_journal *journal,
+/** @implNote A rewritten file is not the call's record to reverse, so it stays new, as the registration says. */
+int runtime_changes_take_back(const char *state, const char *host, runtime_changes_journal *journal,
                               int *out_of_memory) {
     *out_of_memory = 0;
-    return runtime_changes_undo_journal(journal) ||
-           runtime_changes_reverse_listed_held(state, host, journal->sequences, journal->count, out_of_memory);
+    runtime_changes_undoing undoing = runtime_changes_undo_journal(journal);
+    if (undoing == RUNTIME_CHANGES_UNDONE) {
+        return 1;
+    }
+    if (undoing == RUNTIME_CHANGES_REWRITTEN_ANEW) {
+        *out_of_memory = !runtime_changes_distrust_rewritten(state, host, journal);
+        return 0;
+    }
+    return runtime_changes_reverse_listed_held(state, host, journal->sequences, journal->count, out_of_memory) &&
+           !runtime_changes_has_rewritten(journal);
 }
 
 cJSON *runtime_changes_reverse(const char *state, const char *host, cJSON **refusal) {

@@ -237,6 +237,21 @@ static void release_reverse_answer(void *context, runtime_changes_reverse_answer
     runtime_release_stored_answer(answer, REVERSE_ANSWER_SHAPE);
 }
 
+/** Whether change writes a whole file that an earlier one of entry already wrote or put something into. */
+static int is_written_twice(const cJSON *entry, const cJSON *change) {
+    const char *kind = runtime_json_text(change, "kind");
+    const cJSON *earlier;
+    cJSON_ArrayForEach(earlier, entry) {
+        const char *path = runtime_json_text(earlier, "path");
+        const char *place = path != NULL ? path : runtime_json_text(earlier, "file");
+        if (strcmp(kind, "file") == 0 && place != NULL &&
+            runtime_change_paths_equal(place, runtime_json_text(change, "path"))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** Every change of the entry as JSON, freed; NULL unless the answer is OK, the first unusable one refused. */
 static spisor_status usable_entry(const runtime_changes_settle_argument *argument, cJSON **entry,
                                   spisor_refusal *refusal) {
@@ -245,6 +260,12 @@ static spisor_status usable_entry(const runtime_changes_settle_argument *argumen
     for (size_t index = 0; *entry != NULL && status == SPISOR_OK && index < argument->change_count; index++) {
         cJSON *change = NULL;
         status = usable_change(argument->changes[index].change, &change, refusal);
+        if (status == SPISOR_OK && is_written_twice(*entry, change)) {
+            cJSON_Delete(change);
+            change = NULL;
+            status = spisor_refuse_as(refusal, SPISOR_MALFORMED, "the entry writes one file twice",
+                                      "send one change for each file, and what is set in it after that one");
+        }
         if (status == SPISOR_OK && !cJSON_AddItemToArray(*entry, change)) {
             cJSON_Delete(change);
             status = SPISOR_OUT_OF_MEMORY;
