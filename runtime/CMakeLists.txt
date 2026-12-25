@@ -190,7 +190,8 @@ target_compile_definitions(runtime_catalog_refresh_test_hooks PRIVATE SPISOR_CAT
 spisor_strict_warnings(runtime_catalog_refresh_test_hooks)
 set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c src/boot_stub.c src/cache.c src/cache_damaged.c
+set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c
+    src/boot_restore.c src/boot_stub.c src/cache.c src/cache_damaged.c
     src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
     src/cache_store.c src/cache_sweep.c

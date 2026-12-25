@@ -13,6 +13,7 @@
 #include "platform_key.h"
 #include "refusal_json.h"
 #include "runnable.h"
+#include "set_aside.h"
 #include "spisor/file.h"
 
 #define PLACEMENT_FIX "make sure that this file and its folder can be written, then install again"
@@ -96,7 +97,7 @@ static spisor_status write_program(const char *path, const starter_program *prog
     return status == SPISOR_OK ? spisor_replace_file(path, program->bytes, program->length) : status;
 }
 
-/** @implNote Made runnable also when it is there already, for an install may have been stopped right after the write. */
+/** @implNote Made runnable also when it is there already, for an install may have been stopped after the write. */
 static int put_in_place(const char *path, const starter_program *program, cJSON **refusal) {
     int out_of_memory = 0;
     int is_there = holds_program(path, program, &out_of_memory);
@@ -116,7 +117,8 @@ int runtime_boot_place(const char *cache, const char *version, cJSON **refusal) 
     starter_program program = {NULL, 0};
     char *directory = runtime_bundle_version_directory(cache, RUNTIME_ECOSYSTEM_HOST_ID, version, refusal);
     char *path = directory == NULL ? NULL : runtime_boot_stub_path(cache);
-    int placed = path != NULL && read_carried(directory, &program, refusal) &&
+    int placed = path != NULL && spisor_restore_set_aside(path) != SPISOR_OUT_OF_MEMORY &&
+                 read_carried(directory, &program, refusal) &&
                  (program.bytes == NULL || put_in_place(path, &program, refusal));
     spisor_memory_release(program.bytes);
     spisor_memory_release(path);

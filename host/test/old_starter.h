@@ -21,6 +21,16 @@ static inline void put_old_starter(const host_world *world) {
     spisor_memory_release(starter);
 }
 
+/** What an install ended between setting a running starter aside and moving the new one in leaves on Windows. */
+static inline void leave_no_starter(const host_world *world) {
+    char *starter = starter_path_of(world);
+    char *aside = runtime_joined(world->base.cache, "boot/spisor-boot" EXECUTABLE_ENDING ".old");
+    CHECK(rename(starter, aside) == 0);
+    CHECK(spisor_probe_file(starter) == SPISOR_FILE_MISSING);
+    spisor_memory_release(aside);
+    spisor_memory_release(starter);
+}
+
 /** Whether the starter in place holds the bytes of the program at path. */
 static inline int is_starter(const host_world *world, const char *path) {
     char *starter = starter_path_of(world);

@@ -10,6 +10,7 @@
 #include "memory_error.h"
 #include "prepared_undo.h"
 #include "path_separator.h"
+#include "set_aside.h"
 #include "text_copy.h"
 
 #include <stdio.h>
@@ -480,6 +481,17 @@ spisor_status spisor_append_file(const char *path, const uint8_t *bytes, size_t 
     return write_and_close(file, bytes, length) ? SPISOR_OK : SPISOR_REFUSED;
 }
 
+/** Writes the bytes to file, which is to take the name target once it is closed. */
+static int write_for(const char *target, FILE *file, const uint8_t *bytes, size_t length) {
+    int written = fwrite(bytes, 1, length, file) == length;
+#if defined(_WIN32)
+    written = written && spisor_windows_is_ready_for(file, target);
+#else
+    (void)target;
+#endif
+    return written;
+}
+
 static spisor_status replace_resolved_file(const char *target, const uint8_t *bytes, size_t length, int owner_only) {
     spisor_prepared_path temporary;
     int out_of_memory;
@@ -488,7 +500,8 @@ static spisor_status replace_resolved_file(const char *target, const uint8_t *by
         return refused_unless_out_of_memory(out_of_memory);
     }
     out_of_memory = 0;
-    int replaced = write_and_close(file, bytes, length) && move_over(temporary.path, target, &out_of_memory);
+    int written = write_for(target, file, bytes, length);
+    int replaced = fclose(file) == 0 && written && move_over(temporary.path, target, &out_of_memory);
     if (!replaced) {
         spisor_remove_prepared_file(&temporary);
     }
@@ -514,6 +527,24 @@ spisor_status spisor_replace_private_file(const char *path, const uint8_t *bytes
         return SPISOR_OUT_OF_MEMORY;
     }
     return linked ? SPISOR_REFUSED : replace_resolved_file(path, bytes, length, 1);
+}
+
+spisor_status spisor_is_only_set_aside(const char *path) {
+#if defined(_WIN32)
+    return spisor_windows_is_only_set_aside(path);
+#else
+    (void)path;
+    return SPISOR_REFUSED;
+#endif
+}
+
+spisor_status spisor_restore_set_aside(const char *path) {
+#if defined(_WIN32)
+    return spisor_windows_restore_set_aside(path);
+#else
+    (void)path;
+    return SPISOR_REFUSED;
+#endif
 }
 
 int spisor_remove_set_aside(const char *path) {

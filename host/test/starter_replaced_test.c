@@ -313,6 +313,63 @@ static void switches_nothing_when_the_starter_cannot_be_written(void) {
     finish_world(&world);
 }
 
+#if defined(_WIN32)
+/** Runs the program under bundles by its own path, as a fix names it to the user, with the NULL-ended arguments. */
+static int run_installed_host(host_world *world, program *run, const char *const *arguments) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "bundles/spisor-host/" NEW_VERSION "/%s/spisor-host.exe", runtime_platform_key());
+    char *executable = runtime_joined(world->base.cache, rest);
+    world_start(world, run, executable, arguments, NULL, 1);
+    spisor_memory_release(executable);
+    return program_finish(run, 60000);
+}
+
+static void start_world_without_a_starter(host_world *world, const char *label) {
+    start_starter_world(world, label);
+    CHECK(world_install(world, NULL, NULL) == 0);
+    leave_no_starter(world);
+}
+
+static void puts_the_starter_back_when_a_command_runs_by_its_own_path(void) {
+    host_world world;
+    start_world_without_a_starter(&world, "gap-command");
+    program run;
+    const char *arguments[] = {"status", NULL};
+    CHECK(run_installed_host(&world, &run, arguments) == 0);
+    CHECK(is_starter(&world, SPISOR_BOOT_PATH));
+    expect_second_host_starts(&world, "found");
+    expect_status_runs(&world);
+    program_free(&run);
+    finish_world(&world);
+}
+
+/** The window that ran the starter set aside is still open, so the install is refused when it is tried again. */
+static void puts_the_starter_back_also_when_the_next_install_is_refused(void) {
+    host_world world;
+    start_world_before_the_update(&world, "gap-window");
+    program launcher;
+    open_under_the_starter(&world, &launcher, "open");
+    leave_no_starter(&world);
+    program run;
+    CHECK(run_index_install(&world, &run) == 1);
+    expect_contains(run.err, "still runs what this install replaces", "refused for the window");
+    CHECK(is_starter(&world, OLD_STARTER_PATH));
+    expect_status_runs(&world);
+    close_under_the_starter(&world, &launcher, "open");
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void a_sweep_keeps_the_last_starter(void) {
+    host_world world;
+    start_world_without_a_starter(&world, "gap-sweep");
+    sweep(&world);
+    CHECK(is_starter(&world, SPISOR_BOOT_PATH));
+    expect_second_host_starts(&world, "found");
+    finish_world(&world);
+}
+#endif
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
@@ -325,6 +382,11 @@ int main(void) {
     leaves_the_starter_when_an_item_is_missing();
     starts_the_set_before_when_stopped_between_the_starter_and_the_switch();
     switches_nothing_when_the_starter_cannot_be_written();
+#if defined(_WIN32)
+    puts_the_starter_back_when_a_command_runs_by_its_own_path();
+    puts_the_starter_back_also_when_the_next_install_is_refused();
+    a_sweep_keeps_the_last_starter();
+#endif
     expect_user_path_unchanged(&guard);
     return check_summary("starter_replaced_test");
 }

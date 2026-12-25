@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "refusal_json.h"
+#include "boot_restore.h"
 #include "catalog_time.h"
 #include "definition_support.h"
 #include "file_times.h"
@@ -347,11 +348,14 @@ static spisor_status stamp_and_prune(const runtime_host_run *run, int64_t now, i
     return status;
 }
 
-/** One turn: the run record stamped and the holders pruned, ending the run when they say so. */
+/** One turn: a missing starter put back, the run record stamped and the holders pruned, which may end the run. */
 static spisor_status take_turn(runtime_host_run *run, int64_t now, int64_t interval, spisor_refusal *refusal) {
     cJSON *failure = NULL;
     int unheld = 0;
-    spisor_status status = stamp_and_prune(run, now, interval, &unheld, &failure);
+    const char *cache = runtime_json_text(member(run->started, "places"), "cache");
+    spisor_status status = runtime_restore_starter(cache, state_of(run))
+                               ? stamp_and_prune(run, now, interval, &unheld, &failure)
+                               : SPISOR_OUT_OF_MEMORY;
     int64_t allowed = timer_number(run, "pruneFailuresBeforeExit");
     const char *message = runtime_json_text(failure, "message");
     const char *warning[4] = {"spisor could not check the holders of ", run->host_id, ": ",

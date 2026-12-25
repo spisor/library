@@ -347,7 +347,7 @@ static runtime_switch stayed_meanwhile(runtime_install_run *run) {
     return stayed(run, runtime_refusal("another install changed the installed versions meanwhile", "install again"));
 }
 
-/** @implNote Before the switch, so that an install stopped between the two leaves a starter that reads the set in use. */
+/** @implNote Before the switch, so an install stopped between the two leaves a starter that reads the set in use. */
 static int place_starter(const runtime_install_run *run, cJSON **refusal) {
     const char *version = runtime_active_version(run->draft, RUNTIME_ECOSYSTEM_HOST_ID);
     return version == NULL || runtime_boot_place(run->cache, version, refusal);

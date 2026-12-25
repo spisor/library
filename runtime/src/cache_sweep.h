@@ -9,8 +9,7 @@
  * library's as id@version for platform: bundles first, then libraries. NULL when memory runs out, having removed
  * nothing when it ran out while judging which versions to remove. It also removes each file directly inside the state
  * place's results folder untouched for a day before now, and as old a file that who takes a lock leaves in its processes
- * folder when ended meanwhile, and each spisor-boot an install set aside while it ran that runs no more, none of which it
- * answers.
+ * folder when ended meanwhile, and what boot_restore.h settles, none of which it answers.
  *
  * @implNote The caller holds the registry lock. A version with no completion marker counts only once
  * nothing in it changed for a day before now: a download is bounded by fetch's own deadline, so a day is far past

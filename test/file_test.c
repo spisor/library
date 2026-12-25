@@ -11,6 +11,7 @@
 #include "spisor/file.h"
 #include "../src/file_replacement.h"
 #include "../src/prepared_undo.h"
+#include "../src/set_aside.h"
 #include "../src/wide_path.h"
 #include "../src/windows_file.h"
 #include "links.h"
@@ -351,6 +352,41 @@ static void sets_two_running_images_aside_in_turn_and_removes_both_once_they_exi
     spisor_memory_release(ping);
 }
 
+static void moves_the_newest_image_set_aside_back_only_when_none_stands(void) {
+    const char *directory = SPISOR_SCRATCH_PATH "/none-stands";
+    const char *path = SPISOR_SCRATCH_PATH "/none-stands/shim.exe";
+    const char *older = SPISOR_SCRATCH_PATH "/none-stands/shim.exe.old-1";
+    const char *newer = SPISOR_SCRATCH_PATH "/none-stands/shim.exe.old";
+    CHECK(spisor_make_directories(directory) == SPISOR_OK);
+    remove(path);
+    CHECK(spisor_is_only_set_aside(path) == SPISOR_REFUSED && spisor_restore_set_aside(path) == SPISOR_REFUSED);
+    CHECK(spisor_replace_file(older, (const uint8_t *)"older", 5) == SPISOR_OK);
+    Sleep(50);
+    CHECK(spisor_replace_file(newer, (const uint8_t *)"newer", 5) == SPISOR_OK);
+    CHECK(spisor_is_only_set_aside(path) == SPISOR_OK && spisor_restore_set_aside(path) == SPISOR_OK);
+    read_back_equals(path, "newer");
+    CHECK(spisor_is_only_set_aside(path) == SPISOR_REFUSED && spisor_restore_set_aside(path) == SPISOR_REFUSED);
+    read_back_equals(older, "older");
+    CHECK(spisor_remove_set_aside(path) == 0);
+}
+
+/** A user's own program that a command took the name of is moved back as it is, though nobody may write in it. */
+static void moves_a_program_nobody_may_write_in_onto_its_name(void) {
+    const char *directory = SPISOR_SCRATCH_PATH "/kept-program";
+    const char *kept = SPISOR_SCRATCH_PATH "/kept-program/tool.exe.kept";
+    const char *path = SPISOR_SCRATCH_PATH "/kept-program/tool.exe";
+    int out_of_memory = 0;
+    SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+    remove(path);
+    CHECK(spisor_make_directories(directory) == SPISOR_OK);
+    CHECK(spisor_replace_file(kept, (const uint8_t *)"tool", 4) == SPISOR_OK);
+    CHECK(SetFileAttributesA(kept, FILE_ATTRIBUTE_READONLY));
+    CHECK(spisor_windows_move_over(kept, path, &out_of_memory));
+    read_back_equals(path, "tool");
+    SetFileAttributesA(kept, FILE_ATTRIBUTE_NORMAL);
+    SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+}
+
 static DWORD WINAPI close_after_a_moment(LPVOID handle) {
     Sleep(300);
     CloseHandle((HANDLE)handle);
@@ -454,6 +490,8 @@ int main(void) {
 #if defined(_WIN32)
     replace_sets_a_running_image_aside_and_takes_its_place();
     sets_two_running_images_aside_in_turn_and_removes_both_once_they_exit();
+    moves_the_newest_image_set_aside_back_only_when_none_stands();
+    moves_a_program_nobody_may_write_in_onto_its_name();
     replaces_a_fresh_executable_held_for_a_moment_after_retrying();
     reads_a_file_another_program_holds_alone_for_a_moment();
     a_long_path_holding_a_dot_segment_is_refused();

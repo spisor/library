@@ -1221,10 +1221,12 @@ there, never the newest on disk. An install works in three parts:
    what was refused.
 
 **`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
-(`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not read
-the new. So an install stopped between the two leaves every command working. On Windows one that runs, which it does for as
-long as the window it started, is renamed to `spisor-boot.exe.old` and goes on; a sweep deletes it once it ended. Adding a
-plugin to a set does not touch it.
+(`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
+read the new. So an install stopped between the two leaves every command working. On Windows one that runs, which it
+does for as long as the window it started, is renamed to `spisor-boot.exe.old` and goes on; a sweep deletes it once it
+ended. For the instant between that and the new one taking the name there is none, and an install ended right there
+leaves none: every command of `spisor-host`, every start and every turn of a running layer first moves the newest one
+set aside back (`runtime/src/boot_restore.h`). Adding a plugin to a set does not touch it.
 
 So an install stopped at any moment leaves the set before or the new one, never a part of each. The set before stays on
 disk until another one takes the place of this one, and installing from its catalog again is the same switch backwards.

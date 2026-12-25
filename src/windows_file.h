@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <wchar.h>
 
+#include "spisor/status.h"
+
 /**
  * Opens the UTF-8 path as a binary stream, for reading an existing file or, with writing, creating or
  * truncating one; NULL when it cannot be opened, with *out_of_memory set when memory ran out.
@@ -15,6 +17,15 @@
  * whenever another happened to be reading it.
  */
 FILE *spisor_windows_open(const char *path, int writing, int *out_of_memory);
+
+/**
+ * Whether file, whose bytes are all written, may take the name path: a program's bytes are put on the disk first, which
+ * is 0 when they cannot be, and any other file may at once.
+ *
+ * @implNote A power cut after the rename would else leave the name with none of the bytes, and no command starts
+ * through a spisor-boot of nothing.
+ */
+int spisor_windows_is_ready_for(FILE *file, const char *path);
 
 /** Creates the UTF-8 path as spisor_windows_open does for writing, but only when nothing stands there yet, a link included. */
 FILE *spisor_windows_create_new(const char *path, int *out_of_memory);
@@ -37,9 +48,15 @@ int spisor_windows_move_wide_over(const wchar_t *from, const wchar_t *to);
 
 /**
  * Deletes every <path>.old and <path>.old-<n> a replace set aside for the .exe path, answering how many are
- * left because their image still runs; nothing is touched for a path that is no .exe.
+ * left because their image still runs, or -1 when memory runs out; nothing is touched for a path that is no .exe.
  */
 int spisor_windows_remove_set_aside(const char *path);
+
+/** SPISOR_OK when nothing stands at the .exe path while a replace set one aside, else REFUSED or OUT_OF_MEMORY. */
+spisor_status spisor_windows_is_only_set_aside(const char *path);
+
+/** Renames the newest file a replace set aside for the .exe path back to it; as above, REFUSED also when it cannot. */
+spisor_status spisor_windows_restore_set_aside(const char *path);
 
 /**
  * Renames the directory from to to, which must not exist. 1 on success; 0 at once when to exists

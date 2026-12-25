@@ -76,12 +76,14 @@ cJSON *runtime_boot_resolve(const char *cache, const char *host_id, const char *
 cJSON *runtime_boot_resolve_host(const char *cache, const char *host_id, cJSON **refusal);
 
 /**
- * Puts the spisor-boot that the installed version of spisor-host carries for this machine at cache/boot, runnable, unless
- * its bytes are there already or it carries none: 1; 0 with *refusal set when what was stored has changed or the file
- * cannot be written, or with it NULL when memory runs out. What stands there is whole in every case.
+ * Puts the spisor-boot that the installed version of spisor-host carries for this machine at cache/boot, runnable,
+ * unless its bytes are there already or it carries none: 1; 0 with *refusal set when what was stored has changed or
+ * the file cannot be written, or with it NULL when memory runs out. What stands there is never a part of one; a
+ * process ended while it replaces a running one on Windows may leave nothing there, which boot_restore.h mends. The
+ * caller holds the registry lock.
  *
- * @implNote An install calls this before it replaces the set in use, for a new spisor-boot reads the set of before, while
- * an old one may not read the new.
+ * @implNote An install calls this before it replaces the set in use, for a new spisor-boot reads the set of before,
+ * while an old one may not read the new.
  */
 int runtime_boot_place(const char *cache, const char *version, cJSON **refusal);
 
