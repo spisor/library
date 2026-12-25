@@ -1014,6 +1014,39 @@ changed stays theirs until the entry asks for other content. Where undoing a ref
 stays written, the record says no more than what is on the disk, and the next one puts it right. Without a `root`
 nothing is taken back. An install writes a loader's entry through the same code.
 
+#### An entry from one version to the next
+
+An entry wants one thing at each path: a file it writes whole, something set in a file (a member of a JSON file, a
+line), or a folder. Two different ones at one path are refused before anything is written, as are one file written
+twice and one member set to two values, so no order between them has to be known: what a loader sets in a file of its
+own it writes into the whole file. What becomes of a path is decided in one place, `runtime/src/entry_places.c`, by
+what the version before had there, what this one wants, and what lies on the disk. *As left* means the bytes the host
+wrote, or for a folder nothing in it that no record names; a file that somebody else made and the host only set
+something in is never "as left", and neither is a link. "Goes" and "made" are said of the disk and of the record
+alike.
+
+| before | now | as left | changed by the user | deleted by the user |
+|---|---|---|---|---|
+| nothing | whole file | made, or refused where another file stands | | |
+| nothing | set in | set; a missing file is made with `create`, else refused; another's file keeps the rest | | |
+| nothing | folder | made; one that stands is the user's and not recorded; refused over a file | | |
+| whole file | nothing | goes | stays, recorded, named in `left` | the record goes |
+| whole file | whole file | stays; written over when the content is another | stays theirs; written over when the content is another | made anew |
+| whole file | set in | goes, and is made anew with the setting alone (`create`, else refused) | theirs from now on: the record of the file goes, the setting is set in it | made with the setting (`create`, else refused) |
+| whole file | folder | goes, the folder is made | refused | the folder is made |
+| set in | nothing | the setting goes, with the file if it was made for it | the setting goes, the rest stays; if they changed the setting itself, that stays too | the record goes |
+| set in | whole file | a file made for it goes, the whole one is made; refused over another's file | refused | made |
+| set in | set in | stays; another value is set | stays as it is; another value is set, the rest stays | set in a new file with `create`; else nothing, and the record stays |
+| set in | folder | as a whole file | refused | made |
+| folder | nothing | goes | stays, recorded, named in `left` | the record goes |
+| folder | file of either kind | refused | refused | made |
+| folder | folder | stays | stays | made anew |
+
+*Nothing now* is looked at only beneath `root`; elsewhere what an earlier version made stays recorded until the host is
+removed. *Refused* means the whole entry, which is then as it was, record and disk. In every other cell the record
+afterwards names what the host made there and nothing else, and the same entry again changes neither.
+`every_cell_of_the_table_comes_out_as_it_says` in `runtime/test/changes_settle_test.c` walks it.
+
 A `path-entry` puts `directory` on the user's PATH, or, with a `place`, on the PATH that folder stands for. On
 Windows it is one entry of the `Path` value under `HKCU\Environment`, read unexpanded and written back with its type
 (`REG_EXPAND_SZ` when the value is created), followed by a `WM_SETTINGCHANGE` broadcast; with a `place` it is one
