@@ -9,6 +9,7 @@
 #include "catalog_semver.h"
 #include "text_builder.h"
 #include "file_times.h"
+#include "hosts_layers.h"
 #include "install_in_use.h"
 #include "interface_choice.h"
 #include "json_members.h"
@@ -148,13 +149,28 @@ typedef struct formed_item {
     double form;
 } formed_item;
 
-static formed_item formed_item_of(const runtime_install_run *run, const cJSON *item) {
-    formed_item formed = {item->string, version_to_be(run, item->string), 0};
-    const cJSON *form = formed.version == NULL ? NULL
-                                               : member(member(member(item, "versions"), formed.version),
-                                                        RUNTIME_LIBRARY_FORM_MEMBER);
-    formed.form = cJSON_IsNumber(form) ? form->valuedouble : 0;
-    return formed;
+static double form_in(const cJSON *manifest) {
+    const cJSON *form = member(manifest, RUNTIME_LIBRARY_FORM_MEMBER);
+    return cJSON_IsNumber(form) ? form->valuedouble : 0;
+}
+
+/**
+ * Reads item as this run would use it, a pinned bundle the catalog lists no more from the disk, since an install keeps
+ * it. `version` is NULL for what is not there to be used. 0 only when memory ran out.
+ */
+static int read_formed_item(const runtime_install_run *run, const cJSON *item, formed_item *formed) {
+    int out_of_memory = 0;
+    const char *version = version_to_be(run, item->string);
+    const cJSON *listed = version == NULL ? NULL : member(member(item, "versions"), version);
+    cJSON *installed = NULL;
+    if (version != NULL && listed == NULL) {
+        installed = runtime_loader_standard(run->cache, item->string, version, &out_of_memory);
+    }
+    formed->id = item->string;
+    formed->version = listed != NULL || installed != NULL ? version : NULL;
+    formed->form = form_in(listed != NULL ? listed : installed);
+    cJSON_Delete(installed);
+    return !out_of_memory;
 }
 
 static cJSON *forms_refusal(const formed_item *program, const formed_item *library) {
@@ -171,7 +187,10 @@ static int loads_every_library(const runtime_install_run *run, const formed_item
         if (strcmp(runtime_json_text(item, "kind"), "library") != 0) {
             continue;
         }
-        formed_item library = formed_item_of(run, item);
+        formed_item library;
+        if (!read_formed_item(run, item, &library)) {
+            return 0;
+        }
         if (library.version != NULL && (library.form == 0 || library.form != program->form)) {
             *refusal = forms_refusal(program, &library);
             return 0;
@@ -188,9 +207,10 @@ static int loads_what_it_finds(const runtime_install_run *run, cJSON **refusal) 
     cJSON_ArrayForEach(item, member(run->catalog, "items")) {
         int is_program = strcmp(runtime_json_text(item, "kind"), "language-host") == 0 ||
                          (chosen.kind == RUNTIME_INTERFACE_CHOSEN && strcmp(item->string, chosen.id) == 0);
-        formed_item program = formed_item_of(run, item);
-        if (loads && is_program && program.version != NULL) {
-            loads = loads_every_library(run, &program, refusal);
+        formed_item program;
+        if (loads && is_program) {
+            loads = read_formed_item(run, item, &program) &&
+                    (program.version == NULL || loads_every_library(run, &program, refusal));
         }
     }
     runtime_free_interface_choice(&chosen);

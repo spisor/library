@@ -421,6 +421,38 @@ static void refuses_a_pin_to_a_library_of_another_form_and_the_installed_set_run
     finish_install_base(&base);
 }
 
+#define FIXTURE_HOST_JSON "\"entry\": \"program\", \"runtime\": \"native\"}"
+
+/** Installs fixture-one-host 0.9.0 with host_json, then pins it there while the catalog lists a newer one alone. */
+static void pin_an_unlisted_host(install_base *base, const char *name, const char *host_json) {
+    start_install_base(base, "ecosystem", name);
+    list_ecosystem(base);
+    cJSON_DeleteItemFromObjectCaseSensitive(base->items, "fixture-one-host");
+    list_language_host(base, "fixture-one", "native", "0.9.0", host_json);
+    write_catalog(base);
+    cJSON_Delete(install_defaults(base, ""));
+    cJSON_DeleteItemFromObjectCaseSensitive(base->items, "fixture-one-host");
+    list_language_host(base, "fixture-one", "native", "1.0.0", "{" FIXTURE_HOST_JSON);
+    write_catalog(base);
+    set_portable(base, "plugins.fixture-one-host.pin", cJSON_CreateString("0.9.0"));
+}
+
+static void keeps_an_installed_host_of_this_form_the_catalog_lists_no_more(void) {
+    install_base base;
+    pin_an_unlisted_host(&base, "unlisted-form", "{\"libraryForm\": 1, " FIXTURE_HOST_JSON);
+    cJSON_Delete(install_defaults(&base, ""));
+    CHECK(!exists_in(base.cache, "bundles/fixture-one-host/1.0.0"));
+    finish_install_base(&base);
+}
+
+static void refuses_an_installed_host_of_before_the_catalog_lists_no_more(void) {
+    install_base base;
+    pin_an_unlisted_host(&base, "unlisted-before", "{" FIXTURE_HOST_JSON);
+    expect_refused(install_with(&base, "{}", NULL), "fixture-one-host 0.9.0 cannot load runtime 0.1.0",
+                   "a pin to an installed host of before");
+    finish_install_base(&base);
+}
+
 static void installs_beside_an_open_window_what_it_does_not_replace(void) {
     install_base base;
     start_install_base(&base, "ecosystem", "beside-window");
@@ -1129,6 +1161,8 @@ int main(int argc, char **argv) {
     refuses_to_replace_what_an_open_window_runs();
     refuses_a_library_and_a_host_of_two_forms_having_stored_nothing();
     refuses_a_pin_to_a_library_of_another_form_and_the_installed_set_runs_on();
+    keeps_an_installed_host_of_this_form_the_catalog_lists_no_more();
+    refuses_an_installed_host_of_before_the_catalog_lists_no_more();
     installs_beside_an_open_window_what_it_does_not_replace();
     has_every_host_boot_the_new_set_and_keeps_the_old_one();
     keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored();
