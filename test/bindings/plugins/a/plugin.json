@@ -1,26 +1,51 @@
 {
-  "api": 1,
+  "contracts": {
+    "weivel.typescript": 1,
+    "a:greeter": 1,
+    "weivel.config": 1,
+    "weivel.log": 1
+  },
   "language": "typescript",
   "importName": "a",
   "id": "a",
   "version": "1.0.0",
   "entry": "index.js",
   "services": {
-    "consumes": ["weivel.config", "weivel.log"],
-    "provides": ["a:greeter"]
+    "consumes": [
+      "weivel.config",
+      "weivel.log"
+    ],
+    "provides": [
+      "a:greeter"
+    ]
   },
   "config": {
     "name": "a",
     "defaults": {
       "greeting": "hello from the manifest's defaults",
-      "nested": {"depth": 2}
+      "nested": {
+        "depth": 2
+      }
     }
   },
   "settings": {
-    "greeting": {"type": "text"},
-    "report": {"type": "text", "layer": "application"}
+    "greeting": {
+      "type": "text"
+    },
+    "report": {
+      "type": "text",
+      "layer": "application"
+    }
   },
   "actions": {
-    "greet": {"call": {"service": "a:greeter", "method": "greet", "argument": {"name": "world"}}}
+    "greet": {
+      "call": {
+        "service": "a:greeter",
+        "method": "greet",
+        "argument": {
+          "name": "world"
+        }
+      }
+    }
   }
 }

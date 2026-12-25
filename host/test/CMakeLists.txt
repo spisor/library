@@ -83,6 +83,8 @@ else()
     target_link_libraries(session_numbers_plugin PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 set(hurried_bundles $<TARGET_FILE_DIR:spisor_host_test>/hurried-bundles)
+spisor_add_fixture_languages(fixture-two fixture-three fixture-four)
+
 add_custom_target(hurried_runtime_bundle
     COMMAND stage_bundle library ${hurried_bundles}/runtime $<TARGET_PROPERTY:runtime_hurried,SPISOR_DECLARATION>
         $<TARGET_FILE:runtime_hurried>
@@ -103,7 +105,7 @@ spisor_strict_warnings(keeping_application)
 if(NOT WIN32)
     target_link_libraries(keeping_program PUBLIC Threads::Threads)
 endif()
-foreach(name session_life_test session_repair_test session_keeper_test)
+foreach(name session_life_test session_repair_test session_keeper_test session_newer_test)
     host_test(${name})
     target_compile_definitions(${name} PRIVATE NUMBERS_PLUGIN_PATH="$<TARGET_FILE:session_numbers_plugin>"
         NUMBERS_LIBRARY_PATH="$<TARGET_FILE:session_numbers>"
@@ -121,12 +123,13 @@ target_compile_definitions(session_keeper_test PRIVATE
 add_dependencies(session_keeper_test keeping_application)
 
 # What installs a world per case or waits out a layer's time is a run of its own.
-foreach(part shapes_0 shapes_1 shapes_2 endings stuck last_moment last_answer late unstartable unreached answers unjoined stranger)
+foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung last_moment last_answer late unstartable unreached answers unjoined stranger)
     add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()
 
 host_test(c_plugin_http_test)
+host_test(contract_refusal_test)
 
 # A route plugin written in C, built as the C fixture plugin is, for the proof that a provider's requests leave the way
 # the layer's route chooses.

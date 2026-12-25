@@ -12,6 +12,9 @@
 #include "json_service.h"
 #include "file_times.h"
 #include "host_references.h"
+#include "kept_format.h"
+#include "process_alive.h"
+#include "record_head.h"
 #include "node_json_file.h"
 #include "paths.h"
 #include "spisor/file.h"
@@ -47,7 +50,8 @@ static char *runs_folder(const char *state, const char *host_id) {
 static char *record_text(const cJSON *run, double check_milliseconds, const double *now) {
     cJSON *record = cJSON_CreateObject();
     double alive_at = floor(now == NULL ? runtime_now_milliseconds() : *now);
-    int built = record != NULL && cJSON_AddNumberToObject(record, "pid", (double)current_process_id()) != NULL &&
+    double pid = (double)current_process_id();
+    int built = record != NULL && runtime_add_record_head(record, pid, runtime_process_start(pid)) &&
                 cJSON_AddNumberToObject(record, "aliveAt", alive_at) != NULL &&
                 cJSON_AddNumberToObject(record, "checkMilliseconds", check_milliseconds) != NULL &&
                 runtime_add_reference(record, "run", run);
@@ -143,8 +147,11 @@ static int is_live_record(const cJSON *record, double now) {
                                   runtime_number_or_nan(record, "checkMilliseconds"), now);
 }
 
-/** Adds what the record at path runs when it is live; deletes it otherwise. 0 when memory runs out. */
-static int add_live_run(cJSON *runs, const char *path, double now) {
+/**
+ * Adds what the record at path runs when it is live; deletes it otherwise, but for one a newer version wrote, which sets
+ * *has_newer. 0 when memory runs out.
+ */
+static int add_live_run(cJSON *runs, const char *path, double now, int *has_newer) {
     size_t length = 0;
     spisor_read_outcome outcome;
     uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
@@ -155,7 +162,9 @@ static int add_live_run(cJSON *runs, const char *path, double now) {
     cJSON *record = runtime_parse_node_json(bytes, length, &out_of_memory);
     spisor_memory_release(bytes);
     int added = !out_of_memory;
-    if (added && is_live_record(record, now)) {
+    if (added && runtime_is_newer_running(record)) {
+        *has_newer = 1;
+    } else if (added && runtime_is_known_format(record) && is_live_record(record, now)) {
         cJSON *run = cJSON_DetachItemFromObjectCaseSensitive(record, "run");
         added = run != NULL && cJSON_AddItemToArray(runs, run);
         if (!added) {
@@ -168,27 +177,28 @@ static int add_live_run(cJSON *runs, const char *path, double now) {
     return added;
 }
 
-static int add_host_runs(cJSON *runs, const char *state, const char *host, double now) {
+static int add_host_runs(cJSON *runs, const char *state, const char *host, double now, int *has_newer) {
     const char *segments[4] = {state, "bundles", "runs", host};
     cJSON *names = runtime_cache_json_names(segments, 4);
     int added = names != NULL;
     for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {
         const char *file_segments[5] = {state, "bundles", "runs", host, name->valuestring};
         char *path = runtime_joined_segments(file_segments, 5);
-        added = path != NULL && add_live_run(runs, path, now);
+        added = path != NULL && add_live_run(runs, path, now, has_newer);
         spisor_memory_release(path);
     }
     cJSON_Delete(names);
     return added;
 }
 
-cJSON *runtime_live_runs(const char *state, double now) {
+cJSON *runtime_live_runs(const char *state, double now, int *has_newer) {
+    *has_newer = 0;
     const char *segments[3] = {state, "bundles", "runs"};
     cJSON *hosts = runtime_cache_folder_names(segments, 3);
     cJSON *runs = hosts == NULL ? NULL : cJSON_CreateArray();
     int added = runs != NULL;
     for (const cJSON *host = added ? hosts->child : NULL; added && host != NULL; host = host->next) {
-        added = add_host_runs(runs, state, host->valuestring, now);
+        added = add_host_runs(runs, state, host->valuestring, now, has_newer);
     }
     cJSON_Delete(hosts);
     if (!added) {
@@ -205,8 +215,9 @@ cJSON *runtime_running_hosts(const char *state, double now) {
     while (running != NULL && hosts->child != NULL) {
         cJSON *host = cJSON_DetachItemViaPointer(hosts, hosts->child);
         cJSON *runs = cJSON_CreateArray();
-        int read = runs != NULL && add_host_runs(runs, state, host->valuestring, now);
-        if (read && runs->child != NULL) {
+        int has_newer = 0;
+        int read = runs != NULL && add_host_runs(runs, state, host->valuestring, now, &has_newer);
+        if (read && (has_newer || runs->child != NULL)) {
             cJSON_AddItemToArray(running, host);
         } else {
             cJSON_Delete(host);
@@ -221,7 +232,19 @@ cJSON *runtime_running_hosts(const char *state, double now) {
     return running;
 }
 
+int runtime_has_newer_run(const char *state, const char *host_id) {
+    int has_newer = 0;
+    cJSON *runs = cJSON_CreateArray();
+    int read = runs != NULL && add_host_runs(runs, state, host_id, runtime_now_milliseconds(), &has_newer);
+    cJSON_Delete(runs);
+    return read ? has_newer : -1;
+}
+
 spisor_status runtime_remove_run_records(const char *state, const char *host_id) {
+    int has_newer = runtime_has_newer_run(state, host_id);
+    if (has_newer != 0) {
+        return has_newer > 0 ? SPISOR_REFUSED : SPISOR_OUT_OF_MEMORY;
+    }
     char *folder = runs_folder(state, host_id);
     spisor_status removed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(folder);
     spisor_memory_release(folder);

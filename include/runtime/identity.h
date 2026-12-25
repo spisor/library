@@ -134,6 +134,8 @@ typedef struct runtime_identity_resolution {
 /**
  * The identity service. Every answer and refusal argument is required but the refusal, which may be NULL for none, and
  * a repo id is a git id that names no folder. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_identity_definition {
     uint32_t size;

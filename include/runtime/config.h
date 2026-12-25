@@ -101,7 +101,10 @@ typedef struct runtime_config_note_answer {
     uint32_t size;
     const char *note;
     void *storage;
-    /** 1 when the note tells that a remembered setting is lost: it holds nothing, though it did and nobody emptied it. */
+    /**
+     * 1 when the note tells that a remembered setting is lost: it holds nothing, though it did and nobody emptied it, or the
+     * portable layer's value applies in place of the application's own, which `get` then answers.
+     */
     uint32_t is_lost;
 } runtime_config_note_answer;
 
@@ -113,6 +116,8 @@ typedef struct runtime_config_note_answer {
  * name or plugin id that is not one portable path segment, or places that are set but short of their first shape or
  * without an absolute secrets file, whether or not the key is a secret setting; and OUT_OF_MEMORY. A settings file
  * is read as the settings service reads one. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_config_definition {
     uint32_t size;

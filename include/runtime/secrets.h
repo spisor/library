@@ -97,6 +97,8 @@ typedef struct runtime_secrets_reconcile_answer {
  * when the credential store declines or fails; and OUT_OF_MEMORY. First shape ends at `release_refusal`.
  *
  * @implNote `remove` and not `delete`, so the header stays includable from C++, where `delete` is a keyword.
+ *
+ * @revision 1
  */
 typedef struct runtime_secrets_definition {
     uint32_t size;

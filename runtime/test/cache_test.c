@@ -44,7 +44,7 @@
 #define current_process_id() getpid()
 #endif
 
-#define PLUGIN_JSON "{\"id\":\"a\",\"api\":1,\"version\":\"1.0.0\",\"entry\":\"index.js\"}"
+#define PLUGIN_JSON "{\"id\":\"a\",\"version\":\"1.0.0\",\"entry\":\"index.js\"}"
 #define INDEX_JS "export default {};"
 #define LIBRARY_SO "elf"
 #define HOUR_MILLISECONDS 3600000.0
@@ -994,6 +994,40 @@ static void it_keeps_every_version_a_reference_file_names_and_the_newest_install
     finish_cache();
 }
 
+static void it_sweeps_nothing_while_what_is_in_use_cannot_be_told(void) {
+    static const char *const records[] = {"{ broken", "{\"format\": 2, \"items\": {}}"};
+    for (size_t index = 0; index < sizeof records / sizeof records[0]; index++) {
+        start_cache("sweep-untold");
+        installed_bundle("a", "1.0.0", 1);
+        installed_bundle("a", "2.0.0", 1);
+        write_in(cache, "hosts/spisor-host.json", records[index]);
+        expect_removed("[]", records[index]);
+        CHECK(bundle_present("a", "1.0.0") && bundle_present("a", "2.0.0"));
+        finish_cache();
+    }
+}
+
+/** A newer version beside this one runs, installs or starts something in a way this one cannot read. */
+static void it_sweeps_nothing_and_keeps_the_record_a_newer_version_wrote(void) {
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %d, \"uses\": [\"a@1.0.0\"]}", (int)current_process_id());
+    static const char *const records[] = {"bundles/runs/some-host/5.json", "bundles/installs/5.json", "bundles/some-host.json"};
+    for (size_t index = 0; index < sizeof records / sizeof records[0]; index++) {
+        start_cache("sweep-newer");
+        installed_bundle("a", "1.0.0", 1);
+        installed_bundle("a", "2.0.0", 1);
+        write_in(state, records[index], newer);
+        expect_removed("[]", records[index]);
+        CHECK(bundle_present("a", "1.0.0") && bundle_present("a", "2.0.0"));
+        char *path = runtime_joined(state, records[index]);
+        char *kept = read_text(path);
+        check_text(kept, newer, records[index]);
+        spisor_memory_release(kept);
+        spisor_memory_release(path);
+        finish_cache();
+    }
+}
+
 static void it_sweeps_a_marked_version_whose_files_are_gone(void) {
     start_cache("sweep-files-gone");
     make_version("bundles/a/1.0.0", "{\"files\":{\"plugin.json\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}");
@@ -1123,6 +1157,25 @@ static void it_removes_a_result_file_untouched_for_a_day_and_keeps_a_fresh_one(v
     CHECK(!exists_in_state("results/1-1.json"));
     CHECK(exists_in_state("results/2-1.json"));
     CHECK(exists_in_state("results/kept/3-1.json"));
+    finish_cache();
+}
+
+/** Who takes a lock names its file as no other does, so what one leaves that was ended meanwhile stays for ever else. */
+static void it_removes_what_an_ended_taker_of_a_lock_left_a_day_ago_and_nothing_beside_it(void) {
+    start_cache("sweep-processes");
+    write_in(state, "processes/loader.lock.1-1.new", "1-1");
+    write_in(state, "processes/loader.lock.1-2.stale", "1-2");
+    write_in(state, "processes/loader.lock.2-1.new", "2-1");
+    write_in(state, "processes/loader.json", "{}");
+    age_in_state("processes/loader.lock.1-1.new", 25);
+    age_in_state("processes/loader.lock.1-2.stale", 25);
+    age_in_state("processes/loader.lock.2-1.new", 23);
+    age_in_state("processes/loader.json", 25);
+    expect_removed("[]", "what a taker of a lock left");
+    CHECK(!exists_in_state("processes/loader.lock.1-1.new"));
+    CHECK(!exists_in_state("processes/loader.lock.1-2.stale"));
+    CHECK(exists_in_state("processes/loader.lock.2-1.new"));
+    CHECK(exists_in_state("processes/loader.json"));
     finish_cache();
 }
 
@@ -1526,6 +1579,8 @@ int main(void) {
 
     it_keeps_every_version_a_reference_file_names_and_the_newest_installed();
     it_sweeps_a_marked_version_whose_files_are_gone();
+    it_sweeps_nothing_while_what_is_in_use_cannot_be_told();
+    it_sweeps_nothing_and_keeps_the_record_a_newer_version_wrote();
     it_keeps_the_versions_two_hosts_reference_files_name();
     it_keeps_a_version_a_host_scheduled_for_its_next_start();
     it_keeps_the_newest_installed_version_of_an_id_no_host_references();
@@ -1534,6 +1589,7 @@ int main(void) {
     it_answers_nothing_removed_for_a_cache_with_no_bundles();
     it_sweeps_library_versions_per_platform_like_bundles();
     it_removes_a_result_file_untouched_for_a_day_and_keeps_a_fresh_one();
+    it_removes_what_an_ended_taker_of_a_lock_left_a_day_ago_and_nothing_beside_it();
     it_leaves_a_results_folder_that_is_a_link_alone();
     it_leaves_a_library_version_with_no_completion_marker_alone();
     it_removes_an_unmarked_bundle_version_whose_newest_file_is_more_than_a_day_old();

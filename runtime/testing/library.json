@@ -4,6 +4,7 @@
   "services": [
     {
       "id": "runtime.testing",
+      "revision": 1,
       "description": "runtime_testing_definition_description",
       "functions": [
         {

@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "hosts.h"
 #include "allocation.h"
 
@@ -14,16 +18,26 @@
 #include "host_references.h"
 #include "hosts_lock.h"
 #include "json_service.h"
+#include "kept_file.h"
 #include "paths.h"
+#include "pause.h"
+#include "record_head.h"
 #include "registry.h"
+#include "run_records.h"
 #include "session_entry.h"
+#include "thread.h"
 #include "spisor/file.h"
+#include "spisor/lock.h"
 #include "cJSON.h"
 #include "spisor/path.h"
 
 #define STATE_FIX                                                                                    \
     "close whatever holds the host's files open, check that SPISOR_STATE names a writable folder, " \
     "then remove it again"
+
+/** Longer than a launch takes whose layers all start as they should. */
+#define LAUNCH_WAIT_MILLISECONDS 10000.0
+#define LAUNCH_POLL_MILLISECONDS 10
 
 typedef struct removal {
     const char *state;
@@ -61,7 +75,7 @@ static spisor_status remove_holders(const removal *request) {
     char *lock_problem = NULL;
     char *folder = runtime_processes_folder(request->state);
     char *path = runtime_holders_path(request->state, request->id, RUNTIME_JSON_EXTENSION, &path_problem);
-    char *lock = runtime_holders_path(request->state, request->id, ".lock", &lock_problem);
+    char *lock = runtime_holders_path(request->state, request->id, RUNTIME_HOLDERS_LOCK_EXTENSION, &lock_problem);
     int named = folder != NULL && path != NULL && lock != NULL;
     int unnamed_for_memory = (path == NULL && path_problem == NULL) || (lock == NULL && lock_problem == NULL);
     spisor_status removed = named ? SPISOR_OK : folder == NULL || unnamed_for_memory ? SPISOR_OUT_OF_MEMORY
@@ -149,7 +163,61 @@ static cJSON *remove_recorded_and_forget(const removal *request, cJSON *answer, 
     return NULL;
 }
 
-static cJSON *remove_host(const removal *request, cJSON **refusal) {
+/** Whether what a newer version keeps of the host, its versions, would stay behind; as runtime_is_newer_file. */
+static int has_newer_references(const removal *request, cJSON **refusal) {
+    char *problem = NULL;
+    char *path = runtime_host_references_path(request->state, request->id, &problem);
+    int is_newer = path == NULL || runtime_is_newer_file(path, RUNTIME_REFERENCES_FILE, refusal);
+    spisor_memory_release(problem);
+    spisor_memory_release(path);
+    return is_newer;
+}
+
+/** Whether nothing of a newer version stands against the removal; 0 with *refusal set, NULL when memory ran out. */
+static int may_remove(const removal *request, cJSON **refusal) {
+    if (runtime_is_newer_session_running(request->state, request->id, refusal) != 0) {
+        return 0;
+    }
+    int has_newer_run = runtime_has_newer_run(request->state, request->id);
+    if (has_newer_run != 0) {
+        *refusal = has_newer_run > 0 ? runtime_newer_session_refusal(request->id) : NULL;
+        return 0;
+    }
+    return !has_newer_references(request, refusal);
+}
+
+static spisor_status await_launch_lock(const char *path, spisor_lock **lock) {
+    double deadline = runtime_clock_milliseconds() + LAUNCH_WAIT_MILLISECONDS;
+    spisor_status status = spisor_try_lock_file(path, lock);
+    while (status == SPISOR_NONE && runtime_clock_milliseconds() < deadline) {
+        runtime_pause_milliseconds(LAUNCH_POLL_MILLISECONDS);
+        status = spisor_try_lock_file(path, lock);
+    }
+    return status;
+}
+
+/** Keeps every launch of the host waiting until the lock is given back; NULL with *refusal set, or out of memory. */
+static spisor_lock *hold_launches(const removal *request, cJSON **refusal) {
+    char *problem = NULL;
+    char *folder = runtime_processes_folder(request->state);
+    char *path = runtime_holders_path(request->state, request->id, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
+    spisor_lock *lock = NULL;
+    spisor_status status = folder == NULL || path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
+    status = status == SPISOR_OK ? await_launch_lock(path, &lock) : status;
+    if (status == SPISOR_NONE || status == SPISOR_REFUSED) {
+        const char *busy[3] = {"a launch of ", request->id, " is still starting its layers"};
+        const char *unusable[2] = {"the launch lock could not be taken at ", path};
+        *refusal = status == SPISOR_NONE
+                       ? runtime_cache_refusal(busy, 3, "remove it again once that launch started its application")
+                       : runtime_cache_refusal(unusable, 2, STATE_FIX);
+    }
+    spisor_memory_release(problem);
+    spisor_memory_release(path);
+    spisor_memory_release(folder);
+    return lock;
+}
+
+static cJSON *remove_held(const removal *request, cJSON **refusal) {
     cJSON *answer = runtime_changes_reverse(request->state, request->id, refusal);
     if (answer == NULL) {
         return NULL;
@@ -165,6 +233,13 @@ static cJSON *remove_host(const removal *request, cJSON **refusal) {
         return NULL;
     }
     return remove_recorded_and_forget(request, answer, refusal);
+}
+
+static cJSON *remove_host(const removal *request, cJSON **refusal) {
+    spisor_lock *launches = hold_launches(request, refusal);
+    cJSON *answer = launches != NULL && may_remove(request, refusal) ? remove_held(request, refusal) : NULL;
+    spisor_unlock(launches);
+    return answer;
 }
 
 cJSON *runtime_hosts_remove(const char *state, const char *cache, const char *id,

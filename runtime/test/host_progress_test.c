@@ -873,6 +873,26 @@ static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(v
     finish_base();
 }
 
+/** The shared map is handed in place of the application's own one that is gone, and the launch says so. */
+static void a_launch_says_that_a_shared_map_applies_in_place_of_a_lost_own_one(void) {
+    static const char *const WARNED[1] = {"for this application alone is missing, so what you set for all of them applies"};
+    static const char SHARED[] = MAP_SETTING("{\"deep\": [{\"provider\": \"p\", \"model\": \"m-large\"}]}");
+    started_run run = serving_with_standard("chosen-replaced", MODEL_MAP_MANIFEST, SHARED, MODELS_STANDARD);
+    cJSON *refusal = NULL;
+    cJSON *stands = cJSON_CreateTrue();
+    CHECK(runtime_set_ecosystem_setting(application_home, portable, "remembered.a.routing.modelMap", stands,
+                                        RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal) == 1);
+    handed_models handed = read_models(MODELS_STANDARD);
+    CHECK(handed.handed == 1 && handed.refusal == NULL && handed.models != NULL && cJSON_GetArraySize(handed.models) > 0);
+    expect_warnings(handed.warnings, WARNED, 1, "an own choice gone");
+    release_models(&handed);
+    cJSON_Delete(stands);
+    cJSON_Delete(refusal);
+    release_run(&run);
+    stop_expecting(0, "an own choice gone");
+    finish_base();
+}
+
 /** A front door whose user stored no map hands no models, and a standard naming no model variables reads no map. */
 static void a_launch_with_no_stored_map_or_no_model_variables_hands_no_models(void) {
     expect_models("no-stored-map", "{}", MODELS_STANDARD, "{}", NULL, 0);
@@ -1900,6 +1920,7 @@ int main(void) {
     the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
     a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone();
+    a_launch_says_that_a_shared_map_applies_in_place_of_a_lost_own_one();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();
     a_map_edited_while_the_front_door_serves_reaches_the_next_launch();

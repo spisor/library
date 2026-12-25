@@ -12,6 +12,7 @@
 #include "c_plugin_fixture.h"
 
 #include "http_fixture.h"
+#include "manifest_fixture.h"
 #include "runtime/http.h"
 #include "runtime/routes.h"
 
@@ -71,7 +72,7 @@ static void list_router(host_world *world, const loopback *proxies) {
     origin_of(proxies->first, first, sizeof first);
     origin_of(proxies->second, second, sizeof second);
     snprintf(manifest, sizeof manifest,
-             "{\"id\": \"" ROUTER "\", \"importName\": \"" ROUTER "\", \"api\": 1, \"version\": \"" ROUTER_VERSION
+             "{\"id\": \"" ROUTER "\", \"importName\": \"" ROUTER "\", \"version\": \"" ROUTER_VERSION
              "\", \"language\": \"c\", \"entry\": \"%s\", "
              "\"services\": {\"consumes\": [\"" RUNTIME_ROUTES_SERVICE "\", \"weivel.config\"]}, "
              "\"config\": {\"name\": \"" ROUTER "\", \"defaults\": {\"proxies\": [\"%s\", \"%s\"]}}, "
@@ -80,7 +81,7 @@ static void list_router(host_world *world, const loopback *proxies) {
              "{\"kind\": \"network\", \"mode\": \"proxy\", \"target\": \"setting:proxies\"}]}",
              library, first, second);
     char *folder = runtime_joined(base->root, "inputs/" ROUTER);
-    write_in(folder, "plugin.json", manifest);
+    write_manifest_in(folder, manifest);
     char *manifest_path = runtime_joined(folder, "plugin.json");
     cJSON *item = catalog_item(base, ROUTER, "plugin", "c", ROUTER_VERSION);
     list_platform_copy(base, item, ROUTER, ROUTER_VERSION, "plugin.json", manifest_path);
@@ -141,9 +142,11 @@ static size_t requests_for_target(const char *log) {
  * (1) The route plugin runs in the provider's action's layer, reads its proxies through the real config and registers
  * through the real routes; (2) the provider's request succeeds through the first proxy; (3) the provider reports that
  * response limited, and its next request goes through the second; (4) the route plugin's deactivation ends its route,
- * which the host answers OK.
+ * which the host answers OK. `label` names the world of plugins in the order `required` lists them: with the provider
+ * first its scope is opened before the route registers, and its requests are routed all the same.
  */
-static void a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next(void) {
+static void a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next(const char *label,
+                                                                                           const char *required) {
     loopback proxies;
     proxies.server = start_greeting_server();
     proxies.first = http_fixture_start_carrying_proxy(http_fixture_port(proxies.server));
@@ -153,7 +156,7 @@ static void a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_mov
     snprintf(url, sizeof url, "http://" TARGET_HOST ":%u/greeting", (unsigned)http_fixture_port(proxies.server));
     snprintf(api, sizeof api, "http://" TARGET_HOST ":%u", (unsigned)http_fixture_port(proxies.server));
     host_world world;
-    install_world(&world, "routed", "[\"" ROUTER "\", \"" PROVIDER "\"]", &proxies, api, url);
+    install_world(&world, label, required, &proxies, api, url);
     expect_action(&world, GREETING "\\nlimited: OK\\n" GREETING, "both requests, the first reported limited");
     char *steps = read_text_file(world.activations);
     expect_contains(steps, ROUTER " registered", "the route registered in the action's layer");
@@ -197,7 +200,10 @@ static void without_a_route_plugin_requests_go_directly_and_limited_answers_none
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
-    a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next();
+    a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next(
+        "route-first", "[\"" ROUTER "\", \"" PROVIDER "\"]");
+    a_providers_requests_leave_the_way_the_route_chooses_and_a_limit_moves_the_next(
+        "route-last", "[\"" PROVIDER "\", \"" ROUTER "\"]");
     without_a_route_plugin_requests_go_directly_and_limited_answers_none();
     expect_user_path_unchanged(&guard);
     return check_summary("route_proof_test");

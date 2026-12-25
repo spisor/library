@@ -3,7 +3,7 @@
 
 /**
  * @file
- * runtime's `session`: what a plugin may know of the others its session was to run, answered in each plugin's scope under
+ * runtime's `spisor.session`: what a plugin may know of the others its session was to run, answered in each plugin's scope under
  * the id RUNTIME_SESSION_SERVICE. A session goes on without a plugin that is slow, ended or cannot start, and the host
  * then hands a consumer only the implementations that are there, so a plugin that must know whether one is missing asks
  * here. No library declares it and no function answers it: a scope makes one for each plugin, described by runtime's
@@ -23,9 +23,12 @@ extern "C" {
 #endif
 
 /** The id a scope answers runtime_session under. */
-#define RUNTIME_SESSION_SERVICE "session"
+#define RUNTIME_SESSION_SERVICE "spisor.session"
 
-/** How a plugin of the session stands. Append-only: a published value keeps its number. */
+/**
+ * How a plugin of the session stands. Append-only: a published value keeps its number. A reader that does not know a
+ * state goes by the flags beside it and shows its `reason`, so a new state needs no change of the contract.
+ */
 typedef enum runtime_session_state {
     RUNTIME_SESSION_SERVES = 1,
     RUNTIME_SESSION_STARTING = 2,
@@ -105,7 +108,7 @@ typedef struct runtime_session_setting_question {
  * The setting as JSON text, its default included, NULL for one that has no value. `unread` says why it cannot be told and
  * what to do about it, for the user's screen, `json` then being NULL and what the plugin was told last still to hold, and is
  * NULL when it can. First
- * shape ends at `storage`.
+ * shape ends at `is_lost`.
  */
 typedef struct runtime_session_setting {
     uint32_t size;
@@ -118,7 +121,7 @@ typedef struct runtime_session_setting {
 
 /**
  * The secret, 64 hexadecimal digits, and the last few of the sessions `earlier`, the latest first, which let nobody in and only
- * tell a window left over from another program. First shape ends at `storage`.
+ * tell a window left over from another program. First shape ends at `earlier_count`.
  */
 typedef struct runtime_session_entry {
     uint32_t size;
@@ -128,7 +131,11 @@ typedef struct runtime_session_entry {
     size_t earlier_count;
 } runtime_session_entry;
 
-/** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */
+/**
+ * What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_session {
     uint32_t size;
     void *context;

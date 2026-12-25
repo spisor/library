@@ -104,6 +104,8 @@ typedef struct runtime_loader_installed_answer {
  * a NULL or empty text, a value that is not well-formed, or an environment as runtime/environment.h refuses one; and
  * OUT_OF_MEMORY, which never reads as a file that is missing or not a loader standard. The answer arguments are
  * required and the refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_loader_definition {
     uint32_t size;

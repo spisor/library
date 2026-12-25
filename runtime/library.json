@@ -1,9 +1,11 @@
 {
   "importName": "runtime",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "services": [
     {
       "id": "paths",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_paths_definition_description",
       "functions": [
         {
@@ -15,6 +17,8 @@
     },
     {
       "id": "identity",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_identity_definition_description",
       "functions": [
         {
@@ -26,6 +30,8 @@
     },
     {
       "id": "marketplace",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_marketplace_definition_description",
       "functions": [
         {
@@ -37,6 +43,8 @@
     },
     {
       "id": "places",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_places_definition_description",
       "functions": [
         {
@@ -48,6 +56,8 @@
     },
     {
       "id": "config",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_config_definition_description",
       "functions": [
         {
@@ -59,6 +69,8 @@
     },
     {
       "id": "settings",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_settings_definition_description",
       "functions": [
         {
@@ -70,6 +82,8 @@
     },
     {
       "id": "log",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_log_definition_description",
       "functions": [
         {
@@ -81,6 +95,8 @@
     },
     {
       "id": "secrets",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_secrets_definition_description",
       "functions": [
         {
@@ -92,6 +108,8 @@
     },
     {
       "id": "registry",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_registry_definition_description",
       "functions": [
         {
@@ -103,6 +121,8 @@
     },
     {
       "id": "changes",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_changes_definition_description",
       "functions": [
         {
@@ -114,6 +134,8 @@
     },
     {
       "id": "commands",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_commands_definition_description",
       "functions": [
         {
@@ -125,6 +147,8 @@
     },
     {
       "id": "install",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_install_definition_description",
       "functions": [
         {
@@ -136,6 +160,8 @@
     },
     {
       "id": "fetch",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_fetch_definition_description",
       "functions": [
         {
@@ -147,6 +173,8 @@
     },
     {
       "id": "catalog",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_catalog_definition_description",
       "functions": [
         {
@@ -158,6 +186,8 @@
     },
     {
       "id": "cache",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_cache_definition_description",
       "functions": [
         {
@@ -169,6 +199,8 @@
     },
     {
       "id": "updates",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_updates_definition_description",
       "functions": [
         {
@@ -180,6 +212,8 @@
     },
     {
       "id": "boot",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_boot_definition_description",
       "functions": [
         {
@@ -191,6 +225,8 @@
     },
     {
       "id": "processes",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_processes_definition_description",
       "functions": [
         {
@@ -202,6 +238,8 @@
     },
     {
       "id": "hosts",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_hosts_definition_description",
       "functions": [
         {
@@ -213,6 +251,8 @@
     },
     {
       "id": "loader",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_loader_definition_description",
       "functions": [
         {
@@ -224,6 +264,8 @@
     },
     {
       "id": "detect",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_detect_definition_description",
       "functions": [
         {
@@ -235,6 +277,8 @@
     },
     {
       "id": "lists",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_lists_definition_description",
       "functions": [
         {
@@ -246,6 +290,8 @@
     },
     {
       "id": "ui",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_ui_definition_description",
       "functions": [
         {
@@ -257,6 +303,8 @@
     },
     {
       "id": "weivel.host",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_standard_host_definition_description",
       "functions": [
         {
@@ -268,6 +316,8 @@
     },
     {
       "id": "weivel.scope",
+      "revision": 1,
+      "hostOnly": true,
       "description": "runtime_standard_scope_definition_description",
       "functions": [
         {

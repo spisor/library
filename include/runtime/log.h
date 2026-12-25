@@ -54,7 +54,11 @@ typedef struct runtime_log_answer {
     void *storage;
 } runtime_log_answer;
 
-/** The log service. First shape ends at `release_refusal`. */
+/**
+ * The log service. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_log_definition {
     uint32_t size;
     void *context;

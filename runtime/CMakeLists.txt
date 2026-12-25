@@ -7,7 +7,7 @@ set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c s
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
     src/log_definition.c src/registry_definition.c src/catalog_time.c src/file_times.c src/thread.c src/atomic.c
     src/process_environment.c src/action_declaration.c src/action_inputs.c src/held_secrets.c src/secret_pipe.c src/scope_manifest.c src/random_value.c
-    src/network_entry.c src/url_fault.c src/access_note.c src/text_append.c)
+    src/network_entry.c src/url_fault.c src/access_note.c src/text_append.c src/kept_format.c)
 if(WIN32)
     set(runtime_random_libraries Bcrypt)
 else()
@@ -196,7 +196,7 @@ set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.
     src/cache_refusal.c src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
     src/process_alive.c
-    src/run_records.c src/run_result.c src/runnable.c
+    src/run_records.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
     src/alive_stamp.c src/definition_host_target.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)

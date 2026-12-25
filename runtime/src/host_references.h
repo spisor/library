@@ -49,9 +49,13 @@ char *runtime_host_references_path(const char *state, const char *host_id, char 
 /**
  * What host_id recorded, as owned copies, or empty run and next when it recorded nothing readable;
  * rollback and rolled_back_from are NULL when it kept none or an empty one. Every member NULL when memory runs out or host_id
- * is no plain file name. Release with runtime_free_host_references.
+ * is no plain file name, or, with *refusal set and NULL otherwise, when a newer version wrote the file. Release with
+ * runtime_free_host_references.
  */
-runtime_host_references runtime_read_host_references(const char *state, const char *host_id);
+runtime_host_references runtime_read_host_references(const char *state, const char *host_id, cJSON **refusal);
+
+/** What the file is called where a refusal names it. */
+#define RUNTIME_REFERENCES_FILE "the record of the versions a host runs"
 
 /**
  * Records references for host_id as JSON.stringify({run, next, rollback?, rolledBackFrom?}, null, 2) and a

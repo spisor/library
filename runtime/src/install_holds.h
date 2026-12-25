@@ -22,6 +22,6 @@ char *runtime_hold_path(const char *state);
 spisor_status runtime_hold_versions(const char *file, const cJSON *versions);
 
 /** The versions every install under state holds now, as an array of objects; NULL when memory runs out. */
-cJSON *runtime_held_versions(const char *state, double now);
+cJSON *runtime_held_versions(const char *state, double now, int *has_newer);
 
 #endif

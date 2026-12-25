@@ -38,7 +38,11 @@ typedef struct runtime_detect_on_path_answer {
     void *storage;
 } runtime_detect_on_path_answer;
 
-/** The detect service. First shape ends at `release_refusal`. */
+/**
+ * The detect service. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_detect_definition {
     uint32_t size;
     void *context;

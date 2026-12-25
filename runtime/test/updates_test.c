@@ -75,7 +75,8 @@ static void it_replaces_what_the_same_host_recorded_before(void) {
     CHECK(runtime_record_host_references(state, "claude-code", &references, &problem) == 1);
     spisor_memory_release(problem);
     expect_references("claude-code", "{\"run\":{\"a\":\"2.0.0\"},\"next\":{}}", "replaced, an empty rollback left out");
-    runtime_host_references read = runtime_read_host_references(state, "claude-code");
+    cJSON *refusal = NULL;
+    runtime_host_references read = runtime_read_host_references(state, "claude-code", &refusal);
     expect_json(read.run, "{\"a\":\"2.0.0\"}", "read back run");
     runtime_free_host_references(&read);
     cJSON_Delete(run);
@@ -113,6 +114,40 @@ static void it_deletes_the_host_s_file_and_every_run_of_the_host_when_its_refere
     CHECK(runtime_remove_host_references(state, "never-recorded") == SPISOR_OK);
     spisor_memory_release(record);
     cJSON_Delete(run);
+    finish_base();
+}
+
+static void it_refuses_what_would_write_over_references_of_a_newer_version(void) {
+    static const char newer[] = "{\"format\": 2, \"uses\": {\"a\": \"1.0.0\"}}";
+    start_base("references-newer");
+    list_plugin("a", "1.0.0", "1.0.0");
+    write_catalog();
+    install_listed("a", "1.0.0");
+    write_in(state, "bundles/" TEST_HOST ".json", newer);
+    catalog_answer answers[] = {apply_with(TEST_HOST, settings_with("{\"plugins\":{\"a\":{\"enabled\":true}}}"), "{}"),
+                                check_with(TEST_HOST, settings_with("{\"plugins\":{\"a\":{\"enabled\":true}}}"), "{}"),
+                                rollback_of(TEST_HOST, "a"), recorded_of(TEST_HOST)};
+    for (size_t index = 0; index < sizeof answers / sizeof answers[0]; index++) {
+        CHECK(answers[index].status == SPISOR_REFUSED);
+        const char *message = text_at(answers[index].tree, "message");
+        CHECK(message != NULL && strstr(message, "written by a newer version") != NULL);
+        cJSON_Delete(answers[index].tree);
+        expect_text_in(state, "bundles/" TEST_HOST ".json", newer, "the newer references");
+    }
+    CHECK(runtime_remove_host_references(state, TEST_HOST) == SPISOR_REFUSED);
+    expect_text_in(state, "bundles/" TEST_HOST ".json", newer, "the newer references after a removal");
+    finish_base();
+}
+
+static void it_keeps_a_run_a_newer_version_recorded_when_a_host_is_removed(void) {
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %d, \"uses\": {}}", (int)current_process_id());
+    start_base("references-newer-run");
+    record_references(TEST_HOST, "{\"run\":{\"a\":\"1.0.0\"},\"next\":{}}");
+    write_in(state, "bundles/runs/" TEST_HOST "/5.json", newer);
+    CHECK(runtime_remove_host_references(state, TEST_HOST) == SPISOR_REFUSED);
+    expect_text_in(state, "bundles/runs/" TEST_HOST "/5.json", newer, "the newer run");
+    CHECK(exists_in(state, "bundles/" TEST_HOST ".json"));
     finish_base();
 }
 
@@ -453,7 +488,8 @@ static void it_loses_no_next_write_when_two_checks_of_one_host_run_at_once(void)
         CHECK(jobs[0].answer.status == SPISOR_OK && jobs[1].answer.status == SPISOR_OK);
         cJSON_Delete(jobs[0].answer.tree);
         cJSON_Delete(jobs[1].answer.tree);
-        runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
+        cJSON *refusal = NULL;
+        runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST, &refusal);
         expect_json(recorded.next, "{\"a\":\"1.0.0\",\"b\":\"1.0.0\"}", "both next writes kept");
         runtime_free_host_references(&recorded);
         finish_base();
@@ -730,7 +766,8 @@ static void it_holds_a_rollback_until_the_catalog_moves_past_the_version_rolled_
     catalog_answer moved = check_with(LOADER, settings_with("{\"plugins\":{\"a\":{\"enabled\":true}}}"), "{}");
     expect_member_json(moved.tree, "fetched", "[\"a@3.0.0\"]", "a newer latest is scheduled");
     cJSON_Delete(moved.tree);
-    runtime_host_references recorded = runtime_read_host_references(state, LOADER);
+    cJSON *refusal = NULL;
+    runtime_host_references recorded = runtime_read_host_references(state, LOADER, &refusal);
     expect_json(recorded.next, "{\"a\":\"3.0.0\"}", "scheduled");
     CHECK(recorded.rolled_back_from == NULL);
     runtime_free_host_references(&recorded);
@@ -858,7 +895,8 @@ static void it_never_schedules_under_the_lock_a_version_a_rollback_moved_away_fr
                                         "{\"problems\":[{\"id\":\"a\",\"version\":\"2.0.0\"}]}");
     expect_success(checked, "repair check");
     cJSON_Delete(checked.tree);
-    runtime_host_references recorded = runtime_read_host_references(state, LOADER);
+    cJSON *refusal = NULL;
+    runtime_host_references recorded = runtime_read_host_references(state, LOADER, &refusal);
     expect_json(recorded.next, "{}", "a repair of the rolled-away version is not scheduled to run");
     runtime_free_host_references(&recorded);
     finish_base();
@@ -895,6 +933,8 @@ static void it_refuses_to_answer_a_recorded_run_its_references_file_cannot_tell(
 }
 
 int main(void) {
+    it_refuses_what_would_write_over_references_of_a_newer_version();
+    it_keeps_a_run_a_newer_version_recorded_when_a_host_is_removed();
     it_writes_what_a_host_runs_and_what_it_scheduled_for_its_next_start_to_its_own_file();
     it_replaces_what_the_same_host_recorded_before();
     it_refuses_a_host_id_that_would_write_outside_the_bundles_folder();

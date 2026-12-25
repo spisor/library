@@ -543,6 +543,8 @@ typedef struct runtime_install_plugins_answer {
  * and OUT_OF_MEMORY. Only entry, runtime, application, register_loader, by_id, ecosystem and plugins write, as each
  * says. The answer arguments are required and the refusal may be NULL for none. First shape ends at
  * `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_install_definition {
     uint32_t size;

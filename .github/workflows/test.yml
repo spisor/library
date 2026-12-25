@@ -20,6 +20,7 @@ jobs:
   sanitized:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
+      timeout_minutes: 100
       toolchains: cmake
       runners: '["ubuntu-latest","macos-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
@@ -60,16 +61,27 @@ jobs:
       cmake_build: '--build build --config Release --target parity_test'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
 
+  neutral:
+    uses: intisy/workflows/.github/workflows/neutral-core.yml@8d541b061de56d8065952f8b975f619a4eec4ee1
+    with:
+      commit: 8d541b061de56d8065952f8b975f619a4eec4ee1
+
   promote:
-    needs: [test, sanitized, sanitized_memory, release, parity]
+    needs: [test, sanitized, sanitized_memory, release, parity, neutral]
     uses: intisy/workflows/.github/workflows/promote.yml@main
+    with:
+      neutral: true
     permissions:
       contents: write
+      statuses: write
 
   # A promotion is pushed with the job token and starts no workflow, so the README is rendered here.
   readme:
     needs: promote
     if: ${{ github.event_name == 'push' && github.ref_name == vars.DEVELOPMENT_BRANCH }}
     uses: intisy/workflows/.github/workflows/readme.yml@main
+    with:
+      neutral: true
     permissions:
       contents: write
+      statuses: write

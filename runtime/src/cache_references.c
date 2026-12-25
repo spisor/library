@@ -11,6 +11,7 @@
 #include "host_references.h"
 #include "install_holds.h"
 #include "install_run.h"
+#include "kept_format.h"
 #include "node_json_file.h"
 #include "run_records.h"
 #include "host_path.h"
@@ -87,13 +88,14 @@ static int add_active_set(cJSON *referenced, const char *cache) {
     return added;
 }
 
-static int add_host_references(cJSON *referenced, const char *folder, const char *name) {
+static int add_host_references(cJSON *referenced, const char *folder, const char *name, int *has_newer) {
     int out_of_memory;
     cJSON *recorded = read_entry(folder, name, &out_of_memory);
     const cJSON *run = NULL;
     const cJSON *next = NULL;
     const cJSON *rollback = NULL;
     int added = !out_of_memory;
+    *has_newer = *has_newer || !runtime_is_known_format(recorded);
     if (added && runtime_host_references_of(recorded, &run, &next, &rollback)) {
         added = add_version_map(referenced, run) && add_version_map(referenced, next) &&
                 add_version_map(referenced, rollback);
@@ -102,21 +104,23 @@ static int add_host_references(cJSON *referenced, const char *folder, const char
     return added;
 }
 
-static int add_references(cJSON *referenced, const char *state) {
+static int add_references(cJSON *referenced, const char *state, int *has_newer) {
     const char *segments[2] = {state, "bundles"};
     char *folder = runtime_joined_segments(segments, 2);
     cJSON *names = folder == NULL ? NULL : runtime_cache_json_names(segments, 2);
     int added = names != NULL;
     for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {
-        added = add_host_references(referenced, folder, name->valuestring);
+        added = add_host_references(referenced, folder, name->valuestring, has_newer);
     }
     cJSON_Delete(names);
     spisor_memory_release(folder);
     return added;
 }
 
-static int add_live_runs(cJSON *referenced, const char *state, double now) {
-    cJSON *runs = runtime_live_runs(state, now);
+static int add_live_runs(cJSON *referenced, const char *state, double now, int *has_newer) {
+    int has_newer_run = 0;
+    cJSON *runs = runtime_live_runs(state, now, &has_newer_run);
+    *has_newer = *has_newer || has_newer_run;
     int added = runs != NULL;
     for (const cJSON *run = added ? runs->child : NULL; added && run != NULL; run = run->next) {
         added = add_version_map(referenced, run);
@@ -125,8 +129,10 @@ static int add_live_runs(cJSON *referenced, const char *state, double now) {
     return added;
 }
 
-static int add_installs(cJSON *referenced, const char *state, double now) {
-    cJSON *installs = runtime_held_versions(state, now);
+static int add_installs(cJSON *referenced, const char *state, double now, int *has_newer) {
+    int has_newer_hold = 0;
+    cJSON *installs = runtime_held_versions(state, now, &has_newer_hold);
+    *has_newer = *has_newer || has_newer_hold;
     int added = installs != NULL;
     const cJSON *held;
     cJSON_ArrayForEach(held, installs) {
@@ -136,10 +142,12 @@ static int add_installs(cJSON *referenced, const char *state, double now) {
     return added;
 }
 
-cJSON *runtime_cache_referenced(const char *cache, const char *state, double now) {
+cJSON *runtime_cache_referenced(const char *cache, const char *state, double now, int *has_newer) {
     cJSON *referenced = cJSON_CreateObject();
-    if (referenced == NULL || !add_active_set(referenced, cache) || !add_references(referenced, state) ||
-        !add_live_runs(referenced, state, now) || !add_installs(referenced, state, now)) {
+    *has_newer = 0;
+    if (referenced == NULL || !add_active_set(referenced, cache) || !add_references(referenced, state, has_newer) ||
+        !add_live_runs(referenced, state, now, has_newer) ||
+        !add_installs(referenced, state, now, has_newer)) {
         cJSON_Delete(referenced);
         return NULL;
     }

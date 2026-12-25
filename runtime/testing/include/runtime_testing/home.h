@@ -149,6 +149,8 @@ typedef struct runtime_testing_places_snapshot_answer {
 /**
  * The runtime.testing service. First shape ends at `release_refusal`; `places_snapshot` and its release are there when
  * its size reaches them.
+ *
+ * @revision 1
  */
 typedef struct runtime_testing_definition {
     uint32_t size;

@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "record_head.h"
 #include "session_forming.h"
 
 #include <math.h>
@@ -28,7 +29,6 @@
 #include "session_repairs.h"
 #include "spisor/file.h"
 
-#define LOCK_EXTENSION ".launch.lock"
 #define POLL_MILLISECONDS 10
 /** How long a launch gives layers that run without having said so to say it, as they do once a machine woke. */
 #define WAKING_MILLISECONDS 3000.0
@@ -133,7 +133,7 @@ static spisor_status take_lock(launch_session *session, const char *path, double
 spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal) {
     char *problem = NULL;
     char *folder = runtime_processes_folder(session->context->state);
-    char *path = runtime_holders_path(session->context->state, session->loader_id, LOCK_EXTENSION, &problem);
+    char *path = runtime_holders_path(session->context->state, session->loader_id, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
     spisor_lock *lock = NULL;
     spisor_status status = folder == NULL || path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
     if (status == SPISOR_OK) {
@@ -171,7 +171,7 @@ int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
 /** Sets *pid to the process of layer that a new one takes the place of, 0 for none; 0 when memory runs out. */
 static int find_replaced(const launch_session *session, const cJSON *layer, double *pid) {
     runtime_session_place place = host_session_place(session);
-    runtime_layer_look look = {LAYER_NONE, 0, NULL, NAN, NAN};
+    runtime_layer_look look = {.life = LAYER_NONE, .started = NAN, .since = NAN};
     int out_of_memory = 0;
     *pid = 0;
     if (pid_of(session, layer) == 0) {
@@ -182,7 +182,8 @@ static int find_replaced(const launch_session *session, const cJSON *layer, doub
     if (found) {
         int crosses = wire != NULL || member(look.record, "session") != NULL;
         int apart = crosses && !runtime_is_look_whole(&look, language_of(layer), wire);
-        *pid = apart || pid_of(session, layer) == session->outdated ? pid_of(session, layer) : 0;
+        int is_outdated = look.life != LAYER_NEWER && pid_of(session, layer) == session->outdated;
+        *pid = apart || is_outdated ? pid_of(session, layer) : 0;
         runtime_end_look(&look);
     }
     cJSON_Delete(wire);
@@ -302,7 +303,10 @@ static layer_arrival arrival_of(launch_session *session, const cJSON *layer, lay
     const cJSON *own = is_written_by(record, pid) ? record : NULL;
     const char *refused = runtime_json_text(own, "refused");
     layer_arrival arrival = out_of_memory ? ARRIVAL_FAILED : is_at(own, goal) ? ARRIVAL_DONE : ARRIVAL_AWAITED;
-    if (refused != NULL && cJSON_IsTrue(member(own, "stays"))) {
+    if (runtime_is_newer_running(own)) {
+        arrival = ARRIVAL_FAILED;
+        runtime_is_newer_session_running(session->context->state, session->loader_id, refusal);
+    } else if (refused != NULL && cJSON_IsTrue(member(own, "stays"))) {
         arrival = arrival_apart(session, layer, own, refusal);
     } else if (refused != NULL && cJSON_IsTrue(member(own, "waits"))) {
         arrival = arrival_too_late(session, layer, refused, refusal);
@@ -475,7 +479,7 @@ static int leave_out_unstartable(launch_session *session, const cJSON *layer, cJ
 
 /** When the process that a new one takes the place of started, if it is still starting itself; 0 for any other. */
 static double start_of_unready(const launch_session *session, const cJSON *layer, double replaced) {
-    runtime_layer_look look = {LAYER_NONE, 0, NULL, NAN, NAN};
+    runtime_layer_look look = {.life = LAYER_NONE, .started = NAN, .since = NAN};
     int looked = replaced != 0 && runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     double started = looked && look.life == LAYER_STARTING && look.pid == replaced && look.started > 0 ? look.started : 0;
     runtime_end_look(&look);
@@ -495,7 +499,7 @@ static void end_unready(const launch_session *session, const cJSON *layer, doubl
     }
     cJSON *record = runtime_read_ready_record(session->context->state, host_layer_identity(layer), &out_of_memory);
     if (!out_of_memory && !(is_written_by(record, replaced) && is_at(record, GOAL_READY))) {
-        runtime_layer_look replaced_look = {LAYER_STARTING, replaced, NULL, started, NAN};
+        runtime_layer_look replaced_look = {.life = LAYER_STARTING, .pid = replaced, .started = started, .since = NAN};
         host_end_looked_at(&replaced_look);
     }
     cJSON_Delete(record);
@@ -594,15 +598,20 @@ static int await_plans(launch_session *session) {
     return unplanned >= 0;
 }
 
-/** Whether any layer runs without saying so, each such ended when ends is set; -1 when memory runs out. */
-static int is_any_silent(const launch_session *session, int ends) {
+/**
+ * Whether any layer is waited for that runs without saying so: one that is leaving until it has had its time, any other
+ * while it may still be waking, and ended after that; -1 when memory runs out.
+ */
+static int is_any_silent(const launch_session *session, int may_wake) {
     const cJSON *layer;
     int silent = 0;
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
-        silent = !looked ? -1 : silent || look.life == LAYER_SILENT;
-        if (looked && ends && look.life == LAYER_SILENT) {
+        int is_silent = looked && look.life == LAYER_SILENT;
+        int is_awaited = is_silent && (host_is_to_leave_in_peace(session, &look) || (may_wake && !look.is_leaving));
+        silent = !looked ? -1 : silent || is_awaited;
+        if (is_silent && !is_awaited) {
             host_end_looked_at(&look);
         }
         runtime_end_look(&look);
@@ -614,19 +623,30 @@ static int is_any_silent(const launch_session *session, int ends) {
 }
 
 /**
- * Gives layers that run without having said so the time to, and ends those that then have not; 0 out of memory.
+ * Gives layers that run without having said so the time to, or to end when they are leaving, and ends those that then have
+ * done neither; 0 out of memory, or when the user stops the launch, which then starts nothing that would be taken for the
+ * layer that still leaves. *deadline is put off by as long as it waited, as the layers started next need their time.
  *
  * @implNote On a machine that just woke every layer's last word is old, and one taken for ended would be replaced under
- * the windows it serves.
+ * the windows it serves. One that leaves may be saving what its plugins hold.
  */
-static int await_waking(launch_session *session) {
-    double until = runtime_clock_milliseconds() + WAKING_MILLISECONDS;
-    int silent = is_any_silent(session, 0);
-    while (silent == 1 && runtime_clock_milliseconds() < until) {
+static int await_silent(launch_session *session, double *deadline) {
+    double since = runtime_clock_milliseconds();
+    int silent = is_any_silent(session, 1);
+    while (silent == 1 && !host_is_stopping(session)) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
-        silent = is_any_silent(session, 0);
+        silent = is_any_silent(session, runtime_clock_milliseconds() - since < WAKING_MILLISECONDS);
     }
-    return silent == 1 ? is_any_silent(session, 1) >= 0 : silent == 0;
+    *deadline += runtime_clock_milliseconds() - since;
+    return silent >= 0 && !host_is_stopping(session);
+}
+
+/** The launch lock, waited for as long as another launch may take that gives a leaving layer its time first. */
+static spisor_lock *lock_to_form(launch_session *session, double *deadline, cJSON **refusal) {
+    double since = runtime_clock_milliseconds();
+    spisor_lock *lock = host_lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, refusal);
+    *deadline += fmin(runtime_clock_milliseconds() - since, HOST_LEAVING_MILLISECONDS);
+    return lock;
 }
 
 static int runs_any(const launch_session *session) {
@@ -787,12 +807,28 @@ static int take_stock(launch_session *session, int is_again, cJSON **refusal) {
     return taken;
 }
 
+/**
+ * Ends the front door of a session nobody is in while it is still starting, and forgets that session but for how often it
+ * ended; 0 as begin_anew.
+ *
+ * @implNote Its start is known only until another is noted, so nobody could end it after that. A time kept for its repair
+ * is on a clock that begins anew with the machine, so it may lie days ahead.
+ */
+static int leave_nothing_of_before(const launch_session *session, int open, cJSON **refusal) {
+    runtime_session_place place = host_session_place(session);
+    int held = host_is_held_by_others(session);
+    return held > 0 || (held == 0 && host_end_starting(session, NULL) &&
+                        (open || runtime_forget_session_wire(&place, refusal)));
+}
+
 /** Forms or joins a session of one layer, or of none. */
 static int form_alone(launch_session *session, int is_again, double deadline, cJSON **refusal) {
     const cJSON *front = cJSON_GetArrayItem(session->layers, 0);
     int is_other = 0;
     int open = host_is_open_elsewhere(session);
-    int formed = open >= 0 && (front == NULL || is_again || open || begin_list(session, &is_other, refusal));
+    int formed = open >= 0 && (front == NULL || is_again ||
+                               (leave_nothing_of_before(session, open, refusal) &&
+                                (open || begin_list(session, &is_other, refusal))));
     if (formed && is_other) {
         formed = host_join_layers(session, session->holder, refusal);
         session->outdated = pid_of(session, front);
@@ -803,16 +839,20 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
 /**
  * Joins what lives of the session, then starts the rest of it.
  *
- * @implNote Joined first and settled after: a layer nobody holds may leave at any moment, so what lives is only known
+ * @implNote Nothing is touched beside a newer version's session, which is looked for once the lock keeps another launch from
+ * forming one meanwhile.
+ *
+ * Joined first and settled after: a layer nobody holds may leave at any moment, so what lives is only known
  * once this launch holds it.
  */
-static int form_session(launch_session *session, int is_again, double deadline, cJSON **refusal) {
+static int form_session(launch_session *session, int is_again, double *deadline, cJSON **refusal) {
     int is_alone = cJSON_GetArraySize(session->layers) < 2;
-    spisor_lock *lock = host_lock_session(session, deadline, refusal);
-    int formed = lock != NULL && await_waking(session) &&
-                 (is_alone ? form_alone(session, is_again, deadline, refusal)
+    spisor_lock *lock = lock_to_form(session, deadline, refusal);
+    int formed = lock != NULL && runtime_is_newer_session_running(session->context->state, session->loader_id, refusal) == 0 &&
+                 await_silent(session, deadline) &&
+                 (is_alone ? form_alone(session, is_again, *deadline, refusal)
                            : await_plans(session) && host_join_layers(session, session->holder, refusal) &&
-                                 take_stock(session, is_again, refusal) && host_form_layers(session, deadline, refusal));
+                                 take_stock(session, is_again, refusal) && host_form_layers(session, *deadline, refusal));
     session->outdated = 0;
     spisor_unlock(lock);
     return formed;
@@ -850,6 +890,7 @@ static cJSON *read_published(launch_session *session, int warns) {
                                                         &out_of_memory);
         if (layer == session->layers->child && !out_of_memory) {
             environment = environment_in(record);
+            session->is_front_missing = record == NULL || runtime_is_newer_running(record);
             session->asks_entry = cJSON_IsTrue(member(record, "asksEntry"));
         }
         if (warns) {
@@ -879,7 +920,7 @@ cJSON *host_await_session(launch_session *session, int warns, double deadline, c
 static cJSON *launched(launch_session *session, int is_again, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
     session->waited_enough = 0;
-    return form_session(session, is_again, deadline, refusal) ? host_await_session(session, 1, deadline, refusal) : NULL;
+    return form_session(session, is_again, &deadline, refusal) ? host_await_session(session, 1, deadline, refusal) : NULL;
 }
 
 /** Whether a layer beside the front door failed by now, or was left out since this launch formed the session. */
@@ -972,11 +1013,20 @@ static void await_returning(launch_session *session) {
     }
 }
 
+/** Whether a newer version runs the session, beside which no further try helps. */
+static int is_beside_newer(const launch_session *session) {
+    cJSON *refusal = NULL;
+    int is_newer = runtime_is_newer_session_running(session->context->state, session->loader_id, &refusal);
+    cJSON_Delete(refusal);
+    return is_newer != 0;
+}
+
 cJSON *host_launch_layers(launch_session *session, cJSON **refusal) {
     await_returning(session);
     cJSON *published = launched(session, 0, refusal);
     int tries = cJSON_GetArraySize(session->layers);
     while (published == NULL && tries-- >= 0 && !host_is_stopping(session) &&
+           !is_beside_newer(session) &&
            (session->lateness == LATE_TO_FORM_ANEW ||
             (*refusal != NULL && cJSON_GetArraySize(session->layers) > 1 && can_do_without(session)))) {
         cJSON_Delete(*refusal);

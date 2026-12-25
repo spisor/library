@@ -120,7 +120,7 @@ static void installed_bundle(void) {
     char directory[1300];
     cJSON *none = cJSON_CreateObject();
     snprintf(directory, sizeof directory, "%s/cache/bundles/a/1.0.0", place.base);
-    write_text(directory, "plugin.json", "{\"importName\":\"a\",\"api\":1,\"version\":\"1.0.0\"}");
+    write_text(directory, "plugin.json", "{\"importName\":\"a\",\"version\":\"1.0.0\"}");
     CHECK(none != NULL && runtime_cache_write_marker(directory, none, none) == SPISOR_OK);
     cJSON_Delete(none);
 }
@@ -1232,7 +1232,7 @@ static void marked_version(const char *version) {
     char directory[1300];
     cJSON *none = cJSON_CreateObject();
     snprintf(directory, sizeof directory, "%s/cache/bundles/a/%s", place.base, version);
-    write_text(directory, "plugin.json", "{\"importName\":\"a\",\"api\":1}");
+    write_text(directory, "plugin.json", "{\"importName\":\"a\"}");
     CHECK(none != NULL && runtime_cache_write_marker(directory, none, none) == SPISOR_OK);
     cJSON_Delete(none);
 }
@@ -1363,7 +1363,7 @@ static spisor_status name_the_platform(void) {
 static void a_bundle_to_deploy(void) {
     char bundle[1300];
     under_base(bundle, sizeof bundle, "bundle");
-    write_text(bundle, "plugin.json", "{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}");
+    write_text(bundle, "plugin.json", "{\"importName\":\"greeter\",\"entry\":\"index.js\"}");
     write_text(bundle, "index.js", "export default {};");
 }
 
@@ -1741,13 +1741,13 @@ static void every_cache_and_catalog_operation(void) {
     every_checked_failure("catalog's resolve", resolve_versions, NULL, NULL);
 }
 
-#define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"api\":1,\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
+#define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
 #define PLUGIN_ENTRY "export default {};"
 #define RELEASE_INDEX                                                                                              \
     "{\"kind\":\"plugin\",\"language\":\"typescript\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"commit\":\"" \
     FAKE_TIP_MARK "\",\"files\":{"                                                                                 \
     "\"plugin.json\":{\"url\":\"plugin.json\",\"sha256\":"                                                         \
-    "\"6ef2fa406ca66093ba8b6348f8b0547fc59e0d34de3bcddee40baaa4ece95cb3\",\"size\":74},"                         \
+    "\"fbcac8308f798e7dd686fc1abbef9cc677d2af614a4c689ed0596477c49fd96b\",\"size\":66},"                         \
     "\"dist/index.js\":{\"url\":\"index.js\",\"sha256\":"                                                          \
     "\"9f085b1079ab38f776bbb3930dfd067a838ca3e0483aff8625f88837e8ed964c\",\"size\":18}}}}}"
 

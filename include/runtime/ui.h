@@ -488,6 +488,8 @@ typedef struct runtime_ui_session_answer {
  * required text that is NULL, or a kind, outcome or flag outside its values; and OUT_OF_MEMORY, which never reads as a
  * refusal. The answer arguments are required and the refusal may be NULL for none. First shape ends at
  * `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_ui_definition {
     uint32_t size;

@@ -40,7 +40,8 @@ static const cJSON *member(const cJSON *object, const char *name) {
 
 /** The version of plugin a live run of loader_id runs, freed; NULL when none does, *out_of_memory set when memory ran out. */
 static char *running_version(const char *state, const char *loader_id, const char *plugin, int *out_of_memory) {
-    cJSON *runs = runtime_live_runs(state, runtime_now_milliseconds());
+    int has_newer = 0;
+    cJSON *runs = runtime_live_runs(state, runtime_now_milliseconds(), &has_newer);
     char *version = NULL;
     const cJSON *run;
     *out_of_memory = runs == NULL;
@@ -296,6 +297,7 @@ static int remember_setting(const map_reading *reading, const runtime_config_req
     int told = status != SPISOR_OUT_OF_MEMORY &&
                (status == SPISOR_OK || warn_because(reading, " could not be noted as set: ", refusal.detail)) &&
                runtime_tell_lost_setting(request, value, &why, &is_lost) == SPISOR_OK &&
+               (why != NULL || runtime_tell_replaced_setting(request, &why) == SPISOR_OK) &&
                (why == NULL || warn_because(reading, ": ", why));
     spisor_refusal_release(&refusal);
     spisor_memory_release(why);

@@ -148,6 +148,14 @@ enum {
 spisor_status runtime_config_sure_value(const runtime_config_request *request, int *seen, cJSON **value,
                                         spisor_refusal *refusal);
 
+/**
+ * What the one `layer`, application or portable, holds at request's key, the plugin's defaults and the other layer left out,
+ * NULL for nothing, when every settings file of the request can be read. OK; REFUSED, naming the file; MALFORMED and
+ * OUT_OF_MEMORY as runtime_config_sure_value.
+ */
+spisor_status runtime_config_sure_value_in(const runtime_config_request *request, uint32_t layer, cJSON **value,
+                                           spisor_refusal *refusal);
+
 /** Writes one ecosystem setting as settings' set writes it; 1, or 0 with *refusal set as above. */
 int runtime_set_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
                                   uint32_t layer, cJSON **refusal);

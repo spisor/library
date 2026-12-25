@@ -569,6 +569,11 @@ static inline void list_runtime_library(install_base *base) {
                           served_reference(base, "runtime", "0.1.0", RUNTIME_FIXTURE_BINARY, "runtime"));
 }
 
+/** Lists the library an install brings along with every language's host. */
+static inline void list_hinted_library(install_base *base) {
+    list_library(base, "forebay-library", "0.1.2");
+}
+
 /**
  * The launch ecosystem: spisor-host, the runtime, the fixture loader for application, served by the fake
  * application's binary, naming commands and the background host.
@@ -587,7 +592,7 @@ static inline void list_launch_catalog_requiring(host_world *world, const char *
     list_native_background(base, BACKGROUND_ID, 1);
     if (javascript_plugin) {
         list_plugin(base, SESSION_PLUGIN, "1.0.0", "typescript");
-        list_library(base, "forebay-library", "0.1.2");
+        list_hinted_library(base);
         cJSON *item = catalog_item(base, "typescript-host", "language-host", "javascript", "1.0.0");
         cJSON_AddStringToObject(item, "language", "typescript");
         cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");

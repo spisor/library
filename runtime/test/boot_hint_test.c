@@ -122,6 +122,21 @@ static void it_writes_the_hint_as_json_stringify_writes_it_and_reads_it_back(voi
     finish_base();
 }
 
+/** spisor-boot is never replaced once placed, so it starts a host whose newer version writes the record its own way. */
+static void it_boots_from_a_record_of_a_newer_format_and_writes_none_into_it(void) {
+    static const char newer[] = "{\"libraries\": {}, \"host\": \"9.0.0\", \"format\": 2, \"items\": [\"another shape\"]}";
+    start_base("hint-newer-format");
+    write_in(cache, "hosts/spisor-host.json", newer);
+    catalog_answer read = read_hint(HOST);
+    expect_member_json(read.tree, "hint", "{\"libraries\": {}, \"host\": \"9.0.0\"}", "the version a newer record names");
+    cJSON_Delete(read.tree);
+    catalog_answer written = write_hint_through_boot(HOST, "{}", "1.0.0");
+    CHECK(written.status != SPISOR_OK);
+    cJSON_Delete(written.tree);
+    expect_text_in(cache, "hosts/spisor-host.json", newer, "the newer record");
+    finish_base();
+}
+
 static void it_keeps_the_recorded_host_version_when_a_write_names_none(void) {
     start_base("hint-keeps-host");
     cJSON_Delete(write_hint_through_boot(HOST, LIBRARIES, "1.0.0").tree);
@@ -549,6 +564,7 @@ static void it_writes_a_hint_with_a_state_only_once_the_registry_lock_is_free(vo
 
 int main(void) {
     it_writes_the_hint_as_json_stringify_writes_it_and_reads_it_back();
+    it_boots_from_a_record_of_a_newer_format_and_writes_none_into_it();
     it_keeps_the_recorded_host_version_when_a_write_names_none();
     it_reads_no_hint_when_there_is_none_or_it_is_not_readable_json();
     it_reads_a_hint_whose_library_entry_is_not_a_version_and_directory_as_no_hint();

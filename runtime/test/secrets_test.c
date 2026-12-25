@@ -596,6 +596,29 @@ static void a_stored_set_beside_an_unreadable_file_is_refused_and_leaves_the_fil
     CHECK(fake_store_entry_count() == 0);
 }
 
+static void a_file_of_a_newer_format_is_refused_and_left_as_it_is(void) {
+    static const char newer[] = "{\"format\": 2, \"entries\": {\"github/token\": \"v1\"}}";
+    static const secrets_operation operations[] = {SECRETS_GET, SECRETS_SET, SECRETS_REMOVE};
+    scratch place;
+    fresh_scratch(&place, "newer-format");
+    write_raw_file(&place, newer);
+    fake_store_behave(FAKE_STORE_DECLINES);
+    for (size_t index = 0; index < sizeof operations / sizeof operations[0]; index++) {
+        CHECK(refuses_naming(operations[index], request_for(&place, "github", "token", "v2"), "message",
+                             "written by a newer version"));
+        expect_file_bytes(place.file, newer, "the newer file is left byte-identical");
+    }
+}
+
+static void a_key_stays_in_the_store_when_the_file_beside_it_is_of_a_newer_format(void) {
+    scratch place;
+    fresh_scratch(&place, "newer-beside-store");
+    set_secret(&place, "github", "token", "v1", "store");
+    write_raw_file(&place, "{\"format\": 2}");
+    CHECK(refuses_naming(SECRETS_REMOVE, request_for(&place, "github", "token", NULL), "message", "written by a newer version"));
+    check_text(fake_store_value("spisor/github/token"), "v1", "the key in the store");
+}
+
 #if defined(_WIN32)
 static int make_file_unwritable(const scratch *place, int unwritable) {
     wchar_t wide[1100];
@@ -756,6 +779,8 @@ int main(void) {
     an_argument_or_answer_short_of_its_shape_is_malformed();
     the_definition_is_one_static_struct();
     a_stored_set_beside_an_unreadable_file_is_refused_and_leaves_the_file();
+    a_file_of_a_newer_format_is_refused_and_left_as_it_is();
+    a_key_stays_in_the_store_when_the_file_beside_it_is_of_a_newer_format();
     a_stored_set_whose_older_file_copy_cannot_leave_is_refused();
     a_move_whose_file_rewrite_fails_leaves_the_entry_in_both_places_and_is_refused();
     a_declined_delete_keeps_the_newer_file_copy();

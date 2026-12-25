@@ -114,6 +114,8 @@ typedef struct runtime_changes_reverse_answer {
 /**
  * The changes service. The answer arguments are required and the refusal may be NULL for none. First shape ends at
  * `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_changes_definition {
     uint32_t size;

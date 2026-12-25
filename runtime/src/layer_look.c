@@ -4,6 +4,7 @@
 
 #include "alive_stamp.h"
 #include "json_members.h"
+#include "process_alive.h"
 #include "session_layers.h"
 
 static const cJSON *member(const cJSON *object, const char *name) {
@@ -30,49 +31,61 @@ static void take_proof_of_record(runtime_layer_look *look) {
     look->since = runtime_number_or_nan(look->record, "publishedAt");
 }
 
-/** Has look be of a process that is started and wrote no record yet, when there is one; 0 when memory runs out. */
-static int look_for_unspoken(const char *state, const char *identity, runtime_layer_look *look) {
-    runtime_unspoken_start start;
-    int out_of_memory = 0;
-    if (runtime_find_unspoken_start(state, identity, &start, &out_of_memory)) {
-        look->life = LAYER_STARTING;
-        look->pid = start.pid;
-        look->started = start.started;
-        look->since = start.since;
-    }
-    return !out_of_memory;
-}
-
-static int look_without_stamp(const char *state, const char *identity, runtime_layer_look *look) {
-    int out_of_memory = 0;
-    look->record = runtime_read_ready_record(state, identity, &out_of_memory);
-    look->life = life_without_stamp(look->record);
-    take_proof_of_record(look);
-    if (look->life == LAYER_STARTING) {
-        look->pid = runtime_number_or_nan(look->record, "pid");
-    }
-    return !out_of_memory;
-}
-
 /** Has look be of a process that runs and had no record of its own when it was read. */
 static void take_unrecorded(runtime_layer_look *look, const runtime_session_layer *read) {
     look->life = LAYER_STARTING;
+    look->pid = read->named;
     look->started = read->started;
     look->since = read->since;
 }
 
+/** Has look be what the layer's last record tells of one that has not said lately that it runs. */
+static void take_recorded(runtime_layer_look *look, cJSON *record, double writer, double named) {
+    look->record = record;
+    look->life = life_without_stamp(record);
+    look->is_last_started = writer == named;
+    look->is_leaving = isnan(named);
+    take_proof_of_record(look);
+    if (look->life == LAYER_STARTING) {
+        look->pid = writer;
+    }
+}
+
 /**
+ * Looks at a layer that has not said lately that it runs; 0 when memory runs out.
+ *
  * @implNote One stuck before its first record never says it runs, so it is looked for by its start and not its stamp.
- * One that says so is not read again, as it may write that record in between and then be neither.
  */
+static int look_at_unheard(const char *state, const char *identity, const runtime_session_layer *read,
+                           runtime_layer_look *look) {
+    int out_of_memory = 0;
+    cJSON *record = runtime_read_ready_record(state, identity, &out_of_memory);
+    double writer = runtime_number_or_nan(record, "pid");
+    if (out_of_memory) {
+        return 0;
+    }
+    if (writer != read->named && runtime_is_process(read->named, read->started)) {
+        take_unrecorded(look, read);
+        cJSON_Delete(record);
+    } else {
+        take_recorded(look, record, writer, read->named);
+    }
+    return 1;
+}
+
+/** @implNote Each file is read once: of two readings with a write in between, both may be right and neither the layer. */
 int runtime_look_at_layer(const char *state, const char *identity, runtime_layer_look *look) {
     runtime_session_layer read;
-    *look = (runtime_layer_look){LAYER_NONE, 0, NULL, NAN, NAN};
+    *look = (runtime_layer_look){LAYER_NONE, 0, NULL, NAN, NAN, 0, 0};
     if (!runtime_read_session_layer(state, identity, &read)) {
         return 0;
     }
     look->pid = isnan(read.pid) ? 0 : read.pid;
     look->record = read.record;
+    if (read.is_newer) {
+        look->life = LAYER_NEWER;
+        return 1;
+    }
     if (read.record != NULL) {
         look->life = life_told_by(read.record);
         take_proof_of_record(look);
@@ -82,8 +95,7 @@ int runtime_look_at_layer(const char *state, const char *identity, runtime_layer
         take_unrecorded(look, &read);
         return 1;
     }
-    return look_for_unspoken(state, identity, look) &&
-           (look->life == LAYER_STARTING || look_without_stamp(state, identity, look));
+    return look_at_unheard(state, identity, &read, look);
 }
 
 void runtime_end_look(runtime_layer_look *look) {
@@ -94,5 +106,8 @@ void runtime_end_look(runtime_layer_look *look) {
 int runtime_is_look_whole(const runtime_layer_look *look, const char *language, const cJSON *wire) {
     runtime_session_layer read = {.pid = look->pid, .record = look->record};
     int runs = look->life == LAYER_STARTING || look->life == LAYER_READY;
+    if (look->life == LAYER_NEWER) {
+        return 1;
+    }
     return runs && runtime_is_layer_whole(&read, language, member(wire, "endpoints"));
 }

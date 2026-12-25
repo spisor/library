@@ -37,25 +37,23 @@
       "at": [
         "github:1455223370"
       ],
-      "commit": "978889f7c84df35f9847f0aee5387eaae6e61c61",
-      "path": "siblings/core",
-      "pinned": "S-240"
+      "commit": "d2f6ec1317478ad351ba0f7a87db28819f1e75dd",
+      "path": "siblings/core"
     },
     {
       "id": "git:d343862b1b1c21340122e4cc3c30793431ffad22",
       "at": [
         "github:1456093642"
       ],
-      "commit": "b90233d91cd171dc44ff738fb1c8f6c50ba1348a",
-      "path": "siblings/standard",
-      "pinned": "S-240"
+      "commit": "648f3a60ef8e185113808a25d3c3ff811a06a782",
+      "path": "siblings/standard"
     },
     {
       "id": "git:7a5a7e6514447b1319909a2f20ad10c43ffc3237",
       "at": [
         "github:1457141747"
       ],
-      "commit": "d810e04317773184560e9c5455538d3374819ce4",
+      "commit": "652a3e9e01c65a421d7da6f640084e0c908b817c",
       "path": "siblings/c"
     },
     {
@@ -71,7 +69,7 @@
       "at": [
         "github:1427561829"
       ],
-      "commit": "079d73e24647841980a2d9065d42b7bacd8dbd8e",
+      "commit": "5503386d575fb1c94db5e6380b786c8344e92a60",
       "path": "siblings/typescript"
     },
     {
@@ -88,7 +86,7 @@
       "at": [
         "github:1471393328"
       ],
-      "commit": "1a816f8573d2ba82b1361b4e546fa34a6ddfdb40",
+      "commit": "591a3c75ba3361f0675d4e1388f859d9e2690ed7",
       "path": "siblings/rust"
     },
     {

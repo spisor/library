@@ -14,8 +14,7 @@
 #include "standard_refusal.h"
 #include "thread.h"
 
-#define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, cancel)
-#define ROUTE_KEY_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, route_key)
+#define REQUEST_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_request, route_key)
 #define RESPONSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_response, storage)
 #define CHUNK_SHAPE SPISOR_SHAPE_THROUGH(runtime_http_chunk, storage)
 #define REQUEST_HEADER "runtime/http.h's runtime_http_request"
@@ -211,11 +210,6 @@ static spisor_status start_in_scope(runtime_plugin_scope *scope, runtime_http_tr
     return status;
 }
 
-/** The request's route key when its `size` reaches it, else NULL. */
-static const char *route_key_of(const runtime_http_request *request) {
-    return spisor_has_shape(request->size, ROUTE_KEY_SHAPE) ? request->route_key : NULL;
-}
-
 /**
  * Asks the route which way a request naming no proxy of its own leaves, into `way`, and sends the transfer through the
  * proxy it chose; a request naming its own proxy is never routed, nor one that stays on this machine or goes in clear
@@ -227,7 +221,7 @@ static spisor_status route_transfer(const runtime_plugin_scope *scope, const run
     if (runtime_http_transfer_proxy(transfer) != NULL || !runtime_routes_carry(runtime_http_transfer_url(transfer))) {
         return SPISOR_OK;
     }
-    status = runtime_routes_choose(scope, runtime_http_transfer_url(transfer), route_key_of(request), way, refusal);
+    status = runtime_routes_choose(scope, runtime_http_transfer_url(transfer), request->route_key, way, refusal);
     if (status == SPISOR_NONE) {
         return SPISOR_OK;
     }

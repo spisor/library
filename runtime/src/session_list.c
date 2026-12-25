@@ -17,6 +17,8 @@
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "kept_format.h"
+#include "record_head.h"
 #include "node_json_file.h"
 #include "pause.h"
 #include "plugin_choices.h"
@@ -150,7 +152,7 @@ cJSON *runtime_session_list(const char *state, const char *host_id, int *out_of_
     char *path = list_path(state, host_id);
     *out_of_memory = path == NULL;
     cJSON *list = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
-    if (list != NULL && !is_session_list(list)) {
+    if (list != NULL && (!runtime_is_known_format(list) || !is_session_list(list))) {
         cJSON_Delete(list);
         list = NULL;
     }
@@ -181,7 +183,8 @@ int runtime_write_session_list(const char *state, const char *host_id, const cJS
     *refusal = NULL;
     char *folder = list_folder(state);
     char *path = list_path(state, host_id);
-    int made = folder != NULL && path != NULL && runtime_make_users_folder(folder, refusal);
+    int made = folder != NULL && path != NULL && runtime_is_newer_session_running(state, host_id, refusal) == 0 &&
+               runtime_make_users_folder(folder, refusal);
     spisor_status status = made ? write_list(path, list) : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"what the session runs could not be written at ", path};

@@ -14,6 +14,7 @@
 #include "install_run.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "kept_format.h"
 #include "node_json_file.h"
 #include "spisor/file.h"
 #include "spisor/json_write.h"
@@ -38,11 +39,13 @@ runtime_set_presence runtime_open_active_set(const char *cache, cJSON **set) {
     char *path = runtime_active_set_path(cache);
     int out_of_memory = path == NULL;
     *set = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
-    if (*set != NULL && !runtime_is_active_set(*set)) {
+    int is_newer = *set != NULL && !runtime_is_known_format(*set);
+    if (*set != NULL && (is_newer || !runtime_is_active_set(*set))) {
         cJSON_Delete(*set);
         *set = NULL;
     }
     runtime_set_presence presence = out_of_memory  ? RUNTIME_SET_OUT_OF_MEMORY
+                                    : is_newer     ? RUNTIME_SET_OTHER_FORMAT
                                     : *set != NULL ? RUNTIME_SET_READ
                                                    : presence_without(path);
     spisor_memory_release(path);
@@ -55,10 +58,42 @@ cJSON *runtime_read_active_set(const char *cache, int *out_of_memory) {
     return set;
 }
 
-cJSON *runtime_unreadable_set_refusal(const char *cache) {
+static void keep_booted_members(cJSON *set) {
+    cJSON *member = set->child;
+    while (member != NULL) {
+        cJSON *next = member->next;
+        if (strcmp(member->string, "libraries") != 0 && strcmp(member->string, "host") != 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(set, member));
+        }
+        member = next;
+    }
+}
+
+cJSON *runtime_read_booted_set(const char *cache, int *out_of_memory) {
     char *path = runtime_active_set_path(cache);
-    const char *parts[2] = {path, ", which records what is in use, cannot be read"};
-    cJSON *refusal = path == NULL ? NULL : runtime_cache_refusal(parts, 2, RUNTIME_MEND_FIX);
+    *out_of_memory = path == NULL;
+    cJSON *set = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
+    if (cJSON_IsObject(set) && !runtime_is_known_format(set)) {
+        keep_booted_members(set);
+    }
+    if (set != NULL && !runtime_is_active_set(set)) {
+        cJSON_Delete(set);
+        set = NULL;
+    }
+    spisor_memory_release(path);
+    return set;
+}
+
+cJSON *runtime_set_refusal(const char *cache, runtime_set_presence presence) {
+    if (presence != RUNTIME_SET_UNREADABLE && presence != RUNTIME_SET_OTHER_FORMAT) {
+        return NULL;
+    }
+    int is_newer = presence == RUNTIME_SET_OTHER_FORMAT;
+    char *path = runtime_active_set_path(cache);
+    const char *parts[2] = {path, is_newer ? ", which records what is in use, was written by a newer version"
+                                           : ", which records what is in use, cannot be read"};
+    cJSON *refusal =
+        path == NULL ? NULL : runtime_cache_refusal(parts, 2, is_newer ? RUNTIME_NEWER_FORMAT_FIX : RUNTIME_MEND_FIX);
     spisor_memory_release(path);
     return refusal;
 }
@@ -67,7 +102,7 @@ int runtime_is_set_usable(const char *cache, cJSON **refusal) {
     cJSON *set = NULL;
     runtime_set_presence presence = runtime_open_active_set(cache, &set);
     cJSON_Delete(set);
-    *refusal = presence == RUNTIME_SET_UNREADABLE ? runtime_unreadable_set_refusal(cache) : NULL;
+    *refusal = runtime_set_refusal(cache, presence);
     return presence == RUNTIME_SET_READ || presence == RUNTIME_SET_ABSENT;
 }
 

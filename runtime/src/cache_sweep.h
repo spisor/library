@@ -8,7 +8,8 @@
  * version (per platform for a library) as the rollback, and answers the removed ones as id@version, a
  * library's as id@version for platform: bundles first, then libraries. NULL when memory runs out, having removed
  * nothing when it ran out while judging which versions to remove. It also removes each file directly inside the state
- * place's results folder untouched for a day before now, which it does not answer.
+ * place's results folder untouched for a day before now, and as old a file that who takes a lock leaves in its processes
+ * folder when ended meanwhile, neither of which it answers.
  *
  * @implNote The caller holds the registry lock. A version with no completion marker counts only once
  * nothing in it changed for a day before now: a download is bounded by fetch's own deadline, so a day is far past

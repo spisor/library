@@ -380,7 +380,7 @@ static runtime_switch extend_locked(runtime_install_run *run, cJSON *set, const 
 static runtime_switch replace_unreadable(runtime_install_run *run, const cJSON *unfinished, locked_switch step) {
     spisor_status kept = runtime_keep_unreadable_set(run->cache);
     return kept == SPISOR_OUT_OF_MEMORY ? RUNTIME_SWITCH_OUT_OF_MEMORY
-           : kept != SPISOR_OK          ? stayed(run, runtime_unreadable_set_refusal(run->cache))
+           : kept != SPISOR_OK          ? stayed(run, runtime_set_refusal(run->cache, RUNTIME_SET_UNREADABLE))
                                         : step(run, NULL, unfinished);
 }
 
@@ -391,9 +391,10 @@ static runtime_switch switch_in_lock(runtime_install_run *run, const cJSON *unfi
     }
     cJSON *set = NULL;
     runtime_set_presence presence = runtime_open_active_set(run->cache, &set);
-    runtime_switch outcome = presence == RUNTIME_SET_OUT_OF_MEMORY ? RUNTIME_SWITCH_OUT_OF_MEMORY
-                             : presence == RUNTIME_SET_UNREADABLE  ? replace_unreadable(run, unfinished, step)
-                                                                   : step(run, set, unfinished);
+    runtime_switch outcome = presence == RUNTIME_SET_OUT_OF_MEMORY   ? RUNTIME_SWITCH_OUT_OF_MEMORY
+                             : presence == RUNTIME_SET_OTHER_FORMAT ? stayed(run, runtime_set_refusal(run->cache, presence))
+                             : presence == RUNTIME_SET_UNREADABLE   ? replace_unreadable(run, unfinished, step)
+                                                                    : step(run, set, unfinished);
     cJSON_Delete(set);
     return outcome;
 }

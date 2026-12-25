@@ -88,6 +88,8 @@ typedef struct runtime_list {
 /**
  * The lists service. The answer arguments are required and the refusal may be NULL for none. First shape ends at
  * `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_lists_definition {
     uint32_t size;

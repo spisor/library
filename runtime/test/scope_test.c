@@ -143,6 +143,23 @@ static void a_manifest_one_typo_breaks_is_refused_at_open(void) {
                      "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"models\": {\"opus\": [{\"provider\": \"p\"}]}}}, "
                      "\"settings\": {\"models\": {\"type\": \"structured\", \"shape\": " SPISOR_MODEL_MAP_SHAPE "}}}",
                      "it takes non-empty text at opus[0].model, not nothing");
+    refuses_manifest("remembered-text.json", "{\"id\": \"viewer\", \"settings\": {\"theme\": {\"remembered\": \"yes\"}}}",
+                     "declares the setting \"theme\" with a remembered that is neither true nor false");
+    refuses_manifest("remembered-secret.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"key\": {\"type\": \"secret\", \"remembered\": true}}}",
+                     "declares the setting \"key\" as a secret that is remembered");
+    refuses_manifest("remembered-default.json",
+                     "{\"id\": \"viewer\", \"config\": {\"defaults\": {\"look\": {\"theme\": \"dark\"}}}, "
+                     "\"settings\": {\"look.theme\": {\"remembered\": true}}}",
+                     "declares the setting \"look.theme\" as remembered beside its default in config.defaults");
+    refuses_manifest("remembered-within.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"look\": {\"type\": \"structured\", \"remembered\": true}, "
+                     "\"look.theme\": {\"remembered\": true}}}",
+                     "as remembered, though it and \"look.theme\", which is too, lie in one another");
+    refuses_manifest("remembered-around-access.json",
+                     "{\"id\": \"viewer\", \"settings\": {\"feed\": {\"type\": \"structured\", \"remembered\": true}}, "
+                     "\"access\": [{\"kind\": \"network\", \"mode\": \"connect\", \"target\": \"setting:feed.url\"}]}",
+                     "names a part of the remembered setting feed as an access target");
     refuses_manifest("settings.json", "{\"id\": \"viewer\", \"settings\": [\"theme\"]}",
                      "declares settings that are not a record");
     refuses_manifest("config.json", "{\"id\": \"viewer\", \"config\": \"viewer\"}",
