@@ -67,9 +67,10 @@ static int is_wanted(const runtime_install_run *run, const char *id) {
     return cJSON_HasObjectItem(run->in_use, id) || runtime_install_holds(run->hosts, id);
 }
 
-static int has_build(const runtime_install_run *run, const cJSON *item) {
-    const cJSON *latest = member(member(item, "versions"), runtime_json_text(item, "latest"));
-    return member(latest, "files") != NULL || member(member(latest, "platforms"), run->platform) != NULL;
+int runtime_has_native_build(const runtime_install_run *run, const cJSON *item) {
+    const char *pin = runtime_json_text(member(member(run->values, "plugins"), item->string), "pin");
+    const cJSON *version = member(member(item, "versions"), pin != NULL ? pin : runtime_json_text(item, "latest"));
+    return member(version, "files") != NULL || member(member(version, "platforms"), run->platform) != NULL;
 }
 
 static int offer(runtime_install_run *run, const cJSON *item) {
@@ -145,14 +146,25 @@ static int store_host(runtime_install_run *run, const char *id) {
     return stored;
 }
 
+static int store_or_drop(runtime_install_run *run, const char *id) {
+    int was_incomplete = run->is_incomplete;
+    run->is_incomplete = 0;
+    int stored = store_host(run, id);
+    if (run->is_incomplete) {
+        runtime_undraft(run, id);
+    }
+    run->is_incomplete = run->is_incomplete || was_incomplete;
+    return stored;
+}
+
 int runtime_install_store_native_hosts(runtime_install_run *run) {
     const cJSON *item;
     cJSON_ArrayForEach(item, member(run->catalog, "items")) {
         if (!runtime_is_native_host_item(item)) {
             continue;
         }
-        int done = is_wanted(run, item->string) ? store_host(run, item->string)
-                                                : !has_build(run, item) || offer(run, item);
+        int done = is_wanted(run, item->string) ? store_or_drop(run, item->string)
+                                                : !runtime_has_native_build(run, item) || offer(run, item);
         if (!done) {
             return 0;
         }
