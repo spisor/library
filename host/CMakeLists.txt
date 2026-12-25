@@ -86,7 +86,7 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.5.0)
+set(SPISOR_HOST_VERSION 0.5.1)
 
 host_executable(stage_bundle stage-bundle bundle/stage_bundle.c ${host_runtime_objects})
 
