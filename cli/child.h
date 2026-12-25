@@ -46,7 +46,7 @@ cJSON *cli_replace_process(const char *executable, const cJSON *arguments, const
 
 #if defined(_WIN32)
 /**
- * Has Windows show no dialog for what this process or a background host it starts cannot load or run, which nobody may be
+ * Has Windows show no dialog for what this process or a background one it starts cannot load or run, which nobody may be
  * there to close; the application is started with the error mode this process was given.
  */
 void cli_take_errors_silently(void);

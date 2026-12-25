@@ -221,7 +221,7 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
  * itself with shares the console it has, a windowless one included.
  *
  * @implNote Without it Windows gives the console child of a console-less process a console window of its
- * own, which flashes open whenever spisor-host or spisor-boot is spawned detached. The test is
+ * own, which flashes open whenever this process was spawned detached. The test is
  * GetConsoleProcessList, not GetConsoleWindow: the latter is NULL in the windowless console a windowsHide
  * spawn makes too, where a console of the child's own cost about 20 ms per hook on Windows Debug.
  */
