@@ -58,8 +58,8 @@ typedef struct runtime_reported_run {
  * *problem NULL when memory ran out. The cancel is attached once the child runs, and taken back before the run lets go
  * of the child.
  *
- * @implNote On Windows it starts with CREATE_NO_WINDOW, as every run here does, so a caller with no console, such as an
- * interface started as a window, opens no console window for it. With a cancel the child runs in a job object of its
+ * @implNote On Windows it starts with CREATE_NO_WINDOW, as every run here does, so a caller with no console opens
+ * no console window for it. With a cancel the child runs in a job object of its
  * own on Windows and leads a process group of its own elsewhere, which the cancel stops whole, and whatever of it still
  * runs ends when the run ends or this process ends, a hard kill included: the job is killed on close and its one
  * handle is never inherited, and a watcher in the group (group_watcher.h) kills the group once its pipe from this

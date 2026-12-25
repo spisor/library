@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "file_stream.h"
 #include "file_times.h"
@@ -136,7 +136,7 @@ static void release_guard(runtime_holders_guard *guard) {
 static spisor_status prepare_beside(const char *path, const runtime_holders_guard *guard, const char *ending,
                                     spisor_prepared_path *beside) {
     const char *parts[4] = {path, ".", guard->token, ending};
-    char *name = runtime_cache_text(parts, 4);
+    char *name = spisor_joined_text(parts, 4);
     spisor_status prepared = name == NULL ? SPISOR_OUT_OF_MEMORY : spisor_prepare_path(name, beside);
     spisor_memory_release(name);
     return prepared;

@@ -11,8 +11,8 @@
 #include <string.h>
 
 #include "cache_place.h"
-#include "cache_refusal.h"
-#include "catalog_text.h"
+#include "refusal_json.h"
+#include "text_builder.h"
 #include "file_stream.h"
 #include "user_home.h"
 #include "node_json_file.h"
@@ -192,12 +192,12 @@ static char *marker_text(const cJSON *hashes, const cJSON *sizes) {
     if (pretty == NULL) {
         return NULL;
     }
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, pretty);
-    runtime_catalog_text_add_character(&text, '\n');
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, pretty);
+    spisor_text_add_character(&text, '\n');
     spisor_memory_release(pretty);
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 /** Whether the file at path holds text: SPISOR_OK when it does, SPISOR_REFUSED when not, or SPISOR_OUT_OF_MEMORY. */
@@ -264,18 +264,18 @@ static file_verdict verdict_of(cJSON *damaged_answer) {
 
 static file_verdict outside_verdict(const char *directory, const char *key) {
     const char *parts[4] = {"the completion marker names ", key, ", which is not a file of ", directory};
-    return verdict_of(damaged(runtime_cache_text(parts, 4), key));
+    return verdict_of(damaged(spisor_joined_text(parts, 4), key));
 }
 
 static file_verdict missing_verdict(const char *directory, const char *key) {
     const char *parts[5] = {"file ", key, " of ", directory, " is missing"};
-    return verdict_of(damaged(runtime_cache_text(parts, 5), key));
+    return verdict_of(damaged(spisor_joined_text(parts, 5), key));
 }
 
 static file_verdict changed_verdict(const char *directory, const char *key, const char *actual, const char *recorded) {
     const char *parts[8] = {"file ", key, " of ", directory, " has SHA-256 ", actual, ", but its install recorded ",
                             recorded};
-    return verdict_of(damaged(runtime_cache_text(parts, 8), key));
+    return verdict_of(damaged(spisor_joined_text(parts, 8), key));
 }
 
 static file_verdict check_file(const char *directory, const char *resolved_directory, const cJSON *recorded) {
@@ -332,7 +332,7 @@ cJSON *runtime_cache_check_version(const char *directory) {
         answer = NULL;
     } else if (hashes == NULL) {
         const char *parts[3] = {"the completion marker ", path, " is not readable"};
-        answer = damaged(runtime_cache_text(parts, 3), NULL);
+        answer = damaged(spisor_joined_text(parts, 3), NULL);
     } else {
         answer = check_recorded(directory, hashes);
     }
@@ -360,7 +360,7 @@ static spisor_status file_size(const char *path, double *size) {
 
 static file_verdict unsized_verdict(const char *directory, const char *key) {
     const char *parts[4] = {"the completion marker of ", directory, " records no size for ", key};
-    return verdict_of(damaged(runtime_cache_text(parts, 4), key));
+    return verdict_of(damaged(spisor_joined_text(parts, 4), key));
 }
 
 static file_verdict resized_verdict(const char *directory, const char *key, double actual, double recorded) {
@@ -370,7 +370,7 @@ static file_verdict resized_verdict(const char *directory, const char *key, doub
     snprintf(recorded_text, sizeof recorded_text, "%.0f", recorded);
     const char *parts[8] = {"file ", key, " of ", directory, " has ", actual_text, " bytes, but its install recorded ",
                             recorded_text};
-    return verdict_of(damaged(runtime_cache_text(parts, 8), key));
+    return verdict_of(damaged(spisor_joined_text(parts, 8), key));
 }
 
 static file_verdict check_size(const char *directory, const char *resolved_directory, const char *key, const cJSON *sizes) {
@@ -425,7 +425,7 @@ cJSON *runtime_cache_check_version_sizes(const char *directory) {
         answer = NULL;
     } else if (!is_hash_map(files)) {
         const char *parts[3] = {"the completion marker ", path, " is not readable"};
-        answer = damaged(runtime_cache_text(parts, 3), NULL);
+        answer = damaged(spisor_joined_text(parts, 3), NULL);
     } else {
         answer = check_sizes(directory, files, cJSON_GetObjectItemCaseSensitive(marker, "sizes"));
     }

@@ -2,11 +2,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "cli/refusal.h"
+#include "refusal_json.h"
 #include "allocation.h"
 #include "catalog_build.h"
 #include "catalog_patterns.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "config_conversion.h"
 #include "directory_tree.h"
 #include "host_context.h"
@@ -25,7 +26,7 @@
 #define MODULE_MARKER "package.json"
 
 static char *copy_of(const char *text) {
-    return text == NULL ? NULL : runtime_catalog_copy(text);
+    return text == NULL ? NULL : spisor_copy_text(text);
 }
 
 /** value as JSON.stringify writes it, undefined for none; freed. */
@@ -37,7 +38,7 @@ static char *shown(const cJSON *value) {
 }
 
 static cJSON *refused(const char *const *parts, size_t count, const char *fix) {
-    return host_refusal_of(parts, count, fix);
+    return cli_refusal(parts, count, fix);
 }
 
 static cJSON *read_manifest(const char *path, cJSON **refusal) {
@@ -74,7 +75,7 @@ static int accepts_id(const cJSON *manifest, const char *identity_member, int (*
     char *named = shown(id);
     const char *parts[6] = {path, " names the ", identity_member, " ", named, ", which a catalog refuses"};
     const char *fix_parts[3] = {"give the manifest an ", identity_member, " of lowercase words joined by single hyphens or dots, never an id and not a Windows reserved name"};
-    char *fix = runtime_cache_text(fix_parts, 3);
+    char *fix = spisor_joined_text(fix_parts, 3);
     *refusal = fix == NULL ? NULL : refused(parts, 6, fix);
     spisor_memory_release(fix);
     spisor_memory_release(named);
@@ -114,7 +115,7 @@ static cJSON *identified_manifest(const char *directory, const char *file_name, 
     if (presence != SPISOR_FILE_PRESENT) {
         const char *parts[3] = {directory, " has no ", file_name};
         const char *fix_parts[3] = {"give the directory the ", file_name, " that names its id and version"};
-        char *fix = runtime_cache_text(fix_parts, 3);
+        char *fix = spisor_joined_text(fix_parts, 3);
         *refusal = fix == NULL ? NULL : refused(parts, 3, fix);
         spisor_memory_release(fix);
         return NULL;
@@ -448,16 +449,16 @@ static int check_standard(const cJSON *manifest, const char *path, cJSON **refus
 
 /** A loader holds only its host.json, refused naming whatever else it holds. */
 static int only_the_manifest(const cJSON *files, const char *root, cJSON **refusal) {
-    runtime_catalog_text beside;
-    runtime_catalog_text_start(&beside);
+    spisor_text beside;
+    spisor_text_start(&beside);
     int others = 0;
     for (const cJSON *file = files->child; file != NULL; file = file->next) {
         if (strcmp(file->string, HOST_MANIFEST) != 0) {
-            runtime_catalog_text_add(&beside, others++ == 0 ? "" : ", ");
-            runtime_catalog_text_add(&beside, file->string);
+            spisor_text_add(&beside, others++ == 0 ? "" : ", ");
+            spisor_text_add(&beside, file->string);
         }
     }
-    char *listed = runtime_catalog_text_finish(&beside);
+    char *listed = spisor_text_finish(&beside);
     if (others > 0) {
         const char *parts[4] = {root, " is a loader bundle, which holds only " HOST_MANIFEST ", but it also holds ",
                                 listed == NULL ? "" : listed, ""};

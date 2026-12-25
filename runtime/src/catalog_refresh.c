@@ -12,7 +12,7 @@
 #include "catalog_read.h"
 #include "catalog_source.h"
 #include "catalog_state.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "allocation.h"
 #include "catalog_time.h"
 #include "prepared_undo.h"
@@ -55,14 +55,14 @@ static char *requested_url(const char *url) {
 #ifdef SPISOR_CATALOG_TEST_HOOKS
     size_t prefix = redirected_from == NULL ? 0 : strlen(redirected_from);
     if (prefix > 0 && strncmp(url, redirected_from, prefix) == 0) {
-        runtime_catalog_text text;
-        runtime_catalog_text_start(&text);
-        runtime_catalog_text_add(&text, redirected_to);
-        runtime_catalog_text_add(&text, url + prefix);
-        return runtime_catalog_text_finish(&text);
+        spisor_text text;
+        spisor_text_start(&text);
+        spisor_text_add(&text, redirected_to);
+        spisor_text_add(&text, url + prefix);
+        return spisor_text_finish(&text);
     }
 #endif
-    return runtime_catalog_copy(url);
+    return spisor_copy_text(url);
 }
 
 static unsigned long next_download_number(void) {
@@ -94,12 +94,12 @@ static cJSON *answer_kind(const char *kind) {
 }
 
 static cJSON *answer_failed(const char *subject, const char *middle, const char *cause) {
-    runtime_catalog_text detail;
-    runtime_catalog_text_start(&detail);
-    runtime_catalog_text_add(&detail, subject);
-    runtime_catalog_text_add(&detail, middle);
-    runtime_catalog_text_add(&detail, cause);
-    char *written = runtime_catalog_text_finish(&detail);
+    spisor_text detail;
+    spisor_text_start(&detail);
+    spisor_text_add(&detail, subject);
+    spisor_text_add(&detail, middle);
+    spisor_text_add(&detail, cause);
+    char *written = spisor_text_finish(&detail);
     cJSON *result = written == NULL ? NULL : answer_kind("failed");
     if (result != NULL && cJSON_AddStringToObject(result, "detail", written) == NULL) {
         cJSON_Delete(result);
@@ -127,7 +127,7 @@ static cJSON *refused_index(const check_order *order, const runtime_catalog_refu
 }
 
 static char *copy_or_none(const char *text, int *out_of_memory) {
-    char *copy = text == NULL ? NULL : runtime_catalog_copy(text);
+    char *copy = text == NULL ? NULL : spisor_copy_text(text);
     *out_of_memory = *out_of_memory || (text != NULL && copy == NULL);
     return copy;
 }

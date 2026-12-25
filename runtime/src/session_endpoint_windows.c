@@ -7,7 +7,7 @@
 
 #include "session_endpoint.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "spisor/file.h"
 #include "text_copy.h"
 #include "wide_path.h"
@@ -105,7 +105,7 @@ int runtime_make_users_folder(const char *folder, cJSON **refusal) {
     if (made == SPISOR_REFUSED) {
         const char *parts[2] = {"the folder the session's secret is kept in cannot be made one only you can open: ",
                                 folder};
-        *refusal = runtime_cache_refusal(parts, 2, FOLDER_FIX);
+        *refusal = spisor_refusal_json(parts, 2, FOLDER_FIX);
     }
     return made == SPISOR_OK;
 }

@@ -1,5 +1,5 @@
-#ifndef HOST_SECRET_ANSWERS_H
-#define HOST_SECRET_ANSWERS_H
+#ifndef CLI_SECRET_ANSWERS_H
+#define CLI_SECRET_ANSWERS_H
 
 #include <stddef.h>
 
@@ -16,7 +16,7 @@ cJSON *host_secrets_in(const cJSON *inputs, const char *text, size_t length, cJS
 /**
  * The secrets of inputs the user gives, as host_secrets_in answers them: each asked for on the controlling terminal
  * without showing it when standard input is a terminal, else read from standard input to its end, which stderr says.
- * Refused also when the terminal cannot hide what is typed, and whenever host_ask_secret gives no answer.
+ * Refused also when the terminal cannot hide what is typed, and whenever cli_ask_secret gives no answer.
  */
 cJSON *host_read_secrets(const cJSON *inputs, cJSON **refusal);
 

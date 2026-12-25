@@ -8,7 +8,7 @@
 
 #include "cache_folders.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "json_members.h"
 #include "json_service.h"
@@ -155,7 +155,7 @@ static char *library_directory(const char *cache, const char *id, const char *ve
     int inside = directory != NULL && version[0] != 0 && runtime_cache_is_strictly_inside(id_root, directory);
     if (root != NULL && (unfit || (directory != NULL && !inside))) {
         const char *parts[5] = {id, "@", version, " names no library folder inside ", root};
-        *problem = runtime_cache_text(parts, 5);
+        *problem = spisor_joined_text(parts, 5);
     }
     if (!inside) {
         spisor_memory_release(directory);
@@ -183,7 +183,7 @@ static int search_binaries(const char *directory, binary_suffix suffix, binary_s
     spisor_status listed = runtime_list_directory(directory, &listing);
     if (listed != SPISOR_OK) {
         const char *parts[2] = {"could not list ", directory};
-        *problem = listed == SPISOR_OUT_OF_MEMORY ? NULL : runtime_cache_text(parts, 2);
+        *problem = listed == SPISOR_OUT_OF_MEMORY ? NULL : spisor_joined_text(parts, 2);
         return 0;
     }
     int searched = 1;
@@ -191,7 +191,7 @@ static int search_binaries(const char *directory, binary_suffix suffix, binary_s
         const runtime_directory_entry *entry = &listing.entries[index];
         if (entry->is_file && has_suffix(entry->name, suffix) && search->count++ == 0) {
             const char *parts[1] = {entry->name};
-            search->first_name = runtime_cache_text(parts, 1);
+            search->first_name = spisor_joined_text(parts, 1);
             searched = search->first_name != NULL;
         }
     }
@@ -220,7 +220,7 @@ static int add_binary(cJSON *entry, const char *directory, const char *platform,
         const char *parts[5] = {"the library folder ", directory,
                                 search.count == 0 ? " holds no " : " holds more than one ", suffix.text,
                                 " file beside its " RUNTIME_LIBRARY_DECLARATION};
-        *problem = runtime_cache_text(parts, 5);
+        *problem = spisor_joined_text(parts, 5);
     }
     const char *segments[2] = {directory, search.first_name};
     char *binary = searched && search.count == 1 ? runtime_joined_segments(segments, 2) : NULL;
@@ -283,7 +283,7 @@ static char *recorded_host(const char *cache, const char *host_id, const char *h
     const cJSON *kept = cJSON_GetObjectItemCaseSensitive(hint, "host");
     const char *version = host != NULL ? host : cJSON_IsString(kept) ? kept->valuestring : NULL;
     const char *parts[1] = {version};
-    char *copy = version == NULL ? NULL : runtime_cache_text(parts, 1);
+    char *copy = version == NULL ? NULL : spisor_joined_text(parts, 1);
     *out_of_memory = *out_of_memory || (version != NULL && copy == NULL);
     cJSON_Delete(hint);
     return copy;
@@ -317,7 +317,7 @@ static cJSON *changeable_set(const char *cache, char **problem) {
     runtime_set_presence presence = runtime_open_active_set(cache, &set);
     cJSON *refusal = runtime_set_refusal(cache, presence);
     const char *parts[1] = {runtime_json_text(refusal, "message")};
-    *problem = refusal == NULL ? NULL : runtime_cache_text(parts, 1);
+    *problem = refusal == NULL ? NULL : spisor_joined_text(parts, 1);
     cJSON_Delete(refusal);
     return presence == RUNTIME_SET_ABSENT ? cJSON_CreateObject() : set;
 }

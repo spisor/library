@@ -2518,7 +2518,15 @@ static void a_front_door_waits_until_the_settings_can_be_read(void) {
     while (!is_reachable() && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
         runtime_pause_milliseconds(50);
     }
-    CHECK(is_reachable());
+    if (!is_reachable()) {
+        char *told = read_text_file(only.launcher.err_path);
+        char *ready = text_in(world.base.state, "processes/" LOADER_ID ".ready.json");
+        fprintf(stderr, "not back %.0f ms after the settings: told \"%s\", ready record %s\n",
+                runtime_now_milliseconds() - since, told, ready == NULL ? "(none)" : ready);
+        check_failures++;
+        spisor_memory_release(ready);
+        spisor_memory_release(told);
+    }
     spisor_memory_release(whole);
     spisor_memory_release(path);
     close_window(&world, &only);

@@ -16,7 +16,7 @@
 #include <string.h>
 
 #include "action_cancel.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "pause.h"
 #include "utf8_text.h"
 #include "monotonic_clock.h"
@@ -62,7 +62,7 @@ typedef struct run_output {
 
 static char *problem_of(const char *executable, const char *reason) {
     const char *parts[4] = {"could not run ", executable, ": ", reason};
-    return runtime_cache_text(parts, 4);
+    return spisor_joined_text(parts, 4);
 }
 
 static void keep_last(run_output *collected, const char *bytes, size_t length) {
@@ -159,7 +159,7 @@ static int prepare(windows_run *run, int capture, HANDLE secrets) {
     DWORD inherited = 1;
     memset(run, 0, sizeof *run);
     run->secrets = secrets;
-    run->null = runtime_windows_null_device();
+    run->null = spisor_windows_null_device();
     if (run->null == INVALID_HANDLE_VALUE || (capture && !open_output_pipe(run))) {
         return 0;
     }
@@ -170,7 +170,7 @@ static int prepare(windows_run *run, int capture, HANDLE secrets) {
     if (secrets != NULL) {
         run->inherited[inherited++] = secrets;
     }
-    run->attributes = runtime_windows_handle_list(run->inherited, inherited);
+    run->attributes = spisor_windows_handle_list(run->inherited, inherited);
     run->out_of_memory = run->attributes == NULL;
     return run->attributes != NULL;
 }
@@ -189,7 +189,7 @@ static HANDLE inherited_file(const char *path, DWORD access, DWORD disposition, 
 /** prepare for a run reading the file input as its standard input and writing the file output as its standard output. */
 static int prepare_between_files(windows_run *run, const char *input, const char *output) {
     memset(run, 0, sizeof *run);
-    run->null = runtime_windows_null_device();
+    run->null = spisor_windows_null_device();
     run->input = inherited_file(input, GENERIC_READ, OPEN_EXISTING, &run->out_of_memory);
     run->output_write = inherited_file(output, GENERIC_WRITE, CREATE_ALWAYS, &run->out_of_memory);
     if (run->null == INVALID_HANDLE_VALUE || run->input == INVALID_HANDLE_VALUE || run->output_write == INVALID_HANDLE_VALUE) {
@@ -198,7 +198,7 @@ static int prepare_between_files(windows_run *run, const char *input, const char
     run->inherited[0] = run->null;
     run->inherited[1] = run->input;
     run->inherited[2] = run->output_write;
-    run->attributes = runtime_windows_handle_list(run->inherited, 3);
+    run->attributes = spisor_windows_handle_list(run->inherited, 3);
     run->out_of_memory = run->attributes == NULL;
     return run->attributes != NULL;
 }
@@ -235,7 +235,7 @@ static HANDLE breakaway_job(void) {
 static int prepare_reporting_errors(windows_run *run, const runtime_reported_run *reported) {
     int prepared = prepare(run, 1, reported->secrets == NULL ? NULL : reported->secrets->read_end);
     run->errors_captured = 1;
-    run->environment = runtime_windows_environment_block(reported->environment);
+    run->environment = spisor_windows_environment_block(reported->environment);
     run->out_of_memory = run->out_of_memory || run->environment == NULL;
     run->cancel = reported->cancel;
     run->job = reported->cancel == NULL ? NULL : breakaway_job();
@@ -245,7 +245,7 @@ static int prepare_reporting_errors(windows_run *run, const runtime_reported_run
 static void release(windows_run *run) {
     spisor_memory_release(run->environment);
     run->environment = NULL;
-    runtime_windows_free_handle_list(run->attributes);
+    spisor_windows_free_handle_list(run->attributes);
     close_handle(&run->null);
     close_handle(&run->input);
     close_handle(&run->output_read);
@@ -265,7 +265,7 @@ static int create(const wchar_t *application, wchar_t *line, windows_run *run, P
     startup.StartupInfo.hStdOutput = run->errors_captured ? run->null : taken;
     startup.StartupInfo.hStdError = run->errors_captured ? taken : run->null;
     startup.lpAttributeList = run->attributes;
-    return runtime_windows_create_process(application, line, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
+    return spisor_windows_create_process(application, line, TRUE, flags, run->environment, NULL, &startup.StartupInfo,
                                           information);
 }
 
@@ -373,7 +373,7 @@ static int run_prepared(const char *executable, const cJSON *arguments, unsigned
                         int64_t *exit_code, char **output, char **problem, windows_run *run, int prepared) {
     *problem = NULL;
     wchar_t *application = spisor_wide_path(executable);
-    wchar_t *line = runtime_windows_command_line(executable, arguments);
+    wchar_t *line = spisor_windows_command_line(executable, arguments);
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
     run_output collected = {{0}, 0, run->errors_captured, 0};
     int created = application != NULL && line != NULL && prepared && create(application, line, run, &information);
@@ -615,7 +615,7 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
         }
         int status = 0;
         pid_t waited = exited_at == 0 ? reap_if_exited(child, &status, files) : child;
-        double now = runtime_monotonic_milliseconds();
+        double now = spisor_monotonic_milliseconds();
         if (waited == child && exited_at == 0) {
             *exit_code = exit_code_of(status);
             exited_at = now;
@@ -686,7 +686,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
     *problem = NULL;
     double deadline = timeout_milliseconds == UNBOUNDED_MILLISECONDS
                           ? HUGE_VAL
-                          : runtime_monotonic_milliseconds() + timeout_milliseconds;
+                          : spisor_monotonic_milliseconds() + timeout_milliseconds;
     int ends[2] = {-1, -1};
     char **list = argument_list(executable, arguments);
     if (list == NULL) {
@@ -761,7 +761,7 @@ static char **variables_of(const cJSON *environment) {
     size_t index = 0;
     cJSON_ArrayForEach(variable, listed) {
         const char *parts[3] = {variable->string, "=", cJSON_GetStringValue(variable)};
-        variables[index] = parts[2] == NULL ? NULL : runtime_cache_text(parts, 3);
+        variables[index] = parts[2] == NULL ? NULL : spisor_joined_text(parts, 3);
         if (variables[index++] == NULL) {
             free_variables(variables);
             return NULL;

@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "host_references.h"
@@ -26,7 +26,7 @@
 static char *path_of(const char *state, const char *host_id, const char *extension) {
     const char *parts[2] = {host_id, extension};
     char *folder = runtime_is_plain_host_id(host_id) ? runtime_joined(state, WIRE_FOLDER) : NULL;
-    char *name = folder == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *name = folder == NULL ? NULL : spisor_joined_text(parts, 2);
     char *path = name == NULL ? NULL : runtime_joined(folder, name);
     spisor_memory_release(name);
     spisor_memory_release(folder);
@@ -88,7 +88,7 @@ static int write_secrets(const char *path, const char *secrets, size_t length, c
     spisor_status status = spisor_replace_private_file(path, (const uint8_t *)secrets, length);
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"what lets the session's windows in could not be written at ", path};
-        *refusal = runtime_cache_refusal(parts, 2, ENTRY_FIX);
+        *refusal = spisor_refusal_json(parts, 2, ENTRY_FIX);
     }
     return status == SPISOR_OK;
 }
@@ -160,7 +160,7 @@ int runtime_remove_entries(const char *state, const char *host_id, cJSON **refus
         runtime_entry_outcome removed = path == NULL ? RUNTIME_ENTRY_OUT_OF_MEMORY : runtime_remove_file_entry(path);
         if (removed != RUNTIME_ENTRY_DONE && removed != RUNTIME_ENTRY_OUT_OF_MEMORY) {
             const char *parts[2] = {"what let the session's windows in could not be deleted at ", path};
-            *refusal = runtime_cache_refusal(parts, 2, ENTRY_FIX);
+            *refusal = spisor_refusal_json(parts, 2, ENTRY_FIX);
         }
         spisor_memory_release(path);
         if (removed != RUNTIME_ENTRY_DONE) {
@@ -172,7 +172,7 @@ int runtime_remove_entries(const char *state, const char *host_id, cJSON **refus
 
 char *runtime_address_with_entry(const char *address, const char *secret) {
     const char *parts[3] = {address, "/", secret};
-    return runtime_cache_text(parts, 3);
+    return spisor_joined_text(parts, 3);
 }
 
 void runtime_free_entry(char *secret) {

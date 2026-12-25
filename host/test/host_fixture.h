@@ -79,7 +79,7 @@ static inline wchar_t *program_line(const char *executable, const cJSON *argumen
     line[used++] = L'"';
     for (const cJSON *argument = arguments->child; argument != NULL; argument = argument->next) {
         wchar_t *wide = wide_of(argument->valuestring);
-        used = runtime_append_quoted_argument(line, used, wide);
+        used = spisor_append_quoted_argument(line, used, wide);
         spisor_memory_release(wide);
     }
     line[used] = 0;
@@ -336,7 +336,6 @@ typedef struct host_world {
     const char *front_door_language;
     const char *slow_plugin;
     int tags_layer;
-    const char *application_child;
     const char *application_exit_code;
     const char *interface_exit_code;
     int terminal_attached;
@@ -362,7 +361,6 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->front_door_language = NULL;
     world->slow_plugin = NULL;
     world->tags_layer = 0;
-    world->application_child = NULL;
     world->application_exit_code = NULL;
     world->interface_exit_code = NULL;
     world->terminal_attached = 0;
@@ -437,9 +435,6 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     if (world->tags_layer) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_TAG_LAYER", "1");
     }
-    if (world->application_child != NULL) {
-        cJSON_AddStringToObject(environment, "FAKE_APPLICATION_CHILD", world->application_child);
-    }
     if (world->application_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_APPLICATION_EXIT_CODE", world->application_exit_code);
     }
@@ -450,7 +445,7 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
         cJSON_AddStringToObject(environment, "TERM", world->terminal);
     }
     if (world->terminal_attached) {
-        cJSON_AddStringToObject(environment, "SPISOR_TEST_TERMINAL_ATTACHED", "1");
+        cJSON_AddStringToObject(environment, "CLI_TEST_TERMINAL_ATTACHED", "1");
     }
     copy_system_variable(environment, "SystemRoot");
     copy_system_variable(environment, "ComSpec");

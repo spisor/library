@@ -19,7 +19,7 @@
 #include "atomic.h"
 #include "cJSON.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "paths.h"
 #include "segment.h"
@@ -97,7 +97,7 @@ int runtime_is_result_path(const char *state, const char *path, int *out_of_memo
 static spisor_status refuse_write(spisor_refusal *refusal, const char *lead, const char *path, const char *tail,
                                   const char *fix) {
     const char *parts[3] = {lead, path, tail};
-    char *detail = runtime_cache_text(parts, 3);
+    char *detail = spisor_joined_text(parts, 3);
     spisor_status status = detail == NULL ? SPISOR_OUT_OF_MEMORY
                                           : spisor_refuse_as(refusal, SPISOR_REFUSED, detail, fix);
     spisor_memory_release(detail);

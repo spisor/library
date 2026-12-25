@@ -8,7 +8,7 @@
 
 #include "action_declaration.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
 #include "host_path.h"
 #include "segment.h"
@@ -81,7 +81,7 @@ static cJSON *read_list(const setting_place *place, cJSON **refusal) {
     cJSON_Delete(value);
     if (!unset) {
         const char *parts[3] = {"the setting ", place->request.key, " is no list, so nothing was changed in it"};
-        *refusal = runtime_cache_refusal(parts, 3, "repair the setting, then try again");
+        *refusal = spisor_refusal_json(parts, 3, "repair the setting, then try again");
         return NULL;
     }
     return cJSON_CreateArray();
@@ -182,7 +182,7 @@ static cJSON *record_of(const runtime_action_change *change, const cJSON *add) {
 
 static cJSON *named_refusal(const char *before, const cJSON *named, const char *after, const char *fix) {
     const char *parts[3] = {before, cJSON_IsString(named) ? named->valuestring : "that name", after};
-    return runtime_cache_refusal(parts, 3, fix);
+    return spisor_refusal_json(parts, 3, fix);
 }
 
 static int add_record(cJSON *list, const runtime_action_change *change, const cJSON *add, cJSON **refusal) {
@@ -243,7 +243,7 @@ static int add_reach(char **reach, const cJSON *value) {
     char *printed = cJSON_IsString(value) ? NULL : cJSON_PrintUnformatted(value);
     const char *text = cJSON_IsString(value) ? value->valuestring : printed;
     const char *parts[3] = {*reach == NULL ? "" : *reach, *reach == NULL ? "" : ", ", text};
-    char *longer = text == NULL ? NULL : runtime_cache_text(parts, 3);
+    char *longer = text == NULL ? NULL : spisor_joined_text(parts, 3);
     cJSON_free(printed);
     spisor_memory_release(*reach);
     *reach = longer;
@@ -255,7 +255,7 @@ static int check_address(const cJSON *entry, const cJSON *value, cJSON **refusal
     const char *fault = cJSON_IsString(value) ? runtime_entry_fault(entry, value->valuestring) : NULL;
     const char *parts[2] = {"the address is ", fault};
     if (fault != NULL) {
-        *refusal = runtime_cache_refusal(parts, 2, "correct it and send it again, since nothing was saved");
+        *refusal = spisor_refusal_json(parts, 2, "correct it and send it again, since nothing was saved");
     }
     return fault == NULL;
 }
@@ -346,9 +346,9 @@ static int is_approved(const runtime_action_change *change, cJSON **refusal) {
     if (!approved) {
         const char *parts[5] = {"the action ", change->action, " changes what ",
                                 runtime_json_text(change->description, "id"), " may reach, which was not agreed to: "};
-        char *start = runtime_cache_text(parts, 5);
+        char *start = spisor_joined_text(parts, 5);
         const char *whole[2] = {start, reach};
-        *refusal = start == NULL ? NULL : runtime_cache_refusal(whole, 2, RUNTIME_ALLOW_FIX);
+        *refusal = start == NULL ? NULL : spisor_refusal_json(whole, 2, RUNTIME_ALLOW_FIX);
         spisor_memory_release(start);
     }
     spisor_memory_release(reach);
@@ -392,7 +392,7 @@ static spisor_status asking_path(const runtime_action_change *change, char **pat
     char *id = NULL;
     int is_named = runtime_portable_segment(runtime_json_text(change->description, "id"), &id) == SPISOR_OK;
     const char *parts[2] = {id, ".lock"};
-    char *name = is_named ? runtime_cache_text(parts, 2) : NULL;
+    char *name = is_named ? spisor_joined_text(parts, 2) : NULL;
     spisor_status status = folder == NULL || name == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
     *path = status == SPISOR_OK ? runtime_joined(folder, name) : NULL;
     cJSON_Delete(places);
@@ -430,9 +430,9 @@ static int start_asking(runtime_action_change *change, cJSON **refusal) {
     const char *unusable[1] = {"the lock of the plugin's question could not be taken"};
     spisor_status status = wait_for_asking(change, &change->asking, refusal);
     if (status == SPISOR_NONE) {
-        *refusal = runtime_cache_refusal(busy, 1, "try again in a moment");
+        *refusal = spisor_refusal_json(busy, 1, "try again in a moment");
     } else if (status == SPISOR_REFUSED && *refusal == NULL) {
-        *refusal = runtime_cache_refusal(unusable, 1, "check that SPISOR_STATE names a writable folder, then try again");
+        *refusal = spisor_refusal_json(unusable, 1, "check that SPISOR_STATE names a writable folder, then try again");
     }
     return status == SPISOR_OK;
 }

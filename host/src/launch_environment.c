@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "front_door_listing.h"
 #include "front_door_models.h"
 #include "front_door_window.h"
@@ -175,7 +175,7 @@ static cJSON *with_mapped_models(const launch_session *session, const loader_sta
 
 static cJSON *no_entry_refusal(const launch_session *session) {
     const char *parts[2] = {session->loader_id, "'s front door asks for the session's secret, and there is none to be read"};
-    return runtime_cache_refusal(parts, 2, NO_ENTRY_FIX);
+    return spisor_refusal_json(parts, 2, NO_ENTRY_FIX);
 }
 
 /** The address the front door answers at, freed; NULL with *refusal set when the secret it asks for is not there, or out of memory. */
@@ -196,7 +196,7 @@ static char *asked_address(const launch_session *session, const char *address, c
 /** Without its address the application would send every prompt to its own service, whatever the user chose. */
 static cJSON *no_front_door_refusal(const launch_session *session) {
     const char *parts[3] = {"the front door of ", session->loader_id, " is not running, so nothing was started"};
-    return runtime_cache_refusal(parts, 3, NO_ENTRY_FIX);
+    return spisor_refusal_json(parts, 3, NO_ENTRY_FIX);
 }
 
 /** Fills the two addresses of the front door in *models from what it published; 0 as asked_address. */

@@ -6,7 +6,7 @@
 
 #include "cache_marker.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "json_service.h"
 #include "node_json_file.h"
@@ -39,7 +39,7 @@ static int add_problem(cJSON *problems, const location *place, const char *detai
 
 static int add_outside(cJSON *problems, const location *place) {
     const char *parts[4] = {place->id, "@", place->version, " names no folder inside the cache's bundles"};
-    char *detail = runtime_cache_text(parts, 4);
+    char *detail = spisor_joined_text(parts, 4);
     int added = detail != NULL && add_problem(problems, place, detail, OUTSIDE_FIX, NULL);
     spisor_memory_release(detail);
     return added;
@@ -47,7 +47,7 @@ static int add_outside(cJSON *problems, const location *place) {
 
 static int add_damaged(cJSON *problems, const location *place, const cJSON *check) {
     const char *parts[2] = {place->directory, " is damaged"};
-    char *fallback = runtime_json_nonempty_text(check, "detail") == NULL ? runtime_cache_text(parts, 2) : NULL;
+    char *fallback = runtime_json_nonempty_text(check, "detail") == NULL ? spisor_joined_text(parts, 2) : NULL;
     const char *detail = fallback != NULL ? fallback : runtime_json_nonempty_text(check, "detail");
     const char *fix =
         runtime_json_nonempty_text(check, "fix") != NULL ? runtime_json_nonempty_text(check, "fix") : REINSTALL_FIX;
@@ -59,7 +59,7 @@ static int add_damaged(cJSON *problems, const location *place, const cJSON *chec
 static int add_other_version(cJSON *problems, const location *place, const char *named) {
     const char *parts[6] = {RUNTIME_PLUGIN_MANIFEST " in ", place->directory, " names version ", named == NULL ? "(none)" : named,
                             ", not ", place->version};
-    char *detail = runtime_cache_text(parts, 6);
+    char *detail = spisor_joined_text(parts, 6);
     int added = detail != NULL && add_problem(problems, place, detail, VERSION_FIX, RUNTIME_PLUGIN_MANIFEST);
     spisor_memory_release(detail);
     return added;
@@ -67,7 +67,7 @@ static int add_other_version(cJSON *problems, const location *place, const char 
 
 static int add_unreadable(cJSON *problems, const location *place) {
     const char *parts[3] = {RUNTIME_PLUGIN_MANIFEST " in ", place->directory, " cannot be read as a JSON object"};
-    char *detail = runtime_cache_text(parts, 3);
+    char *detail = spisor_joined_text(parts, 3);
     int added = detail != NULL && add_problem(problems, place, detail, REINSTALL_FIX, RUNTIME_PLUGIN_MANIFEST);
     spisor_memory_release(detail);
     return added;

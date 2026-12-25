@@ -10,7 +10,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "host_path.h"
 #include "spisor/file.h"
 #include "text_copy.h"
@@ -33,7 +33,7 @@ static int is_private_folder(const char *folder) {
 
 static cJSON *folder_refusal(const char *folder, const char *fix) {
     const char *parts[2] = {"the folder the session's layers meet in is not one only you can open: ", folder};
-    return runtime_cache_refusal(parts, 2, fix);
+    return spisor_refusal_json(parts, 2, fix);
 }
 
 /** Takes from everyone else what the user's own folder grants them; one that is a link or another's is left. */
@@ -98,7 +98,7 @@ static cJSON *length_refusal(const char *endpoint, size_t longest) {
     char limit[96];
     snprintf(limit, sizeof limit, " is longer than the %u bytes this system's socket address holds", (unsigned)longest);
     const char *parts[3] = {"the session's socket path ", endpoint, limit};
-    return runtime_cache_refusal(parts, 3, "set XDG_RUNTIME_DIR to a shorter folder only you can open, then try again");
+    return spisor_refusal_json(parts, 3, "set XDG_RUNTIME_DIR to a shorter folder only you can open, then try again");
 }
 
 char *runtime_new_endpoint_within(const char *folder, const cJSON *environment, const char *name, size_t longest,

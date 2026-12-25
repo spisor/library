@@ -31,7 +31,7 @@ static int is_awaited(uint32_t state) {
 static void keep_to_one_line(char *text) {
     for (; *text != '\0'; text++) {
         unsigned char byte = (unsigned char)*text;
-        size_t unseen = runtime_begins_with_unseen(text) ? (byte == 0xE2 ? 3 : 2) : byte < 0x20 || byte == 0x7F ? 1 : 0;
+        size_t unseen = spisor_begins_with_unseen(text) ? (byte == 0xE2 ? 3 : 2) : byte < 0x20 || byte == 0x7F ? 1 : 0;
         if (unseen > 0) {
             memset(text, ' ', unseen);
             text += unseen - 1;

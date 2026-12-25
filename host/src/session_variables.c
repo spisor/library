@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "cache_locate.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "front_door_window.h"
 #include "json_members.h"
 #include "node_json_file.h"
@@ -54,7 +54,7 @@ int host_session_has_provider(const char *cache, const cJSON *plugins, const cJS
 }
 
 static int warn(cJSON *warnings, const char *const *parts, size_t count) {
-    char *warning = runtime_cache_text(parts, count);
+    char *warning = spisor_joined_text(parts, count);
     int added = warning != NULL && cJSON_AddItemToArray(warnings, cJSON_CreateString(warning));
     spisor_memory_release(warning);
     return added;
@@ -62,7 +62,7 @@ static int warn(cJSON *warnings, const char *const *parts, size_t count) {
 
 /** Adds the line before the others, since what is noted of them all is cut at the end (launch_note.h). */
 static int warn_first(cJSON *warnings, const char *const *parts, size_t count) {
-    char *warning = runtime_cache_text(parts, count);
+    char *warning = spisor_joined_text(parts, count);
     int added = warning != NULL && cJSON_InsertItemInArray(warnings, 0, cJSON_CreateString(warning));
     spisor_memory_release(warning);
     return added;

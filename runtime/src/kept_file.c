@@ -1,12 +1,12 @@
 #include "kept_file.h"
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "node_json_file.h"
 #include "record_head.h"
 
 cJSON *runtime_newer_file_refusal(const char *what, const char *path) {
     const char *parts[4] = {what, " at ", path, " was written by a newer version"};
-    return runtime_cache_refusal(parts, 4, RUNTIME_NEWER_FORMAT_FIX);
+    return spisor_refusal_json(parts, 4, RUNTIME_NEWER_FORMAT_FIX);
 }
 
 static int is_unread_format(const cJSON *file) {

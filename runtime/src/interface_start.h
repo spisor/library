@@ -3,25 +3,23 @@
 
 #include "cJSON.h"
 
-/** The word every interface item's entry takes first, then `<runtime library> [<loader>] [--window] [--screen <id>]`. */
+/** The word every interface item's entry takes first, then `<runtime library> [<loader>] [--screen <id>]`. */
 #define RUNTIME_INTERFACE_WORD "ui"
-#define RUNTIME_INTERFACE_WINDOW_FLAG "--window"
 /** Before the id of the screen an interface opens on instead of its home. */
 #define RUNTIME_INTERFACE_SCREEN_FLAG "--screen"
 /** What an interface in a terminal exits with to have its host start the loader's application in that terminal. */
 #define RUNTIME_INTERFACE_START_EXIT 90
 
-/** The interface to start: for a loader's home or, for NULL, spisor-host's own, in a window or not, on a screen or NULL. */
+/** The interface to start: for a loader's home or, for NULL, spisor-host's own, on a screen or NULL. */
 typedef struct runtime_interface_request {
     const char *loader_id;
-    int window;
     const char *screen;
 } runtime_interface_request;
 
 /**
  * How to start the interface the install in `environment` chose, as processes.hold takes a start: {executable,
  * arguments, environment}, the entry of the chosen interface item's bundle at the version its hint names, given
- * `ui <runtime binary> [<loader id>] [--window] [--screen <id>]`, the runtime binary the one that hint names, in
+ * `ui <runtime binary> [<loader id>] [--screen <id>]`, the runtime binary the one that hint names, in
  * environment. The interface is the one spisor-host's `interface` setting names, else the catalog's only
  * interface item.
  *

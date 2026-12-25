@@ -7,20 +7,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/refusal.h"
+#include "cli/output.h"
+#include "cli/words.h"
 #include "boot.h"
 #include "allocation.h"
 #include "host_advice.h"
-#include "host_child.h"
+#include "cli/child.h"
 #include "host_service.h"
 #include "host_output.h"
 #include "spisor/json_allocation.h"
-#include "own_executable.h"
+#include "cli/own_executable.h"
 #include "paths.h"
 #include "runnable.h"
 #include "spisor/path.h"
 
 #if defined(_WIN32)
-#include "host_arguments.h"
+#include "cli/arguments.h"
 #endif
 
 #define NO_HOST_FIX "pass the host id first: spisor-boot <host-id> <arguments>"
@@ -32,7 +35,7 @@
  * another SPISOR_CACHE still boots the version its own install recorded.
  */
 static char *own_cache(void) {
-    char *executable = host_own_executable();
+    char *executable = cli_own_executable();
     const char *segments[3] = {executable, "..", ".."};
     char *cache = executable == NULL ? NULL : spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 3);
     spisor_memory_release(executable);
@@ -63,17 +66,13 @@ static cJSON *passed_arguments(int count, char **arguments) {
 }
 
 /**
- * Runs the version of host argument 0 its boot hint names, with the rest of the arguments passed through. A leading
- * `--refused-exit <code>` after the host id is read for the stub's own refusals as well and passed on unchanged.
+ * Runs the version of host argument 0 its boot hint names, with the rest of the arguments passed through.
  */
 static int boot(int count, char **arguments) {
     host_name_program_by(host_to_name);
     if (count < 1 || arguments[0][0] == 0) {
         const char *parts[1] = {"no host id was given"};
-        return host_refuse(host_refusal_of(parts, 1, NO_HOST_FIX));
-    }
-    if (host_take_refused_exit(count - 1, arguments + 1) < 0) {
-        return host_misuse("--refused-exit takes a code from 1 to 255");
+        return cli_refuse(cli_refusal(parts, 1, NO_HOST_FIX));
     }
     char *cache = own_cache();
     cJSON *refusal = NULL;
@@ -82,23 +81,23 @@ static int boot(int count, char **arguments) {
     spisor_memory_release(cache);
     if (passed != NULL && !runtime_make_runnable(host_text(resolved, "executable"))) {
         const char *parts[2] = {host_text(resolved, "executable"), " cannot be made runnable"};
-        refusal = host_refusal_of(parts, 2,
+        refusal = cli_refusal(parts, 2,
                                   "check that the cache SPISOR_CACHE names is writable, then run the command again");
     } else if (passed != NULL) {
-        refusal = host_replace_process(host_text(resolved, "executable"), passed, NULL);
+        refusal = cli_replace_process(host_text(resolved, "executable"), passed, NULL);
     }
     cJSON_Delete(passed);
     cJSON_Delete(resolved);
-    return host_refuse(refusal);
+    return cli_refuse(refusal);
 }
 
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
     spisor_json_use_library_allocator();
-    char **arguments = host_utf8_arguments(count, wide);
-    int code = arguments == NULL ? HOST_EXIT_MISUSED : boot(count - 1, arguments + 1);
-    host_free_arguments(arguments, count);
+    char **arguments = cli_utf8_arguments(count, wide);
+    int code = arguments == NULL ? CLI_EXIT_MISUSED : boot(count - 1, arguments + 1);
+    cli_free_arguments(arguments, count);
     return code;
 }
 

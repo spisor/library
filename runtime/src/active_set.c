@@ -7,7 +7,7 @@
 #include "allocation.h"
 #include "cache_marker.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "download/sha256.h"
 #include "host_advice.h"
 #include "host_path.h"
@@ -93,7 +93,7 @@ cJSON *runtime_set_refusal(const char *cache, runtime_set_presence presence) {
     const char *parts[2] = {path, is_newer ? ", which records what is in use, was written by a newer version"
                                            : ", which records what is in use, cannot be read"};
     cJSON *refusal =
-        path == NULL ? NULL : runtime_cache_refusal(parts, 2, is_newer ? RUNTIME_NEWER_FORMAT_FIX : RUNTIME_MEND_FIX);
+        path == NULL ? NULL : spisor_refusal_json(parts, 2, is_newer ? RUNTIME_NEWER_FORMAT_FIX : RUNTIME_MEND_FIX);
     spisor_memory_release(path);
     return refusal;
 }
@@ -109,7 +109,7 @@ int runtime_is_set_usable(const char *cache, cJSON **refusal) {
 spisor_status runtime_keep_unreadable_set(const char *cache) {
     char *path = runtime_active_set_path(cache);
     const char *parts[2] = {path, ".unreadable"};
-    char *copy = path == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *copy = path == NULL ? NULL : spisor_joined_text(parts, 2);
     size_t length = 0;
     spisor_read_outcome outcome = SPISOR_READ_OUT_OF_MEMORY;
     uint8_t *bytes = copy == NULL ? NULL : spisor_read_file_reporting(path, &length, &outcome);
@@ -134,10 +134,10 @@ int runtime_replace_active_set(const char *cache, const cJSON *set, char **probl
     char *path = runtime_active_set_path(cache);
     char *pretty = path == NULL ? NULL : spisor_json_stringify_pretty(set);
     const char *line[2] = {pretty, "\n"};
-    char *text = pretty == NULL ? NULL : runtime_cache_text(line, 2);
+    char *text = pretty == NULL ? NULL : spisor_joined_text(line, 2);
     spisor_status status = text == NULL ? SPISOR_OUT_OF_MEMORY : write_text(cache, path, text);
     const char *parts[2] = {path, ", which records what is in use, could not be written"};
-    *problem = status == SPISOR_OK || status == SPISOR_OUT_OF_MEMORY ? NULL : runtime_cache_text(parts, 2);
+    *problem = status == SPISOR_OK || status == SPISOR_OUT_OF_MEMORY ? NULL : spisor_joined_text(parts, 2);
     spisor_memory_release(text);
     spisor_memory_release(pretty);
     spisor_memory_release(path);
@@ -182,7 +182,7 @@ char *runtime_content_of(const char *directory, int *out_of_memory) {
     }
     download_sha256_hex(&hash, hex);
     const char *parts[1] = {hex};
-    char *content = members == NULL ? NULL : runtime_cache_text(parts, 1);
+    char *content = members == NULL ? NULL : spisor_joined_text(parts, 1);
     *out_of_memory = content == NULL;
     spisor_memory_release((void *)members);
     cJSON_Delete(hashes);

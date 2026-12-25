@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/output.h"
+#include "cli/words.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
@@ -147,7 +149,7 @@ static void say_what_changed(const launch_session *session, cJSON **known) {
         return;
     }
     if (is_any_new(*known, now)) {
-        host_write(0, CHANGED_LINE);
+        cli_write(0, CHANGED_LINE);
     }
     cJSON_Delete(*known);
     *known = now;
@@ -160,7 +162,7 @@ static void keep(launch_session *session, own_run *run, double application) {
     cJSON *serving = serving_layers(session);
     host_hold_for_application(session, application);
     host_start_watching(session);
-    host_write(0, READY_LINE);
+    cli_write(0, READY_LINE);
     while (host_stop_code() == 0) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (runtime_clock_milliseconds() >= look_due) {
@@ -194,7 +196,7 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     host_take_stops();
     host_outlive_readers();
     if (!start_waiting(&awaited)) {
-        return host_refuse(NULL);
+        return cli_refuse(NULL);
     }
     int opened = host_open_session(&session, &refusal);
     if (opened) {
@@ -205,7 +207,7 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
         cJSON_Delete(refusal);
         return unneeded ? 0 : host_stop_code();
     }
-    return host_refuse(refusal);
+    return cli_refuse(refusal);
 }
 
 static int form_recorded(own_run *run, const char *loader_id, double application) {
@@ -217,7 +219,7 @@ static int form_recorded(own_run *run, const char *loader_id, double application
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                  host_text(loader.registration, "home"), loader.standard, &refusal);
     cJSON *starts = started ? host_loader_starts(context, loader_id, &loader, &layers, &refusal) : NULL;
-    int code = starts == NULL ? host_refuse(refusal)
+    int code = starts == NULL ? cli_refuse(refusal)
                               : keep_session(run, loader_id, &loader, layers, starts, application);
     cJSON_Delete(starts);
     cJSON_Delete(layers);
@@ -231,7 +233,7 @@ static int form_for(const host_context *context, const char *loader_id, double a
     cJSON *refusal = NULL;
     host_start_own_run(&run, context);
     int code = host_is_own_run_current(&run, &refusal) ? form_recorded(&run, loader_id, application)
-                                                       : host_refuse(refusal);
+                                                       : cli_refuse(refusal);
     host_finish_own_run(&run);
     return code;
 }
@@ -259,18 +261,18 @@ static double process_id_of(const char *text) {
 int host_command_session(int count, char **arguments) {
     double application = count == 3 && strcmp(arguments[1], FOR_OPTION) == 0 ? process_id_of(arguments[2]) : 0;
     if (application == 0 || arguments[0][0] == 0) {
-        return host_misuse("session needs the loader id, then " FOR_OPTION " and the id of the process it is held for");
+        return cli_misuse("session needs the loader id, then " FOR_OPTION " and the id of the process it is held for");
     }
     if (!runtime_process_is_alive(application)) {
         return 0;
     }
     if (is_input_over()) {
-        return host_refuse(input_refusal());
+        return cli_refuse(input_refusal());
     }
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? form_for(&context, arguments[0], application)
-                                                    : host_refuse(refusal);
+                                                    : cli_refuse(refusal);
     host_close_context(&context);
     return code;
 }

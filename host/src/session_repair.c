@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
 #include "file_times.h"
 #include "host_holds.h"
@@ -132,7 +132,7 @@ static void tell_of_giving_up(const launch_session *session, const cJSON *refusa
     const char *fix = runtime_json_text(refusal, "fix");
     const char *parts[2] = {" ended and could not be started again, so this application lost its plugins: ",
                             message == NULL ? "spisor-host ran out of memory" : message};
-    char *what = runtime_cache_text(parts, 2);
+    char *what = spisor_joined_text(parts, 2);
     tell_about_layer(session, what == NULL ? parts[0] : what,
                      fix == NULL ? "close other programs, then run the command again" : fix);
     spisor_memory_release(what);
@@ -161,7 +161,7 @@ static void give_front_door_up(launch_session *session, int ends) {
     char why[96];
     host_describe_ends(ends, why, sizeof why);
     const char *parts[4] = {"the ", language_of(front_of(session)), " layer ", why};
-    cJSON *refusal = runtime_cache_refusal(parts, 4, GIVEN_UP_FIX);
+    cJSON *refusal = spisor_refusal_json(parts, 4, GIVEN_UP_FIX);
     give_up(session, refusal);
     cJSON_Delete(refusal);
 }
@@ -266,7 +266,7 @@ static int waits_for_settings(const launch_session *session, const runtime_layer
     if (waits && cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_SETTINGS) == NULL &&
         cJSON_AddTrueToObject(session->said, UNREAD_SETTINGS) != NULL) {
         const char *parts[2] = {" cannot start again yet: ", runtime_json_text(unread, "message")};
-        char *what = runtime_cache_text(parts, 2);
+        char *what = spisor_joined_text(parts, 2);
         tell_about_layer(session, what == NULL ? parts[0] : what, runtime_json_text(unread, "fix"));
         spisor_memory_release(what);
     }

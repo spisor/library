@@ -6,7 +6,7 @@
 #include "alive_stamp.h"
 #include "allocation.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "file_times.h"
 #include "holders.h"
 #include "hosts_layers.h"
@@ -52,11 +52,11 @@ typedef struct standing {
 /** `the <language> layer <what>`; its reason is NULL when memory runs out. */
 static standing of_layer(runtime_session_state state, const char *language, const char *what) {
     const char *parts[4] = {"the ", language, " layer ", what};
-    return (standing){state, runtime_cache_text(parts, 4)};
+    return (standing){state, spisor_joined_text(parts, 4)};
 }
 
 static standing as_told(runtime_session_state state, const char *text) {
-    return (standing){state, runtime_cache_text(&text, 1)};
+    return (standing){state, spisor_joined_text(&text, 1)};
 }
 
 /** Whether somebody still brings the layer back: a repair is renewed for as long as a window watches it. */
@@ -181,12 +181,12 @@ static standing standing_here(const runtime_session_view *view, const char *id) 
 static cJSON *no_session_refusal(const char *id, const char *language) {
     const char *parts[4] = {id, " runs in the ", language,
                             " layer, but its session has no record that can be read and says how it stands"};
-    return runtime_cache_refusal(parts, 4, NO_SESSION_FIX);
+    return spisor_refusal_json(parts, 4, NO_SESSION_FIX);
 }
 
 static cJSON *unread_refusal(const char *id, const char *why) {
     const char *parts[3] = {id, ": it cannot be told what it provides, since ", why};
-    return runtime_cache_refusal(parts, 3, UNREAD_FIX);
+    return spisor_refusal_json(parts, 3, UNREAD_FIX);
 }
 
 /** Adds that id stands so to told, freeing its reason; 0 when memory ran out. */

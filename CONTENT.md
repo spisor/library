@@ -134,7 +134,7 @@ check a library's host load test runs to prove weivel/c's host refuses one servi
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.5.0, each service one
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.5.1, each service one
 function of kind `definition` and its `description`, `runtime_<service>_definition_description`, or for a standard
 service `weivel.<name>` the getter `runtime_standard_<name>_definition_of` and its `_description`, and a test keeps
 it complete against the headers; another loads the built `runtime` through `weivel/c`'s host, which checks every
@@ -350,6 +350,12 @@ application's folder: `{paths, message, fix}`, each path under `{{home}}` or `{{
 entry names those it finds there in the loader's row, and neither moves nor reads them. Only the `install` command also
 says it on standard error.
 
+A file or folder under `{{entryRoot}}` that an installed version declared and the one installed over it does not is taken
+back through the change record, once the new entry stands; what is held open, or what the user changed since, is named
+in the loader's row instead and looked at again with the next install. A file the record does not name is never touched. That folder belongs to the entry
+alone: what a plugin records there under the loader's id is taken back as well. Outside that folder nothing is, and neither is a member of a settings file, since the
+loader's plugins record changes under the same id (`runtime/src/entry_leftovers.h`).
+
 A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
 standard), is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,
 under the loader's identity, which applies the updates, names the endpoints and is replaced as any front door is, but
@@ -550,14 +556,11 @@ or `setsid` elsewhere, is let go on every OS, as a host an action starts to outl
 exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
 no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at
 once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
-on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
+on quit or on its user's word. `spisor-host ui [<loader>]` starts the interface the install chose, the item
 spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's
-entry, run with `ui <runtime binary> [<loader>] [--window]`. With a loader it runs in the terminal as
+entry, run with `ui <runtime binary> [<loader>]`. With a loader it runs in the terminal as
 spisor-host's child, which starts that loader's application when the interface says so, and without one in spisor-host's
-place, unless
-`--window` is given or no terminal is attached; a window is started detached, so the command that opened it returns at
-once and, on Windows, the console-subsystem interface has a hidden console of its own, which every console program it
-starts shares, so none of them opens a console window. A headless install refuses, the fix naming the
+place. Without a terminal it refuses and says to run it in one. A headless install refuses, the fix naming the
 `interface` setting and the catalog's interface items.
 
 `started` takes every plugin's outcome, and a plugin that was refused or failed is left out while the run carries on
@@ -1333,7 +1336,7 @@ What a loader's commands run is `spisor-host open <loader> [words]`. Without a w
 over that loader; when the interface ends with the exit code 90 (`RUNTIME_INTERFACE_START_EXIT`), which is how it says
 that the user chose to start the application, the application runs in the same terminal and its exit code is the
 command's. An interface that was killed left the terminal as it drew on it, so `open` puts that back as it was
-(`host/src/terminal_state.h`). With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
+(`cli/terminal_state.h`). With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
 words are read here first: `--` hands everything after it to the application, and a word of the loader's
 `pathCommands.words` belongs to the loader, followed by nothing, by `providers`, `accounts`, `models` or `settings` to
 open the interface there, or by `action <plugin> <action> ...`. Without a terminal, in a script, in a pipe or in CI, a
@@ -1389,6 +1392,28 @@ warning, and an install whose places the cache showed no record of before prints
 what was installed, naula's verdict on every home among it, is printed, then what `install.warnings` finds the plugin
 depends on by a name. Everything printed that came from a source, a copy or a refusal is printed with its control characters
 escaped; the command takes no `--catalog` or `--plugin`.
+
+## The command line library
+
+`cli/` holds what a program written in C needs for its command line, linked into it as the CMake target `spisor_cli`:
+words and options, answers and refusals, questions and secrets, the terminal it runs in, and the programs it starts. `spisor-host`,
+`spisor-boot` and `stage-bundle` are linked with it. It needs `spisor_library` and nothing of `runtime`, and it names no
+host: a program says once who it is, with `cli_speak_for` (`cli/output.h`). `cli/test/orchard.c`, a program of an invented
+name, is linked from its every object without `runtime`, so what needs more does not build.
+
+- **Words** (`cli/words.h`): a table of words with a line of help each, and words below a word. `--help` in place of a word
+  or right after one says what there is. A word that is not there is refused without repeating it or what follows, since
+  either may be a secret.
+- **Options** (`cli/options.h`): `--name value` or `--name=value`. What stands after `--` is no option, `--json` included, so a
+  program can hand it on. An argument too many is refused without repeating it.
+- **Answers** (`cli/answer.h`): a table for a person, no wider than the terminal and with no colour where `NO_COLOR`, a dumb
+  terminal or no terminal asks for none; JSON where standard output is no terminal or `--json` is given. A text
+  that is cut ends in "...", the column named as the vital one is never cut, and where the columns find no room side by side
+  each row is written whole, one line for each column. `spisor-host status` answers this way.
+- **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
+
+Its headers are included as
+`cli/<name>.h` and are offered to no other repository yet.
 
 ## Path vectors
 

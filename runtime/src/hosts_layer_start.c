@@ -6,7 +6,7 @@
 #include "action_manifest.h"
 #include "cache_marker.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "exposed_input.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
@@ -28,7 +28,7 @@
 
 static cJSON *reinstall_refusal(const char *first, const char *second, const char *third) {
     const char *parts[3] = {first, second, third};
-    return runtime_cache_refusal(parts, 3, RUNTIME_REINSTALL_FIX);
+    return spisor_refusal_json(parts, 3, RUNTIME_REINSTALL_FIX);
 }
 
 /** cache/bundles/<id>/<version>, refused unless that version is installed with every file it lists at its recorded size. */
@@ -57,7 +57,7 @@ static char *entry_of_bundle(const char *directory, int *out_of_memory) {
     char *path = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
     cJSON *standard = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
     const char *entry = runtime_json_text(standard, "entry");
-    char *copy = entry == NULL ? NULL : runtime_cache_text(&entry, 1);
+    char *copy = entry == NULL ? NULL : spisor_joined_text(&entry, 1);
     *out_of_memory = *out_of_memory || path == NULL || (entry != NULL && copy == NULL);
     cJSON_Delete(standard);
     spisor_memory_release(path);
@@ -120,7 +120,7 @@ static cJSON *start_of(const runtime_entry_start_request *request, const char *e
 /** A refusal of a start of id on jvm, a runtime the catalog names and no start exists for yet; NULL out of memory. */
 static cJSON *jvm_refusal(const char *id) {
     const char *parts[3] = {"the start recorded for ", id, " runs on jvm, and no jvm start exists yet"};
-    return runtime_cache_refusal(parts, 3, "use a host for this language that runs on native or javascript until a "
+    return spisor_refusal_json(parts, 3, "use a host for this language that runs on native or javascript until a "
                                            "jvm start is built");
 }
 
@@ -388,7 +388,7 @@ static cJSON *not_in_process_refusal(const char *layer_id, const char *language)
     const char *parts[4] = {layer_id, ", which hosts ", language,
                             ", the language of the loader's front door, carries no inProcessEntry in its host.json, "
                             "so it cannot run inside another application's process"};
-    return runtime_cache_refusal(parts, 4, "start the loader with spisor-host launch, which runs each layer as a "
+    return spisor_refusal_json(parts, 4, "start the loader with spisor-host launch, which runs each layer as a "
                                            "process of its own");
 }
 
@@ -427,7 +427,7 @@ static int add_in_process_layer(const layer_context *context, cJSON *layers, cJS
     if (door == NULL || !serves_in(context, door)) {
         const char *parts[3] = {"no plugin ", context->request->loader_id,
                                 " runs holds its front door, and an in-process start runs the front door's layer alone"};
-        *refusal = runtime_cache_refusal(parts, 3, "enable a plugin for the loader, or start it with spisor-host launch");
+        *refusal = spisor_refusal_json(parts, 3, "enable a plugin for the loader, or start it with spisor-host launch");
         return 0;
     }
     return runs_in_process(context, door, refusal) && add_layer(context, layers, door, refusal);
@@ -463,8 +463,8 @@ static int add_action_layer(const layer_context *context, cJSON *layers, cJSON *
     if (language == NULL) {
         const char *parts[2] = {plugin, " is listed in no catalog source as a plugin, so no layer runs it"};
         const char *fix_parts[3] = {"add a catalog source listing ", plugin, ", then run the action again"};
-        char *fix = runtime_cache_text(fix_parts, 3);
-        *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 2, fix);
+        char *fix = spisor_joined_text(fix_parts, 3);
+        *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 2, fix);
         spisor_memory_release(fix);
         return 0;
     }

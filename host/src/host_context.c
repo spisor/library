@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "cli/output.h"
 #include "host_context.h"
 #include "allocation.h"
 
@@ -9,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "places.h"
 #include "process_environment.h"
 #include "config.h"
@@ -54,8 +55,8 @@ static void finish_install(const host_context *context) {
     cJSON *refusal = NULL;
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(argument, "places");
     if (places != NULL && !runtime_finish_install(places, context->environment, &refusal) && refusal != NULL) {
-        host_write(1, "spisor could not finish the last install: ");
-        host_print_refusal(refusal);
+        cli_write(1, "spisor could not finish the last install: ");
+        cli_print_refusal(refusal);
     }
     cJSON_Delete(refusal);
     cJSON_Delete(argument);
@@ -141,7 +142,7 @@ static char *utf8_of(const wchar_t *wide) {
 
 /** @implNote GetFullPathNameW on the UTF-16 path, since _fullpath works in the ANSI codepage. */
 char *host_absolute_path(const char *path) {
-    wchar_t *wide = runtime_windows_text(path);
+    wchar_t *wide = spisor_windows_text(path);
     DWORD units = wide == NULL ? 0 : GetFullPathNameW(wide, 0, NULL, NULL);
     wchar_t *full = units == 0 ? NULL : spisor_memory_allocate(units * sizeof *full);
     char *absolute = full != NULL && GetFullPathNameW(wide, units, full, NULL) < units ? utf8_of(full) : NULL;

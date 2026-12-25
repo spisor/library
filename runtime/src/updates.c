@@ -3,7 +3,7 @@
 
 #include <stdlib.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "json_service.h"
 #include "host_references.h"
@@ -22,7 +22,7 @@ spisor_lock *runtime_updates_lock(const runtime_updates_target *target, cJSON **
     spisor_lock *guard;
     if (runtime_hosts_lock(target->state, &guard) == SPISOR_REFUSED) {
         const char *parts[1] = {"the registry lock under the state folder could not be taken"};
-        *refusal = runtime_cache_refusal(parts, 1, WRITABLE_STATE_FIX);
+        *refusal = spisor_refusal_json(parts, 1, WRITABLE_STATE_FIX);
     }
     return guard;
 }
@@ -31,11 +31,11 @@ static cJSON *refuse_unregistered(const runtime_updates_target *target, runtime_
     if (loaded == RUNTIME_REGISTRY_ABSENT) {
         const char *parts[3] = {"the host ", target->host_id,
                                 " is not registered, so nothing is recorded or installed for it"};
-        return runtime_cache_refusal(parts, 3, UNREGISTERED_FIX);
+        return spisor_refusal_json(parts, 3, UNREGISTERED_FIX);
     }
     const char *parts[3] = {"the registration of the host ", target->host_id,
                             " could not be read, so nothing is recorded or installed for it"};
-    return runtime_cache_refusal(parts, 3, UNREADABLE_REGISTRATION_FIX);
+    return spisor_refusal_json(parts, 3, UNREADABLE_REGISTRATION_FIX);
 }
 
 spisor_lock *runtime_updates_lock_registered(const runtime_updates_target *target, cJSON **refusal) {
@@ -58,7 +58,7 @@ spisor_lock *runtime_updates_lock_registered(const runtime_updates_target *targe
 
 cJSON *runtime_updates_unrecorded(char *problem) {
     const char *parts[1] = {problem};
-    cJSON *refusal = problem == NULL ? NULL : runtime_cache_refusal(parts, 1, WRITABLE_STATE_FIX);
+    cJSON *refusal = problem == NULL ? NULL : spisor_refusal_json(parts, 1, WRITABLE_STATE_FIX);
     spisor_memory_release(problem);
     return refusal;
 }

@@ -1,6 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/output.h"
+#include "cli/words.h"
 #include "allocation.h"
 #include "host_commands.h"
 #include "host_context.h"
@@ -8,7 +10,7 @@
 #include "interface_run.h"
 #include "launch.h"
 #include "loader_start.h"
-#include "terminal_question.h"
+#include "cli/terminal_question.h"
 
 #define END_OF_WORDS "--"
 #define ACTION_WORD "action"
@@ -19,7 +21,7 @@ static const char *const SCREENS[] = {"providers", "accounts", "models", "settin
 /** 1 when a person can be shown an interface here: both streams a terminal, and one that can place text. */
 static int can_show_interface(void) {
     const char *terminal = getenv("TERM");
-    return host_terminal_attached() && (terminal == NULL || strcmp(terminal, "dumb") != 0);
+    return cli_terminal_attached() && (terminal == NULL || strcmp(terminal, "dumb") != 0);
 }
 
 static const char *screen_named(const char *word) {
@@ -35,7 +37,7 @@ static const char *screen_named(const char *word) {
 static int run_loader_action(const char *loader_id, int count, char **words) {
     char **arguments = spisor_memory_allocate(((size_t)count + 1) * sizeof *arguments);
     if (arguments == NULL) {
-        return host_refuse(NULL);
+        return cli_refuse(NULL);
     }
     arguments[0] = (char *)loader_id;
     memcpy(arguments + 1, words, (size_t)count * sizeof *words);
@@ -44,11 +46,11 @@ static int run_loader_action(const char *loader_id, int count, char **words) {
     return code;
 }
 
-/** @implNote Not host_misuse, whose usage is spisor-host's, when the user typed a command of the loader's. */
+/** @implNote Not cli_misuse, whose usage is spisor-host's, when the user typed a command of the loader's. */
 static int refuse_words(const char *message) {
-    host_write(1, message);
-    host_write(1, "\n");
-    return HOST_EXIT_MISUSED;
+    cli_write(1, message);
+    cli_write(1, "\n");
+    return CLI_EXIT_MISUSED;
 }
 
 /** What follows the loader's own word: nothing or a screen for the interface, or an action to run. */
@@ -112,12 +114,12 @@ static int open_command(const host_context *context, const char *loader_id, int 
 
 int host_command_open(int count, char **arguments) {
     if (count < 1 || arguments[0][0] == 0) {
-        return host_misuse("open needs the loader id");
+        return cli_misuse("open needs the loader id");
     }
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? open_command(&context, arguments[0], count - 1, arguments + 1)
-                                                    : host_refuse_printably(refusal);
+                                                    : cli_refuse_printably(refusal);
     host_close_context(&context);
     return code;
 }

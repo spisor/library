@@ -4,7 +4,7 @@
 
 #include "action_declaration.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "node_json_file.h"
@@ -43,7 +43,7 @@ static const char *entries_problem(const cJSON *action, const cJSON *entries) {
 
 static int say_problem(cJSON *ready, const char *path, const char *problem) {
     const char *parts[4] = {"the file ", path, " ", problem};
-    char *said = runtime_cache_text(parts, 4);
+    char *said = spisor_joined_text(parts, 4);
     int told = said != NULL && cJSON_AddStringToObject(ready, "problem", said) != NULL;
     spisor_memory_release(said);
     return told;
@@ -133,10 +133,10 @@ const cJSON *runtime_picked_entry(const cJSON *description, const char *action, 
 static cJSON *unknown_refusal(const cJSON *ready, const char *pick) {
     const char *problem = runtime_json_text(ready, "problem");
     if (problem != NULL) {
-        return runtime_cache_refusal(&problem, 1, "repair the file in the plugin, or reinstall the plugin");
+        return spisor_refusal_json(&problem, 1, "repair the file in the plugin, or reinstall the plugin");
     }
     const char *parts[4] = {"there is no ", runtime_json_text(ready, "input"), " called ", pick};
-    return runtime_cache_refusal(parts, 4, "pick one of those the plugin lists, or leave it out and give the inputs yourself");
+    return spisor_refusal_json(parts, 4, "pick one of those the plugin lists, or leave it out and give the inputs yourself");
 }
 
 int runtime_fill_from_entry(const cJSON *description, const char *action, cJSON *input, cJSON **refusal) {

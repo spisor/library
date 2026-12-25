@@ -1,7 +1,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "hosts_layers.h"
 #include "install_report.h"
 #include "install_run.h"
@@ -66,11 +66,11 @@ static int read_commands(const runtime_install_run *run, known_commands *known) 
 /** The names joined by commas, freed; NULL when memory runs out. */
 static char *joined(const cJSON *names) {
     const char *nothing[1] = {names->child == NULL ? "(none)" : ""};
-    char *text = runtime_cache_text(nothing, 1);
+    char *text = spisor_joined_text(nothing, 1);
     const cJSON *name;
     cJSON_ArrayForEach(name, names) {
         const char *parts[3] = {text, name == names->child ? "" : ", ", name->valuestring};
-        char *longer = text == NULL ? NULL : runtime_cache_text(parts, 3);
+        char *longer = text == NULL ? NULL : spisor_joined_text(parts, 3);
         spisor_memory_release(text);
         text = longer;
     }
@@ -81,7 +81,7 @@ static cJSON *unknown_refusal(const char *name, const cJSON *names) {
     char *listed = joined(names);
     const char *parts[4] = {"the choices take over the command ", name, ", which no loader asks for; the commands are ",
                             listed};
-    cJSON *refusal = listed == NULL ? NULL : runtime_cache_refusal(parts, 4, "name one of the loaders' commands");
+    cJSON *refusal = listed == NULL ? NULL : spisor_refusal_json(parts, 4, "name one of the loaders' commands");
     spisor_memory_release(listed);
     return refusal;
 }

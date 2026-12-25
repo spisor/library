@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 #include "check.h"
-#include "terminal_state.h"
+#include "cli/terminal_state.h"
 
 /** @file The terminal a killed interface left as it drew on it is put back, and one that was left right is not touched. */
 
@@ -55,18 +55,18 @@ static int was_told(int controller, const char *text) {
 int main(void) {
     int kept_output = dup(1);
     int controller = take_terminal();
-    host_terminal_state *kept = host_keep_terminal();
+    cli_terminal_state *kept = cli_keep_terminal();
     CHECK(kept != NULL);
     draw_on_it();
-    host_restore_terminal(kept);
+    cli_restore_terminal(kept);
     CHECK(shows_typing());
     CHECK(was_told(controller, "\033[?1049l"));
-    kept = host_keep_terminal();
+    kept = cli_keep_terminal();
     mark_as_the_system_does();
-    host_restore_terminal(kept);
+    cli_restore_terminal(kept);
     CHECK(shows_typing() && !was_told(controller, "\033"));
     dup2(open("/dev/null", O_RDWR), 0);
-    CHECK(host_keep_terminal() == NULL);
+    CHECK(cli_keep_terminal() == NULL);
     dup2(kept_output, 1);
     return check_summary("terminal_state_test");
 }

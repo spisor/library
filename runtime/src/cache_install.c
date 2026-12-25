@@ -6,7 +6,7 @@
 
 #include "cache_marker.h"
 #include "cache_plan.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "cache_store.h"
 #include "install_run.h"
 #include "spisor/file.h"
@@ -35,7 +35,7 @@ static cJSON *file_refusal(const char *key, const char *id, const char *version,
     const cJSON *fix = cJSON_GetObjectItemCaseSensitive(stored, "fix");
     const char *parts[8] = {"file ", key, " of ", id, "@", version, ": ",
                             cJSON_IsString(message) ? message->valuestring : "it could not be stored"};
-    cJSON *refusal = runtime_cache_refusal(parts, 8, cJSON_IsString(fix) ? fix->valuestring : UNWRITABLE_FIX);
+    cJSON *refusal = spisor_refusal_json(parts, 8, cJSON_IsString(fix) ? fix->valuestring : UNWRITABLE_FIX);
     cJSON_Delete(stored);
     return refusal;
 }
@@ -78,7 +78,7 @@ static int mark_complete(const runtime_cache_plan *plan, const char *id, const c
     }
     const char *parts[7] = {"file " RUNTIME_INSTALL_MARKER " of ", id, "@", version, ": the completion marker in ",
                             plan->directory, " could not be written"};
-    *refusal = runtime_cache_refusal(parts, 7, UNWRITABLE_FIX);
+    *refusal = spisor_refusal_json(parts, 7, UNWRITABLE_FIX);
     return 0;
 }
 
@@ -137,7 +137,7 @@ static int is_plan_as_installed(const runtime_cache_plan *plan, const char *id, 
     cJSON_Delete(hashes);
     if (!same && !out_of_memory) {
         const char *parts[5] = {"the catalog lists other files as ", id, "@", version, " than are installed as it"};
-        *refusal = runtime_cache_refusal(parts, 5, OTHER_FILES_FIX);
+        *refusal = spisor_refusal_json(parts, 5, OTHER_FILES_FIX);
     }
     return same;
 }

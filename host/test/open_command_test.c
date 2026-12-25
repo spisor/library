@@ -2,6 +2,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 
+#include "cli/output.h"
 #include "host_fixture.h"
 #include "terminal_run.h"
 
@@ -173,7 +174,7 @@ static void the_loaders_word_opens_a_screen_and_starts_no_application(void) {
                 "the screen's interface");
     program_free(&run);
     const char *unknown[] = {"open", LOADER_ID, "loader", "providrs", NULL};
-    CHECK(run_in_a_terminal(&world, &run, unknown, &pid) == HOST_EXIT_MISUSED);
+    CHECK(run_in_a_terminal(&world, &run, unknown, &pid) == CLI_EXIT_MISUSED);
     program_free(&run);
     CHECK(never_started(&world, "loader"));
     finish_world(&world);
@@ -184,7 +185,7 @@ static void the_loaders_word_without_a_terminal_is_refused_and_never_waits(void)
     program run;
     install_open_world(&world, "loader-word-script", NULL);
     const char *arguments[] = {"open", LOADER_ID, "loader", NULL};
-    CHECK(world_run(&world, &run, arguments, NULL) == HOST_EXIT_MISUSED);
+    CHECK(world_run(&world, &run, arguments, NULL) == CLI_EXIT_MISUSED);
     expect_contains(run.err, "needs a terminal", "says why");
     CHECK(never_started(&world, "ui") && never_started(&world, "loader"));
     program_free(&run);

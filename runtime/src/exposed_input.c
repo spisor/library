@@ -3,10 +3,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "ascii.h"
 #include "action_declaration.h"
 #include "action_inputs.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "naula/json.h"
@@ -44,26 +45,26 @@ static cJSON *fault_refusal(const cJSON *description, const runtime_action_input
     const char *parts[7] = {plugin_of(description), " declares the action ", fault->action,
                             fault->input == NULL ? "" : "'s input ", fault->input == NULL ? "" : fault->input, " ",
                             fault->problem};
-    return runtime_cache_refusal(parts, 7, fault->fix);
+    return spisor_refusal_json(parts, 7, fault->fix);
 }
 
 static cJSON *undeclared_action_refusal(const cJSON *description, const char *action) {
     const char *parts[3] = {plugin_of(description), " declares no action ", action};
-    return runtime_cache_refusal(parts, 3, "run an action the plugin lists under actions");
+    return spisor_refusal_json(parts, 3, "run an action the plugin lists under actions");
 }
 
 static cJSON *secret_refusal(const cJSON *description, const char *action, const char *input) {
     const char *parts[6] = {"the input ", input, " of ", plugin_of(description), "'s ", action};
-    char *named = runtime_cache_text(parts, 6);
+    char *named = spisor_joined_text(parts, 6);
     const char *message[2] = {named, " is a secret, which a command line would show to every program of this user"};
-    cJSON *refusal = named == NULL ? NULL : runtime_cache_refusal(message, 2, EXPOSED_FIX);
+    cJSON *refusal = named == NULL ? NULL : spisor_refusal_json(message, 2, EXPOSED_FIX);
     spisor_memory_release(named);
     return refusal;
 }
 
 static cJSON *undeclared_input_refusal(const cJSON *description, const char *action, const char *input) {
     const char *parts[5] = {plugin_of(description), "'s ", action, " declares no input ", input};
-    return runtime_cache_refusal(parts, 5, "give only the inputs the action declares in the plugin's manifest");
+    return spisor_refusal_json(parts, 5, "give only the inputs the action declares in the plugin's manifest");
 }
 
 /** Why member, one of the inputs given, cannot be on a command line; NULL when it can, or with *out_of_memory set. */
@@ -103,8 +104,8 @@ cJSON *runtime_exposed_input_refusal(const cJSON *description, const char *actio
 
 static cJSON *text_needed_refusal(const char *const parts[5], const char *input) {
     const char *fix_parts[3] = {"run it again with --input ", input, "=<value>"};
-    char *fix = runtime_cache_text(fix_parts, 3);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 5, fix);
+    char *fix = spisor_joined_text(fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 5, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -112,7 +113,7 @@ static cJSON *text_needed_refusal(const char *const parts[5], const char *input)
 static cJSON *needs_refusal(const cJSON *description, const char *action, const cJSON *declaration) {
     const char *parts[5] = {plugin_of(description), "'s ", action, " needs the input ", declaration->string};
     return runtime_is_secret_input(declaration)
-               ? runtime_cache_refusal(parts, 5, "give the secret with the action's other inputs")
+               ? spisor_refusal_json(parts, 5, "give the secret with the action's other inputs")
                : text_needed_refusal(parts, declaration->string);
 }
 
@@ -128,7 +129,7 @@ static int is_given(const cJSON *declaration, const cJSON *input, const cJSON *o
     if (value == NULL) {
         return cJSON_GetObjectItemCaseSensitive(own, declaration->string) != NULL;
     }
-    return !cJSON_IsString(value) || (runtime_is_secret_input(declaration) ? !runtime_is_blank(value->valuestring)
+    return !cJSON_IsString(value) || (runtime_is_secret_input(declaration) ? !spisor_is_blank(value->valuestring)
                                                                           : value->valuestring[0] != 0);
 }
 

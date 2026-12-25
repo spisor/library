@@ -1,4 +1,6 @@
-#include "host_child.h"
+#include "cli/child.h"
+#include "cli/output.h"
+#include "cli/words.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
@@ -30,27 +32,27 @@ static int run_background(const host_context *context, const char *id) {
     cJSON *refusal = NULL;
     cJSON *start = host_start_of(context, id, NULL, 0, &refusal);
     if (start == NULL) {
-        return host_refuse(refusal);
+        return cli_refuse(refusal);
     }
     own_run run = {NULL, NULL, NULL};
     if (HOST_REPLACING_KEEPS_THIS_PROCESS) {
         host_start_own_run(&run, context);
     }
-    host_child_watch watch = {NULL, stamp, HOST_OWN_RUN_INTERVAL_MILLISECONDS, &run};
-    refusal = host_replace_process(host_text(start, "executable"), cJSON_GetObjectItemCaseSensitive(start, "arguments"),
+    cli_child_watch watch = {NULL, stamp, HOST_OWN_RUN_INTERVAL_MILLISECONDS, &run};
+    refusal = cli_replace_process(host_text(start, "executable"), cJSON_GetObjectItemCaseSensitive(start, "arguments"),
                                    run.record == NULL ? NULL : &watch);
     host_finish_own_run(&run);
     cJSON_Delete(start);
-    return host_refuse(refusal);
+    return cli_refuse(refusal);
 }
 
 int host_command_background(int count, char **arguments) {
     if (count != 1 || arguments[0][0] == 0) {
-        return host_misuse("background needs exactly one host id");
+        return cli_misuse("background needs exactly one host id");
     }
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? run_background(&context, arguments[0]) : host_refuse(refusal);
+    int code = host_open_context(&context, &refusal) ? run_background(&context, arguments[0]) : cli_refuse(refusal);
     host_close_context(&context);
     return code;
 }

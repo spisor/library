@@ -28,9 +28,6 @@ const cJSON *runtime_action_inputs(const cJSON *description, const char *action)
 /** Whether declaration, one member of an action's inputs, is a secret. */
 int runtime_is_secret_input(const cJSON *declaration);
 
-/** Whether text holds nothing but spaces and tabs, which is no secret. */
-int runtime_is_blank(const char *text);
-
 /** Whether declaration, one member of an action's inputs, may be left out. */
 int runtime_is_optional_input(const cJSON *declaration);
 

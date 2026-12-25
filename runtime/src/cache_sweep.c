@@ -10,7 +10,7 @@
 #include "cache_marker.h"
 #include "cache_place.h"
 #include "cache_references.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_semver.h"
 #include "directory_tree.h"
 #include "file_times.h"
@@ -32,7 +32,7 @@ typedef struct sweep_scope {
 
 static int is_referenced(sweep_scope *scope, const char *id, const char *version) {
     const char *parts[3] = {id, "@", version};
-    char *name = runtime_cache_text(parts, 3);
+    char *name = spisor_joined_text(parts, 3);
     scope->out_of_memory |= name == NULL;
     int referenced = name == NULL || cJSON_GetObjectItemCaseSensitive(scope->referenced, name) != NULL;
     spisor_memory_release(name);
@@ -171,7 +171,7 @@ static spisor_status remove_doomed(const char *cache, const cJSON *entry) {
 static cJSON *removed_name(const cJSON *entry) {
     const char *parts[5] = {cJSON_GetArrayItem(entry, 0)->valuestring, "@", cJSON_GetArrayItem(entry, 1)->valuestring,
                             " for ", cJSON_GetArraySize(entry) == 3 ? cJSON_GetArrayItem(entry, 2)->valuestring : ""};
-    char *name = runtime_cache_text(parts, cJSON_GetArraySize(entry) == 3 ? 5 : 3);
+    char *name = spisor_joined_text(parts, cJSON_GetArraySize(entry) == 3 ? 5 : 3);
     cJSON *removed = name == NULL ? NULL : cJSON_CreateString(name);
     spisor_memory_release(name);
     return removed;

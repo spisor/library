@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "install_methods.h"
 #include "install_support.h"
 #include "json_service.h"
@@ -34,8 +34,8 @@ static cJSON *registration_of(const application_operation *request, int *absent,
 
 static cJSON *refused(const char *const *parts, size_t count, const char *fix_verb, const char *application) {
     const char *fix_parts[3] = {fix_verb, application, " with whatever installed it"};
-    char *fix = runtime_cache_text(fix_parts, 3);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, count, fix);
+    char *fix = spisor_joined_text(fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, count, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -78,14 +78,14 @@ static cJSON *recorded_application(const application_operation *request, cJSON *
     if (*registration == NULL) {
         if (absent) {
             const char *parts[2] = {"no host is registered as ", request->loader};
-            *refusal = runtime_cache_refusal(parts, 2, "name a registered loader");
+            *refusal = spisor_refusal_json(parts, 2, "name a registered loader");
         }
         return NULL;
     }
     cJSON *application = cJSON_GetObjectItemCaseSensitive(*registration, "application");
     if (!cJSON_IsObject(application) || runtime_json_text(application, "id") == NULL) {
         const char *parts[2] = {request->loader, " is not a loader of an application"};
-        *refusal = runtime_cache_refusal(parts, 2, "name the loader of the application");
+        *refusal = spisor_refusal_json(parts, 2, "name the loader of the application");
         return NULL;
     }
     return route_refused(application, request->operation, refusal) ? NULL : application;

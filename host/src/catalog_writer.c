@@ -5,13 +5,13 @@
 
 #include "cache_marker.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog.h"
 #include "catalog_build.h"
 #include "catalog_fold.h"
 #include "catalog_patterns.h"
 #include "catalog_semver.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "host_context.h"
 #include "identity.h"
 #include "download/sha256.h"
@@ -26,12 +26,12 @@
 
 static char *label_of(const catalog_input *input) {
     const char *parts[4] = {input->id, "@", input->version, ""};
-    char *base = runtime_cache_text(parts, 3);
+    char *base = spisor_joined_text(parts, 3);
     if (base == NULL || input->platform == NULL) {
         return base;
     }
     const char *platform_parts[3] = {base, " for ", input->platform};
-    char *label = runtime_cache_text(platform_parts, 3);
+    char *label = spisor_joined_text(platform_parts, 3);
     spisor_memory_release(base);
     return label;
 }
@@ -40,13 +40,13 @@ static char *shown(const char *text) {
     cJSON *string = cJSON_CreateString(text);
     char *printed = string == NULL ? NULL : cJSON_PrintUnformatted(string);
     cJSON_Delete(string);
-    char *copy = printed == NULL ? NULL : runtime_catalog_copy(printed);
+    char *copy = printed == NULL ? NULL : spisor_copy_text(printed);
     cJSON_free(printed);
     return copy;
 }
 
 static int refuse(cJSON **refusal, const char *const *parts, size_t count, const char *fix) {
-    *refusal = runtime_cache_refusal(parts, count, fix);
+    *refusal = spisor_refusal_json(parts, count, fix);
     return 0;
 }
 
@@ -79,7 +79,7 @@ static char *folder_of(const catalog_input *input) {
         runtime_identity_folder_name(input->id, &folder);
         return folder;
     }
-    return runtime_cache_text((const char *const *)&input->id, 1);
+    return spisor_joined_text((const char *const *)&input->id, 1);
 }
 
 static int names_a_folder(const catalog_input *input) {
@@ -196,12 +196,12 @@ static int is_unreserved(unsigned char character) {
 }
 
 /** text as encodeURIComponent writes it, each / kept when keep_slashes is set, so each segment of a key is encoded alone. */
-static int add_encoded(runtime_catalog_text *text, const char *value, int keep_slashes) {
+static int add_encoded(spisor_text *text, const char *value, int keep_slashes) {
     char escaped[4];
     for (const unsigned char *character = (const unsigned char *)value; *character != 0; character++) {
         int kept = is_unreserved(*character) || (keep_slashes && *character == '/');
         snprintf(escaped, sizeof escaped, "%%%02X", *character);
-        if (!(kept ? runtime_catalog_text_add_character(text, (char)*character) : runtime_catalog_text_add(text, escaped))) {
+        if (!(kept ? spisor_text_add_character(text, (char)*character) : spisor_text_add(text, escaped))) {
             return 0;
         }
     }
@@ -210,18 +210,18 @@ static int add_encoded(runtime_catalog_text *text, const char *value, int keep_s
 
 /** files/<folder>/<version>/[<platform>/]<key>, each segment encoded as a url's. */
 static char *url_of(const catalog_input *input, const char *folder, const char *key) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
+    spisor_text text;
+    spisor_text_start(&text);
     const char *heads[4] = {FILES_DIRECTORY, folder, input->version, input->platform};
     int built = 1;
     for (size_t index = 0; built && index < 4 && heads[index] != NULL; index++) {
-        built = add_encoded(&text, heads[index], 0) && runtime_catalog_text_add_character(&text, '/');
+        built = add_encoded(&text, heads[index], 0) && spisor_text_add_character(&text, '/');
     }
     if (!built || !add_encoded(&text, key, 1)) {
-        runtime_catalog_text_discard(&text);
+        spisor_text_discard(&text);
         return NULL;
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static char *destination_of(const char *out, const catalog_input *input, const char *folder, const char *key) {
@@ -280,7 +280,7 @@ static cJSON *place_file(const char *out, const catalog_input *input, const char
         }
     } else if (parent != NULL && !out_of_memory) {
         const char *parts[4] = {source, " could not be copied to ", destination == NULL ? out : destination, ""};
-        *refusal = runtime_cache_refusal(parts, 4, "check that the file is readable and --out names a writable folder");
+        *refusal = spisor_refusal_json(parts, 4, "check that the file is readable and --out names a writable folder");
     }
     spisor_memory_release(url);
     spisor_memory_release(bytes);
@@ -399,7 +399,7 @@ static cJSON *catalog_of(const catalog_inputs *inputs, const char *out, cJSON **
 static int write_catalog(const cJSON *catalog, const char *path) {
     char *pretty = spisor_json_stringify_pretty(catalog);
     const char *parts[2] = {pretty, "\n"};
-    char *text = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *text = pretty == NULL ? NULL : spisor_joined_text(parts, 2);
     int written = text != NULL && spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK;
     spisor_memory_release(text);
     spisor_memory_release(pretty);
@@ -425,7 +425,7 @@ char *host_build_local_catalog(const catalog_inputs *inputs, const char *out, cJ
         if (catalog != NULL || *refusal == NULL) {
             const char *parts[2] = {"the catalog could not be written into ", absolute == NULL ? out : absolute};
             cJSON_Delete(*refusal);
-            *refusal = runtime_cache_refusal(parts, 2, "check that --out names a writable folder");
+            *refusal = spisor_refusal_json(parts, 2, "check that --out names a writable folder");
         }
         spisor_memory_release(path);
         path = NULL;

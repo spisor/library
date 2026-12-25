@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "cache_locate.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
 #include "definition_support.h"
 #include "file_times.h"
@@ -59,7 +59,7 @@ static char *running_version(const char *state, const char *loader_id, const cha
 
 static cJSON *front_door_refusal(const char *plugin, const char *loader_id, const char *reason, const char *fix) {
     const char *parts[4] = {plugin, ", the front door of ", loader_id, reason};
-    return runtime_cache_refusal(parts, 4, fix);
+    return spisor_refusal_json(parts, 4, fix);
 }
 
 /** The manifest of plugin at version, NULL with *refusal set when it is not located or not JSON, or NULL when memory runs out. */
@@ -90,7 +90,7 @@ static const char *setting_key(const cJSON *target) {
 
 static cJSON *no_model_map_refusal(const char *plugin, const char *loader_id) {
     const char *fix_parts[3] = {NO_MODEL_MAP_FIX_START, plugin, NO_MODEL_MAP_FIX_END};
-    char *fix = runtime_cache_text(fix_parts, 3);
+    char *fix = spisor_joined_text(fix_parts, 3);
     cJSON *refusal = fix == NULL ? NULL
                                  : front_door_refusal(plugin, loader_id,
                                                       ", declares no setting holding its model map, so its "
@@ -104,7 +104,7 @@ static cJSON *no_model_map_refusal(const char *plugin, const char *loader_id) {
 static int warn(const map_reading *reading, const char *slot, const char *problem) {
     const char *parts[7] = {"the model map in the setting ", reading->key, " of ", reading->plugin,
                             slot == NULL ? "" : ", tier ", slot == NULL ? "" : slot, problem};
-    char *warning = runtime_cache_text(parts, 7);
+    char *warning = spisor_joined_text(parts, 7);
     int added = warning != NULL && cJSON_AddItemToArray(reading->warnings, cJSON_CreateString(warning));
     spisor_memory_release(warning);
     return added;
@@ -268,13 +268,13 @@ static int hand_map(const map_reading *reading, const cJSON *map) {
 
 static int note_setting(const map_reading *reading) {
     const char *parts[4] = {"the setting ", reading->key, " of ", reading->plugin};
-    reading->mapped->setting = runtime_cache_text(parts, 4);
+    reading->mapped->setting = spisor_joined_text(parts, 4);
     return reading->mapped->setting != NULL;
 }
 
 static int warn_of_doubt(const map_reading *reading, const char *why) {
     const char *parts[3] = {" could not be read, as ", why == NULL ? "its settings are damaged" : why, ", so no models were handed"};
-    char *problem = runtime_cache_text(parts, 3);
+    char *problem = spisor_joined_text(parts, 3);
     int warned = problem != NULL && warn(reading, NULL, problem);
     spisor_memory_release(problem);
     return warned;
@@ -282,7 +282,7 @@ static int warn_of_doubt(const map_reading *reading, const char *why) {
 
 static int warn_because(const map_reading *reading, const char *what, const char *why) {
     const char *parts[2] = {what, why == NULL ? "" : why};
-    char *problem = runtime_cache_text(parts, 2);
+    char *problem = spisor_joined_text(parts, 2);
     int warned = problem != NULL && warn(reading, NULL, problem);
     spisor_memory_release(problem);
     return warned;
@@ -374,7 +374,7 @@ int runtime_front_door_models(const runtime_front_door_places *places, const cha
     if (version == NULL) {
         if (!out_of_memory) {
             const char *parts[2] = {loader_id, "'s front door has no live run to read its model map from"};
-            *refusal = runtime_cache_refusal(parts, 2, RELAUNCH_FIX);
+            *refusal = spisor_refusal_json(parts, 2, RELAUNCH_FIX);
         }
         return 0;
     }

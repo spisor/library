@@ -2,17 +2,20 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "cli/refusal.h"
+#include "cli/output.h"
+#include "ascii.h"
 #include "secret_answers.h"
 
 #include <string.h>
 
 #include "action_inputs.h"
 #include "allocation.h"
-#include "cache_refusal.h"
-#include "catalog_text.h"
+#include "refusal_json.h"
+#include "text_builder.h"
 #include "host_output.h"
 #include "host_service.h"
-#include "secret_question.h"
+#include "cli/secret_question.h"
 #include "spisor/definition.h"
 #include "utf8_text.h"
 
@@ -81,24 +84,24 @@ static long read_input(char *buffer, size_t size) {
 
 /** The names of the secrets of inputs, joined by commas, freed; NULL when memory runs out. */
 static char *names_of(const cJSON *inputs) {
-    runtime_catalog_text names;
-    runtime_catalog_text_start(&names);
+    spisor_text names;
+    spisor_text_start(&names);
     const cJSON *input;
     cJSON_ArrayForEach(input, inputs) {
-        if (runtime_is_secret_input(input) && !(runtime_catalog_text_add(&names, names.length == 0 ? "" : ", ") &&
-                                                runtime_catalog_text_add(&names, input->string))) {
-            runtime_catalog_text_discard(&names);
+        if (runtime_is_secret_input(input) && !(spisor_text_add(&names, names.length == 0 ? "" : ", ") &&
+                                                spisor_text_add(&names, input->string))) {
+            spisor_text_discard(&names);
             return NULL;
         }
     }
-    return runtime_catalog_text_finish(&names);
+    return spisor_text_finish(&names);
 }
 
 /** The refusal of the parts before the secrets' names, the names, and the part after them. */
 static cJSON *refusal_naming(const char *before, const cJSON *inputs, const char *after, const char *fix) {
     char *names = names_of(inputs);
     const char *parts[3] = {before, names, after};
-    cJSON *refusal = names == NULL ? NULL : host_refusal_of(parts, 3, fix);
+    cJSON *refusal = names == NULL ? NULL : cli_refusal(parts, 3, fix);
     spisor_memory_release(names);
     return refusal;
 }
@@ -106,7 +109,7 @@ static cJSON *refusal_naming(const char *before, const cJSON *inputs, const char
 /** The refusal of the parts before name, one secret, and the part after it. */
 static cJSON *refusal_about(const char *before, const char *name, const char *after, const char *fix) {
     const char *parts[3] = {before, name, after};
-    return host_refusal_of(parts, 3, fix);
+    return cli_refusal(parts, 3, fix);
 }
 
 static int is_last_secret(const cJSON *input) {
@@ -135,7 +138,7 @@ static int add_secret(cJSON *secrets, const char *name, const char *value, size_
     }
     memcpy(text, value, length);
     text[length] = 0;
-    int added = runtime_is_blank(text) || cJSON_AddStringToObject(secrets, name, text) != NULL;
+    int added = spisor_is_blank(text) || cJSON_AddStringToObject(secrets, name, text) != NULL;
     spisor_overwrite(text, length);
     spisor_memory_release(text);
     return added;
@@ -217,27 +220,27 @@ static cJSON *too_long_refusal(const cJSON *inputs) {
 
 static cJSON *read_from_stream(const cJSON *inputs, cJSON **refusal) {
     char *names = names_of(inputs);
-    char *text = names == NULL ? NULL : spisor_memory_allocate(HOST_LONGEST_SECRET + 1);
+    char *text = names == NULL ? NULL : spisor_memory_allocate(CLI_LONGEST_SECRET + 1);
     size_t length = 0;
     long got = 1;
     if (text == NULL) {
         spisor_memory_release(names);
         return NULL;
     }
-    host_write(1, "reading the secret ");
-    host_write(1, names);
-    host_write(1, " from standard input\n");
-    while (got > 0 && length <= HOST_LONGEST_SECRET) {
-        got = read_input(text + length, HOST_LONGEST_SECRET + 1 - length);
+    cli_write(1, "reading the secret ");
+    cli_write(1, names);
+    cli_write(1, " from standard input\n");
+    while (got > 0 && length <= CLI_LONGEST_SECRET) {
+        got = read_input(text + length, CLI_LONGEST_SECRET + 1 - length);
         length += got > 0 ? (size_t)got : 0;
     }
     cJSON *secrets = NULL;
-    if (length > HOST_LONGEST_SECRET) {
+    if (length > CLI_LONGEST_SECRET) {
         *refusal = too_long_refusal(inputs);
     } else {
         secrets = host_secrets_in(inputs, text, length, refusal);
     }
-    spisor_overwrite(text, HOST_LONGEST_SECRET + 1);
+    spisor_overwrite(text, CLI_LONGEST_SECRET + 1);
     spisor_memory_release(text);
     spisor_memory_release(names);
     return secrets;
@@ -247,26 +250,26 @@ static cJSON *read_from_stream(const cJSON *inputs, cJSON **refusal) {
 static char *question_for(const cJSON *input) {
     const char *label = host_text(input, "label");
     const char *parts[2] = {label == NULL ? input->string : label, " (not shown as you type): "};
-    char *question = runtime_cache_text(parts, 2);
-    char *printable = question == NULL ? NULL : host_printable(question);
+    char *question = spisor_joined_text(parts, 2);
+    char *printable = question == NULL ? NULL : cli_printable(question);
     spisor_memory_release(question);
     return printable;
 }
 
 /** Why the terminal gave no secret name; NULL when memory runs out, which outcome may be too. */
-static cJSON *unanswered_refusal(const char *name, host_secret_outcome outcome) {
+static cJSON *unanswered_refusal(const char *name, cli_secret_outcome outcome) {
     switch (outcome) {
-    case HOST_SECRET_NO_TERMINAL:
+    case CLI_SECRET_NO_TERMINAL:
         return refusal_about("there is no terminal to ask for the secret ", name, " on", PIPE_FIX);
-    case HOST_SECRET_ENDED:
+    case CLI_SECRET_ENDED:
         return refusal_about("the question ended before the secret ", name, " was given", PIPE_FIX);
-    case HOST_SECRET_SEVERAL_LINES:
+    case CLI_SECRET_SEVERAL_LINES:
         return refusal_about("more than one line was given for the secret ", name, ", so none of it was taken",
                              "run the command again and paste the secret alone; one of several lines is written to the "
                              "command's standard input instead");
-    case HOST_SECRET_TOO_LONG:
+    case CLI_SECRET_TOO_LONG:
         return refusal_about("what was given for the secret ", name, " is longer than a secret may be", LENGTH_FIX);
-    case HOST_SECRET_NOT_TEXT:
+    case CLI_SECRET_NOT_TEXT:
         return refusal_about("what was typed for the secret ", name, " holds more than text",
                              "type or paste the secret alone, without arrow keys, or write it to the command's "
                              "standard input");
@@ -276,27 +279,27 @@ static cJSON *unanswered_refusal(const char *name, host_secret_outcome outcome) 
 }
 
 /** NOT_TEXT for an answer that is no UTF-8 or holds an escape, as the marks of a bracketed paste do, else outcome. */
-static host_secret_outcome checked(host_secret_outcome outcome, const char *answer) {
+static cli_secret_outcome checked(cli_secret_outcome outcome, const char *answer) {
     int out_of_memory = 0;
-    if (outcome == HOST_SECRET_GIVEN && strchr(answer, ESCAPE) != NULL) {
-        return HOST_SECRET_NOT_TEXT;
+    if (outcome == CLI_SECRET_GIVEN && strchr(answer, ESCAPE) != NULL) {
+        return CLI_SECRET_NOT_TEXT;
     }
-    if (outcome != HOST_SECRET_GIVEN || is_text(answer, strlen(answer), &out_of_memory)) {
+    if (outcome != CLI_SECRET_GIVEN || is_text(answer, strlen(answer), &out_of_memory)) {
         return outcome;
     }
-    return out_of_memory ? HOST_SECRET_OUT_OF_MEMORY : HOST_SECRET_NOT_TEXT;
+    return out_of_memory ? CLI_SECRET_OUT_OF_MEMORY : CLI_SECRET_NOT_TEXT;
 }
 
 /** Asks for one secret and adds it to secrets; 0 with *refusal set, or with it NULL when memory runs out. */
 static int ask_for(const cJSON *input, cJSON *secrets, cJSON **refusal) {
-    host_terminal terminal = host_controlling_terminal();
+    cli_terminal terminal = cli_controlling_terminal();
     char *question = question_for(input);
     char *answer = NULL;
-    host_secret_outcome outcome =
-        question == NULL ? HOST_SECRET_OUT_OF_MEMORY
-                         : host_ask_secret(question, &terminal, runtime_is_optional_input(input), &answer);
+    cli_secret_outcome outcome =
+        question == NULL ? CLI_SECRET_OUT_OF_MEMORY
+                         : cli_ask_secret(question, &terminal, runtime_is_optional_input(input), &answer);
     outcome = checked(outcome, answer);
-    int added = outcome == HOST_SECRET_GIVEN && add_secret(secrets, input->string, answer, strlen(answer));
+    int added = outcome == CLI_SECRET_GIVEN && add_secret(secrets, input->string, answer, strlen(answer));
     if (answer != NULL) {
         spisor_overwrite(answer, strlen(answer));
     }

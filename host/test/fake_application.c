@@ -13,7 +13,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
-#include "host_arguments.h"
+#include "cli/arguments.h"
 #else
 #include <time.h>
 #include <unistd.h>
@@ -28,8 +28,6 @@
 #define INTERFACE_TAG "ui"
 /** What a start without an argument is recorded as, which ends at once. */
 #define BARE_TAG "bare"
-/** The variable naming the tag of a child the fake application starts first, as a console program does by default. */
-#define CHILD_VARIABLE "FAKE_APPLICATION_CHILD"
 #define LONGEST_LIFE_MILLISECONDS 600000
 
 #if defined(_WIN32)
@@ -86,28 +84,6 @@ static int exists(const char *path) {
     return GetFileAttributesW(wide) != INVALID_FILE_ATTRIBUTES;
 }
 
-/**
- * Starts this program again tagged tag, with no creation flags, so it gets whatever console Windows gives a console
- * child by default: this process's own, or a new one with a window when this process has none.
- */
-static void start_child(const char *tag) {
-    wchar_t self[4096];
-    wchar_t wide_tag[256];
-    wchar_t line[4600];
-    DWORD length = GetModuleFileNameW(NULL, self, 4096);
-    MultiByteToWideChar(CP_UTF8, 0, tag, -1, wide_tag, 256);
-    swprintf(line, sizeof line / sizeof *line, L"\"%ls\" %ls 0", self, wide_tag);
-    STARTUPINFOW startup;
-    memset(&startup, 0, sizeof startup);
-    startup.cb = sizeof startup;
-    PROCESS_INFORMATION information;
-    if (length > 0 && length < 4096 &&
-        CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &startup, &information)) {
-        CloseHandle(information.hThread);
-        CloseHandle(information.hProcess);
-    }
-}
-
 #else
 
 static long parent_id(void) {
@@ -142,10 +118,6 @@ static int exists(const char *path) {
         fclose(file);
     }
     return file != NULL;
-}
-
-static void start_child(const char *tag) {
-    (void)tag;
 }
 
 #endif
@@ -218,26 +190,19 @@ static int exit_code_of(int count, char **arguments) {
 /**
  * fake-application <tag> <exit code> [arguments...]: records its pid, parent and arguments as <tag>.started
  * in the signals folder, waits for <tag>.release and exits with the code; with no tag it records itself as BARE_TAG and
- * exits at once. On Windows,
- * with CHILD_VARIABLE set, it first starts itself tagged that variable's value.
+ * exits at once.
  */
 static int run(int count, char **arguments) {
     const char *tag = count > 1 ? arguments[1] : "";
     int code = exit_code_of(count, arguments);
     char *signals = environment_value(SIGNALS_VARIABLE);
-    char *child = environment_value(CHILD_VARIABLE);
     if (tag[0] == 0 || signals == NULL) {
         if (signals != NULL) {
             record_start(signals, BARE_TAG, count, arguments);
         }
-        spisor_memory_release(child);
         spisor_memory_release(signals);
         return code;
     }
-    if (child != NULL && strcmp(child, tag) != 0) {
-        start_child(child);
-    }
-    spisor_memory_release(child);
     record_start(signals, tag, count, arguments);
     char *release = signal_file(signals, tag, ".release");
     for (int waited = 0; release != NULL && !exists(release) && waited < LONGEST_LIFE_MILLISECONDS; waited += 50) {
@@ -251,9 +216,9 @@ static int run(int count, char **arguments) {
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
-    char **arguments = host_utf8_arguments(count, wide);
+    char **arguments = cli_utf8_arguments(count, wide);
     int code = arguments == NULL ? 2 : run(count, arguments);
-    host_free_arguments(arguments, count);
+    cli_free_arguments(arguments, count);
     return code;
 }
 

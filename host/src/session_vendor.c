@@ -4,7 +4,7 @@
 
 #include "allocation.h"
 #include "active_versions.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "json_members.h"
 #include "session_list.h"
 
@@ -14,14 +14,14 @@ static const cJSON *member(const cJSON *object, const char *name) {
 
 static int add_name(char **names, const char *name) {
     const char *parts[3] = {*names == NULL ? "" : *names, *names == NULL ? "" : ", ", name};
-    char *longer = runtime_cache_text(parts, 3);
+    char *longer = spisor_joined_text(parts, 3);
     spisor_memory_release(*names);
     *names = longer;
     return longer != NULL;
 }
 
 static int warn_first(cJSON *warnings, const char *const *parts, size_t count) {
-    char *warning = runtime_cache_text(parts, count);
+    char *warning = spisor_joined_text(parts, count);
     int added = warning != NULL && cJSON_InsertItemInArray(warnings, 0, cJSON_CreateString(warning));
     spisor_memory_release(warning);
     return added;

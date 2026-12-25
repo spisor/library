@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
 #include "json_service.h"
 #include "loopback_port.h"
@@ -78,14 +78,14 @@ static const char *setting_key(const cJSON *target) {
 static cJSON *front_door_refusal(const runtime_host_run *run, const char *plugin, const char *reason,
                                  const char *fix) {
     const char *parts[4] = {plugin, ", the front door of ", run->host_id, reason};
-    return runtime_cache_refusal(parts, 4, fix);
+    return spisor_refusal_json(parts, 4, fix);
 }
 
 /** A refusal of a front door for `reason`, whose fix is to install a version of it that `fix_end` describes. */
 static cJSON *undeclared_refusal(const runtime_host_run *run, const char *plugin, const char *reason,
                                  const char *fix_end) {
     const char *fix_parts[3] = {NO_PORT_FIX_START, plugin, fix_end};
-    char *fix = runtime_cache_text(fix_parts, 3);
+    char *fix = spisor_joined_text(fix_parts, 3);
     cJSON *refusal = fix == NULL ? NULL : front_door_refusal(run, plugin, reason, fix);
     spisor_memory_release(fix);
     return refusal;
@@ -134,10 +134,10 @@ static cJSON *unusable_setting_refusal(const runtime_host_run *run, const char *
     const char *reason_parts[4] = {", listens on the port its setting ", key, setting_problem(value, detail),
                                    detail == NULL ? "" : detail};
     const char *fix_parts[4] = {"set ", key, " of ", plugin};
-    char *reason = runtime_cache_text(reason_parts, 4);
-    char *fix_start = runtime_cache_text(fix_parts, 4);
+    char *reason = spisor_joined_text(reason_parts, 4);
+    char *fix_start = spisor_joined_text(fix_parts, 4);
     const char *fix_whole[2] = {fix_start, " to a port from 1 to 65535"};
-    char *fix = fix_start == NULL ? NULL : runtime_cache_text(fix_whole, 2);
+    char *fix = fix_start == NULL ? NULL : spisor_joined_text(fix_whole, 2);
     cJSON *refusal = reason == NULL || fix == NULL ? NULL : front_door_refusal(run, plugin, reason, fix);
     spisor_memory_release(fix);
     spisor_memory_release(fix_start);
@@ -147,7 +147,7 @@ static cJSON *unusable_setting_refusal(const runtime_host_run *run, const char *
 
 static cJSON *unreadable_manifest_refusal(const runtime_host_run *run, const char *plugin, const char *path) {
     const char *parts[3] = {", has a manifest at ", path, " that cannot be read as JSON"};
-    char *reason = runtime_cache_text(parts, 3);
+    char *reason = spisor_joined_text(parts, 3);
     cJSON *refusal = reason == NULL ? NULL : front_door_refusal(run, plugin, reason, RUNTIME_REINSTALL_FIX);
     spisor_memory_release(reason);
     return refusal;
@@ -204,12 +204,12 @@ static cJSON *unusable_placeholder_refusal(const runtime_host_run *run, const ch
                                        ? "\", or one with a space at either end or a control character"
                                        : ""};
     const char *fix_parts[6] = {"set ", key, " of ", plugin, " to \"", prefix};
-    char *reason = runtime_cache_text(reason_parts, 5);
-    char *fix_start = runtime_cache_text(fix_parts, 6);
+    char *reason = spisor_joined_text(reason_parts, 5);
+    char *fix_start = spisor_joined_text(fix_parts, 6);
     const char *fix_whole[2] = {fix_start,
                                 "\" followed by the placeholder token, with no space at either end and no control "
                                 "character"};
-    char *fix = fix_start == NULL ? NULL : runtime_cache_text(fix_whole, 2);
+    char *fix = fix_start == NULL ? NULL : spisor_joined_text(fix_whole, 2);
     cJSON *refusal = reason == NULL || fix == NULL ? NULL : front_door_refusal(run, plugin, reason, fix);
     spisor_memory_release(fix);
     spisor_memory_release(fix_start);
@@ -282,7 +282,7 @@ static cJSON *front_door_environment(const runtime_host_run *run, const cJSON *s
     const char *path = plugin == NULL ? NULL : located_manifest(run, plugin);
     if (plugin == NULL) {
         const char *parts[2] = {run->host_id, "'s standard declares a proxy but requires no plugin to serve it"};
-        *refusal = runtime_cache_refusal(parts, 2, RUNTIME_REINSTALL_FIX);
+        *refusal = spisor_refusal_json(parts, 2, RUNTIME_REINSTALL_FIX);
         return NULL;
     }
     if (path == NULL) {
@@ -318,9 +318,9 @@ static cJSON *proxy_environment(const runtime_host_run *run, const cJSON *standa
     const char *missing = missing_member(proxy);
     if (missing != NULL) {
         const char *parts[4] = {"the standard of ", run->host_id, " declares a proxy whose ", missing};
-        char *start = runtime_cache_text(parts, 4);
+        char *start = spisor_joined_text(parts, 4);
         const char *whole[2] = {start, " is not text"};
-        *refusal = start == NULL ? NULL : runtime_cache_refusal(whole, 2, RUNTIME_REINSTALL_FIX);
+        *refusal = start == NULL ? NULL : spisor_refusal_json(whole, 2, RUNTIME_REINSTALL_FIX);
         spisor_memory_release(start);
         return NULL;
     }
@@ -364,7 +364,7 @@ static char *moved_notice(const cJSON *manifest, const char *plugin, int taken, 
     snprintf(to, sizeof to, "%d", port);
     const char *parts[7] = {"another program uses port ", from, ", so ", name == NULL ? plugin : name,
                             " uses port ", to, " from now on"};
-    return runtime_cache_text(parts, 7);
+    return spisor_joined_text(parts, 7);
 }
 
 /** Moves the port that key of the plugin at path holds to a free one when it is taken; 0 when memory runs out. */

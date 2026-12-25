@@ -6,7 +6,7 @@ set(host_test_directory ${spisor_library_SOURCE_DIR}/host/test)
 
 set(host_test_runtime_objects ${host_runtime_shared_objects} $<TARGET_OBJECTS:runtime_path_entry_test_hooks>
     $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:host_ready_timeout_test_hook>
-    $<TARGET_OBJECTS:host_terminal_attached_test_hook>)
+    $<TARGET_OBJECTS:cli_terminal_attached_test_hook>)
 
 host_executable(spisor_host_test spisor-host-test ${spisor_library_SOURCE_DIR}/host/src/main.c
     $<TARGET_OBJECTS:host_objects> ${host_test_runtime_objects})
@@ -22,7 +22,7 @@ target_link_libraries(fake_application PRIVATE naula_cjson spisor_allocator)
 target_include_directories(fake_application PRIVATE ${spisor_library_SOURCE_DIR}/host/src
     ${spisor_library_SOURCE_DIR}/src ${spisor_library_SOURCE_DIR}/include)
 if(WIN32)
-    target_sources(fake_application PRIVATE ${spisor_library_SOURCE_DIR}/host/src/host_arguments.c)
+    target_link_libraries(fake_application PRIVATE spisor_cli)
 endif()
 spisor_strict_warnings(fake_application)
 
