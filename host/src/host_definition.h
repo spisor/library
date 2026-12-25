@@ -71,11 +71,13 @@ typedef struct host_ecosystem_call {
     const cJSON *requested;
     /** An array of the command names the user approved taking over, or NULL. */
     const cJSON *approved_commands;
+    /** An array of the ids of the native hosts the user chose, or NULL. */
+    const cJSON *hosts;
 } host_ecosystem_call;
 
 /**
  * Installs the ecosystem, as the report {installed, cached, unavailable, enabled, applications, loaders, missing,
- * javascript?}; NULL with *refusal set.
+ * javascript?, offeredHosts?}; NULL with *refusal set.
  */
 cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal);
 
