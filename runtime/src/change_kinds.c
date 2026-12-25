@@ -163,7 +163,7 @@ static int is_root(const char *path, size_t length) {
     return length == 1;
 }
 
-static char *normal_path(const char *path) {
+char *runtime_change_normal_path(const char *path) {
     const char *segments[1] = {path};
     char *joined = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 1);
     if (joined == NULL) {
@@ -193,7 +193,7 @@ static int normalize_member(cJSON *change, const char *member) {
     if (path == NULL) {
         return 1;
     }
-    char *normal = normal_path(path);
+    char *normal = runtime_change_normal_path(path);
     cJSON *value = normal == NULL ? NULL : cJSON_CreateString(normal);
     spisor_memory_release(normal);
     int replaced = value != NULL && cJSON_ReplaceItemInObjectCaseSensitive(change, member, value);
@@ -355,13 +355,15 @@ static int source_is_present(const cJSON *change) {
     return source != NULL && runtime_probe_entry(source) == RUNTIME_ENTRY_OTHER;
 }
 
-int runtime_change_asks_new_content(const cJSON *record, const cJSON *change) {
+int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, int *out_of_memory) {
+    *out_of_memory = 0;
     if (!is_kind(record, "file") || !is_kind(change, "file")) {
         return 0;
     }
     file_bytes asked = bytes_asked_for(change);
     if (asked.bytes == NULL) {
-        return !source_is_present(change);
+        *out_of_memory = asked.out_of_memory;
+        return !asked.out_of_memory && !source_is_present(change);
     }
     char digest[RUNTIME_CHANGE_DIGEST_SIZE];
     runtime_change_digest(asked.bytes, asked.length, digest);
@@ -395,6 +397,10 @@ runtime_change_step runtime_change_rewrite(const cJSON *change, cJSON *record, r
     if (asked.bytes == NULL) {
         return unread_source(&asked, change, note, "the file to copy cannot be read");
     }
+    if (!set_digest(record, &asked)) {
+        spisor_memory_release(asked.bytes);
+        return runtime_change_out_of_memory(note);
+    }
     runtime_entry_outcome written =
         write_content(path, &asked, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "executable")));
     runtime_change_step step = RUNTIME_CHANGE_DONE;
@@ -404,8 +410,6 @@ runtime_change_step runtime_change_rewrite(const cJSON *change, cJSON *record, r
         step = refuse(note, "a directory or link now stands where the host's file was; it was left unchanged", path);
     } else if (written != RUNTIME_ENTRY_DONE) {
         step = fail(note, "the host's file could not be rewritten", path);
-    } else if (!set_digest(record, &asked)) {
-        step = runtime_change_out_of_memory(note);
     }
     spisor_memory_release(asked.bytes);
     return step;
@@ -448,7 +452,11 @@ static runtime_change_reversal reverse_file(const cJSON *record, runtime_change_
         write_note(note, "the file the host created could not be deleted: %s", path);
         return RUNTIME_CHANGE_NOT_REVERSED;
     }
-    if (spisor_remove_set_aside(path) > 0) {
+    int still_running = spisor_remove_set_aside(path);
+    if (still_running < 0) {
+        return reversal_out_of_memory(note);
+    }
+    if (still_running > 0) {
         write_note(note, "an earlier copy of %s still runs and was left beside it", path);
     }
     return RUNTIME_CHANGE_REVERSED;

@@ -1,19 +1,46 @@
 #ifndef RUNTIME_ENTRY_LEFTOVERS_H
 #define RUNTIME_ENTRY_LEFTOVERS_H
 
+#include <stddef.h>
+
 #include "cJSON.h"
 
+/** Why the user finds something of an earlier entry still there, and what to do about it. */
+#define RUNTIME_LEFT_STUCK_REASON "it could not be deleted"
+#define RUNTIME_LEFT_STUCK_FIX "close the programs that use it, then "
+#define RUNTIME_LEFT_CHANGED_REASON "you changed it, or put something into it, since it was written"
+#define RUNTIME_LEFT_CHANGED_FIX "move it to another folder or delete it, then "
+
 /**
- * Takes back what `loader` recorded at or beneath `root`, the folder of its entry, and `changes`, the entry as it is
- * declared now, no longer holds: the files and folders only a version before declared. A file the user changed since, a
- * folder that holds one or anything of the user's, and what lies behind a link are left. They, or else what cannot be taken back, stay recorded for the next entry written, and
- * answer's message and fix say so. The caller holds runtime_hosts_lock and has
- * applied changes; 0 when memory ran out, what was not taken back then staying recorded too.
+ * What only an earlier entry declared: the records to take back with their paths, and the paths that stay because the
+ * user changed them. runtime_free_entry_leftovers releases it, a zeroed one too.
+ */
+typedef struct runtime_entry_leftovers {
+    double *sequences;
+    size_t count;
+    cJSON *paths;
+    cJSON *changed;
+} runtime_entry_leftovers;
+
+/**
+ * Fills *found with what `host` recorded at or beneath `root`, the folder of its entry, and `changes`, the entry as it
+ * is declared now, no longer holds. A file the user changed since, a folder that holds one or anything no record
+ * names, and what lies behind a link are among the changed. The caller holds runtime_hosts_lock and has applied
+ * changes; 0 when memory ran out.
  *
- * @implNote Only the entry's own folder is looked at, since the loader's plugins record changes under the same id and
+ * @implNote Only the entry's own folder is looked at, since the host's plugins record changes under the same id and
  * nothing tells theirs from the entry's anywhere else.
  */
-int runtime_take_back_entry_leftovers(const char *state, const char *loader, const char *root, const cJSON *changes,
-                                      cJSON *answer);
+int runtime_find_entry_leftovers(const char *state, const char *host, const char *root, const cJSON *changes,
+                                 runtime_entry_leftovers *found);
+
+/**
+ * Takes back the records *found lists, its `paths` then naming those that could not be, which stay recorded for the
+ * next entry written. 0 when memory ran out, what was not taken back then staying recorded too.
+ */
+int runtime_take_back_entry_leftovers(const char *state, const char *host, const char *root, const cJSON *changes,
+                                      runtime_entry_leftovers *found);
+
+void runtime_free_entry_leftovers(runtime_entry_leftovers *found);
 
 #endif
