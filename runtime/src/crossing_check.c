@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <weivel/contracts.h>
 #include <weivel/wire_driver.h>
 
 #include "json_members.h"
@@ -29,7 +30,7 @@
 #define NOT_LISTED "it did not list what it offers in time"
 #define NO_DRIVER "this layer could not open a connection"
 
-typedef const weivel_standard_description *(*description_getter)(void);
+typedef const char *(*text_getter)(void);
 
 /**
  * One layer imported from: its connection, 0 for none, how far it came, and why it came no further, empty for none, own
@@ -58,8 +59,8 @@ typedef struct crossing_check {
     size_t import_count;
     checked_capability *capabilities;
     size_t capability_count;
-    void **handles;
-    size_t handle_count;
+    weivel_standard_contracts **texts;
+    size_t text_count;
 } crossing_check;
 
 #if defined(_WIN32)
@@ -71,8 +72,8 @@ static void *open_library(const char *path) {
     return (void *)module;
 }
 
-static description_getter getter_in(void *library, const char *symbol) {
-    return (description_getter)(void (*)(void))GetProcAddress((HMODULE)library, symbol);
+static text_getter getter_in(void *library, const char *symbol) {
+    return (text_getter)(void (*)(void))GetProcAddress((HMODULE)library, symbol);
 }
 
 static void close_library(void *library) {
@@ -86,10 +87,10 @@ static void *open_library(const char *path) {
 }
 
 /** @implNote Through a union, since ISO C converts no object pointer to a function's. */
-static description_getter getter_in(void *library, const char *symbol) {
+static text_getter getter_in(void *library, const char *symbol) {
     union {
         void *object;
-        description_getter function;
+        text_getter function;
     } found;
     found.object = dlsym(library, symbol);
     return found.function;
@@ -182,8 +183,8 @@ static int prepare_check(crossing_check *check, const cJSON *crossings, const cJ
     }
     check->imports = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(imports) + 1, sizeof *check->imports);
     check->capabilities = spisor_memory_allocate_zeroed(wanted + 1, sizeof *check->capabilities);
-    check->handles = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(libraries) + 1, sizeof *check->handles);
-    if (check->imports == NULL || check->capabilities == NULL || check->handles == NULL) {
+    check->texts = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(libraries) + 1, sizeof *check->texts);
+    if (check->imports == NULL || check->capabilities == NULL || check->texts == NULL) {
         return 0;
     }
     cJSON_ArrayForEach(import, imports) {
@@ -208,35 +209,58 @@ static int makes_driver(crossing_check *check) {
     return weivel_standard_wire_driver_create(&options, &check->driver) == WEIVEL_STANDARD_WIRE_ENGINE_DONE;
 }
 
-/** Hands the engine the contracts the library at handle publishes by declaration; one it refuses is found not offered. */
-static void hand_in_contracts(crossing_check *check, void *handle, const cJSON *declaration) {
+/**
+ * Reads the text the library at binary carries, whose function is symbol, into contracts, which is left NULL for a
+ * library that cannot be opened and for a text the standard refuses. @return 0 when memory runs out.
+ */
+static int read_text(const char *binary, const char *symbol, weivel_standard_contracts **contracts) {
+    void *library = open_library(binary);
+    text_getter getter = library == NULL ? NULL : getter_in(library, symbol);
+    const char *text = getter == NULL ? NULL : getter();
+    weivel_status read = text == NULL ? WEIVEL_STATUS_NONE
+                                      : weivel_standard_read_contracts(text, strlen(text), contracts, NULL);
+    if (library != NULL) {
+        close_library(library);
+    }
+    return read != WEIVEL_STATUS_OUT_OF_MEMORY;
+}
+
+/** Hands the engine the contracts plugins provide by declaration; one it refuses is found not offered. */
+static void hand_in_contracts(crossing_check *check, const weivel_standard_contracts *contracts,
+                              const cJSON *declaration) {
     const weivel_standard_wire_engine_functions *api = weivel_standard_wire_driver_api();
-    const cJSON *contract;
-    cJSON_ArrayForEach(contract, member(declaration, "contracts")) {
-        const char *symbol = runtime_json_text(contract, "description");
-        const char *capability = runtime_json_text(contract, "capability");
-        description_getter getter = symbol == NULL || capability == NULL ? NULL : getter_in(handle, symbol);
-        if (getter != NULL) {
-            api->contract(weivel_standard_wire_driver_engine(check->driver), capability, getter(), NULL);
+    const cJSON *each;
+    cJSON_ArrayForEach(each, member(declaration, "contracts")) {
+        const char *capability = runtime_json_text(each, "capability");
+        const weivel_standard_contract *contract = weivel_standard_contract_named(contracts, capability);
+        if (contract != NULL) {
+            api->contract(weivel_standard_wire_driver_engine(check->driver), capability, contract->description, NULL);
         }
     }
 }
 
-/** Opens every library, which the program has loaded by now, and hands in its contracts; 0 when memory runs out. */
+/** Hands in what one library publishes; 0 when memory runs out. */
+static int takes_contracts_of(crossing_check *check, const cJSON *library) {
+    int out_of_memory = 0;
+    cJSON *declaration = runtime_read_node_json(runtime_json_text(library, "declaration"), &out_of_memory);
+    const char *symbol = runtime_json_text(declaration, "describedBy");
+    weivel_standard_contracts *contracts = NULL;
+    if (symbol != NULL && cJSON_GetArraySize(member(declaration, "contracts")) > 0) {
+        out_of_memory = !read_text(runtime_json_text(library, "binary"), symbol, &contracts);
+    }
+    if (contracts != NULL) {
+        check->texts[check->text_count++] = contracts;
+        hand_in_contracts(check, contracts, declaration);
+    }
+    cJSON_Delete(declaration);
+    return !out_of_memory;
+}
+
+/** Hands in what every library publishes; 0 when memory runs out. */
 static int takes_contracts(crossing_check *check, const cJSON *libraries) {
     const cJSON *library;
     cJSON_ArrayForEach(library, libraries) {
-        int out_of_memory = 0;
-        cJSON *declaration = runtime_read_node_json(runtime_json_text(library, "declaration"), &out_of_memory);
-        void *handle = cJSON_GetArraySize(member(declaration, "contracts")) == 0
-                           ? NULL
-                           : open_library(runtime_json_text(library, "binary"));
-        if (handle != NULL) {
-            check->handles[check->handle_count++] = handle;
-            hand_in_contracts(check, handle, declaration);
-        }
-        cJSON_Delete(declaration);
-        if (out_of_memory) {
+        if (!takes_contracts_of(check, library)) {
             return 0;
         }
     }
@@ -345,14 +369,14 @@ static int reads_offers(crossing_check *check, const cJSON *crossings, const cJS
     return read;
 }
 
-/** @implNote The driver goes first: it reads the contracts, which lie in the libraries, until it is destroyed. */
+/** @implNote The driver goes first: it reads the descriptions of the texts until it is destroyed. */
 static void finish_check(crossing_check *check) {
     weivel_standard_wire_driver_destroy(check->driver);
-    for (size_t at = 0; at < check->handle_count; at++) {
-        close_library(check->handles[at]);
+    for (size_t at = 0; at < check->text_count; at++) {
+        weivel_standard_contracts_release(check->texts[at]);
     }
     runtime_condition_destroy(&check->changed);
-    spisor_memory_release(check->handles);
+    spisor_memory_release(check->texts);
     spisor_memory_release(check->capabilities);
     spisor_memory_release(check->imports);
 }

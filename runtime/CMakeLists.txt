@@ -289,7 +289,7 @@ target_compile_definitions(runtime_install_test_hooks PRIVATE SPISOR_INSTALL_TES
 spisor_strict_warnings(runtime_install_test_hooks)
 set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c
+set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/own_contracts.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
     src/standard_scope.c src/scope_http.c src/scope_routes.c src/scope_session.c src/session_teller.c src/http_access.c
     src/access_setting.c src/http_transfer.c)
@@ -297,29 +297,39 @@ function(runtime_standard_objects target)
     add_library(${target} OBJECT ${runtime_standard_sources})
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-    # No function answers runtime_http, runtime_routes or runtime_session, so their descriptions are not exported: a scope hands each
-    # over beside its definition.
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/http.h
-        PREFIX runtime_http_described_
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE runtime_http SYMBOL runtime_http_description)
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/routes.h
-        PREFIX runtime_routes_described_
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE runtime_routes SYMBOL runtime_routes_description)
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/session.h
-        PREFIX runtime_session_described_
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE runtime_session SYMBOL runtime_session_description)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     spisor_strict_warnings(${target})
 endfunction()
+
+# runtime's own text, once for every binary that carries runtime's objects. A scope hands out three of its contracts and
+# no function answers them: each scope makes its own.
+add_library(runtime_text OBJECT)
+target_link_libraries(runtime_text PUBLIC runtime_objects weivel_standard)
+set_target_properties(runtime_text PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+file(GLOB runtime_described_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
+list(SORT runtime_described_headers)
+set(spisor_contract_roles STATUS spisor_status REFUSAL spisor_refusal VALUE spisor_value TREE spisor_value_tree)
+foreach(service IN ITEMS paths identity marketplace places config settings log secrets registry changes commands install
+        fetch catalog cache updates boot processes hosts loader detect lists ui)
+    weivel_contract(runtime_text ${service} DEFINITION runtime_${service}_definition
+        ANSWERED_BY runtime_${service}_definition_of
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers} ${spisor_contract_roles})
+endforeach()
+foreach(service IN ITEMS http routes session)
+    weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service} MADE_AT_RUN_TIME
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service}.h
+        ${spisor_contract_roles})
+endforeach()
+set(runtime_standard_headers ${weivel_standard_SOURCE_DIR}/include/weivel)
+weivel_contract(runtime_text weivel.host DEFINITION weivel_standard_host
+    ANSWERED_BY runtime_standard_host_definition_of
+    HEADERS ${runtime_standard_headers}/services.h ${runtime_standard_headers}/scope.h ${runtime_standard_headers}/host.h
+    TEXT_OF ${weivel_standard_SOURCE_DIR}/contracts/recorded.contracts)
+weivel_contract(runtime_text weivel.scope DEFINITION weivel_standard_scopes
+    ANSWERED_BY runtime_standard_scope_definition_of
+    HEADERS ${runtime_standard_headers}/services.h ${runtime_standard_headers}/scope.h
+    TEXT_OF ${weivel_standard_SOURCE_DIR}/contracts/recorded.contracts)
+weivel_carry_contracts(runtime_text FUNCTION runtime_contracts EXPORT RUNTIME_DEFINITION_API INCLUDE src/own_contracts.h)
 
 runtime_standard_objects(runtime_standard)
 runtime_standard_objects(runtime_standard_test_hooks)
@@ -342,7 +352,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(runtime_shipped_object_libraries runtime_objects runtime_change_reversal runtime_commands runtime_path_entry runtime_secret_store
     runtime_fetch runtime_identity runtime_install_by_id runtime_marketplace_build
     runtime_marketplace_reading runtime_catalog runtime_catalog_refresh runtime_cache runtime_updates runtime_processes
-    runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_install runtime_standard
+    runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_install runtime_text runtime_standard
     runtime_standard_host)
 set(runtime_shipped_objects "")
 foreach(library IN LISTS runtime_shipped_object_libraries)
@@ -350,8 +360,8 @@ foreach(library IN LISTS runtime_shipped_object_libraries)
     list(APPEND runtime_shipped_objects $<TARGET_OBJECTS:${library}>)
 endforeach()
 
-# The headers name every symbol runtime exports, a definition's getter and its description, for the tests that check
-# the exports and for the macOS linker, which exports only these.
+# The headers name the getter of every definition runtime exports. With its text these are all its symbols, for the tests
+# that check the exports and for the macOS linker, which exports only these.
 file(GLOB runtime_public_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
 set(runtime_definition_symbols "")
 set(runtime_definition_header_count 0)
@@ -382,11 +392,7 @@ foreach(header IN LISTS runtime_public_headers)
     endif()
 endforeach()
 list(REMOVE_DUPLICATES runtime_definition_symbols)
-set(runtime_exported_symbols ${runtime_definition_symbols})
-foreach(symbol IN LISTS runtime_definition_symbols)
-    string(REGEX REPLACE "_of$" "_description" description_symbol "${symbol}")
-    list(APPEND runtime_exported_symbols ${description_symbol})
-endforeach()
+set(runtime_exported_symbols ${runtime_definition_symbols} runtime_contracts)
 
 # runtime's shared library as `target`, linking naula's test hooks when TEST_HOOKS is given, so a directory below
 # this one can build a variant of it.
@@ -417,82 +423,19 @@ function(runtime_shared_library target)
     endif()
     spisor_strict_warnings(${target})
 
-    # Each symbol is its definition's name with `_description`, the name weivel_describe's DESCRIBED_ELSEWHERE expects,
-    # so a library nesting one of runtime's definitions finds its description without being told the symbol.
-    file(GLOB runtime_described_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
-    list(SORT runtime_described_headers)
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers}
-        PREFIX runtime_described_
-        EXPORT RUNTIME_DEFINITION_API
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        VALUE spisor_value
-        TREE spisor_value_tree
-        SERVICE runtime_paths_definition SYMBOL runtime_paths_definition_description
-            ANSWERED_BY runtime_paths_definition_of
-        SERVICE runtime_identity_definition SYMBOL runtime_identity_definition_description
-            ANSWERED_BY runtime_identity_definition_of
-        SERVICE runtime_marketplace_definition SYMBOL runtime_marketplace_definition_description
-            ANSWERED_BY runtime_marketplace_definition_of
-        SERVICE runtime_places_definition SYMBOL runtime_places_definition_description
-            ANSWERED_BY runtime_places_definition_of
-        SERVICE runtime_config_definition SYMBOL runtime_config_definition_description
-            ANSWERED_BY runtime_config_definition_of
-        SERVICE runtime_settings_definition SYMBOL runtime_settings_definition_description
-            ANSWERED_BY runtime_settings_definition_of
-        SERVICE runtime_log_definition SYMBOL runtime_log_definition_description
-            ANSWERED_BY runtime_log_definition_of
-        SERVICE runtime_secrets_definition SYMBOL runtime_secrets_definition_description
-            ANSWERED_BY runtime_secrets_definition_of
-        SERVICE runtime_registry_definition SYMBOL runtime_registry_definition_description
-            ANSWERED_BY runtime_registry_definition_of
-        SERVICE runtime_changes_definition SYMBOL runtime_changes_definition_description
-            ANSWERED_BY runtime_changes_definition_of
-        SERVICE runtime_commands_definition SYMBOL runtime_commands_definition_description
-            ANSWERED_BY runtime_commands_definition_of
-        SERVICE runtime_install_definition SYMBOL runtime_install_definition_description
-            ANSWERED_BY runtime_install_definition_of
-        SERVICE runtime_fetch_definition SYMBOL runtime_fetch_definition_description
-            ANSWERED_BY runtime_fetch_definition_of
-        SERVICE runtime_catalog_definition SYMBOL runtime_catalog_definition_description
-            ANSWERED_BY runtime_catalog_definition_of
-        SERVICE runtime_cache_definition SYMBOL runtime_cache_definition_description
-            ANSWERED_BY runtime_cache_definition_of
-        SERVICE runtime_updates_definition SYMBOL runtime_updates_definition_description
-            ANSWERED_BY runtime_updates_definition_of
-        SERVICE runtime_boot_definition SYMBOL runtime_boot_definition_description
-            ANSWERED_BY runtime_boot_definition_of
-        SERVICE runtime_processes_definition SYMBOL runtime_processes_definition_description
-            ANSWERED_BY runtime_processes_definition_of
-        SERVICE runtime_hosts_definition SYMBOL runtime_hosts_definition_description
-            ANSWERED_BY runtime_hosts_definition_of
-        SERVICE runtime_loader_definition SYMBOL runtime_loader_definition_description
-            ANSWERED_BY runtime_loader_definition_of
-        SERVICE runtime_detect_definition SYMBOL runtime_detect_definition_description
-            ANSWERED_BY runtime_detect_definition_of
-        SERVICE runtime_lists_definition SYMBOL runtime_lists_definition_description
-            ANSWERED_BY runtime_lists_definition_of
-        SERVICE runtime_ui_definition SYMBOL runtime_ui_definition_description
-            ANSWERED_BY runtime_ui_definition_of)
-    # The standard's services are described here from the standard's own headers, so each description names
-    # runtime's function: a description the standard exported would be shared by every library serving the service.
-    set(runtime_standard_headers ${weivel_standard_SOURCE_DIR}/include/weivel)
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/runtime/definition.h ${runtime_standard_headers}/services.h
-            ${runtime_standard_headers}/scope.h ${runtime_standard_headers}/host.h
-            ${runtime_standard_headers}/descriptions.h
-        PREFIX runtime_standard_described_
-        EXPORT RUNTIME_DEFINITION_API
-        SERVICE weivel_standard_host SYMBOL runtime_standard_host_definition_description
-            ANSWERED_BY runtime_standard_host_definition_of
-        SERVICE weivel_standard_scopes SYMBOL runtime_standard_scope_definition_description
-            ANSWERED_BY runtime_standard_scope_definition_of
-        DESCRIBED_ELSEWHERE weivel_standard_config weivel_standard_secrets weivel_standard_paths weivel_standard_log)
     target_link_libraries(${target} PRIVATE weivel_standard)
 endfunction()
 
 runtime_shared_library(runtime)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    # The text stands in an object library, and the tests of what a library carries look for it at the library.
+    get_target_property(runtime_text_path runtime_text WEIVEL_CONTRACTS_TEXT)
+    get_target_property(runtime_text_headers runtime_text WEIVEL_CONTRACT_HEADERS)
+    set_target_properties(runtime PROPERTIES WEIVEL_CONTRACTS_TEXT "${runtime_text_path}"
+        WEIVEL_CONTRACT_HEADERS "${runtime_text_headers}")
+    spisor_bound_tests()
+    weivel_test_contracts(runtime DECLARATION library.json RECORD recorded.contracts)
+endif()
 
 if(WIN32)
     add_executable(runtime_launcher src/launcher_windows.c ${PROJECT_SOURCE_DIR}/src/command_line_windows.c)

@@ -108,8 +108,8 @@ function(spisor_java_standard_mismatch out)
     spisor_pinned_standard(${SPISOR_WEIVEL_JAVA_DIR}/repo.json ${standard_id} theirs)
     if(NOT ours STREQUAL theirs)
         string(CONCAT reason "weivel/java at ${SPISOR_WEIVEL_JAVA_DIR} is built against weivel/standard "
-            "${theirs}, not the ${ours} runtime is built against, so it cannot bind runtime's descriptions until "
-            "weivel/java's binder learns standard version 2 (weivel W-10)")
+            "${theirs}, not the ${ours} runtime is built against, so it cannot bind runtime until it reads the text a "
+            "library carries (weivel S-47)")
         set(${out} "${reason}" PARENT_SCOPE)
     endif()
 endfunction()
@@ -149,17 +149,16 @@ if(NOT typescript_unavailable STREQUAL "" AND NOT java_unavailable STREQUAL "")
     return()
 endif()
 
-add_library(spisor_bindings_echo SHARED ${CMAKE_SOURCE_DIR}/siblings/core/test/echo/echo.c)
-target_compile_definitions(spisor_bindings_echo PRIVATE ECHO_BUILDING)
-set_target_properties(spisor_bindings_echo PROPERTIES OUTPUT_NAME echo C_VISIBILITY_PRESET hidden
-    ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/echo-archive)
+# The standard's test library, which it defines itself only as a top-level project.
+add_subdirectory(${CMAKE_SOURCE_DIR}/siblings/standard/test/echo ${CMAKE_CURRENT_BINARY_DIR}/echo EXCLUDE_FROM_ALL)
+set_target_properties(weivel_standard_echo PROPERTIES SPISOR_TEST_ONLY TRUE)
 
 add_custom_target(spisor_bindings_natives ALL)
-add_dependencies(spisor_bindings_natives runtime weivel_core_shared weivel_standard_shared spisor_bindings_echo)
+add_dependencies(spisor_bindings_natives runtime weivel_core_shared weivel_standard_shared weivel_standard_echo)
 
 set(bindings_paths SPISOR_BINDINGS_CORE=$<TARGET_FILE:weivel_core_shared>
     SPISOR_BINDINGS_STANDARD=$<TARGET_FILE:weivel_standard_shared>
-    SPISOR_BINDINGS_ECHO=$<TARGET_FILE:spisor_bindings_echo>)
+    SPISOR_BINDINGS_ECHO=$<TARGET_FILE:weivel_standard_echo>)
 
 if(typescript_unavailable STREQUAL "")
     set(package ${CMAKE_CURRENT_BINARY_DIR}/weivel-typescript)

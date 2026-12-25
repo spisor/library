@@ -37,32 +37,32 @@ endforeach()
 
 runtime_test(secrets_test fake_secret_backend.c)
 runtime_test(config_test fake_secret_backend.c)
-runtime_test(scope_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(scope_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_test PRIVATE weivel_standard spisor_described_checks)
-runtime_test(scope_services_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(scope_services_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_services_test PRIVATE weivel_standard)
 runtime_test_with_allocator(scope_http_test spisor_allocator_counting TEST_HOOKS http_fixture.c
-    $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_http_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_http_test PRIVATE Ws2_32)
 endif()
 runtime_test_with_allocator(scope_endpoints_test spisor_allocator_counting http_fixture.c
-    $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_endpoints_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_endpoints_test PRIVATE Ws2_32)
 endif()
 runtime_test_with_allocator(scope_routes_test spisor_allocator_counting TEST_HOOKS http_fixture.c
-    $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_standard_test_hooks> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(scope_routes_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(scope_routes_test PRIVATE Ws2_32)
 endif()
-runtime_test(log_queue_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(log_queue_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(log_queue_test PRIVATE weivel_standard)
 runtime_test_with_allocator(out_of_memory_scope_test spisor_allocator_counting TEST_HOOKS http_fixture.c
-    $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> $<TARGET_OBJECTS:runtime_secret_store>)
 target_link_libraries(out_of_memory_scope_test PRIVATE weivel_standard)
 if(WIN32)
     target_link_libraries(out_of_memory_scope_test PRIVATE Ws2_32)
@@ -228,7 +228,7 @@ runtime_test(processes_ready_test ${runtime_install_test_objects})
 runtime_test(record_head_test ${runtime_install_test_objects})
 runtime_test(session_entry_test ${runtime_install_test_objects})
 runtime_test(session_repairs_test ${runtime_install_test_objects})
-runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> ${runtime_install_test_objects})
+runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text> ${runtime_install_test_objects})
 target_link_libraries(scope_threads_test PRIVATE weivel_standard)
 
 add_executable(action_fixture action_fixture.c ${PROJECT_SOURCE_DIR}/runtime/src/process_alive.c)
@@ -282,7 +282,7 @@ runtime_test_with_allocator(runtime_testing_out_of_memory_test spisor_allocator_
     ${runtime_install_plain_http_test_objects})
 target_link_libraries(runtime_testing_out_of_memory_test PRIVATE runtime_testing_objects)
 set_tests_properties(runtime_testing_out_of_memory_test PROPERTIES TIMEOUT 1800)
-set(runtime_standard_host_test_objects $<TARGET_OBJECTS:runtime_standard_host> $<TARGET_OBJECTS:runtime_standard>
+set(runtime_standard_host_test_objects $<TARGET_OBJECTS:runtime_standard_host> $<TARGET_OBJECTS:runtime_standard> $<TARGET_OBJECTS:runtime_text>
     $<TARGET_OBJECTS:runtime_ui> ${runtime_install_plain_http_test_objects})
 runtime_test(standard_host_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(standard_host_test PRIVATE weivel_standard runtime_testing_objects)
@@ -439,31 +439,21 @@ add_test(NAME definition_exports_test COMMAND definition_exports_test)
 add_executable(declaration_test declaration_test.c)
 target_include_directories(declaration_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(declaration_test PRIVATE
-    RUNTIME_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/library.json")
+    RUNTIME_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/library.json"
+    RUNTIME_RECORD_PATH="${PROJECT_SOURCE_DIR}/runtime/recorded.contracts")
 target_link_libraries(declaration_test PRIVATE weivel_standard)
 spisor_strict_warnings(declaration_test)
 add_test(NAME declaration_test COMMAND declaration_test)
-
-add_executable(description_test description_test.c)
-target_include_directories(description_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
-target_compile_definitions(description_test PRIVATE
-    RUNTIME_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/library.json"
-    RUNTIME_LIBRARY_PATH="$<TARGET_FILE:runtime>")
-target_link_libraries(description_test PRIVATE weivel_standard ${CMAKE_DL_LIBS})
-add_dependencies(description_test runtime)
-spisor_strict_warnings(description_test)
-add_test(NAME description_test COMMAND description_test)
 
 add_executable(weivel_host_load_test weivel_host_load_test.c)
 target_include_directories(weivel_host_load_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(weivel_host_load_test PRIVATE
     RUNTIME_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/library.json"
     RUNTIME_LIBRARY_PATH="$<TARGET_FILE:runtime>" WEIVEL_CORE_PATH="$<TARGET_FILE:weivel_core_shared>")
-target_link_libraries(weivel_host_load_test PRIVATE weivel_c_standard spisor_another_definition_check)
+target_link_libraries(weivel_host_load_test PRIVATE weivel_c_standard)
 add_dependencies(weivel_host_load_test runtime weivel_core_shared)
 spisor_strict_warnings(weivel_host_load_test)
 add_test(NAME weivel_host_load_test COMMAND weivel_host_load_test)
-add_test(NAME weivel_host_refuses_another_definition_test COMMAND weivel_host_load_test another-definition)
 
 spisor_add_described_checks(LIBRARY runtime DECLARATION ${PROJECT_SOURCE_DIR}/runtime/library.json)
 spisor_add_described_checks(LIBRARY runtime_testing DECLARATION ${PROJECT_SOURCE_DIR}/runtime/testing/library.json)

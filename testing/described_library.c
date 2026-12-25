@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <weivel/contracts.h>
 #include <weivel/library.h>
 
 #include "erased_calls.h"
@@ -15,7 +16,7 @@
 #endif
 
 typedef void (*exported_function)(void);
-typedef const weivel_standard_description *(*describe_function)(void);
+typedef const char *(*text_function)(void);
 typedef const void *(*definition_function)(void);
 
 #ifdef _WIN32
@@ -92,65 +93,59 @@ static int read_declaration(const char *path, weivel_standard_library *declarati
     return 1;
 }
 
-static const char *definition_symbol_of(const weivel_standard_library_service *service) {
-    for (size_t index = 0; index < service->function_count; index++) {
-        if (service->functions[index].kind == WEIVEL_STANDARD_FUNCTION_DEFINITION) {
-            return service->functions[index].symbol;
-        }
-    }
-    return NULL;
+SPISOR_CALLS_THROUGH_ERASED_TYPES
+static const char *text_of(text_function answer_text) {
+    return answer_text();
 }
 
 SPISOR_CALLS_THROUGH_ERASED_TYPES
-static void answer_both(describe_function describe, definition_function define, spisor_described_definition *found) {
-    found->description = describe();
-    found->definition = define();
+static const void *definition_of(definition_function define) {
+    return define();
 }
 
-/**
- * Whether the description answers the definition its service's getter answered. A description the standard's check
- * refuses is left to spisor_check_described, which names that refusal.
- */
-static int answers_its_definition(const char *service_id, const spisor_described_definition *found) {
+/** Prints a refusal under what was refused, and frees it; answers 0. */
+static int print_refused(const char *what, weivel_standard_refusal *refusal) {
+    fprintf(stderr, "%s is refused at \"%s\": %s\n", what, refusal->path == NULL ? "" : refusal->path,
+            refusal->detail == NULL ? "" : refusal->detail);
+    weivel_standard_refusal_release(refusal);
+    return 0;
+}
+
+/** The contracts the library carries, held to its declaration; NULL, the reason printed, when they do not agree. */
+static weivel_standard_contracts *read_contracts(library_handle library, const weivel_standard_library *declaration) {
+    text_function answer_text =
+        declaration->described_by == NULL ? NULL : (text_function)symbol_of(library, declaration->described_by);
+    const char *text = answer_text == NULL ? NULL : text_of(answer_text);
     weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
-    int answers = 1;
-    if (weivel_standard_description_check(found->description, &refusal) == WEIVEL_STATUS_OK &&
-        weivel_standard_description_answers(found->description, found->definition, &refusal) != WEIVEL_STATUS_OK) {
-        fprintf(stderr, "service %s: its description does not answer its definition, at \"%s\": %s\n", service_id,
-                refusal.path == NULL ? "" : refusal.path, refusal.detail == NULL ? "" : refusal.detail);
-        answers = 0;
+    weivel_standard_contracts *contracts = NULL;
+    if (text == NULL) {
+        fprintf(stderr, "the library carries no text of its contracts\n");
+        return NULL;
     }
-    weivel_standard_refusal_release(&refusal);
-    return answers;
+    if (weivel_standard_read_contracts(text, strlen(text), &contracts, &refusal) != WEIVEL_STATUS_OK ||
+        weivel_standard_library_check(declaration, contracts, &refusal) != WEIVEL_STATUS_OK) {
+        print_refused("the library's text", &refusal);
+        weivel_standard_contracts_release(contracts);
+        return NULL;
+    }
+    return contracts;
 }
 
-/** Fills `found` from one service's two symbols; 0, the reason printed, when either is not there to call. */
-static int described_definition_of(library_handle library, const weivel_standard_library_service *service,
-                                   const char *description_symbol, spisor_described_definition *found) {
-    const char *definition_symbol = definition_symbol_of(service);
-    describe_function describe;
-    definition_function define;
-    if (description_symbol == NULL) {
-        fprintf(stderr, "service %s has a definition and declares no description, so it goes unchecked\n",
-                service->id);
-        return 0;
+/** Fills `found` for one service; 0, the reason printed, when the function its text names answers no definition. */
+static int described_definition_of(library_handle library, const weivel_standard_contract *contract,
+                                   spisor_described_definition *found) {
+    definition_function define = (definition_function)symbol_of(library, contract->answered_by);
+    found->description = contract->description;
+    found->definition = define == NULL ? NULL : definition_of(define);
+    if (found->definition == NULL) {
+        fprintf(stderr, "service %s: %s is not exported or answers no definition\n", contract->id,
+                contract->answered_by);
     }
-    describe = (describe_function)symbol_of(library, description_symbol);
-    define = (definition_function)symbol_of(library, definition_symbol);
-    if (describe == NULL || define == NULL) {
-        fprintf(stderr, "service %s: %s or %s is not exported\n", service->id, description_symbol, definition_symbol);
-        return 0;
-    }
-    answer_both(describe, define, found);
-    if (found->description == NULL || found->definition == NULL) {
-        fprintf(stderr, "service %s answers no description or no definition\n", service->id);
-        return 0;
-    }
-    return answers_its_definition(service->id, found);
+    return found->definition != NULL;
 }
 
-static size_t check_declared(library_handle library, const weivel_standard_library *declaration,
-                             spisor_described_check check) {
+static size_t check_contracts(library_handle library, const weivel_standard_library *declaration,
+                              const weivel_standard_contracts *contracts, spisor_described_check check) {
     spisor_described_definition *definitions = calloc(declaration->service_count + 1, sizeof *definitions);
     size_t definition_count = 0;
     size_t failures = 0;
@@ -160,10 +155,10 @@ static size_t check_declared(library_handle library, const weivel_standard_libra
     }
     for (size_t index = 0; index < declaration->service_count; index++) {
         const weivel_standard_library_service *service = &declaration->services[index];
-        if (definition_symbol_of(service) == NULL) {
+        if (service->function_count > 0) {
             continue;
         }
-        if (described_definition_of(library, service, declaration->descriptions[index],
+        if (described_definition_of(library, weivel_standard_contract_named(contracts, service->id),
                                     &definitions[definition_count])) {
             definition_count++;
         } else {
@@ -172,6 +167,14 @@ static size_t check_declared(library_handle library, const weivel_standard_libra
     }
     failures += spisor_check_described(definitions, definition_count, check);
     free(definitions);
+    return failures;
+}
+
+static size_t check_declared(library_handle library, const weivel_standard_library *declaration,
+                             spisor_described_check check) {
+    weivel_standard_contracts *contracts = read_contracts(library, declaration);
+    size_t failures = contracts == NULL ? 1 : check_contracts(library, declaration, contracts, check);
+    weivel_standard_contracts_release(contracts);
     return failures;
 }
 

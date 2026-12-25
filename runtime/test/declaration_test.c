@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <weivel/contracts.h>
 #include <weivel/library.h>
 
 #include "check.h"
@@ -10,15 +11,14 @@
 
 /**
  * @file
- * Reads `runtime/library.json` with the weivel standard's own reader and requires it to declare runtime 0.6.0 with its
- * release, and exactly one service per `runtime_*_definition_of` a header under `include/runtime` declares: named by
- * the symbol's middle, or `weivel.<name>` for the middle `standard_<name>` of a standard service, holding that symbol
- * as its one function of the definition kind and declaring the `_description` beside it as its description. The
- * symbols come from the headers at configure time, so a service added to a header and left out of the declaration
- * fails here, and every header including `runtime/definition.h` must declare a getter, so a declaration the configure
- * step failed to read fails too. Each header must also declare exactly one
- * `<struct>_of` getter per `runtime_*_definition` struct it defines, so a second definition added beside a getter's
- * is not left out of everything the getters reach.
+ * Reads `runtime/library.json` with the weivel standard's own reader and requires it to declare runtime 0.6.0 without a
+ * release and every service for the host alone, and reads the record of what runtime's text says, which the build holds
+ * to the library. The record names exactly the `runtime_*_definition_of` a header under `include/runtime` declares, each
+ * for the service of that middle, or for `weivel.<name>` with the middle `standard_<name>`. The symbols come from the
+ * headers at configure time, so a service added to a header and left out of the text fails here, and every header
+ * including `runtime/definition.h` must declare a getter, so a declaration the configure step failed to read fails too.
+ * Each header must also declare exactly one `<struct>_of` getter per `runtime_*_definition` struct it defines, so a
+ * second definition added beside a getter's is not left out of everything the getters reach.
  */
 
 static const char *const header_symbols[] = {RUNTIME_DEFINITION_SYMBOLS};
@@ -32,12 +32,11 @@ static const size_t header_getter_count = sizeof header_getters / sizeof header_
 
 static const char definition_prefix[] = "runtime_";
 static const char definition_suffix[] = "_definition_of";
-static const char description_suffix[] = "_definition_description";
 static const char standard_prefix[] = "weivel.";
 
 static int read_library(weivel_standard_library *library) {
     size_t length = 0;
-    char *text = read_declaration_file(&length);
+    char *text = read_test_file(RUNTIME_DECLARATION_PATH, &length);
     weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
     weivel_status status;
     CHECK(text != NULL);
@@ -67,47 +66,17 @@ static void middle_of(const char *service_id, char *middle, size_t capacity) {
     }
 }
 
-static int is_symbol_of(const char *symbol, const char *service_id, const char *suffix) {
+static int is_symbol_of(const char *symbol, const char *service_id) {
     char middle[128];
     char expected[192];
     middle_of(service_id, middle, sizeof middle);
-    snprintf(expected, sizeof expected, "%s%s%s", definition_prefix, middle, suffix);
-    return symbol != NULL && strcmp(symbol, expected) == 0;
+    snprintf(expected, sizeof expected, "%s%s%s", definition_prefix, middle, definition_suffix);
+    return strcmp(symbol, expected) == 0;
 }
 
-static void check_description(const char *description, const char *service_id) {
-    char middle[128];
-    if (!is_symbol_of(description, service_id, description_suffix)) {
-        middle_of(service_id, middle, sizeof middle);
-        fprintf(stderr, "service %s declares the description %s, not runtime_%s_definition_description\n", service_id,
-                description == NULL ? "(none)" : description, middle);
-        check_failures++;
-    }
-}
-
-static void check_service(const weivel_standard_library_service *service) {
-    const weivel_standard_library_function *function = &service->functions[0];
-    if (service->function_count != 1) {
-        fprintf(stderr, "service %s declares %u functions, not its one definition\n", service->id,
-                (unsigned)service->function_count);
-        check_failures++;
-        return;
-    }
-    check_text(function->name, "definition", service->id);
-    CHECK(function->kind == WEIVEL_STANDARD_FUNCTION_DEFINITION && function->context == 0);
-    if (!is_symbol_of(function->symbol, service->id, definition_suffix)) {
-        char middle[128];
-        middle_of(service->id, middle, sizeof middle);
-        fprintf(stderr, "service %s names the symbol %s, not runtime_%s_definition_of\n", service->id,
-                function->symbol, middle);
-        check_failures++;
-    }
-}
-
-static int declares_symbol(const weivel_standard_library *library, const char *symbol) {
-    for (size_t index = 0; index < library->service_count; index++) {
-        const weivel_standard_library_service *service = &library->services[index];
-        if (service->function_count == 1 && strcmp(service->functions[0].symbol, symbol) == 0) {
+static int names_symbol(const weivel_standard_contract *contracts, size_t count, const char *symbol) {
+    for (size_t index = 0; index < count; index++) {
+        if (contracts[index].answered_by != NULL && strcmp(contracts[index].answered_by, symbol) == 0) {
             return 1;
         }
     }
@@ -123,25 +92,39 @@ static int is_header_symbol(const char *symbol) {
     return 0;
 }
 
-static void every_header_definition_is_declared_and_nothing_else(const weivel_standard_library *library) {
+static void check_contract(const weivel_standard_contract *contract) {
+    if (contract->answered_by == NULL) {
+        return;
+    }
+    if (!is_symbol_of(contract->answered_by, contract->id)) {
+        fprintf(stderr, "%s is answered by %s, another service's symbol\n", contract->id, contract->answered_by);
+        check_failures++;
+    }
+    if (!is_header_symbol(contract->answered_by)) {
+        fprintf(stderr, "%s is named but no header under include/runtime declares it\n", contract->answered_by);
+        check_failures++;
+    }
+}
+
+static void every_header_definition_is_in_the_text_and_nothing_else(void) {
+    size_t length = 0;
+    char *text = read_test_file(RUNTIME_RECORD_PATH, &length);
+    weivel_standard_contracts *read = NULL;
+    size_t count = 0;
     CHECK(getter_header_count == RUNTIME_DEFINITION_HEADER_COUNT);
+    CHECK(text != NULL && weivel_standard_read_contracts(text, length, &read, NULL) == WEIVEL_STATUS_OK);
+    free(text);
+    const weivel_standard_contract *contracts = weivel_standard_contracts_all(read, &count);
     for (size_t index = 0; index < header_symbol_count; index++) {
-        if (!declares_symbol(library, header_symbols[index])) {
-            fprintf(stderr, "%s is declared by a header but not by runtime/library.json\n", header_symbols[index]);
+        if (!names_symbol(contracts, count, header_symbols[index])) {
+            fprintf(stderr, "%s is declared by a header but runtime's text does not name it\n", header_symbols[index]);
             check_failures++;
         }
     }
-    for (size_t index = 0; index < library->service_count; index++) {
-        const weivel_standard_library_service *service = &library->services[index];
-        check_service(service);
-        check_description(library->descriptions[index], service->id);
-        if (service->function_count == 1 && !is_header_symbol(service->functions[0].symbol)) {
-            fprintf(stderr, "%s is declared but no header under include/runtime declares it\n",
-                    service->functions[0].symbol);
-            check_failures++;
-        }
+    for (size_t index = 0; index < count; index++) {
+        check_contract(&contracts[index]);
     }
-    CHECK(library->service_count == header_symbol_count);
+    weivel_standard_contracts_release(read);
 }
 
 static int lists(const char *const *entries, size_t count, const char *entry) {
@@ -198,13 +181,13 @@ static void the_declaration_reads_in_the_standards_format(void) {
     check_text(library.import_name, "runtime", "importName");
     check_text(library.version, "0.6.0", "version");
     CHECK(library.release == NULL);
-    every_header_definition_is_declared_and_nothing_else(&library);
     every_service_is_kept_for_the_host(&library);
     weivel_standard_library_release(&library);
 }
 
 int main(void) {
     the_declaration_reads_in_the_standards_format();
+    every_header_definition_is_in_the_text_and_nothing_else();
     every_definition_struct_has_its_getter_beside_it();
     return check_summary("declaration_test");
 }

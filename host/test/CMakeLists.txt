@@ -61,13 +61,9 @@ function(session_numbers_library target header)
     add_library(${target} SHARED)
     set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    weivel_describe(${target}
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header}
-        PREFIX ${target}_described_
-        EXPORT SESSION_NUMBERS_API
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE session_numbers_definition SYMBOL session_numbers_definition_description)
+    weivel_contract(${target} session.numbers DEFINITION session_numbers_definition PROVIDED_BY_PLUGINS
+        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header} STATUS spisor_status REFUSAL spisor_refusal)
+    weivel_carry_contracts(${target} FUNCTION session_numbers_contracts EXPORT SESSION_NUMBERS_API INCLUDE ${header})
 endfunction()
 session_numbers_library(session_numbers session/numbers.h)
 session_numbers_library(session_numbers_later session/numbers_later.h)
@@ -186,13 +182,11 @@ if(typescript_unavailable STREQUAL "")
     set_target_properties(crossing_contract PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden
         SPISOR_TEST_ONLY TRUE)
     target_include_directories(crossing_contract PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    weivel_describe(crossing_contract
+    weivel_contract(crossing_contract crossing.words DEFINITION crossing_words_definition PROVIDED_BY_PLUGINS
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h crossing/contract.h
-        PREFIX crossing_described_
-        EXPORT CROSSING_API
-        STATUS spisor_status
-        REFUSAL spisor_refusal
-        SERVICE crossing_words_definition SYMBOL crossing_words_definition_description)
+        STATUS spisor_status REFUSAL spisor_refusal)
+    weivel_carry_contracts(crossing_contract FUNCTION crossing_contracts
+        EXPORT CROSSING_API INCLUDE crossing/contract.h)
 
     add_library(crossing_provider SHARED crossing/provider.c)
     target_link_libraries(crossing_provider PRIVATE spisor_library naula spisor_allocator weivel_c_shared)
