@@ -26,6 +26,8 @@ typedef struct catalog_input {
     char *language;
     /** What a plugin's manifest says of it to a catalog's reader, {displayName?, provides?, ready?}; NULL for any other. */
     cJSON *about;
+    /** Whether it states the form a library offers itself in (library_form.h), as a library and what loads one do. */
+    int states_library_form;
 } catalog_input;
 
 /** The inputs a catalog build lists, in the order given. */
@@ -34,6 +36,11 @@ typedef struct catalog_inputs {
     size_t count;
     size_t capacity;
 } catalog_inputs;
+
+/*
+ * A library, language host or interface of another library form than this build's (library_form.h) is left out, with a
+ * line on stderr naming it, since no program and library of two forms work together.
+ */
 
 /** Adds a directory spisor-host bundle wrote: its plugin.json, the entry it names and that entry's module marker. */
 int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJSON **refusal);

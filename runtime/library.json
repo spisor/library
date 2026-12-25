@@ -1,6 +1,7 @@
 {
   "importName": "runtime",
   "version": "0.6.0",
+  "libraryForm": 1,
   "describedBy": "runtime_contracts",
   "services": [
     { "id": "paths", "revision": 1, "hostOnly": true, "kind": "definition" },

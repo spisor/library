@@ -1244,6 +1244,14 @@ so one opened in the last half second before the switch is not seen: both script
 to be closed and none opened until they have ended. A start that began before a switch and records its
 run after it is refused, to be started again.
 
+**A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that says
+how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json` of a
+language host and of an interface state it as `libraryForm`, and a catalog lists it at each version. An install is refused
+before anything is stored when a library, at the version this install would use, states none or another one than a
+language host or the chosen interface, as a pin to an older version can bring about, and the installed set runs on.
+`catalog build` leaves out every version of another form than its own and names it on stderr, so a spisor-host that does
+not know the number finds no mixed set in a catalog either.
+
 A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
 nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
@@ -1272,15 +1280,15 @@ stage-bundle language-host <directory> <version> <language> <runtime> <entry> <h
 stage-bundle interface <directory> <version> <interface id> <binary> <weivel_core> <weivel_standard>
 ```
 
-`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version", "language",
-"runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
+`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version",
+"libraryForm", "language", "runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
 directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
 input, written by the build that stages the item: it must be a JSON object naming each member once, and neither
-`application` nor any of those six. The entry and the files are relative paths read from the working directory and
+`application` nor any of those seven. The entry and the files are relative paths read from the working directory and
 keep that path in the bundle, under `<platform>/` for a `native` runtime, whose entry `host.json` then names as
 `<platform>/<entry>`. Every source must be a real file or folder: a link, or on Windows any reparse point, is refused
 wherever it stands, at the top of an argument or inside a folder. `interface`
-writes `{"kind": "interface", "id", "version", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
+writes `{"kind": "interface", "id", "version", "libraryForm", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
 binary and both libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's.
 Both modes check every argument before writing anything. `<directory>` loses its trailing separators and must name a
 folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling `<directory>.staging` and, once

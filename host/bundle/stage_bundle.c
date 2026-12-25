@@ -8,6 +8,7 @@
 
 #include "cJSON.h"
 #include "allocation.h"
+#include "library_form.h"
 #include "refusal_json.h"
 #include "catalog_patterns.h"
 #include "text_builder.h"
@@ -56,7 +57,8 @@
 #define STANDARD_LIBRARY SHARED_LIBRARY_PREFIX "weivel_standard" SHARED_LIBRARY_ENDING
 
 /** The members stage-bundle writes into a language host's host.json itself, which its host-data may not replace. */
-static const char *const OWN_MEMBERS[] = {"kind", "id", "version", "language", "runtime", "entry"};
+static const char *const OWN_MEMBERS[] = {"kind", "id", "version", "language", "runtime", "entry",
+                                          RUNTIME_LIBRARY_FORM_MEMBER};
 
 /** The members stage-bundle writes into a loader's host.json itself, which its standard may not name. */
 static const char *const LOADER_MEMBERS[] = {"kind", "id", "version", "runtime"};
@@ -498,7 +500,9 @@ static int begin_item(staged_item *item, const char *directory, const char *kind
     int built = item->files != NULL && item->previous != NULL && item->manifest != NULL &&
                 cJSON_AddStringToObject(item->manifest, "kind", kind) != NULL &&
                 cJSON_AddStringToObject(item->manifest, "id", id) != NULL &&
-                cJSON_AddStringToObject(item->manifest, "version", version) != NULL;
+                cJSON_AddStringToObject(item->manifest, "version", version) != NULL &&
+                (strcmp(kind, "host") == 0 || cJSON_AddNumberToObject(item->manifest, RUNTIME_LIBRARY_FORM_MEMBER,
+                                                                     RUNTIME_LIBRARY_FORM) != NULL);
     if (!built) {
         fputs("stage-bundle: memory ran out\n", stderr);
     }
@@ -601,7 +605,8 @@ static int copy_files(const staged_item *item, int count, char **arguments, int 
 }
 
 /**
- * A language's host item: host.json {kind: language-host, id: <language>-host, version, language, runtime, entry}
+ * A language's host item: host.json {kind: language-host, id: <language>-host, version, libraryForm, language, runtime,
+ * entry}
  * followed by the host-data file's members, and the entry, the files and the core and standard in its files folder,
  * which is `<platform>/` for a native one. The entry and the files are relative paths read from the working directory.
  */
@@ -636,7 +641,7 @@ static int stage_language_host(int count, char **arguments) {
 }
 
 /**
- * An interface item: host.json {kind: interface, id, version, runtime: native, entry} and `<platform>/` holding the
+ * An interface item: host.json {kind: interface, id, version, libraryForm, runtime: native, entry} and `<platform>/` holding the
  * binary, under its own name, beside the core and standard.
  */
 static int stage_interface(int count, char **arguments) {

@@ -570,6 +570,7 @@ static inline void list_native_background(install_base *base, const char *id, in
 static inline void list_runtime_library(install_base *base) {
     cJSON *item = catalog_item(base, "runtime", "library", NULL, "0.1.0");
     cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "0.1.0");
+    state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
     cJSON *platform = cJSON_AddObjectToObject(cJSON_AddObjectToObject(entry, "platforms"), runtime_platform_key());
     cJSON *files = cJSON_AddObjectToObject(platform, "files");
     cJSON_AddItemToObject(files, "library.json", served_reference(base, "runtime", "0.1.0", "library.json", "{}"));
@@ -604,6 +605,7 @@ static inline void list_launch_catalog_requiring(host_world *world, const char *
         cJSON *item = catalog_item(base, "typescript-host", "language-host", "javascript", "1.0.0");
         cJSON_AddStringToObject(item, "language", "typescript");
         cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
+        state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
         cJSON *files = cJSON_AddObjectToObject(entry, "files");
         cJSON_AddItemToObject(files, "host.json", served_reference(base, "typescript-host", "1.0.0", "host.json",
                                                                    "{\"entry\": \"host.js\", \"runtime\": \"javascript\", "

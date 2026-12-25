@@ -764,6 +764,30 @@
       "path": "/items/thing/versions/1.0.0/files/p.js/size"
     },
     {
+      "name": "accepts a version stating a library form",
+      "fixture": "accepts-a-version-stating-a-library-form.json",
+      "origin": "https://example.com/catalog/index.json",
+      "accepted": true
+    },
+    {
+      "name": "refuses a library form of 0",
+      "fixture": "refuses-a-library-form-of-0.json",
+      "origin": "https://example.com/catalog/index.json",
+      "accepted": false,
+      "detail": "the catalog index must be >= 1",
+      "fix": "use a value of at least the schema's minimum",
+      "path": "/items/thing/versions/1.0.0/libraryForm"
+    },
+    {
+      "name": "refuses a library form that is a text",
+      "fixture": "refuses-a-library-form-that-is-a-text.json",
+      "origin": "https://example.com/catalog/index.json",
+      "accepted": false,
+      "detail": "the catalog index must be integer",
+      "fix": "give the member the type the schema requires",
+      "path": "/items/thing/versions/1.0.0/libraryForm"
+    },
+    {
       "name": "refuses a negative size",
       "fixture": "refuses-a-negative-size.json",
       "origin": "https://example.com/catalog/index.json",

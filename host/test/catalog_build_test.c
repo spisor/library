@@ -35,7 +35,7 @@ static char *bundled_plugin(const char *id, const char *version, const char *ext
 
 static char *library_directory(void) {
     char *directory = in_base("library");
-    write_in(directory, "package.json", "{\"version\": \"2.16.3\"}");
+    write_in(directory, "package.json", "{\"version\": \"2.16.3\", \"libraryForm\": 1}");
     write_in(directory, "lib/native.node", "native bytes");
     return directory;
 }
@@ -712,11 +712,11 @@ static char *host_bundle(const char *name, const char *host_json, const char *en
 static void lists_a_language_host_and_an_interface_by_the_kind_their_host_json_names(void) {
     start_case("kinds");
     char *language_host = host_bundle("typescript-host",
-                                      "{\"kind\": \"language-host\", \"id\": \"typescript-host\", \"version\": \"2.0.0\", "
+                                      "{\"kind\": \"language-host\", \"id\": \"typescript-host\", \"version\": \"2.0.0\", \"libraryForm\": 1, "
                                       "\"language\": \"typescript\", \"runtime\": \"javascript\", \"entry\": \"host.mjs\"}",
                                       "host.mjs");
     char *renderer = host_bundle("interface",
-                                  "{\"kind\": \"interface\", \"id\": \"spisor-interface\", \"version\": \"0.1.0\", "
+                                  "{\"kind\": \"interface\", \"id\": \"spisor-interface\", \"version\": \"0.1.0\", \"libraryForm\": 1, "
                                   "\"runtime\": \"native\", \"entry\": \"spisor-interface\"}",
                                   "spisor-interface");
     char *host = host_bundle("host", "{\"id\": \"spisor-host\", \"version\": \"0.1.0\", \"runtime\": \"native\", "
@@ -745,18 +745,61 @@ static void lists_a_language_host_and_an_interface_by_the_kind_their_host_json_n
     finish_case();
 }
 
+static double form_at(const cJSON *item, const char *version) {
+    const cJSON *versions = cJSON_GetObjectItemCaseSensitive(item, "versions");
+    const cJSON *form = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, version), "libraryForm");
+    return form == NULL ? 0 : form->valuedouble;
+}
+
+static void leaves_out_a_version_of_another_library_form_and_states_the_form_at_each_listed_one(void) {
+    start_case("forms");
+    char *unstated = host_bundle("host-of-before",
+                                 "{\"kind\": \"language-host\", \"id\": \"typescript-host\", \"version\": \"1.0.0\", "
+                                 "\"language\": \"typescript\", \"runtime\": \"javascript\", \"entry\": \"host.mjs\"}",
+                                 "host.mjs");
+    char *current = host_bundle("host-of-now",
+                                "{\"kind\": \"language-host\", \"id\": \"typescript-host\", \"version\": \"0.9.0\", "
+                                "\"libraryForm\": 1, \"language\": \"typescript\", \"runtime\": \"javascript\", "
+                                "\"entry\": \"host.mjs\"}",
+                                "host.mjs");
+    char *later = in_base("later-library");
+    write_in(later, "library.json", "{\"version\": \"2.0.0\", \"libraryForm\": 2}");
+    char *library = library_directory();
+    catalog_inputs inputs = {NULL, 0, 0};
+    cJSON *refusal = NULL;
+    CHECK(host_read_host_directory(&inputs, unstated, NULL, &refusal) && refusal == NULL);
+    CHECK(host_read_host_directory(&inputs, current, NULL, &refusal));
+    CHECK(host_read_library_directory(&inputs, "later-library", later, "linux-x64", &refusal) && refusal == NULL);
+    CHECK(host_read_library_directory(&inputs, "native-library", library, "linux-x64", &refusal));
+    CHECK(inputs.count == 2);
+    char *path = build(&inputs, &refusal);
+    cJSON *catalog = read_back(path);
+    check_text(text_at(item_of(catalog, "typescript-host"), "latest"), "0.9.0", "the newest of this form");
+    CHECK(form_at(item_of(catalog, "typescript-host"), "0.9.0") == 1);
+    CHECK(form_at(item_of(catalog, "native-library"), "2.16.3") == 1);
+    CHECK(item_of(catalog, "later-library") == NULL);
+    cJSON_Delete(catalog);
+    spisor_memory_release(path);
+    host_free_catalog_inputs(&inputs);
+    spisor_memory_release(library);
+    spisor_memory_release(later);
+    spisor_memory_release(current);
+    spisor_memory_release(unstated);
+    finish_case();
+}
+
 static void refuses_a_language_host_not_named_for_its_language_and_an_interface_naming_one(void) {
     start_case("misnamed");
     char *misnamed = host_bundle("misnamed",
-                                 "{\"kind\": \"language-host\", \"id\": \"rust-host\", \"version\": \"2.0.0\", "
+                                 "{\"kind\": \"language-host\", \"id\": \"rust-host\", \"version\": \"2.0.0\", \"libraryForm\": 1, "
                                  "\"language\": \"typescript\", \"runtime\": \"javascript\", \"entry\": \"host.mjs\"}",
                                  "host.mjs");
     char *unnamed = host_bundle("unnamed",
-                                "{\"kind\": \"language-host\", \"id\": \"rust-host\", \"version\": \"2.0.0\", "
+                                "{\"kind\": \"language-host\", \"id\": \"rust-host\", \"version\": \"2.0.0\", \"libraryForm\": 1, "
                                 "\"runtime\": \"native\", \"entry\": \"weivel-host\"}",
                                 "weivel-host");
     char *speaking = host_bundle("speaking",
-                                 "{\"kind\": \"interface\", \"id\": \"spisor-interface\", \"version\": \"0.1.0\", "
+                                 "{\"kind\": \"interface\", \"id\": \"spisor-interface\", \"version\": \"0.1.0\", \"libraryForm\": 1, "
                                  "\"language\": \"rust\", \"runtime\": \"native\", \"entry\": \"spisor-interface\"}",
                                  "spisor-interface");
     catalog_inputs inputs = {NULL, 0, 0};
@@ -898,6 +941,7 @@ int main(void) {
     lists_a_plugin_in_the_language_its_manifest_names_and_no_runtime();
     refuses_a_plugin_manifest_naming_no_language_or_one_outside_the_pattern();
     lists_a_language_host_and_an_interface_by_the_kind_their_host_json_names();
+    leaves_out_a_version_of_another_library_form_and_states_the_form_at_each_listed_one();
     refuses_a_language_host_not_named_for_its_language_and_an_interface_naming_one();
     refuses_a_host_json_naming_an_unknown_kind();
     writes_the_catalog_format_runtime_reads();

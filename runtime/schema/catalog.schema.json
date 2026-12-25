@@ -229,7 +229,8 @@
         },
         "packages": {
           "type": "object"
-        }
+        },
+        "libraryForm": { "type": "integer", "minimum": 1 }
       }
     },
     "files": {

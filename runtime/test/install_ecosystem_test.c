@@ -371,6 +371,56 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
     finish_install_base(&base);
 }
 
+/** States form at a listed version of id, or removes what it states for 0. */
+static void list_at_form(const install_base *base, const char *id, const char *version, int form) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(base->items, id);
+    cJSON *listed = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
+    if (form == 0) {
+        cJSON_DeleteItemFromObjectCaseSensitive(listed, RUNTIME_LIBRARY_FORM_MEMBER);
+    } else {
+        state_library_form(item, listed, form);
+    }
+}
+
+static void expect_mixed_set_refused(install_base *base, const char *part, const char *label) {
+    write_catalog(base);
+    expect_refused(install_with(base, "{\"defaults\": " PLUGINS "}", NULL), part, label);
+    CHECK(!exists_in(base->cache, "bundles"));
+}
+
+static void refuses_a_library_and_a_host_of_two_forms_having_stored_nothing(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "forms");
+    list_ecosystem(&base);
+    list_at_form(&base, "fixture-one-host", "1.0.0", 0);
+    expect_mixed_set_refused(&base, "fixture-one-host 1.0.0 cannot load runtime 0.1.0", "a host stating no form");
+    list_at_form(&base, "fixture-one-host", "1.0.0", 1);
+    list_at_form(&base, "forebay-library", "0.1.2", 0);
+    expect_mixed_set_refused(&base, "cannot load forebay-library 0.1.2", "a library stating no form");
+    list_at_form(&base, "forebay-library", "0.1.2", 2);
+    expect_mixed_set_refused(&base, "cannot load forebay-library 0.1.2", "a library of a later form");
+    list_at_form(&base, "forebay-library", "0.1.2", 1);
+    write_catalog(&base);
+    cJSON_Delete(install_defaults(&base, ""));
+    finish_install_base(&base);
+}
+
+/** The catalog still lists a version of before, which only a pin asks for. */
+static void refuses_a_pin_to_a_library_of_another_form_and_the_installed_set_runs_on(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "pinned-form");
+    list_library(&base, "runtime", "0.0.9");
+    list_ecosystem(&base);
+    list_at_form(&base, "runtime", "0.0.9", 0);
+    write_catalog(&base);
+    cJSON_Delete(install_defaults(&base, ""));
+    set_portable(&base, "plugins.runtime.pin", cJSON_CreateString("0.0.9"));
+    expect_refused(install_with(&base, "{}", NULL), "cannot load runtime 0.0.9", "a pin to a library of before");
+    CHECK(!exists_in(base.cache, "bundles/runtime/0.0.9"));
+    expect_hint(&base, "spisor-host", OLD_HOST_HINT, "the installed set still boots");
+    finish_install_base(&base);
+}
+
 static void installs_beside_an_open_window_what_it_does_not_replace(void) {
     install_base base;
     start_install_base(&base, "ecosystem", "beside-window");
@@ -1077,6 +1127,8 @@ int main(int argc, char **argv) {
     puts_the_source_installed_from_first_and_keeps_the_others();
     refuses_other_files_under_an_installed_version_having_changed_nothing();
     refuses_to_replace_what_an_open_window_runs();
+    refuses_a_library_and_a_host_of_two_forms_having_stored_nothing();
+    refuses_a_pin_to_a_library_of_another_form_and_the_installed_set_runs_on();
     installs_beside_an_open_window_what_it_does_not_replace();
     has_every_host_boot_the_new_set_and_keeps_the_old_one();
     keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored();

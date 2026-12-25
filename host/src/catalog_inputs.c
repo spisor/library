@@ -1,8 +1,10 @@
 #include <ctype.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cli/refusal.h"
+#include "library_form.h"
 #include "refusal_json.h"
 #include "allocation.h"
 #include "catalog_build.h"
@@ -321,6 +323,20 @@ static int add_input(catalog_inputs *inputs, catalog_input *input, const char *i
     return 1;
 }
 
+/**
+ * Whether manifest states this build's library form; a line on stderr says why the bundle at path is left out
+ * otherwise.
+ */
+static int is_of_this_form(const cJSON *manifest, const char *path) {
+    const cJSON *form = cJSON_GetObjectItemCaseSensitive(manifest, RUNTIME_LIBRARY_FORM_MEMBER);
+    if (cJSON_IsNumber(form) && form->valuedouble == RUNTIME_LIBRARY_FORM) {
+        return 1;
+    }
+    fprintf(stderr, "%s is left out of the catalog: it does not state \"" RUNTIME_LIBRARY_FORM_MEMBER "\": %d\n", path,
+            RUNTIME_LIBRARY_FORM);
+    return 0;
+}
+
 static char *absolute(const char *directory) {
     char *path = host_absolute_path(directory);
     const char *segments[1] = {path};
@@ -519,6 +535,22 @@ static int fits_kind(const cJSON *manifest, const char *path, const char *kind, 
     return 1;
 }
 
+/** Whether an item of kind is a library or loads one, and so states a library form. */
+static int has_library_form(const char *kind) {
+    return strcmp(kind, "library") == 0 || strcmp(kind, "language-host") == 0 || strcmp(kind, "interface") == 0;
+}
+
+/** add_input for a bundle that may be left out for its library form, which is no failure. */
+static int add_of_this_form(catalog_inputs *inputs, catalog_input *input, const char *id, const cJSON *manifest,
+                            const char *path, const char *platform) {
+    input->states_library_form = has_library_form(input->kind);
+    if (input->states_library_form && !is_of_this_form(manifest, path)) {
+        free_input(input);
+        return 1;
+    }
+    return add_input(inputs, input, id, manifest, platform);
+}
+
 int host_read_host_directory(catalog_inputs *inputs, const char *directory, const char *platform, cJSON **refusal) {
     char *root = absolute(directory);
     char *path = NULL;
@@ -528,7 +560,7 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
     const char *entry = kind == NULL || application != NULL ? NULL : entry_of(manifest, path, refusal);
     int checked = kind != NULL && names_runtime(manifest, path, refusal) && fits_kind(manifest, path, kind, refusal) &&
                   (application == NULL ? entry != NULL : check_standard(manifest, path, refusal));
-    catalog_input input = {kind, NULL, NULL, NULL, checked ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL};
+    catalog_input input = {kind, NULL, NULL, NULL, checked ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL, 0};
     int added = input.files != NULL && (application == NULL ? add_module_marker(input.files, entry, 1)
                                                             : only_the_manifest(input.files, root, refusal));
     if (added && application != NULL) {
@@ -536,7 +568,7 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
         added = input.application != NULL;
     }
     if (added) {
-        added = add_input(inputs, &input, host_text(manifest, "id"), manifest, platform);
+        added = add_of_this_form(inputs, &input, host_text(manifest, "id"), manifest, path, platform);
     } else {
         cJSON_Delete(input.files);
         cJSON_Delete(input.application);
@@ -566,12 +598,12 @@ int host_read_library_directory(catalog_inputs *inputs, const char *id, const ch
     }
     cJSON *manifest = path == NULL ? NULL : read_manifest(path, refusal);
     int versioned = manifest != NULL && accepts_version(manifest, path, refusal);
-    catalog_input input = {"library", NULL, NULL, NULL, versioned ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL};
+    catalog_input input = {"library", NULL, NULL, NULL, versioned ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL, 0};
     int added = input.files != NULL;
     if (added) {
         cJSON_DeleteItemFromObjectCaseSensitive(manifest, "installMethod");
         cJSON_DeleteItemFromObjectCaseSensitive(manifest, "runtime");
-        added = add_input(inputs, &input, id, manifest, platform);
+        added = add_of_this_form(inputs, &input, id, manifest, path, platform);
     }
     cJSON_Delete(manifest);
     spisor_memory_release(package);
