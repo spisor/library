@@ -5,27 +5,6 @@
 #include "host_advice.h"
 #include "text_builder.h"
 
-#define USAGE                                                                                                         \
-    "usage: spisor-host <command>\n"                                                                                   \
-    "  spisor-host install --catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]... "        \
-    "[--take-command <name>]...\n"                                                                                    \
-    "  spisor-host install --name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>] "\
-    "[--accept-number <account>=<number>,...] [--accept-at <place>,...]\n"                                                                                     \
-    "  spisor-host status\n"                                                                                          \
-    "  spisor-host update\n"                                                                                          \
-    "  spisor-host remove <host-id>\n"                                                                                \
-    "  spisor-host open <loader-id> [-- arguments for the application | words]...\n"                                  \
-    "  spisor-host launch <loader-id> [arguments for the application]...\n"                                           \
-    "  spisor-host session <loader-id> --for <process id>\n"                                                          \
-    "  spisor-host action <host-id> <plugin> <action> [--input <name>=<value>]... [--allow <address>]\n"              \
-    "    (a secret is never given as --input: it is asked for, or read from standard input when that is no terminal)\n" \
-    "  spisor-host background <host-id>\n"                                                                            \
-    "  spisor-host ui [<loader-id>]\n"                                                                                \
-    "  spisor-host hook <loader-id> <event> [<member>]\n"                                                                        \
-    "  spisor-host catalog build [--plugin <directory>]... [--host <directory>[@<platform>]]... "                     \
-    "[--library <id>=<directory>@<platform>]... --out <directory>\n"                                                  \
-    "  spisor-host marketplace build --list <path> --out <path> [--token-env <variable> --token-host <host>]\n"
-
 static char *(*program_to_name)(void) = NULL;
 
 void host_name_program_by(char *(*executable)(void)) {
@@ -67,8 +46,4 @@ void host_print_json(const cJSON *value) {
     cJSON *named = named_fixes(value);
     cli_print_json(named);
     cJSON_Delete(named);
-}
-
-int host_misuse(const char *message) {
-    return cli_misuse(message, USAGE);
 }

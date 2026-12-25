@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "cli/output.h"
+#include "cli/words.h"
 #include "allocation.h"
 #include "host_commands.h"
 #include "host_context.h"
@@ -45,7 +46,7 @@ static int run_loader_action(const char *loader_id, int count, char **words) {
     return code;
 }
 
-/** @implNote Not host_misuse, whose usage is spisor-host's, when the user typed a command of the loader's. */
+/** @implNote Not cli_misuse, whose usage is spisor-host's, when the user typed a command of the loader's. */
 static int refuse_words(const char *message) {
     cli_write(1, message);
     cli_write(1, "\n");
@@ -113,7 +114,7 @@ static int open_command(const host_context *context, const char *loader_id, int 
 
 int host_command_open(int count, char **arguments) {
     if (count < 1 || arguments[0][0] == 0) {
-        return host_misuse("open needs the loader id");
+        return cli_misuse("open needs the loader id");
     }
     host_context context;
     cJSON *refusal = NULL;

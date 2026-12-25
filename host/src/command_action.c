@@ -4,6 +4,7 @@
 
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "action_declaration.h"
 #include "action_inputs.h"
 #include "action_manifest.h"
@@ -360,7 +361,7 @@ static int run_in_context(const action_request *request) {
 }
 
 static int misuse_and_free(char *problem) {
-    int code = host_misuse(problem == NULL ? "out of memory" : problem);
+    int code = cli_misuse(problem == NULL ? "out of memory" : problem);
     spisor_memory_release(problem);
     return code;
 }
@@ -374,7 +375,7 @@ int host_command_action(int count, char **arguments) {
     if (!parsed) {
         code = misuse_and_free(problem);
     } else if (cJSON_GetArraySize(positionals) != 3) {
-        code = host_misuse(ACTION_USAGE);
+        code = cli_misuse(ACTION_USAGE);
     } else {
         cJSON *input = input_of(options[0].values, &problem);
         action_request request = {cJSON_GetArrayItem(positionals, 0)->valuestring,

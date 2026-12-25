@@ -867,9 +867,10 @@ static void builds_a_catalog_from_plugin_host_and_library_directories(void) {
 static void answers_2_for_a_misused_catalog_command_line(void) {
     start_case("misuse");
     program unknown;
-    const char *publish[] = {"publish", NULL};
+    const char *publish[] = {"catalog", "publish", NULL};
     CHECK(run_build(publish, &unknown) == 2);
-    expect_contains(unknown.err, "spisor-host catalog build", "the usage");
+    expect_contains(unknown.err, "usage: spisor-host catalog <command>", "the usage");
+    expect_contains(unknown.err, "\n  build  ", "what there is below catalog");
     program no_out;
     const char *without[] = {"catalog", "build", NULL};
     CHECK(run_build(without, &no_out) == 2);

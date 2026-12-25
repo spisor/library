@@ -141,10 +141,3 @@ int cli_refuse(cJSON *refusal) {
     cJSON_Delete(refusal);
     return CLI_EXIT_REFUSED;
 }
-
-int cli_misuse(const char *message, const char *usage) {
-    cli_write(1, message);
-    cli_write(1, "\n");
-    cli_write(1, usage);
-    return CLI_EXIT_MISUSED;
-}

@@ -21,7 +21,4 @@ char *host_shown_fix(const char *fix);
 /** text, which may hold more than a fix, with every fix in it as the user can run it; freed, NULL out of memory. */
 char *host_shown_text(const char *text);
 
-/** cli_misuse with spisor-host's usage. */
-int host_misuse(const char *message);
-
 #endif

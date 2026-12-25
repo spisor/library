@@ -53,7 +53,4 @@ int cli_refuse_printably(cJSON *refusal);
 /** cli_print_refusal, then CLI_EXIT_REFUSED; refusal is freed. */
 int cli_refuse(cJSON *refusal);
 
-/** Prints message and usage, which ends in a line break, on standard error and answers CLI_EXIT_MISUSED. */
-int cli_misuse(const char *message, const char *usage);
-
 #endif

@@ -6,12 +6,11 @@
 #include "cli/output.h"
 #include "cli/own_executable.h"
 #include "cli/refusal.h"
+#include "cli/words.h"
 #include "spisor/allocation.h"
 #include "spisor/json_allocation.h"
 
 /** @file The invented program the tests of the command line library run: it looks after trees and knows no host. */
-
-#define USAGE "usage: orchard --tree <name>... | orchard run <program>\n"
 
 static char *with_a_ladder(const char *fix) {
     static const char ladder[] = " on a ladder";
@@ -35,8 +34,8 @@ static int count_trees(int count, char **arguments) {
     char *problem = NULL;
     int parsed = cli_parse_options(count, arguments, options, 1, NULL, &problem);
     const char *last = parsed ? cli_last_value(&options[0]) : NULL;
-    int code = !parsed        ? cli_misuse(problem == NULL ? "out of memory" : problem, USAGE)
-               : last == NULL ? cli_misuse("--tree <name> is required", USAGE)
+    int code = !parsed        ? cli_misuse(problem == NULL ? "out of memory" : problem)
+               : last == NULL ? cli_misuse("--tree <name> is required")
                : strncmp(last, "pear", 4) != 0 ? refuse_tree(last)
                                                : CLI_EXIT_DONE;
     if (code == CLI_EXIT_DONE) {
@@ -59,15 +58,32 @@ static int run_program(const char *executable, int count, char **arguments) {
     return ran ? code : cli_refuse(refusal);
 }
 
-static int run(int count, char **arguments) {
-    cli_speak_for(&ORCHARD);
-    if (count < 1 || strcmp(arguments[0], "run") != 0) {
-        return count_trees(count, arguments);
-    }
+static int start(int count, char **arguments) {
     char *own = cli_own_executable();
-    int code = run_program(count > 1 ? arguments[1] : own, count > 2 ? count - 2 : 0, arguments + 2);
+    int code = run_program(count > 0 ? arguments[0] : own, count > 1 ? count - 1 : 0, arguments + 1);
     spisor_memory_release(own);
     return code;
+}
+
+static int press(int count, char **arguments) {
+    (void)arguments;
+    return count == 0 ? CLI_EXIT_DONE : cli_misuse("press takes no arguments");
+}
+
+static const cli_word FRUIT[] = {
+    {"press", NULL, "presses the fruit", press, NULL, 0},
+    {"dry", NULL, "dries the fruit", press, NULL, 0},
+};
+
+static const cli_word WORDS[] = {
+    {"trees", "--tree <name>...", "counts the trees that are named", count_trees, NULL, 0},
+    {"start", "[<program>]\n<program> <argument>...", "starts a program, orchard itself without one", start, NULL, 0},
+    {"fruit", NULL, "what is done with the fruit", NULL, FRUIT, sizeof FRUIT / sizeof *FRUIT},
+};
+
+static int run(int count, char **arguments) {
+    cli_speak_for(&ORCHARD);
+    return cli_run_words(WORDS, sizeof WORDS / sizeof *WORDS, count, arguments);
 }
 
 #if defined(_WIN32)

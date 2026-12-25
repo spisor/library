@@ -9,6 +9,7 @@
 
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "boot.h"
 #include "allocation.h"
 #include "host_advice.h"

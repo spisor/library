@@ -2,6 +2,7 @@
 
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "cli/child.h"
 #include "host_commands.h"
 #include "host_context.h"
@@ -39,7 +40,7 @@ static int refuse_without_a_terminal(void) {
 
 int host_command_ui(int count, char **arguments) {
     if (count > 1 || (count == 1 && !names_loader(arguments[0]))) {
-        return host_misuse(UI_USAGE);
+        return cli_misuse(UI_USAGE);
     }
     if (!cli_terminal_attached()) {
         return refuse_without_a_terminal();
