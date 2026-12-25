@@ -11,6 +11,21 @@
 #include "registry.h"
 #include "runtime/cache.h"
 
+#include "file_times.h"
+
+static void trace_settings(const char *what, const cJSON *settings, const cJSON *doubt) {
+    const char *state = getenv("SPISOR_STATE");
+    char path[1200];
+    char *text = cJSON_PrintUnformatted(settings);
+    snprintf(path, sizeof path, "%s/trace.log", state == NULL ? "." : state);
+    FILE *file = fopen(path, "ab");
+    if (file != NULL) {
+        fprintf(file, "%.0f %s %s%s\n", runtime_now_milliseconds(), what, text == NULL ? "(none)" : text, doubt == NULL ? "" : " DOUBT");
+        fclose(file);
+    }
+    cJSON_free(text);
+}
+
 int runtime_plugin_enabled(const cJSON *values, const char *id) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(values, "plugins"), id), "enabled"));
@@ -89,6 +104,7 @@ int runtime_check_required_plugins(const char *cache, const char *portable, cons
                                    const char *loader_home, const cJSON *standard, cJSON **refusal) {
     const cJSON *required = cJSON_GetObjectItemCaseSensitive(standard, "plugins");
     cJSON *settings = runtime_ecosystem_settings_values(loader_home, portable, refusal);
+    trace_settings("check", settings, NULL);
     cJSON *bundles = settings == NULL ? NULL : runtime_active_versions(cache, settings, NULL);
     int fine = bundles != NULL && settings != NULL;
     for (const cJSON *id = fine && required != NULL ? required->child : NULL; fine && id != NULL; id = id->next) {
