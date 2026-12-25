@@ -3,7 +3,12 @@
 
 #include <stddef.h>
 
-/** The columns of the terminal standard output is, 80 where it does not say; 0 when standard output is none. */
+/**
+ * The columns a line may take on the terminal standard output is, 80 where it does not say; 0 when standard output is none.
+ *
+ * @implNote On Windows one less than there are: a console that is not in its virtual terminal mode goes to the next line
+ * as soon as one is full, so the line break after a full line would leave an empty one.
+ */
 size_t cli_terminal_width(void);
 
 /**
