@@ -10,8 +10,8 @@
 /**
  * The marker spisor-host's version holds beside its own, and every version installed by a spisor-host before 0.2.0.
  *
- * @implNote A spisor-boot that is placed is never replaced, and one from before looks for this file before it starts
- * spisor-host. The other items go without it, so a spisor-host from before does not see, and never runs, what an install
+ * @implNote A spisor-boot from before looks for this file before it starts spisor-host, and one stands until the first
+ * install that replaces it. The other items go without it, so a spisor-host from before does not see, and never runs, what an install
  * stores while it is still the one in use.
  */
 #define RUNTIME_BOOTED_MARKER ".installed.json"

@@ -73,7 +73,7 @@ set(host_boot_runtime_sources active_set.c active_set_shape.c alive_stamp.c boot
     user_home.c)
 list(TRANSFORM host_boot_runtime_sources PREPEND ${PROJECT_SOURCE_DIR}/runtime/src/)
 
-# spisor-boot changes almost never once published, so it carries only what boot.resolve needs.
+# Every command starts through spisor-boot, so it carries only what boot.resolve needs.
 add_executable(spisor_boot src/boot_main.c src/host_output.c src/host_service.c ${host_boot_runtime_sources})
 target_link_libraries(spisor_boot PRIVATE spisor_cli spisor_library spisor_allocator)
 runtime_link_naula(spisor_boot)

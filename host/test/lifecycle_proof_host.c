@@ -163,7 +163,7 @@ static int install(const proof_host *host, const char *catalog, char **plugins, 
     }
     print_json(report);
     cJSON_Delete(report);
-    return host_place_boot(host->cache, &refusal) ? 0 : refuse(refusal);
+    return 0;
 }
 
 static int status(const proof_host *host) {

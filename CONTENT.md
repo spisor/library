@@ -177,7 +177,7 @@ off the include path.
 | `catalog` | `include/runtime/catalog.h` | `read`, `sources`, `merge`, `check`, `current`, `resolve` |
 | `cache` | `include/runtime/cache.h` | `install`, `installed`, `check`, `damaged`, `locate`, `platform`, `sweep`, `deploy` |
 | `updates` | `include/runtime/updates.h` | `apply`, `check`, `rollback`, `recorded`, `run` |
-| `boot` | `include/runtime/boot.h` | `read`, `write`, `resolve`, `place` |
+| `boot` | `include/runtime/boot.h` | `read`, `write`, `resolve` |
 | `processes` | `include/runtime/processes.h` | `hold`, `release`, `prune`, `ready`, `await_ready`, `record_run`, `live_runs`, `remove_runs`, `run_action` |
 | `hosts` | `include/runtime/hosts.h` | `register_host`, `list`, `remove`, `provenance`, `start`, `layer_start` |
 | `loader` | `include/runtime/loader.h` | `check`, `home`, `installed` |
@@ -208,7 +208,7 @@ newer record still runs, and one function judges it for a launch, a repair, the 
 A launch never starts an application whose front door is missing: told of no address, it would send every prompt to its own
 service, whatever the user chose.
 
-25 services, 121 operations.
+25 services, 120 operations.
 
 A `places` argument is what `places.resolve` answers.
 
@@ -1210,14 +1210,21 @@ there, never the newest on disk. An install works in three parts:
 
 1. It stores every item beside the installed ones, each version in its own folder. Nothing that runs reads any of it.
 2. It takes the registry lock, which a start takes to record its run, looks once more that nothing runs, checks that
-   every item is there and whole, and replaces that one record. A part that could not be stored, or a window that opened
-   meanwhile, means no switch: the installed set stays as it was, and the report names the part.
+   every item is there and whole, puts `spisor-boot` in place, and replaces that one record. A part that could not be
+   stored, a window that opened meanwhile, or a `spisor-boot` that cannot be written means no switch: the installed set
+   stays as it was, and the report names the part.
 3. It does what is left: the catalog put first in `catalog.sources`, since an earlier source wins an item and the next
    update would else go back to an older one; the plugins enabled; the hosts registered with their commands and entries.
    The record keeps what is left as `unfinished` until it is done, so whatever starts next, a command or an
    application's own entry, finishes an install that was stopped, without the network (`runtime/src/install_finish.h`).
    The commands and entries of the version before stand until theirs are replaced, and `spisor-host update` tries again
    what was refused.
+
+**`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
+(`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not read
+the new. So an install stopped between the two leaves every command working. On Windows one that runs, which it does for as
+long as the window it started, is renamed to `spisor-boot.exe.old` and goes on; a sweep deletes it once it ended. Adding a
+plugin to a set does not touch it.
 
 So an install stopped at any moment leaves the set before or the new one, never a part of each. The set before stays on
 disk until another one takes the place of this one, and installing from its catalog again is the same switch backwards.

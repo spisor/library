@@ -9,7 +9,6 @@
 #endif
 
 #include "boot.h"
-#include "boot_call.h"
 #include "boot_hint.h"
 #include "hint_fixture.h"
 #include "cache.h"
@@ -486,10 +485,6 @@ static void installs_beside_a_cache_laid_out_under_the_old_names(void) {
     write_in(base.cache, OLD_HOST_FILE, OLD_FILE_CONTENT);
     write_in(base.cache, OLD_STUB_FILE, OLD_FILE_CONTENT);
     cJSON_Delete(install_defaults(&base, ""));
-    cJSON *argument = cJSON_CreateObject();
-    cJSON_AddStringToObject(argument, "cache", base.cache);
-    catalog_answer placed = boot_call(BOOT_PLACE, argument);
-    CHECK(placed.status == SPISOR_OK && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(placed.tree, "placed")));
     char *stub = text_in(base.cache, "boot/spisor-boot" EXECUTABLE_SUFFIX);
     check_text(stub, "stub", "spisor-boot placed");
     cJSON *registration = json_in(base.state, "hosts/spisor-host.json");
@@ -502,7 +497,6 @@ static void installs_beside_a_cache_laid_out_under_the_old_names(void) {
     spisor_memory_release(old_host);
     cJSON_Delete(registration);
     spisor_memory_release(stub);
-    cJSON_Delete(placed.tree);
     finish_install_base(&base);
 }
 

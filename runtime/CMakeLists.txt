@@ -190,7 +190,7 @@ target_compile_definitions(runtime_catalog_refresh_test_hooks PRIVATE SPISOR_CAT
 spisor_strict_warnings(runtime_catalog_refresh_test_hooks)
 set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c src/cache.c src/cache_damaged.c
+set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c src/boot_stub.c src/cache.c src/cache_damaged.c
     src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
     src/cache_store.c src/cache_sweep.c
@@ -267,7 +267,7 @@ target_include_directories(runtime_ui PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_ui)
 
-set(runtime_install_sources src/boot_place.c src/boot_stub.c src/install_application.c src/install_applications.c
+set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
     src/entry_leftovers.c src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_references.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c

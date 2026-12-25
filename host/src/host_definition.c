@@ -727,16 +727,3 @@ cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal) 
     release_parts(&parts);
     return json;
 }
-
-int host_place_boot(const char *cache_place, cJSON **refusal) {
-    const runtime_boot_definition *boot = runtime_boot_definition_of();
-    runtime_boot_place_argument argument = SPISOR_INIT(runtime_boot_place_argument);
-    runtime_boot_place_answer placed = SPISOR_INIT(runtime_boot_place_answer);
-    spisor_refusal declined = SPISOR_INIT(spisor_refusal);
-    argument.cache = cache_place;
-    spisor_status status = boot->place(boot->context, &argument, &placed, &declined);
-    *refusal = status == SPISOR_OK ? NULL : host_refusal_json(&declined);
-    boot->release_place_answer(boot->context, &placed);
-    boot->release_refusal(boot->context, &declined);
-    return status == SPISOR_OK;
-}

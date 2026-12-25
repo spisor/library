@@ -6,7 +6,6 @@
 #include "answer_storage.h"
 #include "boot.h"
 #include "definition_support.h"
-#include "prepared_undo.h"
 #include "host_references.h"
 #include "json_service.h"
 #include "platform_key.h"
@@ -18,8 +17,6 @@
 #define WRITE_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_write_argument, platform)
 #define RESOLVE_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_resolve_argument, platform)
 #define RESOLVE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_resolve_answer, storage)
-#define PLACE_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_place_argument, cache)
-#define PLACE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_boot_place_answer, storage)
 
 static spisor_status check_host(const char *cache, const char *host_id, const char *platform,
                                 spisor_refusal *refusal) {
@@ -183,42 +180,6 @@ static spisor_status resolve_host(void *context, const runtime_boot_resolve_argu
     return runtime_serve_answered(answered, operation_refusal, fill_resolve, answer, RESOLVE_ANSWER_SHAPE, refusal);
 }
 
-static spisor_status fill_place(const cJSON *answered, runtime_boot_place_answer *answer) {
-    spisor_status status = runtime_start_storage(&answer->storage);
-    answer->placed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, "placed"));
-    return status == SPISOR_OK ? copy_text(&answer->storage, runtime_json_text(answered, "path"), &answer->path)
-                               : status;
-}
-
-/** Places spisor-boot, and when the answer cannot be filled removes the copy this call put there. */
-static spisor_status serve_place(const char *cache, runtime_boot_place_answer *answer, spisor_refusal *refusal) {
-    cJSON *operation_refusal = NULL;
-    cJSON *answered = runtime_boot_place(cache, &operation_refusal);
-    spisor_status status = answered == NULL ? runtime_refuse_json(refusal, operation_refusal)
-                                            : fill_place(answered, answer);
-    if (answered != NULL && status != SPISOR_OK) {
-        runtime_release_stored_answer(answer, PLACE_ANSWER_SHAPE);
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(answered, "placed"))) {
-            spisor_remove_file_in_place(runtime_json_text(answered, "path"));
-        }
-    }
-    cJSON_Delete(answered);
-    return status;
-}
-
-static spisor_status place_stub(void *context, const runtime_boot_place_argument *argument,
-                           runtime_boot_place_answer *answer, spisor_refusal *refusal) {
-    (void)context;
-    if (argument == NULL || !spisor_has_shape(argument->size, PLACE_SHAPE) ||
-        !SPISOR_IS_EMPTY_ANSWER(answer, PLACE_ANSWER_SHAPE)) {
-        return spisor_refuse_shape(refusal, "boot's place");
-    }
-    if (!runtime_is_text(argument->cache)) {
-        return runtime_refuse_member(refusal, "cache", HEADER);
-    }
-    return serve_place(argument->cache, answer, refusal);
-}
-
 static void release_hint_answer(void *context, runtime_boot_hint_answer *answer) {
     (void)context;
     runtime_release_stored_answer(answer, HINT_ANSWER_SHAPE);
@@ -229,21 +190,14 @@ static void release_resolve_answer(void *context, runtime_boot_resolve_answer *a
     runtime_release_stored_answer(answer, RESOLVE_ANSWER_SHAPE);
 }
 
-static void release_place_answer(void *context, runtime_boot_place_answer *answer) {
-    (void)context;
-    runtime_release_stored_answer(answer, PLACE_ANSWER_SHAPE);
-}
-
 static const runtime_boot_definition definition = {
     sizeof(runtime_boot_definition),
     NULL,
     read_hint,
     write_hint,
     resolve_host,
-    place_stub,
     release_hint_answer,
     release_resolve_answer,
-    release_place_answer,
     spisor_release_refusal,
 };
 

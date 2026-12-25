@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boot_stub.h"
 #include "cache_folders.h"
 #include "cache_installed.h"
 #include "cache_marker.h"
@@ -18,6 +19,7 @@
 #include "identity.h"
 #include "run_result.h"
 #include "host_path.h"
+#include "spisor/file.h"
 
 #define ABANDONED_AFTER_MILLISECONDS (24.0 * 3600000.0)
 
@@ -243,8 +245,21 @@ static int knows_what_is_in_use(const char *cache, int *out_of_memory) {
     return presence == RUNTIME_SET_READ || presence == RUNTIME_SET_ABSENT;
 }
 
+/** Removes each spisor-boot an install set aside while it ran, but for one that still runs; 0 when memory runs out. */
+static int remove_starters_set_aside(const char *cache) {
+    char *starter = runtime_boot_stub_path(cache);
+    if (starter != NULL) {
+        spisor_remove_set_aside(starter);
+    }
+    spisor_memory_release(starter);
+    return starter != NULL;
+}
+
 cJSON *runtime_cache_sweep_versions(const char *cache, const char *state, double now) {
     int out_of_memory = 0;
+    if (!remove_starters_set_aside(cache)) {
+        return NULL;
+    }
     if (!knows_what_is_in_use(cache, &out_of_memory)) {
         return out_of_memory ? NULL : cJSON_CreateArray();
     }

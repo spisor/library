@@ -23,8 +23,7 @@
 typedef enum boot_operation {
     BOOT_READ,
     BOOT_WRITE,
-    BOOT_RESOLVE,
-    BOOT_PLACE
+    BOOT_RESOLVE
 } boot_operation;
 
 static inline void boot_add_text(cJSON *object, const char *name, const char *text) {
@@ -126,22 +125,6 @@ static inline spisor_status boot_resolve_call(const runtime_boot_definition *boo
     return status;
 }
 
-static inline spisor_status boot_place_call(const runtime_boot_definition *boot, const cJSON *request, cJSON **tree,
-                                            spisor_refusal *refusal) {
-    runtime_boot_place_argument argument = SPISOR_INIT(runtime_boot_place_argument);
-    runtime_boot_place_answer answer = SPISOR_INIT(runtime_boot_place_answer);
-    spisor_status status;
-    argument.cache = runtime_json_text(request, "cache");
-    status = boot->place(boot->context, &argument, &answer, refusal);
-    if (status == SPISOR_OK) {
-        *tree = cJSON_CreateObject();
-        cJSON_AddBoolToObject(*tree, "placed", answer.placed != 0);
-        boot_add_text(*tree, "path", answer.path);
-    }
-    boot->release_place_answer(boot->context, &answer);
-    return status;
-}
-
 /** Calls `operation` with `request`, which it frees, answering the definition's status and the answer as JSON. */
 static inline catalog_answer boot_call(boot_operation operation, cJSON *request) {
     const runtime_boot_definition *boot = runtime_boot_definition_of();
@@ -155,11 +138,8 @@ static inline catalog_answer boot_call(boot_operation operation, cJSON *request)
     case BOOT_WRITE:
         status = boot_write_call(boot, request, &result.tree, &refusal);
         break;
-    case BOOT_RESOLVE:
-        status = boot_resolve_call(boot, request, &result.tree, &refusal);
-        break;
     default:
-        status = boot_place_call(boot, request, &result.tree, &refusal);
+        status = boot_resolve_call(boot, request, &result.tree, &refusal);
         break;
     }
     if (status != SPISOR_OK) {

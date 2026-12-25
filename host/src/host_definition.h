@@ -79,7 +79,4 @@ typedef struct host_ecosystem_call {
  */
 cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal);
 
-/** Puts spisor-boot in the cache place; 1, or 0 with *refusal set. */
-int host_place_boot(const char *cache_place, cJSON **refusal);
-
 #endif

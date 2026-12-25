@@ -76,13 +76,13 @@ cJSON *runtime_boot_resolve(const char *cache, const char *host_id, const char *
 cJSON *runtime_boot_resolve_host(const char *cache, const char *host_id, cJSON **refusal);
 
 /**
- * boot's place: copies the spisor-boot the hinted spisor-host version carries to cache/boot when
- * none is there yet, made runnable, and answers {placed, path}; placed is false when one was already there
- * or no hinted version carries one. A copy that cannot be written is refused.
+ * Puts the spisor-boot that the installed version of spisor-host carries for this machine at cache/boot, runnable, unless
+ * its bytes are there already or it carries none: 1; 0 with *refusal set when what was stored has changed or the file
+ * cannot be written, or with it NULL when memory runs out. What stands there is whole in every case.
  *
- * @implNote Never replaces a stub that is there: spisor-boot runs every command, and how a running one is
- * replaced is the launcher update's to decide.
+ * @implNote An install calls this before it replaces the set in use, for a new spisor-boot reads the set of before, while
+ * an old one may not read the new.
  */
-cJSON *runtime_boot_place(const char *cache, cJSON **refusal);
+int runtime_boot_place(const char *cache, const char *version, cJSON **refusal);
 
 #endif

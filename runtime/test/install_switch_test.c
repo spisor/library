@@ -15,6 +15,11 @@
 
 #define LOADER "claude-loader"
 #define DOOR "door"
+#if defined(_WIN32)
+#define STARTER "spisor-boot.exe"
+#else
+#define STARTER "spisor-boot"
+#endif
 
 static void place_application(const install_base *base) {
 #if defined(_WIN32)
@@ -27,6 +32,23 @@ static void place_application(const install_base *base) {
 #endif
 }
 
+/** spisor-host at version, the spisor-boot it carries holding that version. */
+static void list_spisor_host(install_base *base, const char *version) {
+    char key[128];
+    list_host(base, "spisor-host", version, "native", NULL);
+    snprintf(key, sizeof key, "%s/" STARTER, runtime_platform_key());
+    cJSON *versions = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(base->items, "spisor-host"),
+                                                       "versions");
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, version), "files");
+    cJSON_AddItemToObject(files, key, served_reference(base, "spisor-host", version, key, version));
+}
+
+static void expect_starter(const install_base *base, const char *version, const char *label) {
+    char *starter = text_in(base->cache, "boot/" STARTER);
+    check_text(starter, version, label);
+    spisor_memory_release(starter);
+}
+
 /**
  * The set at version: a loader asking for the command fx and the plugin door, that plugin, its host and the libraries.
  */
@@ -36,7 +58,7 @@ static void list_set(install_base *base, const char *version) {
     list_loader_requiring(base, LOADER, version, application, "[\"fx\"]", 0, "[]", "[\"" DOOR "\"]");
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, "announcer", version, "fixture-one");
-    list_host(base, "spisor-host", version, "native", NULL);
+    list_spisor_host(base, version);
     list_library(base, "runtime", version);
     list_library(base, "forebay-library", version);
     list_language_host(base, "fixture-one", "native", version, "{\"entry\": \"program\", \"runtime\": \"native\"}");
@@ -56,8 +78,9 @@ static void start_with_set(install_base *base, const char *label) {
     cJSON_Delete(report);
 }
 
-/** Every version the record holds is version. */
+/** Every version the record holds is version, and so is the spisor-boot in place. */
 static void expect_set(const install_base *base, const char *version, const char *label) {
+    expect_starter(base, version, label);
     static const char *const ids[] = {"spisor-host", "runtime", "forebay-library", "fixture-one-host", LOADER, DOOR,
                                       "announcer"};
     cJSON *set = recorded_set(base->cache);
@@ -453,6 +476,7 @@ static void stays_when_a_window_opened_while_it_stored(void) {
     check_text(text_at(row, "fix"), "close every Claude Code window, wait a few seconds, then try again", "the fix");
     char *after = text_in(base.cache, "hosts/spisor-host.json");
     check_text(after, record, "the record");
+    expect_starter(&base, "1.0.0", "the starter beside the window");
     cJSON_Delete(swept(&base));
     CHECK(exists_in(base.cache, "bundles/spisor-host/0.9.0/host.json"));
     runtime_end_draft(&run);
@@ -465,6 +489,37 @@ static void stays_when_a_window_opened_while_it_stored(void) {
     cJSON_Delete(places);
     spisor_memory_release(after);
     spisor_memory_release(record);
+    finish_install_base(&base);
+}
+
+/** What every command starts through is only replaced by what the catalog named. */
+static void stays_when_the_starter_it_stored_was_changed(void) {
+    install_base base;
+    start_with_set(&base, "starter-changed");
+    list_set(&base, "1.1.0");
+    cJSON *places = places_of(&base);
+    cJSON *environment = environment_of(&base);
+    int out_of_memory = 0;
+    runtime_install_run run = started_run(&base, places, environment);
+    cJSON *target = parsed("{\"id\": \"spisor-host\"}");
+    check_text(runtime_install_drafted(&run, target, "host", &out_of_memory), "1.1.0", "stored beside the old one");
+    char carried[256];
+    snprintf(carried, sizeof carried, "bundles/spisor-host/1.1.0/%s/" STARTER, runtime_platform_key());
+    write_in(base.cache, carried, "1.1");
+    cJSON *unfinished = cJSON_CreateObject();
+    CHECK(runtime_switch_to_draft(&run, unfinished) == RUNTIME_STAYED);
+    const cJSON *row = value_at(run.report, "unavailable")->child;
+    const char *message = text_at(row, "message");
+    CHECK(message != NULL && strstr(message, STARTER " is gone or changed since it was stored") != NULL);
+    check_text(text_at(row, "fix"), "install again", "the fix");
+    expect_set(&base, "1.0.0", "the set before");
+    runtime_end_draft(&run);
+    cJSON_Delete(unfinished);
+    cJSON_Delete(target);
+    cJSON_Delete(run.catalog);
+    cJSON_Delete(run.report);
+    cJSON_Delete(environment);
+    cJSON_Delete(places);
     finish_install_base(&base);
 }
 
@@ -539,6 +594,7 @@ int main(void) {
     keeps_what_was_refused_after_the_switch_until_it_succeeds();
     keeps_what_another_install_added_while_it_stored();
     stays_when_a_window_opened_while_it_stored();
+    stays_when_the_starter_it_stored_was_changed();
     refuses_beside_an_open_window_without_a_record_it_can_read();
     takes_a_record_of_another_shape_for_unreadable();
     leaves_a_record_of_a_newer_format_as_it_is();

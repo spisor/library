@@ -338,6 +338,8 @@ typedef struct host_world {
     int tags_layer;
     const char *application_exit_code;
     const char *interface_exit_code;
+    /** Ends an install right before it replaces the set in use, as if it were killed there. */
+    int stops_before_switch;
     int terminal_attached;
     /** What the environment calls the terminal, NULL for nothing. */
     const char *terminal;
@@ -363,6 +365,7 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->tags_layer = 0;
     world->application_exit_code = NULL;
     world->interface_exit_code = NULL;
+    world->stops_before_switch = 0;
     world->terminal_attached = 0;
     world->terminal = NULL;
     CHECK(spisor_make_directories(world->bin) == SPISOR_OK && spisor_make_directories(world->signals) == SPISOR_OK &&
@@ -440,6 +443,9 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->interface_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_INTERFACE_EXIT_CODE", world->interface_exit_code);
+    }
+    if (world->stops_before_switch) {
+        cJSON_AddStringToObject(environment, "SPISOR_TEST_STOP_BEFORE_SWITCH", "1");
     }
     if (world->terminal != NULL) {
         cJSON_AddStringToObject(environment, "TERM", world->terminal);
@@ -520,18 +526,25 @@ static inline void list_platform_copy(install_base *base, cJSON *item, const cha
     cJSON_AddItemToObject(files, key, served_copy(base, id, version, key, source));
 }
 
-/** spisor-host at version as the one command would publish it: its executable, spisor-boot and the launcher shims copy. */
-static inline void list_native_spisor_host(install_base *base, const char *version) {
+/**
+ * spisor-host at version as the one command would publish it: its executable, the program at starter as its spisor-boot
+ * and the launcher shims copy.
+ */
+static inline void list_spisor_host_carrying(install_base *base, const char *version, const char *starter) {
     cJSON *item = catalog_item(base, "spisor-host", "host", "native", version);
     char key[256];
     snprintf(key, sizeof key, "%s/spisor-host" EXECUTABLE_ENDING, runtime_platform_key());
     list_platform_copy(base, item, "spisor-host", version, key, SPISOR_HOST_PATH);
     snprintf(key, sizeof key, "%s/spisor-boot" EXECUTABLE_ENDING, runtime_platform_key());
-    list_platform_copy(base, item, "spisor-host", version, key, SPISOR_BOOT_PATH);
+    list_platform_copy(base, item, "spisor-host", version, key, starter);
 #if defined(_WIN32)
     snprintf(key, sizeof key, "%s/runtime-launcher.exe", runtime_platform_key());
     list_platform_copy(base, item, "spisor-host", version, key, RUNTIME_LAUNCHER_PATH);
 #endif
+}
+
+static inline void list_native_spisor_host(install_base *base, const char *version) {
+    list_spisor_host_carrying(base, version, SPISOR_BOOT_PATH);
 }
 
 /** A native background host whose layer is the fixture, its host.json naming it as the entry. */

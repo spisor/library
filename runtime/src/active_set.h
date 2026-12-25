@@ -15,8 +15,9 @@
  *      previous: {<item id>: {version, content}},                      the set before it, kept for the way back
  *      unfinished: {...}}                                              what the install that wrote it has still to do
  *
- * @implNote It stands where spisor-boot looks for spisor-host's version, and one that is placed is never replaced, so
- * the first two members keep their shape in every format.
+ * @implNote It stands where spisor-boot looks for spisor-host's version, and an install puts its own spisor-boot in place
+ * before it replaces this file, so one it was stopped between reads the record of before: the first two members keep
+ * their shape in every format.
  */
 
 /** What a look at the record found. */

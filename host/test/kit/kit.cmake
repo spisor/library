@@ -29,6 +29,20 @@ spisor_strict_warnings(fake_application)
 host_executable(layer_fixture layer-fixture ${host_test_directory}/layer_fixture.c $<TARGET_OBJECTS:host_objects>
     ${host_test_runtime_objects})
 
+# The spisor-boot of 2026-12-23, for host/test/old_starter.h.
+if(WIN32)
+    set(old_starter_path ${host_test_directory}/fixtures/spisor-boot-2026-12-23.exe)
+else()
+    add_executable(old_starter ${host_test_directory}/old_starter.c
+        ${spisor_library_SOURCE_DIR}/runtime/src/platform_key.c
+        ${spisor_library_SOURCE_DIR}/runtime/src/runnable.c)
+    target_link_libraries(old_starter PRIVATE spisor_cli spisor_library naula_cjson spisor_allocator)
+    target_include_directories(old_starter PRIVATE ${spisor_library_SOURCE_DIR}/runtime/src
+        ${spisor_library_SOURCE_DIR}/src)
+    spisor_strict_warnings(old_starter)
+    set(old_starter_path $<TARGET_FILE:old_starter>)
+endif()
+
 # A C plugin links weivel/c's shared layer, which the c-host bundle carries beside weivel-host.
 add_library(c_fixture_plugin SHARED ${host_test_directory}/c_fixture_plugin.c)
 target_link_libraries(c_fixture_plugin PRIVATE weivel_c_shared)
@@ -86,7 +100,7 @@ set(host_proof_definitions SPISOR_HOST_PATH="$<TARGET_FILE:spisor_host_test>"
     LAYER_FIXTURE_PATH="$<TARGET_FILE:layer_fixture>" STAGED_BUNDLES_PATH="${host_test_bundles}"
     C_FIXTURE_PLUGIN_PATH="$<TARGET_FILE:c_fixture_plugin>" RUNTIME_BINARY_NAME="$<TARGET_FILE_NAME:runtime>"
     STAGE_BUNDLE_PATH="$<TARGET_FILE:stage_bundle>" PLAIN_HTTP_BUNDLES_PATH="${plain_http_bundles}"
-    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}")
+    FIXTURE_LANGUAGE_HOSTS_PATH="${fixture_language_hosts}" OLD_STARTER_PATH="${old_starter_path}")
 if(WIN32)
     list(APPEND host_proof_definitions RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
 endif()
@@ -119,6 +133,9 @@ function(spisor_add_host_proof)
         RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}" TEST_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
     add_dependencies(${PROOF_NAME} spisor_host_test spisor_boot fake_application layer_fixture
         spisor_host_test_bundles c_fixture_plugin plain_http_runtime_bundle spisor_fixture_languages)
+    if(TARGET old_starter)
+        add_dependencies(${PROOF_NAME} old_starter)
+    endif()
     add_test(NAME ${PROOF_TEST_NAME} COMMAND ${PROOF_NAME})
     set_tests_properties(${PROOF_TEST_NAME} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
