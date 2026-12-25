@@ -1,6 +1,5 @@
 #include "taken_commands.h"
 
-#include <ctype.h>
 #include <string.h>
 
 #include "cli/output.h"
@@ -39,11 +38,6 @@ static taken_name look_up(const host_context *context, const char *name) {
     return taken;
 }
 
-static int is_yes(const char *answer) {
-    char first = (char)tolower((unsigned char)answer[0]);
-    return first == 'y' && (answer[1] == 0 || strcmp(answer + 1, "es") == 0 || strcmp(answer + 1, "ES") == 0);
-}
-
 /** The lines naming each file taking the name over moves, or what becomes of the program where none is moved. */
 static char *what_it_moves(const cJSON *files) {
     const char *begin[1] = {files->child == NULL ? "What it starts now is kept"
@@ -69,7 +63,7 @@ static int is_approved(const char *loader, const char *name, const taken_name *t
                              " when that is removed. [y/N] "};
     char *question = moves == NULL ? NULL : spisor_joined_text(parts, 10);
     char *answer = question == NULL ? NULL : ask(question, asked);
-    int approved = answer != NULL && is_yes(answer);
+    int approved = answer != NULL && host_is_yes(answer);
     *can_ask = answer != NULL;
     spisor_memory_release(answer);
     spisor_memory_release(question);

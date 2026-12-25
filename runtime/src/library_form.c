@@ -106,7 +106,9 @@ static int would_start(const runtime_install_run *run, const cJSON *set, const d
     if (is_text(kind, "language-host")) {
         return language != NULL && has_plugin_in(run, set, language, out_of_memory);
     }
-    return is_text(kind, "interface") && chosen->kind == RUNTIME_INTERFACE_CHOSEN && strcmp(chosen->id, program->id) == 0;
+    int is_chosen = is_text(kind, "interface") && chosen->kind == RUNTIME_INTERFACE_CHOSEN &&
+                    strcmp(chosen->id, program->id) == 0;
+    return is_chosen || is_text(kind, "host");
 }
 
 static int is_pinned(const runtime_install_run *run, const char *id) {
