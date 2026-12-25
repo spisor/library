@@ -14,8 +14,10 @@
 #include "directory_tree.h"
 #include "host_context.h"
 #include "import_name.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "loader.h"
+#include "native_host.h"
 #include "paths.h"
 #include "spisor/file.h"
 #include "naula/json.h"
@@ -535,7 +537,7 @@ static int fits_kind(const cJSON *manifest, const char *path, const char *kind, 
     return 1;
 }
 
-/** Whether an item of kind is a library or loads one, and so states a library form. */
+/** Whether every item of kind is a library or loads one, and so states a library form. */
 static int has_library_form(const char *kind) {
     return strcmp(kind, "library") == 0 || strcmp(kind, "language-host") == 0 || strcmp(kind, "interface") == 0;
 }
@@ -543,12 +545,22 @@ static int has_library_form(const char *kind) {
 /** add_input for a bundle that may be left out for its library form, which is no failure. */
 static int add_of_this_form(catalog_inputs *inputs, catalog_input *input, const char *id, const cJSON *manifest,
                             const char *path, const char *platform) {
-    input->states_library_form = has_library_form(input->kind);
+    input->states_library_form = input->states_library_form || has_library_form(input->kind);
     if (input->states_library_form && !is_of_this_form(manifest, path)) {
         free_input(input);
         return 1;
     }
     return add_input(inputs, input, id, manifest, platform);
+}
+
+/** {displayName}, what a native host is called, so it can be chosen before it is fetched; NULL out of memory. */
+static cJSON *about_native_host(const cJSON *manifest) {
+    cJSON *about = cJSON_CreateObject();
+    if (about != NULL && !runtime_json_add_text(about, "displayName", host_text(manifest, "label"))) {
+        cJSON_Delete(about);
+        return NULL;
+    }
+    return about;
 }
 
 int host_read_host_directory(catalog_inputs *inputs, const char *directory, const char *platform, cJSON **refusal) {
@@ -558,14 +570,21 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
     const char *kind = manifest == NULL ? NULL : host_kind(manifest, path, refusal);
     const cJSON *application = cJSON_GetObjectItemCaseSensitive(manifest, "application");
     const char *entry = kind == NULL || application != NULL ? NULL : entry_of(manifest, path, refusal);
+    int is_native = kind != NULL && strcmp(kind, "host") == 0 && application == NULL &&
+                    runtime_describes_native_host(manifest);
     int checked = kind != NULL && names_runtime(manifest, path, refusal) && fits_kind(manifest, path, kind, refusal) &&
-                  (application == NULL ? entry != NULL : check_standard(manifest, path, refusal));
-    catalog_input input = {.kind = kind, .files = checked ? every_file(root) : NULL};
+                  (application == NULL ? entry != NULL : check_standard(manifest, path, refusal)) &&
+                  (!is_native || runtime_is_native_host(path, manifest, refusal));
+    catalog_input input = {.kind = kind, .files = checked ? every_file(root) : NULL, .states_library_form = is_native};
     int added = input.files != NULL && (application == NULL ? add_module_marker(input.files, entry, 1)
                                                             : only_the_manifest(input.files, root, refusal));
     if (added && application != NULL) {
         input.application = cJSON_Duplicate(application, 1);
         added = input.application != NULL;
+    }
+    if (added && is_native) {
+        input.about = about_native_host(manifest);
+        added = input.about != NULL;
     }
     if (added) {
         added = add_of_this_form(inputs, &input, host_text(manifest, "id"), manifest, path, platform);

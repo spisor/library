@@ -751,6 +751,53 @@ static double form_at(const cJSON *item, const char *version) {
     return form == NULL ? 0 : form->valuedouble;
 }
 
+#define NATIVE_HOST_JSON                                                                                              \
+    "{\"kind\": \"host\", \"id\": \"quill-loader\", \"version\": \"2.0.0\", \"libraryForm\": 1, "                     \
+    "\"runtime\": \"native\", \"entry\": \"bin/quill-loader\", \"label\": \"Quill\", \"commands\": [\"quill\"]"
+
+static void lists_a_native_host_once_for_each_platform_with_its_label_and_form(void) {
+    static const char *const PLATFORMS[2] = {"linux-x64", "darwin-arm64"};
+    start_case("native");
+    char *directory = host_bundle("quill", NATIVE_HOST_JSON "}", "bin/quill-loader");
+    catalog_inputs inputs = {NULL, 0, 0};
+    cJSON *refusal = NULL;
+    for (size_t index = 0; index < 2; index++) {
+        CHECK(host_read_host_directory(&inputs, directory, PLATFORMS[index], &refusal));
+    }
+    char *path = build(&inputs, &refusal);
+    cJSON *catalog = read_back(path);
+    const cJSON *item = item_of(catalog, "quill-loader");
+    check_text(text_at(item, "kind"), "host", "its kind");
+    check_text(text_at(item, "runtime"), "native", "its runtime");
+    check_text(text_at(item, "displayName"), "Quill", "what the user knows it by");
+    CHECK(!cJSON_HasObjectItem(item, "application"));
+    CHECK(form_at(item, "2.0.0") == 1);
+    const cJSON *platforms = value_at(item, "versions/2.0.0/platforms");
+    CHECK(cJSON_GetArraySize(platforms) == 2);
+    for (size_t index = 0; index < 2; index++) {
+        const cJSON *files = value_at(cJSON_GetObjectItemCaseSensitive(platforms, PLATFORMS[index]), "files");
+        CHECK(cJSON_HasObjectItem(files, "bin/quill-loader") && cJSON_HasObjectItem(files, "host.json"));
+    }
+    cJSON_Delete(catalog);
+    spisor_memory_release(path);
+    host_free_catalog_inputs(&inputs);
+    spisor_memory_release(directory);
+    finish_case();
+}
+
+static void refuses_a_native_host_whose_manifest_is_wrong(void) {
+    start_case("native-wrong");
+    char *directory = host_bundle("quill", NATIVE_HOST_JSON ", \"requires\": [\"a\", \"a\"]}", "bin/quill-loader");
+    catalog_inputs inputs = {NULL, 0, 0};
+    cJSON *refusal = NULL;
+    CHECK(!host_read_host_directory(&inputs, directory, "linux-x64", &refusal));
+    expect_refusal_naming(refusal, "requires is no list of plugins", "the member");
+    CHECK(inputs.count == 0);
+    host_free_catalog_inputs(&inputs);
+    spisor_memory_release(directory);
+    finish_case();
+}
+
 static void leaves_out_a_version_of_another_library_form_and_states_the_form_at_each_listed_one(void) {
     start_case("forms");
     char *unstated = host_bundle("host-of-before",
@@ -942,6 +989,8 @@ int main(void) {
     refuses_a_plugin_manifest_naming_no_language_or_one_outside_the_pattern();
     lists_a_language_host_and_an_interface_by_the_kind_their_host_json_names();
     leaves_out_a_version_of_another_library_form_and_states_the_form_at_each_listed_one();
+    lists_a_native_host_once_for_each_platform_with_its_label_and_form();
+    refuses_a_native_host_whose_manifest_is_wrong();
     refuses_a_language_host_not_named_for_its_language_and_an_interface_naming_one();
     refuses_a_host_json_naming_an_unknown_kind();
     writes_the_catalog_format_runtime_reads();

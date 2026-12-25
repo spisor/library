@@ -188,7 +188,7 @@ set(runtime_processes_test_objects $<TARGET_OBJECTS:runtime_processes> $<TARGET_
     $<TARGET_OBJECTS:runtime_secret_store>)
 set(runtime_hosts_test_objects $<TARGET_OBJECTS:runtime_hosts> ${runtime_processes_test_objects}
     $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>)
-foreach(name loader_test entry_template_test detect_test lists_test)
+foreach(name loader_test native_host_test entry_template_test detect_test lists_test)
     runtime_test(${name} ${runtime_hosts_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
