@@ -2732,8 +2732,14 @@ static void a_layer_waits_until_the_settings_can_be_read(const char *label, cons
     expect_told(&only, "disabled", 0, "no plugin is blamed");
     write_again(path, whole);
     double since = runtime_now_milliseconds();
-    if (repaired_after() < 0) {
+    int back = repaired_after() >= 0;
+    printf("PROBE %d after %.0f ms\n", back, runtime_now_milliseconds() - since);
+    fflush(stdout);
+    if (!back) {
         char *told = read_text_file(only.launcher.err_path);
+        char *trace = text_in(world.base.state, "trace.log");
+        fprintf(stderr, "TRACE\n%s\n", trace == NULL ? "(none)" : trace);
+        spisor_memory_release(trace);
         char *ready = text_in(world.base.state, "processes/" LOADER_ID ".ready.json");
         fprintf(stderr, "not back %.0f ms after the settings: told \"%s\", ready record %s\n",
                 runtime_now_milliseconds() - since, told, ready == NULL ? "(none)" : ready);
@@ -3344,6 +3350,12 @@ int main(int count, char **arguments) {
 #endif
     guard_user_path(&guard);
     session_hurry = HURRY;
+    for (int turn = 0; only != NULL && strcmp(only, "probe") == 0 && turn < atoi(arguments[2]); turn++) {
+        a_layer_waits_until_the_settings_can_be_read("unread-settings", LOADER_ID, 1);
+        if (turn % 5 == 0) {
+            a_layer_waits_until_the_settings_can_be_read("unread-beside", PROVIDER_IDENTITY, 1);
+        }
+    }
     if (is_asked(only, "hung-up")) {
         asking_who_hung_up_ends_nobody();
     }
