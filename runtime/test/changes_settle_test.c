@@ -29,6 +29,7 @@
 #include "scratch_directory.h"
 #include "spisor/allocation.h"
 #include "spisor/file.h"
+#include "text_copy.h"
 #include "tree_snapshot.h"
 
 #define HOST "quill-loader"
@@ -371,6 +372,208 @@ static void a_deleted_folder_is_written_anew_whole(void) {
     }
 }
 
+static void expect_malformed(const scratch *place, const char *host, const char *root, cJSON *entry) {
+    char *before = tree_snapshot(place->directory, NULL);
+    changes_result refused = changes_settle_call(place->state, host, root, entry);
+    CHECK(refused.status == SPISOR_MALFORMED);
+    CHECK(refused.detail[0] != 0 && refused.fix[0] != 0);
+    cJSON_Delete(refused.tree);
+    char *after = tree_snapshot(place->directory, NULL);
+    CHECK(check_text(after, before, "a malformed call changes nothing"));
+    spisor_memory_release(after);
+    spisor_memory_release(before);
+}
+
+/** What an entry wants at the one path of the table. */
+typedef enum wanted { NOTHING, WHOLE, WHOLE_ANEW, SET, SET_ANEW, SET_UNMADE, A_FOLDER } wanted;
+
+/** What the user did to it in between. */
+typedef enum meanwhile { NOTHING_DONE, CHANGED_BY_USER, DELETED_BY_USER } meanwhile;
+
+#define REFUSED "refused"
+#define NO_FILE "nothing"
+#define FOLDER_THERE "folder"
+
+/** One cell of the table in CONTENT.md: what is there once the next entry is settled, and whether it is named. */
+typedef struct table_cell {
+    wanted had;
+    wanted next;
+    meanwhile between;
+    const char *there;
+    int is_named;
+} table_cell;
+
+static const table_cell TABLE[] = {
+    {NOTHING, NOTHING, NOTHING_DONE, NO_FILE, 0},
+    {NOTHING, NOTHING, CHANGED_BY_USER, "{\"mine\":1}", 0},
+    {NOTHING, WHOLE, NOTHING_DONE, "{\"v\":1}", 0},
+    {NOTHING, WHOLE, CHANGED_BY_USER, REFUSED, 0},
+    {NOTHING, SET, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {NOTHING, SET, CHANGED_BY_USER, "{\"mine\":1,\"editor\":\"quill\"}", 0},
+    {NOTHING, SET_UNMADE, NOTHING_DONE, REFUSED, 0},
+    {NOTHING, A_FOLDER, CHANGED_BY_USER, REFUSED, 0},
+    {WHOLE, NOTHING, NOTHING_DONE, NO_FILE, 0},
+    {WHOLE, NOTHING, CHANGED_BY_USER, "{\"v\":1,\"mine\":1}", 1},
+    {WHOLE, NOTHING, DELETED_BY_USER, NO_FILE, 0},
+    {WHOLE, WHOLE, NOTHING_DONE, "{\"v\":1}", 0},
+    {WHOLE, WHOLE, CHANGED_BY_USER, "{\"v\":1,\"mine\":1}", 0},
+    {WHOLE, WHOLE, DELETED_BY_USER, "{\"v\":1}", 0},
+    {WHOLE, WHOLE_ANEW, NOTHING_DONE, "{\"v\":2}", 0},
+    {WHOLE, WHOLE_ANEW, CHANGED_BY_USER, "{\"v\":2}", 0},
+    {WHOLE, WHOLE_ANEW, DELETED_BY_USER, "{\"v\":2}", 0},
+    {WHOLE, SET, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {WHOLE, SET, CHANGED_BY_USER, "{\"v\":1,\"mine\":1,\"editor\":\"quill\"}", 0},
+    {WHOLE, SET, DELETED_BY_USER, "{\"editor\":\"quill\"}", 0},
+    {WHOLE, SET_UNMADE, NOTHING_DONE, REFUSED, 0},
+    {WHOLE, SET_UNMADE, CHANGED_BY_USER, "{\"v\":1,\"mine\":1,\"editor\":\"quill\"}", 0},
+    {WHOLE, SET_UNMADE, DELETED_BY_USER, REFUSED, 0},
+    {WHOLE, A_FOLDER, NOTHING_DONE, FOLDER_THERE, 0},
+    {WHOLE, A_FOLDER, CHANGED_BY_USER, REFUSED, 0},
+    {WHOLE, A_FOLDER, DELETED_BY_USER, FOLDER_THERE, 0},
+    {SET, NOTHING, NOTHING_DONE, NO_FILE, 0},
+    {SET, NOTHING, CHANGED_BY_USER, "{\"mine\":1}", 0},
+    {SET, NOTHING, DELETED_BY_USER, NO_FILE, 0},
+    {SET, WHOLE, NOTHING_DONE, "{\"v\":1}", 0},
+    {SET, WHOLE, CHANGED_BY_USER, REFUSED, 0},
+    {SET, WHOLE, DELETED_BY_USER, "{\"v\":1}", 0},
+    {SET, SET, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {SET, SET, CHANGED_BY_USER, "{\"editor\":\"quill\",\"mine\":1}", 0},
+    {SET, SET, DELETED_BY_USER, "{\"editor\":\"quill\"}", 0},
+    {SET, SET_ANEW, NOTHING_DONE, "{\"editor\":\"nib\"}", 0},
+    {SET, SET_ANEW, CHANGED_BY_USER, "{\"editor\":\"nib\",\"mine\":1}", 0},
+    {SET, SET_ANEW, DELETED_BY_USER, "{\"editor\":\"nib\"}", 0},
+    {SET, SET_UNMADE, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {SET, SET_UNMADE, DELETED_BY_USER, NO_FILE, 0},
+    {SET, A_FOLDER, NOTHING_DONE, FOLDER_THERE, 0},
+    {SET, A_FOLDER, CHANGED_BY_USER, REFUSED, 0},
+    {A_FOLDER, NOTHING, NOTHING_DONE, NO_FILE, 0},
+    {A_FOLDER, NOTHING, CHANGED_BY_USER, FOLDER_THERE, 1},
+    {A_FOLDER, NOTHING, DELETED_BY_USER, NO_FILE, 0},
+    {A_FOLDER, WHOLE, NOTHING_DONE, REFUSED, 0},
+    {A_FOLDER, WHOLE, DELETED_BY_USER, "{\"v\":1}", 0},
+    {A_FOLDER, SET, NOTHING_DONE, REFUSED, 0},
+    {A_FOLDER, A_FOLDER, CHANGED_BY_USER, FOLDER_THERE, 0},
+    {A_FOLDER, A_FOLDER, DELETED_BY_USER, FOLDER_THERE, 0},
+};
+
+#define TABLE_PATH "conf.json"
+
+static cJSON *entry_wanting(const scratch *place, wanted want) {
+    cJSON *entry = cJSON_CreateArray();
+    if (want == WHOLE || want == WHOLE_ANEW) {
+        add_file(entry, place->root, TABLE_PATH, want == WHOLE ? "{\"v\":1}" : "{\"v\":2}");
+    } else if (want == A_FOLDER) {
+        add_folder(entry, place->root, TABLE_PATH);
+    } else if (want != NOTHING) {
+        add_setting(entry, place->root, TABLE_PATH, "editor");
+    }
+    if (want == SET_ANEW) {
+        cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(entry->child, "value"), "nib");
+    }
+    if (want == SET_UNMADE) {
+        cJSON_DeleteItemFromObjectCaseSensitive(entry->child, "create");
+    }
+    return entry;
+}
+
+static void do_meanwhile(const scratch *place, const table_cell *cell) {
+    static const char *const CHANGED[] = {[NOTHING] = "{\"mine\":1}", [WHOLE] = "{\"v\":1,\"mine\":1}",
+                                          [SET] = "{\"editor\":\"quill\",\"mine\":1}"};
+    char path[2048];
+    path_below(place->root, cell->had == A_FOLDER && cell->between == CHANGED_BY_USER ? TABLE_PATH "/mine.txt"
+                                                                                      : TABLE_PATH,
+               path);
+    if (cell->between == CHANGED_BY_USER) {
+        write_text(path, cell->had == A_FOLDER ? "mine" : CHANGED[cell->had]);
+    } else if (cell->between == DELETED_BY_USER) {
+        CHECK(runtime_remove_tree(path) == SPISOR_OK);
+    }
+}
+
+/** What stands at the path: NO_FILE for nothing, FOLDER_THERE for a folder, else the file's JSON on one line, freed. */
+static char *what_is_there(const scratch *place) {
+    char path[2048];
+    path_below(place->root, TABLE_PATH, path);
+    runtime_entry_kind kind = runtime_probe_entry(path);
+    if (kind != RUNTIME_ENTRY_OTHER) {
+        return spisor_copy_text(kind == RUNTIME_ENTRY_DIRECTORY ? FOLDER_THERE : NO_FILE);
+    }
+    char *text = read_text(path);
+    cJSON *json = cJSON_Parse(text);
+    char *line = cJSON_PrintUnformatted(json);
+    cJSON_Delete(json);
+    spisor_memory_release(text);
+    return line;
+}
+
+/** The same entry again changes nothing, and one that wants nothing leaves only what the user made theirs. */
+static void expect_settled(const scratch *place, const table_cell *cell, const char *label) {
+    char *before = tree_snapshot(place->directory, NULL);
+    changes_result again = settle(place, entry_wanting(place, cell->next));
+    CHECK(again.status == SPISOR_OK);
+    cJSON_Delete(again.tree);
+    char *after = tree_snapshot(place->directory, NULL);
+    CHECK(check_text(after, before, label));
+    spisor_memory_release(after);
+    spisor_memory_release(before);
+    changes_result removed = changes_reverse_call(place->state, HOST);
+    char *left = what_is_there(place);
+    CHECK(removed.status == SPISOR_OK);
+    CHECK(strstr(left, "quill") == NULL);
+    CHECK(strcmp(left, NO_FILE) == 0 || cell->between == CHANGED_BY_USER);
+    spisor_memory_release(left);
+    cJSON_Delete(removed.tree);
+}
+
+static void walk_cell(const table_cell *cell) {
+    char label[128];
+    scratch place;
+    snprintf(label, sizeof label, "had %d, wants %d, meanwhile %d", cell->had, cell->next, cell->between);
+    start_scratch(&place, "table");
+    settle_whole(&place, entry_wanting(&place, cell->had));
+    do_meanwhile(&place, cell);
+    char *before = tree_snapshot(place.directory, NULL);
+    changes_result settled = settle(&place, entry_wanting(&place, cell->next));
+    if (strcmp(cell->there, REFUSED) == 0) {
+        char *after = tree_snapshot(place.directory, NULL);
+        CHECK(check_text(settled.status == SPISOR_REFUSED ? REFUSED : "settled", REFUSED, label));
+        CHECK(check_text(after, before, label));
+        spisor_memory_release(after);
+    } else {
+        char *there = what_is_there(&place);
+        CHECK(check_text(settled.status == SPISOR_OK ? "settled" : settled.detail, "settled", label));
+        CHECK(check_text(there, cell->there, label));
+        CHECK((cJSON_GetArraySize(settled.tree) > 0) == cell->is_named);
+        spisor_memory_release(there);
+        expect_settled(&place, cell, label);
+    }
+    cJSON_Delete(settled.tree);
+    spisor_memory_release(before);
+    finish_scratch(&place);
+}
+
+/** @implNote The table of CONTENT.md, "An entry from one version to the next", cell by cell. */
+static void every_cell_of_the_table_comes_out_as_it_says(void) {
+    for (size_t index = 0; index < sizeof TABLE / sizeof *TABLE; index++) {
+        walk_cell(&TABLE[index]);
+    }
+}
+
+static void two_wishes_for_one_path_are_refused_at_the_start(void) {
+    static const wanted PAIRS[][2] = {{WHOLE, SET}, {SET, WHOLE}, {WHOLE, WHOLE_ANEW}, {WHOLE, WHOLE},
+                                      {A_FOLDER, WHOLE}, {SET, A_FOLDER}, {SET, SET_ANEW}};
+    scratch place;
+    start_scratch(&place, "two-wishes");
+    for (size_t index = 0; index < sizeof PAIRS / sizeof *PAIRS; index++) {
+        cJSON *entry = entry_wanting(&place, PAIRS[index][0]);
+        cJSON *second = entry_wanting(&place, PAIRS[index][1]);
+        cJSON_AddItemToArray(entry, cJSON_DetachItemFromArray(second, 0));
+        cJSON_Delete(second);
+        expect_malformed(&place, HOST, place.root, entry);
+    }
+    finish_scratch(&place);
+}
+
 static void a_setting_of_its_own_in_the_root_is_taken_back_with_its_file(void) {
     scratch place;
     start_scratch(&place, "own-setting");
@@ -544,18 +747,6 @@ static void nothing_behind_a_link_is_taken_from_a_root_outside_the_state_place(v
     }
 }
 
-static void expect_malformed(const scratch *place, const char *host, const char *root, cJSON *entry) {
-    char *before = tree_snapshot(place->directory, NULL);
-    changes_result refused = changes_settle_call(place->state, host, root, entry);
-    CHECK(refused.status == SPISOR_MALFORMED);
-    CHECK(refused.detail[0] != 0 && refused.fix[0] != 0);
-    cJSON_Delete(refused.tree);
-    char *after = tree_snapshot(place->directory, NULL);
-    CHECK(check_text(after, before, "a malformed call changes nothing"));
-    spisor_memory_release(after);
-    spisor_memory_release(before);
-}
-
 static void a_malformed_call_changes_nothing(void) {
     scratch place;
     start_scratch(&place, "malformed");
@@ -592,6 +783,8 @@ int main(void) {
     an_undo_that_fails_at_any_step_is_put_right_by_the_next_settle();
     a_file_nobody_can_read_refuses_the_entry_and_the_next_one_is_whole();
     a_deleted_folder_is_written_anew_whole();
+    every_cell_of_the_table_comes_out_as_it_says();
+    two_wishes_for_one_path_are_refused_at_the_start();
     a_setting_of_its_own_in_the_root_is_taken_back_with_its_file();
     what_the_user_put_beside_a_setting_stays_and_its_folder_is_named();
     what_the_entry_no_longer_has_is_taken_back();
