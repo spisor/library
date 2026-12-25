@@ -341,29 +341,31 @@ static void start_left_layer(const char *state, double started, const char *pid)
     CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
 }
 
-static void expect_left(double started, const char *pid, runtime_layer_life life, int is_last, const char *label) {
+static void expect_left(double started, const char *pid, runtime_layer_life life, int is_last, int is_leaving,
+                        const char *label) {
     static const char state[] = UNREAD_FOLDER;
     runtime_layer_look look;
     start_left_layer(state, started, pid);
     CHECK(runtime_look_at_layer(state, "layer", &look));
-    if (look.life != life || look.is_last_started != is_last) {
-        fprintf(stderr, "%s: life %d, last started %d\n", label, (int)look.life, look.is_last_started);
+    if (look.life != life || look.is_last_started != is_last || look.is_leaving != is_leaving) {
+        fprintf(stderr, "%s: life %d, last started %d, leaving %d\n", label, (int)look.life, look.is_last_started,
+                look.is_leaving);
         check_failures++;
     }
     runtime_end_look(&look);
     runtime_remove_tree(state);
 }
 
-/** One that leaves takes its holders away first, and whoever is started after it is named there. */
-static void a_layer_nobody_names_is_the_last_that_was_started(void) {
+/** One that leaves has its holders name nobody first and ends its plugins then, whoever is started after it is named there. */
+static void a_layer_nobody_names_is_leaving(void) {
     double started = runtime_process_start((double)current_process_id());
     char own[32];
     snprintf(own, sizeof own, "%.0f", (double)current_process_id());
-    expect_left(started, own, LAYER_SILENT, 1, "one its holders name");
-    expect_left(started, NULL, LAYER_SILENT, 1, "one that took its holders away");
-    expect_left(started, "null", LAYER_SILENT, 1, "one that stepped down");
-    expect_left(started, "4194304001", LAYER_SILENT, 0, "one another was started after");
-    expect_left(started - 1, NULL, LAYER_ENDED, 1, "one whose id another process got");
+    expect_left(started, own, LAYER_SILENT, 1, 0, "one its holders name");
+    expect_left(started, NULL, LAYER_SILENT, 0, 1, "one that took its holders away");
+    expect_left(started, "null", LAYER_SILENT, 0, 1, "one that stepped down");
+    expect_left(started, "4194304001", LAYER_SILENT, 0, 0, "one another was started after");
+    expect_left(started - 1, NULL, LAYER_ENDED, 0, 1, "one whose id another process got");
 }
 
 /** Who started it noted its start, by which it is known all the same. */
@@ -431,7 +433,7 @@ int main(void) {
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(runtime_now_milliseconds());
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(1);
     a_layer_whose_record_cannot_be_read_is_known_by_its_start();
-    a_layer_nobody_names_is_the_last_that_was_started();
+    a_layer_nobody_names_is_leaving();
     a_broken_record_is_not_waited_for();
     a_layer_whose_holders_cannot_be_read_counts_as_held();
     a_layer_whose_holders_are_of_a_newer_format_counts_as_held();

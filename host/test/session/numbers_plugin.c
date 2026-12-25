@@ -12,7 +12,9 @@
  *
  * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
- * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. While its library is
+ * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. Where
+ * `<activations>.<plugin id>.leave` is there it takes the milliseconds that holds to end, and only then writes
+ * `<activations>.<plugin id>.left`, as one that saves its last state. While its library is
  * loaded it hangs for the milliseconds `<activations>.<plugin id>.load` holds, its id read from the folder it was
  * installed in, its process and its start then noted in `<activations>.<plugin id>.processes`, as for one that starts
  * slowly. On Linux nobody else is told what its process has open when `<activations>.<plugin id>.hidden` is there.
@@ -458,6 +460,9 @@ static int provides_as_listed(weivel_c_context *context, const weivel_manifest *
            weivel_c_context_provide_capability(context, capability, &numbers, NULL, NULL) == WEIVEL_C_STATUS_OK;
 }
 
+/** Of the plugin this process activated, for what is told of it as it ends. */
+static char own_name[128];
+
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     const weivel_manifest *manifest = NULL;
     (void)data;
@@ -477,8 +482,24 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         return WEIVEL_C_ENTRY_FAILED;
     }
     starve(manifest->import_name);
+    snprintf(own_name, sizeof own_name, "%s", manifest->import_name);
     hide(manifest->import_name);
     return WEIVEL_C_ENTRY_DONE;
+}
+
+static void leave_as_told(void) {
+    long milliseconds = number_of(own_name, "leave");
+    char name[256];
+    if (milliseconds == NO_NUMBER) {
+        return;
+    }
+    runtime_pause_milliseconds(milliseconds);
+    snprintf(name, sizeof name, "%s.left", own_name);
+    FILE *file = open_beside_activations(name, "wb");
+    if (file != NULL) {
+        fputs("saved", file);
+        fclose(file);
+    }
 }
 
 static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,
@@ -495,6 +516,7 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
         }
         door.listening = 0;
     }
+    leave_as_told();
     return WEIVEL_C_ENTRY_DONE;
 }
 

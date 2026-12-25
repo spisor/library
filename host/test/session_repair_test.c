@@ -52,6 +52,9 @@
 /** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
 #define UNHEARD_MILLISECONDS 9000
 #define LEAVING_TRIES 5
+#define LEAVES_WITHIN "2500"
+/** Below the 10 seconds a layer that leaves is given. */
+#define ORDINARY_CLOSE_MILLISECONDS 5000
 #define HOUR_MILLISECONDS 3600000.0
 #define INTERRUPTED_CODE 130
 /** Within it a window is open, whatever ends meanwhile, on a busy machine too; below the 20 seconds two layers may take. */
@@ -989,7 +992,11 @@ static int hang_unheld_provider(const host_world *world, window *only, long *pro
     tell_plugin(world, CONSUMER, "crash", "0");
     kill_pid(layer_pid(world, LOADER_ID));
     CHECK(awaits_told(only, "lost its plugins", CRASHING_MILLISECONDS));
-    if (hold_met_process(*provider, 1) != KNOWN_TOLD) {
+    char *record = runtime_joined(world->base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
+    int hangs = hold_met_process(*provider, 1) == KNOWN_TOLD && spisor_probe_file(record) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(record);
+    if (!hangs) {
+        stop_if_alive(*provider);
         return 0;
     }
     if (how == NAMED_BY_NOBODY) {
@@ -1020,6 +1027,52 @@ static int a_hanging_provider_goes_with_the_last_window(const char *label, leavi
     }
     end_world(&world);
     return hangs;
+}
+
+/** Waits until the provider had its holders name nobody, which it does before its plugins end; 0 when it left at once. */
+static int is_met_leaving(const host_world *world, long provider) {
+    char *holders = runtime_joined(world->base.state, "processes/" PROVIDER_IDENTITY ".json");
+    double since = runtime_now_milliseconds();
+    while (spisor_probe_file(holders) == SPISOR_FILE_PRESENT && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(5);
+    }
+    int is_leaving = spisor_probe_file(holders) == SPISOR_FILE_MISSING && is_met_running(provider);
+    spisor_memory_release(holders);
+    return is_leaving;
+}
+
+/** It ends its plugins in order, one of which saves what it holds last, and the window waits for that. */
+static void a_provider_that_takes_long_to_leave_saves_its_state(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "slow-to-leave");
+    open_window(&world, &only, "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_WITHIN);
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    CHECK(is_met_leaving(&world, provider));
+    close_window(&world, &only);
+    CHECK(gone_within(provider, STOP_ALLOWANCE));
+    char *left = runtime_joined(world.base.root, "activations.txt." PROVIDER ".left");
+    CHECK(spisor_probe_file(left) == SPISOR_FILE_PRESENT);
+    spisor_memory_release(left);
+    end_world(&world);
+}
+
+/** Only a layer that is leaving is waited for: one that serves is left to notice that nobody holds it. */
+static void an_ordinary_close_waits_for_nobody(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "ordinary-close");
+    open_window(&world, &only, "one");
+    double since = runtime_now_milliseconds();
+    close_window(&world, &only);
+    double took = runtime_now_milliseconds() - since;
+    printf("ordinary-close: the window closed after %.0f ms\n", took);
+    CHECK(took < ORDINARY_CLOSE_MILLISECONDS);
+    end_world(&world);
 }
 
 /** @implNote On a busy machine it may have left before it is stopped, which shows nothing, so it is tried again. */
@@ -2861,7 +2914,7 @@ static void give_id_on(const host_world *world, const char *identity, long pid) 
 }
 
 /** The id a layer left behind belongs to another program by now, which only the start in the record tells. */
-static void a_process_that_got_a_left_layer_s_id_is_not_ended_with_the_last_window(void) {
+static int a_process_with_a_left_layer_s_id_outlives_the_last_window(void) {
     host_world world;
     window only;
     long provider = 0;
@@ -2869,18 +2922,27 @@ static void a_process_that_got_a_left_layer_s_id_is_not_ended_with_the_last_wind
     open_window(&world, &only, "one");
     child_process other = start_stand_in();
     double started = runtime_process_start((double)other.pid);
-    (void)hang_unheld_provider(&world, &only, &provider, STILL_NAMED);
-    char *holders = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".json");
-    (void)runtime_remove_file_entry(holders);
-    give_ready_id_on(&world, other.pid);
+    int hangs = hang_unheld_provider(&world, &only, &provider, NAMED_BY_NOBODY);
+    if (hangs) {
+        give_ready_id_on(&world, other.pid);
+    }
     close_window(&world, &only);
     runtime_pause_milliseconds(500);
     CHECK(runtime_is_process((double)other.pid, started));
-    spisor_memory_release(holders);
     kill_child(&other);
     release_child(&other);
     stop_if_alive(provider);
     end_world(&world);
+    return hangs;
+}
+
+/** @implNote Tried again where the provider had left before it was stopped, as its record went with it. */
+static void a_process_that_got_a_left_layer_s_id_is_not_ended_with_the_last_window(void) {
+    int hung = 0;
+    for (int time = 0; !hung && time < LEAVING_TRIES; time++) {
+        hung = a_process_with_a_left_layer_s_id_outlives_the_last_window();
+    }
+    CHECK(hung);
 }
 
 /** A launch that meets a layer's id with a process that is none of spisor's. */
@@ -3049,6 +3111,8 @@ int main(int count, char **arguments) {
         a_later_launch_ends_a_front_door_that_hung_alone("hung-alone-long", 16000);
         a_hanging_provider_is_ended_though_the_clock_was_set_back();
         a_provider_that_hangs_once_ready_goes_with_the_last_window();
+        a_provider_that_takes_long_to_leave_saves_its_state();
+        an_ordinary_close_waits_for_nobody();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
         /* A provider that stands still is to be deaf and not silent for as long as a launch asks it. */

@@ -39,15 +39,12 @@ static void take_unrecorded(runtime_layer_look *look, const runtime_session_laye
     look->since = read->since;
 }
 
-/**
- * Has look be what the layer's last record tells of one that has not said lately that it runs.
- *
- * @implNote One that leaves has its holders name nobody before it ends, and whoever is started after it is named there.
- */
+/** Has look be what the layer's last record tells of one that has not said lately that it runs. */
 static void take_recorded(runtime_layer_look *look, cJSON *record, double writer, double named) {
     look->record = record;
     look->life = life_without_stamp(record);
-    look->is_last_started = isnan(named) || writer == named;
+    look->is_last_started = writer == named;
+    look->is_leaving = isnan(named);
     take_proof_of_record(look);
     if (look->life == LAYER_STARTING) {
         look->pid = writer;
@@ -79,7 +76,7 @@ static int look_at_unheard(const char *state, const char *identity, const runtim
 /** @implNote Each file is read once: of two readings with a write in between, both may be right and neither the layer. */
 int runtime_look_at_layer(const char *state, const char *identity, runtime_layer_look *look) {
     runtime_session_layer read;
-    *look = (runtime_layer_look){LAYER_NONE, 0, NULL, NAN, NAN, 0};
+    *look = (runtime_layer_look){LAYER_NONE, 0, NULL, NAN, NAN, 0, 0};
     if (!runtime_read_session_layer(state, identity, &read)) {
         return 0;
     }

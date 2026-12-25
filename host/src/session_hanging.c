@@ -10,6 +10,8 @@
 #include "alive_stamp.h"
 #include "file_times.h"
 #include "json_members.h"
+#include "pause.h"
+#include "process_alive.h"
 #include "processes_ready.h"
 #include "ready_timeout.h"
 #include "session_endpoint.h"
@@ -24,6 +26,9 @@
 #define WAITS_BEFORE_STUCK 6
 /** The same for one that waits for it: not at the first, as one that starts later is not connected to it any more. */
 #define WAITS_BEFORE_OVERDUE 2
+/** What the plugins of a layer that leaves may take to end, as long as a run waits for the one it takes the place of. */
+#define LEAVING_MILLISECONDS 10000
+#define LEAVING_POLL_MILLISECONDS 25
 
 static double lateness_milliseconds(int is_stuck) {
     return (double)host_ready_timeout_milliseconds() * (is_stuck ? WAITS_BEFORE_STUCK : 1);
@@ -80,13 +85,43 @@ static void end_whole(const launch_session *session, const cJSON *wire, const cJ
     }
 }
 
+/** Whether the layer last seen as look has its holders name nobody and runs on, ending its plugins or hanging. */
+static int is_leaving(const runtime_layer_look *look) {
+    return look->life == LAYER_SILENT && look->is_leaving && runtime_is_process(host_process_of(look), look->started);
+}
+
+static int has_had_time_to_leave(const launch_session *session, const runtime_layer_look *look) {
+    return is_leaving(look) && known_for(session, "leaving", look) >= LEAVING_MILLISECONDS;
+}
+
+static int is_any_still_leaving(const launch_session *session) {
+    const cJSON *layer;
+    int leaving = 0;
+    cJSON_ArrayForEach(layer, session->layers) {
+        runtime_layer_look look;
+        int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+        leaving = leaving || (looked && is_leaving(&look) && !has_had_time_to_leave(session, &look));
+        runtime_end_look(&look);
+    }
+    return leaving;
+}
+
+/** @implNote Without the launch lock, so a window opened meanwhile does not wait for what it has no use for. */
+static void give_time_to_leave(const launch_session *session) {
+    double until = runtime_clock_milliseconds() + 2 * LEAVING_MILLISECONDS;
+    while (host_is_held_by_others(session) == 0 && is_any_still_leaving(session) && runtime_clock_milliseconds() < until) {
+        runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
+    }
+}
+
 int host_end_starting(const launch_session *session, const cJSON *wire) {
     const cJSON *layer;
     int ended = 1;
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         ended = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && ended;
-        if (look.life == LAYER_STARTING || (look.life == LAYER_SILENT && look.is_last_started)) {
+        if (look.life == LAYER_STARTING || (look.life == LAYER_SILENT && look.is_last_started) ||
+            has_had_time_to_leave(session, &look)) {
             end_whole(session, wire, layer, &look);
         }
         runtime_end_look(&look);
@@ -99,6 +134,7 @@ void host_end_unready(launch_session *session) {
     runtime_session_place place = host_session_place(session);
     int out_of_memory = 0;
     cJSON *refusal = NULL;
+    give_time_to_leave(session);
     spisor_lock *lock = session->layers->child == NULL
                             ? NULL
                             : host_lock_session(session, runtime_clock_milliseconds() + LOCK_MILLISECONDS, &refusal);
