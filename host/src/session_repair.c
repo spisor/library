@@ -37,8 +37,6 @@
 #define ANSWER_MILLISECONDS (10 * 60 * 1000.0)
 /** How long it waits at all, as clients that connect anew for each request and never pause would keep it out for ever. */
 #define PAUSE_MILLISECONDS (20 * 60 * 1000.0)
-/** How long a front door that could not read its settings waits before it is started again. */
-#define SETTINGS_PAUSE_MILLISECONDS 2000.0
 /** What `said` keeps besides languages; no language has a space. */
 #define UNREAD_SETTINGS "unread settings"
 #define GIVEN_UP_FIX "close the application and start it again"
@@ -254,8 +252,8 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
 }
 
 /**
- * Whether the front door last seen as look refused to start as the settings cannot be read, which the user is told once
- * until it runs again; -1 when memory runs out.
+ * Whether the layer last seen as look refused to start as the settings cannot be read, which the user is told once
+ * until the front door is started again; -1 when memory runs out.
  */
 static int waits_for_settings(const launch_session *session, const runtime_layer_look *look) {
     int out_of_memory = 0;
@@ -290,7 +288,7 @@ static int is_front_door_due(const launch_session *session, cJSON *wire, const r
     *ends = 0;
     int waits = isnan(due) && crashed ? waits_for_settings(session, look) : 0;
     if (waits != 0) {
-        due = now + host_wait_of(SETTINGS_PAUSE_MILLISECONDS);
+        due = now + host_wait_of(HOST_SETTINGS_PAUSE_MILLISECONDS);
         return waits > 0 && runtime_set_repair_time(wire, language, "due", due) ? 0 : -1;
     }
     if (isnan(due) && crashed) {
@@ -420,6 +418,14 @@ static int is_over(const launch_session *session, const cJSON *wire, const cJSON
            (host_is_stuck(session, look) && !host_waits_for_another(session, wire, layer, look));
 }
 
+/** Notes the end of the layer last seen as look, or that it waits for its settings; 0 as host_note_beside_front. */
+static int note_beside(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
+                       cJSON **refusal) {
+    int waits = waits_for_settings(session, look);
+    return waits == 0 ? host_note_beside_front(session, wire, layer, look, refusal)
+                      : waits > 0 && host_await_settings(session, wire, layer, look, refusal);
+}
+
 /** Does what is due for a layer that is started again beside the session, *joined set once it belongs to it. */
 static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *layer, int *joined, cJSON **refusal) {
     const char *language = language_of(layer);
@@ -433,7 +439,7 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
         done = now < runtime_repair_time(wire, language, "asked") || prove(session, wire, layer, joined);
     } else if (done && !host_is_to_leave_in_peace(session, &look) && is_over(session, wire, layer, &look)) {
-        done = host_outlives_end(session, &look) || host_note_beside_front(session, wire, layer, &look, refusal);
+        done = host_outlives_end(session, &look) || note_beside(session, wire, layer, &look, refusal);
     }
     runtime_end_look(&look);
     return done;
@@ -455,7 +461,7 @@ static int repair_beside(launch_session *session, cJSON *wire, const cJSON *laye
     int leaves = done && host_is_to_leave_in_peace(session, &look);
     if (done && !leaves && !runtime_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled)) {
         done = (look.life == LAYER_SILENT && host_outlives_end(session, &look)) ||
-               host_note_beside_front(session, wire, layer, &look, refusal);
+               note_beside(session, wire, layer, &look, refusal);
     }
     runtime_end_look(&look);
     return done;

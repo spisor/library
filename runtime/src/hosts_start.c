@@ -396,7 +396,8 @@ static int refuse_unread(const cJSON *told, cJSON **refusal) {
  * Whether every file that says what a session is to run could be read, for a session start; 1 for any other.
  *
  * @implNote A file may be unreadable for a moment only, as while it is saved. A session started without it would lack a
- * provider for as long as it runs, or blame a plugin, while one that is refused is started again once it can be read.
+ * provider for as long as it runs, or blame a plugin, while one that is refused can be started again once it can be
+ * read: a window does so by itself, whoever starts a host inside its application has to.
  */
 static int is_all_read(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
     const cJSON *unread = context->doubt.is_unreadable ? context->doubt.refusal : layers->unread;

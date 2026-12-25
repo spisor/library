@@ -37,7 +37,7 @@
 /** Longer than the longest wait between two starts, hurried. */
 #define QUIET_MILLISECONDS 6000
 /** Longer than a front door that ends at each of its starts takes to be given up in these tests. */
-#define HALF_WRITTEN_MILLISECONDS 8000
+#define HALF_WRITTEN_MILLISECONDS 12000
 #define LOADER_SETTINGS "homes/" APPLICATION_ID "/config/settings.json"
 /** Well before a launch goes on without what it waits for. */
 #define INTERRUPTED_AFTER_MILLISECONDS 2500
@@ -2712,10 +2712,10 @@ static char *ecosystem_settings_path(const host_world *world) {
 }
 
 /**
- * Half written settings, as somebody saves them with a mistake, start no front door. That is no end of it: the window
- * says once which file it is, and the front door is there soon after the file is whole.
+ * Half written settings, as somebody saves them with a mistake, start no layer. That is no end of it: the window says
+ * once which file it is, and the layer serves soon after the file is whole.
  */
-static void a_front_door_waits_until_the_settings_can_be_read(const char *label, int is_of_loader) {
+static void a_layer_waits_until_the_settings_can_be_read(const char *label, const char *identity, int is_of_loader) {
     host_world world;
     window only;
     install_session_world(&world, label);
@@ -2723,18 +2723,16 @@ static void a_front_door_waits_until_the_settings_can_be_read(const char *label,
     char *path = is_of_loader ? runtime_joined(world.base.user, LOADER_SETTINGS) : ecosystem_settings_path(&world);
     char *whole = read_text_file(path);
     write_again(path, "{ half");
-    kill_pid(layer_pid(&world, LOADER_ID));
+    kill_pid(layer_pid(&world, identity));
     CHECK(awaits_told(&only, "settings.json cannot be read", REPAIR_MILLISECONDS));
     runtime_pause_milliseconds(HALF_WRITTEN_MILLISECONDS);
     expect_told(&only, "cannot be read", 1, "said once");
     expect_told(&only, "lost its plugins", 0, "not given up");
+    expect_told(&only, GIVEN_UP, 0, "not given up beside the front door");
     expect_told(&only, "disabled", 0, "no plugin is blamed");
     write_again(path, whole);
     double since = runtime_now_milliseconds();
-    while (!is_reachable() && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
-        runtime_pause_milliseconds(50);
-    }
-    if (!is_reachable()) {
+    if (repaired_after() < 0) {
         char *told = read_text_file(only.launcher.err_path);
         char *ready = text_in(world.base.state, "processes/" LOADER_ID ".ready.json");
         fprintf(stderr, "not back %.0f ms after the settings: told \"%s\", ready record %s\n",
@@ -3469,8 +3467,10 @@ int main(int count, char **arguments) {
         a_layer_that_hangs_is_replaced_and_ended(LOADER_ID, "hanging-front");
     }
     if (is_asked(only, "unread-settings")) {
-        a_front_door_waits_until_the_settings_can_be_read("unread-settings", 1);
-        a_front_door_waits_until_the_settings_can_be_read("unread-sources", 0);
+        a_layer_waits_until_the_settings_can_be_read("unread-settings", LOADER_ID, 1);
+        a_layer_waits_until_the_settings_can_be_read("unread-sources", LOADER_ID, 0);
+        a_layer_waits_until_the_settings_can_be_read("unread-beside", PROVIDER_IDENTITY, 1);
+        a_layer_waits_until_the_settings_can_be_read("unread-sources-beside", PROVIDER_IDENTITY, 0);
     }
     if (is_asked(only, "closing")) {
         closing_the_application_ends_a_repair();
