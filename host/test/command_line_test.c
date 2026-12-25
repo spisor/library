@@ -3,6 +3,7 @@
 
 #include "absent_applications.h"
 #include "application_choices.h"
+#include "offered_hosts.h"
 #include "cli/options.h"
 #include "npm_shim.h"
 #include "cli/terminal_question.h"
@@ -137,6 +138,38 @@ static void asks_about_no_further_application_once_the_terminal_answers_nothing(
     expect_json(choices, "{}", "nothing chosen");
     CHECK(strstr(script.questions, "opencode") == NULL);
     cJSON_Delete(choices);
+}
+
+static cJSON *choose_offered(const char *offered_json, const char *const *answers, scripted_answers *script) {
+    memset(script, 0, sizeof *script);
+    script->answers = answers;
+    cJSON *offered = parsed(offered_json);
+    cJSON *chosen = host_choose_hosts(offered, scripted, script);
+    cJSON_Delete(offered);
+    return chosen;
+}
+
+static void asks_for_each_offered_host_by_its_label_and_takes_only_a_yes(void) {
+    static const char OFFERED[] = "[{\"id\":\"quill-loader\",\"label\":\"Quill\"},{\"id\":\"ink-loader\","
+                                  "\"label\":\"Ink\\u001b[2J\"},{\"id\":\"brush-loader\",\"label\":\"Brush\"}]";
+    const char *answers[] = {"y", "", "yes", NULL};
+    scripted_answers script;
+    cJSON *chosen = choose_offered(OFFERED, answers, &script);
+    expect_json(chosen, "[\"quill-loader\",\"brush-loader\"]", "the hosts answered with yes");
+    check_text(script.questions,
+               "Quill: install it? [y/N] Ink\\x1b[2J: install it? [y/N] Brush: install it? [y/N] ", "the questions");
+    cJSON_Delete(chosen);
+}
+
+static void asks_for_no_further_host_once_the_terminal_answers_nothing(void) {
+    const char *none[] = {NULL};
+    scripted_answers script;
+    cJSON *chosen = choose_offered("[{\"id\":\"quill-loader\",\"label\":\"Quill\"},{\"id\":\"ink-loader\","
+                                   "\"label\":\"Ink\"}]",
+                                   none, &script);
+    expect_json(chosen, "[]", "no host");
+    CHECK(strstr(script.questions, "Ink") == NULL);
+    cJSON_Delete(chosen);
 }
 
 static void runs_a_batch_file_through_the_command_shell_with_each_argument_escaped_for_both_parses(void) {
@@ -366,6 +399,8 @@ int main(void) {
     skips_for_skip_typed_by_name_or_number_or_an_empty_answer();
     picks_a_method_typed_by_name_and_skips_after_three_answers_that_name_none();
     asks_about_no_further_application_once_the_terminal_answers_nothing();
+    asks_for_each_offered_host_by_its_label_and_takes_only_a_yes();
+    asks_for_no_further_host_once_the_terminal_answers_nothing();
     runs_a_batch_file_through_the_command_shell_with_each_argument_escaped_for_both_parses();
     escapes_a_quote_and_a_trailing_backslash_as_cross_spawn_does();
     doubles_a_run_of_backslashes_before_a_quote_and_at_the_end();
