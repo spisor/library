@@ -57,7 +57,8 @@ typedef struct runtime_hosts_start_request {
  * layer the loader's plugins run in at the version its boot hint names, so its plan records them. A session start,
  * SERVE or in-process, of a loader whose
  * standard requires a plugin that is not installed or not enabled is refused as runtime_check_required_plugins
- * refuses it, and one whose plan would run without such a plugin as runtime_check_planned_plugins does.
+ * refuses it, one whose plan would run without such a plugin as runtime_check_planned_plugins does, and one that finds
+ * a settings file of the loader or of spisor-host unreadable, naming it.
  * timers are answered to the session start alone, its update check 0 unless runId is hostId, so one layer of a session
  * runs updates.check. noColor is whether environment asks for no colour, as runtime_environment_asks_no_color answers
  * it. A refused session start publishes its refusal to the ready record of runId, or of hostId before runId is known,

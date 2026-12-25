@@ -1336,21 +1336,17 @@ static int is_doubtful(const settings_file *file) {
     return file->state != SPISOR_JSON_FILE_ABSENT && object_tree(file) == NULL;
 }
 
-/** Whether the settings the files hold can be told for sure; 0 with *refusal set, or with it NULL when memory runs out. */
-static int are_sure(const config_targets *targets, const layer_files *files, cJSON **refusal) {
+/** Sets what is doubtful about the settings the files hold; 0 when memory runs out. */
+static int doubt_files(const config_targets *targets, const layer_files *files, runtime_settings_doubt *doubt) {
     int is_gone = files->application.state == SPISOR_JSON_FILE_ABSENT && files->portable.state == SPISOR_JSON_FILE_ABSENT;
-    if (ran_out_reading(files)) {
-        return 0;
-    }
-    if (is_gone || is_doubtful(&files->application)) {
-        *refusal = unsure_refusal(targets->application.file, is_gone ? " is gone" : " cannot be read");
-        return 0;
-    }
-    if (is_doubtful(&files->portable)) {
-        *refusal = unsure_refusal(targets->portable.file, " cannot be read");
-        return 0;
-    }
-    return 1;
+    const char *unreadable = is_doubtful(&files->application) ? targets->application.file
+                             : is_doubtful(&files->portable)  ? targets->portable.file
+                                                              : NULL;
+    doubt->is_unreadable = unreadable != NULL;
+    doubt->refusal = unreadable != NULL ? unsure_refusal(unreadable, " cannot be read")
+                     : is_gone          ? unsure_refusal(targets->application.file, " is gone")
+                                        : NULL;
+    return !ran_out_reading(files) && (doubt->refusal != NULL || (unreadable == NULL && !is_gone));
 }
 
 /** One settings file, the bit that says a reader saw it, and where it is. */
@@ -1466,19 +1462,18 @@ spisor_status runtime_config_sure_value_in(const runtime_config_request *request
     return status;
 }
 
-cJSON *runtime_ecosystem_settings_or_doubt(const char *home, const char *portable, cJSON **doubt) {
+cJSON *runtime_ecosystem_settings_or_doubt(const char *home, const char *portable, runtime_settings_doubt *doubt) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     config_targets targets;
-    *doubt = NULL;
+    *doubt = (runtime_settings_doubt){NULL, 0};
     if (locate_targets(&request, &targets) != LOCATED) {
         return NULL;
     }
     layer_files files = read_layers(&targets);
-    int is_told = are_sure(&targets, &files, doubt) || *doubt != NULL;
-    cJSON *merged = is_told ? merged_layers(&request, NULL, &files) : NULL;
+    cJSON *merged = doubt_files(&targets, &files, doubt) ? merged_layers(&request, NULL, &files) : NULL;
     if (merged == NULL) {
-        cJSON_Delete(*doubt);
-        *doubt = NULL;
+        cJSON_Delete(doubt->refusal);
+        doubt->refusal = NULL;
     }
     free_layers(&files);
     free_targets(&targets);
@@ -1486,8 +1481,10 @@ cJSON *runtime_ecosystem_settings_or_doubt(const char *home, const char *portabl
 }
 
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
-    cJSON *settings = runtime_ecosystem_settings_or_doubt(home, portable, refusal);
-    if (*refusal != NULL) {
+    runtime_settings_doubt doubt;
+    cJSON *settings = runtime_ecosystem_settings_or_doubt(home, portable, &doubt);
+    *refusal = doubt.refusal;
+    if (doubt.refusal != NULL) {
         cJSON_Delete(settings);
         settings = NULL;
     }

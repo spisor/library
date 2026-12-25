@@ -43,6 +43,9 @@ int host_end_starting(const launch_session *session, const cJSON *wire);
 /** What the plugins of a layer that leaves may take to end, as long as a run waits for the one it takes the place of. */
 #define HOST_LEAVING_MILLISECONDS 10000
 
+/** What a user waits before being told what for, as nobody notices a shorter wait. */
+#define HOST_SILENT_WAIT_MILLISECONDS 1000
+
 /**
  * Whether the layer last seen as look is leaving, its plugins still ending or hanging, and is to be given more time for that:
  * as long as a run gives the one it takes the place of, counted from when this launch first asked. 0 for any other layer.
@@ -50,11 +53,11 @@ int host_end_starting(const launch_session *session, const cJSON *wire);
 int host_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look);
 
 /**
- * Tells the user which layers are being waited for while they leave, once that took a second since since, on
- * runtime_clock_milliseconds, and what Ctrl+C does meanwhile: way_out. Asked at every look; *is_told, 0 before the
- * first, keeps it from being told again.
+ * Tells the user which layers are being waited for while they leave, once that took HOST_SILENT_WAIT_MILLISECONDS from
+ * since, on runtime_clock_milliseconds, and what Ctrl+C does meanwhile: way_out. Asked at every look; told, an empty
+ * object before the first, keeps a layer from being told of again.
  */
-void host_tell_who_leaves(const launch_session *session, double since, const char *way_out, int *is_told);
+void host_tell_who_leaves(const launch_session *session, double since, const char *way_out, cJSON *told);
 
 /**
  * host_end_starting once this launch released what it held, unless another window is in the session. Takes longer only
