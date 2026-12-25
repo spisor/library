@@ -14,6 +14,7 @@
 #include "cli/options.h"
 #include "host_output.h"
 #include "install_by_name.h"
+#include "offered_hosts.h"
 #include "install_warning_report.h"
 #include "taken_commands.h"
 #include "cli/terminal_question.h"
@@ -94,10 +95,19 @@ static cJSON *choices_of(const cJSON *flags, char **problem) {
     return choices;
 }
 
-static cJSON *install_ecosystem(const host_context *context, const cJSON *sources, const cJSON *plugins,
-                                const cJSON *choices, const cJSON *approved, cJSON **refusal) {
-    host_ecosystem_call call = {context->portable, context->state, context->cache, context->environment,
-                                sources, choices, plugins, approved};
+/** What the user asked an install for; what they answer on the terminal is added to choices, hosts and approved. */
+typedef struct asked_install {
+    const cJSON *sources;
+    const cJSON *plugins;
+    cJSON *choices;
+    cJSON *hosts;
+    cJSON *approved;
+} asked_install;
+
+static cJSON *install_ecosystem(const host_context *context, const asked_install *asked, cJSON **refusal) {
+    host_ecosystem_call call = {context->portable, context->state,   context->cache,  context->environment,
+                                asked->sources,    asked->choices, asked->plugins, asked->approved,
+                                asked->hosts};
     return host_install_ecosystem(&call, refusal);
 }
 
@@ -118,16 +128,29 @@ static int merge_asked(cJSON *choices, const cJSON *report) {
     return chosen;
 }
 
-/** Adds the command names the user has taken over, asked for on the terminal, to approved; whether there was any. */
-static int merge_approved(const host_context *context, cJSON *approved, const cJSON *report) {
-    cJSON *names = host_approve_taken_commands(context, cJSON_GetObjectItemCaseSensitive(report, "loaders"),
-                                               ask_on_the_terminal, NULL);
+/** Moves each of names, freed, to the end of texts; whether there was any. */
+static int move_all(cJSON *texts, cJSON *names) {
     int any = cJSON_GetArraySize(names) > 0;
     while (cJSON_GetArraySize(names) > 0) {
-        cJSON_AddItemToArray(approved, cJSON_DetachItemFromArray(names, 0));
+        cJSON_AddItemToArray(texts, cJSON_DetachItemFromArray(names, 0));
     }
     cJSON_Delete(names);
     return any;
+}
+
+/** Adds the command names the user has taken over, asked for on the terminal, to approved; whether there was any. */
+static int merge_approved(const host_context *context, cJSON *approved, const cJSON *report) {
+    return move_all(approved, host_approve_taken_commands(context, cJSON_GetObjectItemCaseSensitive(report, "loaders"),
+                                                          ask_on_the_terminal, NULL));
+}
+
+static const cJSON *offered_hosts(const cJSON *report) {
+    return cJSON_GetObjectItemCaseSensitive(report, "offeredHosts");
+}
+
+/** Adds the hosts the user wants, asked for on the terminal, to hosts; whether there was any. */
+static int merge_hosts(cJSON *hosts, const cJSON *report) {
+    return move_all(hosts, host_choose_hosts(offered_hosts(report), ask_on_the_terminal, NULL));
 }
 
 /** Refuses the plugins the report could not install; the exit code, CLI_EXIT_DONE when it installed each. */
@@ -166,23 +189,24 @@ static void say_earlier_files(const cJSON *loaders) {
 }
 
 /**
- * Installs once with the flags' choices, then, when the report leaves applications missing or a command name taken and
- * the terminal answers, once more with what was chosen there.
+ * Installs once with the flags' choices, then, when the report leaves applications missing, hosts out or a command name
+ * taken and the terminal answers, once more with what was chosen there.
  *
  * @implNote A refusal of a choice is the command line's misuse, a flag naming an application or method
  * install does not offer, so it exits 2 with the usage as any misused flag does.
  */
-static int install_through(const host_context *context, const cJSON *sources, const cJSON *plugins, cJSON *choices,
-                           cJSON *approved) {
+static int install_through(const host_context *context, asked_install *asked) {
     cJSON *refusal = NULL;
-    cJSON *report = install_ecosystem(context, sources, plugins, choices, approved, &refusal);
-    if (report != NULL && merge_asked(choices, report)) {
+    cJSON *report = install_ecosystem(context, asked, &refusal);
+    int is_changed = report != NULL && merge_asked(asked->choices, report);
+    is_changed = (report != NULL && merge_hosts(asked->hosts, report)) || is_changed;
+    if (is_changed) {
         cJSON_Delete(report);
-        report = install_ecosystem(context, sources, plugins, choices, approved, &refusal);
+        report = install_ecosystem(context, asked, &refusal);
     }
-    if (report != NULL && merge_approved(context, approved, report)) {
+    if (report != NULL && merge_approved(context, asked->approved, report)) {
         cJSON_Delete(report);
-        report = install_ecosystem(context, sources, plugins, choices, approved, &refusal);
+        report = install_ecosystem(context, asked, &refusal);
     }
     if (report == NULL) {
         const char *message = host_text(refusal, "message");
@@ -195,7 +219,8 @@ static int install_through(const host_context *context, const cJSON *sources, co
     }
     host_print_json(report);
     host_print_install_warnings(context, report);
-    int untaken = host_report_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"), approved);
+    int untaken = host_report_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"), asked->approved);
+    host_report_hosts_left_out(offered_hosts(report));
     say_earlier_files(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
     int undone = refuse_undone(report);
     int code = undone != CLI_EXIT_DONE ? undone : untaken;
@@ -212,16 +237,22 @@ static int install_through(const host_context *context, const cJSON *sources, co
 #define OPTION_ACCEPT_NUMBER 6
 #define OPTION_ACCEPT_AT 7
 #define OPTION_TAKE_COMMAND 8
-#define OPTION_COUNT 9
+#define OPTION_HOST 9
+#define OPTION_COUNT 10
+
+/** The values of option, none for one not given, freed; NULL when memory runs out. */
+static cJSON *values_of(const cli_option *option) {
+    return option->values == NULL ? cJSON_CreateArray() : cJSON_Duplicate(option->values, 1);
+}
 
 static int installs_from_catalog(const cli_option *options) {
     const char *catalog = cli_last_value(&options[OPTION_CATALOG]);
     char *problem = NULL;
     int misused = 0;
     cJSON *sources = catalog == NULL ? NULL : sources_of(catalog, &misused);
-    cJSON *choices = sources == NULL ? NULL : choices_of(options[OPTION_APPLICATION].values, &problem);
-    cJSON *approved = options[OPTION_TAKE_COMMAND].values == NULL ? cJSON_CreateArray()
-                                                                 : cJSON_Duplicate(options[OPTION_TAKE_COMMAND].values, 1);
+    asked_install asked = {sources, options[OPTION_PLUGIN].values,
+                           sources == NULL ? NULL : choices_of(options[OPTION_APPLICATION].values, &problem),
+                           values_of(&options[OPTION_HOST]), values_of(&options[OPTION_TAKE_COMMAND])};
     int code = CLI_EXIT_DONE;
     if (catalog == NULL) {
         code = cli_misuse("--catalog <path or url> is required");
@@ -229,19 +260,18 @@ static int installs_from_catalog(const cli_option *options) {
         const char *parts[3] = {"--catalog ", catalog, " is neither an https url nor a local path"};
         problem = spisor_joined_text(parts, 3);
         code = cli_misuse(problem == NULL ? catalog : problem);
-    } else if (choices == NULL || approved == NULL) {
+    } else if (asked.choices == NULL || asked.hosts == NULL || asked.approved == NULL) {
         code = cli_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else {
         host_context context;
         cJSON *refusal = NULL;
-        code = host_open_context(&context, &refusal)
-                   ? install_through(&context, sources, options[OPTION_PLUGIN].values, choices, approved)
-                   : cli_refuse(refusal);
+        code = host_open_context(&context, &refusal) ? install_through(&context, &asked) : cli_refuse(refusal);
         host_close_context(&context);
     }
     spisor_memory_release(problem);
-    cJSON_Delete(approved);
-    cJSON_Delete(choices);
+    cJSON_Delete(asked.approved);
+    cJSON_Delete(asked.hosts);
+    cJSON_Delete(asked.choices);
     cJSON_Delete(sources);
     return code;
 }
@@ -262,8 +292,8 @@ static const char *by_name_misuse(const cli_option *options) {
         return "--accept, --accept-rewrite, --accept-number and --accept-at are only meaningful with --name "
                "<[marketplace/]name>";
     }
-    if (is_given(&options[OPTION_CATALOG]) || is_given(&options[OPTION_PLUGIN])) {
-        return "--name installs from the marketplaces in the settings and takes no --catalog or --plugin";
+    if (is_given(&options[OPTION_CATALOG]) || is_given(&options[OPTION_PLUGIN]) || is_given(&options[OPTION_HOST])) {
+        return "--name installs from the marketplaces in the settings and takes no --catalog, --plugin or --host";
     }
     if (!is_given(&options[OPTION_APPLICATION])) {
         return "--name needs --application <id>, the registered application whose plugin folder the plugin is deployed into";
@@ -287,7 +317,10 @@ static int installs_by_name(const cli_option *options) {
 }
 
 int host_command_install(int count, char **arguments) {
-    cli_option options[OPTION_COUNT] = {{"catalog", NULL}, {"plugin", NULL}, {"application", NULL}, {"name", NULL}, {"accept", NULL}, {"accept-rewrite", NULL}, {"accept-number", NULL}, {"accept-at", NULL}, {"take-command", NULL}};
+    cli_option options[OPTION_COUNT] = {
+        {"catalog", NULL}, {"plugin", NULL},         {"application", NULL},   {"name", NULL},
+        {"accept", NULL},  {"accept-rewrite", NULL}, {"accept-number", NULL}, {"accept-at", NULL},
+        {"take-command", NULL}, {"host", NULL}};
     char *problem = NULL;
     int code = CLI_EXIT_DONE;
     if (!cli_parse_options(count, arguments, options, OPTION_COUNT, NULL, &problem)) {
