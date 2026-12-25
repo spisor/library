@@ -20,6 +20,7 @@ jobs:
   sanitized:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
+      timeout_minutes: 100
       toolchains: cmake
       runners: '["ubuntu-latest","macos-latest"]'
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
@@ -61,9 +62,9 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
 
   neutral:
-    uses: intisy/workflows/.github/workflows/neutral-core.yml@2cff5b6ff50ace20e2143018ae30b6351d8cb8cd
+    uses: intisy/workflows/.github/workflows/neutral-core.yml@8d541b061de56d8065952f8b975f619a4eec4ee1
     with:
-      commit: 2cff5b6ff50ace20e2143018ae30b6351d8cb8cd
+      commit: 8d541b061de56d8065952f8b975f619a4eec4ee1
 
   promote:
     needs: [test, sanitized, sanitized_memory, release, parity, neutral]
