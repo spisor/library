@@ -1338,8 +1338,10 @@ and `--host <id>`, as often as wanted, answers beforehand. Without a terminal th
 error with that flag, and the install still exits 0. `update` names none. A `--host` that names no native host of the
 catalog is a misuse, refused with those there are before anything is installed. With the host come its plugins, its
 libraries and its pages, and the record says for it where each of the libraries lies. The setting `interface` names the
-library that draws in place of the one in `pages`, and with `none` there is no such library. A plugin or a library that
-no catalog lists, or a `host.json` that is wrong, leaves the set in use as it is.
+library that draws in place of the one in `pages`, and with `none` there is no such library. A catalog does not say
+which of its libraries draw, so any of them is taken at its word, and one it lists no more leaves the host its own
+`pages`. A plugin or a library that no catalog lists, or a `host.json` that is wrong, leaves the set in use as it is,
+and a first install goes without that host.
 
 Nothing registers a native host yet: its commands are not put on the PATH and its plugins are not switched on.
 

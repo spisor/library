@@ -177,6 +177,12 @@ static int is_plugin(const runtime_install_run *run, const char *id) {
     return kind != NULL && strcmp(kind, "plugin") == 0;
 }
 
+void runtime_undraft(runtime_install_run *run, const char *id) {
+    cJSON_DeleteItemFromObjectCaseSensitive(member(run->draft, "items"), id);
+    cJSON_DeleteItemFromObjectCaseSensitive(member(run->draft, "hosts"), id);
+    cJSON_DeleteItemFromObjectCaseSensitive(run->stored, id);
+}
+
 int runtime_draft_boot(runtime_install_run *run, const char *host_id, const char *const *libraries, size_t count) {
     const char *version = runtime_active_version(run->draft, host_id);
     cJSON *names = version == NULL ? NULL : cJSON_CreateObject();

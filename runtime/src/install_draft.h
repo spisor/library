@@ -27,6 +27,9 @@ void runtime_end_draft(runtime_install_run *run);
 const char *runtime_install_drafted(runtime_install_run *run, const cJSON *target, const char *kind,
                                     int *out_of_memory);
 
+/** Takes id out of what this run stored and out of the draft, with what it boots. */
+void runtime_undraft(runtime_install_run *run, const char *id);
+
 /** Has host_id, when the draft holds it, boot those of the libraries that the draft holds. 0 when memory runs out. */
 int runtime_draft_boot(runtime_install_run *run, const char *host_id, const char *const *libraries, size_t count);
 
