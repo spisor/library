@@ -2,6 +2,13 @@
 
 #include <string.h>
 
+#include "allocation.h"
+#include "json_members.h"
+#include "json_service.h"
+#include "text_builder.h"
+
+#define LEFT_FIX "fix the cause and write the entry again, which puts these right too"
+
 /** Applies one change, keeping its sequence when it was recorded; 0 with *refusal set, or NULL for memory. */
 static int apply_one(runtime_changes_settling *settling, const cJSON *change, cJSON **refusal) {
     runtime_changes_outcome outcome =
@@ -23,10 +30,17 @@ static int apply_every(runtime_changes_settling *settling, cJSON **refusal) {
     return 1;
 }
 
+static int begin(runtime_changes_settling *settling, cJSON **refusal) {
+    runtime_changes_outcome outcome =
+        runtime_changes_begin(settling->state, settling->host, settling->changes, &settling->journal);
+    *refusal = runtime_changes_refusal(&outcome);
+    return outcome.answer == RUNTIME_CHANGES_UNNEEDED;
+}
+
 int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **refusal) {
     *refusal = NULL;
     settling->sequences = cJSON_CreateArray();
-    int is_started = settling->sequences != NULL && apply_every(settling, refusal) &&
+    int is_started = settling->sequences != NULL && begin(settling, refusal) && apply_every(settling, refusal) &&
                      (settling->root == NULL ||
                       runtime_find_entry_leftovers(settling->state, settling->host, settling->root, settling->changes,
                                                    &settling->leftovers));
@@ -36,12 +50,36 @@ int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **ref
     return is_started;
 }
 
+/** refusal, freed, saying also which of the entry's files stay written; NULL when memory runs out. */
+static cJSON *refusal_naming_the_rest(const runtime_changes_settling *settling, cJSON *refusal) {
+    cJSON *left = runtime_changes_left_by(settling->state, settling->host, &settling->journal);
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, runtime_json_text(refusal, "message"));
+    spisor_text_add(&text, "; what was written before that is taken back but for ");
+    const cJSON *path;
+    cJSON_ArrayForEach(path, left) {
+        spisor_text_add(&text, path == left->child ? "" : ", ");
+        spisor_text_add(&text, path->valuestring);
+    }
+    char *message = spisor_text_finish(&text);
+    cJSON *whole = left == NULL || message == NULL || refusal == NULL ? NULL : runtime_refusal(message, LEFT_FIX);
+    spisor_memory_release(message);
+    cJSON_Delete(left);
+    cJSON_Delete(refusal);
+    return whole;
+}
+
 void runtime_changes_settle_undo(runtime_changes_settling *settling, cJSON **refusal) {
     int out_of_memory = 0;
-    if (!runtime_changes_take_back(settling->state, settling->host, &settling->journal, &out_of_memory) &&
-        out_of_memory) {
+    if (runtime_changes_take_back(settling->state, settling->host, &settling->journal, &out_of_memory)) {
+        return;
+    }
+    if (out_of_memory) {
         cJSON_Delete(*refusal);
         *refusal = NULL;
+    } else if (*refusal != NULL) {
+        *refusal = refusal_naming_the_rest(settling, *refusal);
     }
 }
 

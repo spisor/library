@@ -80,22 +80,53 @@ runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const
                                                         runtime_changes_journal *journal);
 
 /**
+ * Begins a call that applies every one of changes, normal or not, through journal: the host's record of a file or
+ * folder the call asks for that is gone from the disk, also of a member of a JSON file that is gone, is dropped, so the
+ * call makes it anew. UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply answers, nothing then changed.
+ */
+runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
+                                              runtime_changes_journal *journal);
+
+/** What undoing a journal came to. Whatever stayed, the record never says more than what is on the disk. */
+typedef enum runtime_changes_undoing {
+    RUNTIME_CHANGES_UNDONE,
+    /** Something stayed, and the registration still records every change, a rewritten file with its new content. */
+    RUNTIME_CHANGES_STILL_RECORDED,
+    /** The registration is as before, but a rewritten file still has its new content. */
+    RUNTIME_CHANGES_REWRITTEN_ANEW
+} runtime_changes_undoing;
+
+/**
  * Undoes, newest first, every change journal kept, and writes the registration back as the call found it, allocating
- * nothing, under runtime_hosts_lock still held since the call's first apply: 1 when the call left nothing.
+ * nothing, under runtime_hosts_lock still held since the call's first apply.
  *
  * @implNote The sequences the undone changes took are handed out again, since no answer ever named them. It stops at
  * an undo that fails, and writes nothing back when one of the call's changes stayed on the disk unkept, since that
- * would drop the record of what stayed.
+ * would drop the record of what stayed. A rewritten file gets its earlier bytes only once the registration has its
+ * earlier digest: the other way round a stop in between would leave old bytes the record calls new, which nothing
+ * would ever write again.
  */
-int runtime_changes_undo_journal(const runtime_changes_journal *journal);
+runtime_changes_undoing runtime_changes_undo_journal(runtime_changes_journal *journal);
 
 /**
- * runtime_changes_undo_journal, and when that leaves something, every change journal kept reversed through its
+ * runtime_changes_undo_journal, and when changes are still recorded, every one journal kept reversed through its
  * record, which allocates: 1 when the call left nothing; *out_of_memory set when memory ran out, the rest then left
  * recorded. Defined in change_reversal.c.
  */
-int runtime_changes_take_back(const char *state, const char *host, const runtime_changes_journal *journal,
+int runtime_changes_take_back(const char *state, const char *host, runtime_changes_journal *journal,
                               int *out_of_memory);
+
+/**
+ * Has the registration trust no content of a file journal could not give its earlier bytes; 0 when memory runs out, the
+ * record then as before the call, so that only an apply asking for other content than that writes the file.
+ */
+int runtime_changes_distrust_rewritten(const char *state, const char *host, const runtime_changes_journal *journal);
+
+/** Whether journal kept a file the call rewrote. */
+int runtime_changes_has_rewritten(const runtime_changes_journal *journal);
+
+/** The paths of what runtime_changes_take_back left changed, an array of texts; NULL when memory runs out. */
+cJSON *runtime_changes_left_by(const char *state, const char *host, const runtime_changes_journal *journal);
 
 /** Releases what journal holds, the changes it kept staying as they are; it is empty again afterwards. */
 void runtime_changes_end_journal(runtime_changes_journal *journal);
