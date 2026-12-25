@@ -111,9 +111,46 @@ typedef struct runtime_changes_reverse_answer {
     void *storage;
 } runtime_changes_reverse_answer;
 
+/** One change of an entry. An element of an array, so it has no size; the change it points at carries its own. */
+typedef struct runtime_settled_change {
+    const runtime_change *change;
+} runtime_settled_change;
+
+/**
+ * The whole entry of the host `host` in an application: its `change_count` changes in the order they are made. `root`
+ * is the absolute folder that belongs to the entry alone, where what an earlier entry put and this one no longer names
+ * is taken back; NULL takes nothing back. First shape ends at `change_count`.
+ */
+typedef struct runtime_changes_settle_argument {
+    uint32_t size;
+    const char *state;
+    const char *host;
+    const char *root;
+    const runtime_settled_change *changes;
+    size_t change_count;
+} runtime_changes_settle_argument;
+
+/**
+ * A file or folder of an earlier entry that was not taken back: its path, why, and what to do about it, both ready to
+ * be shown. An element of an array, so it has no size.
+ */
+typedef struct runtime_change_left {
+    const char *path;
+    const char *reason;
+    const char *fix;
+} runtime_change_left;
+
+/** What of an earlier entry still lies beneath `root`. First shape ends at `storage`. */
+typedef struct runtime_changes_settle_answer {
+    uint32_t size;
+    const runtime_change_left *left;
+    size_t left_count;
+    void *storage;
+} runtime_changes_settle_answer;
+
 /**
  * The changes service. The answer arguments are required and the refusal may be NULL for none. First shape ends at
- * `release_refusal`.
+ * `release_refusal`; `settle` and its release are there when the size reaches them.
  *
  * @revision 1
  */
@@ -145,6 +182,23 @@ typedef struct runtime_changes_definition {
                              runtime_changes_reverse_answer *answer, spisor_refusal *refusal);
     void (*release_reverse_answer)(void *context, runtime_changes_reverse_answer *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
+    /**
+     * Makes an entry what `changes` say, under the registry lock from the first change to the last: each is applied as
+     * `apply` does, and either all of them stand or none, a file rewritten on the way getting its earlier bytes back.
+     * Then what the host recorded at or beneath `root` and no change names is taken back. What the user changed since,
+     * a folder holding such a file or one no record names, what lies behind a link and what is held open is left,
+     * named in the answer, stays recorded, and is looked at again by the next settle. The same entry again records
+     * nothing. A change the host already holds is not compared with the disk, as in `apply`.
+     *
+     * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, or a change
+     * without the fields its kind needs, nothing then changed; REFUSED when the host is not registered, its
+     * registration is not readable, or a change cannot be made or recorded, the entry then as it was;
+     * OUT_OF_MEMORY, the entry as it was, or, when it was taking back what is left over, as `changes` say with the
+     * rest still recorded.
+     */
+    spisor_status (*settle)(void *context, const runtime_changes_settle_argument *argument,
+                            runtime_changes_settle_answer *answer, spisor_refusal *refusal);
+    void (*release_settle_answer)(void *context, runtime_changes_settle_answer *answer);
 } runtime_changes_definition;
 
 /** The static runtime_changes_definition, living until the library is unloaded. */

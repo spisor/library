@@ -169,7 +169,7 @@ off the include path.
 | `log` | `include/runtime/log.h` | `write` |
 | `secrets` | `include/runtime/secrets.h` | `get`, `set`, `remove`, `clear`, `reconcile` |
 | `registry` | `include/runtime/registry.h` | `register_host`, `get`, `list`, `forget` |
-| `changes` | `include/runtime/changes.h` | `apply`, `reverse` |
+| `changes` | `include/runtime/changes.h` | `apply`, `reverse`, `settle` |
 | `commands` | `include/runtime/commands.h` | `request`, `rename`, `remove`, `add` |
 | `install` | `include/runtime/install.h` | `warnings`, `packages`, `plan`, `detect`, `entry`, `runtime`, `application`, `register_loader`, `by_id`, `ecosystem`, `plugins` |
 | `fetch` | `include/runtime/fetch.h` | `get` |
@@ -1004,6 +1004,12 @@ false`, and nothing is recorded, so a host may apply its changes on every start.
 for again with different content is rewritten in place under the same record (created again if it
 is gone, refused if a directory or link stands there) and answered the same way.
 
+`changes.settle` makes a host's whole entry in an application what a list of changes says: all of them stand or none
+does, a file rewritten on the way getting its earlier bytes back, and the registration its earlier content. It then
+takes back what the host recorded at or beneath `root`, the folder that belongs to the entry alone, and the list no
+longer names, and answers in `left` what stays there, with the reason and what to do: what the user changed, and what
+could not be deleted. Without a `root` nothing is taken back. An install writes a loader's entry through the same code.
+
 A `path-entry` puts `directory` on the user's PATH, or, with a `place`, on the PATH that folder stands for. On
 Windows it is one entry of the `Path` value under `HKCU\Environment`, read unexpanded and written back with its type
 (`REG_EXPAND_SZ` when the value is created), followed by a `WM_SETTINGCHANGE` broadcast; with a `place` it is one
@@ -1030,7 +1036,7 @@ each change, so an interrupted removal resumes where it stopped and reverses not
 2)` with its original final newline.
 
 Every read-modify-write of a registration (`registry.register_host`, `registry.forget`, `changes.apply`,
-and each step of `changes.reverse`, from its holder check to its store) holds one OS file lock on
+`changes.settle`, and each step of `changes.reverse`, from its holder check to its store) holds one OS file lock on
 `<state>/hosts/.lock`, so two hosts racing on a shared line or directory, or a host registering while
 another call records its change, never lose or orphan anything. The OS releases the lock when a
 process exits, so a crash never leaves it held. A `commands` call holds it once for the whole call

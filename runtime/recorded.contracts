@@ -688,6 +688,14 @@ operation runtime_changes_definition release_reverse_answer nothing
 operation runtime_changes_definition release_refusal nothing
   parameter context context input none - - -
   parameter refusal pointer refusal struct spisor_refusal - -
+operation runtime_changes_definition settle status
+  parameter context context input none - - -
+  parameter argument pointer input struct runtime_changes_settle_argument - -
+  parameter answer pointer answer struct runtime_changes_settle_answer - release_settle_answer
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+operation runtime_changes_definition release_settle_answer nothing
+  parameter context context input none - - -
+  parameter answer pointer answer struct runtime_changes_settle_answer - -
 struct runtime_changes_definition spisor_refusal sized 4
   member size u32 none - - -
   member detail text none - - -
@@ -732,6 +740,24 @@ struct runtime_changes_definition runtime_changes_reverse_answer sized 5
   member reversed u64 none - - -
   member drifted array struct runtime_change_drift drifted_count -
   member drifted_count size none - - -
+  member storage storage none - - -
+struct runtime_changes_definition runtime_settled_change unsized 0
+  member change pointer struct runtime_change - -
+struct runtime_changes_definition runtime_changes_settle_argument sized 6
+  member size u32 none - - -
+  member state text none - - -
+  member host text none - - -
+  member root text none - - -
+  member changes array struct runtime_settled_change change_count -
+  member change_count size none - - -
+struct runtime_changes_definition runtime_change_left unsized 0
+  member path text none - - -
+  member reason text none - - -
+  member fix text none - - -
+struct runtime_changes_definition runtime_changes_settle_answer sized 4
+  member size u32 none - - -
+  member left array struct runtime_change_left left_count -
+  member left_count size none - - -
   member storage storage none - - -
 struct runtime_changes_definition runtime_changes_definition sized 2
   member size u32 none - - -
@@ -3390,4 +3416,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3392
+end 3418

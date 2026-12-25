@@ -37,7 +37,8 @@ target_compile_definitions(runtime_objects_config_test_hooks PRIVATE SPISOR_CONF
 spisor_strict_warnings(runtime_objects_config_test_hooks)
 set_target_properties(runtime_objects_config_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_change_reversal_sources src/change_reversal.c src/changes_definition.c)
+set(runtime_change_reversal_sources src/change_reversal.c src/changes_definition.c src/changes_settle.c
+    src/entry_leftovers.c)
 add_library(runtime_change_reversal OBJECT ${runtime_change_reversal_sources})
 target_link_libraries(runtime_change_reversal PUBLIC runtime_objects)
 target_include_directories(runtime_change_reversal PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -269,7 +270,7 @@ set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIB
 spisor_strict_warnings(runtime_ui)
 
 set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
-    src/entry_leftovers.c src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
+    src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
     src/install_required.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c

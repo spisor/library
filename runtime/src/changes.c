@@ -19,6 +19,7 @@
 
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
+#define NO_SEQUENCE (-1.0)
 
 typedef enum undo_kind {
     UNDO_BY_REVERSAL,
@@ -823,40 +824,78 @@ static void apply_with_children(apply_session *session, const cJSON *children) {
     discard_prepared(&prepared);
 }
 
-/**
- * @implNote The file is written before its new digest is stored, so a crash in between leaves the old
- * digest, and the next apply with the same content writes the same bytes again.
- */
-static void rewrite_own_file(apply_session *session, cJSON *own) {
+/** Keeps the undo of a rewrite, whose record is no change of the call's and so is never reversed with it. */
+static void keep_rewrite(runtime_changes_journal *journal, const cJSON *own, prepared_undo *undo) {
+    keep_undo(journal, own, undo, 0);
+    if (journal != NULL) {
+        journal->sequences[journal->count - 1] = NO_SEQUENCE;
+    }
+}
+
+/** Rewrites the file own records and stores its new digest, or puts back what undo holds: whether both were done. */
+static int rewritten_prepared(apply_session *session, cJSON *own, const prepared_undo *undo) {
     runtime_change_note note = {""};
     runtime_change_step step = runtime_change_rewrite(session->change, own, &note);
     if (step != RUNTIME_CHANGE_DONE) {
         conclude_step(session, step, note.detail);
-    } else if (stored(session)) {
-        conclude_held_already(session, own);
+        return 0;
     }
+    if (!stored(session)) {
+        if (!is_undone_as_prepared(undo)) {
+            journal_left_a_change(session->journal);
+        }
+        return 0;
+    }
+    conclude_held_already(session, own);
+    return 1;
 }
 
-/** Removes what a replace set aside for a running image of the file own records, once that image has exited. */
-static void remove_set_aside(const cJSON *own) {
+/**
+ * @implNote The file is written before its new digest is stored, so a crash in between leaves the old
+ * digest, and the next apply with the same content writes the same bytes again. A file that cannot be read is
+ * rewritten without an undo.
+ */
+static void rewrite_own_file(apply_session *session, cJSON *own) {
+    prepared_undo undo;
+    memset(&undo, 0, sizeof undo);
+    spisor_status prepared = prepare_file_undo(runtime_json_text(own, "path"), UNDO_BY_RESTORING_FILE, &undo);
+    if (prepared == SPISOR_OUT_OF_MEMORY || !journal_has_room(session->journal, 1)) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else if (rewritten_prepared(session, own, &undo)) {
+        if (prepared == SPISOR_OK) {
+            keep_rewrite(session->journal, own, &undo);
+        } else {
+            journal_left_a_change(session->journal);
+        }
+    }
+    release_undo(&undo);
+}
+
+/** Removes what a replace set aside for a running image own records, once it has exited; 0 when memory runs out. */
+static int remove_set_aside(const cJSON *own) {
     const cJSON *kind = cJSON_GetObjectItemCaseSensitive(own, "kind");
     const cJSON *path = cJSON_GetObjectItemCaseSensitive(own, "path");
-    if (cJSON_IsString(kind) && strcmp(kind->valuestring, "file") == 0 && cJSON_IsString(path)) {
-        spisor_remove_set_aside(path->valuestring);
+    int is_file = cJSON_IsString(kind) && strcmp(kind->valuestring, "file") == 0 && cJSON_IsString(path);
+    return !is_file || spisor_remove_set_aside(path->valuestring) >= 0;
+}
+
+/** Answers a change the host already holds, rewriting its file first when it asks for other content. */
+static void apply_held_already(apply_session *session, cJSON *own) {
+    int out_of_memory = !remove_set_aside(own);
+    int is_new_content = !out_of_memory && runtime_change_asks_new_content(own, session->change, &out_of_memory);
+    if (out_of_memory) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else if (is_new_content) {
+        rewrite_own_file(session, own);
+    } else {
+        conclude_held_already(session, own);
     }
 }
 
 static void apply_single(apply_session *session) {
     cJSON *own = own_record_of(session->registration, session->change);
     if (own != NULL) {
-        remove_set_aside(own);
-    }
-    if (own != NULL && runtime_change_asks_new_content(own, session->change)) {
-        rewrite_own_file(session, own);
-        return;
-    }
-    if (own != NULL) {
-        conclude_held_already(session, own);
+        apply_held_already(session, own);
         return;
     }
     runtime_changes_holders holders =
