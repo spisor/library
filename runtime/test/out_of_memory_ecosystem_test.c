@@ -66,6 +66,13 @@ static void prepare_native_hosts(install_base *base) {
     write_catalog(base);
 }
 
+/** The same, with a plugin Quill's host requires listed nowhere, so that the host is refused and the rest installed. */
+static void prepare_refused_host(install_base *base) {
+    prepare_native_hosts(base);
+    cJSON_DeleteItemFromObjectCaseSensitive(base->items, "quill-notes");
+    write_catalog(base);
+}
+
 /** What the test prepares and asks for: the ecosystem, or with the word native a chosen native host and its command. */
 typedef struct asked_case {
     void (*prepare)(install_base *base);
@@ -74,12 +81,14 @@ typedef struct asked_case {
     size_t approved_count;
     size_t chosen_count;
     size_t offered_count;
+    size_t unavailable_count;
 } asked_case;
 
 static const char *const APPROVED_COMMANDS[1] = {"quill"};
 static const char *const CHOSEN_HOSTS[1] = {"quill-loader"};
-static const asked_case ECOSYSTEM_CASE = {prepare_ecosystem, 2, 1, 0, 0, 0};
-static const asked_case NATIVE_CASE = {prepare_native_hosts, 0, 0, 1, 1, 1};
+static const asked_case ECOSYSTEM_CASE = {prepare_ecosystem, 2, 1, 0, 0, 0, 0};
+static const asked_case NATIVE_CASE = {prepare_native_hosts, 0, 0, 1, 1, 1, 0};
+static const asked_case REFUSED_CASE = {prepare_refused_host, 0, 0, 1, 1, 1, 1};
 static const asked_case *asked = &ECOSYSTEM_CASE;
 
 /** Empties every place an install writes, keeping the catalog and PATH, so each attempt starts as the first did. */
@@ -137,7 +146,7 @@ static spisor_status install_from(const install_base *base, const char *index_na
     runtime_install_host_choice hosts = {CHOSEN_HOSTS, asked->chosen_count, NULL, 0};
     spisor_status status = runtime_install_ecosystem_with_hosts(&argument, &hosts, &answer, &refusal);
     CHECK(hosts.offered_count == (status == SPISOR_OK ? asked->offered_count : 0));
-    CHECK(status != SPISOR_OK || answer.unavailable_count == 0);
+    CHECK(status != SPISOR_OK || answer.unavailable_count == asked->unavailable_count);
     status = empty_unless_answered(status, &answer, sizeof answer);
     snprintf(refused_detail, sizeof refused_detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
     install->release_ecosystem_answer(install->context, &answer);
@@ -444,5 +453,9 @@ int main(int argc, char **argv) {
         every_refused_ecosystem_failure();
     }
     every_ecosystem_failure(first == 0 ? 1 : first, last);
+    if (asked == &NATIVE_CASE) {
+        asked = &REFUSED_CASE;
+        every_ecosystem_failure(first == 0 ? 1 : first, last);
+    }
     return check_summary("out_of_memory_ecosystem_test");
 }
