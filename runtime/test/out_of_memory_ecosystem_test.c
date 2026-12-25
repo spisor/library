@@ -73,7 +73,10 @@ static void prepare_refused_host(install_base *base) {
     write_catalog(base);
 }
 
-/** What the test prepares and asks for: the ecosystem, or with the word native a chosen native host and its command. */
+/**
+ * What the test prepares and asks for: the ecosystem, or with the word native a chosen native host and its command. A
+ * repeat that is refused a host again completes nothing, since a set in use by then stays as it is.
+ */
 typedef struct asked_case {
     void (*prepare)(install_base *base);
     size_t default_count;
@@ -82,13 +85,14 @@ typedef struct asked_case {
     size_t chosen_count;
     size_t offered_count;
     size_t unavailable_count;
+    int is_repeatable;
 } asked_case;
 
 static const char *const APPROVED_COMMANDS[1] = {"quill"};
 static const char *const CHOSEN_HOSTS[1] = {"quill-loader"};
-static const asked_case ECOSYSTEM_CASE = {prepare_ecosystem, 2, 1, 0, 0, 0, 0};
-static const asked_case NATIVE_CASE = {prepare_native_hosts, 0, 0, 1, 1, 1, 0};
-static const asked_case REFUSED_CASE = {prepare_refused_host, 0, 0, 1, 1, 1, 1};
+static const asked_case ECOSYSTEM_CASE = {prepare_ecosystem, 2, 1, 0, 0, 0, 0, 1};
+static const asked_case NATIVE_CASE = {prepare_native_hosts, 0, 0, 1, 1, 1, 0, 1};
+static const asked_case REFUSED_CASE = {prepare_refused_host, 0, 0, 1, 1, 1, 1, 0};
 static const asked_case *asked = &ECOSYSTEM_CASE;
 
 /** Empties every place an install writes, keeping the catalog and PATH, so each attempt starts as the first did. */
@@ -350,7 +354,7 @@ static int fails_as_promised(const install_base *base, const cJSON *clean, uint6
     int kept = fail_once(base, attempt, &status);
     if (kept && status == SPISOR_OK) {
         kept = matches_clean(base, clean, "ecosystem's OK answer", attempt);
-    } else if (kept && attempt % REPEAT_EVERY == 0) {
+    } else if (kept && asked->is_repeatable && attempt % REPEAT_EVERY == 0) {
         kept = repeats_cleanly(base, clean, attempt);
     }
     return kept;
