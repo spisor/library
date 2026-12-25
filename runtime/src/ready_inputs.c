@@ -4,7 +4,7 @@
 
 #include "action_inputs.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "json_members.h"
 
 static int is_of_type(const cJSON *declaration, const char *wanted) {
@@ -27,8 +27,8 @@ static cJSON *choice_refusal(const cJSON *declaration, const char *text) {
     char *offered = cJSON_PrintUnformatted(choices);
     const char *parts[4] = {"the input ", declaration->string, " cannot be ", text};
     const char *fix_parts[2] = {"give it one of ", offered};
-    char *fix = offered == NULL ? NULL : runtime_cache_text(fix_parts, 2);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 4, fix);
+    char *fix = offered == NULL ? NULL : spisor_joined_text(fix_parts, 2);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 4, fix);
     spisor_memory_release(fix);
     cJSON_free(offered);
     return refusal;

@@ -7,7 +7,7 @@
  */
 
 #include "session/session_world.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 
 #define ONE_LAYER "[\"" CONSUMER "\", \"" OWN_PROVIDER "\"]"
 #define TWO_LAYERS "[\"" CONSUMER "\", \"" PROVIDER "\"]"
@@ -65,7 +65,7 @@ static char *records_of(const host_world *world, const char *identity) {
     char *ready = text_in(world->base.state, name);
     char *wire = text_in(world->base.state, "wire/" LOADER_ID ".json");
     const char *parts[3] = {ready == NULL ? "(none)" : ready, "\n", wire == NULL ? "(none)" : wire};
-    char *joined = runtime_cache_text(parts, 3);
+    char *joined = spisor_joined_text(parts, 3);
     spisor_memory_release(wire);
     spisor_memory_release(ready);
     return joined;

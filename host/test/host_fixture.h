@@ -79,7 +79,7 @@ static inline wchar_t *program_line(const char *executable, const cJSON *argumen
     line[used++] = L'"';
     for (const cJSON *argument = arguments->child; argument != NULL; argument = argument->next) {
         wchar_t *wide = wide_of(argument->valuestring);
-        used = runtime_append_quoted_argument(line, used, wide);
+        used = spisor_append_quoted_argument(line, used, wide);
         spisor_memory_release(wide);
     }
     line[used] = 0;

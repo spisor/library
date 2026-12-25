@@ -20,7 +20,10 @@ spisor_add_naula()
 set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.c
     src/windows_file.c src/prepared_undo.c src/lock.c src/mutex.c src/json_write.c src/json_file.c src/refusal.c
     src/value.c src/value_block.c src/json_value.c src/entry_order.c src/json_allocation.c src/definition.c
-    src/model_map.c src/setting_shape.c)
+    src/model_map.c src/setting_shape.c src/refusal_json.c src/text_builder.c)
+if(WIN32)
+    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_process.c)
+endif()
 add_library(spisor_library STATIC ${spisor_library_sources})
 target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>
     $<TARGET_PROPERTY:download,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -67,7 +70,7 @@ spisor_strict_warnings(spisor_allocator_counting)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/link_graph.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/allocation_check.cmake)
 spisor_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/host/src ${CMAKE_CURRENT_SOURCE_DIR}/host/bundle)
+    ${CMAKE_CURRENT_SOURCE_DIR}/host/src ${CMAKE_CURRENT_SOURCE_DIR}/host/bundle ${CMAKE_CURRENT_SOURCE_DIR}/cli)
 add_subdirectory(testing)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -78,14 +81,18 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(SPISOR_WEIVEL_TYPESCRIPT_DIR "${CMAKE_SOURCE_DIR}/siblings/typescript" CACHE PATH
         "weivel/typescript at the commit repo.json pins")
     add_subdirectory(test)
+    add_subdirectory(cli)
     add_subdirectory(runtime)
     add_subdirectory(host)
 elseif(SPISOR_HOST_PROOF_KIT)
     # A plugin repo proving itself through the real host: runtime and the host without their tests, and the kit
     # host/test/kit builds, which spisor_add_host_proof runs a proof on.
     spisor_add_weivel()
+    add_subdirectory(cli)
     add_subdirectory(runtime)
     add_subdirectory(host)
+else()
+    add_subdirectory(cli EXCLUDE_FROM_ALL)
 endif()
 
 spisor_refuse_test_only_links("${CMAKE_CURRENT_SOURCE_DIR}")

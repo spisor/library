@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "file_times.h"
 #include "host_path.h"
 #include "host_references.h"
@@ -137,7 +137,7 @@ int runtime_write_session_wire(const runtime_session_place *place, const cJSON *
                                                                : SPISOR_REFUSED;
     if (status == SPISOR_REFUSED) {
         const char *parts[2] = {"the session's wire record could not be written at ", path};
-        *refusal = runtime_cache_refusal(parts, 2, RECORD_FIX);
+        *refusal = spisor_refusal_json(parts, 2, RECORD_FIX);
     }
     spisor_memory_release(folder);
     spisor_memory_release(path);

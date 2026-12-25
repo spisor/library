@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "monotonic_clock.h"
 #include "process_alive.h"
 #include "write_all.h"
@@ -36,7 +36,7 @@ extern char **environ;
 
 static char *problem_of(const char *executable, const char *reason) {
     const char *parts[4] = {"the background host could not be started from ", executable, ": ", reason};
-    return runtime_cache_text(parts, 4);
+    return spisor_joined_text(parts, 4);
 }
 
 static size_t text_count(const cJSON *list) {
@@ -62,7 +62,7 @@ typedef struct windows_start {
 } windows_start;
 
 static void free_windows_start(windows_start *prepared) {
-    runtime_windows_free_handle_list(prepared->attributes);
+    spisor_windows_free_handle_list(prepared->attributes);
     if (prepared->null != INVALID_HANDLE_VALUE) {
         CloseHandle(prepared->null);
     }
@@ -74,12 +74,12 @@ static void free_windows_start(windows_start *prepared) {
 
 static int prepare_windows_start(const runtime_detached_start *start, windows_start *prepared) {
     memset(prepared, 0, sizeof *prepared);
-    prepared->null = runtime_windows_null_device();
+    prepared->null = spisor_windows_null_device();
     prepared->application = spisor_wide_path(start->executable);
-    prepared->line = runtime_windows_command_line(start->executable, start->arguments);
-    prepared->environment = start->environment == NULL ? NULL : runtime_windows_environment_block(start->environment);
+    prepared->line = spisor_windows_command_line(start->executable, start->arguments);
+    prepared->environment = start->environment == NULL ? NULL : spisor_windows_environment_block(start->environment);
     prepared->directory = spisor_wide_path(start->directory);
-    prepared->attributes = prepared->null == INVALID_HANDLE_VALUE ? NULL : runtime_windows_handle_list(&prepared->null, 1);
+    prepared->attributes = prepared->null == INVALID_HANDLE_VALUE ? NULL : spisor_windows_handle_list(&prepared->null, 1);
     return prepared->application != NULL && prepared->line != NULL && prepared->directory != NULL &&
            prepared->attributes != NULL && (start->environment == NULL || prepared->environment != NULL);
 }
@@ -110,7 +110,7 @@ static int create_process(windows_start *prepared, DWORD flags, PROCESS_INFORMAT
     startup.StartupInfo.hStdOutput = prepared->null;
     startup.StartupInfo.hStdError = prepared->null;
     startup.lpAttributeList = prepared->attributes;
-    return runtime_windows_create_process(prepared->application, prepared->line, TRUE, flags, prepared->environment,
+    return spisor_windows_create_process(prepared->application, prepared->line, TRUE, flags, prepared->environment,
                                           prepared->directory, &startup.StartupInfo, information);
 }
 
@@ -198,12 +198,12 @@ static char **argument_list(const char *executable, const cJSON *arguments) {
     size_t count = text_count(arguments);
     char **list = spisor_memory_allocate_zeroed(count + 2, sizeof *list);
     const char *parts[1] = {executable};
-    int built = list != NULL && (list[0] = runtime_cache_text(parts, 1)) != NULL;
+    int built = list != NULL && (list[0] = spisor_joined_text(parts, 1)) != NULL;
     size_t index = 1;
     for (const cJSON *argument = arguments == NULL ? NULL : arguments->child; built && argument != NULL;
          argument = argument->next) {
         const char *value[1] = {argument->valuestring};
-        built = (list[index++] = runtime_cache_text(value, 1)) != NULL;
+        built = (list[index++] = spisor_joined_text(value, 1)) != NULL;
     }
     if (!built) {
         free_list(list, count + 1);
@@ -219,7 +219,7 @@ static char **environment_list(const cJSON *environment) {
     size_t index = 0;
     for (const cJSON *variable = built ? environment->child : NULL; built && variable != NULL; variable = variable->next) {
         const char *parts[3] = {variable->string, "=", variable->valuestring};
-        built = (list[index++] = runtime_cache_text(parts, 3)) != NULL;
+        built = (list[index++] = spisor_joined_text(parts, 3)) != NULL;
     }
     if (!built) {
         free_list(list, count);
@@ -253,7 +253,7 @@ static int close_on_exec_pipe(int ends[2]) {
 static int readable_before(int descriptor, double deadline) {
     struct pollfd waiting = {descriptor, POLLIN, 0};
     for (;;) {
-        double left = deadline - runtime_monotonic_milliseconds();
+        double left = deadline - spisor_monotonic_milliseconds();
         if (left <= 0) {
             return 0;
         }
@@ -271,7 +271,7 @@ static int readable_before(int descriptor, double deadline) {
 static size_t read_all(int descriptor, void *bytes, size_t length) {
     char *cursor = bytes;
     size_t got = 0;
-    double deadline = runtime_monotonic_milliseconds() + HANDBACK_MILLISECONDS;
+    double deadline = spisor_monotonic_milliseconds() + HANDBACK_MILLISECONDS;
     while (got < length && readable_before(descriptor, deadline)) {
         ssize_t read_now = read(descriptor, cursor + got, length - got);
         if (read_now == 0 || (read_now < 0 && errno != EINTR)) {
@@ -324,7 +324,7 @@ static void become_host(const char *directory, char **arguments, char **environm
         execve(arguments[0], arguments, environment);
     }
     int error = errno;
-    runtime_write_all(failure, &error, sizeof error);
+    spisor_write_all(failure, &error, sizeof error);
     _exit(127);
 }
 
@@ -337,7 +337,7 @@ static void start_in_new_session(const char *directory, char **arguments, char *
         become_host(directory, arguments, environment, go, failure);
     }
     if (host > 0) {
-        runtime_write_all(pid_end, &host, sizeof host);
+        spisor_write_all(pid_end, &host, sizeof host);
     }
     _exit(host > 0 ? 0 : 1);
 }
@@ -463,7 +463,7 @@ int runtime_release_detached(runtime_detached_host *host, char **problem) {
     const char go = GO;
     int error = 0;
     *problem = NULL;
-    runtime_write_all(host->go, &go, 1);
+    spisor_write_all(host->go, &go, 1);
     close_end(&host->go);
     int failed = read_all(host->failure, &error, sizeof error) == sizeof error;
     close_end(&host->failure);

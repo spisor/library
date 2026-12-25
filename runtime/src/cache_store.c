@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "prepared_undo.h"
 #include "json_service.h"
 #include "runtime/fetch.h"
@@ -59,7 +59,7 @@ static cJSON *wrong_length(const file_reference *reference, uint64_t served) {
     snprintf(size_text, sizeof size_text, "%" PRIu64, reference->size);
     const char *parts[7] = {reference->url, " served ", served_text, " bytes, but the catalog says ", size_text,
                             " with SHA-256 ", reference->sha256};
-    return runtime_cache_refusal(parts, 7, CORRUPT_FILE_FIX);
+    return spisor_refusal_json(parts, 7, CORRUPT_FILE_FIX);
 }
 
 static runtime_cache_stored settle(spisor_status status, const runtime_fetch_get_answer *answer,

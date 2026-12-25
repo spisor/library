@@ -2,6 +2,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 
+#include "cli/output.h"
 #include "host_fixture.h"
 #include "terminal_run.h"
 
@@ -76,7 +77,7 @@ static void without_a_terminal_it_refuses_and_says_to_run_it_in_one(void) {
     program run;
     install_ui_world(&world, "no-terminal", interfaces, NULL);
     for (int with_loader = 0; with_loader < 2; with_loader++) {
-        CHECK(run_ui(&world, &run, with_loader ? loader : NULL) == HOST_EXIT_REFUSED);
+        CHECK(run_ui(&world, &run, with_loader ? loader : NULL) == CLI_EXIT_REFUSED);
         expect_contains(run.err, "the interface needs a terminal to be shown in", "why it refuses");
         expect_contains(run.err, "fix: run the command again in a terminal", "what to do");
         program_free(&run);
@@ -91,7 +92,7 @@ static void a_loader_s_interface_is_started_with_its_id(void) {
     program run;
     long pid = 0;
     install_ui_world(&world, "loader", interfaces, NULL);
-    CHECK(run_ui_in_a_terminal(&world, &run, LOADER_ID, &pid) == HOST_EXIT_DONE);
+    CHECK(run_ui_in_a_terminal(&world, &run, LOADER_ID, &pid) == CLI_EXIT_DONE);
     expect_interface_arguments(&world, "[\"ui\", \"<runtime binary>\", \"" LOADER_ID "\"]", "a loader's interface");
     program_free(&run);
     finish_world(&world);
@@ -129,7 +130,7 @@ static void the_interface_the_setting_chooses_starts_when_the_catalog_lists_two(
     program run;
     long pid = 0;
     install_ui_world(&world, "chosen", interfaces, OTHER_INTERFACE_ID);
-    CHECK(run_ui_in_a_terminal(&world, &run, NULL, &pid) == HOST_EXIT_DONE);
+    CHECK(run_ui_in_a_terminal(&world, &run, NULL, &pid) == CLI_EXIT_DONE);
     expect_interface_arguments(&world, "[\"ui\", \"<runtime binary>\"]", "the chosen interface");
     program_free(&run);
     finish_world(&world);
@@ -137,7 +138,7 @@ static void the_interface_the_setting_chooses_starts_when_the_catalog_lists_two(
 
 static void expect_refused_with(const program *run, int code, const char *message_part, const char *fix_part,
                                 const char *label) {
-    if (code != HOST_EXIT_REFUSED) {
+    if (code != CLI_EXIT_REFUSED) {
         fprintf(stderr, "%s: exited %d, expected a refusal\n", label, code);
         check_failures++;
     }
@@ -187,13 +188,13 @@ static void an_argument_it_does_not_take_is_a_misuse(void) {
     program run;
     install_ui_world(&world, "misuse", interfaces, NULL);
     const char *arguments[] = {LOADER_ID, "--tabs", NULL};
-    CHECK(run_ui(&world, &run, arguments) == HOST_EXIT_MISUSED);
+    CHECK(run_ui(&world, &run, arguments) == CLI_EXIT_MISUSED);
     program_free(&run);
     const char *window[] = {"--window", NULL};
-    CHECK(run_ui(&world, &run, window) == HOST_EXIT_MISUSED);
+    CHECK(run_ui(&world, &run, window) == CLI_EXIT_MISUSED);
     program_free(&run);
     const char *two_loaders[] = {LOADER_ID, LOADER_ID, NULL};
-    CHECK(run_ui(&world, &run, two_loaders) == HOST_EXIT_MISUSED);
+    CHECK(run_ui(&world, &run, two_loaders) == CLI_EXIT_MISUSED);
     program_free(&run);
     CHECK(application_start(&world, "ui") == NULL);
     finish_world(&world);

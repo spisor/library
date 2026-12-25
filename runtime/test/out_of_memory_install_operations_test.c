@@ -11,7 +11,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "cache_marker.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "child_process.h"
 #include "known_process.h"
 #include "definition_fixture.h"
@@ -102,7 +102,7 @@ static char *place_binary(const char *directory) {
     CHECK(chmod(path, 0755) == 0);
     spisor_memory_release(path);
 #endif
-    return runtime_catalog_copy(directory);
+    return spisor_copy_text(directory);
 }
 
 static cJSON *loader_identity(const char *home) {
@@ -281,7 +281,7 @@ static void prepare_path_application(void) {
 
 static void prepare_fake_application(void) {
     start_install_base(&base, "operations", "fake-application");
-    path_directory = runtime_catalog_copy(base.path);
+    path_directory = spisor_copy_text(base.path);
     install_claude("{\"fake\": \"claude-pkg\"}", "{\"claude\": \"fake\"}");
 }
 
@@ -424,7 +424,7 @@ static char *system_tar(void) {
     narrow[written > 0 ? written : 0] = 0;
     return runtime_joined(narrow, "tar.exe");
 #else
-    return runtime_catalog_copy(spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT ? "/usr/bin/tar" : "/bin/tar");
+    return spisor_copy_text(spisor_probe_file("/usr/bin/tar") == SPISOR_FILE_PRESENT ? "/usr/bin/tar" : "/bin/tar");
 #endif
 }
 

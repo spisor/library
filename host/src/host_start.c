@@ -1,4 +1,5 @@
 #include "host_start.h"
+#include "cli/refusal.h"
 #include "allocation.h"
 
 #include "host_definition.h"
@@ -30,7 +31,7 @@ cJSON *host_start_of(const host_context *context, const char *id, const char *co
     cJSON *start = arguments == NULL ? NULL : runtime_entry_start(&request, refusal);
     if (registration != NULL && !cJSON_IsObject(recorded)) {
         const char *parts[3] = {"the background host ", id, " records no start, so it cannot be started"};
-        *refusal = host_refusal_of(parts, 3, HOST_REINSTALL_FIX);
+        *refusal = cli_refusal(parts, 3, HOST_REINSTALL_FIX);
     }
     cJSON_Delete(arguments);
     cJSON_Delete(registration);

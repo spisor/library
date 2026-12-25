@@ -9,7 +9,7 @@
 
 #include "alive_stamp.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "host_references.h"
 #include "json_service.h"
@@ -56,7 +56,7 @@ char *runtime_holders_path(const char *state, const char *host_id, const char *e
     }
     const char *parts[2] = {json, extension};
     json[strlen(json) - strlen(RUNTIME_JSON_EXTENSION)] = 0;
-    char *path = runtime_cache_text(parts, 2);
+    char *path = spisor_joined_text(parts, 2);
     spisor_memory_release(json);
     return path;
 }
@@ -181,7 +181,7 @@ static char *record_text(const runtime_holders_record *record) {
     char *compact = object == NULL ? NULL : cJSON_PrintUnformatted(object);
     cJSON_Delete(object);
     const char *parts[2] = {compact, "\n"};
-    char *text = compact == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *text = compact == NULL ? NULL : spisor_joined_text(parts, 2);
     cJSON_free(compact);
     return text;
 }

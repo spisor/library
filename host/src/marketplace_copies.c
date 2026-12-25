@@ -1,11 +1,13 @@
 #include "marketplace_copies.h"
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "allocation.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "host_definition.h"
 #include "host_output.h"
@@ -20,13 +22,13 @@
 #define COPY_FILE "copy.json"
 
 static void print_note(const char *subject, const char *detail) {
-    char *safe_subject = host_printable(subject == NULL ? "" : subject);
-    char *safe_detail = host_printable(detail == NULL ? "" : detail);
-    host_write(1, "skipped ");
-    host_write(1, safe_subject == NULL ? "" : safe_subject);
-    host_write(1, ": ");
-    host_write(1, safe_detail == NULL ? "" : safe_detail);
-    host_write(1, "\n");
+    char *safe_subject = cli_printable(subject == NULL ? "" : subject);
+    char *safe_detail = cli_printable(detail == NULL ? "" : detail);
+    cli_write(1, "skipped ");
+    cli_write(1, safe_subject == NULL ? "" : safe_subject);
+    cli_write(1, ": ");
+    cli_write(1, safe_detail == NULL ? "" : safe_detail);
+    cli_write(1, "\n");
     spisor_memory_release(safe_detail);
     spisor_memory_release(safe_subject);
 }
@@ -40,19 +42,19 @@ static void print_skipped_entries(const runtime_marketplace_sources_answer *sour
 }
 
 static void print_source_refusal(const char *source_id, const cJSON *refusal) {
-    char *safe_id = host_printable(source_id);
-    host_write(1, "marketplace ");
-    host_write(1, safe_id == NULL ? "" : safe_id);
-    host_write(1, " could not be read, so its names are not searched: ");
-    host_print_refusal_printably(refusal);
+    char *safe_id = cli_printable(source_id);
+    cli_write(1, "marketplace ");
+    cli_write(1, safe_id == NULL ? "" : safe_id);
+    cli_write(1, " could not be read, so its names are not searched: ");
+    cli_print_refusal_printably(refusal);
     spisor_memory_release(safe_id);
 }
 
 static void print_provider_note(const runtime_marketplace_source *source) {
     const char *parts[3] = {"it names the provider ", source->provider, ", which only a plugin can ask for a copy"};
-    char *detail = runtime_cache_text(parts, 3);
+    char *detail = spisor_joined_text(parts, 3);
     const char *subject_parts[2] = {"marketplace ", source->id};
-    char *subject = runtime_cache_text(subject_parts, 2);
+    char *subject = spisor_joined_text(subject_parts, 2);
     print_note(subject, detail);
     spisor_memory_release(subject);
     spisor_memory_release(detail);
@@ -112,7 +114,7 @@ static int fetch_copy(const host_context *context, const runtime_marketplace_sou
         runtime_remove_tree(folder);
     } else if (destination != NULL) {
         const char *parts[2] = {"a folder to fetch into could not be made at ", folder};
-        *refusal = host_refusal_of(parts, 2, "check that the cache place can be written");
+        *refusal = cli_refusal(parts, 2, "check that the cache place can be written");
     }
     spisor_memory_release(destination);
     spisor_memory_release(folder);

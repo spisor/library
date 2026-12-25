@@ -1336,7 +1336,7 @@ What a loader's commands run is `spisor-host open <loader> [words]`. Without a w
 over that loader; when the interface ends with the exit code 90 (`RUNTIME_INTERFACE_START_EXIT`), which is how it says
 that the user chose to start the application, the application runs in the same terminal and its exit code is the
 command's. An interface that was killed left the terminal as it drew on it, so `open` puts that back as it was
-(`host/src/terminal_state.h`). With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
+(`cli/terminal_state.h`). With words, `open` is `launch`: the application gets them unchanged, with everything the loader gives it. Two
 words are read here first: `--` hands everything after it to the application, and a word of the loader's
 `pathCommands.words` belongs to the loader, followed by nothing, by `providers`, `accounts`, `models` or `settings` to
 open the interface there, or by `action <plugin> <action> ...`. Without a terminal, in a script, in a pipe or in CI, a
@@ -1392,6 +1392,15 @@ warning, and an install whose places the cache showed no record of before prints
 what was installed, naula's verdict on every home among it, is printed, then what `install.warnings` finds the plugin
 depends on by a name. Everything printed that came from a source, a copy or a refusal is printed with its control characters
 escaped; the command takes no `--catalog` or `--plugin`.
+
+## The command line library
+
+`cli/` holds what a program written in C needs for its command line, linked into it as the CMake target `spisor_cli`:
+options, output and refusals, questions and secrets, the terminal it runs in, and the programs it starts. `spisor-host`,
+`spisor-boot` and `stage-bundle` are linked with it. It needs `spisor_library` and nothing of `runtime`, and it names no
+host: a program says once who it is, with `cli_speak_for` (`cli/output.h`). `cli/test/orchard.c`, a program of an invented
+name, is linked from its every object without `runtime`, so what needs more does not build. Its headers are included as
+`cli/<name>.h` and are offered to no other repository yet.
 
 ## Path vectors
 

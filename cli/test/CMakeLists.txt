@@ -1,0 +1,15 @@
+spisor_bound_tests()
+
+# A program of an invented name on the library's every object, so one that needs anything of runtime does not link, and
+# none of whose folders is runtime's, so a header of runtime's is not found.
+add_executable(orchard orchard.c $<TARGET_OBJECTS:spisor_cli_objects>)
+target_include_directories(orchard PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(orchard PRIVATE spisor_library spisor_allocator naula)
+spisor_strict_warnings(orchard)
+
+add_executable(cli_program_test cli_program_test.c)
+target_include_directories(cli_program_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_compile_definitions(cli_program_test PRIVATE ORCHARD_PATH="$<TARGET_FILE:orchard>")
+spisor_strict_warnings(cli_program_test)
+add_dependencies(cli_program_test orchard)
+add_test(NAME cli_program_test COMMAND cli_program_test)

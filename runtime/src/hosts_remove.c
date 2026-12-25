@@ -9,7 +9,7 @@
 
 #include "boot_hint.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "changes.h"
 #include "directory_tree.h"
 #include "file_times.h"
@@ -107,7 +107,7 @@ static spisor_status remove_boot_hint(const removal *request) {
 static cJSON *refuse_leftover(const removal *request, const char *what) {
     const char *parts[5] = {"the ", what, " of the host ", request->id,
                             " could not be deleted; its registration was left for another attempt"};
-    return runtime_cache_refusal(parts, 5, STATE_FIX);
+    return spisor_refusal_json(parts, 5, STATE_FIX);
 }
 
 /**
@@ -208,8 +208,8 @@ static spisor_lock *hold_launches(const removal *request, cJSON **refusal) {
         const char *busy[3] = {"a launch of ", request->id, " is still starting its layers"};
         const char *unusable[2] = {"the launch lock could not be taken at ", path};
         *refusal = status == SPISOR_NONE
-                       ? runtime_cache_refusal(busy, 3, "remove it again once that launch started its application")
-                       : runtime_cache_refusal(unusable, 2, STATE_FIX);
+                       ? spisor_refusal_json(busy, 3, "remove it again once that launch started its application")
+                       : spisor_refusal_json(unusable, 2, STATE_FIX);
     }
     spisor_memory_release(problem);
     spisor_memory_release(path);

@@ -4,32 +4,32 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "json_members.h"
 
 #define NOT_AN_OBJECT "a catalog source must be an object with a kind"
 
 static char *kind_problem(const cJSON *kind) {
-    char *written = kind == NULL ? runtime_catalog_copy("undefined") : cJSON_PrintUnformatted(kind);
+    char *written = kind == NULL ? spisor_copy_text("undefined") : cJSON_PrintUnformatted(kind);
     if (written == NULL) {
         return NULL;
     }
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, "unknown or incomplete catalog source kind ");
-    runtime_catalog_text_add(&text, written);
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, "unknown or incomplete catalog source kind ");
+    spisor_text_add(&text, written);
     if (kind == NULL) {
         spisor_memory_release(written);
     } else {
         cJSON_free(written);
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 int runtime_catalog_source_of(const cJSON *entry, runtime_catalog_location *source, char **problem) {
     *problem = NULL;
     if (!cJSON_IsObject(entry)) {
-        *problem = runtime_catalog_copy(NOT_AN_OBJECT);
+        *problem = spisor_copy_text(NOT_AN_OBJECT);
         return 0;
     }
     const char *kind = runtime_json_text(entry, "kind");

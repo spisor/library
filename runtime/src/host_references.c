@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "directory_tree.h"
 #include "json_service.h"
 #include "kept_file.h"
@@ -36,7 +36,7 @@ static char *outside_problem(const char *folder, const char *host_id, const char
     cJSON_Delete(name);
     const char *parts[6] = {"the host id ", quoted == NULL ? host_id : quoted, " would record its ", recording,
                             " outside ", folder};
-    char *problem = runtime_cache_text(parts, 6);
+    char *problem = spisor_joined_text(parts, 6);
     cJSON_free(quoted);
     return problem;
 }
@@ -48,7 +48,7 @@ char *runtime_host_file_path(const char *folder, const char *host_id, const char
         return NULL;
     }
     const char *name_parts[2] = {host_id, REFERENCE_EXTENSION};
-    char *name = runtime_cache_text(name_parts, 2);
+    char *name = spisor_joined_text(name_parts, 2);
     const char *segments[2] = {folder, name};
     char *path = name == NULL ? NULL : runtime_joined_segments(segments, 2);
     spisor_memory_release(name);
@@ -137,7 +137,7 @@ static char *references_text(const runtime_host_references *references) {
     char *pretty = built ? spisor_json_stringify_pretty(recorded) : NULL;
     cJSON_Delete(recorded);
     const char *parts[2] = {pretty, "\n"};
-    char *text = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
+    char *text = pretty == NULL ? NULL : spisor_joined_text(parts, 2);
     spisor_memory_release(pretty);
     return text;
 }
@@ -164,7 +164,7 @@ int runtime_record_host_references(const char *state, const char *host_id, const
     int written = text != NULL && write_text(state, path, text, &out_of_memory);
     if (!written && text != NULL && !out_of_memory) {
         const char *parts[3] = {"the references file ", path, " could not be written"};
-        *problem = runtime_cache_text(parts, 3);
+        *problem = spisor_joined_text(parts, 3);
     }
     spisor_memory_release(text);
     spisor_memory_release(path);

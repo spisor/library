@@ -1,19 +1,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "absent_applications.h"
 #include "application_choices.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_definition.h"
-#include "host_options.h"
+#include "cli/options.h"
 #include "host_output.h"
 #include "install_by_name.h"
 #include "install_warning_report.h"
 #include "taken_commands.h"
-#include "terminal_question.h"
+#include "cli/terminal_question.h"
 
 #define CHOICE_REFUSAL_PREFIX "the choice"
 #define UNAVAILABLE_FIX "see each item's fix under unavailable above, then install again"
@@ -72,7 +74,7 @@ static cJSON *choices_of(const cJSON *flags, char **problem) {
         char *id = id_length == 0 || equals[1] == 0 ? NULL : spisor_memory_allocate(id_length + 1);
         if (id == NULL) {
             const char *parts[3] = {"--application ", value, " is not <id>=<method>"};
-            *problem = runtime_cache_text(parts, 3);
+            *problem = spisor_joined_text(parts, 3);
             cJSON_Delete(choices);
             return NULL;
         }
@@ -81,7 +83,7 @@ static cJSON *choices_of(const cJSON *flags, char **problem) {
         int repeated = cJSON_HasObjectItem(choices, id);
         if (repeated || cJSON_AddStringToObject(choices, id, equals + 1) == NULL) {
             const char *parts[3] = {"--application names ", id, " twice"};
-            *problem = repeated ? runtime_cache_text(parts, 3) : NULL;
+            *problem = repeated ? spisor_joined_text(parts, 3) : NULL;
             spisor_memory_release(id);
             cJSON_Delete(choices);
             return NULL;
@@ -100,8 +102,8 @@ static cJSON *install_ecosystem(const host_context *context, const cJSON *source
 
 static char *ask_on_the_terminal(const char *question, void *context) {
     (void)context;
-    host_terminal terminal = host_controlling_terminal();
-    return host_output_is_terminal() ? host_ask_on_terminal(question, &terminal) : NULL;
+    cli_terminal terminal = cli_controlling_terminal();
+    return cli_output_is_terminal() ? cli_ask_on_terminal(question, &terminal) : NULL;
 }
 
 /** Merges the methods asked for into choices; whether any was chosen. */
@@ -135,15 +137,15 @@ static cJSON *place_boot_stub(const host_context *context) {
     }
     if (refusal == NULL) {
         const char *parts[1] = {"spisor-host ran out of memory"};
-        refusal = host_refusal_of(parts, 1, "close other programs, then run install again");
+        refusal = cli_refusal(parts, 1, "close other programs, then run install again");
     }
     return refusal;
 }
 
-/** Refuses the plugins the report could not install; the exit code, HOST_EXIT_DONE when it installed each. */
+/** Refuses the plugins the report could not install; the exit code, CLI_EXIT_DONE when it installed each. */
 static int refuse_unavailable(const cJSON *unavailable) {
     if (cJSON_GetArraySize(unavailable) == 0) {
-        return HOST_EXIT_DONE;
+        return CLI_EXIT_DONE;
     }
     char ids[2048] = "";
     for (const cJSON *row = unavailable->child; row != NULL; row = row->next) {
@@ -154,16 +156,16 @@ static int refuse_unavailable(const cJSON *unavailable) {
         }
     }
     const char *parts[2] = {ids, " could not be installed"};
-    return host_refuse(host_refusal_of(parts, 2, UNAVAILABLE_FIX));
+    return cli_refuse(cli_refusal(parts, 2, UNAVAILABLE_FIX));
 }
 
-/** Refuses everything the report left undone, each on standard error; the exit code, HOST_EXIT_DONE when nothing was. */
+/** Refuses everything the report left undone, each on standard error; the exit code, CLI_EXIT_DONE when nothing was. */
 static int refuse_undone(const host_context *context, const cJSON *report) {
     cJSON *placed = place_boot_stub(context);
-    int unplaced = placed == NULL ? HOST_EXIT_DONE : host_refuse(placed);
+    int unplaced = placed == NULL ? CLI_EXIT_DONE : cli_refuse(placed);
     int unavailable = refuse_unavailable(cJSON_GetObjectItemCaseSensitive(report, "unavailable"));
     int absent = host_refuse_absent_applications(cJSON_GetObjectItemCaseSensitive(report, "applications"));
-    return unplaced != HOST_EXIT_DONE ? unplaced : unavailable != HOST_EXIT_DONE ? unavailable : absent;
+    return unplaced != CLI_EXIT_DONE ? unplaced : unavailable != CLI_EXIT_DONE ? unavailable : absent;
 }
 
 /** Names on standard error the files of an earlier version that lie beside an entry, which nothing here moves. */
@@ -172,7 +174,7 @@ static void say_earlier_files(const cJSON *loaders) {
     cJSON_ArrayForEach(loader, loaders) {
         const cJSON *entry = cJSON_GetObjectItemCaseSensitive(loader, "entry");
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "written")) && host_text(entry, "message") != NULL) {
-            host_print_refusal(entry);
+            cli_print_refusal(entry);
         }
     }
 }
@@ -203,14 +205,14 @@ static int install_through(const host_context *context, const cJSON *sources, co
             cJSON_Delete(refusal);
             return code;
         }
-        return host_refuse(refusal);
+        return cli_refuse(refusal);
     }
     host_print_json(report);
     host_print_install_warnings(context, report);
     int untaken = host_report_names_left_out(cJSON_GetObjectItemCaseSensitive(report, "loaders"), approved);
     say_earlier_files(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
     int undone = refuse_undone(context, report);
-    int code = undone != HOST_EXIT_DONE ? undone : untaken;
+    int code = undone != CLI_EXIT_DONE ? undone : untaken;
     cJSON_Delete(report);
     return code;
 }
@@ -226,20 +228,20 @@ static int install_through(const host_context *context, const cJSON *sources, co
 #define OPTION_TAKE_COMMAND 8
 #define OPTION_COUNT 9
 
-static int installs_from_catalog(const host_option *options) {
-    const char *catalog = host_last_value(&options[OPTION_CATALOG]);
+static int installs_from_catalog(const cli_option *options) {
+    const char *catalog = cli_last_value(&options[OPTION_CATALOG]);
     char *problem = NULL;
     int misused = 0;
     cJSON *sources = catalog == NULL ? NULL : sources_of(catalog, &misused);
     cJSON *choices = sources == NULL ? NULL : choices_of(options[OPTION_APPLICATION].values, &problem);
     cJSON *approved = options[OPTION_TAKE_COMMAND].values == NULL ? cJSON_CreateArray()
                                                                  : cJSON_Duplicate(options[OPTION_TAKE_COMMAND].values, 1);
-    int code = HOST_EXIT_DONE;
+    int code = CLI_EXIT_DONE;
     if (catalog == NULL) {
         code = host_misuse("--catalog <path or url> is required");
     } else if (misused) {
         const char *parts[3] = {"--catalog ", catalog, " is neither an https url nor a local path"};
-        problem = runtime_cache_text(parts, 3);
+        problem = spisor_joined_text(parts, 3);
         code = host_misuse(problem == NULL ? catalog : problem);
     } else if (choices == NULL || approved == NULL) {
         code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
@@ -248,7 +250,7 @@ static int installs_from_catalog(const host_option *options) {
         cJSON *refusal = NULL;
         code = host_open_context(&context, &refusal)
                    ? install_through(&context, sources, options[OPTION_PLUGIN].values, choices, approved)
-                   : host_refuse(refusal);
+                   : cli_refuse(refusal);
         host_close_context(&context);
     }
     spisor_memory_release(problem);
@@ -258,18 +260,18 @@ static int installs_from_catalog(const host_option *options) {
     return code;
 }
 
-static int is_given(const host_option *option) {
-    return host_last_value(option) != NULL;
+static int is_given(const cli_option *option) {
+    return cli_last_value(option) != NULL;
 }
 
-static int is_by_name(const host_option *options) {
+static int is_by_name(const cli_option *options) {
     return is_given(&options[OPTION_NAME]) || is_given(&options[OPTION_ACCEPT]) ||
            is_given(&options[OPTION_ACCEPT_REWRITE]) || is_given(&options[OPTION_ACCEPT_NUMBER]) ||
            is_given(&options[OPTION_ACCEPT_AT]);
 }
 
 /** The misuse --name's other flags are in, or NULL when there is none. */
-static const char *by_name_misuse(const host_option *options) {
+static const char *by_name_misuse(const cli_option *options) {
     if (!is_given(&options[OPTION_NAME])) {
         return "--accept, --accept-rewrite, --accept-number and --accept-at are only meaningful with --name "
                "<[marketplace/]name>";
@@ -283,26 +285,26 @@ static const char *by_name_misuse(const host_option *options) {
     return NULL;
 }
 
-static int installs_by_name(const host_option *options) {
+static int installs_by_name(const cli_option *options) {
     const char *misuse = by_name_misuse(options);
     if (misuse != NULL) {
         return host_misuse(misuse);
     }
-    host_name_request request = {host_last_value(&options[OPTION_NAME]), host_last_value(&options[OPTION_APPLICATION]),
-                                 host_last_value(&options[OPTION_ACCEPT]), host_last_value(&options[OPTION_ACCEPT_REWRITE]),
-                                 host_last_value(&options[OPTION_ACCEPT_NUMBER]), host_last_value(&options[OPTION_ACCEPT_AT])};
+    host_name_request request = {cli_last_value(&options[OPTION_NAME]), cli_last_value(&options[OPTION_APPLICATION]),
+                                 cli_last_value(&options[OPTION_ACCEPT]), cli_last_value(&options[OPTION_ACCEPT_REWRITE]),
+                                 cli_last_value(&options[OPTION_ACCEPT_NUMBER]), cli_last_value(&options[OPTION_ACCEPT_AT])};
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? host_install_by_name(&context, &request) : host_refuse(refusal);
+    int code = host_open_context(&context, &refusal) ? host_install_by_name(&context, &request) : cli_refuse(refusal);
     host_close_context(&context);
     return code;
 }
 
 int host_command_install(int count, char **arguments) {
-    host_option options[OPTION_COUNT] = {{"catalog", NULL}, {"plugin", NULL}, {"application", NULL}, {"name", NULL}, {"accept", NULL}, {"accept-rewrite", NULL}, {"accept-number", NULL}, {"accept-at", NULL}, {"take-command", NULL}};
+    cli_option options[OPTION_COUNT] = {{"catalog", NULL}, {"plugin", NULL}, {"application", NULL}, {"name", NULL}, {"accept", NULL}, {"accept-rewrite", NULL}, {"accept-number", NULL}, {"accept-at", NULL}, {"take-command", NULL}};
     char *problem = NULL;
-    int code = HOST_EXIT_DONE;
-    if (!host_parse_options(count, arguments, options, OPTION_COUNT, NULL, &problem)) {
+    int code = CLI_EXIT_DONE;
+    if (!cli_parse_options(count, arguments, options, OPTION_COUNT, NULL, &problem)) {
         code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else if (is_by_name(options)) {
         code = installs_by_name(options);
@@ -310,6 +312,6 @@ int host_command_install(int count, char **arguments) {
         code = installs_from_catalog(options);
     }
     spisor_memory_release(problem);
-    host_free_options(options, OPTION_COUNT);
+    cli_free_options(options, OPTION_COUNT);
     return code;
 }

@@ -1,6 +1,6 @@
 #include <stdlib.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "allocation.h"
 #include "catalog_answer.h"
 #include "host_references.h"
@@ -15,10 +15,10 @@ static cJSON *unreadable(const runtime_updates_target *target, const char *path)
     const char *parts[5] = {"the references of ", target->host_id, " in ", path,
                             " could not be read, so what its last start ran is unknown"};
     const char *fix_parts[4] = {"delete ", path, " so the next start of ", target->host_id};
-    char *fix_start = runtime_cache_text(fix_parts, 4);
+    char *fix_start = spisor_joined_text(fix_parts, 4);
     const char *fix_whole[2] = {fix_start, " records it again"};
-    char *fix = fix_start == NULL ? NULL : runtime_cache_text(fix_whole, 2);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 5, fix);
+    char *fix = fix_start == NULL ? NULL : spisor_joined_text(fix_whole, 2);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 5, fix);
     spisor_memory_release(fix);
     spisor_memory_release(fix_start);
     return refusal;

@@ -1,9 +1,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "allocation.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "install.h"
 #include "install_methods.h"
 #include "install_run.h"
@@ -99,7 +99,7 @@ static cJSON *mapping_of(const runtime_install_run *run, const cJSON *applicatio
 static int add_unavailable_method(cJSON *unavailable, const char *method) {
     const char *parts[3] = {"this runtime has no ", method, " install method built in"};
     cJSON *row = cJSON_CreateObject();
-    char *message = runtime_cache_text(parts, 3);
+    char *message = spisor_joined_text(parts, 3);
     int added = row != NULL && message != NULL && cJSON_AddStringToObject(row, "method", method) != NULL &&
                 cJSON_AddStringToObject(row, "message", message) != NULL &&
                 cJSON_AddStringToObject(row, "fix", "choose another method, or install it yourself and run install again") != NULL &&
@@ -127,20 +127,20 @@ static int offer_for(const runtime_install_run *run, pending_application *pendin
 }
 
 static char *joined_names(const cJSON *names, const char *extra) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
+    spisor_text text;
+    spisor_text_start(&text);
     for (const cJSON *name = names->child; name != NULL; name = name->next) {
-        runtime_catalog_text_add(&text, text.length == 0 ? "" : ", ");
-        runtime_catalog_text_add(&text, name->valuestring);
+        spisor_text_add(&text, text.length == 0 ? "" : ", ");
+        spisor_text_add(&text, name->valuestring);
     }
     if (extra != NULL) {
-        runtime_catalog_text_add(&text, text.length == 0 ? "" : ", ");
-        runtime_catalog_text_add(&text, extra);
+        spisor_text_add(&text, text.length == 0 ? "" : ", ");
+        spisor_text_add(&text, extra);
     }
     if (text.length == 0) {
-        runtime_catalog_text_add(&text, "(none)");
+        spisor_text_add(&text, "(none)");
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static cJSON *refuse_unknown(const char *id, const cJSON *applications) {
@@ -151,7 +151,7 @@ static cJSON *refuse_unknown(const char *id, const cJSON *applications) {
     char *known = ids == NULL ? NULL : joined_names(ids, NULL);
     const char *parts[4] = {"the choices name ", id, ", which the catalog lists no application under; the applications are ",
                             known};
-    cJSON *refusal = known == NULL ? NULL : runtime_cache_refusal(parts, 4, "choose one of the catalog's applications");
+    cJSON *refusal = known == NULL ? NULL : spisor_refusal_json(parts, 4, "choose one of the catalog's applications");
     spisor_memory_release(known);
     cJSON_Delete(ids);
     return refusal;
@@ -184,7 +184,7 @@ static int is_offered_choice(const runtime_install_run *run, const pending_appli
     char *offered = joined_names(pending->offered, SKIP);
     const char *parts[6] = {"the choice ", id, "=", method, " names a method that is not offered; the offered methods are ",
                             offered};
-    *refusal = offered == NULL ? NULL : runtime_cache_refusal(parts, 6, "choose one of the offered methods");
+    *refusal = offered == NULL ? NULL : spisor_refusal_json(parts, 6, "choose one of the offered methods");
     spisor_memory_release(offered);
     return 0;
 }
@@ -341,7 +341,7 @@ static int add_missing(cJSON *report, const char *id, const cJSON *offered) {
 static cJSON *missing_row(const runtime_install_run *run, const pending_application *pending) {
     const char *id = application_id(pending->application);
     const char *parts[4] = {"--application ", id, "=", pending->offered->child->valuestring};
-    char *flag = runtime_cache_text(parts, 4);
+    char *flag = spisor_joined_text(parts, 4);
     cJSON *row = flag == NULL ? NULL : row_head(id, "missing");
     if (row == NULL || !runtime_install_copy_into(row, "offered", pending->offered) ||
         cJSON_AddStringToObject(row, "flag", flag) == NULL || !add_missing(run->report, id, pending->offered)) {

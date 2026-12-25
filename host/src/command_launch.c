@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "allocation.h"
 #include "application_run.h"
 #include "host_commands.h"
@@ -44,7 +46,7 @@ static char *application_binary(const host_context *context, const cJSON *standa
             snprintf(fix, length, "install %s so %s is on the PATH, or run spisor-host update to install it",
                      label, binary);
         }
-        *refusal = fix == NULL ? NULL : host_refusal_of(parts, 5, fix);
+        *refusal = fix == NULL ? NULL : cli_refusal(parts, 5, fix);
         spisor_memory_release(fix);
     }
     return found;
@@ -76,11 +78,11 @@ static int run_application(launch_session *session, own_run *run, const char *bi
                            const cJSON *environment) {
     cJSON *refusal = NULL;
     launch_watch watched = {session, run};
-    host_child_watch watch = {hold_for_application, run->record != NULL ? stamp_run : NULL,
+    cli_child_watch watch = {hold_for_application, run->record != NULL ? stamp_run : NULL,
                               HOST_OWN_RUN_INTERVAL_MILLISECONDS, &watched};
     int exit_code = 1;
     int ran = host_run_application(binary, arguments, environment, &watch, &exit_code, &refusal);
-    return ran ? exit_code : host_refuse_printably(refusal);
+    return ran ? exit_code : cli_refuse_printably(refusal);
 }
 
 static int run_held(own_run *run, const char *loader_id, const loader_start *loader,
@@ -101,11 +103,11 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
         return stopped;
     }
     if (!opened) {
-        return host_refuse_printably(refusal);
+        return cli_refuse_printably(refusal);
     }
     launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, 1, 0};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
-    int code = environment == NULL ? host_refuse_printably(refusal) : run_application(&session, run, binary, arguments,
+    int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, run, binary, arguments,
                                                                                       environment);
     host_take_stops();
     host_learn_sizes(&session, loader, &models);
@@ -130,7 +132,7 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
     cJSON *layers = NULL;
     cJSON *starts = required ? host_loader_starts(context, loader_id, &loader, &layers, &refusal) : NULL;
     cJSON *passed = starts == NULL ? NULL : application_arguments(count, arguments);
-    int code = passed == NULL ? host_refuse_printably(refusal) : run_held(run, loader_id, &loader, layers, binary,
+    int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(run, loader_id, &loader, layers, binary,
                                                                           starts, passed);
     cJSON_Delete(passed);
     cJSON_Delete(starts);
@@ -149,7 +151,7 @@ int host_launch(const host_context *context, const char *loader_id, int count, c
     cJSON *refusal = NULL;
     host_start_own_run(&run, context);
     int code = host_is_own_run_current(&run, &refusal) ? launch_recorded(&run, loader_id, count, arguments)
-                                                       : host_refuse_printably(refusal);
+                                                       : cli_refuse_printably(refusal);
     host_finish_own_run(&run);
     return code;
 }
@@ -162,7 +164,7 @@ int host_command_launch(int count, char **arguments) {
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? host_launch(&context, arguments[0], count - 1, arguments + 1)
-                                                    : host_refuse_printably(refusal);
+                                                    : cli_refuse_printably(refusal);
     host_close_context(&context);
     return code;
 }

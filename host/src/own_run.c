@@ -1,4 +1,6 @@
 #include "own_run.h"
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -9,7 +11,7 @@
 #include "host_output.h"
 #include "install_run.h"
 #include "cache_place.h"
-#include "own_executable.h"
+#include "cli/own_executable.h"
 #include "paths.h"
 #include "runtime/processes.h"
 #include "path_separator.h"
@@ -65,15 +67,15 @@ static char *final_path(const char *path) {
 #endif
 
 static void report(const char *executable, const char *problem) {
-    host_write(1, "spisor cannot keep the spisor-host version it runs from a sweep: ");
-    host_write(1, executable);
-    host_write(1, problem);
-    host_write(1, "\nfix: run spisor-host from <cache>/bundles/spisor-host/<version>/, as spisor-boot does\n");
+    cli_write(1, "spisor cannot keep the spisor-host version it runs from a sweep: ");
+    cli_write(1, executable);
+    cli_write(1, problem);
+    cli_write(1, "\nfix: run spisor-host from <cache>/bundles/spisor-host/<version>/, as spisor-boot does\n");
 }
 
 /** The version segment of the executable below cache/bundles/spisor-host, freed; NULL outside it. */
 static char *own_version(const host_context *context) {
-    char *executable = host_own_executable();
+    char *executable = cli_own_executable();
     const char *segments[2] = {"bundles", RUNTIME_ECOSYSTEM_HOST_ID};
     char *joined = runtime_cache_resolve(context->cache, segments, 2);
     char *folder = joined == NULL ? NULL : final_path(joined);
@@ -142,7 +144,7 @@ int host_is_own_run_current(const own_run *run, cJSON **refusal) {
     int current = installed == NULL || strcmp(installed, run->version) == 0;
     if (!current) {
         const char *parts[1] = {"an update replaced the installed versions while this start began"};
-        *refusal = host_refusal_of(parts, 1, "start it again");
+        *refusal = cli_refusal(parts, 1, "start it again");
     }
     cJSON_Delete(set);
     return current && !out_of_memory;

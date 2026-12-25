@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "cache.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "install_support.h"
 #include "json_service.h"
 #include "json_members.h"
@@ -72,7 +72,7 @@ const char *runtime_install_target_version(const cJSON *catalog, const cJSON *ta
 static int record_installed(cJSON *report, const char *id, const char *version, const cJSON *answer) {
     if (cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(answer, "fetched")) == 0) {
         const char *parts[3] = {id, "@", version};
-        char *name = runtime_cache_text(parts, 3);
+        char *name = spisor_joined_text(parts, 3);
         int added = name != NULL && runtime_install_add_text(cJSON_GetObjectItemCaseSensitive(report, "cached"), name);
         spisor_memory_release(name);
         return added;
@@ -89,7 +89,7 @@ static int record_installed(cJSON *report, const char *id, const char *version, 
 
 static int record_absent(cJSON *report, const char *id, const char *kind) {
     const char *parts[4] = {"no catalog source lists a ", kind, " ", id};
-    char *message = runtime_cache_text(parts, 4);
+    char *message = spisor_joined_text(parts, 4);
     int recorded = message != NULL &&
                    runtime_install_report_unavailable(report, id, message, "add a catalog source that lists it, or leave it out");
     spisor_memory_release(message);

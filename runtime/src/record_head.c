@@ -6,7 +6,7 @@
 #include "alive_stamp.h"
 #include "allocation.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "holders.h"
 #include "host_path.h"
 #include "json_members.h"
@@ -66,7 +66,7 @@ static int is_newer_record_at(const char *folder, const char *name, int *out_of_
 
 cJSON *runtime_newer_session_refusal(const char *host_id) {
     const char *parts[3] = {"a newer version of ", host_id, " is running, whose session this one does not understand"};
-    return runtime_cache_refusal(parts, 3, NEWER_SESSION_FIX);
+    return spisor_refusal_json(parts, 3, NEWER_SESSION_FIX);
 }
 
 int runtime_is_newer_session_running(const char *state, const char *host_id, cJSON **refusal) {

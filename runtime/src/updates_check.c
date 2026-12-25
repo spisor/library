@@ -8,7 +8,7 @@
 #include "cache_install.h"
 #include "cache_folders.h"
 #include "cache_marker.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "cache_sweep.h"
 #include "catalog_answer.h"
 #include "catalog_time.h"
@@ -260,7 +260,7 @@ static int report_newer_set(const runtime_updates_check_request *request, const 
     const char *id = item == NULL ? NULL : item->string;
     const char *parts[5] = {"the catalog lists ", id, "@", runtime_map_version(item, "latest"),
                             ", and what belongs together is updated together"};
-    char *message = item == NULL ? NULL : runtime_cache_text(parts, 5);
+    char *message = item == NULL ? NULL : spisor_joined_text(parts, 5);
     char *fix = message == NULL ? NULL : runtime_runnable_mend_fix(request->target.cache);
     int reported = !out_of_memory &&
                    (item == NULL || (fix != NULL && add_refused(progress->refused, id, message, fix)));
@@ -294,11 +294,11 @@ static int install_one(const runtime_updates_check_request *request, const check
     const char *id = runtime_map_version(target, "id");
     const char *version = runtime_map_version(target, "version");
     const char *name_parts[3] = {id, "@", version};
-    char *name = runtime_cache_text(name_parts, 3);
+    char *name = spisor_joined_text(name_parts, 3);
     int done = name != NULL;
     if (done && runtime_updates_item(plan->catalog, id) == NULL) {
         const char *message_parts[2] = {"no catalog source lists ", id};
-        char *message = runtime_cache_text(message_parts, 2);
+        char *message = spisor_joined_text(message_parts, 2);
         done = message != NULL &&
                add_refused(progress->refused, name, message, "add a catalog source that lists it, or disable it");
         spisor_memory_release(message);
@@ -323,7 +323,7 @@ static cJSON *sweep(const runtime_updates_check_request *request, cJSON **refusa
     double now = 0;
     if (!runtime_catalog_parse_time(request->now, &now)) {
         const char *parts[1] = {"the call carries a now that is no ISO 8601 time"};
-        *refusal = runtime_cache_refusal(parts, 1, NOW_FIX);
+        *refusal = spisor_refusal_json(parts, 1, NOW_FIX);
         return NULL;
     }
     spisor_lock *guard = runtime_updates_lock(&request->target, refusal);
@@ -379,7 +379,7 @@ cJSON *runtime_updates_check(const runtime_updates_check_request *request, cJSON
     }
     if (now == NULL || now[0] == 0) {
         const char *parts[1] = {"the call carries no now"};
-        *refusal = runtime_cache_refusal(parts, 1, NOW_FIX);
+        *refusal = spisor_refusal_json(parts, 1, NOW_FIX);
         return NULL;
     }
     check_plan plan = {NULL, NULL, NULL, NULL};

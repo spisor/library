@@ -1,4 +1,6 @@
 #include "active_set.h"
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "allocation.h"
 #include "catalog_time.h"
 #include "file_times.h"
@@ -44,7 +46,7 @@ static int install_listed(const host_context *context, cJSON **report, cJSON **r
     int is_listed = cJSON_GetArraySize(sources) > 0;
     if (sources != NULL && !is_listed && !has_set(context)) {
         const char *parts[1] = {"nothing says what is installed, and no catalog is recorded to install it from"};
-        *refusal = host_refusal_of(parts, 1, RUNTIME_RELEASE_FIX);
+        *refusal = cli_refusal(parts, 1, RUNTIME_RELEASE_FIX);
         cJSON_Delete(sources);
         return 0;
     }
@@ -73,12 +75,12 @@ static int update_everything(const host_context *context) {
     cJSON *refusal = NULL;
     cJSON *report = NULL;
     if (!install_listed(context, &report, &refusal)) {
-        return host_refuse(refusal);
+        return cli_refuse(refusal);
     }
     cJSON *summary = run_updates(context, &refusal);
     if (summary == NULL) {
         cJSON_Delete(report);
-        return host_refuse(refusal);
+        return cli_refuse(refusal);
     }
     int refused = is_refusing(summary, "refused") || is_refusing(report, "unavailable");
     if (report != NULL) {
@@ -87,10 +89,10 @@ static int update_everything(const host_context *context) {
     host_print_json(summary);
     cJSON_Delete(summary);
     if (!refused) {
-        return HOST_EXIT_DONE;
+        return CLI_EXIT_DONE;
     }
     const char *parts[1] = {"not everything could be updated"};
-    return host_refuse(host_refusal_of(parts, 1, UPDATE_FIX));
+    return cli_refuse(cli_refusal(parts, 1, UPDATE_FIX));
 }
 
 int host_command_update(int count, char **arguments) {
@@ -100,7 +102,7 @@ int host_command_update(int count, char **arguments) {
     }
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? update_everything(&context) : host_refuse(refusal);
+    int code = host_open_context(&context, &refusal) ? update_everything(&context) : cli_refuse(refusal);
     host_close_context(&context);
     return code;
 }

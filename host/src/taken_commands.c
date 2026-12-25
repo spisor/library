@@ -3,8 +3,9 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "cli/output.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "commands.h"
 #include "host_output.h"
 #include "host_path.h"
@@ -47,11 +48,11 @@ static int is_yes(const char *answer) {
 static char *what_it_moves(const cJSON *files) {
     const char *begin[1] = {files->child == NULL ? "What it starts now is kept"
                                                  : "These files are renamed for that:"};
-    char *text = runtime_cache_text(begin, 1);
+    char *text = spisor_joined_text(begin, 1);
     const cJSON *file;
     cJSON_ArrayForEach(file, files) {
         const char *parts[3] = {text, "\n  ", file->valuestring};
-        char *longer = text == NULL ? NULL : runtime_cache_text(parts, 3);
+        char *longer = text == NULL ? NULL : spisor_joined_text(parts, 3);
         spisor_memory_release(text);
         text = longer;
     }
@@ -66,7 +67,7 @@ static int is_approved(const char *loader, const char *name, const taken_name *t
                              " have it instead? ", moves,
                              taken->files->child == NULL ? " and comes back" : "\nThey get their names back",
                              " when that is removed. [y/N] "};
-    char *question = moves == NULL ? NULL : runtime_cache_text(parts, 10);
+    char *question = moves == NULL ? NULL : spisor_joined_text(parts, 10);
     char *answer = question == NULL ? NULL : ask(question, asked);
     int approved = answer != NULL && is_yes(answer);
     *can_ask = answer != NULL;
@@ -125,7 +126,7 @@ static int is_among(const cJSON *names, const char *name) {
 }
 
 int host_report_names_left_out(const cJSON *loaders, const cJSON *asked) {
-    int code = HOST_EXIT_DONE;
+    int code = CLI_EXIT_DONE;
     const cJSON *row;
     cJSON_ArrayForEach(row, loaders) {
         const cJSON *refused;
@@ -133,14 +134,14 @@ int host_report_names_left_out(const cJSON *loaders, const cJSON *asked) {
             const char *name = host_text(refused, "name");
             const char *message = host_text(refused, "message");
             const char *parts[6] = {name, " does not start ", host_text(row, "id"), ": ", message, "\nfix: "};
-            char *said = name == NULL || message == NULL ? NULL : runtime_cache_text(parts, 6);
-            host_write(1, said == NULL ? "" : said);
+            char *said = name == NULL || message == NULL ? NULL : spisor_joined_text(parts, 6);
+            cli_write(1, said == NULL ? "" : said);
             char *fix = said == NULL ? NULL : host_shown_fix(host_text(refused, "fix"));
-            host_write(1, fix == NULL ? "" : fix);
+            cli_write(1, fix == NULL ? "" : fix);
             spisor_memory_release(fix);
-            host_write(1, said == NULL ? "" : "\n");
+            cli_write(1, said == NULL ? "" : "\n");
             spisor_memory_release(said);
-            code = is_among(asked, name) ? HOST_EXIT_REFUSED : code;
+            code = is_among(asked, name) ? CLI_EXIT_REFUSED : code;
         }
     }
     return code;

@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog.h"
 #include "catalog_source.h"
 #include "interface_choice.h"
@@ -127,7 +127,7 @@ static cJSON *unyielding_refusal(const cJSON *report) {
             count += 2;
         }
     }
-    refusal = runtime_cache_refusal(parts, count, CATALOG_FIX);
+    refusal = spisor_refusal_json(parts, count, CATALOG_FIX);
     spisor_memory_release((void *)parts);
     return refusal;
 }
@@ -414,8 +414,8 @@ static int report_unchosen(ecosystem *install, const cJSON *ids) {
     const char *parts[3] = {"the catalog lists more than one interface, ", listed,
                             ", and spisor-host's interface setting chooses none"};
     const char *fix_parts[3] = {"set spisor-host's interface setting to one of ", listed, ", or to none"};
-    char *message = listed == NULL ? NULL : runtime_cache_text(parts, 3);
-    char *fix = listed == NULL ? NULL : runtime_cache_text(fix_parts, 3);
+    char *message = listed == NULL ? NULL : spisor_joined_text(parts, 3);
+    char *fix = listed == NULL ? NULL : spisor_joined_text(fix_parts, 3);
     int reported = message != NULL && fix != NULL &&
                    runtime_install_report_unavailable(install->run.report, RUNTIME_INTERFACE_SETTING, message, fix);
     spisor_memory_release(fix);
@@ -534,7 +534,7 @@ static int are_sources(const cJSON *sources, cJSON **refusal) {
     if (!usable && (!is_array || problem != NULL)) {
         const char *parts[2] = {"the sources hold an entry that is no catalog source: ",
                                 problem == NULL ? "they are not an array" : problem};
-        *refusal = runtime_cache_refusal(parts, 2, ECOSYSTEM_FIX);
+        *refusal = spisor_refusal_json(parts, 2, ECOSYSTEM_FIX);
     }
     spisor_memory_release(problem);
     spisor_memory_release(read);

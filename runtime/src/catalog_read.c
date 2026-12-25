@@ -8,7 +8,7 @@
 #include "catalog_check.h"
 #include "catalog_fold.h"
 #include "spisor/json_write.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "catalog_url.h"
 #include "naula/json.h"
 
@@ -22,7 +22,7 @@
 
 spisor_status runtime_catalog_refuse(runtime_catalog_refusal *refusal, char *detail, const char *fix, char *path) {
     refusal->detail = detail;
-    refusal->fix = detail == NULL ? NULL : runtime_catalog_copy(fix);
+    refusal->fix = detail == NULL ? NULL : spisor_copy_text(fix);
     refusal->path = path;
     if (refusal->fix == NULL) {
         runtime_catalog_free_refusal(refusal);
@@ -39,24 +39,24 @@ void runtime_catalog_free_refusal(runtime_catalog_refusal *refusal) {
 }
 
 char *runtime_catalog_refusal_message(const runtime_catalog_refusal *refusal) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, refusal->detail);
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, refusal->detail);
     if (refusal->path != NULL && refusal->path[0] != 0) {
-        runtime_catalog_text_add(&text, " at ");
-        runtime_catalog_text_add(&text, refusal->path);
+        spisor_text_add(&text, " at ");
+        spisor_text_add(&text, refusal->path);
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static char *joined(const char *const *parts) {
-    runtime_catalog_text text;
-    runtime_catalog_text_start(&text);
-    runtime_catalog_text_add(&text, "");
+    spisor_text text;
+    spisor_text_start(&text);
+    spisor_text_add(&text, "");
     for (size_t index = 0; parts[index] != NULL; index++) {
-        runtime_catalog_text_add(&text, parts[index]);
+        spisor_text_add(&text, parts[index]);
     }
-    return runtime_catalog_text_finish(&text);
+    return spisor_text_finish(&text);
 }
 
 static char *version_path(const char *id, const char *version) {
@@ -293,7 +293,7 @@ spisor_status runtime_catalog_read_text(const char *text, size_t length, const c
     out_of_memory = naula_json_parse_keeping_last_value((const uint8_t *)text + skipped, length - skipped, &document, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
     if (document == NULL) {
         return out_of_memory ? SPISOR_OUT_OF_MEMORY
-                             : runtime_catalog_refuse(refusal, runtime_catalog_copy(NOT_JSON_DETAIL), NOT_JSON_FIX, NULL);
+                             : runtime_catalog_refuse(refusal, spisor_copy_text(NOT_JSON_DETAIL), NOT_JSON_FIX, NULL);
     }
     spisor_status status = check_rules(document, origin, refusal);
     if (status != SPISOR_OK) {

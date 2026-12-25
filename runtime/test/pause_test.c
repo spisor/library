@@ -12,7 +12,7 @@
 #define elapsed_clock_milliseconds() ((double)GetTickCount64())
 #else
 #include "monotonic_clock.h"
-#define elapsed_clock_milliseconds() runtime_monotonic_milliseconds()
+#define elapsed_clock_milliseconds() spisor_monotonic_milliseconds()
 #endif
 
 #define PROMPT_MILLISECONDS 1000.0

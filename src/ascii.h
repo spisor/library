@@ -1,6 +1,8 @@
 #ifndef SPISOR_ASCII_H
 #define SPISOR_ASCII_H
 
+#include <string.h>
+
 /**
  * @file
  * ASCII character classes, by byte value alone: unlike ctype.h they never read the locale, so a byte above 0x7F is
@@ -27,6 +29,11 @@ static inline int spisor_hex_value(char character) {
         return character - 'A' + 10;
     }
     return -1;
+}
+
+/** Whether text holds nothing but spaces and tabs. */
+static inline int spisor_is_blank(const char *text) {
+    return text[strspn(text, " \t")] == 0;
 }
 
 #endif

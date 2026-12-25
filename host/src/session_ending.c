@@ -6,7 +6,7 @@
 
 #include "alive_stamp.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "file_times.h"
 #include "json_members.h"
 #include "open_requests.h"
@@ -196,7 +196,7 @@ int host_note_end(const launch_session *session, cJSON *wire, const cJSON *layer
 static int keep_why(cJSON *wire, const char *language, const runtime_layer_look *look, const char *why) {
     const char *refused = runtime_json_text(look->record, "refused");
     const char *parts[3] = {why, refused == NULL ? "" : ", since ", refused == NULL ? "" : refused};
-    char *whole = runtime_cache_text(parts, 3);
+    char *whole = spisor_joined_text(parts, 3);
     int kept = whole != NULL && runtime_set_layer_why(wire, language, whole);
     spisor_memory_release(whole);
     return kept;
@@ -411,7 +411,7 @@ int host_note_unstartable(launch_session *session, cJSON *wire, const cJSON *lay
     const char *parts[4] = {"did not start: ", runtime_json_text(problem, "message"), "; ",
                             runtime_json_text(problem, "fix")};
     runtime_layer_look look;
-    char *why = runtime_cache_text(parts, 4);
+    char *why = spisor_joined_text(parts, 4);
     int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look) && why != NULL;
     int ends = looked && runtime_set_noted_run(wire, language, host_run_of(&look))
                    ? runtime_note_layer_end(wire, language, runtime_now_milliseconds())

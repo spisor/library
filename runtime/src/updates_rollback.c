@@ -6,7 +6,7 @@
 #include "install_run.h"
 #include "allocation.h"
 #include "boot_resolve.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "host_references.h"
 #include "json_service.h"
@@ -18,8 +18,8 @@
 static cJSON *no_rollback(const char *item) {
     const char *parts[3] = {"no version of ", item, " is kept for rollback, since no start switched it"};
     const char *fix_parts[3] = {"pin the version to run with plugins.", item, ".pin in the settings"};
-    char *fix = runtime_cache_text(fix_parts, 3);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 3, fix);
+    char *fix = spisor_joined_text(fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 3, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -38,13 +38,13 @@ static int is_host(const runtime_updates_target *target, const char *item) {
 
 static cJSON *host_alone(const char *item) {
     const char *parts[2] = {item, " is a host, which is only taken back with its whole set"};
-    return runtime_cache_refusal(parts, 2,
+    return spisor_refusal_json(parts, 2,
                                  "close every window, then install again from the catalog that set came from");
 }
 
 static cJSON *not_intact(const char *item, const char *version) {
     const char *parts[4] = {item, "@", version, " is not installed intact, so it cannot be rolled back to"};
-    return runtime_cache_refusal(parts, 4, RUNTIME_REINSTALL_FIX);
+    return spisor_refusal_json(parts, 4, RUNTIME_REINSTALL_FIX);
 }
 
 /**
@@ -57,7 +57,7 @@ static int swap(runtime_host_references *references, const char *item, const cha
     char *switched_from = NULL;
     if (current != NULL) {
         const char *parts[1] = {current};
-        switched_from = runtime_cache_text(parts, 1);
+        switched_from = spisor_joined_text(parts, 1);
     }
     cJSON_DeleteItemFromObjectCaseSensitive(references->rollback, item);
     const char *scheduled = runtime_map_version(references->next, item);
@@ -101,7 +101,7 @@ static char *kept_version(const rollback_call *request, const char *item, int *o
     runtime_host_references recorded = runtime_read_host_references(target->state, target->host_id, refusal);
     const char *kept = recorded.rollback == NULL ? NULL : runtime_map_version(recorded.rollback, item);
     const char *parts[1] = {kept};
-    char *version = kept == NULL ? NULL : runtime_cache_text(parts, 1);
+    char *version = kept == NULL ? NULL : spisor_joined_text(parts, 1);
     *out_of_memory = recorded.run == NULL || (kept != NULL && version == NULL);
     runtime_free_host_references(&recorded);
     return version;
@@ -159,7 +159,7 @@ static cJSON *record_rollback(const rollback_call *request, const char *item, co
         if (activated != SPISOR_OK && runtime_write_references_draft(&undo) && activated == SPISOR_REFUSED) {
             const char *parts[3] = {"the record of what is in use could not be written to hold ", item,
                                     " at that version"};
-            *refusal = runtime_updates_unrecorded(runtime_cache_text(parts, 3));
+            *refusal = runtime_updates_unrecorded(spisor_joined_text(parts, 3));
         }
     }
     runtime_free_references_draft(&undo);
@@ -182,7 +182,7 @@ static cJSON *roll_back(const rollback_call *request, const char *item, const ch
     cJSON_Delete(unread);
     const char *kept = recorded.rollback == NULL ? NULL : runtime_map_version(recorded.rollback, item);
     const char *parts[1] = {kept};
-    char *version = kept == NULL ? NULL : runtime_cache_text(parts, 1);
+    char *version = kept == NULL ? NULL : spisor_joined_text(parts, 1);
     int out_of_memory = recorded.run == NULL || before.run == NULL || (kept != NULL && version == NULL);
     cJSON *answer = NULL;
     if (!out_of_memory && kept == NULL) {
@@ -207,7 +207,7 @@ cJSON *runtime_updates_rollback(const runtime_updates_target *target, const char
     *refusal = NULL;
     if (item == NULL || item[0] == 0) {
         const char *parts[1] = {"the call carries no item"};
-        *refusal = runtime_cache_refusal(parts, 1, "pass item, the id of the bundle to roll back");
+        *refusal = spisor_refusal_json(parts, 1, "pass item, the id of the bundle to roll back");
         return NULL;
     }
     int host = is_host(target, item);

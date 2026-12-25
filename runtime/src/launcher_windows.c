@@ -193,7 +193,7 @@ static wchar_t *child_command_line(const shim_lines *lines, const wchar_t *calle
     lstrcatW(line, L"\"");
     size_t used = (size_t)lstrlenW(line);
     for (int index = FIRST_ARGUMENT_LINE; index < lines->count; index++) {
-        used = runtime_append_quoted_argument(line, used, lines->items[index]);
+        used = spisor_append_quoted_argument(line, used, lines->items[index]);
     }
     line[used] = L'\0';
     if (*callers != L'\0') {

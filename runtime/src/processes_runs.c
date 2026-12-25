@@ -1,7 +1,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "allocation.h"
 #include "catalog_answer.h"
 #include "file_times.h"
@@ -25,12 +25,12 @@ static cJSON *record_answer(const char *record) {
 
 static cJSON *not_a_record(const char *record) {
     const char *parts[2] = {"no run record of this host is at ", record};
-    return runtime_cache_refusal(parts, 2, RECORD_FIX);
+    return spisor_refusal_json(parts, 2, RECORD_FIX);
 }
 
 static cJSON *unwritable(const char *host_id) {
     const char *parts[3] = {"the run record of ", host_id, " could not be written"};
-    return runtime_cache_refusal(parts, 3, WRITABLE_STATE_FIX);
+    return spisor_refusal_json(parts, 3, WRITABLE_STATE_FIX);
 }
 
 static cJSON *stamp_again(const runtime_processes_record_request *request, double check, cJSON **refusal) {
@@ -91,7 +91,7 @@ int runtime_processes_remove_runs(const char *state, const char *host_id, const 
                                            : runtime_remove_run_record(state, host_id, record);
     if (removed != SPISOR_OK && removed != SPISOR_OUT_OF_MEMORY) {
         const char *parts[3] = {"the run records of ", host_id, " could not be removed"};
-        *refusal = runtime_cache_refusal(parts, 3, WRITABLE_STATE_FIX);
+        *refusal = spisor_refusal_json(parts, 3, WRITABLE_STATE_FIX);
     }
     return removed == SPISOR_OK;
 }

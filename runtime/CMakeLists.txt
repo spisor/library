@@ -142,7 +142,7 @@ spisor_strict_warnings(runtime_identity)
 
 set(runtime_catalog_sources src/catalog.c src/catalog_check.c src/catalog_definition.c src/catalog_patterns.c src/catalog_schema.c src/catalog_fold.c
     src/catalog_fold_table.c src/catalog_sources.c src/catalog_path.c src/catalog_read.c src/catalog_listed_source.c
-    src/catalog_resolve.c src/catalog_semver.c src/catalog_source.c src/catalog_state.c src/catalog_text.c
+    src/catalog_resolve.c src/catalog_semver.c src/catalog_source.c src/catalog_state.c
     src/catalog_url.c src/catalog_url_host.c)
 add_library(runtime_install_by_id OBJECT src/install_by_id.c)
 target_link_libraries(runtime_install_by_id PUBLIC runtime_objects)
@@ -193,7 +193,7 @@ set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_
 set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c src/cache.c src/cache_damaged.c
     src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
-    src/cache_refusal.c src/cache_store.c src/cache_sweep.c
+    src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
     src/process_alive.c
     src/run_records.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
@@ -224,8 +224,7 @@ spisor_strict_warnings(runtime_updates)
 set(runtime_processes_sources src/holders.c src/holders_lock.c src/process_start.c src/processes.c
     src/processes_hold.c src/processes_ready.c src/processes_runs.c src/layer_look.c src/session_layers.c src/session_entry.c src/session_repairs.c)
 if(WIN32)
-    list(APPEND runtime_processes_sources src/command_line_windows.c src/session_endpoint_windows.c
-        src/windows_process.c)
+    list(APPEND runtime_processes_sources src/session_endpoint_windows.c)
 else()
     list(APPEND runtime_processes_sources src/session_endpoint_posix.c)
 endif()
@@ -495,8 +494,9 @@ endfunction()
 runtime_shared_library(runtime)
 
 if(WIN32)
-    add_executable(runtime_launcher src/launcher_windows.c src/command_line_windows.c)
+    add_executable(runtime_launcher src/launcher_windows.c ${PROJECT_SOURCE_DIR}/src/command_line_windows.c)
     set_target_properties(runtime_launcher PROPERTIES OUTPUT_NAME runtime-launcher)
+    target_include_directories(runtime_launcher PRIVATE ${PROJECT_SOURCE_DIR}/src)
     spisor_strict_warnings(runtime_launcher)
     add_dependencies(runtime runtime_launcher)
 endif()

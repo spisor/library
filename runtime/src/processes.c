@@ -7,7 +7,7 @@
 
 #include "alive_stamp.h"
 #include "cache_folders.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_answer.h"
 #include "file_times.h"
 #include "holders_lock.h"
@@ -25,7 +25,7 @@
 
 cJSON *runtime_processes_state_refusal(const char *what, const char *path) {
     const char *parts[4] = {what, " at ", path, " could not be used"};
-    return runtime_cache_refusal(parts, 4, WRITABLE_STATE_FIX);
+    return spisor_refusal_json(parts, 4, WRITABLE_STATE_FIX);
 }
 
 static int is_named_earlier(const cJSON *environment, const cJSON *variable) {
@@ -67,8 +67,8 @@ static cJSON *lock_refusal(const char *lock) {
     const char *message[3] = {"the holders lock at ", lock, " could not be taken"};
     const char *fix[3] = {"remove whatever stands at ", lock,
                           " when it is no lock file, check that SPISOR_STATE names a writable folder, then try again"};
-    char *fix_text = runtime_cache_text(fix, 3);
-    cJSON *refusal = fix_text == NULL ? NULL : runtime_cache_refusal(message, 3, fix_text);
+    char *fix_text = spisor_joined_text(fix, 3);
+    cJSON *refusal = fix_text == NULL ? NULL : spisor_refusal_json(message, 3, fix_text);
     spisor_memory_release(fix_text);
     return refusal;
 }

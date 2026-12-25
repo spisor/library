@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "install_support.h"
 #include "node_json_file.h"
 #include "paths.h"
@@ -73,8 +73,8 @@ static int change(cJSON *installed, const char *operation, const char *package, 
     if (!present) {
         const char *parts[2] = {package, " is not installed"};
         const char *fix_parts[3] = {"install ", package, " first"};
-        char *fix = runtime_cache_text(fix_parts, 3);
-        *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 2, fix);
+        char *fix = spisor_joined_text(fix_parts, 3);
+        *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 2, fix);
         spisor_memory_release(fix);
         return 0;
     }

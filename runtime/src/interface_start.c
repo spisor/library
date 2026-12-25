@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "hosts_layer_start.h"
 #include "hosts_layers.h"
 #include "install_run.h"
@@ -18,8 +18,8 @@ static char *choosing_fix(const cJSON *listed) {
                             ", then run spisor-host install again"};
     const char *none = "add a catalog source listing an interface item, set spisor-host's " RUNTIME_INTERFACE_SETTING
                        " setting to its id, then run spisor-host install again";
-    char *fix = cJSON_GetArraySize(listed) == 0 ? runtime_cache_text(&none, 1)
-                                                : ids == NULL ? NULL : runtime_cache_text(parts, 3);
+    char *fix = cJSON_GetArraySize(listed) == 0 ? spisor_joined_text(&none, 1)
+                                                : ids == NULL ? NULL : spisor_joined_text(parts, 3);
     spisor_memory_release(ids);
     return fix;
 }
@@ -27,7 +27,7 @@ static char *choosing_fix(const cJSON *listed) {
 /** The refusal of a start the choice cannot make, with the message parts given; NULL when memory runs out. */
 static cJSON *choice_refusal(const runtime_interface_choice *choice, const char *const *parts, size_t count) {
     char *fix = choosing_fix(choice->listed);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, count, fix);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, count, fix);
     spisor_memory_release(fix);
     return refusal;
 }

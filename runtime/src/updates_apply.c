@@ -4,7 +4,7 @@
 #include "active_set.h"
 #include "allocation.h"
 #include "cache_installed.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "front_door_choices.h"
 #include "host_references.h"
 #include "json_service.h"
@@ -176,7 +176,7 @@ static int activate_moved(const runtime_updates_apply_request *request, const cJ
         const char *parts[3] = {"the record of what is in use could not be written to hold ", plugin->string,
                                 " at the version this start runs"};
         if (status == SPISOR_OUT_OF_MEMORY ||
-            (status != SPISOR_OK && !note_unrecorded(record->unrecorded, runtime_cache_text(parts, 3)))) {
+            (status != SPISOR_OK && !note_unrecorded(record->unrecorded, spisor_joined_text(parts, 3)))) {
             return 0;
         }
     }
@@ -252,7 +252,7 @@ static cJSON *started(start_record *record, const char *run_record) {
 static char *unrecorded_run(const runtime_updates_apply_request *request) {
     const char *parts[4] = {"the run record of this start of ", request->target.host_id, " could not be written under ",
                             request->target.state};
-    return runtime_cache_text(parts, 4);
+    return spisor_joined_text(parts, 4);
 }
 
 cJSON *runtime_updates_apply(const runtime_updates_apply_request *request, cJSON **refusal) {

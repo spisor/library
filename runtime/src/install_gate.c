@@ -5,9 +5,9 @@
 #include "active_set.h"
 #include "allocation.h"
 #include "cache_install.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_semver.h"
-#include "catalog_text.h"
+#include "text_builder.h"
 #include "file_times.h"
 #include "install_in_use.h"
 #include "json_members.h"
@@ -69,7 +69,7 @@ static char *label_of(const char *state, const char *id) {
     cJSON *refusal = NULL;
     int out_of_memory = !runtime_registry_get(state, id, &registration, &refusal) && refusal == NULL;
     const char *label = runtime_json_text(member(registration, "application"), "label");
-    char *copy = out_of_memory ? NULL : runtime_catalog_copy(label != NULL ? label : id);
+    char *copy = out_of_memory ? NULL : spisor_copy_text(label != NULL ? label : id);
     cJSON_Delete(refusal);
     cJSON_Delete(registration);
     return copy;
@@ -77,7 +77,7 @@ static char *label_of(const char *state, const char *id) {
 
 /** The applications among running as the user knows them, joined by "and"; empty when only spisor-host runs. */
 static char *applications_of(const char *state, const cJSON *running) {
-    char *names = runtime_catalog_copy("");
+    char *names = spisor_copy_text("");
     const cJSON *host;
     cJSON_ArrayForEach(host, running) {
         if (names == NULL || strcmp(host->valuestring, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
@@ -85,7 +85,7 @@ static char *applications_of(const char *state, const cJSON *running) {
         }
         char *label = label_of(state, host->valuestring);
         const char *parts[3] = {names, names[0] == 0 ? "" : " and ", label};
-        char *longer = label == NULL ? NULL : runtime_cache_text(parts, 3);
+        char *longer = label == NULL ? NULL : spisor_joined_text(parts, 3);
         spisor_memory_release(label);
         spisor_memory_release(names);
         names = longer;
@@ -96,8 +96,8 @@ static char *applications_of(const char *state, const cJSON *running) {
 static cJSON *window_refusal(const char *applications) {
     const char *parts[3] = {"an open window of ", applications, " still runs what this install replaces"};
     const char *fix_parts[3] = {"close every ", applications, " window, wait a few seconds, then try again"};
-    char *fix = runtime_cache_text(fix_parts, 3);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 3, fix);
+    char *fix = spisor_joined_text(fix_parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 3, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -135,7 +135,7 @@ static int records_as_this_does(const runtime_install_run *run, cJSON **refusal)
         return 1;
     }
     const char *parts[3] = {"the catalog lists spisor-host ", version, ", which cannot read what this one records"};
-    *refusal = runtime_cache_refusal(parts, 3, "install that release with its own install.sh or install.ps1");
+    *refusal = spisor_refusal_json(parts, 3, "install that release with its own install.sh or install.ps1");
     return 0;
 }
 

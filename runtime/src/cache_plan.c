@@ -8,7 +8,7 @@
 
 #include "cache_marker.h"
 #include "cache_place.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "identity.h"
 #include "platform_key.h"
 #include "spisor/json_write.h"
@@ -22,7 +22,7 @@ typedef struct version_files {
 } version_files;
 
 static int refuse(cJSON **refusal, const char *const *parts, size_t count, const char *fix) {
-    *refusal = runtime_cache_refusal(parts, count, fix);
+    *refusal = spisor_refusal_json(parts, count, fix);
     return 0;
 }
 
@@ -67,7 +67,7 @@ static int platform_files(const cJSON *entry, const char *version, const char *p
     if (built == NULL) {
         const char *parts[2] = {"not built for ", platform};
         const char *fix_parts[3] = {"use a platform the item lists, or ask its publisher for a ", platform, " build"};
-        char *fix = runtime_cache_text(fix_parts, 3);
+        char *fix = spisor_joined_text(fix_parts, 3);
         int answer = fix == NULL ? 0 : refuse(refusal, parts, 2, fix);
         spisor_memory_release(fix);
         return answer;

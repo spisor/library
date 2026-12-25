@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "cli/output.h"
 #include "active_set.h"
 #include "host_output.h"
 #include "spisor/allocation.h"

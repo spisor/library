@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "boot_hint.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "catalog_patterns.h"
 #include "host_path.h"
 #include "hosts_layers.h"
@@ -61,10 +61,10 @@ static cJSON *inside_refusal(const cJSON *consumer, const char *capability, cons
                              "it"};
     const char *fix_parts[5] = {"enable a provider of ", capability, " written in another language than ", language,
                                 ", or disable "};
-    char *fix = runtime_cache_text(fix_parts, 5);
+    char *fix = spisor_joined_text(fix_parts, 5);
     const char *whole_parts[2] = {fix, consumer->string};
-    char *whole = fix == NULL ? NULL : runtime_cache_text(whole_parts, 2);
-    cJSON *refusal = whole == NULL ? NULL : runtime_cache_refusal(parts, 10, whole);
+    char *whole = fix == NULL ? NULL : spisor_joined_text(whole_parts, 2);
+    cJSON *refusal = whole == NULL ? NULL : spisor_refusal_json(parts, 10, whole);
     spisor_memory_release(whole);
     spisor_memory_release(fix);
     return refusal;
@@ -303,8 +303,8 @@ static cJSON *missing_contract_refusal(const cJSON *edge) {
                                 " among its contracts in both layers, enable a provider written in the consumer's "
                                 "language, or disable ",
                                 edge_text(edge, "consumer")};
-    char *fix = runtime_cache_text(fix_parts, 4);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 12, fix);
+    char *fix = spisor_joined_text(fix_parts, 4);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 12, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -316,8 +316,8 @@ static cJSON *cycle_refusal(const cJSON *edge) {
                             "start, since each waits for the other to listen"};
     const char *fix_parts[2] = {"enable providers so the calls cross one way between the layers, or disable ",
                                 edge_text(edge, "consumer")};
-    char *fix = runtime_cache_text(fix_parts, 2);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 7, fix);
+    char *fix = spisor_joined_text(fix_parts, 2);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 7, fix);
     spisor_memory_release(fix);
     return refusal;
 }
@@ -340,8 +340,8 @@ cJSON *runtime_uncrossed_refusal(const char *consumer, const char *language, con
     const char *fix_parts[5] = {"enable a provider of ", capability,
                                 " written in the consumer's language, or disable ", consumer,
                                 in_process ? ", or start the application again, whose entry forms the session" : ""};
-    char *fix = runtime_cache_text(fix_parts, 5);
-    cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 10, fix);
+    char *fix = spisor_joined_text(fix_parts, 5);
+    cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 10, fix);
     spisor_memory_release(fix);
     return refusal;
 }

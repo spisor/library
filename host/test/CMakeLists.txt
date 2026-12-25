@@ -148,7 +148,7 @@ add_dependencies(route_proof_test c_route_fixture_plugin)
 add_executable(out_of_memory_launch_session_test out_of_memory_launch_session_test.c $<TARGET_OBJECTS:host_objects>
     ${host_runtime_objects})
 get_property(launch_session_libraries GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES)
-target_link_libraries(out_of_memory_launch_session_test PRIVATE runtime_objects runtime_testing_objects
+target_link_libraries(out_of_memory_launch_session_test PRIVATE spisor_cli runtime_objects runtime_testing_objects
     spisor_allocator_counting ${launch_session_libraries})
 runtime_link_naula(out_of_memory_launch_session_test)
 target_include_directories(out_of_memory_launch_session_test PRIVATE ${PROJECT_SOURCE_DIR}/test
@@ -234,13 +234,8 @@ host_test(profile_test)
 host_test(command_line_test)
 host_test(child_test)
 host_test(catalog_build_test)
-if(WIN32)
-    set(failing_stage_bundle_sources ${PROJECT_SOURCE_DIR}/host/src/host_arguments.c)
-else()
-    set(failing_stage_bundle_sources "")
-endif()
 host_executable(stage_bundle_failing stage-bundle-failing ${PROJECT_SOURCE_DIR}/host/bundle/stage_bundle.c
-    ${failing_stage_bundle_sources} ${host_runtime_objects})
+    ${host_runtime_objects})
 target_compile_definitions(stage_bundle_failing PRIVATE STAGE_BUNDLE_FAILING_RENAME_INTO_PLACE)
 set_target_properties(stage_bundle_failing PROPERTIES SPISOR_TEST_ONLY TRUE)
 

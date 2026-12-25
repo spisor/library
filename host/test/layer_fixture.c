@@ -20,7 +20,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 
-#include "host_arguments.h"
+#include "cli/arguments.h"
 #else
 #include <time.h>
 #endif
@@ -221,9 +221,9 @@ static int run(int count, char **arguments) {
 #if defined(_WIN32)
 
 int wmain(int count, wchar_t **wide) {
-    char **arguments = host_utf8_arguments(count, wide);
+    char **arguments = cli_utf8_arguments(count, wide);
     int code = arguments == NULL ? 2 : run(count, arguments);
-    host_free_arguments(arguments, count);
+    cli_free_arguments(arguments, count);
     return code;
 }
 

@@ -8,7 +8,7 @@
 #include "json_service.h"
 #include "cache_locate.h"
 #include "cache_marker.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "file_times.h"
 #include "host_path.h"
 #include "session_repairs.h"
@@ -98,13 +98,13 @@ static cJSON *unreachable_layers(const runtime_crossing_session *session, const 
 
 /** The ids of the plugins written in language, joined, freed; NULL when memory runs out. */
 static char *joined_plugins(const cJSON *described, const char *language) {
-    char *joined = runtime_cache_text(&(const char *){""}, 1);
+    char *joined = spisor_joined_text(&(const char *){""}, 1);
     const cJSON *plugin;
     cJSON_ArrayForEach(plugin, described) {
         const char *written = runtime_json_text(plugin, "language");
         if (joined != NULL && written != NULL && strcmp(written, language) == 0) {
             const char *parts[3] = {joined, joined[0] == 0 ? "" : ", ", plugin->string};
-            char *longer = runtime_cache_text(parts, 3);
+            char *longer = spisor_joined_text(parts, 3);
             spisor_memory_release(joined);
             joined = longer;
         }
@@ -117,7 +117,7 @@ static cJSON *waiting_refusal(const runtime_session_place *place, const runtime_
     char *plugins = joined_plugins(session->described, session->language);
     const char *parts[7] = {"until every window of ", place->host_id, " is closed, its session goes on without ", plugins,
                             ": it was started when there was no ", session->language, " layer"};
-    cJSON *refusal = plugins == NULL ? NULL : runtime_cache_refusal(parts, 7, WAITING_FIX);
+    cJSON *refusal = plugins == NULL ? NULL : spisor_refusal_json(parts, 7, WAITING_FIX);
     if (refusal != NULL && cJSON_AddTrueToObject(refusal, "waits") == NULL) {
         cJSON_Delete(refusal);
         refusal = NULL;

@@ -17,7 +17,7 @@
 
 #include "allocation.h"
 #include "active_versions.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "config.h"
 #include "host_front_door.h"
 #include "host_run_session.h"
@@ -127,7 +127,7 @@ static cJSON *sure_settings(const cJSON *run, cJSON **refusal) {
     cJSON_Delete(registration);
     if (settings != NULL && cJSON_GetArraySize(member(settings, "plugins")) == 0) {
         const char *parts[1] = {NO_PLUGIN_NAMED};
-        *refusal = runtime_cache_refusal(parts, 1, UNREAD_FIX);
+        *refusal = spisor_refusal_json(parts, 1, UNREAD_FIX);
         cJSON_Delete(settings);
         return NULL;
     }
@@ -162,7 +162,7 @@ static void free_settings(settings_now *now) {
 
 static cJSON *missing_refusal(const char *id) {
     const char *parts[2] = {id, " is enabled and not installed"};
-    return runtime_cache_refusal(parts, 2, ENABLED_FIX);
+    return spisor_refusal_json(parts, 2, ENABLED_FIX);
 }
 
 /**
@@ -206,7 +206,7 @@ static cJSON *meant_to_run(const cJSON *run, const settings_now *now, cJSON **re
 static cJSON *tell_of(const cJSON *run, const char *service, cJSON **refusal) {
     const char *unread = runtime_json_text(run, "unread");
     if (unread != NULL) {
-        *refusal = runtime_cache_refusal(&unread, 1, UNREAD_FIX);
+        *refusal = spisor_refusal_json(&unread, 1, UNREAD_FIX);
         return NULL;
     }
     settings_now now;
@@ -375,7 +375,7 @@ static char *name_inside(const runtime_host_run *run) {
     char process[64];
     snprintf(process, sizeof process, ".%.0f-%.0f", pid, runtime_process_start(pid));
     const char *parts[2] = {run->host_id, process};
-    return runtime_cache_text(parts, 2);
+    return spisor_joined_text(parts, 2);
 }
 
 /**
@@ -408,7 +408,7 @@ static cJSON *list_of(const runtime_host_run *run, int *is_kept, cJSON **refusal
     list = runtime_session_list(state, run->host_id, &out_of_memory);
     if (list == NULL && !out_of_memory) {
         const char *parts[1] = {NO_LIST};
-        *refusal = runtime_cache_refusal(parts, 1, UNREAD_FIX);
+        *refusal = spisor_refusal_json(parts, 1, UNREAD_FIX);
     }
     return list;
 }

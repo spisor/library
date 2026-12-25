@@ -19,7 +19,7 @@
 #include "file_stream.h"
 #include "prepared_undo.h"
 #include "allocation.h"
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "identity.h"
 #include "import_name.h"
 #include "json_service.h"
@@ -226,7 +226,7 @@ static int read_entry(deployment *plan, cJSON **refusal) {
 /** The destination for suffix inside pluginDir, NULL when it would lie outside or memory runs out, which plan notes. */
 static char *destination(deployment *plan, const char *suffix) {
     const char *file_parts[2] = {plan->import_name, suffix};
-    char *file_name = runtime_cache_text(file_parts, 2);
+    char *file_name = spisor_joined_text(file_parts, 2);
     char *path = file_name == NULL ? NULL : runtime_cache_resolve(plan->plugin_directory, (const char *const *)&file_name, 1);
     plan->out_of_memory = plan->out_of_memory || path == NULL;
     if (path != NULL && !runtime_cache_is_strictly_inside(plan->plugin_directory, path)) {
@@ -279,7 +279,7 @@ static char *recorded_id(deployment *plan) {
             naula_json_parse_keeping_last_value(bytes, length, &identity, &(const char *){NULL}) == NAULA_OUT_OF_MEMORY;
     }
     const char *id = runtime_json_nonempty_text(identity, "id");
-    char *copy = id == NULL ? NULL : runtime_cache_text(&id, 1);
+    char *copy = id == NULL ? NULL : spisor_joined_text(&id, 1);
     plan->out_of_memory = plan->out_of_memory || out_of_memory || (id != NULL && copy == NULL);
     cJSON_Delete(identity);
     spisor_memory_release(bytes);
@@ -306,9 +306,9 @@ static int is_not_another_plugin(deployment *plan, cJSON **refusal) {
     if (!same) {
         const char *parts[5] = {plan->import_name, " is already deployed as ", recorded == NULL ? "a plugin with no readable identity" : recorded,
                                 ", and this install is ", plan->identity_id};
-        char *message = runtime_cache_text(parts, 5);
+        char *message = spisor_joined_text(parts, 5);
         const char *fix_parts[5] = {"remove the deployed ", plan->import_name, " first if ", plan->identity_id, " is meant to replace it"};
-        char *fix = runtime_cache_text(fix_parts, 5);
+        char *fix = spisor_joined_text(fix_parts, 5);
         *refusal = message == NULL || fix == NULL ? NULL : runtime_refusal(message, fix);
         spisor_memory_release(message);
         spisor_memory_release(fix);
@@ -400,7 +400,7 @@ static int note_made_folder(deployment *plan, staging *stage, const char *path) 
 
 /** Prepares every missing folder from pluginDir up to the first that exists, then makes pluginDir. */
 static int make_plugin_directory(deployment *plan, staging *stage) {
-    char *path = runtime_cache_text(&plan->plugin_directory, 1);
+    char *path = spisor_joined_text(&plan->plugin_directory, 1);
     plan->out_of_memory = plan->out_of_memory || path == NULL;
     int noted = path != NULL;
     while (noted && path != NULL) {
@@ -422,7 +422,7 @@ static char *staging_folder_path(deployment *plan) {
     char process[32];
     snprintf(process, sizeof process, ".%lu", staging_process_id());
     const char *parts[2] = {plan->destinations[MANIFEST_DESTINATION], process};
-    char *named = runtime_cache_text(parts, 2);
+    char *named = spisor_joined_text(parts, 2);
     char *folder = named == NULL ? NULL : spisor_temporary_path_for(named);
     spisor_memory_release(named);
     return folder;

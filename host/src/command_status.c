@@ -1,4 +1,6 @@
 #include "host_commands.h"
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "host_context.h"
 #include "host_definition.h"
 #include "host_output.h"
@@ -14,7 +16,7 @@ static int add_answer(cJSON *status, const char *member, cJSON *answer) {
 static int refuse_damaged(const cJSON *damaged) {
     const cJSON *first = cJSON_GetArrayItem(damaged, 0);
     const char *parts[1] = {host_text(first, "detail")};
-    return host_refuse(host_refusal_of(parts, 1, host_text(first, "fix")));
+    return cli_refuse(cli_refusal(parts, 1, host_text(first, "fix")));
 }
 
 /**
@@ -29,11 +31,11 @@ static int print_status(const host_context *context) {
     if (status == NULL || !add_answer(status, "installed", host_installed_of(context->cache, &refusal)) ||
         !add_answer(status, "damaged", host_damaged_of(context->cache, &refusal))) {
         cJSON_Delete(status);
-        return host_refuse(refusal);
+        return cli_refuse(refusal);
     }
     host_print_json(status);
     const cJSON *damaged = cJSON_GetObjectItemCaseSensitive(status, "damaged");
-    int code = cJSON_GetArraySize(damaged) == 0 ? HOST_EXIT_DONE : refuse_damaged(damaged);
+    int code = cJSON_GetArraySize(damaged) == 0 ? CLI_EXIT_DONE : refuse_damaged(damaged);
     cJSON_Delete(status);
     return code;
 }
@@ -45,7 +47,7 @@ int host_command_status(int count, char **arguments) {
     }
     host_context context;
     cJSON *refusal = NULL;
-    int code = host_open_context(&context, &refusal) ? print_status(&context) : host_refuse(refusal);
+    int code = host_open_context(&context, &refusal) ? print_status(&context) : cli_refuse(refusal);
     host_close_context(&context);
     return code;
 }

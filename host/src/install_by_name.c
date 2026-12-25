@@ -1,10 +1,12 @@
 #include "install_by_name.h"
+#include "cli/refusal.h"
+#include "cli/output.h"
 #include "allocation.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_refusal.h"
+#include "refusal_json.h"
 #include "host_definition.h"
 #include "host_output.h"
 #include "host_service.h"
@@ -42,15 +44,15 @@ static const char *text_or_empty(const char *text) {
 }
 
 static int refuse_out_of_memory(void) {
-    return host_refuse_printably(NULL);
+    return cli_refuse_printably(NULL);
 }
 
 static int refuse_with(const char *const *parts, size_t count, const char *fix) {
-    return host_refuse_printably(host_refusal_of(parts, count, fix));
+    return cli_refuse_printably(cli_refusal(parts, count, fix));
 }
 
 static int refuse_with_fix_parts(const char *const *parts, size_t count, const char *const *fix_parts, size_t fix_count) {
-    char *fix = runtime_cache_text(fix_parts, fix_count);
+    char *fix = spisor_joined_text(fix_parts, fix_count);
     int code = refuse_with(parts, count, fix == NULL ? RUN_AGAIN_FIX : fix);
     spisor_memory_release(fix);
     return code;
@@ -61,7 +63,7 @@ static int refuse_ambiguous(const char *name, const char *const *forms, size_t c
     for (size_t index = 0; index < count; index++) {
         const char *parts[3] = {joined_forms == NULL ? "" : joined_forms, joined_forms == NULL ? "" : ", ",
                                 forms[index]};
-        char *longer = runtime_cache_text(parts, 3);
+        char *longer = spisor_joined_text(parts, 3);
         spisor_memory_release(joined_forms);
         joined_forms = longer;
     }
@@ -90,10 +92,10 @@ static int refuse_rewritten_history(const char *name, const char *application,
 
 /** The `count` texts joined by `separator`, freed; NULL when memory runs out. */
 static char *joined_texts(const char *const *texts, size_t count, const char *separator) {
-    char *joined = runtime_cache_text((const char *const[]){""}, 1);
+    char *joined = spisor_joined_text((const char *const[]){""}, 1);
     for (size_t index = 0; joined != NULL && index < count; index++) {
         const char *parts[3] = {joined, index == 0 ? "" : separator, texts[index]};
-        char *longer = runtime_cache_text(parts, 3);
+        char *longer = spisor_joined_text(parts, 3);
         spisor_memory_release(joined);
         joined = longer;
     }
@@ -124,7 +126,7 @@ static int refuse_changed_number(const char *name, const char *application,
         const runtime_identity_dispute *dispute = &answer->disputes[index];
         const char *parts[6] = {"the account ", dispute->account, " was confirmed as ", dispute->recorded_number,
                                 " and now answers as ", dispute->offered_number};
-        lines[index] = runtime_cache_text(parts, 6);
+        lines[index] = spisor_joined_text(parts, 6);
         shown[index] = lines[index] == NULL ? "" : lines[index];
         accepts[index] = dispute->accept;
     }
@@ -282,44 +284,44 @@ static void print_trust_start(const runtime_install_by_id_answer *installed) {
     if (where == NULL) {
         return;
     }
-    char *shown = host_printable(installed->id);
-    host_write(1, "note: naula's trust in ");
-    host_write(1, shown == NULL ? "" : shown);
-    host_write(1, where);
+    char *shown = cli_printable(installed->id);
+    cli_write(1, "note: naula's trust in ");
+    cli_write(1, shown == NULL ? "" : shown);
+    cli_write(1, where);
     spisor_memory_release(shown);
 }
 
 static int print_installed(const host_context *context, const runtime_install_by_id_answer *installed) {
     if (installed->cache_problem != NULL) {
-        char *shown = host_printable(installed->cache_problem);
-        host_write(1, "warning: ");
-        host_write(1, shown == NULL ? "" : shown);
-        host_write(1, "\n");
+        char *shown = cli_printable(installed->cache_problem);
+        cli_write(1, "warning: ");
+        cli_write(1, shown == NULL ? "" : shown);
+        cli_write(1, "\n");
         spisor_memory_release(shown);
     }
     if (installed->sole_offer) {
-        char *version = host_printable(installed->version);
-        char *shown = host_printable(installed->id);
-        char *home = host_printable(installed->release_home);
-        host_write(1, "note: version ");
-        host_write(1, version == NULL ? "" : version);
-        host_write(1, " of ");
-        host_write(1, shown == NULL ? "" : shown);
-        host_write(1, " is offered only by ");
-        host_write(1, home == NULL ? "" : home);
-        host_write(1, " of the homes serving its true tip that publish a release index\n");
+        char *version = cli_printable(installed->version);
+        char *shown = cli_printable(installed->id);
+        char *home = cli_printable(installed->release_home);
+        cli_write(1, "note: version ");
+        cli_write(1, version == NULL ? "" : version);
+        cli_write(1, " of ");
+        cli_write(1, shown == NULL ? "" : shown);
+        cli_write(1, " is offered only by ");
+        cli_write(1, home == NULL ? "" : home);
+        cli_write(1, " of the homes serving its true tip that publish a release index\n");
         spisor_memory_release(version);
         spisor_memory_release(shown);
         spisor_memory_release(home);
     }
     if (installed->unwitnessed) {
-        char *shown = host_printable(installed->id);
-        char *home = host_printable(installed->release_home);
-        host_write(1, "note: only ");
-        host_write(1, home == NULL ? "" : home);
-        host_write(1, ", the home that published this release of ");
-        host_write(1, shown == NULL ? "" : shown);
-        host_write(1, ", vouched that its commit is on the true tip\n");
+        char *shown = cli_printable(installed->id);
+        char *home = cli_printable(installed->release_home);
+        cli_write(1, "note: only ");
+        cli_write(1, home == NULL ? "" : home);
+        cli_write(1, ", the home that published this release of ");
+        cli_write(1, shown == NULL ? "" : shown);
+        cli_write(1, ", vouched that its commit is on the true tip\n");
         spisor_memory_release(shown);
         spisor_memory_release(home);
     }
@@ -333,7 +335,7 @@ static int print_installed(const host_context *context, const runtime_install_by
     cJSON *report = report_of(installed);
     host_print_install_warnings(context, report);
     cJSON_Delete(report);
-    return HOST_EXIT_DONE;
+    return CLI_EXIT_DONE;
 }
 
 /**
@@ -359,10 +361,10 @@ static int settles_name(const host_context *context, const host_name_request *re
     int is_settled = status == SPISOR_OK && answer.memory != RUNTIME_MARKETPLACE_NEEDS_USER_ACCEPTANCE &&
                      answer.memory != RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE;
     if (status != SPISOR_OK) {
-        *code = host_refuse_printably(host_refusal_json(&declined));
+        *code = cli_refuse_printably(host_refusal_json(&declined));
     } else if (!is_settled) {
         const char *label_parts[3] = {marketplace == NULL ? "" : marketplace, "/", found->bare};
-        char *label = marketplace == NULL ? NULL : runtime_cache_text(label_parts, 3);
+        char *label = marketplace == NULL ? NULL : spisor_joined_text(label_parts, 3);
         const char *shown = marketplace == NULL || label == NULL ? found->bare : label;
         *code = answer.memory == RUNTIME_MARKETPLACE_NEEDS_AT_ACCEPTANCE
                     ? refuse_changed_at(shown, &answer, request->application)
@@ -385,9 +387,9 @@ static int install_found(const host_context *context, const host_name_request *r
     cJSON *refusal = NULL;
     char *plugin_directory = plugin_directory_of(context, request->application, &refusal);
     if (plugin_directory == NULL) {
-        return refusal == NULL ? refuse_out_of_memory() : host_refuse_printably(refusal);
+        return refusal == NULL ? refuse_out_of_memory() : cli_refuse_printably(refusal);
     }
-    int code = HOST_EXIT_DONE;
+    int code = CLI_EXIT_DONE;
     if (!settles_names(context, request, found, 0, &code)) {
         spisor_memory_release(plugin_directory);
         return code;
@@ -406,7 +408,7 @@ static int install_found(const host_context *context, const host_name_request *r
     spisor_status status = install->by_id(install->context, &argument, &installed, &declined);
     spisor_memory_release(plugin_directory);
     if (status != SPISOR_OK) {
-        code = host_refuse_printably(host_refusal_json(&declined));
+        code = cli_refuse_printably(host_refusal_json(&declined));
     } else if (installed.needs_rewrite_acceptance) {
         code = refuse_rewritten_history(request->name, request->application, &installed);
     } else if (installed.needs_number_acceptance) {
@@ -443,7 +445,7 @@ static int look_up_and_install(const host_context *context, const host_name_requ
     spisor_status status = marketplace->lookup(marketplace->context, &argument, &answer, &declined);
     int code = status == SPISOR_OK     ? install_looked_up(context, request, &answer)
                : status == SPISOR_NONE ? refuse_not_found(request->name)
-                                       : host_refuse_printably(host_refusal_json(&declined));
+                                       : cli_refuse_printably(host_refusal_json(&declined));
     marketplace->release_lookup_answer(marketplace->context, &answer);
     marketplace->release_refusal(marketplace->context, &declined);
     return code;
@@ -454,7 +456,7 @@ int host_install_by_name(const host_context *context, const host_name_request *r
     host_marketplace_copies copies;
     int code;
     if (!host_read_marketplace_copies(context, &copies, &refusal)) {
-        code = refusal == NULL ? refuse_out_of_memory() : host_refuse_printably(refusal);
+        code = refusal == NULL ? refuse_out_of_memory() : cli_refuse_printably(refusal);
     } else if (copies.count == 0) {
         code = refuse_no_marketplace(request->name);
     } else {
