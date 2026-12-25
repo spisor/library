@@ -50,6 +50,13 @@ int host_end_starting(const launch_session *session, const cJSON *wire);
 int host_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look);
 
 /**
+ * Tells the user which layers are being waited for while they leave, once that took a second since since, on
+ * runtime_clock_milliseconds, and what Ctrl+C does meanwhile: way_out. Asked at every look; *is_told, 0 before the
+ * first, keeps it from being told again.
+ */
+void host_tell_who_leaves(const launch_session *session, double since, const char *way_out, int *is_told);
+
+/**
  * host_end_starting once this launch released what it held, unless another window is in the session. Takes longer only
  * while a layer is leaving, which is given its time first, unless the user stops that: it is then left to end by itself, and
  * to the next launch when it hangs.

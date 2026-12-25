@@ -51,13 +51,22 @@
 #define HUNG_ALLOWANCE 15000
 /** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
 #define UNHEARD_MILLISECONDS 9000
+/** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
+#define SHORT_WAIT "3000"
+#define SHORT_WAIT_MILLISECONDS 3000
 #define LEAVING_TRIES 5
 #define LEAVES_WITHIN "2500"
 /** Longer than a launch gives a layer that may be waking, and below what one that leaves is given. */
 #define LEAVES_LATE "5000"
 /** So long that a launch after one that was interrupted would still cut it off within the time of a waking layer. */
 #define LEAVES_LAST "8000"
-#define IMPATIENT_MILLISECONDS 1500
+/** What a window says after a second of waiting for a layer that leaves. */
+#define STILL_ENDING "waiting for " PROVIDER " of " LOADER_ID " to end"
+#define SAID_WITHIN 5000
+/** Longer than a layer that leaves is given. */
+#define LONG_AWAY "12000"
+/** The 10 seconds a layer that leaves is given, for two that hang at once, and what closing takes beside them. */
+#define BOTH_HUNG_MILLISECONDS 16000
 /** Below the 10 seconds a layer that leaves is given. */
 #define ORDINARY_CLOSE_MILLISECONDS 5000
 #define HOUR_MILLISECONDS 3600000.0
@@ -1102,7 +1111,7 @@ static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(
     close_window(&world, &windows[0]);
     CHECK(is_met_leaving(&world, provider));
     start_window(&world, &windows[1], "interrupted");
-    runtime_pause_milliseconds(IMPATIENT_MILLISECONDS);
+    CHECK(awaits_told(&windows[1], STILL_ENDING, SAID_WITHIN));
     interrupt_launcher(&windows[1]);
     double since = runtime_now_milliseconds();
     CHECK(program_finish(&windows[1].launcher, START_TIMEOUT) == INTERRUPTED_CODE);
@@ -1121,6 +1130,166 @@ static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(
     end_world(&world);
 }
 
+/** Has nobody hold identity's layer while its window is open, as when it lost another it cannot do without. */
+static void let_go_of(const host_world *world, const char *identity) {
+    char name[256];
+    snprintf(name, sizeof name, "processes/%s.json", identity);
+    char *holders = runtime_joined(world->base.state, name);
+    CHECK(runtime_remove_file_entry(holders) == RUNTIME_ENTRY_DONE);
+    spisor_memory_release(holders);
+}
+
+static int has_saved(const host_world *world, const char *plugin) {
+    char name[256];
+    snprintf(name, sizeof name, "activations.txt.%s.left", plugin);
+    char *left = runtime_joined(world->base.root, name);
+    int saved = spisor_probe_file(left) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(left);
+    return saved;
+}
+
+/** The front door that leaves an open window ends its plugins, and another takes its place. */
+static void a_front_door_that_leaves_an_open_window_saves_its_state(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    install_session_world(&world, "front-leaves");
+    open_window(&world, &only, "one");
+    long leaving = layer_pid(&world, LOADER_ID);
+    tell_plugin(&world, CONSUMER, "leave", LEAVES_LATE);
+    let_go_of(&world, LOADER_ID);
+    CHECK(gone_within(leaving, 2 * REPAIR_MILLISECONDS));
+    CHECK(has_saved(&world, CONSUMER));
+    stop_telling(&world, CONSUMER, "leave");
+    double since = runtime_now_milliseconds();
+    while (!reaches_the_provider(&process) && runtime_now_milliseconds() - since < CRASHING_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+    }
+    CHECK(reaches_the_provider(&process) && layer_pid(&world, LOADER_ID) != leaving);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** A front door that can do without its provider, which cannot do without one in a third layer. */
+static void install_needy_provider(host_world *world, const char *label) {
+    install_session_world_requiring(world, label, ONLY_CONSUMER);
+    list_numbers_plugin(world, PROVIDER, "1.1.0", SECOND_LANGUAGE,
+                        "{\"provides\": [\"session.numbers\"], \"consumes\": [\"session.deep\"]}");
+    list_numbers_plugin(world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, "{\"provides\": [\"session.deep\"]}");
+    list_c_host_program_as(world, THIRD_LANGUAGE);
+    list_loader_requiring(&world->base, LOADER_ID, "1.0.1",
+                          application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}"), "[]", 0, "[]",
+                          "[\"" CONSUMER "\", \"" OWN_PROVIDER "\", \"" PROVIDER "\", \"" THIRD_PROVIDER "\"]");
+    write_catalog(&world->base);
+    CHECK(world_install(world, NULL, world->bin) == 0);
+}
+
+/** Waits until the holders of the provider name it no more though a window still holds it; 0 when it left at once. */
+static int is_met_stepping_down(const host_world *world, long provider) {
+    double since = runtime_now_milliseconds();
+    while (layer_pid(world, PROVIDER_IDENTITY) == provider && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(5);
+    }
+    return layer_pid(world, PROVIDER_IDENTITY) == 0 && is_met_running(provider);
+}
+
+/**
+ * A provider that lost the one it needs leaves its open window, as nobody repaired that in time: the launcher stood
+ * still. Once that goes on, it lets the provider end its plugins. The one lost takes longer to come back, as with that the
+ * whole session would be formed again.
+ */
+static void a_provider_that_leaves_an_open_window_saves_its_state(void) {
+    host_world world;
+    window only;
+    install_needy_provider(&world, "provider-leaves");
+    open_window(&world, &only, "one");
+    long launcher = (long)only.launcher.child.pid;
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    tell_plugin(&world, THIRD_PROVIDER, "slow", LONG_AWAY);
+    meet_process(launcher);
+    hold_still(launcher, 1);
+    kill_pid(layer_pid(&world, LOADER_ID "." THIRD_LANGUAGE));
+    CHECK(is_met_stepping_down(&world, provider));
+    hold_still(launcher, 0);
+    CHECK(gone_within(provider, 2 * REPAIR_MILLISECONDS));
+    CHECK(has_saved(&world, PROVIDER));
+    CHECK(is_reachable());
+    stop_telling(&world, PROVIDER, "leave");
+    stop_telling(&world, THIRD_PROVIDER, "slow");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** The session gave up, so its provider leaves by itself, which takes it longer than its user waits. */
+static void a_closing_window_says_what_it_waits_for_and_is_let_go(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "impatient-close");
+    let_programs_be_interrupted();
+    open_window(&world, &only, "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    CHECK(is_met_leaving(&world, provider));
+    release_application(&world, only.tag);
+    CHECK(awaits_told(&only, STILL_ENDING, SAID_WITHIN));
+    interrupt_launcher(&only);
+    double since = runtime_now_milliseconds();
+    CHECK(program_finish(&only.launcher, START_TIMEOUT) == 0);
+    CHECK(runtime_now_milliseconds() - since < CLOSE_MILLISECONDS);
+    expect_told(&only, STILL_ENDING, 1, "said once");
+    program_free(&only.launcher);
+    CHECK(is_met_running(provider) && !has_saved(&world, PROVIDER));
+    CHECK(gone_within(provider, REPAIR_MILLISECONDS));
+    CHECK(has_saved(&world, PROVIDER));
+    end_world(&world);
+}
+
+/** Installs a third provider in a layer of its own beside the two of the session. */
+static void install_two_providers(host_world *world, const char *label) {
+    const char *extra[] = {"--plugin", THIRD_PROVIDER, NULL};
+    install_session_world(world, label);
+    list_numbers_plugin(world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
+    list_c_host_program_as(world, THIRD_LANGUAGE);
+    write_catalog(&world->base);
+    CHECK(world_install(world, extra, world->bin) == 0);
+    world->ready_timeout = SHORT_WAIT;
+}
+
+/** Both have the same 10 seconds, not one after the other. */
+static void two_layers_that_hang_while_they_leave_go_together(void) {
+    static const char *const IDENTITIES[] = {PROVIDER_IDENTITY, LOADER_ID "." THIRD_LANGUAGE};
+    host_world world;
+    window only;
+    long hanging[2];
+    install_two_providers(&world, "two-hung-while-leaving");
+    open_window(&world, &only, "one");
+    for (int index = 0; index < 2; index++) {
+        hanging[index] = layer_pid(&world, IDENTITIES[index]);
+    }
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    for (int index = 0; index < 2; index++) {
+        hold_still(hanging[index], 1);
+        let_go_of(&world, IDENTITIES[index]);
+    }
+    double since = runtime_now_milliseconds();
+    close_window(&world, &only);
+    double took = runtime_now_milliseconds() - since;
+    printf("two-hung-while-leaving: the window closed after %.0f ms\n", took);
+    CHECK(took < BOTH_HUNG_MILLISECONDS);
+    for (int index = 0; index < 2; index++) {
+        CHECK(gone_within(hanging[index], STOP_ALLOWANCE));
+        stop_if_alive(hanging[index]);
+    }
+    stop_telling(&world, CONSUMER, "crash");
+    end_world(&world);
+}
+
 /** Only a layer that is leaving is waited for: one that serves is left to notice that nobody holds it. */
 static void an_ordinary_close_waits_for_nobody(void) {
     host_world world;
@@ -1128,10 +1297,14 @@ static void an_ordinary_close_waits_for_nobody(void) {
     install_session_world(&world, "ordinary-close");
     open_window(&world, &only, "one");
     double since = runtime_now_milliseconds();
-    close_window(&world, &only);
+    release_application(&world, only.tag);
+    CHECK(launcher_answer(&only) == 0);
+    int is_told_waiting = times_in(only.launcher.err, "waiting for") > 0;
+    program_free(&only.launcher);
     double took = runtime_now_milliseconds() - since;
     printf("ordinary-close: the window closed after %.0f ms\n", took);
     CHECK(took < ORDINARY_CLOSE_MILLISECONDS);
+    CHECK(!is_told_waiting);
     end_world(&world);
 }
 
@@ -1203,9 +1376,6 @@ static int is_denied_nothing(void) {
 #define CAN_DENY_THREADS 0
 #endif
 
-/** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
-#define SHORT_WAIT "3000"
-#define SHORT_WAIT_MILLISECONDS 3000
 /** Enough for a layer that is ready to have looked at who holds it. */
 #define FIRST_TURN_MILLISECONDS 500
 /** How long another launch holds the lock of one that has 9 seconds, so they run out before a slow layer is ready. */
@@ -1453,17 +1623,6 @@ static long open_beside_a_silent_provider(host_world *world, window *only) {
     CHECK(ends_of_provider(world) == 0);
     printf("a provider that answers no connection: the window opened after %.0f ms\n", only->started_after);
     return silent;
-}
-
-/** Installs a third provider in a layer of its own beside the two of the session. */
-static void install_two_providers(host_world *world, const char *label) {
-    const char *extra[] = {"--plugin", THIRD_PROVIDER, NULL};
-    install_session_world(world, label);
-    list_numbers_plugin(world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
-    list_c_host_program_as(world, THIRD_LANGUAGE);
-    write_catalog(&world->base);
-    CHECK(world_install(world, extra, world->bin) == 0);
-    world->ready_timeout = SHORT_WAIT;
 }
 
 /**
@@ -1984,6 +2143,26 @@ static void a_young_answer_is_whole_however_long_a_provider_waits(void) {
     age_what_is_ready(&world, 10 * 60 * 1000.0 - 5000);
     expect_long_answer(running, "a young answer");
     CHECK(awaits_told(&only, "has " PROVIDER " now", REPAIR_MILLISECONDS));
+    close_shape(&world, &only, &shape);
+}
+
+/** Nothing imports from it before it joined, so it leaves once nobody holds it, and another is started in its place. */
+static void a_provider_that_leaves_before_it_joined_saves_its_state(void) {
+    host_world world;
+    window only;
+    session_shape shape = {"leaves-unjoined", 1, 1, 0};
+    install_shape(&world, &shape, 0);
+    open_without_late(&world, &only);
+    socket_handle running = asks("20000 other\n");
+    CHECK(awaits_told(&only, "joins at the next pause", REPAIR_MILLISECONDS));
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LATE);
+    let_go_of(&world, PROVIDER_IDENTITY);
+    CHECK(gone_within(provider, 2 * REPAIR_MILLISECONDS));
+    CHECK(has_saved(&world, PROVIDER));
+    stop_telling(&world, PROVIDER, "leave");
+    expect_long_answer(running, "beside a provider that leaves");
+    CHECK(awaits_told(&only, "has " PROVIDER " now", 2 * REPAIR_MILLISECONDS));
     close_shape(&world, &only, &shape);
 }
 
@@ -3183,6 +3362,13 @@ int main(int count, char **arguments) {
         a_window_opened_while_a_provider_leaves_lets_it_save_its_state();
         a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state();
         an_ordinary_close_waits_for_nobody();
+    }
+    if (only != NULL && strcmp(only, "leaving") == 0) {
+        a_provider_that_leaves_an_open_window_saves_its_state();
+        a_provider_that_leaves_before_it_joined_saves_its_state();
+        a_front_door_that_leaves_an_open_window_saves_its_state();
+        a_closing_window_says_what_it_waits_for_and_is_let_go();
+        two_layers_that_hang_while_they_leave_go_together();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
         /* A provider that stands still is to be deaf and not silent for as long as a launch asks it. */

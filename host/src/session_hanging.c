@@ -28,6 +28,8 @@
 /** The same for one that waits for it: not at the first, as one that starts later is not connected to it any more. */
 #define WAITS_BEFORE_OVERDUE 2
 #define LEAVING_POLL_MILLISECONDS 25
+/** So long that a wait nobody notices is not talked of. */
+#define SILENT_WAIT_MILLISECONDS 1000
 
 static double lateness_milliseconds(int is_stuck) {
     return (double)host_ready_timeout_milliseconds() * (is_stuck ? WAITS_BEFORE_STUCK : 1);
@@ -110,11 +112,30 @@ static int is_any_still_leaving(const launch_session *session) {
     return leaving;
 }
 
+void host_tell_who_leaves(const launch_session *session, double since, const char *way_out, int *is_told) {
+    const cJSON *layer;
+    if (*is_told || runtime_clock_milliseconds() - since < SILENT_WAIT_MILLISECONDS) {
+        return;
+    }
+    cJSON_ArrayForEach(layer, session->layers) {
+        runtime_layer_look look;
+        int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
+        if (looked && host_is_to_leave_in_peace(session, &look)) {
+            host_tell_of_leaving(session, layer, look.record, way_out);
+            *is_told = 1;
+        }
+        runtime_end_look(&look);
+    }
+}
+
 /** @implNote Without the launch lock, so a window opened meanwhile does not wait for what it has no use for. */
 static void give_time_to_leave(const launch_session *session) {
-    double until = runtime_clock_milliseconds() + 2 * HOST_LEAVING_MILLISECONDS;
+    double since = runtime_clock_milliseconds();
+    double until = since + 2 * HOST_LEAVING_MILLISECONDS;
+    int is_told = 0;
     while (host_stop_code() == 0 && host_is_held_by_others(session) == 0 && is_any_still_leaving(session) &&
            runtime_clock_milliseconds() < until) {
+        host_tell_who_leaves(session, since, "ends the wait and leaves it to itself", &is_told);
         runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
     }
 }

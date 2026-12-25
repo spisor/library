@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "describedBy": "session_numbers_contracts",
   "contracts": [
-    { "capability": "session.numbers", "revision": 1 }
+    { "capability": "session.numbers", "revision": 1 },
+    { "capability": "session.deep", "revision": 1 }
   ]
 }

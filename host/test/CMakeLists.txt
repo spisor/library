@@ -61,8 +61,10 @@ function(session_numbers_library target header)
     add_library(${target} SHARED)
     set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    weivel_contract(${target} session.numbers DEFINITION session_numbers_definition PROVIDED_BY_PLUGINS
-        HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header} STATUS spisor_status REFUSAL spisor_refusal)
+    foreach(id session.numbers session.deep)
+        weivel_contract(${target} ${id} DEFINITION session_numbers_definition PROVIDED_BY_PLUGINS
+            HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${header} STATUS spisor_status REFUSAL spisor_refusal)
+    endforeach()
     weivel_carry_contracts(${target} FUNCTION session_numbers_contracts EXPORT SESSION_NUMBERS_API INCLUDE ${header})
 endfunction()
 session_numbers_library(session_numbers session/numbers.h)
@@ -119,7 +121,7 @@ target_compile_definitions(session_keeper_test PRIVATE
 add_dependencies(session_keeper_test keeping_application)
 
 # What installs a world per case or waits out a layer's time is a run of its own.
-foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung last_moment last_answer late unstartable unreached answers unjoined stranger)
+foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung leaving last_moment last_answer late unstartable unreached answers unjoined stranger)
     add_test(NAME host_session_${part}_test COMMAND session_repair_test ${part})
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()

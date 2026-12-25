@@ -634,7 +634,9 @@ static int is_any_silent(const launch_session *session, int may_wake) {
 static int await_silent(launch_session *session, double *deadline) {
     double since = runtime_clock_milliseconds();
     int silent = is_any_silent(session, 1);
+    int is_told = 0;
     while (silent == 1 && !host_is_stopping(session)) {
+        host_tell_who_leaves(session, since, "ends this start", &is_told);
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         silent = is_any_silent(session, runtime_clock_milliseconds() - since < WAKING_MILLISECONDS);
     }
