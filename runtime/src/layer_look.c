@@ -39,11 +39,15 @@ static void take_unrecorded(runtime_layer_look *look, const runtime_session_laye
     look->since = read->since;
 }
 
-/** Has look be what the layer's last record tells of one that has not said lately that it runs. */
+/**
+ * Has look be what the layer's last record tells of one that has not said lately that it runs.
+ *
+ * @implNote One that leaves has its holders name nobody before it ends, and whoever is started after it is named there.
+ */
 static void take_recorded(runtime_layer_look *look, cJSON *record, double writer, double named) {
     look->record = record;
     look->life = life_without_stamp(record);
-    look->is_last_started = writer == named;
+    look->is_last_started = isnan(named) || writer == named;
     take_proof_of_record(look);
     if (look->life == LAYER_STARTING) {
         look->pid = writer;

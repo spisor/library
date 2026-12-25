@@ -326,6 +326,46 @@ static void start_unheard_layer(const char *state, const char *holders_path) {
     CHECK(spisor_replace_file(holders_path, (const uint8_t *)holders, strlen(holders)) == SPISOR_OK);
 }
 
+/** Writes a ready record of this process as if it started at started, and holders that name pid, or none for NULL. */
+static void start_left_layer(const char *state, double started, const char *pid) {
+    char text[256];
+    start_unheard_layer(state, UNREAD_FOLDER "/processes/layer.json");
+    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%.0f,\"started\":%.17g,\"publishedAt\":1}",
+             (double)current_process_id(), started);
+    CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.ready.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
+    if (pid == NULL) {
+        CHECK(runtime_remove_file_entry(UNREAD_FOLDER "/processes/layer.json") == RUNTIME_ENTRY_DONE);
+        return;
+    }
+    snprintf(text, sizeof text, "{\"format\":1,\"pid\":%s,\"aliveAt\":1,\"holders\":[]}", pid);
+    CHECK(spisor_replace_file(UNREAD_FOLDER "/processes/layer.json", (const uint8_t *)text, strlen(text)) == SPISOR_OK);
+}
+
+static void expect_left(double started, const char *pid, runtime_layer_life life, int is_last, const char *label) {
+    static const char state[] = UNREAD_FOLDER;
+    runtime_layer_look look;
+    start_left_layer(state, started, pid);
+    CHECK(runtime_look_at_layer(state, "layer", &look));
+    if (look.life != life || look.is_last_started != is_last) {
+        fprintf(stderr, "%s: life %d, last started %d\n", label, (int)look.life, look.is_last_started);
+        check_failures++;
+    }
+    runtime_end_look(&look);
+    runtime_remove_tree(state);
+}
+
+/** One that leaves takes its holders away first, and whoever is started after it is named there. */
+static void a_layer_nobody_names_is_the_last_that_was_started(void) {
+    double started = runtime_process_start((double)current_process_id());
+    char own[32];
+    snprintf(own, sizeof own, "%.0f", (double)current_process_id());
+    expect_left(started, own, LAYER_SILENT, 1, "one its holders name");
+    expect_left(started, NULL, LAYER_SILENT, 1, "one that took its holders away");
+    expect_left(started, "null", LAYER_SILENT, 1, "one that stepped down");
+    expect_left(started, "4194304001", LAYER_SILENT, 0, "one another was started after");
+    expect_left(started - 1, NULL, LAYER_ENDED, 1, "one whose id another process got");
+}
+
 /** Who started it noted its start, by which it is known all the same. */
 static void a_layer_whose_record_cannot_be_read_is_known_by_its_start(void) {
     static const char state[] = UNREAD_FOLDER;
@@ -391,6 +431,7 @@ int main(void) {
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(runtime_now_milliseconds());
     a_layer_is_known_by_its_start_while_it_writes_its_first_record(1);
     a_layer_whose_record_cannot_be_read_is_known_by_its_start();
+    a_layer_nobody_names_is_the_last_that_was_started();
     a_broken_record_is_not_waited_for();
     a_layer_whose_holders_cannot_be_read_counts_as_held();
     a_layer_whose_holders_are_of_a_newer_format_counts_as_held();

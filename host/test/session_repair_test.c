@@ -51,6 +51,7 @@
 #define HUNG_ALLOWANCE 15000
 /** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
 #define UNHEARD_MILLISECONDS 9000
+#define LEAVING_TRIES 5
 #define HOUR_MILLISECONDS 3600000.0
 #define INTERRUPTED_CODE 130
 /** Within it a window is open, whatever ends meanwhile, on a busy machine too; below the 20 seconds two layers may take. */
@@ -967,27 +968,70 @@ static void a_hanging_provider_is_ended_though_the_clock_was_set_back(void) {
     end_world(&world);
 }
 
+/** How far a provider nobody holds any more had come with leaving when it hung. */
+typedef enum leaving { STILL_NAMED, NAMED_BY_NOBODY } leaving;
+
+/** Has the provider's last record name other in its place, but with the start the provider had. */
+static void give_ready_id_on(const host_world *world, long other) {
+    cJSON *record = json_in(world->base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
+    cJSON *pid = cJSON_GetObjectItemCaseSensitive(record, "pid");
+    CHECK(pid != NULL);
+    (void)cJSON_SetNumberValue(pid, (double)other);
+    char *text = cJSON_PrintUnformatted(record);
+    write_in(world->base.state, "processes/" PROVIDER_IDENTITY ".ready.json", text);
+    cJSON_free(text);
+    cJSON_Delete(record);
+}
+
+/** The session gave up, so its provider is held by nobody and leaves by itself, unless it is stopped before: 0 for gone. */
+static int hang_unheld_provider(const host_world *world, window *only, long *provider, leaving how) {
+    *provider = layer_pid(world, PROVIDER_IDENTITY);
+    tell_plugin(world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(world, LOADER_ID));
+    CHECK(awaits_told(only, "lost its plugins", CRASHING_MILLISECONDS));
+    if (hold_met_process(*provider, 1) != KNOWN_TOLD) {
+        return 0;
+    }
+    if (how == NAMED_BY_NOBODY) {
+        char *holders = runtime_joined(world->base.state, "processes/" PROVIDER_IDENTITY ".json");
+        CHECK(runtime_remove_file_entry(holders) == RUNTIME_ENTRY_DONE);
+        spisor_memory_release(holders);
+    }
+    runtime_pause_milliseconds(UNHEARD_MILLISECONDS);
+    stop_telling(world, CONSUMER, "crash");
+    return 1;
+}
+
 /** Nobody repairs the session any more when its provider hangs, and it would not notice that the window closes. */
-static void a_provider_that_hangs_once_ready_goes_with_the_last_window(void) {
+static int a_hanging_provider_goes_with_the_last_window(const char *label, leaving how) {
     host_world world;
     window only;
-    install_session_world(&world, "hung-once-ready");
+    long provider = 0;
+    install_session_world(&world, label);
     open_window(&world, &only, "one");
-    long provider = layer_pid(&world, PROVIDER_IDENTITY);
-    tell_plugin(&world, CONSUMER, "crash", "0");
-    kill_pid(layer_pid(&world, LOADER_ID));
-    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
-    CHECK(is_met_running(provider));
-    hold_still(provider, 1);
-    runtime_pause_milliseconds(UNHEARD_MILLISECONDS);
-    stop_telling(&world, CONSUMER, "crash");
+    int hangs = hang_unheld_provider(&world, &only, &provider, how);
     close_window(&world, &only);
-    CHECK(gone_within(provider, STOP_ALLOWANCE));
-    char *record = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
-    CHECK(spisor_probe_file(record) == SPISOR_FILE_MISSING);
-    spisor_memory_release(record);
-    stop_if_alive(provider);
+    if (hangs) {
+        char *record = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".ready.json");
+        CHECK(gone_within(provider, STOP_ALLOWANCE));
+        CHECK(spisor_probe_file(record) == SPISOR_FILE_MISSING);
+        spisor_memory_release(record);
+        stop_if_alive(provider);
+    }
     end_world(&world);
+    return hangs;
+}
+
+/** @implNote On a busy machine it may have left before it is stopped, which shows nothing, so it is tried again. */
+static void a_provider_that_hangs_once_ready_goes_with_the_last_window(void) {
+    static const char *const LABELS[] = {"hung-once-ready", "hung-while-leaving"};
+    for (int how = STILL_NAMED; how <= NAMED_BY_NOBODY; how++) {
+        int hung = 0;
+        for (int time = 0; !hung && time < LEAVING_TRIES; time++) {
+            hung = a_hanging_provider_goes_with_the_last_window(LABELS[how], (leaving)how);
+        }
+        CHECK(hung);
+    }
 }
 
 /** It needs longer than a launch waits, and comes in while the window is open. */
@@ -2816,6 +2860,29 @@ static void give_id_on(const host_world *world, const char *identity, long pid) 
     spisor_memory_release(folder);
 }
 
+/** The id a layer left behind belongs to another program by now, which only the start in the record tells. */
+static void a_process_that_got_a_left_layer_s_id_is_not_ended_with_the_last_window(void) {
+    host_world world;
+    window only;
+    long provider = 0;
+    install_session_world(&world, "left-id-given-on");
+    open_window(&world, &only, "one");
+    child_process other = start_stand_in();
+    double started = runtime_process_start((double)other.pid);
+    (void)hang_unheld_provider(&world, &only, &provider, STILL_NAMED);
+    char *holders = runtime_joined(world.base.state, "processes/" PROVIDER_IDENTITY ".json");
+    (void)runtime_remove_file_entry(holders);
+    give_ready_id_on(&world, other.pid);
+    close_window(&world, &only);
+    runtime_pause_milliseconds(500);
+    CHECK(runtime_is_process((double)other.pid, started));
+    spisor_memory_release(holders);
+    kill_child(&other);
+    release_child(&other);
+    stop_if_alive(provider);
+    end_world(&world);
+}
+
 /** A launch that meets a layer's id with a process that is none of spisor's. */
 typedef struct reused_id {
     const char *label;
@@ -3050,6 +3117,7 @@ int main(int count, char **arguments) {
         closing_the_application_ends_a_repair();
     }
     if (only != NULL && strcmp(only, "stranger") == 0) {
+        a_process_that_got_a_left_layer_s_id_is_not_ended_with_the_last_window();
         no_launch_ends_a_process_that_got_a_layer_s_id();
     }
     if (is_asked(only, "reused")) {
