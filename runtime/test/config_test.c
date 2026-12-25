@@ -984,6 +984,37 @@ static void null_deletes_a_secret_setting(void) {
     CHECK(spisor_probe_file(home.config_directory) != SPISOR_FILE_PRESENT);
 }
 
+/** An emptied field is no secret, and one that was stored cannot be brought back once it is written over. */
+static void a_blank_text_for_a_secret_setting_is_refused_and_changes_nothing(void) {
+    static const char *const BLANK[] = {"\"\"", "\"  \"", "\"\\t\\n\""};
+    scratch_home home;
+    fresh_declared_home(&home, "secret-blank");
+    fake_store_seed("spisor/p/token", "s3cret");
+    for (size_t index = 0; index < sizeof BLANK / sizeof BLANK[0]; index++) {
+        answer result = declared_set(&home, SECRET_SETTINGS, 1, NULL, "token", BLANK[index]);
+        expect_refused(&result, BLANK[index]);
+        expect_text_member(&result, "message", "config.set(\"token\"): the secret given is empty, so nothing was changed",
+                           "the blank refusal wording");
+        expect_text_member(&result, "fix", "send the secret itself, or null to remove the stored one", "the blank fix");
+        finish(&result);
+        check_text(fake_store_value("spisor/p/token"), "s3cret", "the stored secret stays");
+    }
+}
+
+static void a_secret_setting_stored_blank_reads_as_not_set(void) {
+    static const char *const BLANK[] = {"", "  "};
+    scratch_home home;
+    fresh_declared_home(&home, "secret-stored-blank");
+    for (size_t index = 0; index < sizeof BLANK / sizeof BLANK[0]; index++) {
+        fake_store_seed("spisor/p/token", BLANK[index]);
+        cJSON *request = declared_request(&home, SECRET_SETTINGS, 1);
+        cJSON_AddStringToObject(request, "key", "token");
+        answer result = call_with(CONFIG_GET, request);
+        expect_whole_answer(&result, "{}", "a secret stored blank");
+        finish(&result);
+    }
+}
+
 static void a_secret_setting_refuses_a_number(void) {
     scratch_home home;
     fresh_declared_home(&home, "secret-number");
@@ -1701,6 +1732,8 @@ int main(void) {
     an_explicit_layer_wins_over_the_declaration();
     a_secret_setting_is_stored_as_a_secret_not_in_a_file();
     null_deletes_a_secret_setting();
+    a_blank_text_for_a_secret_setting_is_refused_and_changes_nothing();
+    a_secret_setting_stored_blank_reads_as_not_set();
     a_secret_setting_refuses_a_number();
     a_secret_setting_without_a_store_is_refused();
     get_reads_a_secret_setting_from_the_store();

@@ -135,8 +135,8 @@ typedef struct runtime_config_definition {
      *
      * @param value the consumer's empty tree. Required.
      * @return OK; NONE when nothing holds the key, the key has an empty segment, or it lies inside a declared secret;
-     * MALFORMED for no key; REFUSED as the secrets service refuses. A secret's text is overwritten when its tree is
-     * released.
+     * MALFORMED for no key; REFUSED as the secrets service refuses. A declared secret stored blank is NONE too. A
+     * secret's text is overwritten when its tree is released.
      */
     spisor_status (*get)(void *context, const runtime_config_plugin *plugin, const runtime_config_get_argument *argument,
                          spisor_value_tree *value, spisor_refusal *refusal);
@@ -146,9 +146,10 @@ typedef struct runtime_config_definition {
      *
      * @param answer the consumer's empty answer. Required.
      * @return OK; MALFORMED as the settings service's set; REFUSED as that set, for a value that would write into a
-     * declared secret below its key, a secret setting whose value is neither text nor null or whose host has no secret
-     * store, a value that would leave a declared setting the write reaches holding other than null or a value of its
-     * type, choices and shape, the refusal naming the place inside it, or as the secrets service refuses.
+     * declared secret below its key, a secret setting whose value is neither text nor null, is blank text or whose
+     * host has no secret store, a value that would leave a declared setting the write reaches holding other than null
+     * or a value of its type, choices and shape, the refusal naming the place inside it, or as the secrets service
+     * refuses.
      */
     spisor_status (*set)(void *context, const runtime_config_plugin *plugin, const runtime_settings_change *change,
                          runtime_config_set_answer *answer, spisor_refusal *refusal);

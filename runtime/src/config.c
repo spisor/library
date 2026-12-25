@@ -5,6 +5,7 @@
 #include "config.h"
 #include "access_note.h"
 #include "allocation.h"
+#include "ascii.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -714,6 +715,7 @@ static spisor_status value_at(const runtime_config_request *request, const confi
     return *value == NULL ? SPISOR_NONE : SPISOR_OK;
 }
 
+/** A secret setting stored blank, past config, is answered as not set. */
 static spisor_status get_secret_setting(const runtime_config_request *request, cJSON **value, spisor_refusal *refusal) {
     char *text = NULL;
     spisor_status status;
@@ -721,7 +723,9 @@ static spisor_status get_secret_setting(const runtime_config_request *request, c
         return SPISOR_NONE;
     }
     status = runtime_get_secret(request->places, request->plugin, request->key, &text, refusal);
-    if (status == SPISOR_OK) {
+    if (status == SPISOR_OK && spisor_is_blank(text)) {
+        status = SPISOR_NONE;
+    } else if (status == SPISOR_OK) {
         *value = cJSON_CreateString(text);
         status = *value == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
         spisor_overwrite(text, strlen(text));
@@ -1211,6 +1215,12 @@ static spisor_status refuse_secret_value(const char *key, spisor_refusal *refusa
     return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "send the value as text, or null to remove the secret");
 }
 
+static spisor_status refuse_blank_secret(const char *key, spisor_refusal *refusal) {
+    char detail[2048];
+    snprintf(detail, sizeof detail, "config.set(\"%s\"): the secret given is empty, so nothing was changed", key);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "send the secret itself, or null to remove the stored one");
+}
+
 /**
  * Stores a setting the plugin declares secret through the secrets service, never in a settings file.
  *
@@ -1227,6 +1237,8 @@ static spisor_status set_secret_setting(const runtime_config_request *request, i
     }
     if (cJSON_IsNull(request->value)) {
         status = runtime_delete_secret(request->places, request->plugin, request->key, refusal);
+    } else if (cJSON_IsString(request->value) && spisor_is_blank(request->value->valuestring)) {
+        return refuse_blank_secret(request->key, refusal);
     } else if (cJSON_IsString(request->value)) {
         status = runtime_set_secret(request->places, request->plugin, request->key, request->value->valuestring,
                                     &location, refusal);

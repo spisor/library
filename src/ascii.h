@@ -31,9 +31,9 @@ static inline int spisor_hex_value(char character) {
     return -1;
 }
 
-/** Whether text holds nothing but spaces and tabs. */
+/** Whether text holds nothing but spaces, tabs and line ends. */
 static inline int spisor_is_blank(const char *text) {
-    return text[strspn(text, " \t")] == 0;
+    return text[strspn(text, " \t\r\n")] == 0;
 }
 
 #endif

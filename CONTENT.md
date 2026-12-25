@@ -720,9 +720,11 @@ always stored, and any other value must have its type's JSON shape (text for `te
 boolean for `toggle`, one of `choices`, a list of `choices` without repeats, a list of texts, a record of texts, and any
 value for `structured`) and its `shape`. A refusal names the key written, the setting, its type, the place inside the
 value, such as `opus[0].model`, what was expected there and what was found, and nothing is written. A secret still goes
-to the secrets store and must be text. A file edited by hand is not checked, so every reader still checks what it
-reads. `config`'s declarations carry `choices` and `shape` beside the type and layer, and a declaration whose type,
-choices or shape a manifest's check would refuse is refused as malformed.
+to the secrets store and must be text. A blank text for one is refused and changes nothing, as an emptied field is no
+secret and a stored one cannot be brought back; null removes it, and one that is stored blank all the same reads as not
+set. What a plugin stores itself through `weivel.secrets` is kept as it is, empty too. A file edited by hand is not
+checked, so every reader still checks what it reads. `config`'s declarations carry `choices` and `shape` beside the type
+and layer, and a declaration whose type, choices or shape a manifest's check would refuse is refused as malformed.
 
 **A setting declared `remembered` is told from one that was never set once it is lost**, as when its file is deleted,
 for a plugin to which the difference matters. The same function notes that it holds something, anything but null or a
