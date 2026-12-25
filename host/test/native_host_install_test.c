@@ -139,14 +139,18 @@ static void leaves_out_a_host_nobody_chose_and_names_the_flag_for_it(void) {
     finish_world(&world);
 }
 
+static void build_quill_elsewhere(host_world *world, const char *version) {
+    cJSON *platforms = cJSON_GetObjectItemCaseSensitive(listed_version(&world->base, QUILL_ID, version), "platforms");
+    cJSON *files = cJSON_DetachItemFromObjectCaseSensitive(platforms, runtime_platform_key());
+    cJSON_AddItemToObject(platforms, "aix-ppc64", files);
+    write_catalog(&world->base);
+}
+
 static void offers_no_host_that_has_no_build_for_this_platform(void) {
     const char *nothing[] = {NULL};
     host_world world;
     start_quill_world(&world, "elsewhere");
-    cJSON *platforms = cJSON_GetObjectItemCaseSensitive(listed_version(&world.base, QUILL_ID, "1.0.0"), "platforms");
-    cJSON *files = cJSON_DetachItemFromObjectCaseSensitive(platforms, runtime_platform_key());
-    cJSON_AddItemToObject(platforms, "aix-ppc64", files);
-    write_catalog(&world.base);
+    build_quill_elsewhere(&world, "1.0.0");
     program run;
     CHECK(run_install(&world, &run, nothing) == 0);
     check_text(run.err, "", "nothing offered");
@@ -247,6 +251,35 @@ static void a_host_with_a_wrong_manifest_is_refused_and_keeps_the_set(void) {
     finish_world(&world);
 }
 
+/** Expects the first install of all to refuse Quill's host, saying said, and one without it to end well after that. */
+static void expect_first_install_without_the_host(host_world *world, const char *said, const char *label) {
+    const char *chosen[] = {"--host", QUILL_ID, NULL};
+    write_catalog(&world->base);
+    program run;
+    CHECK(run_install(world, &run, chosen) == 1);
+    expect_contains(run.out, said, label);
+    expect_in_use(world, "spisor-host", "1.0.0");
+    expect_not_in_use(world, QUILL_ID);
+    CHECK(!has_hint(world->base.cache, QUILL_ID));
+    install_nothing_chosen(world);
+    expect_not_in_use(world, QUILL_ID);
+    program_free(&run);
+    finish_world(world);
+}
+
+static void a_host_refused_by_the_first_install_never_comes_into_use(void) {
+    host_world world;
+    start_quill_world(&world, "first-plugin");
+    cJSON_DeleteItemFromObjectCaseSensitive(world.base.items, QUILL_PLUGIN);
+    expect_first_install_without_the_host(&world, "cannot run without the plugin " QUILL_PLUGIN, "the plugin");
+    start_quill_world(&world, "first-manifest");
+    list_native_host(&world.base, QUILL_ID, "1.0.1", QUILL_LABEL, "\"colour\": \"blue\"");
+    expect_first_install_without_the_host(&world, "names colour, which no native host has", "the manifest");
+    start_quill_world(&world, "first-library");
+    cJSON_DeleteItemFromObjectCaseSensitive(world.base.items, QUILL_LIBRARY);
+    expect_first_install_without_the_host(&world, "no catalog source lists a library " QUILL_LIBRARY, "the library");
+}
+
 static void refuses_a_host_no_catalog_lists_before_anything_is_in_use(void) {
     const char *unknown[] = {"--host", "other-loader", NULL};
     const char *no_choice[] = {"--host", "spisor-host", NULL};
@@ -264,10 +297,34 @@ static void refuses_to_take_a_command_no_host_has_before_anything_is_in_use(void
     const char *known[] = {"--host", QUILL_ID, "--take-command", "quill", NULL};
     host_world world;
     start_quill_world(&world, "take-command");
-    expect_install(&world, 2, unknown, "feather, which no loader asks for; the commands are quill", "an unknown name");
+    expect_install(&world, 2, unknown, "feather, which nothing in the catalog asks for; the commands are quill",
+                   "an unknown name");
     CHECK(!exists_in(world.base.cache, SET_FILE));
     expect_install(&world, 0, known, NULL, "a name the host has");
     expect_in_use(&world, QUILL_ID, "1.0.0");
+    finish_world(&world);
+}
+
+static void offers_a_host_by_the_build_of_the_version_it_is_pinned_to(void) {
+    const char *nothing[] = {NULL};
+    host_world world;
+    start_quill_world(&world, "pinned");
+    list_quill(&world.base, "1.1.0");
+    build_quill_elsewhere(&world, "1.1.0");
+    set_portable(&world.base, "plugins." QUILL_ID ".pin", cJSON_CreateString("1.0.0"));
+    expect_install(&world, 0, nothing, "Quill is not installed", "the pinned version has a build");
+    finish_world(&world);
+}
+
+static void a_host_nobody_chose_hides_no_unknown_command(void) {
+    const char *unknown[] = {"--take-command", "feather", NULL};
+    host_world world;
+    start_quill_world(&world, "hidden-build");
+    build_quill_elsewhere(&world, "1.0.0");
+    expect_install(&world, 2, unknown, "the command feather, which nothing in the catalog asks for", "without a build");
+    list_native_host(&world.base, QUILL_ID, "1.0.1", QUILL_LABEL, "\"colour\": \"blue\"");
+    write_catalog(&world.base);
+    expect_install(&world, 2, unknown, "the command feather, which nothing in the catalog asks for", "a wrong one");
     finish_world(&world);
 }
 
@@ -344,8 +401,11 @@ int main(void) {
     a_library_no_catalog_lists_refuses_the_host_and_keeps_the_set();
     a_library_of_another_form_is_never_put_beside_the_host();
     a_host_with_a_wrong_manifest_is_refused_and_keeps_the_set();
+    a_host_refused_by_the_first_install_never_comes_into_use();
     refuses_a_host_no_catalog_lists_before_anything_is_in_use();
     refuses_to_take_a_command_no_host_has_before_anything_is_in_use();
+    offers_a_host_by_the_build_of_the_version_it_is_pinned_to();
+    a_host_nobody_chose_hides_no_unknown_command();
     stores_no_pages_when_the_setting_says_none();
     stores_the_pages_the_setting_names_in_place_of_the_hosts();
     keeps_the_pages_of_a_host_beside_an_interface_program();
