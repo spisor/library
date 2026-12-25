@@ -432,7 +432,7 @@ int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJ
                                refusal);
     const char *entry = !named || !reads_ready_entries(manifest, path, refusal) ? NULL : entry_of(manifest, path, refusal);
     catalog_input input = {"plugin", NULL, NULL, NULL, entry == NULL ? NULL : cJSON_CreateObject(), NULL, NULL, NULL,
-                           NULL, entry == NULL ? NULL : about_of(manifest)};
+                           NULL, entry == NULL ? NULL : about_of(manifest), 0};
     int added = input.files != NULL && input.about != NULL && add_bundled_file(input.files, root, entry, refusal) &&
                 add_module_marker(input.files, entry, 0) && add_file(input.files, PLUGIN_MANIFEST, path) &&
                 add_ready_files(input.files, root, manifest, refusal);
@@ -560,7 +560,7 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
     const char *entry = kind == NULL || application != NULL ? NULL : entry_of(manifest, path, refusal);
     int checked = kind != NULL && names_runtime(manifest, path, refusal) && fits_kind(manifest, path, kind, refusal) &&
                   (application == NULL ? entry != NULL : check_standard(manifest, path, refusal));
-    catalog_input input = {kind, NULL, NULL, NULL, checked ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL, 0};
+    catalog_input input = {.kind = kind, .files = checked ? every_file(root) : NULL};
     int added = input.files != NULL && (application == NULL ? add_module_marker(input.files, entry, 1)
                                                             : only_the_manifest(input.files, root, refusal));
     if (added && application != NULL) {
@@ -598,7 +598,7 @@ int host_read_library_directory(catalog_inputs *inputs, const char *id, const ch
     }
     cJSON *manifest = path == NULL ? NULL : read_manifest(path, refusal);
     int versioned = manifest != NULL && accepts_version(manifest, path, refusal);
-    catalog_input input = {"library", NULL, NULL, NULL, versioned ? every_file(root) : NULL, NULL, NULL, NULL, NULL, NULL, 0};
+    catalog_input input = {.kind = "library", .files = versioned ? every_file(root) : NULL};
     int added = input.files != NULL;
     if (added) {
         cJSON_DeleteItemFromObjectCaseSensitive(manifest, "installMethod");

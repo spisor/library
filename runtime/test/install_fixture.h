@@ -213,13 +213,19 @@ static inline void state_library_form(const cJSON *item, cJSON *version, int for
     }
 }
 
+/** Adds version to what item lists, stating the library form where the item's kind has one. */
+static inline cJSON *add_version(cJSON *item, const char *version) {
+    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
+    state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
+    return entry;
+}
+
 /** Lists version of id with one file name holding content, for every platform, or for this one when platform_only. */
 static inline void list_file(install_base *base, cJSON *item, const char *id, const char *version, const char *name,
                              const char *content, int platform_only) {
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
+    cJSON *entry = add_version(item, version);
     cJSON *files = cJSON_CreateObject();
-    state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
     cJSON_AddItemToObject(files, name, served_reference(base, id, version, name, content));
     if (platform_only) {
         cJSON *platform = cJSON_AddObjectToObject(cJSON_AddObjectToObject(entry, "platforms"), runtime_platform_key());

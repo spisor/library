@@ -516,7 +516,7 @@ static inline void list_platform_copy(install_base *base, cJSON *item, const cha
                                       const char *source) {
     cJSON *versions = cJSON_GetObjectItemCaseSensitive(item, "versions");
     cJSON *entry = cJSON_GetObjectItemCaseSensitive(versions, version);
-    entry = entry != NULL ? entry : cJSON_AddObjectToObject(versions, version);
+    entry = entry != NULL ? entry : add_version(item, version);
     cJSON *platforms = cJSON_GetObjectItemCaseSensitive(entry, "platforms");
     platforms = platforms != NULL ? platforms : cJSON_AddObjectToObject(entry, "platforms");
     cJSON *platform = cJSON_GetObjectItemCaseSensitive(platforms, runtime_platform_key());
@@ -550,7 +550,7 @@ static inline void list_native_spisor_host(install_base *base, const char *versi
 /** A native background host whose layer is the fixture, its host.json naming it as the entry. */
 static inline void list_native_background(install_base *base, const char *id, int with_entry) {
     cJSON *item = catalog_item(base, id, "host", "native", "1.0.0");
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
+    cJSON *entry = add_version(item, "1.0.0");
     cJSON *files = cJSON_AddObjectToObject(entry, "files");
     const char *manifest = with_entry ? "{\"entry\": \"background-host" EXECUTABLE_ENDING "\"}" : "{}";
     cJSON_AddItemToObject(files, "host.json", served_reference(base, id, "1.0.0", "host.json", manifest));
@@ -569,8 +569,7 @@ static inline void list_native_background(install_base *base, const char *id, in
 /** The runtime library with its declaration and a binary, so a layer's hint names the binary its start passes on. */
 static inline void list_runtime_library(install_base *base) {
     cJSON *item = catalog_item(base, "runtime", "library", NULL, "0.1.0");
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "0.1.0");
-    state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
+    cJSON *entry = add_version(item, "0.1.0");
     cJSON *platform = cJSON_AddObjectToObject(cJSON_AddObjectToObject(entry, "platforms"), runtime_platform_key());
     cJSON *files = cJSON_AddObjectToObject(platform, "files");
     cJSON_AddItemToObject(files, "library.json", served_reference(base, "runtime", "0.1.0", "library.json", "{}"));
@@ -604,8 +603,7 @@ static inline void list_launch_catalog_requiring(host_world *world, const char *
         list_hinted_library(base);
         cJSON *item = catalog_item(base, "typescript-host", "language-host", "javascript", "1.0.0");
         cJSON_AddStringToObject(item, "language", "typescript");
-        cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
-        state_library_form(item, entry, RUNTIME_LIBRARY_FORM);
+        cJSON *entry = add_version(item, "1.0.0");
         cJSON *files = cJSON_AddObjectToObject(entry, "files");
         cJSON_AddItemToObject(files, "host.json", served_reference(base, "typescript-host", "1.0.0", "host.json",
                                                                    "{\"entry\": \"host.js\", \"runtime\": \"javascript\", "
@@ -879,9 +877,7 @@ static inline char *await_activations_holding(const host_world *world, const cha
 /** Lists interface item id, native, its bundle the fake application as its entry. */
 static inline void list_interface(install_base *base, const char *id) {
     cJSON *item = catalog_item(base, id, "interface", "native", "1.0.0");
-    cJSON *files = cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"),
-                                                                   "1.0.0"),
-                                           "files");
+    cJSON *files = cJSON_AddObjectToObject(add_version(item, "1.0.0"), "files");
     cJSON_AddItemToObject(files, "host.json",
                           served_reference(base, id, "1.0.0", "host.json",
                                            "{\"kind\": \"interface\", \"runtime\": \"native\", \"entry\": \""

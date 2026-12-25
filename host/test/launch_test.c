@@ -788,7 +788,7 @@ static void list_fixture_language_host(host_world *world) {
     install_base *base = &world->base;
     cJSON *item = catalog_item(base, FIXTURE_LANGUAGE "-host", "language-host", "native", "1.0.0");
     cJSON_AddStringToObject(item, "language", FIXTURE_LANGUAGE);
-    cJSON *entry = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
+    cJSON *entry = add_version(item, "1.0.0");
     cJSON *files = cJSON_AddObjectToObject(entry, "files");
     cJSON_AddItemToObject(files, "host.json",
                           served_reference(base, FIXTURE_LANGUAGE "-host", "1.0.0", "host.json",

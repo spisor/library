@@ -1252,6 +1252,10 @@ language host or the chosen interface, as a pin to an older version can bring ab
 `catalog build` leaves out every version of another form than its own and names it on stderr, so a spisor-host that does
 not know the number finds no mixed set in a catalog either.
 
+**Whoever pinned a language host before this number existed takes the pin out** (`plugins.<language>-host.pin`), then
+runs `spisor-host update` again. A spisor-host before 0.7.0 keeps the pinned one beside the new libraries, which it
+cannot load, so no plugin in that language starts until then.
+
 A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
 nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
