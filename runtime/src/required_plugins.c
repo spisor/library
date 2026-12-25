@@ -84,12 +84,12 @@ static cJSON *not_enabled(const cJSON *doubt, const char *portable, const char *
 
 int runtime_check_required_plugins(const char *cache, const char *portable, const char *loader_id,
                                    const char *loader_home, const cJSON *standard, cJSON **refusal) {
-    cJSON *doubt = NULL;
+    runtime_settings_doubt doubt;
     cJSON *settings = runtime_ecosystem_settings_or_doubt(loader_home, portable, &doubt);
-    int fine = settings != NULL && runtime_check_required_plugins_by(settings, doubt, cache, portable, loader_id,
-                                                                     loader_home, standard, refusal);
+    int fine = settings != NULL && runtime_check_required_plugins_by(settings, doubt.refusal, cache, portable,
+                                                                     loader_id, loader_home, standard, refusal);
     cJSON_Delete(settings);
-    cJSON_Delete(doubt);
+    cJSON_Delete(doubt.refusal);
     return fine;
 }
 
@@ -114,8 +114,9 @@ int runtime_check_required_plugins_by(const cJSON *settings, const cJSON *doubt,
 }
 
 static cJSON *not_planned(const char *id, const char *loader_id) {
-    const char *parts[3] = {"run spisor-host update, or take plugins.", id,
-                            ".pin out of the settings when it names a version that is not installed"};
+    const char *parts[3] = {"take plugins.", id,
+                            ".pin out of the settings when it names a version that is not installed, "
+                            "else run spisor-host update"};
     char *fix = spisor_joined_text(parts, 3);
     cJSON *refusal = fix == NULL ? NULL : refusal_with(id, loader_id, " requires is enabled, but no version of it can run",
                                                        fix);

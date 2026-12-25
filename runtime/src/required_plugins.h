@@ -22,8 +22,8 @@ int runtime_check_required_plugins(const char *cache, const char *portable, cons
                                    const char *loader_home, const cJSON *standard, cJSON **refusal);
 
 /**
- * runtime_check_required_plugins by settings, as their reader had them from runtime_ecosystem_settings_or_doubt with
- * doubt, which is then why a plugin is not enabled.
+ * runtime_check_required_plugins by settings, as their reader had them from runtime_ecosystem_settings_or_doubt, whose
+ * doubt, NULL for none, is then why a plugin is not enabled.
  */
 int runtime_check_required_plugins_by(const cJSON *settings, const cJSON *doubt, const char *cache, const char *portable,
                                       const char *loader_id, const char *loader_home, const cJSON *standard,

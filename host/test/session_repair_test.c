@@ -1130,6 +1130,35 @@ static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(
     end_world(&world);
 }
 
+/** One launch gives a provider its time, so the next waits for that launch: it says so, and is let go of by itself. */
+static void a_launch_that_waits_for_another_says_so_and_is_let_go(void) {
+    host_world world;
+    window windows[3];
+    install_session_world(&world, "waits-for-launch");
+    let_programs_be_interrupted();
+    open_window(&world, &windows[0], "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    close_window(&world, &windows[0]);
+    CHECK(is_met_leaving(&world, provider));
+    double since = runtime_now_milliseconds();
+    start_window(&world, &windows[1], "first");
+    CHECK(awaits_told(&windows[1], STILL_ENDING, SAID_WITHIN));
+    start_window(&world, &windows[2], "second");
+    CHECK(awaits_told(&windows[2], "spisor: waiting for another launch of " LOADER_ID " to start its plugins, up to ",
+                      SAID_WITHIN));
+    double interrupted = runtime_now_milliseconds();
+    interrupt_launcher(&windows[2]);
+    CHECK(program_finish(&windows[2].launcher, START_TIMEOUT) == INTERRUPTED_CODE);
+    CHECK(runtime_now_milliseconds() - interrupted < CLOSE_MILLISECONDS);
+    program_free(&windows[2].launcher);
+    CHECK(has_application(&world, &windows[1], since));
+    CHECK(is_reachable());
+    stop_telling(&world, PROVIDER, "leave");
+    close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
 /** Has nobody hold identity's layer while its window is open, as when it lost another it cannot do without. */
 static void let_go_of(const host_world *world, const char *identity) {
     char name[256];
@@ -2667,32 +2696,40 @@ static void a_layer_that_hangs_is_replaced_and_ended(const char *identity, const
     finish_world(&world);
 }
 
-static void write_loader_settings(const host_world *world, const char *text) {
-    char *path = runtime_joined(world->base.user, LOADER_SETTINGS);
+static void write_again(const char *path, const char *text) {
     CHECK(remove(path) == 0);
-    write_in(world->base.user, LOADER_SETTINGS, text);
-    spisor_memory_release(path);
+    write_file(path, text);
+}
+
+/** The settings of spisor-host, which name the catalog sources of every loader. */
+static char *ecosystem_settings_path(const host_world *world) {
+    cJSON *registration = json_in(world->base.state, "hosts/spisor-host.json");
+    const char *home = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(registration, "home"));
+    CHECK(home != NULL);
+    char *path = runtime_joined(home == NULL ? "" : home, "config/settings.json");
+    cJSON_Delete(registration);
+    return path;
 }
 
 /**
  * Half written settings, as somebody saves them with a mistake, start no front door. That is no end of it: the window
  * says once which file it is, and the front door is there soon after the file is whole.
  */
-static void a_front_door_waits_until_the_settings_can_be_read(void) {
+static void a_front_door_waits_until_the_settings_can_be_read(const char *label, int is_of_loader) {
     host_world world;
     window only;
-    install_session_world(&world, "unread-settings");
+    install_session_world(&world, label);
     open_reachable(&world, &only, "one");
-    char *path = runtime_joined(world.base.user, LOADER_SETTINGS);
+    char *path = is_of_loader ? runtime_joined(world.base.user, LOADER_SETTINGS) : ecosystem_settings_path(&world);
     char *whole = read_text_file(path);
-    write_loader_settings(&world, "{ half");
+    write_again(path, "{ half");
     kill_pid(layer_pid(&world, LOADER_ID));
     CHECK(awaits_told(&only, "settings.json cannot be read", REPAIR_MILLISECONDS));
     runtime_pause_milliseconds(HALF_WRITTEN_MILLISECONDS);
     expect_told(&only, "cannot be read", 1, "said once");
     expect_told(&only, "lost its plugins", 0, "not given up");
     expect_told(&only, "disabled", 0, "no plugin is blamed");
-    write_loader_settings(&world, whole);
+    write_again(path, whole);
     double since = runtime_now_milliseconds();
     while (!is_reachable() && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
         runtime_pause_milliseconds(50);
@@ -3369,6 +3406,7 @@ int main(int count, char **arguments) {
         a_front_door_that_leaves_an_open_window_saves_its_state();
         a_closing_window_says_what_it_waits_for_and_is_let_go();
         two_layers_that_hang_while_they_leave_go_together();
+        a_launch_that_waits_for_another_says_so_and_is_let_go();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
         /* A provider that stands still is to be deaf and not silent for as long as a launch asks it. */
@@ -3431,7 +3469,8 @@ int main(int count, char **arguments) {
         a_layer_that_hangs_is_replaced_and_ended(LOADER_ID, "hanging-front");
     }
     if (is_asked(only, "unread-settings")) {
-        a_front_door_waits_until_the_settings_can_be_read();
+        a_front_door_waits_until_the_settings_can_be_read("unread-settings", 1);
+        a_front_door_waits_until_the_settings_can_be_read("unread-sources", 0);
     }
     if (is_asked(only, "closing")) {
         closing_the_application_ends_a_repair();

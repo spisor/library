@@ -121,24 +121,41 @@ static cJSON *lock_refusal(const launch_session *session, const char *path, int 
                   : spisor_refusal_json(unusable, 2, "check that SPISOR_STATE names a writable folder, then try again");
 }
 
-/** Tries for the lock at path until deadline: SPISOR_NONE when another launch held it all that time. */
-static spisor_status take_lock(launch_session *session, const char *path, double deadline, spisor_lock **lock) {
+static void tell_of_other_launch(const launch_session *session, double milliseconds) {
+    char seconds[32];
+    snprintf(seconds, sizeof seconds, "%.0f", ceil(milliseconds / 1000));
+    const char *parts[5] = {"spisor: waiting for another launch of ", session->loader_id,
+                            " to start its plugins, up to ", seconds, " seconds; Ctrl+C ends this start"};
+    host_tell_for_now(parts, 5);
+}
+
+/**
+ * Tries for the lock at path until deadline, telling the user after a second when it tells: SPISOR_NONE when another
+ * launch held it all that time.
+ */
+static spisor_status take_lock(launch_session *session, const char *path, double deadline, int tells,
+                               spisor_lock **lock) {
+    double since = runtime_clock_milliseconds();
     spisor_status status = spisor_try_lock_file(path, lock);
     while (status == SPISOR_NONE && runtime_clock_milliseconds() < deadline && !host_is_stopping(session)) {
+        if (tells && runtime_clock_milliseconds() - since >= HOST_SILENT_WAIT_MILLISECONDS) {
+            tell_of_other_launch(session, deadline - runtime_clock_milliseconds());
+            tells = 0;
+        }
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         status = spisor_try_lock_file(path, lock);
     }
     return status;
 }
 
-spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal) {
+static spisor_lock *lock_session(launch_session *session, double deadline, int tells, cJSON **refusal) {
     char *problem = NULL;
     char *folder = runtime_processes_folder(session->context->state);
     char *path = runtime_holders_path(session->context->state, session->loader_id, RUNTIME_LAUNCH_LOCK_EXTENSION, &problem);
     spisor_lock *lock = NULL;
     spisor_status status = folder == NULL || path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
     if (status == SPISOR_OK) {
-        status = take_lock(session, path, deadline, &lock);
+        status = take_lock(session, path, deadline, tells, &lock);
     }
     if (status == SPISOR_NONE || status == SPISOR_REFUSED) {
         *refusal = lock_refusal(session, path, status == SPISOR_NONE);
@@ -147,6 +164,10 @@ spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON *
     spisor_memory_release(path);
     spisor_memory_release(folder);
     return lock;
+}
+
+spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON **refusal) {
+    return lock_session(session, deadline, 0, refusal);
 }
 
 int host_join_layers(launch_session *session, double holder, cJSON **refusal) {
@@ -634,12 +655,13 @@ static int is_any_silent(const launch_session *session, int may_wake) {
 static int await_silent(launch_session *session, double *deadline) {
     double since = runtime_clock_milliseconds();
     int silent = is_any_silent(session, 1);
-    int is_told = 0;
+    cJSON *told = cJSON_CreateObject();
     while (silent == 1 && !host_is_stopping(session)) {
-        host_tell_who_leaves(session, since, "ends this start", &is_told);
+        host_tell_who_leaves(session, since, "ends this start", told);
         runtime_pause_milliseconds(POLL_MILLISECONDS);
         silent = is_any_silent(session, runtime_clock_milliseconds() - since < WAKING_MILLISECONDS);
     }
+    cJSON_Delete(told);
     *deadline += runtime_clock_milliseconds() - since;
     return silent >= 0 && !host_is_stopping(session);
 }
@@ -647,7 +669,7 @@ static int await_silent(launch_session *session, double *deadline) {
 /** The launch lock, waited for as long as another launch may take that gives a leaving layer its time first. */
 static spisor_lock *lock_to_form(launch_session *session, double *deadline, cJSON **refusal) {
     double since = runtime_clock_milliseconds();
-    spisor_lock *lock = host_lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, refusal);
+    spisor_lock *lock = lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, 1, refusal);
     *deadline += fmin(runtime_clock_milliseconds() - since, HOST_LEAVING_MILLISECONDS);
     return lock;
 }

@@ -10,6 +10,7 @@
 #include "file_times.h"
 #include "host_holds.h"
 #include "host_start.h"
+#include "hosts_layers.h"
 #include "json_members.h"
 #include "open_requests.h"
 #include "processes.h"
@@ -257,11 +258,12 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
  * until it runs again; -1 when memory runs out.
  */
 static int waits_for_settings(const launch_session *session, const runtime_layer_look *look) {
-    cJSON *unread = NULL;
+    int out_of_memory = 0;
     if (runtime_json_text(look->record, "refused") == NULL) {
         return 0;
     }
-    cJSON *settings = runtime_sure_ecosystem_settings(session->home, session->context->portable, &unread);
+    cJSON *unread = runtime_unready_settings(session->context->state, session->home, session->context->portable,
+                                             &out_of_memory);
     int waits = unread != NULL;
     if (waits && cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_SETTINGS) == NULL &&
         cJSON_AddTrueToObject(session->said, UNREAD_SETTINGS) != NULL) {
@@ -270,8 +272,6 @@ static int waits_for_settings(const launch_session *session, const runtime_layer
         tell_about_layer(session, what == NULL ? parts[0] : what, runtime_json_text(unread, "fix"));
         spisor_memory_release(what);
     }
-    int out_of_memory = settings == NULL && unread == NULL;
-    cJSON_Delete(settings);
     cJSON_Delete(unread);
     return out_of_memory ? -1 : waits;
 }
@@ -452,8 +452,8 @@ static int repair_beside(launch_session *session, cJSON *wire, const cJSON *laye
     }
     int done = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     int doubtful = runs(&look) || look.life == LAYER_SILENT;
-    if (done && !runtime_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled) &&
-        !host_is_to_leave_in_peace(session, &look)) {
+    int leaves = done && host_is_to_leave_in_peace(session, &look);
+    if (done && !leaves && !runtime_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled)) {
         done = (look.life == LAYER_SILENT && host_outlives_end(session, &look)) ||
                host_note_beside_front(session, wire, layer, &look, refusal);
     }

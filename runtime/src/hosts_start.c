@@ -45,7 +45,7 @@
  * What a start resolved before it plans: its places, its identity, its settings and what it runs beside its plugins;
  * and once planned, the identity its run publishes and holds under, the loader's standard it read, NULL for none, and the
  * language of its front door, NULL for none. `settings` are read once, `doubt` saying why they may not be what the user
- * set, NULL when they are.
+ * set, and so are the catalog `sources` its layers read each plugin's language from.
  */
 typedef struct start_context {
     runtime_hosts_start_request argument;
@@ -55,10 +55,11 @@ typedef struct start_context {
     const char *portable;
     cJSON *identity;
     cJSON *settings;
-    cJSON *doubt;
+    runtime_settings_doubt doubt;
     cJSON *running;
     char *run_id;
     cJSON *standard;
+    cJSON *sources;
     char *front_door;
 } start_context;
 
@@ -103,7 +104,8 @@ static cJSON *identity_of(const cJSON *registration) {
     return identity;
 }
 
-static cJSON *settings_of(const char *home, const char *portable, cJSON **doubt, cJSON **refusal) {
+static cJSON *settings_of(const char *home, const char *portable, runtime_settings_doubt *doubt,
+                          cJSON **refusal) {
     if (!runtime_is_usable_home(home)) {
         *refusal = runtime_refusal(RUNTIME_UNUSABLE_HOME_MESSAGE, RUNTIME_UNUSABLE_HOME_FIX);
         return NULL;
@@ -364,6 +366,10 @@ static cJSON *planned(const start_context *context, int *reused, cJSON **refusal
     return is_front_door_session(context) ? applied(context, refusal) : recorded_or_applied(context, reused, refusal);
 }
 
+static int is_session_start(const start_context *context) {
+    return context->argument.session && context->argument.action_plugin == NULL;
+}
+
 /**
  * Whether every plugin the loader's standard requires is installed and enabled, for a session start, SERVE or
  * in-process; 1 for any other start, an action's among them; 0 with *refusal set as runtime_check_required_plugins says.
@@ -372,16 +378,34 @@ static cJSON *planned(const start_context *context, int *reused, cJSON **refusal
  * start passes, an in-process start having no launch before it.
  */
 static int has_required_plugins(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
-    return !context->argument.session || context->argument.action_plugin != NULL ||
-           runtime_check_required_plugins_by(context->settings, context->doubt, context->cache, context->portable,
-                                             context->argument.host_id,
+    return !is_session_start(context) ||
+           runtime_check_required_plugins_by(context->settings, context->doubt.refusal, context->cache,
+                                             context->portable, context->argument.host_id,
                                              runtime_json_nonempty_text(layers->registration, "home"),
                                              layers->standard, refusal);
 }
 
+/** Refuses the start for a settings file that cannot be read, as told, which says what is lost with it; 0. */
+static int refuse_unread(const cJSON *told, cJSON **refusal) {
+    const char *parts[2] = {runtime_json_text(told, "message"), ", so what it sets would be missing"};
+    *refusal = spisor_refusal_json(parts, 2, runtime_json_text(told, "fix"));
+    return 0;
+}
+
+/**
+ * Whether every file that says what a session is to run could be read, for a session start; 1 for any other.
+ *
+ * @implNote A file may be unreadable for a moment only, as while it is saved. A session started without it would lack a
+ * provider for as long as it runs, or blame a plugin, while one that is refused is started again once it can be read.
+ */
+static int is_all_read(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
+    const cJSON *unread = context->doubt.is_unreadable ? context->doubt.refusal : layers->unread;
+    return !is_session_start(context) || unread == NULL || refuse_unread(unread, refusal);
+}
+
 /** Whether plan runs every plugin the loader requires, for a session start that planned it itself; else 1. */
 static int runs_required_plugins(const start_context *context, const cJSON *plan, int reused, cJSON **refusal) {
-    return !context->argument.session || context->argument.action_plugin != NULL || reused ||
+    return !is_session_start(context) || reused ||
            runtime_check_planned_plugins(cJSON_GetObjectItemCaseSensitive(plan, "plugins"), context->argument.host_id,
                                          context->standard, refusal);
 }
@@ -428,7 +452,8 @@ static int identified(start_context *context, cJSON **refusal) {
     if (!runtime_read_loader_layers_by(context->places, context->argument.host_id, context->settings, &layers, refusal)) {
         return 0;
     }
-    context->run_id = runtime_read_front_door(&layers, refusal) && has_required_plugins(context, &layers, refusal)
+    context->run_id = is_all_read(context, &layers, refusal) && runtime_read_front_door(&layers, refusal) &&
+                              has_required_plugins(context, &layers, refusal)
                           ? runtime_run_identity(context->argument.host_id, context->argument.layer_language,
                                                  layers.front_door)
                           : NULL;
@@ -437,6 +462,8 @@ static int identified(start_context *context, cJSON **refusal) {
                      add_other_layer_items(context, &layers));
     context->standard = layers.standard;
     layers.standard = NULL;
+    context->sources = layers.sources;
+    layers.sources = NULL;
     context->front_door = layers.front_door == NULL ? NULL : spisor_copy_text(layers.front_door);
     completed = completed && (layers.front_door == NULL || context->front_door != NULL);
     runtime_free_loader_layers(&layers);
@@ -672,10 +699,6 @@ static int is_misplaced_action(const cJSON *described, const char *action_plugin
     return 1;
 }
 
-static cJSON *current_catalog(const start_context *context, cJSON **refusal) {
-    return runtime_layer_catalog(context->state, context->cache, context->portable, context->settings, refusal);
-}
-
 static runtime_session_place session_place(const start_context *context) {
     runtime_session_place place = {context->state, context->argument.host_id, context->front_door,
                                    context->argument.environment};
@@ -728,7 +751,7 @@ static int layered(start_context *context, cJSON *plan, cJSON **refusal) {
     const char *language = context->argument.layer_language;
     const char *action_plugin = context->argument.action_plugin;
     const cJSON *plugins = cJSON_GetObjectItemCaseSensitive(plan, "plugins");
-    cJSON *catalog = current_catalog(context, refusal);
+    cJSON *catalog = runtime_catalog_current(context->sources, context->cache, refusal);
     int out_of_memory = 0;
     int hosted = catalog != NULL && runtime_language_host_item(catalog, language, &out_of_memory) != NULL;
     cJSON *described = !hosted ? NULL : described_plugins(context->cache, catalog, plugins);
@@ -828,7 +851,8 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->places);
     cJSON_Delete(context->identity);
     cJSON_Delete(context->settings);
-    cJSON_Delete(context->doubt);
+    cJSON_Delete(context->doubt.refusal);
+    cJSON_Delete(context->sources);
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
     cJSON_Delete(context->standard);
