@@ -21,4 +21,21 @@ char *runtime_plugin_enabled_key(const char *id);
 int runtime_check_required_plugins(const char *cache, const char *portable, const char *loader_id,
                                    const char *loader_home, const cJSON *standard, cJSON **refusal);
 
+/**
+ * runtime_check_required_plugins by settings, as their reader had them from runtime_ecosystem_settings_or_doubt with
+ * doubt, which is then why a plugin is not enabled.
+ */
+int runtime_check_required_plugins_by(const cJSON *settings, const cJSON *doubt, const char *cache, const char *portable,
+                                      const char *loader_id, const char *loader_home, const cJSON *standard,
+                                      cJSON **refusal);
+
+/**
+ * Whether plugins, those a start of loader_id planned to run in all its layers, name every plugin standard requires; 0
+ * with *refusal set naming the first that lacks, or with it NULL when memory runs out.
+ *
+ * @implNote One that is installed and enabled still lacks when the version its settings pin is not there. A session
+ * started without it is ready and serves nothing, which nobody would be told.
+ */
+int runtime_check_planned_plugins(const cJSON *plugins, const char *loader_id, const cJSON *standard, cJSON **refusal);
+
 #endif

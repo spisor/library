@@ -180,18 +180,28 @@ int runtime_read_front_door(runtime_loader_layers *layers, cJSON **refusal) {
     return 1;
 }
 
-/** The settings of the loader layers are read of, as its standard reads them; NULL as settings_of refuses. */
-static cJSON *own_settings(const cJSON *places, const runtime_loader_layers *layers, cJSON **refusal) {
-    cJSON *settings = settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
+/**
+ * The settings of the loader layers are read of, as its standard reads them, from given, or read when that is NULL; NULL
+ * as settings_of refuses.
+ */
+static cJSON *own_settings(const cJSON *places, const cJSON *given, const runtime_loader_layers *layers,
+                           cJSON **refusal) {
+    cJSON *read = given != NULL ? NULL : settings_of(layers->registration, runtime_json_text(places, "portable"), refusal);
+    const cJSON *settings = given != NULL ? given : read;
     cJSON *own = settings == NULL ? NULL
                                   : runtime_settings_of_standard(settings, layers->standard,
                                                                  runtime_json_text(places, "cache"));
-    cJSON_Delete(settings);
+    cJSON_Delete(read);
     return own;
 }
 
 int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime_loader_layers *layers,
                                cJSON **refusal) {
+    return runtime_read_loader_layers_by(places, host_id, NULL, layers, refusal);
+}
+
+int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, const cJSON *settings,
+                                  runtime_loader_layers *layers, cJSON **refusal) {
     const char *cache = runtime_json_text(places, "cache");
     cJSON *resolving = NULL;
     int out_of_memory = 0;
@@ -201,7 +211,7 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
     layers->registration = runtime_usable_registration(runtime_json_text(places, "state"), host_id, refusal);
     layers->standard = runtime_loader_standard(cache, host_id, runtime_json_text(layers->registration, "version"),
                                                &out_of_memory);
-    layers->settings = layers->registration == NULL || out_of_memory ? NULL : own_settings(places, layers, refusal);
+    layers->settings = layers->registration == NULL || out_of_memory ? NULL : own_settings(places, settings, layers, refusal);
     layers->resolved = layers->settings == NULL
                            ? NULL
                            : runtime_updates_resolve_plugins(layers->settings, NULL, cache, &resolving, refusal);
