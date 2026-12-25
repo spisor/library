@@ -624,7 +624,8 @@ static int is_any_silent(const launch_session *session, int may_wake) {
 
 /**
  * Gives layers that run without having said so the time to, or to end when they are leaving, and ends those that then have
- * done neither; 0 out of memory. *deadline is put off by as long as it waited, as the layers started next need their time.
+ * done neither; 0 out of memory, or when the user stops the launch, which then starts nothing that would be taken for the
+ * layer that still leaves. *deadline is put off by as long as it waited, as the layers started next need their time.
  *
  * @implNote On a machine that just woke every layer's last word is old, and one taken for ended would be replaced under
  * the windows it serves. One that leaves may be saving what its plugins hold.
@@ -637,7 +638,15 @@ static int await_silent(launch_session *session, double *deadline) {
         silent = is_any_silent(session, runtime_clock_milliseconds() - since < WAKING_MILLISECONDS);
     }
     *deadline += runtime_clock_milliseconds() - since;
-    return silent >= 0;
+    return silent >= 0 && !host_is_stopping(session);
+}
+
+/** The launch lock, waited for as long as another launch may take that gives a leaving layer its time first. */
+static spisor_lock *lock_to_form(launch_session *session, double *deadline, cJSON **refusal) {
+    double since = runtime_clock_milliseconds();
+    spisor_lock *lock = host_lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, refusal);
+    *deadline += fmin(runtime_clock_milliseconds() - since, HOST_LEAVING_MILLISECONDS);
+    return lock;
 }
 
 static int runs_any(const launch_session *session) {
@@ -838,7 +847,7 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
  */
 static int form_session(launch_session *session, int is_again, double *deadline, cJSON **refusal) {
     int is_alone = cJSON_GetArraySize(session->layers) < 2;
-    spisor_lock *lock = host_lock_session(session, *deadline, refusal);
+    spisor_lock *lock = lock_to_form(session, deadline, refusal);
     int formed = lock != NULL && runtime_is_newer_session_running(session->context->state, session->loader_id, refusal) == 0 &&
                  await_silent(session, deadline) &&
                  (is_alone ? form_alone(session, is_again, *deadline, refusal)

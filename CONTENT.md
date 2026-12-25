@@ -406,8 +406,9 @@ refused for it names the folder of the plugins' logs. A layer that is stuck cann
 launch that fails, is interrupted or closes ends what is still starting once no other window is in the session, with its
 record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A layer nobody
 holds has its holders name nobody and then ends its plugins; where the window closes meanwhile, it waits up to 10 seconds
-for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody. A window opened
-right after the last one closed takes up to 5 seconds more, until the front door that still runs has left.
+for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody. A
+window opened right after the last one closed takes up to 5 seconds more, until the front door that still runs has left,
+and as long as a plugin of that session takes to end, at most 10 seconds.
 
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
 it forms or joins the session as launch does, holds it for a process it did not start, and looks after it as launch does

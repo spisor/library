@@ -10,6 +10,7 @@
 #include "alive_stamp.h"
 #include "file_times.h"
 #include "json_members.h"
+#include "opening_stop.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "processes_ready.h"
@@ -26,8 +27,6 @@
 #define WAITS_BEFORE_STUCK 6
 /** The same for one that waits for it: not at the first, as one that starts later is not connected to it any more. */
 #define WAITS_BEFORE_OVERDUE 2
-/** What the plugins of a layer that leaves may take to end, as long as a run waits for the one it takes the place of. */
-#define LEAVING_MILLISECONDS 10000
 #define LEAVING_POLL_MILLISECONDS 25
 
 static double lateness_milliseconds(int is_stuck) {
@@ -91,7 +90,7 @@ static int is_leaving(const runtime_layer_look *look) {
 }
 
 int host_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look) {
-    return is_leaving(look) && known_for(session, "leaving", look) < LEAVING_MILLISECONDS;
+    return is_leaving(look) && known_for(session, "leaving", look) < HOST_LEAVING_MILLISECONDS;
 }
 
 static int has_had_time_to_leave(const launch_session *session, const runtime_layer_look *look) {
@@ -113,8 +112,9 @@ static int is_any_still_leaving(const launch_session *session) {
 
 /** @implNote Without the launch lock, so a window opened meanwhile does not wait for what it has no use for. */
 static void give_time_to_leave(const launch_session *session) {
-    double until = runtime_clock_milliseconds() + 2 * LEAVING_MILLISECONDS;
-    while (host_is_held_by_others(session) == 0 && is_any_still_leaving(session) && runtime_clock_milliseconds() < until) {
+    double until = runtime_clock_milliseconds() + 2 * HOST_LEAVING_MILLISECONDS;
+    while (host_stop_code() == 0 && host_is_held_by_others(session) == 0 && is_any_still_leaving(session) &&
+           runtime_clock_milliseconds() < until) {
         runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
     }
 }

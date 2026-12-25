@@ -55,6 +55,9 @@
 #define LEAVES_WITHIN "2500"
 /** Longer than a launch gives a layer that may be waking, and below what one that leaves is given. */
 #define LEAVES_LATE "5000"
+/** So long that a launch after one that was interrupted would still cut it off within the time of a waking layer. */
+#define LEAVES_LAST "8000"
+#define IMPATIENT_MILLISECONDS 1500
 /** Below the 10 seconds a layer that leaves is given. */
 #define ORDINARY_CLOSE_MILLISECONDS 5000
 #define HOUR_MILLISECONDS 3600000.0
@@ -1083,6 +1086,37 @@ static void a_window_opened_while_a_provider_leaves_lets_it_save_its_state(void)
     CHECK(layer_pid(&world, PROVIDER_IDENTITY) != provider);
     stop_telling(&world, PROVIDER, "leave");
     close_window(&world, &windows[1]);
+    spisor_memory_release(left);
+    end_world(&world);
+}
+
+/** The user loses patience while the launch waits, and tries again: neither launch cuts the provider off. */
+static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(void) {
+    host_world world;
+    window windows[3];
+    install_session_world(&world, "interrupted-while-leaving");
+    let_programs_be_interrupted();
+    open_window(&world, &windows[0], "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    close_window(&world, &windows[0]);
+    CHECK(is_met_leaving(&world, provider));
+    start_window(&world, &windows[1], "interrupted");
+    runtime_pause_milliseconds(IMPATIENT_MILLISECONDS);
+    interrupt_launcher(&windows[1]);
+    double since = runtime_now_milliseconds();
+    CHECK(program_finish(&windows[1].launcher, START_TIMEOUT) == INTERRUPTED_CODE);
+    CHECK(runtime_now_milliseconds() - since < CLOSE_MILLISECONDS);
+    program_free(&windows[1].launcher);
+    CHECK(is_met_running(provider));
+    since = runtime_now_milliseconds();
+    start_window(&world, &windows[2], "again");
+    CHECK(has_application(&world, &windows[2], since));
+    char *left = runtime_joined(world.base.root, "activations.txt." PROVIDER ".left");
+    CHECK(spisor_probe_file(left) == SPISOR_FILE_PRESENT);
+    CHECK(is_reachable());
+    stop_telling(&world, PROVIDER, "leave");
+    close_window(&world, &windows[2]);
     spisor_memory_release(left);
     end_world(&world);
 }
@@ -3139,6 +3173,7 @@ int main(int count, char **arguments) {
         a_provider_that_hangs_once_ready_goes_with_the_last_window();
         a_provider_that_takes_long_to_leave_saves_its_state();
         a_window_opened_while_a_provider_leaves_lets_it_save_its_state();
+        a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state();
         an_ordinary_close_waits_for_nobody();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
