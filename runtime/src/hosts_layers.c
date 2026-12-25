@@ -132,11 +132,15 @@ cJSON *runtime_unready_settings(const char *state, const char *home, const char 
     cJSON *unread = NULL;
     cJSON *own = runtime_ecosystem_settings_or_doubt(home, portable, &doubt);
     *out_of_memory = own == NULL;
-    if (own != NULL && doubt.refusal == NULL) {
+    if (own != NULL && !doubt.is_unreadable) {
         cJSON_Delete(ecosystem_settings(state, portable, &unread, out_of_memory));
     }
     cJSON_Delete(own);
-    return doubt.refusal == NULL ? unread : doubt.refusal;
+    if (unread != NULL) {
+        cJSON_Delete(doubt.refusal);
+        return unread;
+    }
+    return doubt.refusal;
 }
 
 static cJSON *settings_of(const cJSON *registration, const char *portable, cJSON **refusal) {
