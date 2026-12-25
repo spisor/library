@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "cli/output.h"
+#include "cli/words.h"
 #include "refusal_json.h"
 #include "allocation.h"
 #include "catalog_build.h"
@@ -88,7 +89,7 @@ static int build(const cli_option *options, const char *out) {
     char *path = read_inputs(&inputs, options, &problem, &refusal) ? host_build_local_catalog(&inputs, out, &refusal) : NULL;
     int code = CLI_EXIT_DONE;
     if (problem != NULL) {
-        code = host_misuse(problem);
+        code = cli_misuse(problem);
     } else if (path == NULL) {
         code = cli_refuse(refusal);
         refusal = NULL;
@@ -112,9 +113,9 @@ int host_command_catalog_build(int count, char **arguments) {
     char *problem = NULL;
     int code = CLI_EXIT_DONE;
     if (!cli_parse_options(count, arguments, options, 4, NULL, &problem)) {
-        code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
+        code = cli_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else if (cli_last_value(&options[3]) == NULL) {
-        code = host_misuse("--out <directory> is required");
+        code = cli_misuse("--out <directory> is required");
     } else {
         code = build(options, cli_last_value(&options[3]));
     }

@@ -3,6 +3,7 @@
 
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "absent_applications.h"
 #include "application_choices.h"
 #include "allocation.h"
@@ -201,7 +202,7 @@ static int install_through(const host_context *context, const cJSON *sources, co
     if (report == NULL) {
         const char *message = host_text(refusal, "message");
         if (message != NULL && strncmp(message, CHOICE_REFUSAL_PREFIX, strlen(CHOICE_REFUSAL_PREFIX)) == 0) {
-            int code = host_misuse(message);
+            int code = cli_misuse(message);
             cJSON_Delete(refusal);
             return code;
         }
@@ -238,13 +239,13 @@ static int installs_from_catalog(const cli_option *options) {
                                                                  : cJSON_Duplicate(options[OPTION_TAKE_COMMAND].values, 1);
     int code = CLI_EXIT_DONE;
     if (catalog == NULL) {
-        code = host_misuse("--catalog <path or url> is required");
+        code = cli_misuse("--catalog <path or url> is required");
     } else if (misused) {
         const char *parts[3] = {"--catalog ", catalog, " is neither an https url nor a local path"};
         problem = spisor_joined_text(parts, 3);
-        code = host_misuse(problem == NULL ? catalog : problem);
+        code = cli_misuse(problem == NULL ? catalog : problem);
     } else if (choices == NULL || approved == NULL) {
-        code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
+        code = cli_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else {
         host_context context;
         cJSON *refusal = NULL;
@@ -288,7 +289,7 @@ static const char *by_name_misuse(const cli_option *options) {
 static int installs_by_name(const cli_option *options) {
     const char *misuse = by_name_misuse(options);
     if (misuse != NULL) {
-        return host_misuse(misuse);
+        return cli_misuse(misuse);
     }
     host_name_request request = {cli_last_value(&options[OPTION_NAME]), cli_last_value(&options[OPTION_APPLICATION]),
                                  cli_last_value(&options[OPTION_ACCEPT]), cli_last_value(&options[OPTION_ACCEPT_REWRITE]),
@@ -305,7 +306,7 @@ int host_command_install(int count, char **arguments) {
     char *problem = NULL;
     int code = CLI_EXIT_DONE;
     if (!cli_parse_options(count, arguments, options, OPTION_COUNT, NULL, &problem)) {
-        code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
+        code = cli_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else if (is_by_name(options)) {
         code = installs_by_name(options);
     } else {

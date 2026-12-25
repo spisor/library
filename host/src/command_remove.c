@@ -1,5 +1,6 @@
 #include "host_commands.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "host_context.h"
 #include "host_definition.h"
 #include "host_output.h"
@@ -29,7 +30,7 @@ static int remove_host(const host_context *context, const char *id) {
 
 int host_command_remove(int count, char **arguments) {
     if (count != 1 || arguments[0][0] == 0) {
-        return host_misuse("remove needs exactly one host id");
+        return cli_misuse("remove needs exactly one host id");
     }
     host_context context;
     cJSON *refusal = NULL;

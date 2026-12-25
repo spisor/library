@@ -1,6 +1,7 @@
 #include "active_set.h"
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "allocation.h"
 #include "catalog_time.h"
 #include "file_times.h"
@@ -98,7 +99,7 @@ static int update_everything(const host_context *context) {
 int host_command_update(int count, char **arguments) {
     (void)arguments;
     if (count != 0) {
-        return host_misuse("update takes no arguments");
+        return cli_misuse("update takes no arguments");
     }
     host_context context;
     cJSON *refusal = NULL;

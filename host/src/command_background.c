@@ -1,5 +1,6 @@
 #include "cli/child.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
@@ -47,7 +48,7 @@ static int run_background(const host_context *context, const char *id) {
 
 int host_command_background(int count, char **arguments) {
     if (count != 1 || arguments[0][0] == 0) {
-        return host_misuse("background needs exactly one host id");
+        return cli_misuse("background needs exactly one host id");
     }
     host_context context;
     cJSON *refusal = NULL;

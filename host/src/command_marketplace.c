@@ -4,6 +4,7 @@
 #include <time.h>
 
 #include "cli/output.h"
+#include "cli/words.h"
 #include "catalog_time.h"
 #include "allocation.h"
 #include "refusal_json.h"
@@ -290,11 +291,11 @@ int host_command_marketplace_build(int count, char **arguments) {
     char *problem = NULL;
     int code = CLI_EXIT_DONE;
     if (!cli_parse_options(count, arguments, options, 4, NULL, &problem)) {
-        code = host_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
+        code = cli_misuse(problem == NULL ? "spisor-host ran out of memory" : problem);
     } else if (cli_last_value(&options[0]) == NULL || cli_last_value(&options[1]) == NULL) {
-        code = host_misuse("--list <path> and --out <path> are both required");
+        code = cli_misuse("--list <path> and --out <path> are both required");
     } else if (cli_last_value(&options[2]) != NULL && cli_last_value(&options[3]) == NULL) {
-        code = host_misuse("--token-env needs --token-host <host>: github.com for places on GitHub, or the instance host");
+        code = cli_misuse("--token-env needs --token-host <host>: github.com for places on GitHub, or the instance host");
     } else {
         build_paths paths = {cli_last_value(&options[0]), cli_last_value(&options[1]), cli_last_value(&options[2]),
                              cli_last_value(&options[3])};

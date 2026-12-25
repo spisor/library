@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "cli/output.h"
+#include "cli/words.h"
 #include "refusal_json.h"
 #include "host_commands.h"
 #include "host_context.h"
@@ -61,7 +62,7 @@ static int print_told(const char *loader_id, const char *member_name, cJSON **re
 int host_command_hook(int count, char **arguments) {
     int is_told = count > 1 && strcmp(arguments[1], TOLD_AT_LAUNCH) == 0;
     if (count != (is_told ? 3 : 2)) {
-        return host_misuse("hook needs exactly a loader id and an event, and " TOLD_AT_LAUNCH " a member name");
+        return cli_misuse("hook needs exactly a loader id and an event, and " TOLD_AT_LAUNCH " a member name");
     }
     cJSON *refusal = NULL;
     if (!(is_told ? print_told(arguments[0], arguments[2], &refusal) : answer(arguments[0], arguments[1], &refusal))) {

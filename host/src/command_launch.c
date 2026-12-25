@@ -4,6 +4,7 @@
 
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "allocation.h"
 #include "application_run.h"
 #include "host_commands.h"
@@ -159,7 +160,7 @@ int host_launch(const host_context *context, const char *loader_id, int count, c
 /** @implNote Read by hand, never as options, since every argument after the loader id is the application's, flags and a leading -- included. */
 int host_command_launch(int count, char **arguments) {
     if (count < 1 || arguments[0][0] == 0) {
-        return host_misuse("launch needs the loader id");
+        return cli_misuse("launch needs the loader id");
     }
     host_context context;
     cJSON *refusal = NULL;

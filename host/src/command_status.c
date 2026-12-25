@@ -1,6 +1,7 @@
 #include "host_commands.h"
 #include "cli/refusal.h"
 #include "cli/output.h"
+#include "cli/words.h"
 #include "host_context.h"
 #include "host_definition.h"
 #include "host_output.h"
@@ -43,7 +44,7 @@ static int print_status(const host_context *context) {
 int host_command_status(int count, char **arguments) {
     (void)arguments;
     if (count != 0) {
-        return host_misuse("status takes no arguments");
+        return cli_misuse("status takes no arguments");
     }
     host_context context;
     cJSON *refusal = NULL;

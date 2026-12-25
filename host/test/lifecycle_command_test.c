@@ -1,6 +1,8 @@
 #include "host_fixture.h"
 #include "recorded_hints.h"
 
+#include "cli/output.h"
+
 static int run_command(host_world *world, program *run, const char *const *arguments) {
     return world_run(world, run, arguments, NULL);
 }
@@ -73,6 +75,19 @@ static void checks_every_host_for_updates_and_updates_an_application_through_its
 
 static cJSON *application_with_entry(void) {
     return application_with_hook_entry(ENTRY_APPLICATION, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}");
+}
+
+static void a_misspelt_command_prints_neither_itself_nor_the_secret_after_it(void) {
+    host_world world;
+    start_world_at(&world, "lifecycle", "misspelt");
+    program run;
+    const char *arguments[] = {"acton", LOADER_ID, "hush-hush", NULL};
+    CHECK(run_command(&world, &run, arguments) == CLI_EXIT_MISUSED);
+    expect_contains(run.err, "there is no such command", "says so");
+    expect_contains(run.err, "usage: spisor-host", "and what there is");
+    CHECK(strstr(run.err, "acton") == NULL && strstr(run.err, "hush") == NULL && run.out[0] == 0);
+    program_free(&run);
+    finish_world(&world);
 }
 
 /** The application of the loader's version before: its entry also has a command, and a hook on it. */
@@ -221,6 +236,7 @@ static void mends_a_registration_whose_home_is_none(void) {
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
+    a_misspelt_command_prints_neither_itself_nor_the_secret_after_it();
     reports_every_registered_host_and_what_the_cache_holds();
     checks_every_host_for_updates_and_updates_an_application_through_its_recorded_method();
     an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_longer_has();

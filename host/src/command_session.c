@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "cli/output.h"
+#include "cli/words.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
@@ -260,7 +261,7 @@ static double process_id_of(const char *text) {
 int host_command_session(int count, char **arguments) {
     double application = count == 3 && strcmp(arguments[1], FOR_OPTION) == 0 ? process_id_of(arguments[2]) : 0;
     if (application == 0 || arguments[0][0] == 0) {
-        return host_misuse("session needs the loader id, then " FOR_OPTION " and the id of the process it is held for");
+        return cli_misuse("session needs the loader id, then " FOR_OPTION " and the id of the process it is held for");
     }
     if (!runtime_process_is_alive(application)) {
         return 0;

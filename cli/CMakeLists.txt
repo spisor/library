@@ -2,7 +2,7 @@
 # the programs it starts. It needs spisor_library alone and nothing of runtime, which test/ holds. Its headers are
 # included as "cli/<name>.h" and offered to no other repository yet.
 set(cli_sources options.c output.c own_executable.c refusal.c secret_question.c terminal_attached.c
-    terminal_question.c terminal_state.c windows_command.c)
+    terminal_question.c terminal_state.c windows_command.c words.c)
 if(WIN32)
     list(APPEND cli_sources arguments.c child_windows.c)
 else()
