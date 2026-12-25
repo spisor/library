@@ -144,18 +144,44 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
     return text;
 }
 
+void host_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out) {
+    char *names = joined_names(plugins_of(session, runtime_json_text(layer, "language"), record), "a layer");
+    const char *parts[7] = {"spisor: waiting for ", names == NULL ? "a layer" : names, " of ", session->loader_id,
+                            " to end, up to 10 seconds, as it may be saving something; Ctrl+C ", way_out, ""};
+    host_tell_for_now(parts, 7);
+    spisor_memory_release(names);
+}
+
 static int is_told(const launch_session *session, const char *language, const char *text) {
     const char *said = runtime_json_text(session->said, language);
     return said != NULL && strcmp(said, text) == 0;
 }
 
-void host_tell(const launch_session *session, const char *const *parts, size_t count) {
+/** parts joined as a terminal may show them, freed; NULL when memory runs out. */
+static char *shown_text(const char *const *parts, size_t count) {
     char *text = spisor_joined_text(parts, count);
     char *named = text == NULL ? NULL : host_shown_text(text);
     char *shown = named == NULL ? NULL : cli_printable(named);
+    spisor_memory_release(named);
+    spisor_memory_release(text);
+    return shown;
+}
+
+static void write_line(const char *shown) {
+    cli_write(1, shown == NULL ? "spisor ran out of memory" : shown);
+    cli_write(1, "\n");
+}
+
+void host_tell_for_now(const char *const *parts, size_t count) {
+    char *shown = shown_text(parts, count);
+    write_line(shown);
+    spisor_memory_release(shown);
+}
+
+void host_tell(const launch_session *session, const char *const *parts, size_t count) {
+    char *shown = shown_text(parts, count);
     const char *line[2] = {shown == NULL ? "spisor ran out of memory" : shown, "\n"};
-    cli_write(1, line[0]);
-    cli_write(1, line[1]);
+    write_line(shown);
     cJSON *lines = session->told == NULL ? session->told_before : session->told;
     char *whole = lines == NULL ? NULL : spisor_joined_text(line, 2);
     cJSON *kept = whole == NULL ? NULL : cJSON_CreateString(whole);
@@ -164,8 +190,6 @@ void host_tell(const launch_session *session, const char *const *parts, size_t c
     }
     spisor_memory_release(whole);
     spisor_memory_release(shown);
-    spisor_memory_release(named);
-    spisor_memory_release(text);
 }
 
 void host_tell_again(const launch_session *session) {
