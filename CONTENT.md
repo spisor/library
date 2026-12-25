@@ -555,14 +555,11 @@ or `setsid` elsewhere, is let go on every OS, as a host an action starts to outl
 exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
 no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at
 once, and it is held by one run at a time. C decides no deadline: how long an action may run is the caller's to decide,
-on quit or on its user's word. `spisor-host ui [<loader>] [--window]` starts the interface the install chose, the item
+on quit or on its user's word. `spisor-host ui [<loader>]` starts the interface the install chose, the item
 spisor-host's `interface` setting names, else the catalog's only interface item, never one named in C: its bundle's
-entry, run with `ui <runtime binary> [<loader>] [--window]`. With a loader it runs in the terminal as
+entry, run with `ui <runtime binary> [<loader>]`. With a loader it runs in the terminal as
 spisor-host's child, which starts that loader's application when the interface says so, and without one in spisor-host's
-place, unless
-`--window` is given or no terminal is attached; a window is started detached, so the command that opened it returns at
-once and, on Windows, the console-subsystem interface has a hidden console of its own, which every console program it
-starts shares, so none of them opens a console window. A headless install refuses, the fix naming the
+place. Without a terminal it refuses and says to run it in one. A headless install refuses, the fix naming the
 `interface` setting and the catalog's interface items.
 
 `started` takes every plugin's outcome, and a plugin that was refused or failed is left out while the run carries on
