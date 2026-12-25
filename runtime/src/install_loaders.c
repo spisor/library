@@ -13,6 +13,8 @@
 #include "install_entries.h"
 #include "install_hosts.h"
 #include "install_items.h"
+#include "install_native_hosts.h"
+#include "install_required.h"
 #include "install_loaders.h"
 #include "install_references.h"
 #include "install_report.h"
@@ -326,30 +328,6 @@ static int report_loader_refusal(runtime_install_run *run, const char *id, cJSON
     return refusal == NULL ? 0 : runtime_install_report_refusal(run->report, id, refusal);
 }
 
-static const cJSON *first_unlisted_plugin(const runtime_install_run *run, const cJSON *plugins) {
-    const cJSON *items = cJSON_GetObjectItemCaseSensitive(run->catalog, "items");
-    for (const cJSON *id = plugins == NULL ? NULL : plugins->child; id != NULL; id = id->next) {
-        const char *kind = runtime_json_text(cJSON_GetObjectItemCaseSensitive(items, id->valuestring), "kind");
-        if ((kind == NULL || strcmp(kind, "plugin") != 0) && runtime_active_version(run->draft,
-                                                                                    id->valuestring) == NULL) {
-            return id;
-        }
-    }
-    return NULL;
-}
-
-static cJSON *unlisted_plugin_refusal(const catalog_loader *loader, const char *plugin) {
-    const char *parts[5] = {"the loader ", loader->id, " cannot run without the plugin ", plugin,
-                            ", which no catalog lists"};
-    char *message = spisor_joined_text(parts, 5);
-    cJSON *refusal = message == NULL ? NULL
-                                     : runtime_refusal(message,
-                                                       "add a catalog that lists the plugin with spisor-host install "
-                                                                "--catalog <path or url>, then install again");
-    spisor_memory_release(message);
-    return refusal;
-}
-
 static int is_mentioned_enabled(const cJSON *values, const char *id) {
     const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(values, "plugins"), id);
     return cJSON_HasObjectItem(plugin, "enabled");
@@ -473,18 +451,6 @@ static int add_unique(cJSON *ids, const cJSON *more) {
     return 1;
 }
 
-/** Stores required plugin id; one whose language the catalog lists no host for is reported and not stored. */
-static int store_required_plugin(runtime_install_run *run, const char *id) {
-    const char *language = runtime_plugin_language(run->catalog, id);
-    int out_of_memory = 0;
-    if (language != NULL && runtime_language_host_item(run->catalog, language, &out_of_memory) == NULL) {
-        run->is_incomplete = 1;
-        return !out_of_memory && runtime_install_report_refusal(run->report, id,
-                                                                runtime_unhosted_language_refusal(language));
-    }
-    return runtime_install_pinned_one(run, id, "plugin");
-}
-
 /** Reports refusal of the loader, which leaves the draft incomplete. */
 static int refuse_loader(runtime_install_run *run, const catalog_loader *loader, cJSON *refusal, const char *fix) {
     run->is_incomplete = 1;
@@ -510,16 +476,13 @@ static int store_beside(runtime_install_run *run, catalog_loader *loader, cJSON 
         return refuse_loader(run, loader, refusal, loader->standard == NULL ? LOADER_FIX : NULL);
     }
     const cJSON *plugins = cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins");
-    const cJSON *unlisted = first_unlisted_plugin(run, plugins);
+    const cJSON *unlisted = runtime_install_first_unlisted_plugin(run, plugins);
     if (unlisted != NULL) {
-        return refuse_loader(run, loader, unlisted_plugin_refusal(loader, unlisted->valuestring), NULL);
+        return runtime_install_refuse_item(
+            run, loader->id, runtime_install_unlisted_plugin_refusal("loader", loader->id, unlisted->valuestring));
     }
-    int stored = 1;
-    const cJSON *id;
-    cJSON_ArrayForEach(id, plugins) {
-        stored = stored && store_required_plugin(run, id->valuestring);
-    }
-    return stored && add_unique(background, cJSON_GetObjectItemCaseSensitive(loader->standard, "background")) &&
+    return runtime_install_store_required_plugins(run, plugins) &&
+           add_unique(background, cJSON_GetObjectItemCaseSensitive(loader->standard, "background")) &&
            note_loader(unfinished, loader);
 }
 
@@ -599,9 +562,10 @@ static int is_wanted_loader(const runtime_install_run *run, const cJSON *item) {
            (settled_state(run->report, application) != NULL || cJSON_HasObjectItem(run->in_use, item->string));
 }
 
-/** Whether item is a host without an application that is in use already, spisor-host apart. */
+/** Whether item is a host in use already that is neither a loader, a native host nor spisor-host. */
 static int is_background_in_use(const runtime_install_run *run, const cJSON *item) {
-    return !cJSON_HasObjectItem(item, "application") && strcmp(item->string, RUNTIME_ECOSYSTEM_HOST_ID) != 0 &&
+    return !cJSON_HasObjectItem(item, "application") && !runtime_is_native_host_item(item) &&
+           strcmp(item->string, RUNTIME_ECOSYSTEM_HOST_ID) != 0 &&
            cJSON_HasObjectItem(run->in_use, item->string);
 }
 
