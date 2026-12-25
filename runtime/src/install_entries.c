@@ -11,6 +11,7 @@
 #include "catalog_text.h"
 #include "changes.h"
 #include "directory_tree.h"
+#include "entry_leftovers.h"
 #include "entry_template.h"
 #include "host_advice.h"
 #include "hosts_lock.h"
@@ -359,6 +360,22 @@ static int add_earlier_files(const entry_loader *loader, cJSON *answer) {
 }
 
 /**
+ * Takes back what only a version before declared, once the entry stands written and its answer is built, since a file
+ * that is deleted cannot be given back; answer, or NULL with it freed when memory runs out.
+ */
+static cJSON *without_leftovers(const entry_loader *loader, const cJSON *changes, cJSON *answer) {
+    const char *segments[3] = {loader->state, "entries", loader->id};
+    char *root = runtime_joined_segments(segments, 3);
+    int taken = root != NULL && runtime_take_back_entry_leftovers(loader->state, loader->id, root, changes, answer);
+    spisor_memory_release(root);
+    if (!taken) {
+        cJSON_Delete(answer);
+        return NULL;
+    }
+    return answer;
+}
+
+/**
  * Applies the entry's changes and builds its answer, or takes every change back.
  *
  * @implNote The hosts lock is held from the first change to the answer, so no other call records for the loader in
@@ -383,6 +400,8 @@ static cJSON *written_locked(const entry_loader *loader, const cJSON *changes, c
     }
     if (answer == NULL) {
         take_back(loader, &journal, refusal);
+    } else {
+        answer = without_leftovers(loader, changes, answer);
     }
     runtime_changes_end_journal(&journal);
     spisor_unlock(guard);

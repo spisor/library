@@ -7,8 +7,16 @@
 #include "hosts_call.h"
 #include "install_entries.h"
 #include "tree_snapshot.h"
+#include "wide_path.h"
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 #define LOADER_ID "entry-loader"
+#define ENTRY_TREE                                                                                              \
+    "[\".sample-plugin\",\".sample-plugin/marketplace.json\",\".sample-plugin/plugin.json\",\"hooks\"," \
+    "\"hooks/hooks.json\"]"
 
 static const char *const MARKETPLACE_ENTRY =
     "{\"runsInProcess\": false,"
@@ -40,8 +48,24 @@ static cJSON *entry_with_earlier_files(void) {
     return entry;
 }
 
+/** MARKETPLACE_ENTRY as a version before declared it, with a command in a folder of its own and a hook for it. */
+static cJSON *entry_with_a_command(void) {
+    cJSON *entry = parsed(MARKETPLACE_ENTRY);
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(entry, "directories"),
+                         cJSON_CreateString("{{entryRoot}}/commands"));
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(entry, "files");
+    cJSON *hooks = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(files, 2), "json"), "hooks");
+    cJSON_AddItemToObject(hooks, "CommandTyped", parsed("[{\"matcher\": \"spisor:show\"}]"));
+    cJSON_AddItemToArray(files, parsed("{\"path\": \"{{entryRoot}}/commands/show.md\", \"text\": \"Show it\\n\"}"));
+    return entry;
+}
+
 /** The entry an application in these tests declares, or NULL for one that declares none. */
 static cJSON *declared_entry(const char *application) {
+    if (strcmp(application, "with-command") == 0) {
+        return entry_with_a_command();
+    }
     if (strcmp(application, "earlier") == 0) {
         return entry_with_earlier_files();
     }
@@ -231,9 +255,7 @@ static void writes_the_declared_files_with_every_placeholder_filled(void) {
     cJSON_Delete(answer.tree);
     char *root = entry_root(&base);
     expect_tree(root,
-                "[\".sample-plugin\",\".sample-plugin/marketplace.json\",\".sample-plugin/plugin.json\",\"hooks\","
-                "\"hooks/hooks.json\"]",
-                "marketplace tree");
+                ENTRY_TREE, "marketplace tree");
     cJSON *marketplace = json_in(root, ".sample-plugin/marketplace.json");
     expect_json(cJSON_GetObjectItemCaseSensitive(marketplace, "plugins"),
                 "[{\"name\":\"spisor\",\"source\":\".\",\"description\":\"Registers the spisor host each time a session starts\"}]",
@@ -463,6 +485,109 @@ static void names_the_earlier_files_that_lie_there_and_touches_none(void) {
     finish_install_base(&base);
 }
 
+/** A loader at `home` whose entry, with a command, was written by the version before; its entry root, freed. */
+static char *start_with_a_command(install_base *base, const char *label, char **home) {
+    start_install_base(base, "entries", label);
+    *home = home_of(base, "sample");
+    register_loader(base, "sample", *home);
+    CHECK(spisor_make_directories(*home) == SPISOR_OK);
+    catalog_answer before = write_entry(base, "with-command", *home);
+    CHECK(cJSON_IsTrue(value_at(before.tree, "written")));
+    cJSON_Delete(before.tree);
+    CHECK(exists_in(base->state, "entries/" LOADER_ID "/commands/show.md"));
+    return entry_root(base);
+}
+
+static void takes_back_what_the_version_before_declared_and_this_one_does_not(void) {
+    install_base base;
+    char *home;
+    char *root = start_with_a_command(&base, "undeclared", &home);
+    catalog_answer answer = write_entry(&base, "sample", home);
+    CHECK(cJSON_IsTrue(value_at(answer.tree, "written")) && text_at(answer.tree, "message") == NULL);
+    cJSON_Delete(answer.tree);
+    expect_tree(root, ENTRY_TREE, "neither the command nor its folder");
+    char *hooks = text_in(root, "hooks/hooks.json");
+    CHECK(hooks != NULL && strstr(hooks, "session-start") != NULL && strstr(hooks, "CommandTyped") == NULL);
+    spisor_memory_release(hooks);
+    catalog_answer again = write_entry(&base, "with-command", home);
+    CHECK(exists_in(base.state, "entries/" LOADER_ID "/commands/show.md"));
+    cJSON_Delete(again.tree);
+    expect_clean_remove(&base, "undeclared remove");
+    CHECK(!exists_in(base.state, "entries"));
+    spisor_memory_release(root);
+    spisor_memory_release(home);
+    finish_install_base(&base);
+}
+
+static void leaves_what_somebody_else_put_into_a_folder_it_no_longer_declares(void) {
+    install_base base;
+    char *home;
+    char *root = start_with_a_command(&base, "undeclared-shared", &home);
+    write_in(root, "commands/mine.md", "mine");
+    catalog_answer answer = write_entry(&base, "sample", home);
+    CHECK(cJSON_IsTrue(value_at(answer.tree, "written")));
+    cJSON_Delete(answer.tree);
+    expect_bytes(root, "commands/mine.md", "mine");
+    CHECK(!exists_in(root, "commands/show.md"));
+    spisor_memory_release(root);
+    spisor_memory_release(home);
+    finish_install_base(&base);
+}
+
+/** Has the system refuse to delete the file at path until let_go. */
+#if defined(_WIN32)
+static HANDLE held_file;
+
+static int hold_file(const char *path) {
+    wchar_t *wide = spisor_wide_path(path);
+    held_file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    spisor_memory_release(wide);
+    return held_file != INVALID_HANDLE_VALUE;
+}
+
+static void let_go(const char *folder) {
+    (void)folder;
+    CloseHandle(held_file);
+}
+#else
+static int hold_file(const char *path) {
+    char folder[2048];
+    snprintf(folder, sizeof folder, "%s", path);
+    *strrchr(folder, '/') = 0;
+    return geteuid() != 0 && chmod(folder, 0500) == 0;
+}
+
+static void let_go(const char *folder) {
+    CHECK(chmod(folder, 0700) == 0);
+}
+#endif
+
+static void says_what_it_cannot_take_back_and_takes_it_back_the_next_time(void) {
+    install_base base;
+    char *home;
+    char *root = start_with_a_command(&base, "undeclared-held", &home);
+    char *command = runtime_joined(root, "commands/show.md");
+    char *folder = runtime_joined(root, "commands");
+    if (hold_file(command)) {
+        catalog_answer answer = write_entry(&base, "sample", home);
+        CHECK(cJSON_IsTrue(value_at(answer.tree, "written")));
+        const char *message = text_at(answer.tree, "message");
+        CHECK(message != NULL && strstr(message, "show.md") != NULL);
+        CHECK(text_at(answer.tree, "fix") != NULL);
+        cJSON_Delete(answer.tree);
+        let_go(folder);
+    }
+    catalog_answer next = write_entry(&base, "sample", home);
+    CHECK(cJSON_IsTrue(value_at(next.tree, "written")) && text_at(next.tree, "message") == NULL);
+    cJSON_Delete(next.tree);
+    expect_tree(root, ENTRY_TREE, "taken back the next time");
+    spisor_memory_release(folder);
+    spisor_memory_release(command);
+    spisor_memory_release(root);
+    spisor_memory_release(home);
+    finish_install_base(&base);
+}
+
 static void answers_not_written_for_an_application_declaring_no_entry(void) {
     install_base base;
     start_install_base(&base, "entries", "elsewhere");
@@ -538,6 +663,9 @@ int main(void) {
     writes_one_declared_text_file_gone_with_the_directory_it_created();
     keeps_a_plugin_directory_the_user_already_had();
     names_the_earlier_files_that_lie_there_and_touches_none();
+    takes_back_what_the_version_before_declared_and_this_one_does_not();
+    leaves_what_somebody_else_put_into_a_folder_it_no_longer_declares();
+    says_what_it_cannot_take_back_and_takes_it_back_the_next_time();
     answers_not_written_for_an_application_declaring_no_entry();
     refuses_an_entry_whose_application_facts_were_never_checked();
     expect_user_path_unchanged(&guard);
