@@ -5,6 +5,7 @@
 #include "boot_stub.h"
 #include "hosts.h"
 #include "hosts_call.h"
+#include "links.h"
 #include "install_entries.h"
 #include "tree_snapshot.h"
 #include "wide_path.h"
@@ -534,6 +535,90 @@ static void leaves_what_somebody_else_put_into_a_folder_it_no_longer_declares(vo
     finish_install_base(&base);
 }
 
+/** What stands in the entry's folder without a record is never the host's, however it got there. */
+static void touches_no_file_its_record_does_not_name(void) {
+    install_base base;
+    char *home;
+    char *root = start_with_a_command(&base, "undeclared-found", &home);
+    write_in(root, "hooks/found.json", "found");
+    write_in(root, "commands/show.md.bak", "found");
+    catalog_answer answer = write_entry(&base, "sample", home);
+    const char *message = text_at(answer.tree, "message");
+    CHECK(cJSON_IsTrue(value_at(answer.tree, "written")));
+    CHECK(message != NULL && strstr(message, "commands") != NULL && strstr(message, "hooks") == NULL);
+    cJSON_Delete(answer.tree);
+    expect_bytes(root, "hooks/found.json", "found");
+    expect_bytes(root, "commands/show.md.bak", "found");
+    CHECK(!exists_in(root, "commands/show.md"));
+    spisor_memory_release(root);
+    spisor_memory_release(home);
+    finish_install_base(&base);
+}
+
+static void leaves_and_names_a_file_the_user_changed_until_it_is_gone(void) {
+    install_base base;
+    char *home;
+    char *root = start_with_a_command(&base, "undeclared-changed", &home);
+    write_in(root, "commands/show.md", "my own words");
+    for (int run = 0; run < 2; run++) {
+        catalog_answer answer = write_entry(&base, "sample", home);
+        const char *message = text_at(answer.tree, "message");
+        CHECK(cJSON_IsTrue(value_at(answer.tree, "written")));
+        CHECK(message != NULL && strstr(message, "changed") != NULL && strstr(message, "show.md") != NULL);
+        CHECK(text_at(answer.tree, "fix") != NULL);
+        cJSON_Delete(answer.tree);
+        expect_bytes(root, "commands/show.md", "my own words");
+    }
+    catalog_answer older = write_entry(&base, "with-command", home);
+    CHECK(cJSON_IsTrue(value_at(older.tree, "written")));
+    cJSON_Delete(older.tree);
+    char *command = runtime_joined(root, "commands/show.md");
+    CHECK(remove(command) == 0);
+    spisor_memory_release(command);
+    catalog_answer next = write_entry(&base, "sample", home);
+    CHECK(cJSON_IsTrue(value_at(next.tree, "written")) && text_at(next.tree, "message") == NULL);
+    cJSON_Delete(next.tree);
+    expect_tree(root, ENTRY_TREE, "its folder goes once the user took the file away");
+    spisor_memory_release(root);
+    spisor_memory_release(home);
+    finish_install_base(&base);
+}
+
+/** Moves the folder at path away and puts a link to it in its place; 0 on a system that makes none. */
+static int turn_into_a_link(const char *path, const char *elsewhere) {
+    CHECK(rename(path, elsewhere) == 0);
+    if (create_folder_link_or_skip(path, elsewhere)) {
+        return 1;
+    }
+    CHECK(rename(elsewhere, path) == 0);
+    return 0;
+}
+
+static void takes_nothing_from_behind_a_link(void) {
+    static const char *const parts[] = {"entries", "entries/" LOADER_ID, "entries/" LOADER_ID "/commands"};
+    static const char *const files[] = {LOADER_ID "/commands/show.md", "commands/show.md", "show.md"};
+    for (size_t part = 0; part < sizeof parts / sizeof *parts; part++) {
+        install_base base;
+        char *home;
+        char *root = start_with_a_command(&base, "undeclared-link", &home);
+        char *folder = runtime_joined(base.state, parts[part]);
+        char *elsewhere = runtime_joined(base.user, "elsewhere");
+        if (turn_into_a_link(folder, elsewhere)) {
+            catalog_answer answer = write_entry(&base, "sample", home);
+            const char *message = text_at(answer.tree, "message");
+            CHECK(message != NULL && strstr(message, "show.md") != NULL);
+            cJSON_Delete(answer.tree);
+            CHECK(exists_in(elsewhere, files[part]));
+            CHECK(is_link(folder));
+        }
+        spisor_memory_release(elsewhere);
+        spisor_memory_release(folder);
+        spisor_memory_release(root);
+        spisor_memory_release(home);
+        finish_install_base(&base);
+    }
+}
+
 /** Has the system refuse to delete the file at path until let_go. */
 #if defined(_WIN32)
 static HANDLE held_file;
@@ -576,6 +661,8 @@ static void says_what_it_cannot_take_back_and_takes_it_back_the_next_time(void) 
         CHECK(text_at(answer.tree, "fix") != NULL);
         cJSON_Delete(answer.tree);
         let_go(folder);
+    } else {
+        fprintf(stderr, "SKIPPED: this user may delete anything, so no file could be held\n");
     }
     catalog_answer next = write_entry(&base, "sample", home);
     CHECK(cJSON_IsTrue(value_at(next.tree, "written")) && text_at(next.tree, "message") == NULL);
@@ -665,10 +752,13 @@ int main(void) {
     names_the_earlier_files_that_lie_there_and_touches_none();
     takes_back_what_the_version_before_declared_and_this_one_does_not();
     leaves_what_somebody_else_put_into_a_folder_it_no_longer_declares();
+    touches_no_file_its_record_does_not_name();
+    leaves_and_names_a_file_the_user_changed_until_it_is_gone();
+    takes_nothing_from_behind_a_link();
     says_what_it_cannot_take_back_and_takes_it_back_the_next_time();
     answers_not_written_for_an_application_declaring_no_entry();
     refuses_an_entry_whose_application_facts_were_never_checked();
     expect_user_path_unchanged(&guard);
     takes_back_what_it_wrote_when_a_later_change_is_refused();
-    return check_summary("install_entries_test");
+    return summary_with_links("install_entries_test");
 }

@@ -351,8 +351,9 @@ entry names those it finds there in the loader's row, and neither moves nor read
 says it on standard error.
 
 A file or folder under `{{entryRoot}}` that an installed version declared and the one installed over it does not is taken
-back through the change record, once the new entry stands; what is held open is named in the loader's row instead and is
-taken back with the next install. Outside that folder nothing is, and neither is a member of a settings file, since the
+back through the change record, once the new entry stands; what is held open, or what the user changed since, is named
+in the loader's row instead and looked at again with the next install. A file the record does not name is never touched. That folder belongs to the entry
+alone: what a plugin records there under the loader's id is taken back as well. Outside that folder nothing is, and neither is a member of a settings file, since the
 loader's plugins record changes under the same id (`runtime/src/entry_leftovers.h`).
 
 A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
