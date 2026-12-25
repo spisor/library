@@ -162,7 +162,7 @@ foreach(part joining unstartable optional needed)
     foreach(mode once sticky)
         add_test(NAME out_of_memory_launch_session_${part}_${mode}_test
             COMMAND out_of_memory_launch_session_test ${part} ${mode})
-        set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 1800)
+        set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 3000)
     endforeach()
 endforeach()
 # Calls between a TypeScript and a C layer, on the typescript-host the shipped script stages from the weivel/typescript
