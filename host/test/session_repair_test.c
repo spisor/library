@@ -1043,16 +1043,22 @@ static int a_hanging_provider_goes_with_the_last_window(const char *label, leavi
     return hangs;
 }
 
-/** Waits until the provider had its holders name nobody, which it does before its plugins end; 0 when it left at once. */
-static int is_met_leaving(const host_world *world, long provider) {
-    char *holders = runtime_joined(world->base.state, "processes/" PROVIDER_IDENTITY ".json");
+/** Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once. */
+static int is_leaving_as(const host_world *world, const char *identity, long layer) {
+    char name[256];
+    snprintf(name, sizeof name, "processes/%s.json", identity);
+    char *holders = runtime_joined(world->base.state, name);
     double since = runtime_now_milliseconds();
     while (spisor_probe_file(holders) == SPISOR_FILE_PRESENT && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
         runtime_pause_milliseconds(5);
     }
-    int is_leaving = spisor_probe_file(holders) == SPISOR_FILE_MISSING && is_met_running(provider);
+    int is_leaving = spisor_probe_file(holders) == SPISOR_FILE_MISSING && is_met_running(layer);
     spisor_memory_release(holders);
     return is_leaving;
+}
+
+static int is_met_leaving(const host_world *world, long provider) {
+    return is_leaving_as(world, PROVIDER_IDENTITY, provider);
 }
 
 /** It ends its plugins in order, one of which saves what it holds last, and the window waits for that. */
@@ -1299,12 +1305,14 @@ static void two_layers_that_hang_while_they_leave_go_together(void) {
     for (int index = 0; index < 2; index++) {
         hanging[index] = layer_pid(&world, IDENTITIES[index]);
     }
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    tell_plugin(&world, THIRD_PROVIDER, "leave", LEAVES_LAST);
     tell_plugin(&world, CONSUMER, "crash", "0");
     kill_pid(layer_pid(&world, LOADER_ID));
     CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
     for (int index = 0; index < 2; index++) {
+        CHECK(is_leaving_as(&world, IDENTITIES[index], hanging[index]));
         hold_still(hanging[index], 1);
-        let_go_of(&world, IDENTITIES[index]);
     }
     double since = runtime_now_milliseconds();
     close_window(&world, &only);
@@ -1316,6 +1324,8 @@ static void two_layers_that_hang_while_they_leave_go_together(void) {
         stop_if_alive(hanging[index]);
     }
     stop_telling(&world, CONSUMER, "crash");
+    stop_telling(&world, PROVIDER, "leave");
+    stop_telling(&world, THIRD_PROVIDER, "leave");
     end_world(&world);
 }
 

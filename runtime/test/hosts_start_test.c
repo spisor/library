@@ -842,14 +842,16 @@ static void count_start(start_counts *counts) {
  * enabled and run without it, or blame the plugin for what the file could not say.
  */
 static void a_start_while_settings_are_mended_runs_its_plugin_or_is_refused(const char *label, const char *home) {
-    char mended[1500];
     lay_out_required_world(label, "{}");
-    snprintf(mended, sizeof mended, "%s/%s", scratch, home);
+    char *mended = runtime_joined(scratch, home);
     name_sources_apart("{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
     settings_writer writer = {.whole = text_in(mended, "config/settings.json"), .lock = SPISOR_MUTEX_INIT};
     runtime_thread thread;
     start_counts counts = {0, 0, 0, 0};
-    snprintf(writer.path, sizeof writer.path, "%s/config/settings.json", mended);
+    char *path = runtime_joined(mended, "config/settings.json");
+    snprintf(writer.path, sizeof writer.path, "%s", path);
+    spisor_memory_release(path);
+    spisor_memory_release(mended);
     CHECK(runtime_thread_start(&thread, break_and_mend, &writer));
     double since = runtime_clock_milliseconds();
     while ((counts.started < STARTS || counts.refused < STARTS) &&
