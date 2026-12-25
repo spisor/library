@@ -80,12 +80,11 @@ static int add_text(cJSON *array, const char *text) {
     return 1;
 }
 
-/** `ui <binary> [<loader id>] [--window] [--screen <id>]`; NULL when memory runs out. */
+/** `ui <binary> [<loader id>] [--screen <id>]`; NULL when memory runs out. */
 static cJSON *interface_arguments(const char *binary, const runtime_interface_request *asked) {
     cJSON *arguments = cJSON_CreateArray();
     int built = arguments != NULL && add_text(arguments, RUNTIME_INTERFACE_WORD) && add_text(arguments, binary) &&
                 (asked->loader_id == NULL || add_text(arguments, asked->loader_id)) &&
-                (!asked->window || add_text(arguments, RUNTIME_INTERFACE_WINDOW_FLAG)) &&
                 (asked->screen == NULL ||
                  (add_text(arguments, RUNTIME_INTERFACE_SCREEN_FLAG) && add_text(arguments, asked->screen)));
     if (!built) {

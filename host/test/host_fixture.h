@@ -336,7 +336,6 @@ typedef struct host_world {
     const char *front_door_language;
     const char *slow_plugin;
     int tags_layer;
-    const char *application_child;
     const char *application_exit_code;
     const char *interface_exit_code;
     int terminal_attached;
@@ -362,7 +361,6 @@ static inline void start_world_at(host_world *world, const char *suite, const ch
     world->front_door_language = NULL;
     world->slow_plugin = NULL;
     world->tags_layer = 0;
-    world->application_child = NULL;
     world->application_exit_code = NULL;
     world->interface_exit_code = NULL;
     world->terminal_attached = 0;
@@ -436,9 +434,6 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
     }
     if (world->tags_layer) {
         cJSON_AddStringToObject(environment, "SPISOR_FIXTURE_TAG_LAYER", "1");
-    }
-    if (world->application_child != NULL) {
-        cJSON_AddStringToObject(environment, "FAKE_APPLICATION_CHILD", world->application_child);
     }
     if (world->application_exit_code != NULL) {
         cJSON_AddStringToObject(environment, "FAKE_APPLICATION_EXIT_CODE", world->application_exit_code);

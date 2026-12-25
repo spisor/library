@@ -141,8 +141,7 @@ static void a_record_says_when_its_writer_started_and_nothing_of_another(void) {
 /** Whoever starts a program learns when it started from the start, not from its id once it may have ended. */
 static void a_start_answers_who_it_started(void) {
     cJSON *arguments = cJSON_Parse("[\"sleep\", \"60000\"]");
-    runtime_detached_start start = {RUNTIME_BACKGROUND_FIXTURE_PATH, arguments, NULL, RUNTIME_SCRATCH_PATH,
-                                    RUNTIME_DETACHED_NO_CONSOLE};
+    runtime_detached_start start = {RUNTIME_BACKGROUND_FIXTURE_PATH, arguments, NULL, RUNTIME_SCRATCH_PATH};
     runtime_detached_host host;
     char *problem = NULL;
     CHECK(runtime_start_detached(&start, &host, &problem));
@@ -291,7 +290,7 @@ static void a_program_that_is_none_is_refused_at_once(void) {
 #if defined(_WIN32)
     static const char path[] = RUNTIME_SCRATCH_PATH "/no-program.exe";
     static const char text[] = "no program here";
-    runtime_detached_start start = {path, NULL, NULL, RUNTIME_SCRATCH_PATH, RUNTIME_DETACHED_NO_CONSOLE};
+    runtime_detached_start start = {path, NULL, NULL, RUNTIME_SCRATCH_PATH};
     runtime_detached_host host;
     char *problem = NULL;
     UINT mode = SetErrorMode(0);

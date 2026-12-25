@@ -7,7 +7,7 @@
 #include "terminal_state.h"
 
 int host_run_interface(const host_context *context, const char *loader_id, const char *screen, int launches_without) {
-    runtime_interface_request request = {loader_id, 0, screen};
+    runtime_interface_request request = {loader_id, screen};
     cJSON *refusal = NULL;
     int headless = 0;
     int exit_code = HOST_EXIT_DONE;

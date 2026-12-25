@@ -201,7 +201,7 @@ int host_hold_layer(launch_session *session, const cJSON *layer, double replaced
         host_layer_identity(layer),
         session->holder,
         {runtime_json_text(layer, "executable"), member(layer, "arguments"), member(layer, "environment"),
-         runtime_json_text(layer, "directory"), RUNTIME_DETACHED_NO_CONSOLE},
+         runtime_json_text(layer, "directory")},
         replaced};
     cJSON *held = runtime_processes_hold(&request, refusal);
     const cJSON *pid = member(held, "pid");

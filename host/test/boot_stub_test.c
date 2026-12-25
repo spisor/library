@@ -174,7 +174,7 @@ static void exits_with_the_code_refused_exit_names_for_its_own_refusal_and_for_w
     host_world world;
     install_boot_world(&world, "refused-exit");
     program run;
-    const char *booted[] = {"spisor-host", "--refused-exit", "3", "ui", LOADER_ID, "--window", NULL};
+    const char *booted[] = {"spisor-host", "--refused-exit", "3", "ui", LOADER_ID, NULL};
     CHECK(run_boot(&world, &run, booted) == 3);
     expect_contains(run.err, "interface", "the booted host's refusal is printed");
     program_free(&run);

@@ -29,7 +29,7 @@
     "  spisor-host action <host-id> <plugin> <action> [--input <name>=<value>]... [--allow <address>]\n"              \
     "    (a secret is never given as --input: it is asked for, or read from standard input when that is no terminal)\n" \
     "  spisor-host background <host-id>\n"                                                                            \
-    "  spisor-host ui [<loader-id>] [--window]\n"                                                                     \
+    "  spisor-host ui [<loader-id>]\n"                                                                                \
     "  spisor-host hook <loader-id> <event> [<member>]\n"                                                                        \
     "  spisor-host catalog build [--plugin <directory>]... [--host <directory>[@<platform>]]... "                     \
     "[--library <id>=<directory>@<platform>]... --out <directory>\n"                                                  \
