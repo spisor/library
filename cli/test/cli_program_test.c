@@ -78,6 +78,10 @@ static void help_after_an_argument_belongs_to_the_command(void) {
     expect_run("start \"" ORCHARD_PATH "\" fruit --help", 0, FRUIT_HELP);
 }
 
+static void a_stray_argument_is_never_printed(void) {
+    expect_run("trees --tree=pear a-secret", 2, "one argument too many\n" TREES_USAGE);
+}
+
 #define LISTED_JSON "{\n  \"apple\": \"ripe\",\n  \"an old pear tree behind the house\": \"fallen\"\n}\n"
 
 static void a_program_that_reads_the_answer_gets_json(void) {
@@ -113,6 +117,7 @@ int main(void) {
     help_says_what_there_is_and_how_each_word_is_used();
     a_word_below_a_word_runs_and_names_both_when_it_is_misused();
     help_after_an_argument_belongs_to_the_command();
+    a_stray_argument_is_never_printed();
     takes_an_option_as_often_as_it_is_given_in_both_forms();
     refuses_with_the_fix_as_the_program_shows_it();
     names_an_unknown_option_without_its_value_and_says_how_it_is_used();

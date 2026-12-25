@@ -51,7 +51,7 @@ static int is_damaged(const cJSON *damaged, const char *id, const char *version)
 static int print_hosts(const cJSON *status) {
     static const char *const heads[] = {"Host", "Version", "Application", "State"};
     cli_table table;
-    cli_start_table(&table, heads, COLUMNS(heads));
+    cli_start_table(&table, heads, COLUMNS(heads), COLUMNS(heads) - 1);
     const cJSON *host;
     cJSON_ArrayForEach(host, member(status, "hosts")) {
         const cJSON *registration = member(host, "registration");
@@ -93,7 +93,7 @@ static void add_installed(cli_table *table, const cJSON *items, const char *kind
 static int print_installed(const cJSON *status) {
     static const char *const heads[] = {"Installed", "Kind", "Version", "State"};
     cli_table table;
-    cli_start_table(&table, heads, COLUMNS(heads));
+    cli_start_table(&table, heads, COLUMNS(heads), COLUMNS(heads) - 1);
     const cJSON *installed = member(status, "installed");
     add_installed(&table, member(installed, "bundles"), "bundle", member(status, "damaged"));
     add_installed(&table, member(installed, "libraries"), "library", member(status, "damaged"));
