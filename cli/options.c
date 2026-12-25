@@ -43,17 +43,26 @@ static int add_value(cli_option *option, const char *value) {
     return 1;
 }
 
+static int add_positional(cJSON *positionals, const char *argument, char **problem) {
+    if (positionals == NULL) {
+        *problem = spisor_copy_text("one argument too many");
+        return 0;
+    }
+    return cJSON_AddItemToArray(positionals, cJSON_CreateString(argument));
+}
+
 int cli_parse_options(int count, char **arguments, cli_option *options, size_t option_count, cJSON *positionals,
                        char **problem) {
     *problem = NULL;
+    int options_ended = 0;
     for (int index = 0; index < count; index++) {
         const char *argument = arguments[index];
-        if (strncmp(argument, "--", 2) != 0 || strlen(argument) == 2) {
-            if (positionals == NULL) {
-                *problem = problem_of("unexpected argument ", argument);
-                return 0;
-            }
-            if (!cJSON_AddItemToArray(positionals, cJSON_CreateString(argument))) {
+        if (!options_ended && strcmp(argument, CLI_END_OF_OPTIONS) == 0) {
+            options_ended = 1;
+            continue;
+        }
+        if (options_ended || strncmp(argument, "--", 2) != 0) {
+            if (!add_positional(positionals, argument, problem)) {
                 return 0;
             }
             continue;

@@ -1404,9 +1404,12 @@ name, is linked from its every object without `runtime`, so what needs more does
 - **Words** (`cli/words.h`): a table of words with a line of help each, and words below a word. `--help` in place of a word
   or right after one says what there is. A word that is not there is refused without repeating it or what follows, since
   either may be a secret.
-- **Answers** (`cli/answer.h`): a table for a person, cut to the terminal's width and with no colour where `NO_COLOR`, a dumb
-  terminal or no terminal asks for none; JSON where standard output is no terminal or `--json` is given. `spisor-host status`
-  answers this way.
+- **Options** (`cli/options.h`): `--name value` or `--name=value`. What stands after `--` is no option, `--json` included, so a
+  program can hand it on. An argument too many is refused without repeating it.
+- **Answers** (`cli/answer.h`): a table for a person, no wider than the terminal and with no colour where `NO_COLOR`, a dumb
+  terminal or no terminal asks for none; JSON where standard output is no terminal or `--json` is given. A text
+  that is cut ends in "...", the column named as the vital one is never cut, and where the columns find no room side by side
+  each row is written whole, one line for each column. `spisor-host status` answers this way.
 - **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
 
 Its headers are included as

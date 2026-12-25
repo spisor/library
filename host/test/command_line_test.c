@@ -337,9 +337,22 @@ static void reads_options_given_both_ways_and_refuses_an_unknown_one_or_a_missin
     cli_free_options(options, 2);
     char *positional[] = {"stray"};
     CHECK(!cli_parse_options(1, positional, options, 2, NULL, &problem));
-    check_text(problem, "unexpected argument stray", "positional");
+    check_text(problem, "one argument too many", "a stray argument is not repeated, it may be a secret");
     spisor_memory_release(problem);
     cli_free_options(options, 2);
+}
+
+static void what_stands_after_the_end_of_options_is_no_option(void) {
+    cli_option options[1] = {{"catalog", NULL}};
+    char *given[] = {"--catalog", "one", "tree", "--", "--catalog", "--json", "--"};
+    cJSON *positionals = cJSON_CreateArray();
+    char *problem = NULL;
+    CHECK(cli_parse_options(7, given, options, 1, positionals, &problem));
+    expect_json(options[0].values, "[\"one\"]", "the option before it");
+    expect_json(positionals, "[\"tree\",\"--catalog\",\"--json\",\"--\"]", "all after it");
+    spisor_memory_release(problem);
+    cJSON_Delete(positionals);
+    cli_free_options(options, 1);
 }
 
 int main(void) {
@@ -363,6 +376,7 @@ int main(void) {
 #endif
     says_why_an_application_is_absent_and_nothing_of_one_that_is_there_or_skipped();
     reads_options_given_both_ways_and_refuses_an_unknown_one_or_a_missing_value();
+    what_stands_after_the_end_of_options_is_no_option();
     CHECK(runtime_remove_tree(scratch) == SPISOR_OK);
     return check_summary("command_line_test");
 }
