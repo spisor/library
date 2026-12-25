@@ -69,10 +69,10 @@ typedef struct runtime_processes_prune_request {
 
 /**
  * processes' prune, one check of the background host its language layer makes every check_milliseconds (5000 by
- * default): answers {exit: true} when another process is recorded as the host and its stamp is fresh, or no holder is
- * alive; otherwise drops the dead holders, stamps self alive at the request's time and answers {exit: false}. A
- * recorded host whose stamp is stale counts as no host, so a host that crashed or ended never ends the next one, nor
- * does an unrelated process given its pid.
+ * default): answers {exit: true} when no holder is alive, and {exit: true, replaced: true} when another process is
+ * recorded as the host and its stamp is fresh; otherwise drops the dead holders, stamps self alive at the request's time
+ * and answers {exit: false}. A recorded host whose stamp is stale counts as no host, so a host that crashed or ended
+ * never ends the next one, nor does an unrelated process given its pid.
  *
  * @implNote With no holder left the record is removed before the lock is released, so a holder
  * arriving next starts a new host rather than holding one that is about to exit.

@@ -108,10 +108,12 @@ static int run_step(host_world *world, const host_under_proof *host, program *ru
     const char *flagged_install[] = {"install", "--catalog", index, "--plugin", PROOF_PLUGIN_ID, NULL};
     const char *plain_install[] = {"install", index, PROOF_PLUGIN_ID, NULL};
     const char *status[] = {"status", NULL};
-    const char *update[] = {"update", NULL};
+    const char *flagless_update[] = {"update", NULL};
+    const char *catalog_update[] = {"update", index, NULL};
     const char *remove_loader[] = {"remove", LOADER_ID, NULL};
     const char *remove_spisor_host[] = {"remove", "spisor-host", NULL};
-    const char *const *arguments[STEP_COUNT] = {host->takes_flags ? flagged_install : plain_install, status, update, remove_loader,
+    const char *const *arguments[STEP_COUNT] = {host->takes_flags ? flagged_install : plain_install, status,
+                                                host->takes_flags ? flagless_update : catalog_update, remove_loader,
                                                 remove_spisor_host};
     if (step == 2) {
         build_proof_catalog(world, BOTH_LOADERS);

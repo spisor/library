@@ -232,6 +232,7 @@ static void print_config_layouts(void) {
     FIELD(runtime_setting_declaration, layer);
     FIELD(runtime_setting_declaration, choices);
     FIELD(runtime_setting_declaration, shape);
+    FIELD(runtime_setting_declaration, remembered);
     SIZE(runtime_setting_declaration);
     FIELD(runtime_config_plugin, size);
     FIELD(runtime_config_plugin, home);
@@ -256,6 +257,7 @@ static void print_config_layouts(void) {
     FIELD(runtime_config_note_answer, size);
     FIELD(runtime_config_note_answer, note);
     FIELD(runtime_config_note_answer, storage);
+    FIELD(runtime_config_note_answer, is_lost);
     SIZE(runtime_config_note_answer);
     FIELD(runtime_config_definition, size);
     FIELD(runtime_config_definition, context);
@@ -407,12 +409,31 @@ static void print_routes_layouts(void) {
     FIELD(runtime_session_switched_off, unread);
     FIELD(runtime_session_switched_off, storage);
     SIZE(runtime_session_switched_off);
+    FIELD(runtime_session_setting_question, size);
+    FIELD(runtime_session_setting_question, key);
+    SIZE(runtime_session_setting_question);
+    FIELD(runtime_session_setting, size);
+    FIELD(runtime_session_setting, json);
+    FIELD(runtime_session_setting, unread);
+    FIELD(runtime_session_setting, storage);
+    FIELD(runtime_session_setting, is_lost);
+    SIZE(runtime_session_setting);
+    FIELD(runtime_session_entry, size);
+    FIELD(runtime_session_entry, secret);
+    FIELD(runtime_session_entry, storage);
+    FIELD(runtime_session_entry, earlier);
+    FIELD(runtime_session_entry, earlier_count);
+    SIZE(runtime_session_entry);
     FIELD(runtime_session, size);
     FIELD(runtime_session, context);
     FIELD(runtime_session, providers_of);
     FIELD(runtime_session, release_plugins);
     FIELD(runtime_session, switched_off);
     FIELD(runtime_session, release_switched_off);
+    FIELD(runtime_session, setting);
+    FIELD(runtime_session, release_setting);
+    FIELD(runtime_session, entry);
+    FIELD(runtime_session, release_entry);
     FIELD(runtime_session, release_refusal);
     SIZE(runtime_session);
 }
@@ -1343,9 +1364,6 @@ static void print_updates_layouts(void) {
     FIELD(runtime_updates_apply_argument, default_count);
     FIELD(runtime_updates_apply_argument, running);
     FIELD(runtime_updates_apply_argument, running_count);
-    FIELD(runtime_updates_apply_argument, writes_boot_hint);
-    FIELD(runtime_updates_apply_argument, libraries);
-    FIELD(runtime_updates_apply_argument, library_count);
     FIELD(runtime_updates_apply_argument, platform);
     SIZE(runtime_updates_apply_argument);
     FIELD(runtime_updates_apply_answer, size);

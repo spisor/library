@@ -6,10 +6,12 @@
 #endif
 
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_call.h"
 #include "cache.h"
 #include "cache_call.h"
@@ -41,7 +43,7 @@
 #endif
 
 #define PLATFORM "linux-x64"
-#define REINSTALL_FIX "run spisor-host install --catalog <path or url> again"
+#define REINSTALL_FIX "run spisor-host update"
 
 static char scratch[1024];
 static char cache[1400];
@@ -255,11 +257,35 @@ static inline void install_listed(const char *id, const char *version) {
 static inline void mark_installed(const char *root, const char *id, const char *version) {
     char rest[512];
     if (strcmp(root, "libraries") == 0) {
-        snprintf(rest, sizeof rest, "libraries/%s/%s/" PLATFORM "/.installed.json", id, version);
+        snprintf(rest, sizeof rest, "libraries/%s/%s/" PLATFORM "/.stored.json", id, version);
     } else {
-        snprintf(rest, sizeof rest, "bundles/%s/%s/.installed.json", id, version);
+        snprintf(rest, sizeof rest, "bundles/%s/%s/.stored.json", id, version);
     }
     write_in(cache, rest, "{\"files\":{}}");
+}
+
+/** Has the active set hold the installed bundle id at version, as an install leaves it. */
+static inline void activate(const char *id, const char *version) {
+    int out_of_memory = 0;
+    cJSON *set = recorded_set(cache);
+    CHECK(runtime_put_active_bundle(set, cache, id, version, &out_of_memory));
+    if (cJSON_GetObjectItemCaseSensitive(set, "libraries") == NULL) {
+        cJSON_AddObjectToObject(set, "libraries");
+    }
+    write_recorded_set(cache, set);
+    cJSON_Delete(set);
+}
+
+/** Installs the bundle id at version, which the active set then holds. */
+static inline void use(const char *id, const char *version) {
+    mark_installed("bundles", id, version);
+    activate(id, version);
+}
+
+static inline void expect_active(const char *id, const char *version, const char *label) {
+    cJSON *set = recorded_set(cache);
+    check_text(runtime_active_version(set, id), version, label);
+    cJSON_Delete(set);
 }
 
 static inline void record_references(const char *host, const char *json) {
@@ -275,28 +301,22 @@ static inline void expect_references(const char *host, const char *expected_json
 }
 
 static inline void write_hint(const char *host, const char *json) {
-    char rest[512];
-    snprintf(rest, sizeof rest, "hosts/%s.json", host);
-    write_in(cache, rest, json);
+    record_hint(cache, host, json);
 }
 
 static inline void expect_hint(const char *host, const char *expected_json, const char *label) {
-    char rest[512];
-    snprintf(rest, sizeof rest, "hosts/%s.json", host);
-    expect_json_in(cache, rest, expected_json, label);
+    cJSON *hint = recorded_hint(cache, host);
+    expect_json(hint, expected_json, label);
+    cJSON_Delete(hint);
 }
 
 /** Whether host's hint names the libraries at the versions expected_json pins, with its host, whatever their folders. */
 static inline void expect_hinted_versions(const char *host, const char *expected_json, const char *label) {
-    char rest[512];
-    snprintf(rest, sizeof rest, "hosts/%s.json", host);
-    char *text = text_in(cache, rest);
-    cJSON *recorded = text == NULL ? NULL : json_of((const uint8_t *)text, strlen(text));
+    cJSON *recorded = recorded_hint(cache, host);
     cJSON *versions = hinted_versions(recorded);
     expect_json(versions, expected_json, label);
     cJSON_Delete(versions);
     cJSON_Delete(recorded);
-    spisor_memory_release(text);
 }
 
 /** Registers host with the least a registration holds, unless it is registered or no plain file name. */

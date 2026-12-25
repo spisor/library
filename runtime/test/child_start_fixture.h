@@ -23,16 +23,31 @@
 #define PLACE_INPUTS                                                                               \
     "\"inputs\":{\"name\":{\"type\":\"text\"},\"url\":{\"type\":\"text\"},"                            \
     "\"kind\":{\"type\":\"choice\",\"choices\":[\"near\",\"far\"]},"                                   \
-    "\"tags\":{\"type\":\"list\",\"optional\":true},\"key\":{\"type\":\"secret\"}},"                     \
-    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\",\"kind\":\"kind\",\"tags\":\"tags\"}}"
+    "\"tags\":{\"type\":\"list\",\"optional\":true},\"key\":{\"type\":\"secret\"},"                      \
+    "\"town\":{\"type\":\"text\",\"asked\":true}},"                                                    \
+    "\"ready\":{\"file\":\"towns.json\",\"input\":\"town\"},"                                          \
+    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\",\"kind\":\"kind\",\"tags\":\"tags\",\"town\":\"town\"}}"
+#define ASKED_PLACE_INPUTS                                                                         \
+    "\"inputs\":{\"name\":{\"type\":\"text\"},\"url\":{\"type\":\"text\"},"                            \
+    "\"tags\":{\"type\":\"list\",\"asked\":true}},"                                                    \
+    "\"setting\":{\"key\":\"places\",\"until\":{\"input\":\"tags\",\"key\":\"asked\"},"                 \
+    "\"add\":{\"id\":\"name\",\"url\":\"url\",\"tags\":\"tags\"}}"
+#define TOWNS                                                                                      \
+    "{\"about\":\"read by nobody\",\"ready\":[{\"id\":\"ulm\",\"label\":\"Ulm\",\"said\":\"on the river\","     \
+    "\"input\":{\"name\":\"ulm\",\"url\":\"https://ulm.test\",\"kind\":\"far\"},"                          \
+    "\"record\":{\"river\":\"Danube\",\"kind\":\"near\"}},{\"id\":\"bonn\",\"label\":\"Bonn\"}]}"
 #define PLACE_SETTINGS                                                                             \
     "\"settings\":{\"places\":{\"type\":\"structured\",\"layer\":\"portable\",\"shape\":{\"list\":{"      \
     "\"fields\":{\"id\":\"non-empty-text\",\"url\":\"non-empty-text\",\"kind\":\"text\"},"                  \
-    "\"required\":[\"id\",\"url\"]}}}},"                                                          \
-    "\"access\":[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:places\","             \
+    "\"required\":[\"id\",\"url\"]}}},\"asked\":{\"type\":\"structured\",\"layer\":\"portable\"}},"        \
+    "\"access\":[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:asked\","              \
+    "\"member\":\"url\",\"why\":\"the place it asks about\"},"                                     \
+    "{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"setting:places\","                          \
     "\"member\":\"url\",\"why\":\"the places it reaches\"}],"
 #define CHILD_ACTIONS                                                                              \
     "{\"add-place\":{" CHILD_CALL "," PLACE_INPUTS "},\"tell-secret-place\":{" CHILD_CALL "," PLACE_INPUTS "}," \
+    "\"ask-place\":{" CHILD_CALL "," PLACE_INPUTS "},"                                              \
+    "\"look-place\":{" CHILD_CALL "," ASKED_PLACE_INPUTS "},"                                       \
     "\"remove-place\":{" CHILD_CALL ",\"item\":\"name\",\"confirm\":\"Remove it?\",\"tone\":\"danger\","  \
     "\"inputs\":{\"name\":{\"type\":\"text\"}},"                                                  \
     "\"setting\":{\"key\":\"places\",\"remove\":{\"id\":\"name\"}}},"                             \
@@ -77,6 +92,7 @@ static void install_plugin_with(const char *actions) {
     char manifest[8000];
     CHECK((size_t)snprintf(manifest, sizeof manifest, "%s%s}", before, actions) < sizeof manifest);
     write_in(cache, "bundles/" PLUGIN "/1.0.0/plugin.json", manifest);
+    write_in(cache, "bundles/" PLUGIN "/1.0.0/towns.json", TOWNS);
 }
 
 static void install_plugin_stub(void) {

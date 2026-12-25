@@ -1,5 +1,7 @@
 #include "boot_hint.h"
+#include "active_set.h"
 #include "allocation.h"
+#include "install_run.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +10,7 @@
 #include "cache_place.h"
 #include "cache_refusal.h"
 #include "directory_tree.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "host_references.h"
 #include "identity.h"
@@ -23,17 +26,18 @@
 #define DARWIN_BINARY_SUFFIX ".dylib"
 #define OTHER_BINARY_SUFFIX ".so"
 
-static char *hosts_folder(const char *cache) {
-    const char *segments[2] = {cache, "hosts"};
-    return runtime_joined_segments(segments, 2);
+int runtime_is_hintable(const char *cache, const char *host_id, char **problem) {
+    *problem = NULL;
+    char *path = runtime_host_file_path(cache, host_id, "libraries", problem);
+    spisor_memory_release(path);
+    return path != NULL;
 }
 
-char *runtime_boot_hint_path(const char *cache, const char *host_id, char **problem) {
-    *problem = NULL;
-    char *folder = hosts_folder(cache);
-    char *path = folder == NULL ? NULL : runtime_host_file_path(folder, host_id, "libraries", problem);
-    spisor_memory_release(folder);
-    return path;
+/** Where set keeps host_id's hint: spisor-host's is the record's own. */
+static const cJSON *recorded_for(const cJSON *set, const char *host_id) {
+    return strcmp(host_id, RUNTIME_ECOSYSTEM_HOST_ID) == 0
+               ? set
+               : cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "hosts"), host_id);
 }
 
 static int is_optional_text(const cJSON *value) {
@@ -260,13 +264,12 @@ cJSON *runtime_boot_hint_libraries(const char *cache, const cJSON *versions, con
 
 cJSON *runtime_read_boot_hint(const char *cache, const char *host_id, int *out_of_memory) {
     char *problem = NULL;
-    char *path = runtime_boot_hint_path(cache, host_id, &problem);
-    *out_of_memory = path == NULL && problem == NULL;
+    int hintable = runtime_is_hintable(cache, host_id, &problem);
+    *out_of_memory = !hintable && problem == NULL;
     spisor_memory_release(problem);
-    cJSON *recorded = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
-    spisor_memory_release(path);
-    cJSON *hint = *out_of_memory ? NULL : runtime_boot_hint_of(recorded, out_of_memory);
-    cJSON_Delete(recorded);
+    cJSON *set = hintable ? runtime_read_active_set(cache, out_of_memory) : NULL;
+    cJSON *hint = set == NULL ? NULL : runtime_boot_hint_of(recorded_for(set, host_id), out_of_memory);
+    cJSON_Delete(set);
     return hint;
 }
 
@@ -286,58 +289,79 @@ static char *recorded_host(const char *cache, const char *host_id, const char *h
     return copy;
 }
 
-static char *hint_text(const cJSON *libraries, const char *host) {
-    cJSON *hint = cJSON_CreateObject();
-    int built = hint != NULL && runtime_add_reference(hint, "libraries", libraries) &&
-                (host == NULL || cJSON_AddStringToObject(hint, "host", host) != NULL);
-    char *pretty = built ? spisor_json_stringify_pretty(hint) : NULL;
-    cJSON_Delete(hint);
-    const char *parts[2] = {pretty, "\n"};
-    char *text = pretty == NULL ? NULL : runtime_cache_text(parts, 2);
-    spisor_memory_release(pretty);
-    return text;
+/** set's member name as an object, made when it is none; NULL when memory runs out. */
+static cJSON *object_in(cJSON *set, const char *name) {
+    cJSON *member = cJSON_GetObjectItemCaseSensitive(set, name);
+    if (cJSON_IsObject(member)) {
+        return member;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(set, name);
+    return cJSON_AddObjectToObject(set, name);
 }
 
-/** Writes the hint's text; 0 with *out_of_memory set to 1 when memory ran out making its folder or writing it. */
-static int write_text(const char *cache, const char *path, const char *text, int *out_of_memory) {
-    char *folder = hosts_folder(cache);
-    spisor_status status = folder == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
-    if (status == SPISOR_OK) {
-        status = spisor_replace_file(path, (const uint8_t *)text, strlen(text));
-    }
-    *out_of_memory = status == SPISOR_OUT_OF_MEMORY;
-    spisor_memory_release(folder);
-    return status == SPISOR_OK;
+int runtime_set_boot_hint(cJSON *set, const char *host_id, const cJSON *libraries, const char *host) {
+    int own = strcmp(host_id, RUNTIME_ECOSYSTEM_HOST_ID) == 0;
+    cJSON *hosts = own ? NULL : object_in(set, "hosts");
+    cJSON *hint = own ? set : hosts == NULL ? NULL : object_in(hosts, host_id);
+    cJSON_DeleteItemFromObjectCaseSensitive(hint, "libraries");
+    cJSON_DeleteItemFromObjectCaseSensitive(hint, "host");
+    return hint != NULL && runtime_add_owned(hint, "libraries", cJSON_Duplicate(libraries, 1)) &&
+           (host == NULL || cJSON_AddStringToObject(hint, "host", host) != NULL) &&
+           (own || cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(set, "libraries")) ||
+            cJSON_AddObjectToObject(set, "libraries") != NULL);
+}
+
+/** The record to change, a new one when none is there; NULL with *problem set when it cannot be read, or memory. */
+static cJSON *changeable_set(const char *cache, char **problem) {
+    cJSON *set = NULL;
+    runtime_set_presence presence = runtime_open_active_set(cache, &set);
+    cJSON *refusal = presence == RUNTIME_SET_UNREADABLE ? runtime_unreadable_set_refusal(cache) : NULL;
+    const char *parts[1] = {runtime_json_text(refusal, "message")};
+    *problem = refusal == NULL ? NULL : runtime_cache_text(parts, 1);
+    cJSON_Delete(refusal);
+    return presence == RUNTIME_SET_ABSENT ? cJSON_CreateObject() : set;
 }
 
 int runtime_write_boot_hint(const char *cache, const char *host_id, const cJSON *libraries, const char *host,
                             char **problem) {
-    char *path = runtime_boot_hint_path(cache, host_id, problem);
     int out_of_memory = 0;
-    char *version = path == NULL ? NULL : recorded_host(cache, host_id, host, &out_of_memory);
-    char *text = path == NULL || out_of_memory ? NULL : hint_text(libraries, version);
-    int written = text != NULL && write_text(cache, path, text, &out_of_memory);
-    if (!written && path != NULL && text != NULL && !out_of_memory) {
-        const char *parts[3] = {"the boot hint ", path, " could not be written"};
-        *problem = runtime_cache_text(parts, 3);
-    }
-    spisor_memory_release(text);
+    int hintable = runtime_is_hintable(cache, host_id, problem);
+    char *version = hintable ? recorded_host(cache, host_id, host, &out_of_memory) : NULL;
+    cJSON *set = !hintable || out_of_memory ? NULL : changeable_set(cache, problem);
+    int written = set != NULL && runtime_set_boot_hint(set, host_id, libraries, version) &&
+                  runtime_replace_active_set(cache, set, problem);
+    cJSON_Delete(set);
     spisor_memory_release(version);
-    spisor_memory_release(path);
     return written;
 }
 
-spisor_status runtime_hint_host_version(const char *cache, const char *host_id, const char *version) {
-    int out_of_memory;
-    cJSON *hint = runtime_read_boot_hint(cache, host_id, &out_of_memory);
-    if (hint == NULL) {
-        return out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+/** Takes host_id out of the rows of the unfinished member name, so that no later start registers it again. */
+static void forget_unfinished(cJSON *set, const char *name, const char *host_id) {
+    cJSON *rows = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "unfinished"), name);
+    cJSON *row = rows == NULL ? NULL : rows->child;
+    while (row != NULL) {
+        cJSON *next = row->next;
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "id"));
+        if (id != NULL && strcmp(id, host_id) == 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(rows, row));
+        }
+        row = next;
     }
-    char *problem = NULL;
-    int written = runtime_write_boot_hint(cache, host_id, cJSON_GetObjectItemCaseSensitive(hint, "libraries"),
-                                          version, &problem);
-    spisor_status status = written ? SPISOR_OK : problem == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
-    spisor_memory_release(problem);
-    cJSON_Delete(hint);
-    return status;
 }
+
+int runtime_forget_boot_hint(const char *cache, const char *host_id, char **problem) {
+    int out_of_memory = 0;
+    int hintable = runtime_is_hintable(cache, host_id, problem);
+    cJSON *set = hintable ? runtime_read_active_set(cache, &out_of_memory) : NULL;
+    cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "hosts"), host_id);
+    cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "items"), host_id);
+    forget_unfinished(set, "loaders", host_id);
+    forget_unfinished(set, "background", host_id);
+    if (strcmp(host_id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
+        cJSON_DeleteItemFromObjectCaseSensitive(set, "host");
+    }
+    int forgotten = hintable && !out_of_memory && (set == NULL || runtime_replace_active_set(cache, set, problem));
+    cJSON_Delete(set);
+    return forgotten;
+}
+

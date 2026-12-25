@@ -9,6 +9,7 @@
 #include "session/session_world.h"
 #include "process_alive.h"
 #include "session_list.h"
+#include "spisor/lock.h"
 
 #include <math.h>
 
@@ -35,6 +36,9 @@
 #define CRASHES_MILLISECONDS 24000
 /** Longer than the longest wait between two starts, hurried. */
 #define QUIET_MILLISECONDS 6000
+/** Longer than a front door that ends at each of its starts takes to be given up in these tests. */
+#define HALF_WRITTEN_MILLISECONDS 8000
+#define LOADER_SETTINGS "homes/" APPLICATION_ID "/config/settings.json"
 /** Well before a launch goes on without what it waits for. */
 #define INTERRUPTED_AFTER_MILLISECONDS 2500
 #define NEW_SESSIONS 3
@@ -261,6 +265,22 @@ static void a_new_front_door_brings_in_what_was_installed_while_windows_are_open
     kill_pid(layer_pid(&world, LOADER_ID));
     CHECK(repaired_after() >= 0);
     close_window(&world, &windows[1]);
+    close_window(&world, &windows[0]);
+    end_world(&world);
+}
+
+/** The window that repairs opened before the provider was installed, and the one that knew of it is closed. */
+static void a_window_brings_in_a_layer_only_a_closed_one_knew(void) {
+    host_world world;
+    window windows[2];
+    const char *extra[] = {"--plugin", PROVIDER, NULL};
+    install_session_world_requiring(&world, "installed-unknown", ONLY_CONSUMER);
+    open_reachable(&world, &windows[0], "one");
+    CHECK(world_install(&world, extra, world.bin) == 0);
+    open_reachable(&world, &windows[1], "two");
+    close_window(&world, &windows[1]);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(repaired_after() >= 0);
     close_window(&world, &windows[0]);
     end_world(&world);
 }
@@ -662,7 +682,7 @@ static void a_window_opens_whatever_ends_beside_the_front_door(const session_sha
     finish_world(&world);
 }
 
-/** Every process a hanging run of plugin noted, each met, so none is taken for one that got its id since; the count. */
+/** Every process a hanging run of plugin noted with its start, as another may have its id by now; the count. */
 static int hung_processes(const host_world *world, const char *plugin, long *pids, int most) {
     char name[256];
     snprintf(name, sizeof name, "activations.txt.%s.processes", plugin);
@@ -670,12 +690,74 @@ static int hung_processes(const host_world *world, const char *plugin, long *pid
     char *text = read_text_file(path);
     int count = 0;
     for (char *line = text; line != NULL && *line != 0 && count < most; line = strchr(line, '\n') + 1) {
-        pids[count] = strtol(line, NULL, 10);
-        meet_process(pids[count++]);
+        char *start = NULL;
+        pids[count] = strtol(line, &start, 10);
+        double started = strtod(start, NULL);
+        CHECK(started > 0);
+        meet_noted_process(pids[count++], started);
     }
     spisor_memory_release(text);
     spisor_memory_release(path);
     return count;
+}
+
+/** Lists every process that names the world, with its parent and start. */
+static void list_processes_of(const host_world *world) {
+    char command[2048];
+#if defined(_WIN32)
+    const char *slash = strrchr(world->base.root, '/');
+    snprintf(command, sizeof command,
+             "powershell -NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' "
+             "-and $_.Name -ne 'powershell.exe' -and $_.Name -ne 'cmd.exe' } | ForEach-Object { '{0} of {1} since {2:o}: "
+             "{3}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate, $_.CommandLine }\" 1>&2",
+             slash == NULL ? world->base.root : slash + 1);
+#else
+    snprintf(command, sizeof command, "ps -Ao pid,ppid,lstart,args | grep '%s' | grep -v grep 1>&2", world->base.root);
+#endif
+    fflush(stderr);
+    (void)!system(command);
+}
+
+static void show_state_file(const host_world *world, const char *name) {
+    char *path = runtime_joined(world->base.state, name);
+    char *text = read_text_file(path);
+    fprintf(stderr, "%s: %s\n", name, text);
+    spisor_memory_release(text);
+    spisor_memory_release(path);
+}
+
+/** Shows what every layer noted of itself and who holds it. */
+static void show_process_files(const host_world *world) {
+    runtime_directory_listing listing = {NULL, 0};
+    char *folder = runtime_joined(world->base.state, "processes");
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    for (size_t index = 0; index < listing.count; index++) {
+        char name[512];
+        snprintf(name, sizeof name, "processes/%s", listing.entries[index].name);
+        if (strstr(name, ".json") != NULL) {
+            show_state_file(world, name);
+        }
+    }
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+}
+
+/**
+ * Tells what is known of the process of the run at index of count that outlived its end, and keeps the world's folder,
+ * its logs included, in the place of one kept before.
+ */
+static void tell_of_left_behind(const host_world *world, long pid, int index, int count) {
+    static const char kept[] = TEST_BUILD_FOLDER "/left-behind";
+    fprintf(stderr, "process %ld runs since %.17g and is run %d of %d: %s should have ended it\n", pid,
+            runtime_process_start((double)pid), index + 1, count,
+            index + 1 < count ? "the window's watch before it started the next run, or that run, which waits for its end,"
+                              : "the window's watch as it gave the provider up, or the launcher as the window closed,");
+    show_process_files(world);
+    show_state_file(world, "wire/" LOADER_ID ".json");
+    list_processes_of(world);
+    runtime_remove_tree(kept);
+    copy_tree(world->base.root, kept);
+    fprintf(stderr, "its folder is kept at %s\n", kept);
 }
 
 /** Expects plugin to have hung and no process of those runs to be left, most of them running to begin with. */
@@ -690,6 +772,7 @@ static void expect_no_hung_process(const host_world *world, const char *plugin, 
         if (!gone_within(pids[index], HUNG_ALLOWANCE)) {
             fprintf(stderr, "%s: process %ld of %s was left behind\n", label, pids[index], plugin);
             check_failures++;
+            tell_of_left_behind(world, pids[index], index, count);
             stop_if_alive(pids[index]);
         }
     }
@@ -888,6 +971,12 @@ static int is_denied_nothing(void) {
 /** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
 #define SHORT_WAIT "3000"
 #define SHORT_WAIT_MILLISECONDS 3000
+/** Enough for a layer that is ready to have looked at who holds it. */
+#define FIRST_TURN_MILLISECONDS 500
+/** How long another launch holds the lock of one that has 9 seconds, so they run out before a slow layer is ready. */
+#define LOCKED_MILLISECONDS 7500
+/** The 30 seconds of a session of three layers, and what noticing and ending take beside them. */
+#define HUNG_REPAIR_MILLISECONDS 50000
 
 /** Has window reach the provider within milliseconds, answering after how long it did. */
 static double reached_after(const char *what, double milliseconds) {
@@ -931,6 +1020,49 @@ static void a_provider_ready_at_the_last_moment_shuts_no_window(void) {
     }
     printf("providers ready at about the last moment: %d windows had it at once, %d later\n", whole, without);
     finish_world(&world);
+}
+
+static int is_ready(const host_world *world, const char *identity) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "processes/%s.ready.json", identity);
+    cJSON *record = json_in(world->base.state, rest);
+    int ready = record != NULL && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "planned"));
+    cJSON_Delete(record);
+    return ready;
+}
+
+/**
+ * A provider that is ready after slow milliseconds and then answers nobody: the window opens without it, told why, and
+ * has it once it answers.
+ *
+ * @implNote The front door's library loads slowly, so the provider stands still before anybody connects to it, but not
+ * in its first turn, whose lock would hold the launch up too. One that has not said for long that it runs is ended as
+ * the window goes on without it, and started again.
+ */
+static void a_provider_ready_late_and_silent_shuts_no_window(const char *label, const char *wait, const char *slow,
+                                                             const char *why) {
+    host_world world;
+    window only;
+    install_session_world(&world, label);
+    world.ready_timeout = wait;
+    tell_plugin(&world, PROVIDER, "slow", slow);
+    tell_plugin(&world, CONSUMER, "load", "3000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    while (!is_ready(&world, PROVIDER_IDENTITY) && runtime_now_milliseconds() - since < START_TIMEOUT) {
+        runtime_pause_milliseconds(2);
+    }
+    runtime_pause_milliseconds(FIRST_TURN_MILLISECONDS);
+    long silent = layer_pid(&world, PROVIDER_IDENTITY);
+    hold_still(silent, 1);
+    CHECK(has_application(&world, &only, since));
+    printf("%s: the window opened after %.0f ms\n", label, only.started_after);
+    expect_told(&only, why, 1, "why the window goes on without the provider");
+    (void)hold_met_process(silent, 0);
+    stop_telling(&world, CONSUMER, "load");
+    reached_after(label, 2 * REPAIR_MILLISECONDS);
+    close_window(&world, &only);
+    end_world(&world);
 }
 
 /** Has the provider import from a third one, so the front door waits for the one and that for the other. */
@@ -1086,6 +1218,159 @@ static long open_beside_a_silent_provider(host_world *world, window *only) {
     CHECK(ends_of_provider(world) == 0);
     printf("a provider that answers no connection: the window opened after %.0f ms\n", only->started_after);
     return silent;
+}
+
+/** Installs a third provider in a layer of its own beside the two of the session. */
+static void install_two_providers(host_world *world, const char *label) {
+    const char *extra[] = {"--plugin", THIRD_PROVIDER, NULL};
+    install_session_world(world, label);
+    list_numbers_plugin(world, THIRD_PROVIDER, "1.0.0", THIRD_LANGUAGE, PROVIDES_NUMBERS);
+    list_c_host_program_as(world, THIRD_LANGUAGE);
+    write_catalog(&world->base);
+    CHECK(world_install(world, extra, world->bin) == 0);
+    world->ready_timeout = SHORT_WAIT;
+}
+
+/**
+ * The launch's time runs out, most of it lost to another launch, while one provider is starting and not late yet: the
+ * one that is ready stays, as does the other.
+ */
+static void a_provider_that_answers_never_pays_for_a_late_one(void) {
+    host_world world;
+    window only;
+    spisor_lock *lock = NULL;
+    long process = 0;
+    install_two_providers(&world, "two-providers");
+    char *path = runtime_joined(world.base.state, "processes/" LOADER_ID ".launch.lock");
+    CHECK(spisor_make_directories(world.base.state) == SPISOR_OK);
+    char *folder = runtime_joined(world.base.state, "processes");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, &lock) == SPISOR_OK);
+    tell_plugin(&world, THIRD_PROVIDER, "slow", "2500");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    runtime_pause_milliseconds(LOCKED_MILLISECONDS);
+    spisor_unlock(lock);
+    CHECK(has_application(&world, &only, since));
+    printf("one provider late, one there: the window opened after %.0f ms\n", only.started_after);
+    CHECK(reaches_the_provider(&process));
+    expect_told(&only, "goes on for now without", 0, "both providers are well");
+    CHECK(starts_of(&world, PROVIDER) == 1 && starts_of(&world, THIRD_PROVIDER) == 1);
+    CHECK(only.started_after > LOCKED_MILLISECONDS + 2500);
+    close_window(&world, &only);
+    end_world(&world);
+    spisor_memory_release(folder);
+    spisor_memory_release(path);
+}
+
+/** The front door takes longer than the launch's time by itself: the window opens with the provider all the same. */
+static void a_front_door_slow_by_itself_costs_no_provider(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    install_session_world(&world, "slow-front");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, CONSUMER, "load", "8000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    printf("a front door slow by itself: the window opened after %.0f ms\n", only.started_after);
+    CHECK(reaches_the_provider(&process));
+    expect_told(&only, "goes on for now without", 0, "the provider is well");
+    CHECK(starts_of(&world, PROVIDER) == 1 && starts_of(&world, CONSUMER) == 1);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** The same beside two providers and with the product's own times, where the launch has 30 seconds. */
+static void a_front_door_slow_beside_two_providers_opens(void) {
+    host_world world;
+    window only;
+    long process = 0;
+    install_two_providers(&world, "slow-front-of-three");
+    world.ready_timeout = NULL;
+    tell_plugin(&world, CONSUMER, "load", "24000");
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(has_application(&world, &only, since));
+    printf("a front door slow beside two providers: the window opened after %.0f ms\n", only.started_after);
+    CHECK(reaches_the_provider(&process));
+    expect_told(&only, "goes on for now without", 0, "the providers are well");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** An open window's front door ends, and the one started in its place hangs: that is ended too, and another serves. */
+static void a_front_door_that_hangs_as_it_is_repaired_is_ended(void) {
+    host_world world;
+    window only;
+    install_two_providers(&world, "hanging-repair");
+    world.ready_timeout = NULL;
+    open_window(&world, &only, "one");
+    long ended = layer_pid(&world, LOADER_ID);
+    tell_plugin(&world, CONSUMER, "load", HANGING_FOR);
+    kill_pid(ended);
+    double since = runtime_now_milliseconds();
+    long hanging = ended;
+    while ((hanging == ended || hanging == 0) && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+        hanging = layer_pid(&world, LOADER_ID);
+    }
+    CHECK(hanging != ended && hanging != 0);
+    CHECK(gone_within(hanging, HUNG_REPAIR_MILLISECONDS));
+    printf("a front door hung as it was repaired: ended after %.0f ms\n", runtime_now_milliseconds() - since);
+    stop_if_alive(hanging);
+    stop_telling(&world, CONSUMER, "load");
+    reached_after("a front door that hung", HUNG_REPAIR_MILLISECONDS);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
+/** The front door never gets ready: the error names it and not the provider, which did nothing wrong. */
+static void a_front_door_that_hangs_is_named_as_what_failed(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "hanging-front");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, CONSUMER, "load", HANGING_FOR);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &only, "one");
+    CHECK(!has_application(&world, &only, since));
+    printf("a front door that hangs: the launch answered after %.0f ms\n", only.started_after);
+    CHECK(launcher_answer(&only) == 1);
+    expect_contains(only.launcher.err, "the front door of " LOADER_ID " did not become ready within 13 seconds",
+                    "the front door that hangs");
+    CHECK(strstr(only.launcher.err, PROVIDER) == NULL);
+    CHECK(ends_of_provider(&world) == 0);
+    program_free(&only.launcher);
+    stop_telling(&world, CONSUMER, "load");
+    end_world(&world);
+}
+
+/** Two windows wait for one front door that is replaced as it still starts: both open. */
+static void a_second_window_opens_when_the_front_door_it_waits_for_is_ended(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "ended-front");
+    world.ready_timeout = SHORT_WAIT;
+    tell_plugin(&world, PROVIDER, "slow", HANGING_FOR);
+    double since = runtime_now_milliseconds();
+    start_window(&world, &windows[0], "one");
+    runtime_pause_milliseconds(1000);
+    start_window(&world, &windows[1], "two");
+    long replaced = await_holders(&world, LOADER_ID, 2);
+    CHECK(has_application(&world, &windows[0], since) && has_application(&world, &windows[1], since));
+    CHECK(gone_within(replaced, STOP_ALLOWANCE));
+    printf("two windows and a front door that is ended: opened after %.0f and %.0f ms\n", windows[0].started_after,
+           windows[1].started_after);
+    CHECK(is_reachable());
+    long front = layer_pid(&world, LOADER_ID);
+    CHECK(front != 0 && front != replaced && is_met_running(front));
+    stop_telling(&world, PROVIDER, "slow");
+    reached_after("two windows without their provider", 3 * REPAIR_MILLISECONDS);
+    close_window(&world, &windows[0]);
+    CHECK(is_reachable());
+    close_window(&world, &windows[1]);
+    end_world(&world);
 }
 
 /** One sign may be a busy machine's: the provider is left out, asked again, and there as soon as it answers. */
@@ -1597,7 +1882,7 @@ static void give_program_back(const host_world *world, int index, taken_program 
 static void expect_unstartable_named(const window *opened, const char *plugin) {
     CHECK(awaits_told(opened, plugin, REPAIR_MILLISECONDS));
     CHECK(awaits_told(opened, "did not start: ", REPAIR_MILLISECONDS));
-    CHECK(awaits_told(opened, "run spisor-host install", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(opened, "spisor-host-test" EXECUTABLE_ENDING " update", REPAIR_MILLISECONDS));
 }
 
 /** A first launch, one of a new session, and one once the program is back. */
@@ -1776,7 +2061,7 @@ static void a_front_door_without_its_program_refuses_the_launch(void) {
     spisor_memory_release(bundles);
     start_window(&world, &only, "refused");
     CHECK(program_finish(&only.launcher, START_TIMEOUT) == 1);
-    expect_contains(only.launcher.err, "run spisor-host install", "what to do");
+    expect_contains(only.launcher.err, "spisor-host-test" EXECUTABLE_ENDING " update", "what to do");
     program_free(&only.launcher);
     finish_world(&world);
 }
@@ -1968,6 +2253,43 @@ static void a_layer_that_hangs_is_replaced_and_ended(const char *identity, const
     finish_world(&world);
 }
 
+static void write_loader_settings(const host_world *world, const char *text) {
+    char *path = runtime_joined(world->base.user, LOADER_SETTINGS);
+    CHECK(remove(path) == 0);
+    write_in(world->base.user, LOADER_SETTINGS, text);
+    spisor_memory_release(path);
+}
+
+/**
+ * Half written settings, as somebody saves them with a mistake, start no front door. That is no end of it: the window
+ * says once which file it is, and the front door is there soon after the file is whole.
+ */
+static void a_front_door_waits_until_the_settings_can_be_read(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "unread-settings");
+    open_reachable(&world, &only, "one");
+    char *path = runtime_joined(world.base.user, LOADER_SETTINGS);
+    char *whole = read_text_file(path);
+    write_loader_settings(&world, "{ half");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "settings.json cannot be read", REPAIR_MILLISECONDS));
+    runtime_pause_milliseconds(HALF_WRITTEN_MILLISECONDS);
+    expect_told(&only, "cannot be read", 1, "said once");
+    expect_told(&only, "lost its plugins", 0, "not given up");
+    expect_told(&only, "disabled", 0, "no plugin is blamed");
+    write_loader_settings(&world, whole);
+    double since = runtime_now_milliseconds();
+    while (!is_reachable() && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(50);
+    }
+    CHECK(is_reachable());
+    spisor_memory_release(whole);
+    spisor_memory_release(path);
+    close_window(&world, &only);
+    end_world(&world);
+}
+
 static void closing_the_application_ends_a_repair(void) {
     host_world world;
     window only;
@@ -2119,6 +2441,78 @@ static void a_front_door_that_crashes_for_ever_is_given_up(void) {
 }
 
 /** A front door that is being replaced hangs up on whom it took last: who asks it then goes on. */
+/** Kills the front door and waits for another that answers in its place, said to be the times-th time. */
+static void expect_front_door_back(const host_world *world, int times) {
+    long ended = layer_pid(world, LOADER_ID);
+    double since = runtime_now_milliseconds();
+    kill_pid(ended);
+    CHECK(gone_within(ended, STOP_ALLOWANCE));
+    while (layer_pid(world, LOADER_ID) == ended && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(layer_pid(world, LOADER_ID) != ended && awaits(is_front_door_ready, world, REPAIR_MILLISECONDS));
+    CHECK(is_reachable());
+    printf("a front door alone was back %.0f ms after end %d\n", runtime_now_milliseconds() - since, times);
+}
+
+/** Whether three windows hold the front door, each by its launch and its application. */
+static int is_held_by_all(const host_world *world) {
+    cJSON *record = json_in(world->base.state, "processes/" LOADER_ID ".json");
+    int holders = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(record, "holders"));
+    cJSON_Delete(record);
+    return holders == 2 * 3;
+}
+
+/** A session of a front door and no other layer, as one with no provider is, is watched as any other. */
+static void a_front_door_alone_is_started_again(void) {
+    host_world world;
+    window windows[3];
+    install_session_world_requiring(&world, "alone", ONLY_CONSUMER);
+    open_reachable(&world, &windows[0], "one");
+    open_reachable(&world, &windows[1], "two");
+    for (int times = 1; times < MOST_STARTS; times++) {
+        expect_front_door_back(&world, times);
+    }
+    CHECK(starts_of(&world, CONSUMER) == MOST_STARTS);
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&windows[0], "lost its plugins", REPAIR_MILLISECONDS));
+    CHECK(awaits_told(&windows[1], "lost its plugins", REPAIR_MILLISECONDS));
+    CHECK(!is_reachable());
+    open_reachable(&world, &windows[2], "three");
+    long front = layer_pid(&world, LOADER_ID);
+    CHECK(awaits(is_held_by_all, &world, REPAIR_MILLISECONDS));
+    close_window(&world, &windows[2]);
+    runtime_pause_milliseconds(QUIET_MILLISECONDS);
+    CHECK(is_reachable() && layer_pid(&world, LOADER_ID) == front);
+    close_window(&world, &windows[1]);
+    CHECK(is_reachable());
+    close_window(&world, &windows[0]);
+    CHECK(gone_within(front, END_MILLISECONDS));
+    open_reachable(&world, &windows[0], "after");
+    front = layer_pid(&world, LOADER_ID);
+    close_window(&world, &windows[0]);
+    CHECK(gone_within(front, END_MILLISECONDS));
+    end_world(&world);
+}
+
+static void a_front_door_alone_that_crashes_for_ever_is_given_up(void) {
+    host_world world;
+    window only;
+    install_session_world_requiring(&world, "alone-crashing", ONLY_CONSUMER);
+    open_reachable(&world, &only, "one");
+    tell_plugin(&world, CONSUMER, "crash", "0");
+    kill_pid(layer_pid(&world, LOADER_ID));
+    CHECK(awaits_told(&only, "lost its plugins", CRASHING_MILLISECONDS));
+    runtime_pause_milliseconds(QUIET_MILLISECONDS);
+    CHECK(starts_of(&world, CONSUMER) == MOST_STARTS);
+    expect_told(&only, "lost its plugins", 1, "the window is told");
+    stop_telling(&world, CONSUMER, "crash");
+    close_window(&world, &only);
+    open_reachable(&world, &only, "again");
+    close_window(&world, &only);
+    end_world(&world);
+}
+
 static void asking_who_hung_up_ends_nobody(void) {
     struct sockaddr_in address = loopback(free_port());
     socket_handle listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -2324,7 +2718,7 @@ static void give_id_on(const host_world *world, const char *identity, long pid) 
     char *folder = runtime_joined(world->base.state, "processes");
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
     snprintf(name, sizeof name, "processes/%s.json", identity);
-    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"holders\":[]}\n", pid,
+    snprintf(text, sizeof text, "{\"pid\":%ld,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"holders\":[],\"holderStarts\":[]}\n", pid,
              runtime_now_milliseconds());
     write_in(world->base.state, name, text);
     spisor_memory_release(folder);
@@ -2453,7 +2847,12 @@ int main(int count, char **arguments) {
     if (is_asked(only, "installed")) {
         a_layer_installed_while_a_window_is_open_waits_until_all_are_closed();
         a_new_front_door_brings_in_what_was_installed_while_windows_are_open();
+        a_window_brings_in_a_layer_only_a_closed_one_knew();
         a_repair_brings_in_a_layer_no_window_knew();
+    }
+    if (is_asked(only, "alone")) {
+        a_front_door_alone_is_started_again();
+        a_front_door_alone_that_crashes_for_ever_is_given_up();
     }
     if (is_asked(only, "reopening")) {
         a_layer_installed_comes_in_though_the_session_still_runs();
@@ -2510,6 +2909,18 @@ int main(int count, char **arguments) {
     if (only != NULL && strcmp(only, "last_moment") == 0) {
         a_provider_ready_at_the_last_moment_shuts_no_window();
     }
+    if (only != NULL && strcmp(only, "last_answer") == 0) {
+        a_provider_ready_late_and_silent_shuts_no_window("silent-too-late", SHORT_WAIT, "3600",
+                                                         "was not ready within 3 seconds");
+        a_provider_ready_late_and_silent_shuts_no_window("silent-in-time", SHORT_WAIT, "2000", "goes on for now without");
+        a_provider_ready_late_and_silent_shuts_no_window("silent-for-long", NULL, "9000", "goes on for now without");
+        a_provider_that_answers_never_pays_for_a_late_one();
+        a_front_door_slow_by_itself_costs_no_provider();
+        a_front_door_slow_beside_two_providers_opens();
+        a_front_door_that_hangs_as_it_is_repaired_is_ended();
+        a_front_door_that_hangs_is_named_as_what_failed();
+        a_second_window_opens_when_the_front_door_it_waits_for_is_ended();
+    }
     if (only != NULL && strcmp(only, "late") == 0) {
         a_late_provider_comes_in_once_it_is_ready();
     }
@@ -2532,6 +2943,9 @@ int main(int count, char **arguments) {
     if (is_asked(only, "hanging")) {
         a_layer_that_hangs_is_replaced_and_ended(PROVIDER_IDENTITY, "hanging-exporter");
         a_layer_that_hangs_is_replaced_and_ended(LOADER_ID, "hanging-front");
+    }
+    if (is_asked(only, "unread-settings")) {
+        a_front_door_waits_until_the_settings_can_be_read();
     }
     if (is_asked(only, "closing")) {
         closing_the_application_ends_a_repair();

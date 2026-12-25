@@ -26,9 +26,15 @@ int host_note_at_launch(launch_session *session, cJSON *wire, const cJSON *layer
 /** Why the front door refused to serve for the very run of layer that a look found, if it did. */
 typedef enum layer_silence {
     LAYER_ANSWERED,
-    /** That run took no connection, or listed nothing in time: left out and asked again, it is ended the second time. */
+    /**
+     * That run took no connection, or listed nothing in time: left out and asked again, it is ended the second time, and
+     * at once when it has not said for long that it runs either.
+     */
     LAYER_UNREACHED,
-    /** The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it. */
+    /**
+     * The front door had no thread or memory to ask with, which says nothing of the layer: it is never ended for it, but
+     * may be for not having said for long that it runs.
+     */
     LAYER_UNASKED
 } layer_silence;
 

@@ -24,12 +24,13 @@
 #define PREALLOCATED_SLACK 5
 
 runtime_holders_record runtime_no_holders(void) {
-    runtime_holders_record none = {NAN, NAN, NAN, NULL, 0, NAN};
+    runtime_holders_record none = {NAN, NAN, NAN, NULL, 0, NAN, NULL};
     return none;
 }
 
 void runtime_free_holders(runtime_holders_record *record) {
     spisor_memory_release(record->holders);
+    spisor_memory_release(record->holder_starts);
     *record = runtime_no_holders();
 }
 
@@ -73,35 +74,70 @@ static int every_holder_is_pid(const cJSON *holders) {
     return 1;
 }
 
-static int is_holders_record(const cJSON *value) {
-    const cJSON *holders = cJSON_GetObjectItemCaseSensitive(value, "holders");
-    return cJSON_IsObject(value) && cJSON_IsArray(holders) && every_holder_is_pid(holders);
-}
-
-static int copy_record(const cJSON *value, runtime_holders_record *record) {
-    const cJSON *pid = cJSON_GetObjectItemCaseSensitive(value, "pid");
-    const cJSON *holders = cJSON_GetObjectItemCaseSensitive(value, "holders");
-    record->pid = is_pid(pid) ? pid->valuedouble : NAN;
-    record->alive_at = runtime_number_or_nan(value, "aliveAt");
-    record->check_milliseconds = runtime_number_or_nan(value, "checkMilliseconds");
-    record->process_start = runtime_number_or_nan(value, "processStart");
-    for (const cJSON *holder = holders->child; holder != NULL; holder = holder->next) {
-        if (!runtime_add_holder(record, holder->valuedouble)) {
+static int every_start_is_number(const cJSON *starts) {
+    const cJSON *start;
+    cJSON_ArrayForEach(start, starts) {
+        if (!cJSON_IsNumber(start)) {
             return 0;
         }
     }
     return 1;
 }
 
-int runtime_read_holders(const char *path, runtime_holders_record *record) {
+static int is_holders_record(const cJSON *value) {
+    const cJSON *holders = cJSON_GetObjectItemCaseSensitive(value, "holders");
+    const cJSON *starts = cJSON_GetObjectItemCaseSensitive(value, "holderStarts");
+    return cJSON_IsObject(value) && cJSON_IsArray(holders) && every_holder_is_pid(holders) && cJSON_IsArray(starts) &&
+           cJSON_GetArraySize(starts) == cJSON_GetArraySize(holders) && every_start_is_number(starts);
+}
+
+static int append_holder(runtime_holders_record *record, double holder, double start) {
+    double *holders = spisor_memory_reallocate(record->holders, (record->count + 1) * sizeof *holders);
+    record->holders = holders == NULL ? record->holders : holders;
+    if (holders == NULL) {
+        return 0;
+    }
+    double *starts = spisor_memory_reallocate(record->holder_starts, (record->count + 1) * sizeof *starts);
+    if (starts == NULL) {
+        return 0;
+    }
+    record->holder_starts = starts;
+    holders[record->count] = holder;
+    starts[record->count++] = start;
+    return 1;
+}
+
+static int copy_record(const cJSON *value, runtime_holders_record *record) {
+    const cJSON *pid = cJSON_GetObjectItemCaseSensitive(value, "pid");
+    const cJSON *holders = cJSON_GetObjectItemCaseSensitive(value, "holders");
+    const cJSON *start = cJSON_GetObjectItemCaseSensitive(value, "holderStarts")->child;
+    record->pid = is_pid(pid) ? pid->valuedouble : NAN;
+    record->alive_at = runtime_number_or_nan(value, "aliveAt");
+    record->check_milliseconds = runtime_number_or_nan(value, "checkMilliseconds");
+    record->process_start = runtime_number_or_nan(value, "processStart");
+    for (const cJSON *holder = holders->child; holder != NULL; holder = holder->next) {
+        if (!append_holder(record, holder->valuedouble, start->valuedouble)) {
+            return 0;
+        }
+        start = start->next;
+    }
+    return 1;
+}
+
+int runtime_holders_of(const cJSON *value, runtime_holders_record *record) {
     *record = runtime_no_holders();
+    if (is_holders_record(value) && !copy_record(value, record)) {
+        runtime_free_holders(record);
+        return 0;
+    }
+    return 1;
+}
+
+int runtime_read_holders(const char *path, runtime_holders_record *record) {
     int out_of_memory;
     cJSON *value = runtime_read_node_json(path, &out_of_memory);
-    int read = !out_of_memory && (!is_holders_record(value) || copy_record(value, record));
+    int read = runtime_holders_of(value, record) && !out_of_memory;
     cJSON_Delete(value);
-    if (!read) {
-        runtime_free_holders(record);
-    }
     return read;
 }
 
@@ -109,24 +145,27 @@ static cJSON *number_or_null(double value) {
     return isnan(value) ? cJSON_CreateNull() : cJSON_CreateNumber(value);
 }
 
-static cJSON *record_tree(const runtime_holders_record *record) {
-    cJSON *object = cJSON_CreateObject();
-    cJSON *holders = cJSON_CreateArray();
-    int built = object != NULL && runtime_add_owned(object, "pid", number_or_null(record->pid)) &&
-                runtime_add_owned(object, "aliveAt", number_or_null(record->alive_at)) &&
-                runtime_add_owned(object, "checkMilliseconds", number_or_null(record->check_milliseconds));
-    if (built) {
-        built = runtime_add_owned(object, "holders", holders);
-    } else {
-        cJSON_Delete(holders);
-    }
-    for (size_t index = 0; built && index < record->count; index++) {
-        cJSON *holder = cJSON_CreateNumber(record->holders[index]);
-        built = holder != NULL && cJSON_AddItemToArray(holders, holder);
-        if (!built) {
-            cJSON_Delete(holder);
+/** Adds the count numbers as name, all 0 for NULL; 0 when memory runs out. */
+static int add_numbers(cJSON *object, const char *name, const double *numbers, size_t count) {
+    cJSON *array = cJSON_AddArrayToObject(object, name);
+    int added = array != NULL;
+    for (size_t index = 0; added && index < count; index++) {
+        cJSON *number = cJSON_CreateNumber(numbers == NULL ? 0 : numbers[index]);
+        added = number != NULL && cJSON_AddItemToArray(array, number);
+        if (!added) {
+            cJSON_Delete(number);
         }
     }
+    return added;
+}
+
+static cJSON *record_tree(const runtime_holders_record *record) {
+    cJSON *object = cJSON_CreateObject();
+    int built = object != NULL && runtime_add_owned(object, "pid", number_or_null(record->pid)) &&
+                runtime_add_owned(object, "aliveAt", number_or_null(record->alive_at)) &&
+                runtime_add_owned(object, "checkMilliseconds", number_or_null(record->check_milliseconds)) &&
+                add_numbers(object, "holders", record->holders, record->count) &&
+                add_numbers(object, "holderStarts", record->holder_starts, record->count);
     if (!isnan(record->pid) && !isnan(record->process_start)) {
         built = built && cJSON_AddNumberToObject(object, "processStart", record->process_start) != NULL;
     }
@@ -227,23 +266,25 @@ void runtime_free_holders_draft(runtime_holders_draft *draft) {
     draft->capacity = 0;
 }
 
+static int is_holder_running(const runtime_holders_record *record, size_t index) {
+    return runtime_may_be_process(record->holders[index],
+                                  record->holder_starts == NULL ? 0 : record->holder_starts[index]);
+}
+
 void runtime_keep_live_holders(runtime_holders_record *record, double dropped) {
     size_t kept = 0;
     for (size_t index = 0; index < record->count; index++) {
-        double holder = record->holders[index];
-        if (holder != dropped && runtime_process_is_alive(holder)) {
-            record->holders[kept++] = holder;
+        if (record->holders[index] != dropped && is_holder_running(record, index)) {
+            record->holders[kept] = record->holders[index];
+            if (record->holder_starts != NULL) {
+                record->holder_starts[kept] = record->holder_starts[index];
+            }
+            kept++;
         }
     }
     record->count = kept;
 }
 
 int runtime_add_holder(runtime_holders_record *record, double holder) {
-    double *grown = spisor_memory_reallocate(record->holders, (record->count + 1) * sizeof *grown);
-    if (grown == NULL) {
-        return 0;
-    }
-    grown[record->count++] = holder;
-    record->holders = grown;
-    return 1;
+    return append_holder(record, holder, runtime_process_start(holder));
 }

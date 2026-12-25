@@ -3,7 +3,7 @@
 
 #include "cJSON.h"
 
-#define RUNTIME_REINSTALL_FIX "run spisor-host install --catalog <path or url> again"
+#define RUNTIME_REINSTALL_FIX "run spisor-host update"
 
 typedef enum runtime_registry_answer {
     RUNTIME_REGISTRY_OK,

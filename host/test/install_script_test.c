@@ -68,15 +68,15 @@ static char *staged_copy(const host_world *world, const char *name) {
     return stage;
 }
 
-static char *stage_spisor_host(const host_world *world) {
+static char *stage_spisor_host(const host_world *world, const char *content) {
     char *stage = staged_copy(world, "spisor-host");
-    write_in(stage, SPACED_KEY, SPACED_CONTENT);
+    write_in(stage, SPACED_KEY, content);
     return stage;
 }
 
-/** A local catalog of spisor-host and the runtime library for this platform, written by catalog build. */
-static void build_catalog(host_world *world) {
-    char *host = stage_spisor_host(world);
+/** A local catalog of spisor-host, a file of it holding content, and runtime for this platform, written by catalog build. */
+static void build_catalog(host_world *world, const char *content) {
+    char *host = stage_spisor_host(world, content);
     char *library = staged_copy(world, "runtime");
     char host_argument[1200];
     char library_argument[1200];
@@ -233,7 +233,7 @@ static int fetched_any(const program *run) {
 
 static void start_script_world(host_world *world, const char *label) {
     start_world_at(world, "install-script", label);
-    build_catalog(world);
+    build_catalog(world, SPACED_CONTENT);
 }
 
 static void fetches_spisor_host_for_this_platform_and_runs_its_install(void) {
@@ -261,7 +261,7 @@ static void fetches_spisor_host_for_this_platform_and_runs_its_install(void) {
     CHECK(has_same_bytes(stub, SPISOR_BOOT_PATH));
     cJSON *library = json_in(STAGED_BUNDLES_PATH, "runtime/library.json");
     char marker[256];
-    snprintf(marker, sizeof marker, "libraries/runtime/%s/%s/.installed.json", text_at(library, "version"), runtime_platform_key());
+    snprintf(marker, sizeof marker, "libraries/runtime/%s/%s/.stored.json", text_at(library, "version"), runtime_platform_key());
     cJSON_Delete(library);
     CHECK(exists_in(world.base.cache, marker));
     cJSON *registration = registration_in(&world, "spisor-host");
@@ -333,6 +333,28 @@ static void fetches_spisor_host_again_when_its_bytes_changed(void) {
     program_free(&first);
     spisor_memory_release(bytes);
     spisor_memory_release(executable);
+    finish_world(&world);
+}
+
+static void refuses_other_files_under_the_installed_version_before_it_fetches_one(void) {
+    host_world world;
+    start_script_world(&world, "other-files");
+    program first;
+    CHECK(install(&world, &first, NULL) == 0);
+    build_catalog(&world, "another build");
+    program second;
+    char *index = index_path_of(&world.base);
+    const char *arguments[] = {index, NULL};
+    CHECK(run_script(&world, &second, arguments, 1) == 1);
+    expect_contains(second.err, "the catalog lists other files as spisor-host@" HOST_VERSION " than are installed as it",
+                    "names the version");
+    CHECK(!fetched_any(&second));
+    char *content = text_in(world.base.cache, "bundles/spisor-host/" HOST_VERSION "/" SPACED_KEY);
+    check_text(content, SPACED_CONTENT, "the installed file");
+    spisor_memory_release(content);
+    spisor_memory_release(index);
+    program_free(&second);
+    program_free(&first);
     finish_world(&world);
 }
 
@@ -890,6 +912,7 @@ int main(void) {
     passes_its_arguments_to_install_and_answers_its_exit_code();
     fetches_nothing_on_a_second_run();
     fetches_spisor_host_again_when_its_bytes_changed();
+    refuses_other_files_under_the_installed_version_before_it_fetches_one();
     installs_from_a_catalog_index_that_starts_with_a_byte_order_mark();
     refuses_with_the_fix_when_no_catalog_is_given_and_writes_nothing();
     refuses_a_catalog_that_is_neither_an_https_url_nor_a_local_path();

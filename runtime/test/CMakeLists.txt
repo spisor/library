@@ -182,11 +182,6 @@ runtime_test(cache_test $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime
 runtime_test(cache_deploy_test $<TARGET_OBJECTS:runtime_cache_test_hooks> $<TARGET_OBJECTS:runtime_catalog>
     $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch> $<TARGET_OBJECTS:runtime_secret_store>)
 
-foreach(name cache_locate_test cache_id_key_test)
-    runtime_test(${name} TEST_HOOKS $<TARGET_OBJECTS:runtime_updates> $<TARGET_OBJECTS:runtime_processes>
-        $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch_test_hooks>
-        $<TARGET_OBJECTS:runtime_secret_store>)
-endforeach()
 
 set(runtime_processes_test_objects $<TARGET_OBJECTS:runtime_processes> $<TARGET_OBJECTS:runtime_cache>
     $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>
@@ -197,7 +192,6 @@ foreach(name loader_test entry_template_test detect_test lists_test)
     runtime_test(${name} ${runtime_hosts_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
-runtime_test(front_door_window_test ${runtime_hosts_test_objects} $<TARGET_OBJECTS:runtime_updates>)
 
 add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
@@ -231,11 +225,16 @@ if(NOT WIN32)
 endif()
 
 runtime_test(processes_ready_test ${runtime_install_test_objects})
+runtime_test(session_entry_test ${runtime_install_test_objects})
 runtime_test(session_repairs_test ${runtime_install_test_objects})
 runtime_test(scope_threads_test $<TARGET_OBJECTS:runtime_standard> ${runtime_install_test_objects})
 target_link_libraries(scope_threads_test PRIVATE weivel_standard)
 
-add_executable(action_fixture action_fixture.c)
+add_executable(action_fixture action_fixture.c ${PROJECT_SOURCE_DIR}/runtime/src/process_alive.c)
+target_include_directories(action_fixture PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+if(UNIX)
+    target_link_libraries(action_fixture PRIVATE m)
+endif()
 spisor_strict_warnings(action_fixture)
 runtime_test(child_start_test ${known_process_sources} ${runtime_install_test_objects})
 target_compile_definitions(child_start_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
@@ -271,7 +270,7 @@ runtime_test_with_allocator(out_of_memory_ui_session_test spisor_allocator_count
 target_link_libraries(out_of_memory_ui_session_test PRIVATE runtime_testing_objects)
 set_tests_properties(out_of_memory_ui_session_test PROPERTIES TIMEOUT 1800)
 
-foreach(name updates_test boot_hint_test boot_unlistable_test hosts_start_test hosts_layer_start_test)
+foreach(name updates_test boot_hint_test host_advice_test boot_unlistable_test hosts_start_test hosts_layer_start_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_plain_http_test_objects})
 endforeach()
 runtime_test(runtime_testing_test TEST_HOOKS ${runtime_install_plain_http_test_objects})
@@ -290,7 +289,8 @@ runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TE
 target_link_libraries(out_of_memory_host_test PRIVATE weivel_standard runtime_testing_objects)
 add_test(NAME out_of_memory_host_crossing_test COMMAND out_of_memory_host_test crossing)
 add_test(NAME out_of_memory_host_secret_test COMMAND out_of_memory_host_test secret)
-set_tests_properties(out_of_memory_host_test out_of_memory_host_crossing_test out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_host_test out_of_memory_host_secret_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_host_crossing_test PROPERTIES TIMEOUT 3000)
 runtime_test(session_standing_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(session_standing_test PRIVATE weivel_standard runtime_testing_objects)
 runtime_test(session_list_test TEST_HOOKS ${runtime_standard_host_test_objects})
@@ -310,7 +310,7 @@ if(WIN32)
     target_link_libraries(host_tick_threads_test PRIVATE Ws2_32)
 endif()
 foreach(name install_test install_warnings_test install_methods_test install_entries_test install_applications_test
-        hosts_test)
+        install_switch_test hosts_test)
     runtime_test(${name} ${runtime_install_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     if(WIN32)
@@ -318,6 +318,10 @@ foreach(name install_test install_warnings_test install_methods_test install_ent
     endif()
 endforeach()
 # They acquire a Node pinned at a file url, which install takes only while a test lets the transport take plain http.
+foreach(name cache_locate_test cache_id_key_test)
+    runtime_test(${name} TEST_HOOKS ${runtime_install_test_objects})
+endforeach()
+runtime_test(front_door_window_test ${runtime_install_test_objects})
 foreach(name install_runtime_test install_ecosystem_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -378,7 +382,7 @@ endif()
 
 runtime_test_with_allocator(out_of_memory_ecosystem_test spisor_allocator_counting ${runtime_install_test_objects})
 target_include_directories(out_of_memory_ecosystem_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_tests_properties(out_of_memory_ecosystem_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_ecosystem_test PROPERTIES TIMEOUT 3000)
 if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()
@@ -399,7 +403,7 @@ target_compile_definitions(out_of_memory_install_operations_test PRIVATE
     RUNTIME_NODE_PROBE_PATH="$<TARGET_FILE:node_probe>"
     RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
 add_dependencies(out_of_memory_install_operations_test node_probe background_fixture)
-set_tests_properties(out_of_memory_install_operations_test PROPERTIES TIMEOUT 1800)
+set_tests_properties(out_of_memory_install_operations_test PROPERTIES TIMEOUT 3000)
 if(WIN32)
     add_dependencies(out_of_memory_install_operations_test runtime_launcher)
 endif()

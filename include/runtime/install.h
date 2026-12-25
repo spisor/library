@@ -458,7 +458,8 @@ typedef struct runtime_install_missing {
 /**
  * A loader installed and registered: its id, its application's id, its home, the commands it holds and the command
  * requests refused, and its application entry as install's entry answers it, `detail` and `fix` saying why an entry
- * was not written. An element of an array, so it has no size.
+ * was not written, or which files of a version before it lie beside a written one. An element of an array, so it has no
+ * size.
  */
 typedef struct runtime_install_loader {
     const char *id;
@@ -657,28 +658,34 @@ typedef struct runtime_install_definition {
     spisor_status (*by_id)(void *context, const runtime_install_by_id_argument *argument,
                            runtime_install_by_id_answer *answer, spisor_refusal *refusal);
     /**
-     * Installs the ecosystem the catalog sources describe. Every source is checked now. Each catalog application is
-     * found installed or detected, installed through the method its choice names, skipped, missing with the methods
-     * offered for it, or unavailable when no built-in method serves it. Then spisor-host and the runtime library
-     * install at their pins or the catalog's latest, and the plugins the ecosystem settings enable, or `defaults` when
-     * they name none, plus each of `requested`; each installed default or requested plugin the settings never mention
-     * is enabled; each source not yet listed is recorded; spisor-host is registered and its boot hint written. The
-     * loader of every installed or detected application is installed and registered with its commands and its
-     * application entry, and every background host a loader names is installed and registered. The language-host
-     * item `<language>-host` of each language an installed plugin is written in, or a loader's in-process entry needs
-     * for its front door, installs beside forebay-library, each hinted with the runtime and forebay-library; a plugin
-     * whose language the catalog lists no such item for is reported unavailable and not installed. The chosen
-     * interface installs with every ecosystem: the item spisor-host's `interface` setting names, none for `none`, else
-     * the catalog's one item of kind `interface`, reported unavailable naming each when it lists two or more and none
-     * is chosen, and headless when it lists none. The pinned Node installs only when something this install would
-     * start runs on JavaScript. Last, the versions now running are recorded.
+     * Installs the ecosystem the catalog sources describe, as one set. Every source is checked now. Each catalog
+     * application is found installed or detected, installed through the method its choice names, skipped, missing with
+     * the methods offered for it, or unavailable when no built-in method serves it.
      *
-     * Before anything is installed, only the catalog cache is written, by the check of each source. A refusal comes
-     * only then, so a REFUSED answer has installed nothing. From then on an item that cannot be installed is reported
-     * under `unavailable` and the rest still install. Every step is one a repeat finds done, so an OUT_OF_MEMORY answer
-     * may leave any part of the install written, versions in the cache, settings, registrations, boot hints and
-     * entries, each recorded as installing records it, and calling again completes it. The answer is taken before the
-     * running versions are recorded, so OUT_OF_MEMORY never follows that last write.
+     * First every item is stored beside the installed ones, each at its pin or the catalog's latest: spisor-host and
+     * the runtime library; the plugins the ecosystem settings enable, or `defaults` when they name none, plus each of
+     * `requested`; the loader of every installed or detected application, the plugins its standard requires and the
+     * background hosts it names; every other item in use; the language-host item `<language>-host` of each language
+     * those plugins are written in, beside forebay-library; and the interface, the item spisor-host's `interface`
+     * setting names, none for `none`, else the catalog's one item of kind `interface`, reported unavailable naming each
+     * when it lists two or more and none is chosen. The pinned Node is acquired only when something of the set starts
+     * on JavaScript. Nothing that runs reads any of it yet.
+     *
+     * Then, under the registry lock, once nothing runs that boots a host or library the new set replaces and every item
+     * is found whole, the one record of the set in use is replaced: from then on everything that starts runs the new
+     * set. When an item could not be stored or a window opened meanwhile, the set in use stays as it is, which
+     * `unavailable` says; a first install, with no set to keep, goes on with what it stored. The set before stays on
+     * disk until another one takes the place of this one, and installing from its catalog again is the way back.
+     *
+     * Last, what is left is done from what the record keeps of it: each source put first in catalog.sources, each
+     * default or requested plugin the settings never mention enabled, spisor-host, the loaders with their commands and
+     * entries and the background hosts registered. An install stopped there is finished by whatever starts next,
+     * without the network.
+     *
+     * A refusal comes before anything is stored, so a REFUSED answer has installed nothing. An OUT_OF_MEMORY answer may
+     * leave items stored that nothing names, or the new set in use with its last steps left, and calling again
+     * completes it. The answer is taken before the record forgets what was left, so OUT_OF_MEMORY never follows that
+     * last write.
      *
      * @return OK; MALFORMED, also for a source of no known kind, a choice without an application or a method, or a
      * platform that is not os-arch; REFUSED for a catalog none of the sources yields, its detail joining what each
@@ -700,23 +707,21 @@ typedef struct runtime_install_definition {
     void (*release_refusal)(void *context, spisor_refusal *refusal);
     /**
      * Installs the plugins for one host, as a row of its Plugins screen asks: the catalog read as the host's layers
-     * read it, as each source stands, with no source checked; each plugin at the pin the host's settings hold for it,
-     * else the catalog's latest, installed into the cache for this machine, referenced for the host, and enabled in the
-     * host's own application layer, so no other host's settings and no shared portable setting change. The
-     * language-host item of a plugin's language installs only when its hint names no version yet, as install's
-     * ecosystem installs it: beside forebay-library unless spisor-host runs one, referenced for spisor-host, hinted
-     * with the runtime and the forebay-library spisor-host runs, and the pinned Node acquired when that host runs on
-     * JavaScript. When the cache lacks either library at the version spisor-host runs, that host is reported
-     * unavailable and no hint is written. Nothing else is installed, registered or written.
+     * read it, as each source stands, with no source checked; each plugin stored for this machine at the pin the host's
+     * settings hold for it, else the catalog's latest, with the language-host item of its language, forebay-library and
+     * the pinned Node where the set in use holds none. All of it is added to that set at once, whose other items stay
+     * as they are; then the plugins are referenced for the host and enabled in the host's own application layer, so no
+     * other host's settings and no shared portable setting change. Nothing else is installed, registered or written.
      *
      * Every refusal comes before anything is written, so a REFUSED answer has written nothing. From then on an item
      * that cannot be installed is reported under `unavailable` and the rest still install, and a plugin that does not
-     * install is not enabled. Every step is one a repeat finds done, so an OUT_OF_MEMORY answer may leave versions in
-     * the cache, references, the enabling or a hint written, and calling again completes it.
+     * install is not enabled; where an item of the set in use is damaged nothing is added. Every step is one a repeat
+     * finds done, so calling again completes an OUT_OF_MEMORY answer.
      *
      * @return OK; MALFORMED, also for a host that is no host id; REFUSED for a host that is not registered or whose
      * settings or catalog sources cannot be read, and for a plugin the catalog lists as no plugin or not at all, or
-     * whose language it lists no language-host item for, naming it; OUT_OF_MEMORY.
+     * whose language it lists no language-host item for, naming it, when nothing is installed yet, and when the catalog
+     * lists newer hosts than the set in use holds; OUT_OF_MEMORY.
      * @implNote install's ecosystem installs the whole ecosystem and enables plugins in spisor-host's portable layer,
      * which every host reads, so a row installing through it would enable the plugin everywhere and reinstall the rest.
      */

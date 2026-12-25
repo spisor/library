@@ -7,7 +7,8 @@
 #include "entry_template.h"
 
 static const runtime_entry_values VALUES = {
-    "/h", "/s/entries/l", "sample-loader", "/c/boot/stub", "sample-host", "/c/hint.json", "/c/bundles"};
+    "/h", "/s/entries/l", "sample-loader", "/c/boot/stub", "sample-host", "/c/hint.json", "one-host", "/c/bundles",
+    "run it again"};
 
 static void expect_expansion(const char *template_text, const char *expected, const char *label) {
     char *expanded = runtime_entry_expand(template_text, &VALUES);
@@ -20,8 +21,10 @@ static void replaces_every_occurrence(void) {
 }
 
 static void replaces_each_of_the_closed_set(void) {
-    expect_expansion("{{home}} {{entryRoot}} {{loaderId}} {{boot}} {{bootedHost}} {{hint}} {{bundles}}",
-                     "/h /s/entries/l sample-loader /c/boot/stub sample-host /c/hint.json /c/bundles",
+    expect_expansion("{{home}} {{entryRoot}} {{loaderId}} {{boot}} {{bootedHost}} {{hint}} {{languageHost}} "
+                     "{{bundles}} {{mendFix}}",
+                     "/h /s/entries/l sample-loader /c/boot/stub sample-host /c/hint.json one-host /c/bundles "
+                     "run it again",
                      "every placeholder");
 }
 

@@ -4,6 +4,7 @@
 
 #include "hosts_call.h"
 #include "updates_fixture.h"
+#include "recorded_hints.h"
 
 #define LOADER "fixture-loader"
 
@@ -25,13 +26,11 @@ static catalog_answer remove_host(const char *host) {
 static void expect_nothing_recorded_for(const char *host, const char *label) {
     char references[512];
     char runs[512];
-    char hint[512];
     snprintf(references, sizeof references, "bundles/%s.json", host);
     snprintf(runs, sizeof runs, "bundles/runs/%s", host);
-    snprintf(hint, sizeof hint, "hosts/%s.json", host);
-    if (exists_in(state, references) || exists_in(state, runs) || exists_in(cache, hint)) {
+    if (exists_in(state, references) || exists_in(state, runs) || has_hint(cache, host)) {
         fprintf(stderr, "%s: references %d, run records %d, boot hint %d\n", label, exists_in(state, references),
-                exists_in(state, runs), exists_in(cache, hint));
+                exists_in(state, runs), has_hint(cache, host));
         check_failures++;
     }
 }

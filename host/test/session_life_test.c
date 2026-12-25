@@ -7,6 +7,7 @@
  */
 
 #include "session/session_world.h"
+#include "recorded_hints.h"
 
 /** How a closed window is waited on before the next opens: not at all, or until one of its layers left first. */
 typedef enum reopening { AT_ONCE, FRONT_DOOR_LEFT, EXPORTER_LEFT, BOTH_LEFT, REOPENINGS } reopening;
@@ -161,12 +162,12 @@ static void hint_later_library(host_world *world) {
     CHECK(spisor_make_directories(folder) == SPISOR_OK);
     copy_file(NUMBERS_LATER_LIBRARY_PATH, binary);
     copy_file(NUMBERS_DECLARATION_PATH, declaration);
-    cJSON *hint = json_in(world->base.cache, "hosts/" SECOND_LANGUAGE "-host.json");
+    cJSON *hint = recorded_hint(world->base.cache, SECOND_LANGUAGE "-host");
     cJSON *library = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(hint, "libraries"), HINTED_LIBRARY);
     cJSON_ReplaceItemInObjectCaseSensitive(library, "directory", cJSON_CreateString(folder));
     cJSON_ReplaceItemInObjectCaseSensitive(library, "binary", cJSON_CreateString(binary));
     char *text = cJSON_PrintUnformatted(hint);
-    write_in(world->base.cache, "hosts/" SECOND_LANGUAGE "-host.json", text);
+    record_hint(world->base.cache, SECOND_LANGUAGE "-host", text);
     cJSON_free(text);
     cJSON_Delete(hint);
     spisor_memory_release(declaration);

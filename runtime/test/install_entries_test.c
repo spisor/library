@@ -30,8 +30,21 @@ static const char *const IN_PROCESS_ENTRY =
     " \"text\": \"const HINT = {{json:hint}};\\nconst LOADER_ID = {{json:loaderId}};\\nexport const SpisorHost = `${HINT}`;\\n\"}],"
     " \"settings\": []}";
 
+/** The in-process entry, saying which files a version before it may have left beside it. */
+static cJSON *entry_with_earlier_files(void) {
+    cJSON *entry = parsed(IN_PROCESS_ENTRY);
+    cJSON_AddItemToObject(entry, "earlier",
+                          parsed("{\"paths\": [\"{{home}}/plugin/old.js\", \"{{home}}/plugin/gone.js\", "
+                                 "\"{{home}}/door\"], \"message\": \"the one before still lies there\", "
+                                 "\"fix\": \"move it away\"}"));
+    return entry;
+}
+
 /** The entry an application in these tests declares, or NULL for one that declares none. */
 static cJSON *declared_entry(const char *application) {
+    if (strcmp(application, "earlier") == 0) {
+        return entry_with_earlier_files();
+    }
     if (strcmp(application, "sample") == 0) {
         return parsed(MARKETPLACE_ENTRY);
     }
@@ -331,7 +344,7 @@ static void writes_one_declared_text_file_gone_with_the_directory_it_created(voi
     cJSON_Delete(answer.tree);
     expect_tree(home, "[\"plugins\",\"plugins/spisor-" LOADER_ID ".js\",\"sample.json\"]", "inprocess tree");
     char *source = text_in(home, "plugins/spisor-" LOADER_ID ".js");
-    char *hint = runtime_joined(base.cache, "hosts/typescript-host.json");
+    char *hint = runtime_joined(base.cache, "hosts/spisor-host.json");
     cJSON *quoted = cJSON_CreateString(hint);
     char *hint_json = cJSON_PrintUnformatted(quoted);
     char line[2048];
@@ -363,7 +376,7 @@ static void names_the_hint_of_the_front_doors_language_host(void) {
     }
     cJSON_Delete(answer.tree);
     char *source = text_in(home, "plugins/spisor-" LOADER_ID ".js");
-    char *hint = runtime_joined(base.cache, "hosts/fixture-one-host.json");
+    char *hint = runtime_joined(base.cache, "hosts/spisor-host.json");
     cJSON *quoted = cJSON_CreateString(hint);
     char *hint_json = cJSON_PrintUnformatted(quoted);
     char line[2048];
@@ -408,6 +421,44 @@ static void keeps_a_plugin_directory_the_user_already_had(void) {
     cJSON_Delete(answer.tree);
     cJSON_Delete(removed(&base));
     expect_tree(home, "[\"plugins\",\"plugins/mine.js\"]", "user's plugin kept");
+    spisor_memory_release(home);
+    finish_install_base(&base);
+}
+
+static void expect_bytes(const char *directory, const char *rest, const char *expected) {
+    char *path = runtime_joined(directory, rest);
+    char held[64] = "";
+    FILE *file = path == NULL ? NULL : fopen(path, "rb");
+    size_t length = file == NULL ? 0 : fread(held, 1, sizeof held - 1, file);
+    held[length] = 0;
+    check_text(held, expected, rest);
+    if (file != NULL) {
+        fclose(file);
+    }
+    spisor_memory_release(path);
+}
+
+static void names_the_earlier_files_that_lie_there_and_touches_none(void) {
+    install_base base;
+    start_install_base(&base, "entries", "earlier");
+    char *home = home_of(&base, "earlier");
+    register_loader(&base, "earlier", home);
+    write_in(home, "opencode.json", "{}");
+    catalog_answer without = write_entry(&base, "earlier", home);
+    CHECK(cJSON_IsTrue(value_at(without.tree, "written")) && text_at(without.tree, "message") == NULL);
+    write_in(home, "plugin/old.js", "old");
+    write_in(home, "door/app.mjs", "older");
+    catalog_answer answer = write_entry(&base, "earlier", home);
+    const char *message = text_at(answer.tree, "message");
+    CHECK(cJSON_IsTrue(value_at(answer.tree, "written")));
+    CHECK(message != NULL && strstr(message, "the one before still lies there: ") == message);
+    CHECK(message != NULL && strstr(message, "old.js, ") != NULL && strstr(message, "gone.js") == NULL);
+    CHECK(message != NULL && strstr(message, "door") != NULL);
+    check_text(text_at(answer.tree, "fix"), "move it away", "the declared fix");
+    expect_bytes(home, "plugin/old.js", "old");
+    expect_bytes(home, "door/app.mjs", "older");
+    cJSON_Delete(answer.tree);
+    cJSON_Delete(without.tree);
     spisor_memory_release(home);
     finish_install_base(&base);
 }
@@ -486,6 +537,7 @@ int main(void) {
     records_nothing_more_when_written_twice_and_still_gives_the_file_back();
     writes_one_declared_text_file_gone_with_the_directory_it_created();
     keeps_a_plugin_directory_the_user_already_had();
+    names_the_earlier_files_that_lie_there_and_touches_none();
     answers_not_written_for_an_application_declaring_no_entry();
     refuses_an_entry_whose_application_facts_were_never_checked();
     expect_user_path_unchanged(&guard);

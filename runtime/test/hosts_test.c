@@ -28,8 +28,10 @@
 #include "platform_key.h"
 #include "processes.h"
 #include "registry.h"
+#include "session_entry.h"
 #include "run_records.h"
 #include "service_scratch.h"
+#include "recorded_hints.h"
 
 #define HOST_ID "fixture-host"
 #ifdef _WIN32
@@ -403,8 +405,11 @@ static void removes_a_host_by_reversing_its_changes_and_then_forgetting_it(void)
     char *changed = joined_path(place.base, "changed.txt");
     apply_file_change(&place, changed);
     CHECK(spisor_probe_file(changed) == SPISOR_FILE_PRESENT);
+    cJSON *refusal = NULL;
+    int out_of_memory = 0;
+    CHECK(runtime_make_entry(place.state, HOST_ID, &refusal));
     catalog_answer answer = remove_host(&place, HOST_ID);
-    CHECK(answer.status == SPISOR_OK);
+    CHECK(answer.status == SPISOR_OK && runtime_read_entry(place.state, HOST_ID, &out_of_memory) == NULL);
     cJSON *expected = parsed("{\"reversed\": 1, \"drifted\": [], \"forgotten\": true}");
     check_same(answer.tree, expected, "the removal");
     cJSON_Delete(expected);
@@ -610,23 +615,17 @@ static void deletes_the_boot_hint_of_the_host_and_leaves_another_hosts(void) {
     hosts_scratch place;
     fresh(&place, "hint");
     register_present(&place, HOST_ID);
-    cJSON *libraries = cJSON_CreateObject();
-    cJSON_AddStringToObject(libraries, "runtime", "0.1.0");
+    cJSON *libraries = cJSON_Parse("{\"runtime\": {\"version\": \"0.1.0\", \"directory\": \"d\"}}");
     char *problem = NULL;
     CHECK(runtime_write_boot_hint(place.cache, HOST_ID, libraries, "1.0.0", &problem));
     CHECK(runtime_write_boot_hint(place.cache, "other-host", libraries, "1.0.0", &problem));
     cJSON_Delete(libraries);
-    char *hint = runtime_boot_hint_path(place.cache, HOST_ID, &problem);
-    char *other = runtime_boot_hint_path(place.cache, "other-host", &problem);
-    CHECK(hint != NULL && spisor_probe_file(hint) == SPISOR_FILE_PRESENT && other != NULL);
+    CHECK(has_hint(place.cache, HOST_ID));
     catalog_answer answer = remove_host(&place, HOST_ID);
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
-    CHECK(spisor_probe_file(hint) != SPISOR_FILE_PRESENT);
-    CHECK(spisor_probe_file(other) == SPISOR_FILE_PRESENT);
+    CHECK(!has_hint(place.cache, HOST_ID) && has_hint(place.cache, "other-host"));
     spisor_memory_release(problem);
-    spisor_memory_release(other);
-    spisor_memory_release(hint);
     discard(&place);
 }
 

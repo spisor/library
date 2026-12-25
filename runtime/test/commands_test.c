@@ -374,7 +374,6 @@ static void place_program_on_path(const scratch *place, const char *name, int ex
     write_program(path, "program\n", executable);
 }
 
-#ifdef _WIN32
 static int is_held_on_path(const cJSON *environment, const char *shims, const char *name) {
     int out_of_memory = 1;
     char *holder = runtime_command_holder_on_path(environment, shims, name, &out_of_memory);
@@ -382,7 +381,36 @@ static int is_held_on_path(const cJSON *environment, const char *shims, const ch
     spisor_memory_release(holder);
     return held;
 }
+
+/** Has link lead to folder: a junction on Windows, which any user may make, elsewhere a symbolic link. */
+static void link_folder(const char *folder, const char *link) {
+    char command[3000];
+#ifdef _WIN32
+    snprintf(command, sizeof command, "mklink /J \"%s\" \"%s\" >NUL", link, folder);
+    for (char *at = strchr(command, '"'); *at != '\0'; at++) {
+        *at = *at == '/' ? '\\' : *at;
+    }
+#else
+    snprintf(command, sizeof command, "ln -s '%s' '%s'", folder, link);
 #endif
+    CHECK(system(command) == 0);
+}
+
+/** The shims' folder is spisor's own however the PATH spells it, so what stands in it is no other program. */
+static void a_command_reached_through_a_link_is_no_other_program(void) {
+    scratch place;
+    char link[1300];
+    fresh_scratch(&place, "linked-shims");
+    register_host(&place, "alpha", 0);
+    CHECK(requests(&place, "alpha", "oc", "oc"));
+    snprintf(link, sizeof link, "%s-link", place.programs);
+    link_folder(place.shims, link);
+    cJSON *environment = cJSON_CreateObject();
+    cJSON_AddStringToObject(environment, "PATH", link);
+    CHECK(!is_held_on_path(environment, place.shims, "oc"));
+    cJSON_Delete(environment);
+    CHECK(reverse_host(&place, "alpha"));
+}
 
 /** Whether host's request for name is refused saying `holder` holds it, leaving host no shim and no entry of it. */
 static int is_left_out(const scratch *place, const char *host, const char *name, const char *holder) {
@@ -538,6 +566,43 @@ static void only_what_stands_before_the_shims_is_moved(void) {
     CHECK(is_there(place.programs, "ccx.exe") && is_there(behind, "cc.exe"));
     CHECK(reverse_host(&place, "alpha"));
     CHECK(is_there(place.programs, "cc") && is_there(place.programs, "cc.cmd") && is_there(place.programs, "cc.ps1"));
+}
+
+/** folder spelled another way: number 0 with doubled separators, 1 with a slash behind, 2 large, 3 through a link. */
+static void spell(const scratch *place, int number, char *spelled, size_t size) {
+    const char *folder = place->programs;
+    size_t used = 0;
+    if (number == 3) {
+        snprintf(spelled, size, "%s-link", folder);
+        link_folder(folder, spelled);
+        return;
+    }
+    for (const char *at = folder; *at != '\0' && used + 4 < size; at++) {
+        int is_separator = *at == '/' || *at == '\\';
+        spelled[used++] = number == 2 && *at >= 'a' && *at <= 'z' ? (char)(*at - 'a' + 'A') : is_separator ? '\\' : *at;
+        if (number == 0 && is_separator) {
+            spelled[used++] = '\\';
+        }
+    }
+    snprintf(spelled + used, size - used, "%s", number == 1 ? "/" : "");
+}
+
+/** A folder the PATH names twice holds each file once, which is moved once and comes back. */
+static void a_folder_the_path_names_twice_is_cleared_once(int number) {
+    scratch place;
+    char label[32];
+    char spelled[2600];
+    char search[6000];
+    snprintf(label, sizeof label, "take-over-twice-%d", number);
+    fresh_scratch(&place, label);
+    register_host(&place, "alpha", 0);
+    place_file(place.programs, "cc.cmd");
+    spell(&place, number, spelled, sizeof spelled);
+    snprintf(search, sizeof search, "%s;%s;%s", spelled, place.programs, place.shims);
+    CHECK(succeeds(take_over_on(&place, search, "cc"), label));
+    CHECK(!is_there(place.programs, "cc.cmd") && has_shim(&place, "cc"));
+    CHECK(reverse_host(&place, "alpha"));
+    CHECK(is_there(place.programs, "cc.cmd"));
 }
 
 /** Whether file, in folder, holds content. */
@@ -1386,9 +1451,13 @@ int main(void) {
     a_name_another_host_holds_is_left_out_and_said();
     a_program_on_path_is_never_shadowed();
     a_name_the_user_approved_is_taken_over_and_given_back();
+    a_command_reached_through_a_link_is_no_other_program();
 #ifdef _WIN32
     only_what_stands_before_the_shims_is_moved();
     every_file_a_name_was_taken_from_is_kept();
+    for (int number = 0; number < 4; number++) {
+        a_folder_the_path_names_twice_is_cleared_once(number);
+    }
     a_file_kept_before_is_left_as_it_is();
     a_name_its_old_program_took_back_is_taken_again();
 #endif

@@ -90,6 +90,17 @@ runtime_entry_outcome runtime_create_directory(const char *path);
  */
 runtime_entry_outcome runtime_remove_file_entry(const char *path);
 
+/** The removal of one path, prepared while memory lasts, so that carrying it out needs none. */
+typedef struct runtime_file_removal runtime_file_removal;
+
+/** The removal of path, freed with runtime_free_file_removal; NULL when memory runs out. */
+runtime_file_removal *runtime_prepare_file_removal(const char *path);
+
+/** Does what runtime_remove_file_entry does to the path of removal, allocating nothing. */
+runtime_entry_outcome runtime_carry_out_file_removal(const runtime_file_removal *removal);
+
+void runtime_free_file_removal(runtime_file_removal *removal);
+
 /**
  * Deletes path when it is a real, empty directory. DONE when nothing is left at path, KEPT when it
  * holds anything or is not a real directory (a link to one included), which is left.

@@ -2,7 +2,9 @@
 #include "spisor/allocation.h"
 
 #include "cache_marker.h"
+#include "http_fixture.h"
 #include "pause.h"
+#include "run_records.h"
 
 static void runs_the_application_with_its_arguments_answers_its_exit_code_and_the_background_host_stops(void) {
     host_world world;
@@ -135,26 +137,18 @@ static void run_to_end(host_world *world, const char *tag) {
     program_free(&launcher);
 }
 
-static void runs_the_loader_version_its_references_schedule_keeping_the_one_it_ran_for_rollback(void) {
+static void runs_and_registers_the_loader_version_in_use(void) {
     host_world world;
     install_launch_world(&world, "launch", "switch", 0);
-    schedule_second_loader(&world);
+    use_second_loader(&world);
     run_to_end(&world, "switching");
     cJSON *switched = references_of(&world, LOADER_ID);
     check_text(text_at(cJSON_GetObjectItemCaseSensitive(switched, "run"), LOADER_ID), "2.0.0", "switched run");
-    expect_json(cJSON_GetObjectItemCaseSensitive(switched, "rollback"), "{\"" LOADER_ID "\":\"1.0.0\"}", "rollback kept");
-    CHECK(text_at(cJSON_GetObjectItemCaseSensitive(switched, "next"), LOADER_ID) == NULL);
     cJSON *registration = registration_in(&world, LOADER_ID);
     check_text(text_at(registration, "version"), "2.0.0", "registered version");
     sweep(&world);
-    CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0"));
-    run_to_end(&world, "later");
-    cJSON *later = references_of(&world, LOADER_ID);
-    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(later, "rollback"), LOADER_ID) == NULL);
-    sweep(&world);
     CHECK(!exists_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0"));
     CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/2.0.0"));
-    cJSON_Delete(later);
     cJSON_Delete(registration);
     cJSON_Delete(switched);
     finish_world(&world);
@@ -431,7 +425,7 @@ static void refuses_a_launch_naming_the_required_plugin_that_is_not_installed(vo
     char *folder = runtime_joined(world.base.cache, "bundles/" SESSION_PLUGIN);
     CHECK(runtime_remove_tree(folder) == SPISOR_OK);
     spisor_memory_release(folder);
-    expect_refused_launch(&world, "missing", SESSION_PLUGIN, "run spisor-host install --catalog <path or url> again");
+    expect_refused_launch(&world, "missing", SESSION_PLUGIN, "spisor-host-test" EXECUTABLE_ENDING " update");
     char *node = runtime_joined(world.base.root, "node-bin");
     char path[4096];
     snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world.bin, node);
@@ -556,6 +550,85 @@ static void expect_session_variable(const char *label, const char *provided, con
 static void adds_the_session_variables_only_beside_a_plugin_that_provides_the_declared_capability(void) {
     expect_session_variable("provider", "acme.provider", "added");
     expect_session_variable("no-provider", "acme.other", NULL);
+}
+
+/** A launch whose front door is a provider too and says who answers the one tier, where the user mapped nothing. */
+static void install_unmapped_world(host_world *world, const char *label, const char *login) {
+    char proxy[1024];
+    cJSON *application = application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}");
+    snprintf(proxy, sizeof proxy,
+             "{\"baseUrlVariable\": \"ACME_URL\", \"placeholder\": {\"variable\": \"ACME_TOKEN\", "
+             "\"authorizationPrefix\": \"\"}, \"ownLogin\": {%s\"variables\": []}, \"providerCapability\": \"acme.provider\", "
+             "\"modelVariables\": {\"tierModel\": \"SPISOR_{{TIER}}\", \"listing\": \"/models\", \"tiers\": [\"test\"]}}",
+             login);
+    cJSON_AddItemToObject(application, "proxy", parsed(proxy));
+    start_world_at(world, "launch", label);
+    install_fake_application(world);
+    list_launch_catalog(world, "[]", 1);
+    list_loader_requiring(&world->base, LOADER_ID, "2.0.0", application, "[]", 0, "[\"" BACKGROUND_ID "\"]", "[\"" SESSION_PLUGIN "\"]");
+    list_file(&world->base, catalog_item(&world->base, SESSION_PLUGIN, "plugin", "typescript", "2.0.0"), SESSION_PLUGIN,
+              "2.0.0", "plugin.json",
+              "{\"id\": \"" SESSION_PLUGIN "\", \"version\": \"2.0.0\", \"language\": \"typescript\", "
+              "\"capabilities\": {\"provides\": [\"acme.provider\"]}, \"settings\": {\"map\": {\"type\": \"structured\"}}, "
+              "\"frontDoor\": {\"modelMap\": \"setting:map\"}}", 0);
+    write_catalog(&world->base);
+    char *node = install_fake_node(world);
+    char path[4096];
+    snprintf(path, sizeof path, "%s" PATH_SEPARATOR "%s", world->bin, node);
+    CHECK(world_install(world, NULL, path) == 0);
+    spisor_memory_release(node);
+}
+
+/** Records the loader's front door as running, since the session host of these tests runs no plugin. */
+static void record_front_door(const host_world *world) {
+    spisor_prepared_path removal = {0};
+    int out_of_memory = 0;
+    cJSON *run = parsed("{\"" LOADER_ID "\": \"2.0.0\", \"" SESSION_PLUGIN "\": \"2.0.0\"}");
+    char *path = runtime_record_run(world->base.state, LOADER_ID, run, 600000, &removal, &out_of_memory);
+    CHECK(path != NULL);
+    spisor_release_prepared_path(&removal);
+    spisor_memory_release(path);
+    cJSON_Delete(run);
+}
+
+static void expect_tier_handed(const char *label, const char *login, const char *expected) {
+    static const char LISTED[] = "{\"data\": []}";
+    static const char ANSWERING[] = "{\"id\": \"local\"}";
+    http_route routes[2] = {{"/models", 200, "", LISTED, sizeof LISTED - 1, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+                            {"/models/test", 200, "", ANSWERING, sizeof ANSWERING - 1, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0}};
+    http_fixture *front_door = http_fixture_start(routes, 2);
+    host_world world;
+    char ready[96];
+    install_unmapped_world(&world, label, login);
+    record_front_door(&world);
+    snprintf(ready, sizeof ready, "{\"ACME_URL\": \"http://127.0.0.1:%u\"}", (unsigned)http_fixture_port(front_door));
+    world.fixture_ready = ready;
+    program launcher;
+    const char *passed[] = {label, "0", NULL};
+    launch(&world, &launcher, passed, NULL);
+    cJSON *started = await_application(&world, label);
+    const char *handed = text_at(started, "spisorTest");
+    CHECK(expected == NULL ? handed == NULL : check_text(handed, expected, label));
+    long session = await_holders(&world, LOADER_ID, 2);
+    long background = await_holders(&world, BACKGROUND_ID, 2);
+    release_application(&world, label);
+    CHECK(program_finish(&launcher, 30000) == 0);
+    CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(session);
+    stop_if_alive(background);
+    cJSON_Delete(started);
+    program_free(&launcher);
+    finish_world(&world);
+    char *asked = http_fixture_stop(front_door);
+    CHECK((strstr(asked, "/models") != NULL) == (expected != NULL));
+    spisor_memory_release(asked);
+}
+
+/** The own login answers until the user maps a model, and its service knows the application's own names alone. */
+static void hands_no_name_of_the_front_door_s_while_nothing_is_mapped_and_the_own_login_answers(void) {
+    expect_tier_handed("own-login", "\"label\": \"Your Acme login\", ", NULL);
+    expect_tier_handed("unnamed-login", "", "test");
 }
 
 static void starts_the_application_unchanged_when_its_session_host_publishes_nothing(void) {
@@ -822,7 +895,7 @@ int main(void) {
     shares_one_background_process_between_two_launchers();
     keeps_the_application_and_its_background_host_after_a_hard_killed_launcher();
     refuses_an_application_that_is_not_on_the_path_leaving_nothing_held();
-    runs_the_loader_version_its_references_schedule_keeping_the_one_it_ran_for_rollback();
+    runs_and_registers_the_loader_version_in_use();
 #if defined(_WIN32)
     gives_the_application_no_console_window_when_the_launcher_has_no_console();
 #else
@@ -831,6 +904,7 @@ int main(void) {
     starts_the_loader_s_session_host_on_typescript_host_when_its_settings_enable_plugins();
     starts_the_application_with_the_environment_its_session_host_publishes();
     adds_the_session_variables_only_beside_a_plugin_that_provides_the_declared_capability();
+    hands_no_name_of_the_front_door_s_while_nothing_is_mapped_and_the_own_login_answers();
     starts_the_application_unchanged_when_its_session_host_publishes_nothing();
     starts_the_application_with_the_environment_of_a_session_host_an_earlier_launch_left_running();
     waits_past_a_ready_record_an_earlier_dead_session_host_left();

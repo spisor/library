@@ -1,4 +1,5 @@
 #include "cache_references.h"
+#include "active_set.h"
 #include "allocation.h"
 
 #include <stdlib.h>
@@ -8,6 +9,8 @@
 #include "cache_folders.h"
 #include "cache_refusal.h"
 #include "host_references.h"
+#include "install_holds.h"
+#include "install_run.h"
 #include "node_json_file.h"
 #include "run_records.h"
 #include "host_path.h"
@@ -48,41 +51,39 @@ static cJSON *read_entry(const char *folder, const char *name, int *out_of_memor
     return value;
 }
 
-static int add_hint(cJSON *referenced, const char *hosts, const char *name) {
-    size_t id_length = strlen(name) - strlen(RUNTIME_JSON_EXTENSION);
+static int add_hint(cJSON *referenced, const char *id, const cJSON *recorded) {
     int out_of_memory = 0;
-    cJSON *recorded = id_length == 0 ? NULL : read_entry(hosts, name, &out_of_memory);
-    cJSON *hint = out_of_memory ? NULL : runtime_boot_hint_of(recorded, &out_of_memory);
-    cJSON_Delete(recorded);
-    int added = !out_of_memory;
-    if (hint != NULL) {
-        const cJSON *host = cJSON_GetObjectItemCaseSensitive(hint, "host");
-        added = add_hinted_libraries(referenced, cJSON_GetObjectItemCaseSensitive(hint, "libraries"));
-        if (added && cJSON_IsString(host)) {
-            char *id = spisor_memory_allocate(id_length + 1);
-            added = id != NULL;
-            if (added) {
-                memcpy(id, name, id_length);
-                id[id_length] = 0;
-                added = add_reference(referenced, id, host->valuestring);
-            }
-            spisor_memory_release(id);
-        }
-    }
+    cJSON *hint = runtime_boot_hint_of(recorded, &out_of_memory);
+    const cJSON *host = cJSON_GetObjectItemCaseSensitive(hint, "host");
+    int added = !out_of_memory &&
+                (hint == NULL || add_hinted_libraries(referenced, cJSON_GetObjectItemCaseSensitive(hint, "libraries"))) &&
+                (!cJSON_IsString(host) || add_reference(referenced, id, host->valuestring));
     cJSON_Delete(hint);
     return added;
 }
 
-static int add_hints(cJSON *referenced, const char *cache) {
-    const char *segments[2] = {cache, "hosts"};
-    char *hosts = runtime_joined_segments(segments, 2);
-    cJSON *names = hosts == NULL ? NULL : runtime_cache_json_names(segments, 2);
-    int added = names != NULL;
-    for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {
-        added = add_hint(referenced, hosts, name->valuestring);
+static int add_items(cJSON *referenced, const cJSON *items) {
+    int added = 1;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, items) {
+        const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "version"));
+        added = added && (version == NULL || add_reference(referenced, item->string, version));
     }
-    cJSON_Delete(names);
-    spisor_memory_release(hosts);
+    return added;
+}
+
+/** Adds what the set in use names and the set before it, which stays until another takes this one's place. */
+static int add_active_set(cJSON *referenced, const char *cache) {
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
+    int added = !out_of_memory && add_hint(referenced, RUNTIME_ECOSYSTEM_HOST_ID, set) &&
+                add_items(referenced, cJSON_GetObjectItemCaseSensitive(set, "items")) &&
+                add_items(referenced, cJSON_GetObjectItemCaseSensitive(set, "previous"));
+    const cJSON *host;
+    cJSON_ArrayForEach(host, cJSON_GetObjectItemCaseSensitive(set, "hosts")) {
+        added = added && add_hint(referenced, host->string, host);
+    }
+    cJSON_Delete(set);
     return added;
 }
 
@@ -124,10 +125,21 @@ static int add_live_runs(cJSON *referenced, const char *state, double now) {
     return added;
 }
 
+static int add_installs(cJSON *referenced, const char *state, double now) {
+    cJSON *installs = runtime_held_versions(state, now);
+    int added = installs != NULL;
+    const cJSON *held;
+    cJSON_ArrayForEach(held, installs) {
+        added = added && add_version_map(referenced, held);
+    }
+    cJSON_Delete(installs);
+    return added;
+}
+
 cJSON *runtime_cache_referenced(const char *cache, const char *state, double now) {
     cJSON *referenced = cJSON_CreateObject();
-    if (referenced == NULL || !add_hints(referenced, cache) || !add_references(referenced, state) ||
-        !add_live_runs(referenced, state, now)) {
+    if (referenced == NULL || !add_active_set(referenced, cache) || !add_references(referenced, state) ||
+        !add_live_runs(referenced, state, now) || !add_installs(referenced, state, now)) {
         cJSON_Delete(referenced);
         return NULL;
     }

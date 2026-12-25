@@ -6,6 +6,7 @@
 #include "cache_refusal.h"
 #include "host_commands.h"
 #include "host_output.h"
+#include "own_executable.h"
 #include "spisor/json_allocation.h"
 
 #if defined(_WIN32)
@@ -23,7 +24,7 @@ typedef struct named_command {
 static const named_command COMMANDS[] = {
     {"install", host_command_install}, {"status", host_command_status},  {"update", host_command_update},
     {"remove", host_command_remove},   {"launch", host_command_launch},  {"open", host_command_open},
-     {"hook", host_command_hook},
+    {"session", host_command_session}, {"hook", host_command_hook},
     {"background", host_command_background}, {"action", host_command_action}, {"ui", host_command_ui},
 };
 
@@ -62,6 +63,7 @@ int host_run_command_line(int count, char **arguments) {
 int wmain(int count, wchar_t **wide) {
     host_take_errors_silently();
     spisor_json_use_library_allocator();
+    host_name_program_by(host_own_executable);
     char **arguments = host_utf8_arguments(count, wide);
     if (arguments == NULL) {
         return host_misuse("an argument is not valid text");
@@ -75,6 +77,7 @@ int wmain(int count, wchar_t **wide) {
 
 int main(int count, char **arguments) {
     spisor_json_use_library_allocator();
+    host_name_program_by(host_own_executable);
     return host_run_command_line(count - 1, arguments + 1);
 }
 

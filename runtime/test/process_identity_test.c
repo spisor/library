@@ -116,7 +116,7 @@ static void finish_child(child_process *child) {
 }
 
 static int names_a_start(const char *state, double pid) {
-    runtime_processes_publication publication = {state, "fixture", pid, NULL, NULL, NULL, 1, NULL, NULL, 0};
+    runtime_processes_publication publication = {state, "fixture", pid, NULL, NULL, NULL, 1, NULL, NULL, 0, 0};
     int out_of_memory = 0;
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
@@ -223,6 +223,20 @@ static void a_test_knows_its_process_while_that_ends(void) {
     }
 }
 
+/** An id read long after it was noted may be another's by then, which only the start noted with it tells. */
+static void a_test_takes_nobody_for_a_process_whose_start_was_noted(void) {
+    forget_met_processes();
+    child_process ended = start_own();
+    double noted = runtime_process_start((double)ended.pid);
+    finish_child(&ended);
+    child_process with_its_id = start_own();
+    meet_noted_process(with_its_id.pid, noted);
+    CHECK(!is_met_running(with_its_id.pid));
+    CHECK(end_met_process(with_its_id.pid) == KNOWN_GONE);
+    CHECK(runtime_process_is_alive((double)with_its_id.pid));
+    finish_child(&with_its_id);
+}
+
 /** @implNote Windows soon gives the id of an ended process on, and one met under it before is gone, not unproven. */
 static void a_test_leaves_what_it_cannot_prove_to_be_its_own(void) {
     forget_met_processes();
@@ -304,6 +318,7 @@ int main(void) {
     a_reused_id_is_never_ended();
     a_test_ends_the_process_it_met();
     a_test_knows_its_process_while_that_ends();
+    a_test_takes_nobody_for_a_process_whose_start_was_noted();
     a_test_leaves_what_it_cannot_prove_to_be_its_own();
     a_start_is_told_from_the_same_tick_of_another_boot();
     a_program_that_is_none_is_refused_at_once();

@@ -12,6 +12,7 @@
 #include "cache_refusal.h"
 #include "catalog_time.h"
 #include "definition_support.h"
+#include "file_times.h"
 #include "held_secrets.h"
 #include "host_front_door.h"
 #include "host_run_session.h"
@@ -108,9 +109,14 @@ static const weivel_standard_host_outcome *first_not_activated(const runtime_hos
 static spisor_status publish(const runtime_host_run *run, const cJSON *environment, const cJSON *warnings,
                              const char *refused, const char *fix, spisor_refusal *refusal) {
     cJSON *json_refusal = NULL;
+    int asks_entry = 0;
+    if (!runtime_front_door_asks_entry(run, &asks_entry)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
     runtime_processes_publication publication = {state_of(run), run->run_id, (double)current_process_id(),
                                                  environment, refused, fix, 0,
-                                                 runtime_run_session(run), warnings, 0};
+                                                 runtime_run_session(run), warnings, 0,
+                                                 environment != NULL && asks_entry};
     return runtime_processes_ready(&publication, &json_refusal) ? SPISOR_OK
                                                                 : runtime_refuse_json(refusal, json_refusal);
 }
@@ -169,9 +175,13 @@ static spisor_status publish_serving(const runtime_host_run *run, const weivel_s
     if (stopped != NULL) {
         return publish_not_started(run, stopped, plugin_id, refusal);
     }
-    environment = runtime_run_crosses(run, &warnings, &unserved) && add_notice(run, &warnings)
-                      ? runtime_front_door_environment(run, &unserved)
-                      : NULL;
+    if (run->anchored) {
+        environment = cJSON_CreateObject();
+    } else {
+        environment = runtime_run_crosses(run, &warnings, &unserved) && add_notice(run, &warnings)
+                          ? runtime_front_door_environment(run, &unserved)
+                          : NULL;
+    }
     status = environment != NULL ? publish(run, environment, warnings, NULL, NULL, refusal)
                                  : publish_refused(run, unserved, refusal);
     cJSON_Delete(unserved);
@@ -194,6 +204,58 @@ static spisor_status failed_unless_ok(runtime_host_run *run, spisor_status statu
     return status;
 }
 
+/**
+ * Writes a warning about the run to the loader's own log, under the loader's id at `now`, as the archived host wrote
+ * one to stderr, printing the console line runtime's log answers.
+ *
+ * @implNote Best effort, and synchronous, so it costs the tick what one log write costs: a line that cannot be written,
+ * memory running out included, leaves the tick's answer as it was, since what it reports already happened.
+ */
+static void log_warning(const runtime_host_run *run, int64_t now, const char *const *parts, size_t count) {
+    runtime_owned_scope_host host;
+    runtime_log_request entry;
+    runtime_log_console console = {NULL, NULL};
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    char at[RUNTIME_CATALOG_TIME_SIZE];
+    char *message;
+    if (!runtime_catalog_format_time((double)now, at) || runtime_scopes_host(&host) != SPISOR_OK) {
+        return;
+    }
+    message = runtime_cache_text(parts, count);
+    memset(&entry, 0, sizeof entry);
+    entry.home = runtime_json_text(member(run->started, "identity"), "home");
+    entry.portable = runtime_json_text(member(run->started, "places"), "portable");
+    entry.plugin = run->host_id;
+    entry.start = host.start;
+    entry.time = at;
+    entry.message = message;
+    entry.level = RUNTIME_LOG_WARN;
+    entry.no_color = cJSON_IsTrue(member(run->started, "noColor"));
+    if (message != NULL && runtime_write_log(&entry, &console, &refusal) == SPISOR_OK && console.line != NULL) {
+        fprintf(stderr, "%s\n", console.line);
+    }
+    runtime_release_storage(console.storage);
+    spisor_refusal_release(&refusal);
+    spisor_memory_release(message);
+    runtime_scope_host_free(&host);
+}
+
+/**
+ * Refuses an in-process run whose layers do not offer what its plugins cannot do without, and logs what else they lack,
+ * as no launch is there to tell it.
+ */
+static spisor_status check_in_process(const runtime_host_run *run, spisor_refusal *refusal) {
+    cJSON *unserved = NULL;
+    cJSON *warnings = NULL;
+    const cJSON *warning;
+    int crosses = runtime_run_crosses(run, &warnings, &unserved);
+    cJSON_ArrayForEach(warning, warnings) {
+        log_warning(run, (int64_t)runtime_now_milliseconds(), (const char *const *)&warning->valuestring, 1);
+    }
+    cJSON_Delete(warnings);
+    return crosses ? SPISOR_OK : runtime_refuse_json(refusal, unserved);
+}
+
 spisor_status runtime_host_run_started(runtime_host_run *run, const weivel_standard_host_outcome *outcomes,
                                        size_t outcome_count, spisor_refusal *refusal) {
     spisor_status status;
@@ -206,11 +268,14 @@ spisor_status runtime_host_run_started(runtime_host_run *run, const weivel_stand
                                   "pass each plugin's outcome, naming the manifest the plan named and its state");
         return failed_unless_ok(run, status);
     }
-    if (!runtime_session_view_activated(run, outcomes, outcome_count)) {
+    int is_inside = run->mode == WEIVEL_STANDARD_HOST_SERVE && run->in_process;
+    status = is_inside ? check_in_process(run, refusal) : SPISOR_OK;
+    if (status == SPISOR_OK && !runtime_session_view_activated(run, outcomes, outcome_count)) {
         return failed_unless_ok(run, SPISOR_OUT_OF_MEMORY);
     }
-    status = run->mode == WEIVEL_STANDARD_HOST_SERVE && !run->in_process ? publish_serving(run, outcomes, refusal)
-                                                                          : SPISOR_OK;
+    if (run->mode == WEIVEL_STANDARD_HOST_SERVE && !is_inside) {
+        status = publish_serving(run, outcomes, refusal);
+    }
     if (status == SPISOR_OK) {
         run->phase = RUNTIME_HOST_RUNNING;
     }
@@ -263,42 +328,6 @@ static spisor_status stamp_and_prune(const runtime_host_run *run, int64_t now, i
     cJSON_Delete(stamped);
     cJSON_Delete(pruned);
     return status;
-}
-
-/**
- * Writes a warning about the run to the loader's own log, under the loader's id at `now`, as the archived host wrote
- * one to stderr, printing the console line runtime's log answers.
- *
- * @implNote Best effort, and synchronous, so it costs the tick what one log write costs: a line that cannot be written,
- * memory running out included, leaves the tick's answer as it was, since what it reports already happened.
- */
-static void log_warning(const runtime_host_run *run, int64_t now, const char *const *parts, size_t count) {
-    runtime_owned_scope_host host;
-    runtime_log_request entry;
-    runtime_log_console console = {NULL, NULL};
-    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    char at[RUNTIME_CATALOG_TIME_SIZE];
-    char *message;
-    if (!runtime_catalog_format_time((double)now, at) || runtime_scopes_host(&host) != SPISOR_OK) {
-        return;
-    }
-    message = runtime_cache_text(parts, count);
-    memset(&entry, 0, sizeof entry);
-    entry.home = runtime_json_text(member(run->started, "identity"), "home");
-    entry.portable = runtime_json_text(member(run->started, "places"), "portable");
-    entry.plugin = run->host_id;
-    entry.start = host.start;
-    entry.time = at;
-    entry.message = message;
-    entry.level = RUNTIME_LOG_WARN;
-    entry.no_color = cJSON_IsTrue(member(run->started, "noColor"));
-    if (message != NULL && runtime_write_log(&entry, &console, &refusal) == SPISOR_OK && console.line != NULL) {
-        fprintf(stderr, "%s\n", console.line);
-    }
-    runtime_release_storage(console.storage);
-    spisor_refusal_release(&refusal);
-    spisor_memory_release(message);
-    runtime_scope_host_free(&host);
 }
 
 /** One turn: the run record stamped and the holders pruned, ending the run when they say so. */
@@ -396,8 +425,14 @@ static spisor_status finish_check_beside(runtime_host_run *run) {
     return check->status;
 }
 
-/** Checks for updates: beside the ticks for a run that crosses into other layers, in the tick for any other. */
+/**
+ * Checks for updates: beside the ticks for a run that crosses into other layers, in the tick for any other. A run
+ * inside an application leaves them to the anchor, since its stop would wait for the check, and the application with it.
+ */
 static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
+    if (run->in_process) {
+        return SPISOR_OK;
+    }
     if (runtime_run_crossings(run) == NULL) {
         return check_updates(run, now, refusal);
     }
@@ -435,7 +470,7 @@ static void answer_next(const runtime_host_run *run, int64_t turn, int64_t check
  * Looks at the layers the run depends on: ends it once one it imports from is lost, giving up its place first so the
  * next launch starts it anew, and sets *turn_due when another process took that place, for the turn to end it.
  */
-static spisor_status watch_session(runtime_host_run *run, int64_t now, int *turn_due, spisor_refusal *refusal) {
+static spisor_status watch_layers(runtime_host_run *run, int64_t now, int *turn_due, spisor_refusal *refusal) {
     const char *lost = NULL;
     runtime_session_change change = runtime_run_watches_session(run, &lost);
     const char *parts[4] = {"the ", lost, " layer it imports from has ended, and a run connects to it only once, so this "
@@ -457,7 +492,7 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
                                     spisor_refusal *refusal) {
     int64_t turn = timer_number(run, "recordRunMilliseconds");
     int64_t check = timer_number(run, "updateCheckMilliseconds");
-    int64_t watch = runtime_is_run_replaceable(run) ? RUNTIME_SESSION_WATCH_MILLISECONDS : 0;
+    int64_t watch = runtime_is_run_replaceable(run) && !run->in_process ? RUNTIME_SESSION_WATCH_MILLISECONDS : 0;
     int check_due = is_due(run, check, run->timers.next_check, now);
     int turn_due = is_due(run, turn, run->timers.next_turn, now);
     spisor_status status = SPISOR_OK;
@@ -466,7 +501,7 @@ spisor_status runtime_host_run_tick(runtime_host_run *run, int64_t now, runtime_
         return failed_unless_ok(run, refuse_untickable(run, refusal));
     }
     if (is_due(run, watch, run->timers.next_watch, now)) {
-        status = watch_session(run, now, &turn_due, refusal);
+        status = watch_layers(run, now, &turn_due, refusal);
         run->timers.next_watch = later_by(now, watch);
     }
     if (status == SPISOR_OK && turn_due) {

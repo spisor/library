@@ -36,20 +36,21 @@
 
 #define ACTION_WORD "action"
 #define IN_PROCESS_WORD "in-process"
+#define ANCHOR_WORD "anchor"
 #define USAGE_MESSAGE                                                                                         \
     "the host takes its layer's language, as a catalog names a plugin's, then a loader id, alone, followed by " \
-    "in-process, or followed by action, a plugin, an action, its input as a JSON object and the path of its "   \
-    "result, if any"
+    "in-process or anchor, or followed by action, a plugin, an action, its input as a JSON object and the "    \
+    "path of its result, if any"
 #define USAGE_FIX                                                                                                  \
-    "start it with <language> <loader id>, with in-process after the loader id, or with action <plugin> <action> " \
-    "<input json object> [<result path>] after the loader id"
+    "start it with <language> <loader id>, with in-process or anchor after the loader id, or with action "         \
+    "<plugin> <action> <input json object> [<result path>] after the loader id"
 #define RESULT_FIX "name a file directly inside the results folder of the state place, by an absolute path"
 #define SCOPES_FIX "check that the loader's registered home and the places are absolute folders, then try again"
 
 /**
  * What a run's arguments name: its layer's language and that language's language-host item, its loader, its mode,
- * whether a SERVE run serves its own process alone, and, for an ACTION run, the plugin, the action, its input and the
- * path its result is written to, NULL for none.
+ * whether a SERVE run serves its own process alone or is an anchor, and, for an ACTION run, the plugin, the action, its
+ * input and the path its result is written to, NULL for none.
  */
 typedef struct host_request {
     const char *language;
@@ -57,6 +58,7 @@ typedef struct host_request {
     const char *host_id;
     uint32_t mode;
     int in_process;
+    int anchored;
     const char *plugin;
     const char *action;
     cJSON *input;
@@ -74,9 +76,10 @@ static int read_request(const char *const *arguments, size_t count, host_request
     request->language = count > 0 && runtime_catalog_is_language(arguments[0]) ? arguments[0] : NULL;
     request->host_id = count > 1 ? arguments[1] : NULL;
     request->mode = count == 2 ? WEIVEL_STANDARD_HOST_SERVE : 0;
-    if (count == 3 && strcmp(arguments[2], IN_PROCESS_WORD) == 0) {
-        request->mode = WEIVEL_STANDARD_HOST_SERVE;
-        request->in_process = 1;
+    if (count == 3) {
+        request->in_process = strcmp(arguments[2], IN_PROCESS_WORD) == 0;
+        request->anchored = strcmp(arguments[2], ANCHOR_WORD) == 0;
+        request->mode = request->in_process || request->anchored ? WEIVEL_STANDARD_HOST_SERVE : 0;
     }
     if ((count == 6 || count == 7) && strcmp(arguments[2], ACTION_WORD) == 0) {
         request->input = NULL;
@@ -123,7 +126,8 @@ static cJSON *started_run(const host_request *request, const cJSON *environment,
                                          request->mode == WEIVEL_STANDARD_HOST_SERVE,
                                          request->in_process,
                                          request->language,
-                                         request->mode == WEIVEL_STANDARD_HOST_ACTION ? request->plugin : NULL};
+                                         request->mode == WEIVEL_STANDARD_HOST_ACTION ? request->plugin : NULL,
+                                         request->anchored};
     cJSON *started = versions == NULL ? NULL : runtime_hosts_start(&start, refusal);
     cJSON_Delete(versions);
     return started;
@@ -276,7 +280,8 @@ static runtime_host_run *new_run(const host_request *request) {
     run->host_id = host_id;
     run->result_path = result_path;
     run->mode = request->mode;
-    run->in_process = request->in_process ? 1 : 0;
+    run->in_process = request->in_process;
+    run->anchored = request->anchored;
     run->exit_code = request->mode == WEIVEL_STANDARD_HOST_ACTION ? RUNTIME_HOST_EXIT_FAILED : 0;
     return run;
 }
@@ -321,9 +326,14 @@ static int has_every_entry(const cJSON *located, cJSON **refusal) {
 #define current_process_id() getpid()
 #endif
 
-/** Whether the run serves beside the session's other layers, publishing to the ready record of its identity. */
-static int serves_beside_layers(const host_request *request) {
-    return request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process;
+/** Takes out of plan the plugins an anchor stands for, which run inside the application; 0 when memory runs out. */
+static int start_no_plugin(cJSON *plan) {
+    cJSON *none = cJSON_CreateObject();
+    if (none == NULL || !cJSON_ReplaceItemInObjectCaseSensitive(plan, "plugins", none)) {
+        cJSON_Delete(none);
+        return 0;
+    }
+    return 1;
 }
 
 /** Lets the plugins ask about the run's session; 0 when memory runs out, the scopes then ended. */
@@ -335,9 +345,14 @@ static int is_session_told(const runtime_host_run *run, const char *language) {
     return 0;
 }
 
-/** Has the front door's port ready for it to listen on; 0 when memory runs out, the scopes then ended. */
+/** Whether the run serves beside the session's other layers, publishing to the ready record of its identity. */
+static int serves_beside_layers(const host_request *request) {
+    return request->mode == WEIVEL_STANDARD_HOST_SERVE && !request->in_process;
+}
+
+/** Has the front door's port ready for it to listen on, of which an anchor has none; 0 when memory runs out, the scopes then ended. */
 static int is_port_settled(runtime_host_run *run, const host_request *request) {
-    if (!serves_beside_layers(request) || runtime_settle_front_door_port(run, &run->notice)) {
+    if (!serves_beside_layers(request) || run->anchored || runtime_settle_front_door_port(run, &run->notice)) {
         return 1;
     }
     runtime_scopes_end();
@@ -347,8 +362,11 @@ static int is_port_settled(runtime_host_run *run, const host_request *request) {
 /** Fills everything the run plans past hosts.start; 0 with `*refusal` as start says, the scopes then not begun. */
 static int planned(runtime_host_run *run, const host_request *request, const cJSON *hint, cJSON **refusal) {
     const char *cache = runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "cache");
-    const cJSON *plan = cJSON_GetObjectItemCaseSensitive(run->started, "plan");
-    run->libraries = planned_libraries(hint);
+    cJSON *plan = cJSON_GetObjectItemCaseSensitive(run->started, "plan");
+    if (run->anchored && !start_no_plugin(plan)) {
+        return 0;
+    }
+    run->libraries = run->anchored ? cJSON_CreateArray() : planned_libraries(hint);
     const cJSON *plugins = cJSON_GetObjectItemCaseSensitive(plan, "plugins");
     run->located = run->libraries == NULL ? NULL : runtime_cache_locate_plugins(cache, plugins);
     int located = run->located != NULL && has_every_entry(run->located, refusal);
@@ -356,7 +374,8 @@ static int planned(runtime_host_run *run, const host_request *request, const cJS
         run->action = planned_action(request, run->located, refusal);
     }
     return located && (request->mode != WEIVEL_STANDARD_HOST_ACTION || run->action != NULL) &&
-           (!serves_beside_layers(request) || runtime_run_meets_session(run, request->language, refusal)) &&
+           (request->mode != WEIVEL_STANDARD_HOST_SERVE ||
+            runtime_run_meets_session(run, request->language, refusal)) &&
            scopes_began(request, run->started, refusal) && is_port_settled(run, request) &&
            is_session_told(run, request->language);
 }
@@ -382,6 +401,7 @@ static void publish_refusal(const host_request *request, const char *run_id, con
                                                      0,
                                                      session,
                                                      NULL,
+                                                     0,
                                                      0};
         cJSON *unpublished = NULL;
         runtime_processes_ready(&publication, &unpublished);

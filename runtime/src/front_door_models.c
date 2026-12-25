@@ -6,11 +6,12 @@
 #include "cache_locate.h"
 #include "cache_refusal.h"
 #include "config.h"
+#include "definition_support.h"
 #include "file_times.h"
 #include "json_members.h"
-#include "merge.h"
 #include "node_json_file.h"
 #include "registry.h"
+#include "remembered_settings.h"
 #include "run_records.h"
 #include "sendable_text.h"
 #include "spisor/model_map.h"
@@ -169,10 +170,10 @@ static int set_variable(const map_reading *reading, const char *name, const char
 }
 
 /**
- * Hands one slot's primary: under the tier's two variables for a tier, under `model` for the default slot (slot NULL),
- * or a warning when its value cannot be sent or a variable it names is already set. 0 when memory runs out.
+ * Hands one slot: the name it is `asked` by, under the tier's first variable or, for the default slot (slot NULL), under
+ * `model`, and its primary's name to show under the tier's second; or a warning when its value cannot be sent or a variable it names is already set. 0 when memory runs out.
  */
-static int hand_primary(const map_reading *reading, const char *slot, const char *shown, const cJSON *primary) {
+static int hand_primary(const map_reading *reading, const char *slot, const char *asked, const cJSON *primary) {
     const char *model = runtime_json_text(primary, "model");
     const char *stored_name = runtime_json_text(primary, "name");
     const char *name = stored_name != NULL && stored_name[0] != '\0' ? stored_name : model;
@@ -180,13 +181,13 @@ static int hand_primary(const map_reading *reading, const char *slot, const char
     char *name_variable = slot == NULL ? NULL : variable_for(runtime_json_text(reading->variables, "tierModelName"), slot);
     int handed;
     if (!runtime_is_sendable_text(model) || (name_variable != NULL && !runtime_is_sendable_text(name))) {
-        handed = warn(reading, shown, " holds a model or name with a control character or a space at either end, "
+        handed = warn(reading, asked, " holds a model or name with a control character or a space at either end, "
                                       "so it was skipped");
     } else if (is_claimed(reading, model_variable) || is_claimed(reading, name_variable)) {
-        handed = warn(reading, shown, " names a variable an earlier tier already set, so it was skipped");
+        handed = warn(reading, asked, " names a variable an earlier tier already set, so it was skipped");
     } else {
-        handed = set_variable(reading, model_variable, model) && set_variable(reading, name_variable, name) &&
-                 cJSON_AddStringToObject(reading->mapped->primaries, shown, model) != NULL;
+        handed = set_variable(reading, model_variable, asked) && set_variable(reading, name_variable, name) &&
+                 cJSON_AddStringToObject(reading->mapped->primaries, asked, model) != NULL;
     }
     spisor_memory_release(name_variable);
     spisor_memory_release(model_variable);
@@ -270,20 +271,60 @@ static int note_setting(const map_reading *reading) {
     return reading->mapped->setting != NULL;
 }
 
+static int warn_of_doubt(const map_reading *reading, const char *why) {
+    const char *parts[3] = {" could not be read, as ", why == NULL ? "its settings are damaged" : why, ", so no models were handed"};
+    char *problem = runtime_cache_text(parts, 3);
+    int warned = problem != NULL && warn(reading, NULL, problem);
+    spisor_memory_release(problem);
+    return warned;
+}
+
+static int warn_because(const map_reading *reading, const char *what, const char *why) {
+    const char *parts[2] = {what, why == NULL ? "" : why};
+    char *problem = runtime_cache_text(parts, 2);
+    int warned = problem != NULL && warn(reading, NULL, problem);
+    spisor_memory_release(problem);
+    return warned;
+}
+
+/** Has a remembered setting noted however it was stored, warning when it cannot be or is lost; 0 when memory runs out. */
+static int remember_setting(const map_reading *reading, const runtime_config_request *request, const cJSON *value) {
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    char *why = NULL;
+    int is_lost = 0;
+    spisor_status status = runtime_remember_stored_setting(request, &refusal);
+    int told = status != SPISOR_OUT_OF_MEMORY &&
+               (status == SPISOR_OK || warn_because(reading, " could not be noted as set: ", refusal.detail)) &&
+               runtime_tell_lost_setting(request, value, &why, &is_lost) == SPISOR_OK &&
+               (why == NULL || warn_because(reading, ": ", why));
+    spisor_refusal_release(&refusal);
+    spisor_memory_release(why);
+    return told;
+}
+
 /** Reads the stored map of the front door whose manifest is `manifest` and hands it; 0 when memory runs out. */
 static int hand_stored_map(const runtime_front_door_places *places, const cJSON *manifest, map_reading *reading) {
-    int failed = 0;
-    cJSON *settings = runtime_read_settings(places->loader_home, NULL, places->portable, reading->plugin,
-                                            member(manifest, "config"), member(manifest, "access"), &failed);
-    cJSON *claimed = settings == NULL ? NULL : cJSON_CreateObject();
-    int handed;
-    if (settings == NULL) {
-        return warn(reading, NULL, " could not be read, so no models were handed");
+    runtime_config_request request = runtime_config_request_of(places->loader_home, places->portable);
+    spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
+    cJSON *map = NULL;
+    int seen = 0;
+    int handed = 0;
+    request.plugin = reading->plugin;
+    request.config = member(manifest, "config");
+    request.access = member(manifest, "access");
+    request.settings = member(manifest, "settings");
+    request.key = reading->key;
+    spisor_status status = runtime_config_sure_value(&request, &seen, &map, &doubt);
+    if (status == SPISOR_OK) {
+        reading->claimed = cJSON_CreateObject();
+        handed = reading->claimed != NULL && note_setting(reading) && remember_setting(reading, &request, map) &&
+                 hand_map(reading, map);
+        cJSON_Delete(reading->claimed);
+    } else if (status != SPISOR_OUT_OF_MEMORY) {
+        handed = warn_of_doubt(reading, doubt.detail);
     }
-    reading->claimed = claimed;
-    handed = claimed != NULL && note_setting(reading) && hand_map(reading, runtime_walk(settings, reading->key));
-    cJSON_Delete(claimed);
-    cJSON_Delete(settings);
+    spisor_refusal_release(&doubt);
+    cJSON_Delete(map);
     return handed;
 }
 
@@ -299,17 +340,19 @@ void runtime_mapped_models_end(runtime_mapped_models *mapped) {
     spisor_memory_release(mapped->setting);
 }
 
-const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers) {
-    const char *model = runtime_json_text(mapped->primaries, DEFAULT_SLOT);
+const char *runtime_fallback_slot(const runtime_mapped_models *mapped, const cJSON *tiers) {
+    const cJSON *primary = member(mapped->primaries, DEFAULT_SLOT);
     const cJSON *tier;
     cJSON_ArrayForEach(tier, tiers) {
-        model = model == NULL ? runtime_json_text(mapped->primaries, tier->valuestring) : model;
+        primary = primary == NULL ? member(mapped->primaries, tier->valuestring) : primary;
     }
-    if (model != NULL) {
-        return model;
-    }
-    const cJSON *first = mapped->primaries->child == NULL ? mapped->ids->child : mapped->primaries->child;
-    return cJSON_GetStringValue(first);
+    primary = primary == NULL ? mapped->primaries->child : primary;
+    return primary == NULL ? NULL : primary->string;
+}
+
+const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers) {
+    const char *slot = runtime_fallback_slot(mapped, tiers);
+    return slot == NULL ? cJSON_GetStringValue(mapped->ids->child) : runtime_json_text(mapped->primaries, slot);
 }
 
 int runtime_front_door_models(const runtime_front_door_places *places, const char *loader_id, const cJSON *standard,

@@ -6,6 +6,7 @@
 #include "json_members.h"
 #include "node_json_file.h"
 #include "places.h"
+#include "ready_entries.h"
 #include "registry.h"
 
 /** {id: version} of plugin alone; NULL when memory runs out. */
@@ -36,7 +37,10 @@ cJSON *runtime_manifest_among(const char *cache, const cJSON *plugins, const cha
     const cJSON *found = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(located, "located"), 0);
     const char *manifest = runtime_json_text(found, "manifest");
     cJSON *description = manifest == NULL ? NULL : runtime_read_node_json(manifest, &out_of_memory);
-    if (located != NULL && description == NULL && !out_of_memory) {
+    if (description != NULL && !runtime_read_ready_entries(description, manifest)) {
+        cJSON_Delete(description);
+        description = NULL;
+    } else if (located != NULL && description == NULL && !out_of_memory) {
         *refusal = manifest == NULL ? not_run_refusal(host_id, plugin) : unreadable_refusal(plugin, manifest);
     }
     cJSON_Delete(located);

@@ -147,7 +147,8 @@ int host_refused_for_silence(const runtime_layer_look *look) {
 layer_silence host_silence_of(const launch_session *session, const cJSON *layer, const runtime_layer_look *look) {
     runtime_layer_look front;
     int looked = runtime_look_at_layer(session->context->state, host_layer_identity(session->layers->child), &front);
-    int refused = looked && look->life == LAYER_READY && runtime_json_text(front.record, "refused") != NULL;
+    int got_ready = looked && (look->life == LAYER_READY || look->life == LAYER_SILENT);
+    int refused = got_ready && runtime_json_text(front.record, "refused") != NULL;
     const cJSON *told = refused ? cJSON_GetObjectItemCaseSensitive(front.record, "session") : NULL;
     layer_silence silence = names_run(told, "unreached", layer, look) ? LAYER_UNREACHED
                             : names_run(told, "unasked", layer, look) ? LAYER_UNASKED
@@ -308,7 +309,7 @@ int host_has_run_failed(const launch_session *session, const cJSON *wire, const 
     const char *endpoint = session_endpoint(wire, language_of(layer));
     const char *listens = runtime_json_text(cJSON_GetObjectItemCaseSensitive(look->record, "session"), "listens");
     int is_of_session = endpoint != NULL && listens != NULL && strcmp(endpoint, listens) == 0;
-    runtime_session_layer read = {look->pid, look->record};
+    runtime_session_layer read = {.pid = look->pid, .record = look->record};
     int is_lost = look->life == LAYER_NONE
                       ? cJSON_GetObjectItemCaseSensitive(session->started, host_layer_identity(layer)) != NULL
                       : host_is_late(session, look) || host_silence_of(session, layer, look) != LAYER_ANSWERED ||

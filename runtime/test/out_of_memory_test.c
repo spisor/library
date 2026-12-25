@@ -50,6 +50,7 @@
 #include "spisor/file.h"
 #include "naula/repo_file.h"
 #include "hooks.h"
+#include "recorded_hints.h"
 
 /**
  * @file
@@ -315,6 +316,34 @@ static spisor_status set_and_note(void) {
     }
     definition->release_set_answer(definition->context, &saved);
     definition->release_note_answer(definition->context, &told);
+    definition->release_refusal(definition->context, &refusal);
+    return status;
+}
+
+/** A set of a remembered setting, then one that empties it, each keeping its note. */
+static spisor_status set_and_empty_remembered(void) {
+    const runtime_config_definition *definition = runtime_config_definition_of();
+    const spisor_value nothing = {.kind = SPISOR_VALUE_NULL};
+    const spisor_value *const values[2] = {&value.root, &nothing};
+    const runtime_setting_declaration remembered = {.key = "map", .type = "structured", .remembered = 1};
+    runtime_config_plugin plugin = SPISOR_INIT(runtime_config_plugin);
+    runtime_settings_change change = SPISOR_INIT(runtime_settings_change);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status = SPISOR_OK;
+    plugin.home = place.home;
+    plugin.portable = place.portable;
+    plugin.plugin = "door";
+    plugin.settings = &remembered;
+    plugin.setting_count = 1;
+    change.key = "map";
+    for (size_t index = 0; status == SPISOR_OK && index < 2; index++) {
+        runtime_config_set_answer answer;
+        start_empty(&answer, sizeof answer);
+        change.value = values[index];
+        status = definition->set(definition->context, &plugin, &change, &answer, &refusal);
+        status = empty_unless_answered(status, &answer, sizeof answer);
+        definition->release_set_answer(definition->context, &answer);
+    }
     definition->release_refusal(definition->context, &refusal);
     return status;
 }
@@ -1143,6 +1172,7 @@ static void every_service_but_commands(void) {
     every_failure_answers_out_of_memory("secrets' set", set_secret, NULL);
     every_failure_answers_out_of_memory("config's set", set_config, NULL);
     every_failure_answers_out_of_memory("config's set and note of a url in clear", set_and_note, NULL);
+    every_failure_answers_out_of_memory("config's sets of a remembered setting", set_and_empty_remembered, NULL);
     every_failure_answers_out_of_memory("settings' all", all_settings, NULL);
     every_failure_answers_out_of_memory("log's write", write_log, appended_nothing);
     naula_json_allocates_through_the_library_allocator();
@@ -1431,7 +1461,7 @@ static void a_file_to_install(void) {
 }
 
 static int installed_no_marker(void) {
-    return !exists_under_base("cache/bundles/b/1.0.0/.installed.json");
+    return !exists_under_base("cache/bundles/b/1.0.0/.stored.json");
 }
 
 static spisor_status install_a_version(void) {
@@ -1780,7 +1810,7 @@ static void a_catalog_with_one_plugin(void) {
     char bundles[1300];
     char source[1300];
     char url[4200];
-    char text[9600];
+    char text[18400];
     a_file_to_install();
     snprintf(bundles, sizeof bundles, "%s/bundles", place.state);
     under_base(source, sizeof source, "source.txt");
@@ -1790,21 +1820,24 @@ static void a_catalog_with_one_plugin(void) {
              "\"files\":{\"p.js\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}},"
              "\"fixture-one-host\":{\"kind\":\"language-host\",\"language\":\"fixture-one\",\"runtime\":\"native\","
              "\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"files\":{\"program\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\","
-             "\"size\":5}}}}}}}",
-             url, url);
+             "\"size\":5}}}}},"
+             "\"spisor-host\":{\"kind\":\"host\",\"runtime\":\"native\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"files\":{"
+             "\"host.json\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}},"
+             "\"runtime\":{\"kind\":\"library\",\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"platforms\":{\"linux-x64\":{\"files\":{"
+             "\"library.bin\":{\"url\":\"%s\",\"sha256\":\"" HELLO_SHA256 "\",\"size\":5}}}}}}}}}",
+             url, url, url, url);
     write_text(place.base, "index.json", text);
     write_text(bundles, "spisor-host.json", "{\"run\":{\"old\":\"0.1.0\"},\"next\":{}}\n");
 }
 
-/**
- * Whether the ecosystem host's run is p alone, which the install records last: referencing p first adds it to the run
- * the base holds, and only the record replaces that run.
- */
-static int recorded_the_run(void) {
-    runtime_host_references references = runtime_read_host_references(place.state, "spisor-host");
-    int recorded = cJSON_HasObjectItem(references.run, "p") && !cJSON_HasObjectItem(references.run, "old");
-    runtime_free_host_references(&references);
-    return recorded;
+/** Whether a set is in use that keeps nothing unfinished, which the install writes last. */
+static int finished_the_set(void) {
+    char cache_place[1100];
+    under_base(cache_place, sizeof cache_place, "cache");
+    cJSON *set = recorded_set(cache_place);
+    int finished = cJSON_HasObjectItem(set, "host") && !cJSON_HasObjectItem(set, "unfinished");
+    cJSON_Delete(set);
+    return finished;
 }
 
 static int is_only_text(const char *const *texts, size_t count, const char *expected) {
@@ -1824,15 +1857,14 @@ static int replaced_the_old_run(void) {
     return replaced;
 }
 
-/** Whether the answer installed and enabled p and found only spisor-host and runtime missing from the catalog. */
 /**
- * Whether p and its language's host installed and p was enabled, spisor-host, the runtime and forebay-library being
- * unavailable from a catalog that lists none of them.
+ * Whether spisor-host, the runtime, p and its language's host installed and p was enabled, forebay-library being
+ * unavailable from a catalog that does not list it.
  */
 static int installed_the_plugin(const runtime_install_ecosystem_answer *answer) {
-    return answer->installed_count == 2 && strcmp(answer->installed[0].id, "p") == 0 &&
-           strcmp(answer->installed[1].id, "fixture-one-host") == 0 &&
-           is_only_text(answer->enabled, answer->enabled_count, "p") && answer->unavailable_count == 3 &&
+    return answer->installed_count == 4 && strcmp(answer->installed[2].id, "p") == 0 &&
+           strcmp(answer->installed[3].id, "fixture-one-host") == 0 &&
+           is_only_text(answer->enabled, answer->enabled_count, "p") && answer->unavailable_count == 1 &&
            answer->application_count == 0 && answer->javascript == NULL && replaced_the_old_run();
 }
 
@@ -1873,7 +1905,7 @@ static void every_install_operation(void) {
     every_failure_of(&by_id);
     download_allow_plain_http(0);
     failure_case ecosystem = {"install's ecosystem", install_the_ecosystem, a_catalog_with_one_plugin, NULL,
-                              recorded_the_run, 1};
+                              finished_the_set, 1};
     every_failure_of(&ecosystem);
 }
 

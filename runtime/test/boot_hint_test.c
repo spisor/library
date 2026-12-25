@@ -1,5 +1,6 @@
 #include "updates_fixture.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #include "cache_place.h"
 #include "hosts_lock.h"
@@ -175,7 +176,7 @@ static void expect_refused_folder(const char *const *files, size_t count, const 
     char *folder = library_folder("runtime", "0.1.0", "linux-x64");
     expect_cache_refusal(written, SPISOR_REFUSED, folder, label);
     expect_fix(written, REINSTALL_FIX, label);
-    CHECK(!exists_in(cache, "hosts/spisor-host.json"));
+    CHECK(!has_hint(cache, "spisor-host"));
     cJSON_Delete(written.tree);
     spisor_memory_release(folder);
 }
@@ -218,7 +219,7 @@ static void it_refuses_a_library_folder_whose_binary_is_a_symlink(void) {
     if (create_link_or_skip(link, target)) {
         catalog_answer written = write_hint_on(HOST, "{\"runtime\":\"0.1.0\"}", "1.0.0", "linux-x64");
         expect_cache_refusal(written, SPISOR_REFUSED, folder, "a symlink is no binary");
-        CHECK(!exists_in(cache, "hosts/spisor-host.json"));
+        CHECK(!has_hint(cache, "spisor-host"));
         cJSON_Delete(written.tree);
     }
     spisor_memory_release(link);
@@ -304,16 +305,8 @@ static void it_reads_a_hint_whose_library_entry_is_not_a_version_and_directory_a
     expect_no_hint_in("{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\",\"binary\":2}}}",
                       "a binary that is no text");
     expect_no_hint_in("{\"libraries\":[]}", "libraries no object");
-    finish_base();
-}
-
-static void it_reads_a_host_that_is_no_text_as_none(void) {
-    start_base("hint-host-shape");
-    write_hint(HOST, "{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\"}},\"host\":3}");
-    catalog_answer read = read_hint(HOST);
-    expect_member_json(read.tree, "hint", "{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\"}}}",
-                       "host dropped");
-    cJSON_Delete(read.tree);
+    expect_no_hint_in("{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"d\"}},\"host\":3}",
+                      "a host that is no text");
     finish_base();
 }
 
@@ -430,14 +423,14 @@ static void it_refuses_a_host_bundle_whose_marker_records_no_sizes(void) {
     start_base("resolve-no-sizes");
     install_host("1.0.0");
     write_hint(HOST, "{\"libraries\":{},\"host\":\"1.0.0\"}");
-    char *recorded = text_in(cache, "bundles/spisor-host/1.0.0/.installed.json");
+    char *recorded = text_in(cache, "bundles/spisor-host/1.0.0/.stored.json");
     cJSON *marker =
         recorded == NULL ? NULL : json_of((const uint8_t *)recorded, strlen(recorded));
     spisor_memory_release(recorded);
     CHECK(cJSON_HasObjectItem(marker, "sizes"));
     cJSON_DeleteItemFromObjectCaseSensitive(marker, "sizes");
     char *text = cJSON_PrintUnformatted(marker);
-    write_in(cache, "bundles/spisor-host/1.0.0/.installed.json", text);
+    write_in(cache, "bundles/spisor-host/1.0.0/.stored.json", text);
     cJSON_free(text);
     cJSON_Delete(marker);
     catalog_answer resolved = resolve_boot(HOST, NULL);
@@ -559,7 +552,6 @@ int main(void) {
     it_keeps_the_recorded_host_version_when_a_write_names_none();
     it_reads_no_hint_when_there_is_none_or_it_is_not_readable_json();
     it_reads_a_hint_whose_library_entry_is_not_a_version_and_directory_as_no_hint();
-    it_reads_a_host_that_is_no_text_as_none();
     it_records_the_binary_of_each_hinted_library();
     it_names_the_binary_by_the_platform_suffix();
     it_refuses_a_library_folder_with_no_binary();

@@ -14,6 +14,7 @@
 #include "cache_refusal.h"
 #include "catalog_text.h"
 #include "file_stream.h"
+#include "user_home.h"
 #include "node_json_file.h"
 #include "paths.h"
 #include "sha256_file.h"
@@ -28,9 +29,13 @@ typedef struct file_verdict {
     int out_of_memory;
 } file_verdict;
 
-static char *marker_path(const char *directory) {
-    const char *segments[2] = {directory, RUNTIME_INSTALL_MARKER};
+static char *named_path(const char *directory, const char *name) {
+    const char *segments[2] = {directory, name};
     return spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
+}
+
+static char *marker_path(const char *directory) {
+    return named_path(directory, RUNTIME_INSTALL_MARKER);
 }
 
 static int is_sha256(const char *text) {
@@ -68,17 +73,58 @@ static cJSON *recorded_hashes(const char *path, int *out_of_memory) {
     return hashes;
 }
 
-static cJSON *hashes_in(const char *directory, int *out_of_memory) {
-    char *path = marker_path(directory);
+int runtime_cache_is_marker_key(const char *key) {
+    return runtime_equal_ignoring_ascii_case(key, RUNTIME_INSTALL_MARKER) ||
+           runtime_equal_ignoring_ascii_case(key, RUNTIME_BOOTED_MARKER);
+}
+
+static cJSON *hashes_named_by(const char *directory, const char *marker, int *out_of_memory) {
+    char *path = named_path(directory, marker);
     cJSON *hashes = path == NULL ? NULL : recorded_hashes(path, out_of_memory);
     *out_of_memory = path == NULL || *out_of_memory;
     spisor_memory_release(path);
     return hashes;
 }
 
+cJSON *runtime_cache_marked_hashes(const char *directory, int *out_of_memory) {
+    return hashes_named_by(directory, RUNTIME_INSTALL_MARKER, out_of_memory);
+}
+
+cJSON *runtime_cache_installed_hashes(const char *directory, int *out_of_memory) {
+    cJSON *hashes = runtime_cache_marked_hashes(directory, out_of_memory);
+    return hashes != NULL || *out_of_memory ? hashes
+                                            : hashes_named_by(directory, RUNTIME_BOOTED_MARKER, out_of_memory);
+}
+
+/** Writes directory's marker with the bytes of the one from before, unless it has one; 0 when it has neither. */
+static int copy_booted_marker(const char *directory, int *out_of_memory) {
+    char *marker = named_path(directory, RUNTIME_INSTALL_MARKER);
+    char *booted = named_path(directory, RUNTIME_BOOTED_MARKER);
+    spisor_file_presence presence = marker == NULL || booted == NULL ? SPISOR_FILE_OUT_OF_MEMORY
+                                                                     : spisor_probe_file(marker);
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = presence == SPISOR_FILE_MISSING ? spisor_read_file_reporting(booted, &length, &outcome) : NULL;
+    spisor_status written = bytes == NULL ? SPISOR_REFUSED : spisor_replace_file(marker, bytes, length);
+    *out_of_memory = presence == SPISOR_FILE_OUT_OF_MEMORY || outcome == SPISOR_READ_OUT_OF_MEMORY ||
+                     written == SPISOR_OUT_OF_MEMORY;
+    spisor_memory_release(bytes);
+    spisor_memory_release(booted);
+    spisor_memory_release(marker);
+    return presence == SPISOR_FILE_PRESENT || written == SPISOR_OK;
+}
+
+int runtime_cache_take_over(const char *cache, const char *id, const char *version, int *out_of_memory) {
+    *out_of_memory = 0;
+    char *directory = runtime_cache_bundle_directory(cache, id, version, out_of_memory);
+    int taken = directory != NULL && copy_booted_marker(directory, out_of_memory);
+    spisor_memory_release(directory);
+    return taken;
+}
+
 runtime_cache_presence runtime_cache_has_marker(const char *directory) {
     int out_of_memory = 0;
-    cJSON *hashes = hashes_in(directory, &out_of_memory);
+    cJSON *hashes = runtime_cache_marked_hashes(directory, &out_of_memory);
     runtime_cache_presence presence = out_of_memory     ? RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY
                                       : hashes != NULL ? RUNTIME_CACHE_PRESENT
                                                        : RUNTIME_CACHE_NOT_PRESENT;
@@ -117,7 +163,7 @@ static runtime_cache_presence names_present_files(const char *directory, const c
 
 runtime_cache_presence runtime_cache_has_files(const char *directory) {
     int out_of_memory = 0;
-    cJSON *hashes = hashes_in(directory, &out_of_memory);
+    cJSON *hashes = runtime_cache_marked_hashes(directory, &out_of_memory);
     runtime_cache_presence presence = out_of_memory ? RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY
                                       : hashes == NULL
                                           ? RUNTIME_CACHE_NOT_PRESENT
@@ -167,8 +213,8 @@ static spisor_status holds_text(const char *path, const char *text) {
     return same ? SPISOR_OK : SPISOR_REFUSED;
 }
 
-spisor_status runtime_cache_write_marker(const char *directory, const cJSON *hashes, const cJSON *sizes) {
-    char *path = marker_path(directory);
+static spisor_status write_named(const char *directory, const char *name, const cJSON *hashes, const cJSON *sizes) {
+    char *path = named_path(directory, name);
     char *text = path == NULL ? NULL : marker_text(hashes, sizes);
     spisor_status status = SPISOR_OUT_OF_MEMORY;
     if (text != NULL) {
@@ -178,6 +224,14 @@ spisor_status runtime_cache_write_marker(const char *directory, const cJSON *has
     spisor_memory_release(text);
     spisor_memory_release(path);
     return status;
+}
+
+spisor_status runtime_cache_write_marker(const char *directory, const cJSON *hashes, const cJSON *sizes) {
+    return write_named(directory, RUNTIME_INSTALL_MARKER, hashes, sizes);
+}
+
+spisor_status runtime_cache_write_booted_marker(const char *directory, const cJSON *hashes, const cJSON *sizes) {
+    return write_named(directory, RUNTIME_BOOTED_MARKER, hashes, sizes);
 }
 
 static cJSON *kind_only(const char *kind) {
@@ -233,7 +287,7 @@ static file_verdict check_file(const char *directory, const char *resolved_direc
         return verdict;
     }
     spisor_status hashed = SPISOR_REFUSED;
-    if (strcmp(key, RUNTIME_INSTALL_MARKER) == 0 || !runtime_cache_is_strictly_inside(resolved_directory, path)) {
+    if (runtime_cache_is_marker_key(key) || !runtime_cache_is_strictly_inside(resolved_directory, path)) {
         verdict = outside_verdict(directory, key);
     } else if ((hashed = spisor_sha256_file(path, actual)) == SPISOR_OUT_OF_MEMORY) {
         verdict.out_of_memory = 1;
@@ -331,7 +385,7 @@ static file_verdict check_size(const char *directory, const char *resolved_direc
         return verdict;
     }
     spisor_status measured = SPISOR_REFUSED;
-    if (strcmp(key, RUNTIME_INSTALL_MARKER) == 0 || !runtime_cache_is_strictly_inside(resolved_directory, path)) {
+    if (runtime_cache_is_marker_key(key) || !runtime_cache_is_strictly_inside(resolved_directory, path)) {
         verdict = outside_verdict(directory, key);
     } else if ((measured = file_size(path, &actual)) == SPISOR_OUT_OF_MEMORY) {
         verdict.out_of_memory = 1;

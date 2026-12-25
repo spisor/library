@@ -291,10 +291,36 @@ static int add_planned(const runtime_session_place *place, const runtime_crossin
            runtime_add_owned(plan, "crossings", planned_crossings(place, session, plan, crossings, wire));
 }
 
+/** left_out with language as well, whose layer serves none; NULL, left_out then freed, when memory runs out. */
+static cJSON *serving_none(cJSON *left_out, const char *language) {
+    if (left_out != NULL && member(left_out, language) == NULL && cJSON_AddTrueToObject(left_out, language) == NULL) {
+        cJSON_Delete(left_out);
+        return NULL;
+    }
+    return left_out;
+}
+
+/** left_out with every layer an anchor can import nothing from: its own, and each that cannot start beside it. */
+static cJSON *serving_none_beside_anchor(cJSON *left_out, const runtime_crossing_session *session) {
+    cJSON *needing = runtime_layers_needing_inside(session->described, session->language);
+    const cJSON *layer;
+    left_out = serving_none(left_out, session->language);
+    cJSON_ArrayForEach(layer, needing) {
+        left_out = serving_none(left_out, layer->string);
+    }
+    if (needing == NULL) {
+        cJSON_Delete(left_out);
+        return NULL;
+    }
+    cJSON_Delete(needing);
+    return left_out;
+}
+
 static int add_front_door_crossings(const runtime_session_place *place, const runtime_crossing_session *session,
-                                    cJSON *plan, const cJSON *found, cJSON **refusal) {
+                                    int anchors, cJSON *plan, const cJSON *found, cJSON **refusal) {
     runtime_crossing_session formed = *session;
     cJSON *left_out = runtime_left_out_layers(found);
+    left_out = anchors ? serving_none_beside_anchor(left_out, session) : left_out;
     formed.left_out = left_out;
     cJSON *crossings = left_out == NULL ? NULL : runtime_plan_crossings(&formed, refusal);
     int settled = crossings != NULL && is_settled(place, &formed, plan, crossings, refusal);
@@ -306,6 +332,20 @@ static int add_front_door_crossings(const runtime_session_place *place, const ru
     cJSON_Delete(crossings);
     cJSON_Delete(left_out);
     return added;
+}
+
+/** 1 with *refusal set, marked to have the layer left out, when it needs a plugin inside the application. */
+static int is_apart_from_front_door(const runtime_session_place *place, const runtime_crossing_session *session,
+                                    cJSON **refusal) {
+    if (!runtime_needs_plugin_inside(session->described, session->language, place->front_door, refusal)) {
+        return 0;
+    }
+    if (*refusal != NULL && (cJSON_AddTrueToObject(*refusal, "waits") == NULL ||
+                             cJSON_AddTrueToObject(*refusal, "stays") == NULL)) {
+        cJSON_Delete(*refusal);
+        *refusal = NULL;
+    }
+    return 1;
 }
 
 /** Whether the layer could cross as its plugins ask, no matter which layers run; 0 as runtime_plan_crossings refuses. */
@@ -332,12 +372,57 @@ static int add_later_crossings(const runtime_session_place *place, const runtime
     return added;
 }
 
-int runtime_add_session_crossings(const runtime_session_place *place, const runtime_crossing_session *session, int front,
-                                  cJSON *plan, cJSON **refusal) {
+const char *runtime_running_endpoint(const cJSON *wire, const char *language) {
+    return runtime_repair_of(wire, language) == RUNTIME_REPAIR_NONE ? endpoint_of(wire, language) : NULL;
+}
+
+/**
+ * {<language>: true} of language, whose layer serves none, and of each layer crossings imports from that wire has not
+ * running; NULL when memory runs out.
+ */
+static cJSON *absent_layers(const cJSON *crossings, const cJSON *wire, const char *language) {
+    cJSON *absent = serving_none(cJSON_CreateObject(), language);
+    const cJSON *import;
+    cJSON_ArrayForEach(import, member(crossings, "imports")) {
+        const char *layer = runtime_json_text(import, "layer");
+        absent = runtime_running_endpoint(wire, layer) == NULL ? serving_none(absent, layer) : absent;
+    }
+    return absent;
+}
+
+/** Adds the imports of a front door inside its application from each layer wire has running. */
+static int add_in_process_crossings(const runtime_session_place *place, const runtime_crossing_session *session,
+                                    cJSON *plan, const cJSON *wire, cJSON **refusal) {
+    runtime_crossing_session formed = *session;
+    cJSON *inside = serving_none(cJSON_CreateObject(), session->language);
+    formed.left_out = inside;
+    cJSON *wanted = inside == NULL ? NULL : runtime_plan_crossings(&formed, refusal);
+    cJSON *absent = wanted == NULL ? NULL : absent_layers(wanted, wire, session->language);
+    formed.left_out = absent;
+    cJSON *crossings = absent == NULL ? NULL : runtime_plan_crossings(&formed, refusal);
+    int added = crossings != NULL && add_planned(place, &formed, plan, crossings, wire);
+    cJSON_Delete(crossings);
+    cJSON_Delete(absent);
+    cJSON_Delete(wanted);
+    cJSON_Delete(inside);
+    return added;
+}
+
+int runtime_add_session_crossings(const runtime_session_place *place, const runtime_crossing_session *session,
+                                  runtime_session_part part, cJSON *plan, cJSON **refusal) {
     int out_of_memory = 0;
+    int added = 0;
     cJSON *found = runtime_session_wire(place, &out_of_memory);
-    int added = !out_of_memory && (front ? add_front_door_crossings(place, session, plan, found, refusal)
-                                         : add_later_crossings(place, session, plan, found, refusal));
+    if (!out_of_memory && part == RUNTIME_SESSION_IN_PROCESS) {
+        added = add_in_process_crossings(place, session, plan, found, refusal);
+    } else if (!out_of_memory && part == RUNTIME_SESSION_LAYER_BESIDE_ANCHOR) {
+        added = !is_apart_from_front_door(place, session, refusal) &&
+                add_later_crossings(place, session, plan, found, refusal);
+    } else if (!out_of_memory && part == RUNTIME_SESSION_LATER_LAYER) {
+        added = add_later_crossings(place, session, plan, found, refusal);
+    } else if (!out_of_memory) {
+        added = add_front_door_crossings(place, session, part == RUNTIME_SESSION_ANCHOR, plan, found, refusal);
+    }
     cJSON_Delete(found);
     return added;
 }

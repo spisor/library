@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "action_setting.h"
 
 #include <string.h>
@@ -6,11 +10,20 @@
 #include "allocation.h"
 #include "cache_refusal.h"
 #include "config.h"
+#include "host_path.h"
+#include "segment.h"
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "pause.h"
 #include "places.h"
+#include "ready_entries.h"
+#include "spisor/file.h"
+#include "thread.h"
 #include "url_fault.h"
+
+#define ASKING_MILLISECONDS 1000
+#define ASKING_PAUSE_MILLISECONDS 20
 
 /** Where the action's setting is read and written: the plugin's request over the host's own home. */
 typedef struct setting_place {
@@ -135,7 +148,22 @@ static cJSON *name_of(const cJSON *add) {
     return name;
 }
 
-static cJSON *record_of(const cJSON *add, const cJSON *input) {
+/** Adds to record what the entry the user picked has for it and no input gave; 0 when memory runs out. */
+static int add_picked(const runtime_action_change *change, cJSON *record) {
+    const cJSON *given = member(runtime_picked_entry(change->description, change->action, change->input), "record");
+    const cJSON *item;
+    cJSON_ArrayForEach(item, given) {
+        if (member(record, item->string) == NULL &&
+            !runtime_add_owned(record, item->string, cJSON_Duplicate(item, 1))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** The record the change adds; NULL out of memory. */
+static cJSON *record_of(const runtime_action_change *change, const cJSON *add) {
+    const cJSON *input = change->input;
     cJSON *record = cJSON_CreateObject();
     const cJSON *source;
     cJSON_ArrayForEach(source, add) {
@@ -145,6 +173,10 @@ static cJSON *record_of(const cJSON *add, const cJSON *input) {
             return NULL;
         }
     }
+    if (record != NULL && !add_picked(change, record)) {
+        cJSON_Delete(record);
+        return NULL;
+    }
     return record;
 }
 
@@ -153,7 +185,8 @@ static cJSON *named_refusal(const char *before, const cJSON *named, const char *
     return runtime_cache_refusal(parts, 3, fix);
 }
 
-static int add_record(cJSON *list, const cJSON *add, const cJSON *input, cJSON **refusal) {
+static int add_record(cJSON *list, const runtime_action_change *change, const cJSON *add, cJSON **refusal) {
+    const cJSON *input = change->input;
     cJSON *name = name_of(add);
     const cJSON *record;
     cJSON_ArrayForEach(record, list) {
@@ -164,7 +197,7 @@ static int add_record(cJSON *list, const cJSON *add, const cJSON *input, cJSON *
             return 0;
         }
     }
-    cJSON *added = name == NULL ? NULL : record_of(add, input);
+    cJSON *added = name == NULL ? NULL : record_of(change, add);
     cJSON_Delete(name);
     if (added == NULL || !cJSON_AddItemToArray(list, added)) {
         cJSON_Delete(added);
@@ -173,11 +206,12 @@ static int add_record(cJSON *list, const cJSON *add, const cJSON *input, cJSON *
     return 1;
 }
 
-static int change_list(cJSON *list, const cJSON *setting, const cJSON *input, cJSON **refusal) {
+static int change_list(cJSON *list, const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
+    const cJSON *input = change->input;
     const cJSON *add = member(setting, "add");
     const cJSON *remove = member(setting, "remove");
     if (add != NULL) {
-        return add_record(list, add, input, refusal);
+        return add_record(list, change, add, refusal);
     }
     if (take_out(list, remove, input) > 0) {
         return 1;
@@ -263,9 +297,21 @@ static int reach_of_removal(const runtime_action_change *change, const cJSON *se
     return 1;
 }
 
+/** Whether the input its `until` names is missing, so the record is for the run alone. */
+static int is_for_the_run(const runtime_action_change *change) {
+    const cJSON *until = member(runtime_action_setting(change->description, change->action), "until");
+    return until != NULL && member(change->input, runtime_json_text(until, "input")) == NULL;
+}
+
+/** The setting the change is made in. */
+static const char *changed_key(const runtime_action_change *change) {
+    const cJSON *setting = runtime_action_setting(change->description, change->action);
+    return runtime_json_text(is_for_the_run(change) ? member(setting, "until") : setting, "key");
+}
+
 int runtime_action_reach(const runtime_action_change *change, char **reach, cJSON **refusal) {
     const cJSON *setting = runtime_action_setting(change->description, change->action);
-    const char *key = runtime_json_text(setting, "key");
+    const char *key = changed_key(change);
     const cJSON *add = member(setting, "add");
     setting_place place;
     *reach = NULL;
@@ -274,7 +320,7 @@ int runtime_action_reach(const runtime_action_change *change, char **reach, cJSO
         return 1;
     }
     if (add != NULL) {
-        cJSON *record = record_of(add, change->input);
+        cJSON *record = record_of(change, add);
         int named = record != NULL && check_addresses(change->description, key, record, refusal) &&
                     reach_of(change->description, key, record, reach);
         cJSON_Delete(record);
@@ -309,31 +355,159 @@ static int is_approved(const runtime_action_change *change, cJSON **refusal) {
     return approved;
 }
 
-int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal) {
-    const cJSON *setting = runtime_action_setting(change->description, change->action);
+int runtime_is_question(const cJSON *answered) {
+    return cJSON_IsObject(member(answered, "ask"));
+}
+
+static int change_for_good(const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
     setting_place place;
+    if (!open_place(change, runtime_json_text(setting, "key"), &place, refusal)) {
+        return 0;
+    }
+    cJSON *list = read_list(&place, refusal);
+    int made = list != NULL && change_list(list, change, setting, refusal) && write_list(&place, list, refusal);
+    cJSON_Delete(list);
+    close_place(&place);
+    return made;
+}
+
+/** Whether the record could be added to the list it is meant for, so nobody answers a question for nothing. */
+static int could_add(const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
+    setting_place place;
+    if (!open_place(change, runtime_json_text(setting, "key"), &place, refusal)) {
+        return 0;
+    }
+    cJSON *list = read_list(&place, refusal);
+    int could = list != NULL && change_list(list, change, setting, refusal);
+    cJSON_Delete(list);
+    close_place(&place);
+    return could;
+}
+
+/** `<state>/asking/<plugin>.lock`, its folder made; OK, REFUSED or OUT_OF_MEMORY. */
+static spisor_status asking_path(const runtime_action_change *change, char **path, cJSON **refusal) {
+    cJSON *places = runtime_places_of_environment(change->environment, refusal);
+    const char *state = runtime_json_text(places, "state");
+    char *folder = state == NULL ? NULL : runtime_joined(state, "asking");
+    char *id = NULL;
+    int is_named = runtime_portable_segment(runtime_json_text(change->description, "id"), &id) == SPISOR_OK;
+    const char *parts[2] = {id, ".lock"};
+    char *name = is_named ? runtime_cache_text(parts, 2) : NULL;
+    spisor_status status = folder == NULL || name == NULL ? SPISOR_OUT_OF_MEMORY : spisor_make_directories(folder);
+    *path = status == SPISOR_OK ? runtime_joined(folder, name) : NULL;
+    cJSON_Delete(places);
+    spisor_memory_release(folder);
+    spisor_memory_release(name);
+    spisor_memory_release(id);
+    return status == SPISOR_OK && *path == NULL ? SPISOR_OUT_OF_MEMORY : status;
+}
+
+/** Takes the lock of the plugin's asking run; NONE while another run has it. */
+static spisor_status take_asking(const runtime_action_change *change, spisor_lock **asking, cJSON **refusal) {
+    char *path = NULL;
+    *asking = NULL;
+    spisor_status status = asking_path(change, &path, refusal);
+    if (status == SPISOR_OK) {
+        status = spisor_try_lock_file(path, asking);
+    }
+    spisor_memory_release(path);
+    return status;
+}
+
+/** @implNote Every run of the plugin holds the lock for the instant it looks for what a killed one left. */
+static spisor_status wait_for_asking(const runtime_action_change *change, spisor_lock **asking, cJSON **refusal) {
+    const double deadline = runtime_clock_milliseconds() + ASKING_MILLISECONDS;
+    spisor_status status = take_asking(change, asking, refusal);
+    while (status == SPISOR_NONE && runtime_clock_milliseconds() < deadline) {
+        runtime_pause_milliseconds(ASKING_PAUSE_MILLISECONDS);
+        status = take_asking(change, asking, refusal);
+    }
+    return status;
+}
+
+static int start_asking(runtime_action_change *change, cJSON **refusal) {
+    const char *busy[1] = {"another run of this plugin is just asking its question"};
+    const char *unusable[1] = {"the lock of the plugin's question could not be taken"};
+    spisor_status status = wait_for_asking(change, &change->asking, refusal);
+    if (status == SPISOR_NONE) {
+        *refusal = runtime_cache_refusal(busy, 1, "try again in a moment");
+    } else if (status == SPISOR_REFUSED && *refusal == NULL) {
+        *refusal = runtime_cache_refusal(unusable, 1, "check that SPISOR_STATE names a writable folder, then try again");
+    }
+    return status == SPISOR_OK;
+}
+
+/** Empties the setting a run's record waits in, which holds one only when its run was killed. */
+static void empty_waiting(const runtime_action_change *change, const char *key) {
+    cJSON *refusal = NULL;
+    setting_place place;
+    if (open_place(change, key, &place, &refusal)) {
+        cJSON *list = read_list(&place, &refusal);
+        cJSON *nothing = cJSON_GetArraySize(list) > 0 ? cJSON_CreateArray() : NULL;
+        if (nothing != NULL) {
+            write_list(&place, nothing, &refusal);
+        }
+        cJSON_Delete(nothing);
+        cJSON_Delete(list);
+        close_place(&place);
+    }
+    cJSON_Delete(refusal);
+}
+
+/** Forgets what killed runs left waiting, unless a run asks now; what refuses is left for the next time. */
+static void forget_left_over(const runtime_action_change *change) {
+    const cJSON *action;
+    cJSON_ArrayForEach(action, member(change->description, "actions")) {
+        const char *key = runtime_json_text(member(member(action, "setting"), "until"), "key");
+        cJSON *refusal = NULL;
+        spisor_lock *asking = NULL;
+        if (key != NULL && take_asking(change, &asking, &refusal) == SPISOR_OK) {
+            empty_waiting(change, key);
+        }
+        spisor_unlock(asking);
+        cJSON_Delete(refusal);
+    }
+}
+
+static int change_for_the_run(const runtime_action_change *change, const cJSON *setting, cJSON **refusal) {
+    const cJSON *add = member(setting, "add");
+    setting_place place;
+    if (!could_add(change, setting, refusal) || !open_place(change, changed_key(change), &place, refusal)) {
+        return 0;
+    }
+    cJSON *list = cJSON_CreateArray();
+    int made = list != NULL && add_record(list, change, add, refusal) && write_list(&place, list, refusal);
+    cJSON_Delete(list);
+    close_place(&place);
+    return made;
+}
+
+int runtime_make_action_change(runtime_action_change *change, cJSON **refusal) {
+    const cJSON *setting = runtime_action_setting(change->description, change->action);
+    forget_left_over(change);
     if (setting != NULL && !is_approved(change, refusal)) {
         return 0;
     }
     if (setting == NULL) {
         return 1;
     }
-    if (!open_place(change, runtime_json_text(setting, "key"), &place, refusal)) {
-        return 0;
+    if (!is_for_the_run(change)) {
+        return change_for_good(change, setting, refusal);
     }
-    cJSON *list = read_list(&place, refusal);
-    int made = list != NULL && change_list(list, setting, change->input, refusal) && write_list(&place, list, refusal);
-    cJSON_Delete(list);
-    close_place(&place);
+    int made = start_asking(change, refusal) && change_for_the_run(change, setting, refusal);
+    if (!made) {
+        spisor_unlock(change->asking);
+        change->asking = NULL;
+    }
     return made;
 }
 
-void runtime_undo_action_change(const runtime_action_change *change) {
+static void undo(const runtime_action_change *change) {
     const cJSON *setting = runtime_action_setting(change->description, change->action);
     const cJSON *add = member(setting, "add");
     cJSON *refusal = NULL;
     setting_place place;
-    if (add == NULL || !open_place(change, runtime_json_text(setting, "key"), &place, &refusal)) {
+    if (add == NULL || !open_place(change, changed_key(change), &place, &refusal)) {
         cJSON_Delete(refusal);
         return;
     }
@@ -346,4 +520,12 @@ void runtime_undo_action_change(const runtime_action_change *change) {
     cJSON_Delete(list);
     cJSON_Delete(refusal);
     close_place(&place);
+}
+
+void runtime_end_action_change(runtime_action_change *change, int is_done) {
+    if (!is_done || is_for_the_run(change)) {
+        undo(change);
+    }
+    spisor_unlock(change->asking);
+    change->asking = NULL;
 }

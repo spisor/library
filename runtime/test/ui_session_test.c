@@ -25,6 +25,10 @@
     " \"tags\": {\"type\": \"list\", \"shape\": {\"list\": \"non-empty-text\"}}}}"
 #define BETA "{\"id\": \"beta\", \"version\": \"2.0.0\", \"entry\": \"index.js\"}"
 #define GAMMA "{\"id\": \"gamma\", \"version\": \"3.0.0\", \"entry\": \"index.js\"}"
+#define TRAVEL(id)                                                                                                 \
+    "{\"id\": \"" id "\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"actions\": {\"add\": {\"inputs\": "      \
+    "{\"town\": {\"type\": \"text\"}}, \"ready\": {\"file\": \"towns.json\", \"input\": \"town\"}}}}"
+#define TOWNS "{\"ready\": [{\"id\": \"ulm\", \"label\": \"Ulm\", \"notes\": [\"on the river\"]}]}"
 #define FILE_REFERENCE \
     "{\"plugin.json\": {\"url\": \"plugin.json\", \"sha256\": \"" \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 3}}"
@@ -472,6 +476,72 @@ static void a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists(voi
     finish_session_home(&home);
 }
 
+static const spisor_value *at_member(const spisor_value *record, const char *key) {
+    return record == NULL ? NULL : spisor_value_member(record, key, strlen(key));
+}
+
+static void write_towns(const session_home *home, size_t install, const char *text) {
+    char *path = runtime_joined(home->home.answer.installs[install].bundle, "towns.json");
+    write_text(path, text);
+    spisor_memory_release(path);
+}
+
+static void expect_ulm(const spisor_value *list, const char *label) {
+    CHECK(list != NULL && list->kind == SPISOR_VALUE_LIST && list->count == 1);
+    check_text(list == NULL || list->count != 1 ? NULL : value_text(&list->items[0], "id"), "ulm", label);
+}
+
+/** An interface shows them whole of a plugin that runs, and in short of one that is off, as a catalog has them. */
+static void what_is_ready_to_pick_is_answered_for_a_plugin_that_runs_and_one_that_is_off(void) {
+    static const char *const manifests[3] = {TRAVEL("alpha"), TRAVEL("beta"), TRAVEL("gamma")};
+    session_home home;
+    cJSON *refusal = NULL;
+    cJSON *disabled = cJSON_CreateFalse();
+    cJSON *index = parsed("{\"format\": 2, \"items\": {}}");
+    lay_out_session_home(&home, "ready", LOADER, manifests, 3, NULL);
+    write_towns(&home, 0, TOWNS);
+    write_towns(&home, 1, TOWNS);
+    write_towns(&home, 2, "{}");
+    CHECK(runtime_set_ecosystem_setting(home.home.answer.home, home.places.portable, "plugins.beta.enabled", disabled,
+                                        RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal));
+    write_catalog_index(index);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 2 && home.answer.detected->count == 1);
+    if (home.status == SPISOR_OK && home.answer.plugin_count == 2 && home.answer.detected->count == 1) {
+        const spisor_value *ready = at_member(at_member(at_member(home.answer.plugins[0].description, "actions"), "add"), "ready");
+        expect_ulm(at_member(ready, "entries"), "the entry of the plugin that runs");
+        expect_ulm(at_member(&home.answer.detected->items[0], "ready"), "the entry of the plugin that is off");
+        const spisor_value *wrong = at_member(at_member(at_member(home.answer.plugins[1].description, "actions"), "add"), "ready");
+        const char *problem = value_text(wrong, "problem");
+        CHECK(at_member(wrong, "entries") == NULL);
+        CHECK(problem != NULL && strstr(problem, "towns.json has no list called ready") != NULL);
+    }
+    CHECK(home.answer.problems->count == 0);
+    cJSON_Delete(index);
+    cJSON_Delete(disabled);
+    cJSON_Delete(refusal);
+    finish_session_home(&home);
+}
+
+static void a_catalog_s_row_says_what_is_ready_to_pick(void) {
+    static const char *const manifests[1] = {ALPHA};
+    session_home home;
+    cJSON *index = parsed("{\"format\": 2, \"items\": {}}");
+    cJSON *items = cJSON_GetObjectItemCaseSensitive(index, "items");
+    lay_out_session_home(&home, "ready-catalog", LOADER, manifests, 1, NULL);
+    list_plugin_item(items, "travel", "1.0.0");
+    cJSON_AddItemToObject(cJSON_GetObjectItemCaseSensitive(items, "travel"), "ready",
+                          parsed("[{\"action\": \"add\", \"id\": \"ulm\", \"label\": \"Ulm\"}]"));
+    write_catalog_index(index);
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.available->count == 1);
+    if (home.status == SPISOR_OK && home.answer.available->count == 1) {
+        expect_ulm(at_member(&home.answer.available->items[0], "ready"), "the entry a catalog lists");
+    }
+    cJSON_Delete(index);
+    finish_session_home(&home);
+}
+
 static void expect_both_plugins_answered(const session_home *home, const char *label) {
     if (home->status != SPISOR_OK || home->answer.plugin_count != 2) {
         fprintf(stderr, "%s: expected both plugins, got status %d, %zu plugins and \"%s\"\n", label, (int)home->status,
@@ -582,6 +652,39 @@ static void a_loader_answers_its_application_and_where_its_models_are_mapped(voi
     finish_session_home(&home);
 }
 
+/** A page would read a damaged file as one that says nothing, and show models that are chosen as none. */
+static void settings_of_the_front_door_that_cannot_be_read_are_a_problem(void) {
+    static const char *const manifests[1] = {DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
+    session_home home;
+    lay_out_session_home(&home, "damaged-map", LOADER, manifests, 1, NULL);
+    write_standard(&home, PROXY_STANDARD);
+    char *folder = runtime_joined(home.places.portable, "plugins/door");
+    char *settings = runtime_joined(folder, "config.json");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_text(settings, "{\"routes\": {\"map\": {\"big\": [{\"ownLo");
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1);
+    expect_one_problem(&home, "door", "1.0.0", "config.json cannot be read");
+    write_text(settings, "{\"routes\": {\"map\": {}}}");
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.problems->count == 0);
+    spisor_memory_release(settings);
+    spisor_memory_release(folder);
+    finish_session_home(&home);
+}
+
+/** The session of a loader that requires another front door leaves it out, which the plugin list says. */
+static void a_front_door_of_another_application_is_said_to_be_left_out(void) {
+    static const char *const manifests[2] = {ALPHA, DOOR(", \"shape\": {\"record\": {\"list\": " OWN_FIELDS "}}")};
+    session_home home;
+    lay_out_session_home(&home, "left-out", LOADER, manifests, 2, NULL);
+    write_standard(&home, "{\"application\": {\"label\": \"An App\"}, \"plugins\": [\"alpha\"]}");
+    open_session(&home, LOADER);
+    CHECK(home.status == SPISOR_OK && home.answer.plugin_count == 1);
+    expect_one_problem(&home, "door", NULL, "serves another application and runs only in its sessions");
+    finish_session_home(&home);
+}
+
 #define ASKING_DOOR(consumed)                                                                                       \
     "{\"id\": \"door\", \"version\": \"1.0.0\", \"entry\": \"index.js\", \"capabilities\": {\"consumes\": [" consumed "]}}"
 
@@ -664,6 +767,7 @@ int main(void) {
     an_unreadable_manifest_is_a_problem_saying_it_cannot_be_read();
     a_manifest_its_scope_refuses_is_a_problem_naming_it();
     an_enabled_plugin_with_no_version_installed_is_a_problem_not_available();
+    a_front_door_of_another_application_is_said_to_be_left_out();
     sources_that_yield_no_catalog_are_one_problem_and_the_plugins_still_answer();
     the_groups_split_the_catalog_by_what_runs_and_what_is_cached();
     a_loader_requiring_no_plugin_over_two_languages_answers_its_plugins();
@@ -671,7 +775,10 @@ int main(void) {
     answers_malformed_for_places_that_are_not_absolute_and_a_loader_that_is_no_host_id();
     a_loader_answers_its_application_and_where_its_models_are_mapped();
     the_own_login_is_named_only_where_the_front_door_takes_it();
+    settings_of_the_front_door_that_cannot_be_read_are_a_problem();
     a_plugin_switched_off_is_a_detected_row_whatever_a_catalog_lists();
+    what_is_ready_to_pick_is_answered_for_a_plugin_that_runs_and_one_that_is_off();
+    a_catalog_s_row_says_what_is_ready_to_pick();
     a_loader_that_names_no_capability_answers_the_one_its_front_door_consumes();
     no_color_follows_a_no_color_that_is_set_and_not_empty();
     an_environment_naming_a_variable_twice_is_malformed();

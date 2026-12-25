@@ -17,6 +17,7 @@
 #include "host_output.h"
 #include "host_start.h"
 #include "json_service.h"
+#include "ready_entries.h"
 #include "ready_inputs.h"
 #include "run_result.h"
 #include "runtime/hosts.h"
@@ -81,14 +82,23 @@ static int runs_in_session_host(const host_context *context, const char *host_id
     return loader;
 }
 
+/** Whether text, what an action answered, asks its user for one more input. */
+static int is_question(const char *text) {
+    cJSON *answered = cJSON_Parse(text);
+    int asks = runtime_is_question(answered);
+    cJSON_Delete(answered);
+    return asks;
+}
+
 /**
  * Prints what the action's run wrote to result: its result on standard output when it answered, or why it failed on
- * standard error; 0 when memory ran out.
+ * standard error; 0 when memory ran out. *asks is set to whether it asks for one more input.
  */
-static int answer_result(const char *result, int exit_code) {
+static int answer_result(const char *result, int exit_code, int *asks) {
     int out_of_memory = 0;
     int failed = exit_code != 0;
     char *text = failed ? runtime_take_failure(result, &out_of_memory) : runtime_take_result(result, 0, &out_of_memory);
+    *asks = text != NULL && !failed && is_question(text);
     if (text != NULL) {
         host_write(failed, text);
         host_write(failed, "\n");
@@ -196,7 +206,7 @@ static int asks_to_allow(const action_request *request, const cJSON *manifest, c
 static int agrees(const host_context *context, const action_request *request, const cJSON *manifest, char **reach,
                   cJSON **refusal) {
     runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input,
-                                    request->allowed};
+                                    request->allowed, NULL};
     if (!runtime_action_reach(&change, reach, refusal)) {
         return 0;
     }
@@ -230,6 +240,10 @@ static int read_secrets(const host_context *context, const action_request *reque
     cJSON_Delete(unread);
     if (known && request->input->child != NULL) {
         *refusal = runtime_exposed_input_refusal(description, request->action, request->input, &out_of_memory);
+    }
+    if (known && *refusal == NULL && !out_of_memory) {
+        out_of_memory = !runtime_fill_from_entry(description, request->action, request->input, refusal) &&
+                        *refusal == NULL;
     }
     if (known && *refusal == NULL && !out_of_memory) {
         *refusal = runtime_missing_input_refusal(description, request->action, request->input, 0, &out_of_memory);
@@ -274,10 +288,11 @@ static int run_start(const cJSON *start, const cJSON *secrets, int *exit_code, c
  * standard input it reads secrets from when there are any, and answers its exit code. A loader's layer is also given a result path of this process's own, at which nothing stands,
  * whose result is printed once the child exited 0 and the file removed before answering.
  *
+ * @param asks set to whether its result asks for one more input.
  * @implNote A background host's recorded start is the archived host's, which takes no result path.
  */
 static int run_action(const host_context *context, const char *host_id, const char *const *action_arguments,
-                      int in_session_host, const cJSON *secrets) {
+                      int in_session_host, const cJSON *secrets, int *asks) {
     cJSON *refusal = NULL;
     int out_of_memory = 0;
     char *result = in_session_host ? runtime_fresh_result_path(context->state, &out_of_memory) : NULL;
@@ -290,7 +305,7 @@ static int run_action(const host_context *context, const char *host_id, const ch
                             : host_start_of(context, host_id, action_arguments, 4, &refusal);
     int exit_code = 1;
     int ran = start != NULL && run_start(start, secrets, &exit_code, &refusal);
-    int answered = result == NULL || answer_result(result, ran ? exit_code : 1);
+    int answered = result == NULL || answer_result(result, ran ? exit_code : 1, asks);
     cJSON_Delete(start);
     spisor_memory_release(result);
     if (!answered) {
@@ -300,11 +315,11 @@ static int run_action(const host_context *context, const char *host_id, const ch
     return ran ? exit_code : host_refuse(refusal);
 }
 
-/** run_action once the setting the action declares was changed, a change it added taken back when the action failed. */
+/** run_action once the setting the action declares was changed, a change it added taken back when the action failed or asks for more. */
 static int run_changing(const host_context *context, const action_request *request, int in_session_host,
                         const cJSON *manifest, const char *reach, const cJSON *secrets) {
     runtime_action_change change = {context->environment, request->host_id, manifest, request->action, request->input,
-                                    reach};
+                                    reach, NULL};
     cJSON *refusal = NULL;
     char *input = cJSON_PrintUnformatted(request->input);
     const char *action_arguments[4] = {"action", request->plugin, request->action, input};
@@ -312,10 +327,9 @@ static int run_changing(const host_context *context, const action_request *reque
         cJSON_free(input);
         return host_refuse(refusal);
     }
-    int code = run_action(context, request->host_id, action_arguments, in_session_host, secrets);
-    if (code != 0) {
-        runtime_undo_action_change(&change);
-    }
+    int asks = 0;
+    int code = run_action(context, request->host_id, action_arguments, in_session_host, secrets, &asks);
+    runtime_end_action_change(&change, code == 0 && !asks);
     cJSON_free(input);
     return code;
 }

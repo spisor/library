@@ -22,6 +22,7 @@
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "pause.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -30,6 +31,9 @@
 #else
 #include <fcntl.h>
 #include <pthread.h>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #define current_process_id() getpid()
@@ -41,6 +45,7 @@
 #define ALLOWANCE (4 * INTERVAL)
 #define FIXTURE RUNTIME_BACKGROUND_FIXTURE_PATH
 #define DAY_MILLISECONDS 86400000.0
+#define LOCK_TURNS 600
 
 static char state[1024];
 static double detached[64];
@@ -107,8 +112,13 @@ static void finish_case(void) {
 
 static void write_record(const char *pid, const char *alive_at, const char *check, const char *holders) {
     char text[512];
-    snprintf(text, sizeof text, "{\"pid\":%s,\"aliveAt\":%s,\"checkMilliseconds\":%s,\"holders\":%s}\n", pid, alive_at,
-             check, holders);
+    char starts[256] = "0";
+    for (const char *comma = strchr(holders, ','); comma != NULL; comma = strchr(comma + 1, ',')) {
+        strcat(starts, ",0");
+    }
+    snprintf(text, sizeof text,
+             "{\"pid\":%s,\"aliveAt\":%s,\"checkMilliseconds\":%s,\"holders\":%s,\"holderStarts\":[%s]}\n", pid,
+             alive_at, check, holders, strcmp(holders, "[]") == 0 ? "" : starts);
     write_text("processes/" HOST ".json", text);
 }
 
@@ -231,7 +241,7 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_holders_record none = read_record();
     CHECK(isnan(none.pid) && isnan(none.alive_at) && isnan(none.check_milliseconds) && none.count == 0);
     double holders[2] = {7, 9};
-    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN};
+    runtime_holders_record record = {41, 1000, 200, holders, 2, NAN, NULL};
     char *path = joined(state, "processes/" HOST ".json");
     CHECK(spisor_make_directories(state) == SPISOR_OK);
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
@@ -240,7 +250,9 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     CHECK(back.pid == 41 && back.alive_at == 1000 && back.check_milliseconds == 200 && holders_are(&back, holders, 2));
     runtime_free_holders(&back);
     char *text = read_text("processes/" HOST ".json");
-    check_text(text, "{\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9]}\n", "holders file");
+    check_text(text,
+               "{\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
+               "holders file");
     spisor_memory_release(text);
     finish_case();
 }
@@ -252,7 +264,9 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
     only_pid.pid = 41;
     CHECK(runtime_write_holders(path, &only_pid) == SPISOR_OK);
     char *text = read_text("processes/" HOST ".json");
-    check_text(text, "{\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[]}\n", "pid only");
+    check_text(text,
+               "{\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
+               "pid only");
     spisor_memory_release(text);
     runtime_holders_record none = runtime_no_holders();
     CHECK(runtime_write_holders(path, &none) == SPISOR_OK);
@@ -263,8 +277,13 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
 
 static void it_reads_a_file_that_is_not_a_holders_record_as_empty(void) {
     fresh_state("not-a-record");
-    const char *texts[4] = {"{ not json", "{\"pid\":41,\"holders\":[0]}", "{\"pid\":41,\"holders\":[1.5]}", "[1]"};
-    for (size_t index = 0; index < 4; index++) {
+    const char *texts[6] = {"{ not json",
+                            "{\"pid\":41,\"holders\":[0],\"holderStarts\":[0]}",
+                            "{\"pid\":41,\"holders\":[1.5],\"holderStarts\":[0]}",
+                            "[1]",
+                            "{\"pid\":41,\"holders\":[7]}",
+                            "{\"pid\":41,\"holders\":[7],\"holderStarts\":[]}"};
+    for (size_t index = 0; index < 6; index++) {
         write_text("processes/" HOST ".json", texts[index]);
         runtime_holders_record record = read_record();
         CHECK(isnan(record.pid) && record.count == 0);
@@ -489,6 +508,51 @@ static void it_waits_for_a_fresh_lock_a_live_process_holds(void) {
     finish_case();
 }
 
+static void expect_empty_folder(const char *rest) {
+    char *folder = joined(state, rest);
+    runtime_directory_listing listing;
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK && listing.count == 0);
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+}
+
+typedef struct lock_reader {
+    char *path;
+    volatile int stops;
+    int empties;
+} lock_reader;
+
+static void read_lock_over_and_over(void *argument) {
+    lock_reader *reader = argument;
+    while (!reader->stops) {
+        size_t length = 0;
+        spisor_read_outcome outcome = SPISOR_READ_FAILED;
+        uint8_t *bytes = spisor_read_file_reporting(reader->path, &length, &outcome);
+        reader->empties += bytes != NULL && length == 0;
+        spisor_memory_release(bytes);
+    }
+}
+
+/** A process may be ended at any moment, and an empty lock names nobody, so all would wait until it is old. */
+static void its_lock_names_its_holder_from_the_moment_it_stands(void) {
+    fresh_state("lock-whole");
+    runtime_thread thread;
+    lock_reader reader = {lock_path(), 0, 0};
+    CHECK(runtime_thread_start(&thread, read_lock_over_and_over, &reader));
+    for (int turn = 0; turn < LOCK_TURNS; turn++) {
+        runtime_unlock_holders(take_lock());
+    }
+    reader.stops = 1;
+    runtime_thread_join(&thread);
+    if (reader.empties > 0) {
+        fprintf(stderr, "a lock that names nobody was read %d times\n", reader.empties);
+        check_failures++;
+    }
+    expect_empty_folder("processes");
+    spisor_memory_release(reader.path);
+    finish_case();
+}
+
 static void it_waits_for_an_empty_lock_until_it_is_ten_seconds_old(void) {
     fresh_state("lock-empty");
     memset((void *)&events, 0, sizeof events);
@@ -654,6 +718,40 @@ static void it_only_drops_the_holder_on_release_and_never_signals_the_host(void)
     release_child(&other);
     finish_case();
 }
+
+/** A holder whose id another process has by now ended, so what it held is not held by that other one. */
+static void it_does_not_take_another_process_for_a_holder_that_had_its_id(void) {
+    fresh_state("holder-id-given-on");
+    char text[256];
+    snprintf(text, sizeof text,
+             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":200,\"holders\":[%.0f],\"holderStarts\":[%.0f]}\n",
+             self_pid(), runtime_now_milliseconds(), self_pid(), runtime_process_start(self_pid()) + 1);
+    write_text("processes/" HOST ".json", text);
+    catalog_answer pruned = prune(self_pid(), runtime_now_milliseconds());
+    CHECK(answered_flag(&pruned, "exit") == 1);
+    cJSON_Delete(pruned.tree);
+    finish_case();
+}
+
+#if defined(__linux__)
+/** A process out of file descriptors reads no start, which says nothing of whether the holder is another by now. */
+static void it_keeps_a_holder_whose_start_cannot_be_read_now(void) {
+    runtime_holders_record record = runtime_no_holders();
+    struct rlimit before;
+    struct rlimit none;
+    CHECK(runtime_add_holder(&record, self_pid()) && record.holder_starts[0] > 0);
+    CHECK(getrlimit(RLIMIT_NOFILE, &before) == 0);
+    none = before;
+    none.rlim_cur = 0;
+    CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    double read = runtime_process_start(self_pid());
+    runtime_keep_live_holders(&record, NAN);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0);
+    CHECK(read == 0);
+    CHECK(record.count == 1);
+    runtime_free_holders(&record);
+}
+#endif
 
 static void it_starts_a_new_process_when_the_recorded_one_is_dead(void) {
     fresh_state("recorded-dead");
@@ -1347,6 +1445,7 @@ int main(void) {
     it_takes_a_lock_older_than_ten_seconds_even_when_its_process_is_alive();
     it_leaves_a_lock_that_is_no_longer_its_own();
     it_waits_for_a_fresh_lock_a_live_process_holds();
+    its_lock_names_its_holder_from_the_moment_it_stands();
     it_waits_for_an_empty_lock_until_it_is_ten_seconds_old();
 #if defined(_WIN32)
     it_waits_for_a_lock_whose_name_is_still_being_deleted();
@@ -1359,6 +1458,10 @@ int main(void) {
     it_tells_this_process_alive_and_an_exited_one_dead();
     it_starts_one_process_for_two_holders_and_stamps_it_alive();
     it_only_drops_the_holder_on_release_and_never_signals_the_host();
+    it_does_not_take_another_process_for_a_holder_that_had_its_id();
+#if defined(__linux__)
+    it_keeps_a_holder_whose_start_cannot_be_read_now();
+#endif
     it_starts_a_new_process_when_the_recorded_one_is_dead();
     it_starts_a_fresh_host_when_the_recorded_pid_is_alive_but_its_stamp_is_stale();
     it_keeps_a_host_whose_stamp_is_fresh();

@@ -46,6 +46,93 @@ const cJSON *runtime_provider_elsewhere(const cJSON *described, const char *capa
     return elsewhere;
 }
 
+static cJSON *inside_refusal(const cJSON *consumer, const char *capability, const cJSON *provider) {
+    const char *language = runtime_json_text(provider, "language");
+    const char *parts[10] = {consumer->string,
+                             " (",
+                             runtime_json_text(consumer, "language"),
+                             ") consumes ",
+                             capability,
+                             ", which only ",
+                             provider->string,
+                             " (",
+                             language,
+                             ") provides, and that runs inside the application, where no other layer can import from "
+                             "it"};
+    const char *fix_parts[5] = {"enable a provider of ", capability, " written in another language than ", language,
+                                ", or disable "};
+    char *fix = runtime_cache_text(fix_parts, 5);
+    const char *whole_parts[2] = {fix, consumer->string};
+    char *whole = fix == NULL ? NULL : runtime_cache_text(whole_parts, 2);
+    cJSON *refusal = whole == NULL ? NULL : runtime_cache_refusal(parts, 10, whole);
+    spisor_memory_release(whole);
+    spisor_memory_release(fix);
+    return refusal;
+}
+
+/** The provider of capability written in language when nothing written in another provides it; NULL otherwise. */
+static const cJSON *only_provider_in(const cJSON *described, const char *capability, const char *language) {
+    const cJSON *plugin;
+    const cJSON *only = NULL;
+    cJSON_ArrayForEach(plugin, described) {
+        if (runtime_json_text(plugin, "language") == NULL || !provides(plugin, capability)) {
+            continue;
+        }
+        if (!is_written_in(plugin, language)) {
+            return NULL;
+        }
+        only = only == NULL ? plugin : only;
+    }
+    return only;
+}
+
+/** Whether consumer needs a plugin written in inside, *capability and *provider then what it needs of which. */
+static int needs_inside(const cJSON *described, const cJSON *consumer, const char *inside, const char **capability,
+                        const cJSON **provider) {
+    const cJSON *consumed;
+    if (runtime_json_text(consumer, "language") == NULL || is_written_in(consumer, inside)) {
+        return 0;
+    }
+    cJSON_ArrayForEach(consumed, cJSON_GetObjectItemCaseSensitive(consumer, "consumes")) {
+        *capability = cJSON_GetStringValue(consumed);
+        *provider = *capability == NULL ? NULL : only_provider_in(described, *capability, inside);
+        if (*provider != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int runtime_needs_plugin_inside(const cJSON *described, const char *language, const char *inside, cJSON **refusal) {
+    const cJSON *consumer;
+    cJSON_ArrayForEach(consumer, described) {
+        const char *capability = NULL;
+        const cJSON *provider = NULL;
+        if (is_written_in(consumer, language) && needs_inside(described, consumer, inside, &capability, &provider)) {
+            *refusal = inside_refusal(consumer, capability, provider);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+cJSON *runtime_layers_needing_inside(const cJSON *described, const char *inside) {
+    cJSON *layers = cJSON_CreateObject();
+    const cJSON *consumer;
+    cJSON_ArrayForEach(consumer, described) {
+        const char *language = runtime_json_text(consumer, "language");
+        const char *capability = NULL;
+        const cJSON *provider = NULL;
+        if (layers != NULL && needs_inside(described, consumer, inside, &capability, &provider) &&
+            cJSON_GetObjectItemCaseSensitive(layers, language) == NULL &&
+            cJSON_AddTrueToObject(layers, language) == NULL) {
+            cJSON_Delete(layers);
+            layers = NULL;
+        }
+    }
+    return layers;
+}
+
 static const char *edge_text(const cJSON *edge, const char *member) {
     return runtime_json_text(edge, member);
 }
@@ -246,14 +333,13 @@ cJSON *runtime_uncrossed_refusal(const char *consumer, const char *language, con
                              provider->string,
                              " (",
                              runtime_json_text(provider, "language"),
-                             in_process ? ") provides, and an in-process start runs the front door's layer alone inside "
-                                          "its application, with no other layer of the session started for it to "
-                                          "import from"
+                             in_process ? ") provides, and no session of the loader's layers runs for the front door "
+                                          "inside its application to import from"
                                         : ") provides, and a start that runs one layer alone carries no call between "
                                           "layers"};
     const char *fix_parts[5] = {"enable a provider of ", capability,
                                 " written in the consumer's language, or disable ", consumer,
-                                in_process ? ", or start the loader with spisor-host launch, whose layers cross" : ""};
+                                in_process ? ", or start the application again, whose entry forms the session" : ""};
     char *fix = runtime_cache_text(fix_parts, 5);
     cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 10, fix);
     spisor_memory_release(fix);

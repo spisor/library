@@ -5,6 +5,7 @@
 
 #include "allocation.h"
 #include "cache_refusal.h"
+#include "config.h"
 #include "file_times.h"
 #include "host_holds.h"
 #include "host_start.h"
@@ -34,6 +35,10 @@
 #define ANSWER_MILLISECONDS (10 * 60 * 1000.0)
 /** How long it waits at all, as clients that connect anew for each request and never pause would keep it out for ever. */
 #define PAUSE_MILLISECONDS (20 * 60 * 1000.0)
+/** How long a front door that could not read its settings waits before it is started again. */
+#define SETTINGS_PAUSE_MILLISECONDS 2000.0
+/** What `said` keeps besides languages; no language has a space. */
+#define UNREAD_SETTINGS "unread settings"
 #define GIVEN_UP_FIX "close the application and start it again"
 
 static const char *language_of(const cJSON *layer) {
@@ -227,8 +232,8 @@ static void compare_published(launch_session *session, cJSON *published) {
 
 /** With the lock held, starts the front door again and whatever of the rest is due, lock then given up; 1 once whole. */
 static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **refusal) {
-    renew_layers(session);
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
+    session->waited_out = 0;
     int formed = host_join_layers(session, session->holder, refusal) && host_form_layers(session, deadline, refusal);
     spisor_unlock(lock);
     cJSON *published = formed ? host_await_session(session, 0, deadline, refusal) : NULL;
@@ -239,15 +244,41 @@ static int start_front_door(launch_session *session, spisor_lock *lock, cJSON **
     if (joined) {
         cJSON_Delete(session->refusal);
         session->refusal = NULL;
-    } else if (!host_is_stopping(session) && runtime_clock_milliseconds() >= deadline) {
+        cJSON_DeleteItemFromObjectCaseSensitive(session->said, UNREAD_SETTINGS);
+    } else if (!host_is_stopping(session) && session->waited_out) {
         end_unready_front_door(session);
     }
     return joined;
 }
 
 /**
+ * Whether the front door last seen as look refused to start as the settings cannot be read, which the user is told once
+ * until it runs again; -1 when memory runs out.
+ */
+static int waits_for_settings(const launch_session *session, const runtime_layer_look *look) {
+    cJSON *unread = NULL;
+    if (runtime_json_text(look->record, "refused") == NULL) {
+        return 0;
+    }
+    cJSON *settings = runtime_sure_ecosystem_settings(session->home, session->context->portable, &unread);
+    int waits = unread != NULL;
+    if (waits && cJSON_GetObjectItemCaseSensitive(session->said, UNREAD_SETTINGS) == NULL &&
+        cJSON_AddTrueToObject(session->said, UNREAD_SETTINGS) != NULL) {
+        const char *parts[2] = {" cannot start again yet: ", runtime_json_text(unread, "message")};
+        char *what = runtime_cache_text(parts, 2);
+        tell_about_layer(session, what == NULL ? parts[0] : what, runtime_json_text(unread, "fix"));
+        spisor_memory_release(what);
+    }
+    int out_of_memory = settings == NULL && unread == NULL;
+    cJSON_Delete(settings);
+    cJSON_Delete(unread);
+    return out_of_memory ? -1 : waits;
+}
+
+/**
  * Notes that the front door ended, unless another layer's end is why: 1 when it is due to be started, 0 when its pause
- * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0.
+ * is not over, -1 once it ended too often, *ends then how often, or when memory runs out, *ends then 0. One that waits
+ * for settings that can be read has not ended.
  */
 static int is_front_door_due(const launch_session *session, cJSON *wire, const runtime_layer_look *look, int crashed,
                              int *ends) {
@@ -256,6 +287,11 @@ static int is_front_door_due(const launch_session *session, cJSON *wire, const r
     double now = runtime_clock_milliseconds();
     double due = runtime_repair_time(wire, language, "due");
     *ends = 0;
+    int waits = isnan(due) && crashed ? waits_for_settings(session, look) : 0;
+    if (waits != 0) {
+        due = now + host_wait_of(SETTINGS_PAUSE_MILLISECONDS);
+        return waits > 0 && runtime_set_repair_time(wire, language, "due", due) ? 0 : -1;
+    }
     if (isnan(due) && crashed) {
         *ends = host_note_end(session, wire, front, look);
         due = now + host_wait_of(runtime_repair_pause(*ends));
@@ -266,9 +302,15 @@ static int is_front_door_due(const launch_session *session, cJSON *wire, const r
     return isnan(due) || now >= due;
 }
 
-/** Notes what became of the other layers and writes it, for the front door about to start; 0 as host_note_with_front. */
+/**
+ * Notes what became of the other layers as they are installed now, and writes it, for the front door about to start; 0 as
+ * host_note_with_front.
+ *
+ * @implNote One this launch never knew may stand as left out, which another window noted that is closed by now.
+ */
 static int note_others(launch_session *session, cJSON *wire, cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
+    renew_layers(session);
     int noted = runtime_set_layer_back(wire, language_of(front_of(session)), 0);
     for (const cJSON *layer = front_of(session)->next; noted && layer != NULL; layer = layer->next) {
         noted = host_note_with_front(session, wire, layer, refusal);
@@ -559,6 +601,28 @@ static void hold_what_is_unheld(launch_session *session) {
     }
 }
 
+static void hold_on(const launch_session *session, const char *identity) {
+    const char *state = session->context->state;
+    double pid = 0;
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    if (!runtime_is_held_by(state, identity, session->application)) {
+        runtime_processes_join(state, identity, session->application, &pid, &out_of_memory, &refusal);
+    }
+    cJSON_Delete(refusal);
+}
+
+/** Holds again for the application what another keeper of it let go of as that one closed. */
+static void hold_on_for_application(const launch_session *session) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, session->starts) {
+        hold_on(session, each->string);
+    }
+    cJSON_ArrayForEach(each, session->layers) {
+        hold_on(session, host_layer_identity(each));
+    }
+}
+
 void host_watch_session(launch_session *session) {
     session_state found = {0, 0};
     if (!session->watched) {
@@ -583,6 +647,9 @@ void host_watch_session(launch_session *session) {
     session->repairing = session->repairing && !session->gave_up;
     if (session->is_unheld && !session->repairing && !session->gave_up) {
         hold_what_is_unheld(session);
+    }
+    if (session->application != 0 && !session->gave_up) {
+        hold_on_for_application(session);
     }
     say_what_changed(session);
 }

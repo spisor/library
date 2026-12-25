@@ -20,7 +20,7 @@
  * took, and answers their typed answer written back as that JSON, so a case reads as data and checks as text.
  *
  * A request holds `home`, `plugin`, `portable`, `names`, `config`, `settings` (each declaration under its key as
- * {type?, layer?, choices?, shape?}), `places` ({secretsFile, forceFileStore}), `access` (the manifest's list), `key`,
+ * {type?, layer?, choices?, shape?, remembered?}), `places` ({secretsFile, forceFileStore}), `access` (the manifest's list), `key`,
  * `value` and `layer`. A layer named neither
  * "application" nor "portable" crosses as a layer no runtime_settings_layer has. An answer is {"values"} for all,
  * {"value"} or {} (NONE) for get, {"previous"?, "secret"?} for set, and {"message", "fix"} for a refusal.
@@ -100,6 +100,7 @@ static inline void config_fixture_declarations(const cJSON *request, typed_reque
         const spisor_value *tree = spisor_value_member(declared, declaration->string, strlen(declaration->string));
         entry->choices = spisor_value_member(tree, "choices", 7);
         entry->shape = spisor_value_member(tree, "shape", 5);
+        entry->remembered = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "remembered"));
     }
 }
 

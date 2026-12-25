@@ -1,7 +1,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_hint.h"
+#include "install_run.h"
 #include "allocation.h"
 #include "boot_resolve.h"
 #include "cache_refusal.h"
@@ -20,6 +22,24 @@ static cJSON *no_rollback(const char *item) {
     cJSON *refusal = fix == NULL ? NULL : runtime_cache_refusal(parts, 3, fix);
     spisor_memory_release(fix);
     return refusal;
+}
+
+/**
+ * Whether item is a host of the set and not a plugin: spisor-host, the target itself or one the set boots; -1 out of
+ * memory.
+ */
+static int is_host(const runtime_updates_target *target, const char *item) {
+    int out_of_memory = 0;
+    cJSON *hint = runtime_read_boot_hint(target->cache, item, &out_of_memory);
+    int host = strcmp(item, RUNTIME_ECOSYSTEM_HOST_ID) == 0 || strcmp(item, target->host_id) == 0 || hint != NULL;
+    cJSON_Delete(hint);
+    return out_of_memory ? -1 : host;
+}
+
+static cJSON *host_alone(const char *item) {
+    const char *parts[2] = {item, " is a host, which is only taken back with its whole set"};
+    return runtime_cache_refusal(parts, 2,
+                                 "close every window, then install again from the catalog that set came from");
 }
 
 static cJSON *not_intact(const char *item, const char *version) {
@@ -110,8 +130,8 @@ static int prepare_rollback(const rollback_call *request, const runtime_host_ref
 }
 
 /**
- * Records `rolled` over what the host recorded, then switches item's boot hint to version, writing back what it
- * recorded before when the hint cannot be switched: the answer, or NULL with *refusal set, or NULL out of memory.
+ * Records `rolled` over what the host recorded, then has the active set hold item at version, writing back
+ * what it recorded before when that cannot be written: the answer, or NULL with *refusal set, or NULL out of memory.
  *
  * @implNote The answer, the consumer's copy of it and the undo's text are all built before the references are
  * recorded, so memory running out never follows a rollback that stands, and a retry never rolls back twice.
@@ -131,13 +151,14 @@ static cJSON *record_rollback(const rollback_call *request, const char *item, co
         cJSON_Delete(answer);
         answer = NULL;
     } else {
-        spisor_status hinted = runtime_hint_host_version(request->target->cache, item, version);
-        if (hinted != SPISOR_OK) {
+        spisor_status activated = runtime_activate_bundle(request->target->cache, item, version);
+        if (activated != SPISOR_OK) {
             cJSON_Delete(answer);
             answer = NULL;
         }
-        if (hinted != SPISOR_OK && runtime_write_references_draft(&undo) && hinted == SPISOR_REFUSED) {
-            const char *parts[3] = {"the boot hint of ", item, " could not be written under the cache"};
+        if (activated != SPISOR_OK && runtime_write_references_draft(&undo) && activated == SPISOR_REFUSED) {
+            const char *parts[3] = {"the record of what is in use could not be written to hold ", item,
+                                    " at that version"};
             *refusal = runtime_updates_unrecorded(runtime_cache_text(parts, 3));
         }
     }
@@ -185,6 +206,11 @@ cJSON *runtime_updates_rollback(const runtime_updates_target *target, const char
     if (item == NULL || item[0] == 0) {
         const char *parts[1] = {"the call carries no item"};
         *refusal = runtime_cache_refusal(parts, 1, "pass item, the id of the bundle to roll back");
+        return NULL;
+    }
+    int host = is_host(target, item);
+    if (host != 0) {
+        *refusal = host == 1 ? host_alone(item) : NULL;
         return NULL;
     }
     char *kept = kept_version(&call, item, &out_of_memory);

@@ -149,12 +149,22 @@ static cJSON *exit_answer(int exit_now) {
     return answer;
 }
 
+/** An exit whose reason is that another process is the host by now. */
+static cJSON *replaced_answer(void) {
+    cJSON *answer = exit_answer(1);
+    if (answer != NULL && cJSON_AddTrueToObject(answer, "replaced") == NULL) {
+        cJSON_Delete(answer);
+        return NULL;
+    }
+    return answer;
+}
+
 static cJSON *prune_step(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
     const runtime_processes_prune_request *request = context;
     double now = *request->now;
     if (!isnan(record->pid) && record->pid != request->self &&
         runtime_is_stamp_fresh(record->pid, record->alive_at, record->check_milliseconds, now)) {
-        return exit_answer(1);
+        return replaced_answer();
     }
     runtime_keep_live_holders(record, NAN);
     int unheld = record->count == 0 && !request->needed;

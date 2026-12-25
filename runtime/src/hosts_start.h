@@ -15,12 +15,13 @@
 #define RUNTIME_UPDATE_CHECK_MILLISECONDS 3600000.0
 
 /**
- * What hosts.start starts: the host host_id in environment, an object of variable names to values, beside the
- * language layer's bundle and the libraries it loaded, an object of library id to version; session is not 0 for
- * the application's session host, and in_process not 0 for a session host that serves the process it runs in alone,
- * whose refusal is never published to the loader's ready record, since a launch waiting on that record waits on
- * another process; layer_language is the language whose plugins the start plans, and action_plugin the plugin an
- * ACTION start runs an action of, NULL for any other start.
+ * What hosts.start starts: the host host_id in environment, an object of variable names to values, beside the language
+ * layer's bundle and the libraries it loaded, an object of library id to version; session is not 0 for the
+ * application's session host, and in_process not 0 for a session host that serves the process it runs in alone, whose
+ * refusal is never published to the loader's ready record, since a launch waiting on that record waits on another
+ * process; anchored is not 0 for the start of an anchor, which stands in the session for a front door that runs inside
+ * its application and so starts none of the plugins planned for it; layer_language is the language whose plugins the
+ * start plans, and action_plugin the plugin an ACTION start runs an action of, NULL for any other start.
  */
 typedef struct runtime_hosts_start_request {
     const cJSON *environment;
@@ -32,6 +33,7 @@ typedef struct runtime_hosts_start_request {
     int in_process;
     const char *layer_language;
     const char *action_plugin;
+    int anchored;
 } runtime_hosts_start_request;
 
 /**
@@ -60,8 +62,8 @@ typedef struct runtime_hosts_start_request {
  * runs updates.check. noColor is whether environment asks for no colour, as runtime_environment_asks_no_color answers
  * it. A refused session start publishes its refusal to the ready record of runId, or of hostId before runId is known,
  * as processes.ready does, once its places have resolved. An answer that cannot be built removes the run record its
- * plan wrote. The plan of a SERVE session start that is not in-process carries `crossings` when its layer crosses into
- * others, as runtime_add_session_crossings adds them.
+ * plan wrote. The plan of a SERVE session start carries `crossings` when its layer crosses into others, as
+ * runtime_add_session_crossings adds them, for an in-process one only once a session was formed for it to join.
  */
 cJSON *runtime_hosts_start(const runtime_hosts_start_request *request, cJSON **refusal);
 

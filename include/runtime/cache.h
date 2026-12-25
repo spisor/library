@@ -5,7 +5,7 @@
  * @file
  * runtime's `cache` service: the bundle and library versions installed in the cache place, each in a folder of its
  * own, cache/bundles/<id>/<version>/ or cache/libraries/<id>/<version>/<platform>/, complete once its marker
- * .installed.json is written. A size-prefixed struct is read only up to its `size`. Text the caller hands in is
+ * .stored.json is written. A size-prefixed struct is read only up to its `size`. Text the caller hands in is
  * NUL-terminated UTF-8 borrowed for the call; what an answer or a refusal points at is the provider's until the release
  * for its kind. A place or a folder is a directory's path, and a platform is a key such as linux-x64, this
  * machine's for NULL.

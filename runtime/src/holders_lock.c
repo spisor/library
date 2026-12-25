@@ -38,13 +38,16 @@
 #define LONGEST_WAIT_MILLISECONDS (3.0 * STALE_LOCK_MILLISECONDS)
 
 #define TOKEN_CAPACITY 64
+/** How often in a row linking a lock that was not seen may fail before the file system is taken to know no links. */
+#define LINKS_BEFORE_NONE 5
 
 /**
- * The lock's token, with the lock and its stale name prepared at lock time, so neither unlocking nor moving a stale
- * lock aside and back allocates (prepared_undo.h).
+ * The lock's token and the name `own` of the file that is linked as the lock, with the lock and its stale name
+ * prepared at lock time, so neither unlocking nor moving a stale lock aside and back allocates (prepared_undo.h).
  */
 struct runtime_holders_guard {
     char *token;
+    spisor_prepared_path own;
     spisor_prepared_path lock;
     spisor_prepared_path stale;
 };
@@ -122,17 +125,20 @@ static void remove_stale_lock(const runtime_holders_guard *guard, const char *ju
 }
 
 static void release_guard(runtime_holders_guard *guard) {
+    spisor_release_prepared_path(&guard->own);
     spisor_release_prepared_path(&guard->lock);
     spisor_release_prepared_path(&guard->stale);
     spisor_memory_release(guard->token);
     spisor_memory_release(guard);
 }
 
-static spisor_status prepare_stale_name(const char *path, runtime_holders_guard *guard) {
-    const char *parts[4] = {path, ".", guard->token, ".stale"};
-    char *stale = runtime_cache_text(parts, 4);
-    spisor_status prepared = stale == NULL ? SPISOR_OUT_OF_MEMORY : spisor_prepare_path(stale, &guard->stale);
-    spisor_memory_release(stale);
+/** Prepares the name beside path that the guard's token and ending give, no other taker's. */
+static spisor_status prepare_beside(const char *path, const runtime_holders_guard *guard, const char *ending,
+                                    spisor_prepared_path *beside) {
+    const char *parts[4] = {path, ".", guard->token, ending};
+    char *name = runtime_cache_text(parts, 4);
+    spisor_status prepared = name == NULL ? SPISOR_OUT_OF_MEMORY : spisor_prepare_path(name, beside);
+    spisor_memory_release(name);
     return prepared;
 }
 
@@ -147,7 +153,10 @@ static runtime_holders_guard *guard_of(const char *path, char *token, spisor_sta
     guard->token = token;
     *status = spisor_prepare_path(path, &guard->lock);
     if (*status == SPISOR_OK) {
-        *status = prepare_stale_name(path, guard);
+        *status = prepare_beside(path, guard, ".stale", &guard->stale);
+    }
+    if (*status == SPISOR_OK) {
+        *status = prepare_beside(path, guard, ".new", &guard->own);
     }
     if (*status != SPISOR_OK) {
         release_guard(guard);
@@ -176,6 +185,62 @@ static spisor_status refused_creating(runtime_entry_outcome created, const char 
     return created == RUNTIME_ENTRY_EXISTS ? hopelessness(path, started) : SPISOR_REFUSED;
 }
 
+static runtime_entry_outcome write_token(const char *path, const char *token) {
+    return runtime_create_new_file(path, (const uint8_t *)token, strlen(token), 0);
+}
+
+/**
+ * Has a file with the guard's token stand as the lock, never replacing one there, *unlinked counting how often in a row
+ * that failed although no lock was seen.
+ *
+ * @implNote Linked whole rather than created and then written: a process ended in between would leave an empty lock,
+ * which names nobody, so everyone would wait until it is old. A file system without links leaves no other way. The
+ * file is written anew each time, as its age becomes the lock's.
+ */
+static runtime_entry_outcome place_lock(const runtime_holders_guard *guard, const char *path, int *unlinked) {
+    runtime_entry_kind found = runtime_probe_entry(path);
+    if (found != RUNTIME_ENTRY_MISSING) {
+        *unlinked = 0;
+        return found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_EXISTS;
+    }
+    runtime_entry_outcome written = write_token(guard->own.path, guard->token);
+    if (written != RUNTIME_ENTRY_DONE) {
+        return written == RUNTIME_ENTRY_OUT_OF_MEMORY ? written : RUNTIME_ENTRY_FAILED;
+    }
+    int linked = spisor_link_prepared_file(&guard->own, &guard->lock);
+    spisor_remove_prepared_file(&guard->own);
+    if (linked) {
+        return RUNTIME_ENTRY_DONE;
+    }
+    return ++*unlinked < LINKS_BEFORE_NONE ? RUNTIME_ENTRY_EXISTS : write_token(path, guard->token);
+}
+
+/** Waits for the lock at path and places the guard's there; as runtime_lock_holders answers. */
+static spisor_status wait_for_lock(const runtime_holders_guard *guard, const char *path, double now) {
+    double started = runtime_now_milliseconds();
+    int unlinked = 0;
+    for (;;) {
+        runtime_entry_outcome placed = place_lock(guard, path, &unlinked);
+        spisor_status refused = placed == RUNTIME_ENTRY_DONE ? SPISOR_OK : refused_creating(placed, path, started);
+        if (placed == RUNTIME_ENTRY_DONE || refused != SPISOR_OK) {
+            return refused;
+        }
+        int out_of_memory = 0;
+        char *held = read_lock(path, &out_of_memory);
+        if (out_of_memory) {
+            return SPISOR_OUT_OF_MEMORY;
+        }
+        int stale = held != NULL && is_stale(path, held, now + (runtime_now_milliseconds() - started));
+        if (stale) {
+            remove_stale_lock(guard, held);
+        }
+        spisor_memory_release(held);
+        if (!stale && unlinked == 0) {
+            runtime_pause_milliseconds(LOCK_RETRY_MILLISECONDS);
+        }
+    }
+}
+
 /** @implNote The guard is made before the lock file, so memory running out never leaves a lock nobody holds. */
 spisor_status runtime_lock_holders(const char *path, double now, runtime_holders_guard **guard) {
     *guard = NULL;
@@ -185,33 +250,13 @@ spisor_status runtime_lock_holders(const char *path, double now, runtime_holders
     if (made == NULL) {
         return prepared;
     }
-    double started = runtime_now_milliseconds();
-    for (;;) {
-        runtime_entry_outcome created = runtime_create_new_file(path, (const uint8_t *)token, strlen(token), 0);
-        if (created == RUNTIME_ENTRY_DONE) {
-            *guard = made;
-            return SPISOR_OK;
-        }
-        spisor_status refused = refused_creating(created, path, started);
-        if (refused != SPISOR_OK) {
-            release_guard(made);
-            return refused;
-        }
-        int out_of_memory = 0;
-        char *held = read_lock(path, &out_of_memory);
-        if (out_of_memory) {
-            release_guard(made);
-            return SPISOR_OUT_OF_MEMORY;
-        }
-        int stale = held != NULL && is_stale(path, held, now + (runtime_now_milliseconds() - started));
-        if (stale) {
-            remove_stale_lock(made, held);
-        }
-        spisor_memory_release(held);
-        if (!stale) {
-            runtime_pause_milliseconds(LOCK_RETRY_MILLISECONDS);
-        }
+    spisor_status locked = wait_for_lock(made, path, now);
+    if (locked != SPISOR_OK) {
+        release_guard(made);
+        return locked;
     }
+    *guard = made;
+    return SPISOR_OK;
 }
 
 void runtime_unlock_holders(runtime_holders_guard *guard) {

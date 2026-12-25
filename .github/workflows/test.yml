@@ -9,6 +9,7 @@ jobs:
   test:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
+      timeout_minutes: 100
       toolchains: cmake
       runners: '["windows-latest","macos-15-intel"]'
       cmake_configure: '-S . -B build'
@@ -35,6 +36,7 @@ jobs:
   release:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
+      timeout_minutes: 100
       toolchains: 'cmake node gradle'
       runners: '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]'
       node_version: '24'

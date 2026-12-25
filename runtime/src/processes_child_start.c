@@ -16,6 +16,7 @@
 #include "json_service.h"
 #include "places.h"
 #include "process_run.h"
+#include "ready_entries.h"
 #include "ready_inputs.h"
 #include "registry.h"
 #include "run_result.h"
@@ -73,6 +74,9 @@ static void free_given(given_input *given) {
 static int take_secrets(const runtime_child_action_request *request, const cJSON *description, cJSON *input,
                         given_input *given, cJSON **refusal) {
     int out_of_memory = 0;
+    if (description != NULL && !runtime_fill_from_entry(description, request->action, input, refusal)) {
+        return 0;
+    }
     if (description != NULL) {
         *refusal = runtime_missing_input_refusal(description, request->action, input, 1, &out_of_memory);
     }
@@ -268,13 +272,15 @@ static cJSON *run_given(const cJSON *layer, const char *result, const given_inpu
     return answer;
 }
 
-static int did_fail(const cJSON *answer) {
-    return answer == NULL || cJSON_HasObjectItem(answer, "failure");
+/** Whether the run did what it was started for: one that ends with a question is run again once that was answered. */
+static int is_done(const cJSON *answer) {
+    return answer != NULL && !cJSON_HasObjectItem(answer, "failure") &&
+           !runtime_is_question(cJSON_GetObjectItemCaseSensitive(answer, "result"));
 }
 
 static runtime_action_change change_of(const runtime_child_action_request *request, const given_input *given) {
     runtime_action_change change = {request->environment, request->loader_id, given->description, request->action,
-                                    given->input, request->approved_reach};
+                                    given->input, request->approved_reach, NULL};
     return change;
 }
 
@@ -298,7 +304,7 @@ cJSON *runtime_processes_action_reach(const runtime_child_action_request *reques
     return answer;
 }
 
-/** run_given once the setting the action declares was changed, a change it added taken back when the run failed. */
+/** run_given once the setting the action declares was changed, a change it added taken back unless the run is done. */
 static cJSON *run_changing(const runtime_child_action_request *request, const cJSON *layer, const char *result,
                            const given_input *given, cJSON **refusal) {
     runtime_action_change change = change_of(request, given);
@@ -306,9 +312,7 @@ static cJSON *run_changing(const runtime_child_action_request *request, const cJ
         return NULL;
     }
     cJSON *answer = run_given(layer, result, given, request->cancel, refusal);
-    if (did_fail(answer)) {
-        runtime_undo_action_change(&change);
-    }
+    runtime_end_action_change(&change, is_done(answer));
     return answer;
 }
 

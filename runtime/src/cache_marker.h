@@ -5,7 +5,16 @@
 #include "spisor/status.h"
 
 /** The file an install writes last, so its presence means every file it names was stored and verified. */
-#define RUNTIME_INSTALL_MARKER ".installed.json"
+#define RUNTIME_INSTALL_MARKER ".stored.json"
+
+/**
+ * The marker spisor-host's version holds beside its own, and every version installed by a spisor-host before 0.2.0.
+ *
+ * @implNote A spisor-boot that is placed is never replaced, and one from before looks for this file before it starts
+ * spisor-host. The other items go without it, so a spisor-host from before does not see, and never runs, what an install
+ * stores while it is still the one in use.
+ */
+#define RUNTIME_BOOTED_MARKER ".installed.json"
 
 /** What a check of a version's folder found. */
 typedef enum runtime_cache_presence {
@@ -13,6 +22,22 @@ typedef enum runtime_cache_presence {
     RUNTIME_CACHE_PRESENT = 1,
     RUNTIME_CACHE_PRESENCE_OUT_OF_MEMORY = 2
 } runtime_cache_presence;
+
+/** {<file>: <SHA-256>} as directory's completion marker names them; NULL for no readable marker, or out of memory. */
+cJSON *runtime_cache_marked_hashes(const char *directory, int *out_of_memory);
+
+/** runtime_cache_marked_hashes, or what a RUNTIME_BOOTED_MARKER alone names of a version installed before 0.2.0. */
+cJSON *runtime_cache_installed_hashes(const char *directory, int *out_of_memory);
+
+/**
+ * Whether version of the bundle id, installed in cache, counts as such from now on: one that a spisor-host before
+ * 0.2.0 stored gets this one's marker too. 0 also when it is not installed, and with *out_of_memory set when memory
+ * runs out.
+ */
+int runtime_cache_take_over(const char *cache, const char *id, const char *version, int *out_of_memory);
+
+/** Whether key names one of the markers in any case, as Windows and macOS take .STORED.json for the same file. */
+int runtime_cache_is_marker_key(const char *key);
 
 /** Whether directory holds a readable completion marker, without re-hashing the files it names. */
 runtime_cache_presence runtime_cache_has_marker(const char *directory);
@@ -35,6 +60,9 @@ runtime_cache_presence runtime_cache_has_files(const char *directory);
  * cache holds the marker it just wrote, a marker already holding these bytes is accepted.
  */
 spisor_status runtime_cache_write_marker(const char *directory, const cJSON *hashes, const cJSON *sizes);
+
+/** runtime_cache_write_marker's text as the RUNTIME_BOOTED_MARKER, which spisor-host's version alone gets, first. */
+spisor_status runtime_cache_write_booted_marker(const char *directory, const cJSON *hashes, const cJSON *sizes);
 
 /**
  * Whether the version in directory finished installing and every file still has its recorded hash:

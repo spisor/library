@@ -4,11 +4,13 @@
 #include "spisor/allocation.h"
 #include "install_fixture.h"
 
+#include "active_set.h"
 #include "cache.h"
 #include "child_process.h"
 #include "file_times.h"
 #include "known_process.h"
 #include "process_alive.h"
+#include "recorded_hints.h"
 #include "registry.h"
 #include "registry_call.h"
 #include "pause.h"
@@ -751,15 +753,22 @@ static inline void sweep(const host_world *world) {
     cJSON_Delete(swept.tree);
 }
 
-/** Puts version 2.0.0 of the loader in the cache and schedules it, as an update check would. */
-static inline void schedule_second_loader(host_world *world) {
+/** Has the active set hold what the cache holds as id at version. */
+static inline void hold_in_set(host_world *world, const char *id, const char *version) {
+    int out_of_memory = 0;
+    cJSON *set = recorded_set(world->base.cache);
+    CHECK(runtime_put_active_bundle(set, world->base.cache, id, version, &out_of_memory));
+    write_recorded_set(world->base.cache, set);
+    cJSON_Delete(set);
+}
+
+/** Puts version 2.0.0 of the loader in use, as an install leaves it before it registers the loader again. */
+static inline void use_second_loader(host_world *world) {
     char *bundles = runtime_joined(world->base.cache, "bundles/" LOADER_ID);
     char *first = runtime_joined(bundles, "1.0.0");
     char *second = runtime_joined(bundles, "2.0.0");
     copy_tree(first, second);
-    set_portable(&world->base, "plugins." LOADER_ID ".pin", cJSON_CreateString("2.0.0"));
-    write_in(world->base.state, "bundles/" LOADER_ID ".json",
-             "{\"run\": {\"" LOADER_ID "\": \"1.0.0\"}, \"next\": {\"" LOADER_ID "\": \"2.0.0\"}}");
+    hold_in_set(world, LOADER_ID, "2.0.0");
     spisor_memory_release(second);
     spisor_memory_release(first);
     spisor_memory_release(bundles);

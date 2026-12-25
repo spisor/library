@@ -85,6 +85,8 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
     int out_of_memory = 0;
     cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
     layer->pid = running_pid(holders);
+    layer->started = runtime_number_or_nan(holders, "processStart");
+    layer->since = runtime_number_or_nan(holders, "aliveAt");
     layer->record = out_of_memory || isnan(layer->pid) ? NULL : runtime_read_ready_record(state, identity, &out_of_memory);
     cJSON_Delete(holders);
     if (layer->record != NULL && runtime_number_or_nan(layer->record, "pid") != layer->pid) {
@@ -97,22 +99,37 @@ int runtime_read_session_layer(const char *state, const char *identity, runtime_
     return !out_of_memory;
 }
 
-int runtime_is_held_by_others(const char *state, const char *identity, double holder) {
+/** The layer of identity with those of its holders that still run, but for without; 0 when memory runs out. */
+static int read_running_holders(const char *state, const char *identity, double without,
+                                runtime_holders_record *record) {
     int out_of_memory = 0;
     cJSON *holders = read_process_file(state, identity, RUNTIME_JSON_EXTENSION, &out_of_memory);
-    const cJSON *each;
-    int held = 0;
-    cJSON_ArrayForEach(each, cJSON_GetObjectItemCaseSensitive(holders, "holders")) {
-        held = held || (cJSON_IsNumber(each) && each->valuedouble != holder && runtime_process_is_alive(each->valuedouble));
-    }
+    int read = runtime_holders_of(holders, record) && !out_of_memory;
     cJSON_Delete(holders);
-    return out_of_memory ? -1 : held;
+    runtime_keep_live_holders(record, without);
+    return read;
+}
+
+int runtime_is_held_by_others(const char *state, const char *identity, double holder) {
+    runtime_holders_record record;
+    int held = read_running_holders(state, identity, holder, &record) ? record.count > 0 : -1;
+    runtime_free_holders(&record);
+    return held;
+}
+
+int runtime_is_held_by(const char *state, const char *identity, double holder) {
+    runtime_holders_record record;
+    int held = !read_running_holders(state, identity, NAN, &record) || isnan(record.pid);
+    for (size_t index = 0; index < record.count; index++) {
+        held = held || record.holders[index] == holder;
+    }
+    runtime_free_holders(&record);
+    return held;
 }
 
 void runtime_free_session_layer(runtime_session_layer *layer) {
     cJSON_Delete(layer->record);
-    layer->record = NULL;
-    layer->pid = NAN;
+    *layer = (runtime_session_layer){NAN, NULL, NAN, NAN};
 }
 
 const cJSON *runtime_layer_session(const runtime_session_layer *layer) {

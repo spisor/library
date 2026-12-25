@@ -230,6 +230,11 @@ int runtime_is_process(double pid, double started) {
     return started > 0 && runtime_process_start(pid) == started;
 }
 
+int runtime_may_be_process(double pid, double started) {
+    double now = runtime_process_start(pid);
+    return runtime_process_is_alive(pid) && (!(started > 0) || now == 0 || now == started);
+}
+
 int runtime_end_process(double pid, double started) {
     return started > 0 && is_process_id(pid) && pid <= LARGEST_USABLE_ID && end_process(pid, started);
 }

@@ -1,6 +1,7 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
 #include "install_call.h"
+#include "recorded_hints.h"
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -102,7 +103,7 @@ static void pack_archive_as(runtime_fixture *fixture, const char *executable_con
 
 /** typescript-host 1.0.0 installed and hinted under cache, its host.json pinning Node pinned at url with sha256. */
 static void install_pin_of(const char *cache, const char *pinned, const char *url, const char *sha256) {
-    write_in(cache, "hosts/typescript-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(cache, "typescript-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
     char *manifest = typescript_host_json(pinned, MINIMUM, url, sha256);
     write_in(cache, "bundles/typescript-host/1.0.0/host.json", manifest);
     spisor_memory_release(manifest);
@@ -377,7 +378,7 @@ static void refuses_a_pinned_version_of_two_numbers(void) {
 static void refuses_a_hinted_typescript_host_version_outside_its_bundles(void) {
     install_base base;
     start_install_base(&base, "runtime", "hint-escapes");
-    write_in(base.cache, "hosts/typescript-host.json", "{\"libraries\":{},\"host\":\"../../escaped\"}");
+    record_hint(base.cache, "typescript-host", "{\"libraries\":{},\"host\":\"../../escaped\"}");
     write_in(base.cache, "escaped/host.json",
              "{\"node\": {\"pinned\": \"1.2.3\", \"minimum\": \"22.18.0\", \"builds\": {}}}");
     catalog_answer answer = acquire_on(&base, base.path);
@@ -401,7 +402,7 @@ static void refuses_a_cache_with_no_typescript_host_to_read_the_pin_from(void) {
 static void refuses_a_typescript_host_whose_host_json_pins_no_node(void) {
     install_base base;
     start_install_base(&base, "runtime", "no-pin");
-    write_in(base.cache, "hosts/typescript-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "typescript-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
     write_in(base.cache, "bundles/typescript-host/1.0.0/host.json", "{\"id\": \"typescript-host\", \"runtime\": \"javascript\"}");
     catalog_answer answer = acquire_on(&base, base.path);
     expect_cache_refusal_refused(answer, "no installed item started on JavaScript carries a Node pin",
@@ -416,12 +417,12 @@ static void refuses_two_installed_javascript_items_that_pin_different_nodes_nami
     install_base base;
     start_install_base(&base, "runtime", "two-pins");
     install_pin_of(base.cache, "1.2.3", "file:///nowhere/a.zip", "0000000000000000000000000000000000000000000000000000000000000000");
-    write_in(base.cache, "hosts/other-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "other-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
     char *manifest = typescript_host_json("1.2.4", MINIMUM, "file:///nowhere/b.zip", "0000000000000000000000000000000000000000000000000000000000000000");
     write_in(base.cache, "bundles/other-host/1.0.0/host.json", manifest);
     spisor_memory_release(manifest);
     catalog_answer answer = acquire_on(&base, base.path);
-    expect_cache_refusal_refused(answer, "other-host pins Node 1.2.4 and typescript-host pins Node 1.2.3",
+    expect_cache_refusal_refused(answer, "typescript-host pins Node 1.2.3 and other-host pins Node 1.2.4",
                                  "two pins");
     const char *fix = text_at(answer.tree, "fix");
     CHECK(fix != NULL && strstr(fix, "other-host") != NULL && strstr(fix, "typescript-host") != NULL);
@@ -434,7 +435,7 @@ static void refuses_two_installed_javascript_items_that_pin_different_nodes_nami
 static void reads_no_pin_from_an_item_not_started_on_javascript(void) {
     install_base base;
     start_install_base(&base, "runtime", "native-pin");
-    write_in(base.cache, "hosts/fixture-one-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "fixture-one-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
     write_in(base.cache, "bundles/fixture-one-host/1.0.0/host.json",
              "{\"runtime\": \"native\", \"node\": {\"pinned\": \"1.2.3\", \"minimum\": \"22.18.0\", \"builds\": {}}}");
     catalog_answer answer = acquire_on(&base, base.path);

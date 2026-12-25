@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "cache_refusal.h"
 #include "front_door_listing.h"
 #include "front_door_models.h"
 #include "front_door_window.h"
@@ -11,6 +12,7 @@
 #include "known_sizes.h"
 #include "launch_note.h"
 #include "session_awaited.h"
+#include "session_entry.h"
 #include "session_look.h"
 #include "session_ready.h"
 #include "session_tiers.h"
@@ -18,6 +20,7 @@
 #include "session_vendor.h"
 
 #define LISTING_DEADLINE_MILLISECONDS 10000
+#define NO_ENTRY_FIX "close every window and start again"
 #define LEARNING_DEADLINE_MILLISECONDS 3000
 
 static const cJSON *member(const cJSON *object, const char *name) {
@@ -92,28 +95,41 @@ static cJSON *listing_of(const char *asked_url, const char *listing_path) {
                              : runtime_front_door_listing(asked_url, listing_path, LISTING_DEADLINE_MILLISECONDS);
 }
 
+static int is_anything_mapped(const runtime_mapped_models *mapped) {
+    return cJSON_GetArraySize(mapped->ids) > 0 || cJSON_GetArraySize(mapped->own_login) > 0;
+}
+
+/**
+ * Whether the application's own login answers, whoever provides: where a map can name it, which its label tells, it does until
+ * the user maps a model.
+ */
+static int does_own_login_answer(const loader_start *loader, const launch_models *models) {
+    return runtime_json_text(member(proxy_of(loader), "ownLogin"), "label") != NULL && !is_anything_mapped(&models->mapped);
+}
+
 /**
  * Adds what the front door is asked for: the tiers left out and the limits; 0 when memory runs out. It is not asked while
  * nothing is mapped and every provider is still awaited, since it then passes a question on, as it does without providers.
+ *
+ * @implNote Nor while the own login answers, whose service knows the application's own names for its models and no other.
  */
 static int add_asked(const launch_session *session, const loader_start *loader, cJSON *settings, launch_models *models,
                      cJSON *environment, cJSON *warnings) {
     const cJSON *variables = variables_of(loader);
     const char *listing_path = runtime_json_text(variables, "listing");
-    const char *base_url = runtime_json_text(environment, runtime_json_text(proxy_of(loader), "baseUrlVariable"));
-    int is_served = listing_path != NULL && base_url != NULL;
+    int is_own = does_own_login_answer(loader, models);
+    int is_served = !is_own && listing_path != NULL && models->base_url != NULL;
     session_providers providers = {NULL, 0};
-    int read = read_providers(session, loader, &providers);
+    int read = is_own || read_providers(session, loader, &providers);
     session_models answering = {models->mapped.ids, runtime_fallback_model(&models->mapped, member(variables, "tiers")), 0,
-                                providers.awaited, 0, 0, 0, models->mapped.own_login};
+                                providers.awaited, 0, 0, 0, models->mapped.own_login,
+                                runtime_fallback_slot(&models->mapped, member(variables, "tiers"))};
     int is_alone = providers.awaited != NULL && !providers.has_ready && answering.fallback == NULL;
-    const char *asked_url = is_alone ? NULL : base_url;
+    const char *asked_url = is_alone ? NULL : models->asked_url;
     cJSON *listing = is_served ? listing_of(asked_url, listing_path) : NULL;
-    models->base_url = is_served ? spisor_memory_duplicate_text(base_url) : NULL;
-    session_facts facts = {&answering, models->mapped.setting, {listing, models->known}, models->base_url, 1, settings,
+    session_facts facts = {&answering, models->mapped.setting, {listing, models->known}, is_served ? models->base_url : NULL, 1, settings,
                            host_is_handed_placeholder(environment, session->published, loader->standard)};
-    int added = read && (!is_served || models->base_url != NULL) &&
-                add_limits_and_tiers(loader, &facts, asked_url, &answering, environment, warnings) &&
+    int added = read && add_limits_and_tiers(loader, &facts, asked_url, &answering, environment, warnings) &&
                 (!is_served || keep_listed(session, loader, listing, providers.awaited != NULL, models));
     models->is_open = answering.is_open;
     spisor_memory_release(providers.awaited);
@@ -121,23 +137,20 @@ static int add_asked(const launch_session *session, const loader_start *loader, 
     return added;
 }
 
-static int is_anything_mapped(const runtime_mapped_models *mapped) {
-    return cJSON_GetArraySize(mapped->ids) > 0 || cJSON_GetArraySize(mapped->own_login) > 0;
-}
-
 /** Adds to environment what the standard declares for this session; 0 when memory runs out. */
 static int add_session(const launch_session *session, const loader_start *loader, launch_models *models,
                        cJSON *environment, cJSON *warnings) {
     cJSON *refusal = NULL;
     cJSON *settings = host_settings_of(session->context, host_text(loader->registration, "home"), &refusal);
-    session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0, models->mapped.own_login};
+    session_models answering = {models->mapped.ids, NULL, 0, NULL, 0, 0, 0, models->mapped.own_login, NULL};
     session_facts without_provider = {&answering, NULL, {NULL, NULL}, NULL, 0, settings, 0};
     int has_provider = 0;
     int added = (settings != NULL || refusal != NULL) &&
                 host_session_has_provider(session->context->cache, loader->plugins, loader->standard, &has_provider) &&
                 (has_provider ? add_asked(session, loader, settings, models, environment, warnings)
                               : host_add_session_variables(environment, loader->standard, &without_provider, warnings)) &&
-                host_warn_of_vendor(session, loader, settings, is_anything_mapped(&models->mapped), warnings) &&
+                (does_own_login_answer(loader, models) ||
+                 host_warn_of_vendor(session, loader, settings, is_anything_mapped(&models->mapped), warnings)) &&
                 (!host_is_handed_placeholder(environment, session->published, loader->standard) ||
                  host_warn_of_missing_login(loader->standard, models->mapped.own_login, warnings));
     cJSON_Delete(refusal);
@@ -160,14 +173,62 @@ static cJSON *with_mapped_models(const launch_session *session, const loader_sta
     return environment;
 }
 
+static cJSON *no_entry_refusal(const launch_session *session) {
+    const char *parts[2] = {session->loader_id, "'s front door asks for the session's secret, and there is none to be read"};
+    return runtime_cache_refusal(parts, 2, NO_ENTRY_FIX);
+}
+
+/** The address the front door answers at, freed; NULL with *refusal set when the secret it asks for is not there, or out of memory. */
+static char *asked_address(const launch_session *session, const char *address, cJSON **refusal) {
+    int out_of_memory = 0;
+    if (!session->asks_entry) {
+        return spisor_memory_duplicate_text(address);
+    }
+    char *secret = runtime_read_entry(session->context->state, session->loader_id, &out_of_memory);
+    char *asked = secret == NULL ? NULL : runtime_address_with_entry(address, secret);
+    if (secret == NULL && !out_of_memory) {
+        *refusal = no_entry_refusal(session);
+    }
+    runtime_free_entry(secret);
+    return asked;
+}
+
+/** Fills the two addresses of the front door in *models from what it published; 0 as asked_address. */
+static int read_addresses(const launch_session *session, const loader_start *loader, launch_models *models,
+                          cJSON **refusal) {
+    const char *address = runtime_json_text(session->published, runtime_json_text(proxy_of(loader), "baseUrlVariable"));
+    if (address == NULL) {
+        return 1;
+    }
+    models->base_url = spisor_memory_duplicate_text(address);
+    models->asked_url = models->base_url == NULL ? NULL : asked_address(session, address, refusal);
+    return models->asked_url != NULL;
+}
+
+/** Has environment name the address the front door answers at; 0 when memory runs out. */
+static int hand_address(const loader_start *loader, const launch_models *models, cJSON *environment) {
+    const char *name = runtime_json_text(proxy_of(loader), "baseUrlVariable");
+    cJSON *address = models->asked_url == NULL ? NULL : cJSON_CreateString(models->asked_url);
+    if (models->asked_url == NULL) {
+        return 1;
+    }
+    if (address == NULL || !cJSON_ReplaceItemInObjectCaseSensitive(environment, name, address)) {
+        cJSON_Delete(address);
+        return 0;
+    }
+    return 1;
+}
+
 cJSON *host_launch_environment(launch_session *session, const loader_start *loader, launch_models *models,
                                cJSON **refusal) {
     cJSON *users = host_users_environment(session->context->environment);
     cJSON *warnings = cJSON_CreateArray();
-    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, 1, 0};
+    *models = (launch_models){{NULL, NULL, NULL, NULL}, host_known_sizes(session->context, session->loader_id), NULL, NULL, 1, 0};
     int ready = users != NULL && warnings != NULL && models->known != NULL && runtime_mapped_models_init(&models->mapped);
+    ready = ready && read_addresses(session, loader, models, refusal);
     cJSON *environment = ready ? with_mapped_models(session, loader, users, models, warnings, refusal) : NULL;
-    int added = environment != NULL && add_session(session, loader, models, environment, warnings);
+    int added = environment != NULL && add_session(session, loader, models, environment, warnings) &&
+                hand_address(loader, models, environment);
     tell_warnings(session, warnings);
     if (!added || !host_add_launch_note(environment, users, session->loader_id, session->told_before)) {
         cJSON_Delete(environment);
@@ -181,10 +242,10 @@ cJSON *host_launch_environment(launch_session *session, const loader_start *load
 /** Has the models that answer the tiers by now, whoever joined since included, be those of *models; 0 when memory runs out. */
 static int ask_tiers_again(const loader_start *loader, const cJSON *listing, launch_models *models) {
     cJSON *ignored = cJSON_CreateObject();
-    session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0, models->mapped.own_login};
+    session_models answering = {cJSON_CreateArray(), NULL, 0, NULL, 0, 0, 0, models->mapped.own_login, NULL};
     runtime_model_sizes sizes = {listing, NULL};
     int asked = ignored != NULL && answering.ids != NULL &&
-                host_add_unmapped_tiers(ignored, loader->standard, models->base_url, &sizes, &answering);
+                host_add_unmapped_tiers(ignored, loader->standard, models->asked_url, &sizes, &answering);
     cJSON_Delete(ignored);
     cJSON_Delete(models->mapped.ids);
     models->mapped.ids = answering.ids;
@@ -194,11 +255,11 @@ static int ask_tiers_again(const loader_start *loader, const cJSON *listing, lau
 /** @implNote With no provider there the front door would pass the question on, so there is nobody to ask. */
 void host_learn_sizes(const launch_session *session, const loader_start *loader, launch_models *models) {
     session_providers providers = {NULL, 0};
-    if (models->base_url == NULL || (models->is_whole && !models->is_open)) {
+    if (models->asked_url == NULL || (models->is_whole && !models->is_open)) {
         return;
     }
     cJSON *listing = read_providers(session, loader, &providers) && providers.has_ready
-                         ? runtime_front_door_listing(models->base_url, runtime_json_text(variables_of(loader), "listing"),
+                         ? runtime_front_door_listing(models->asked_url, runtime_json_text(variables_of(loader), "listing"),
                                                       LEARNING_DEADLINE_MILLISECONDS)
                          : NULL;
     if (listing != NULL && (!models->is_open || ask_tiers_again(loader, listing, models))) {
@@ -210,6 +271,7 @@ void host_learn_sizes(const launch_session *session, const loader_start *loader,
 
 void host_end_launch_models(launch_models *models) {
     spisor_memory_release(models->base_url);
+    runtime_free_entry(models->asked_url);
     cJSON_Delete(models->known);
     runtime_mapped_models_end(&models->mapped);
 }

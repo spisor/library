@@ -204,8 +204,13 @@ runtime_absence_cause runtime_layer_cause(const cJSON *wire, const char *languag
                : RUNTIME_ABSENT_LEFT_OUT;
 }
 
+/**
+ * @implNote Trusted from the start, as whoever notes it goes on with it: a launch held up right after would else find that
+ * the front door had left meanwhile, which answered well without the layer.
+ */
 int runtime_set_layer_again(cJSON *wire, const char *language, const char *endpoint, const char *text, double due) {
-    return enter(wire, language, AGAIN_STATE, text, endpoint) && runtime_set_repair_time(wire, language, "due", due);
+    return enter(wire, language, AGAIN_STATE, text, endpoint) && runtime_set_repair_time(wire, language, "due", due) &&
+           runtime_set_repair_time(wire, language, "until", due + RUNTIME_REPAIR_TRUST_MILLISECONDS);
 }
 
 /** @implNote An endpoint that is kept leaves the entry first, as entering a state removes what stands at the entry's. */

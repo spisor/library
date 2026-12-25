@@ -36,6 +36,9 @@ void runtime_mapped_models_end(runtime_mapped_models *mapped);
  */
 const char *runtime_fallback_model(const runtime_mapped_models *mapped, const cJSON *tiers);
 
+/** The slot that model is the first of, borrowed; NULL when it is of a slot that hands nothing, or for no model. */
+const char *runtime_fallback_slot(const runtime_mapped_models *mapped, const cJSON *tiers);
+
 /** name_template with every {{TIER}} replaced by tier in upper case, freed; NULL when memory runs out. */
 char *runtime_tier_variable(const char *name_template, const char *tier);
 
@@ -44,8 +47,10 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
  * every `{{TIER}}` in `tierModel` and `tierModelName` standing for a tier in upper case, from the stored model map
  * (spisor/model_map.h) in the setting its front door, the standard's first required plugin at the version a live run
  * of loader_id runs, declares as `frontDoor.modelMap`, `setting:<key>`, merged from the loader's home over the
- * portable place over the plugin's defaults. Each tier's primary entry hands its model and, as the name, its stored
- * `name`, else the model id; the `default` slot's primary hands its model under `model`. A slot holding the application's
+ * portable place over the plugin's defaults. Each tier with an entry is handed its own name, as the map
+ * has it, and, to show, its primary's stored `name`, else the model id; the `default` slot is handed `default` under `model`.
+ * A front door answers the name of a slot with what the map holds for it at that request, so a window that is open follows
+ * a map changed since, which it could not by a model's id. A slot holding the application's
  * own login hands nothing, since that login answers only the names the application itself asks for. A setting holding
  * nothing hands nothing. *mapped, made by the caller, is filled, a fallback's model included, unless a fault below keeps it from
  * being sent.
@@ -54,9 +59,8 @@ char *runtime_tier_variable(const char *name_template, const char *tier);
  * digits and _ alone, a chain of any other shape, a model or name with a control character or a space at either end,
  * and a tier whose variable an earlier tier of the map already set are each skipped with one line added to `warnings`.
  *
- * @implNote It runs at each launch rather than in the front door's run: one run serves every launch holding it, so a
- * map the user edits while it serves reaches the next launch. A stored model the catalog no longer holds is handed as
- * stored, since only the plugin reads catalogs, and the proxy's resolve then decides what serves it.
+ * @implNote It runs at each launch rather than in the front door's run: one run serves every launch holding it, so
+ * what a launch shows is the map as the user left it. A stored model the catalog no longer holds is shown as stored, since only the plugin reads catalogs, and the proxy's resolve then decides what serves it.
  *
  * @return 1; 0 with *refusal set to {message, fix} when the standard names model variables and its front door cannot
  * be found running, has a manifest that cannot be read, or declares no `frontDoor.modelMap`, or with it NULL when

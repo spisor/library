@@ -48,7 +48,7 @@ static void write_text(const char *rest, const char *text) {
 static void write_plugin(const char *id, const char *language, const char *provides) {
     char rest[256];
     char manifest[512];
-    snprintf(rest, sizeof rest, "cache/bundles/%s/1.0.0/.installed.json", id);
+    snprintf(rest, sizeof rest, "cache/bundles/%s/1.0.0/.stored.json", id);
     write_text(rest, "{\"files\":{}}");
     snprintf(manifest, sizeof manifest, "{\"id\": \"%s\", \"version\": \"1.0.0\", \"language\": \"%s\", %s}", id, language, provides);
     snprintf(rest, sizeof rest, "cache/bundles/%s/1.0.0/plugin.json", id);
@@ -59,7 +59,8 @@ static void write_plugin(const char *id, const char *language, const char *provi
 static void write_layer(const char *record) {
     char text[1024];
     double now = runtime_now_milliseconds();
-    snprintf(text, sizeof text, "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%d]}",
+    snprintf(text, sizeof text,
+             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 60000, \"holders\": [%d], \"holderStarts\": [0]}",
              (int)current_process_id(), now, (int)current_process_id());
     write_text("state/processes/loader.far.json", text);
     if (record != NULL) {
@@ -185,7 +186,8 @@ static void a_plugin_of_another_layer_stands_as_the_layer_does(void) {
 static void write_ended_layer(double silent) {
     char text[512];
     double now = runtime_now_milliseconds();
-    snprintf(text, sizeof text, "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 5000, \"holders\": [%d]}", NO_PROCESS,
+    snprintf(text, sizeof text,
+             "{\"pid\": %d, \"aliveAt\": %.0f, \"checkMilliseconds\": 5000, \"holders\": [%d], \"holderStarts\": [0]}", NO_PROCESS,
              now - silent, (int)current_process_id());
     write_text("state/processes/loader.far.json", text);
     snprintf(text, sizeof text, "{\"pid\": %d, \"publishedAt\": %.0f, \"session\": {\"listens\": \"" LISTENS "\"}}", NO_PROCESS,

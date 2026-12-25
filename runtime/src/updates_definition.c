@@ -73,18 +73,6 @@ static spisor_status check_settings(const spisor_value *settings, spisor_refusal
     return status == SPISOR_MALFORMED ? runtime_refuse_member(refusal, "settings", HEADER) : status;
 }
 
-static int add_texts(cJSON *object, const char *name, const char *const *texts, size_t count) {
-    cJSON *array = cJSON_AddArrayToObject(object, name);
-    for (size_t index = 0; array != NULL && index < count; index++) {
-        cJSON *text = cJSON_CreateString(texts[index]);
-        if (text == NULL || !cJSON_AddItemToArray(array, text)) {
-            cJSON_Delete(text);
-            return 0;
-        }
-    }
-    return array != NULL;
-}
-
 static int add_versions(cJSON *object, const char *name, const runtime_item_version *versions, size_t count) {
     cJSON *map = cJSON_AddObjectToObject(object, name);
     for (size_t index = 0; map != NULL && index < count; index++) {
@@ -259,21 +247,14 @@ static spisor_status check_apply(const runtime_updates_apply_argument *argument,
     if (status == SPISOR_OK && !runtime_are_item_versions(argument->running, argument->running_count)) {
         status = runtime_refuse_member(refusal, "running", HEADER);
     }
-    if (status == SPISOR_OK && (argument->writes_boot_hint > 1 ||
-                                (!argument->writes_boot_hint && argument->library_count > 0) ||
-                                !runtime_are_texts(argument->libraries, argument->library_count, 1))) {
-        status = runtime_refuse_member(refusal, "libraries", HEADER);
-    }
     return status == SPISOR_OK ? check_settings(argument->settings, refusal) : status;
 }
 
-/** {defaults, running, libraries?, settings?}, what an apply reads beside its target; NULL when memory runs out. */
+/** {defaults, running, settings?}, what an apply reads beside its target; NULL when memory runs out. */
 static cJSON *apply_call(const runtime_updates_apply_argument *argument) {
     cJSON *call = cJSON_CreateObject();
     int built = call != NULL && add_defaults(call, argument->defaults, argument->default_count) &&
-                add_versions(call, "running", argument->running, argument->running_count) &&
-                (!argument->writes_boot_hint ||
-                 add_texts(call, "libraries", argument->libraries, argument->library_count));
+                add_versions(call, "running", argument->running, argument->running_count);
     call = built_call(call, built);
     return add_settings(&call, argument->settings) == SPISOR_OK ? call : NULL;
 }
@@ -285,8 +266,7 @@ static spisor_status serve_apply(const runtime_updates_apply_argument *argument,
     cJSON *call = apply_call(argument);
     runtime_updates_target target = {argument->state, argument->cache, argument->host_id, argument->platform};
     runtime_updates_apply_request request = {with_platform(target), member_of(call, "settings"),
-                                             member_of(call, "defaults"), member_of(call, "running"),
-                                             member_of(call, "libraries")};
+                                             member_of(call, "defaults"), member_of(call, "running")};
     cJSON *answered = call == NULL ? NULL : runtime_updates_apply(&request, &operation_refusal);
     spisor_status status = answered == NULL ? runtime_refuse_json(refusal, operation_refusal)
                                             : fill_apply(answered, answer);

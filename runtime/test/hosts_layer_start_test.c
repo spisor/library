@@ -53,7 +53,7 @@ static void install_plugin_in(const char *id, const char *language, const char *
     list_plugin(id, "1.0.0", "1.0.0");
     cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog_items, id);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(language));
-    mark_installed("bundles", id, "1.0.0");
+    use(id, "1.0.0");
     snprintf(manifest, sizeof manifest,
              "{\"id\":\"%s\",\"version\":\"1.0.0\",\"language\":\"%s\",\"capabilities\":" NO_CAPABILITIES "%s%s}",
              id, language, actions == NULL ? "" : ",\"actions\":", actions == NULL ? "" : actions);
@@ -416,6 +416,70 @@ static void an_in_process_start_ends_its_layer_with_its_word(void) {
     finish_world();
 }
 
+/** The loader's standard, whose entry runs its front door, scripted's layer, inside its application. */
+static void require_scripted_inside_the_application(void) {
+    write_in(cache, "bundles/" LOADER "/1.0.0/host.json",
+             "{\"plugins\":[\"scripted\"],\"application\":{\"entry\":{\"runsInProcess\":true}}}");
+}
+
+/** expected_layer of the front door's anchor, which the host program of hosted runs. */
+static cJSON *expected_anchor(const char *hosted) {
+    cJSON *layer = expected_layer(hosted, LOADER, "[\"anchor\"]");
+    cJSON *arguments = cJSON_GetObjectItemCaseSensitive(layer, "arguments");
+    int at = strcmp(hosted, TYPESCRIPT) == 0 ? 2 : 1;
+    cJSON_ReplaceItemInObjectCaseSensitive(layer, "language", cJSON_CreateString(TYPESCRIPT));
+    cJSON_ReplaceItemInArray(arguments, at, cJSON_CreateString(TYPESCRIPT));
+    return layer;
+}
+
+/**
+ * The application's own process runs the front door, so the session starts an anchor in its place, by the host program
+ * of the layer beside it, as the machine may hold no Node to run the front door's own.
+ */
+static void a_front_door_inside_its_application_is_anchored_by_the_host_of_another_layer(void) {
+    start_world("layer-anchor", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
+    install_plugin_in("scripted", TYPESCRIPT, NULL);
+    install_plugin_in("compiled", FIXTURE_ONE, NULL);
+    require_scripted_inside_the_application();
+    layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
+    expect_layers(&answer,
+                  layers_of(expected_anchor(FIXTURE_ONE), expected_layer(FIXTURE_ONE, LOADER "." FIXTURE_ONE, "[]")),
+                  "the anchor, then the layer beside it");
+    release_answer(&answer);
+    finish_world();
+}
+
+static void a_native_host_anchors_before_one_that_needs_a_runtime(void) {
+    start_world("layer-anchor-native", "{\"scripted\":{\"enabled\":true},\"second\":{\"enabled\":true},"
+                                       "\"compiled\":{\"enabled\":true}}");
+    install_language_host("other-script", "javascript", 0);
+    install_plugin_in("scripted", TYPESCRIPT, NULL);
+    install_plugin_in("second", "other-script", NULL);
+    install_plugin_in("compiled", FIXTURE_ONE, NULL);
+    require_scripted_inside_the_application();
+    layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
+    cJSON *expected = expected_anchor(FIXTURE_ONE);
+    char *wanted = slashed_text(expected);
+    char *got = slashed_text(cJSON_GetArrayItem(answer.layers, 0));
+    CHECK(cJSON_GetArraySize(answer.layers) == 3);
+    check_text(got, wanted, "the anchor a native host runs");
+    cJSON_free(got);
+    cJSON_free(wanted);
+    cJSON_Delete(expected);
+    release_answer(&answer);
+    finish_world();
+}
+
+static void a_front_door_inside_its_application_with_no_layer_beside_it_needs_no_session(void) {
+    start_world("layer-anchor-alone", "{\"scripted\":{\"enabled\":true}}");
+    install_plugin_in("scripted", TYPESCRIPT, NULL);
+    require_scripted_inside_the_application();
+    layer_answer answer = layer_start(RUNTIME_HOSTS_LAYER_SERVE, NULL, NULL, NULL);
+    CHECK(answer.status == SPISOR_OK && cJSON_GetArraySize(answer.layers) == 0);
+    release_answer(&answer);
+    finish_world();
+}
+
 /** An in-process host runs inside another application's process, so it runs the front door's layer alone. */
 static void an_in_process_start_of_two_languages_answers_the_front_doors_layer_alone(void) {
     start_world("layer-in-process-two", "{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}");
@@ -622,6 +686,9 @@ int main(void) {
     a_language_the_catalog_hosts_in_no_item_is_refused_naming_it();
     a_language_host_on_jvm_is_refused_saying_no_jvm_start_exists();
     an_in_process_start_ends_its_layer_with_its_word();
+    a_front_door_inside_its_application_is_anchored_by_the_host_of_another_layer();
+    a_native_host_anchors_before_one_that_needs_a_runtime();
+    a_front_door_inside_its_application_with_no_layer_beside_it_needs_no_session();
     an_action_given_a_result_path_ends_its_start_with_it();
     an_in_process_start_of_two_languages_answers_the_front_doors_layer_alone();
     an_in_process_start_whose_front_doors_host_has_no_in_process_entry_is_refused();

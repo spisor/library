@@ -19,6 +19,7 @@
 #include "spisor/json_value.h"
 #include "updates_fixture.h"
 #include "user_home.h"
+#include "recorded_hints.h"
 
 #define LOADER "test-host"
 #define LAYER_LANGUAGE "typescript"
@@ -286,11 +287,10 @@ static inline size_t run_record_count(void) {
 
 /** Adds to `<language>-host`'s hint, made at 2.0.0 when it has none, a library declaring the crossing's contract. */
 static inline void hint_contract_library(const char *language) {
-    char rest[256];
+    char host[256];
     char directory[1600];
-    snprintf(rest, sizeof rest, "hosts/%s-host.json", language);
-    char *path = runtime_joined(cache, rest);
-    cJSON *hint = spisor_probe_file(path) == SPISOR_FILE_PRESENT ? read_json_file(path) : NULL;
+    snprintf(host, sizeof host, "%s-host", language);
+    cJSON *hint = recorded_hint(cache, host);
     if (hint == NULL) {
         hint = parsed("{\"host\": \"2.0.0\", \"libraries\": {}}");
     }
@@ -303,10 +303,9 @@ static inline void hint_contract_library(const char *language) {
     cJSON_AddStringToObject(library, "directory", directory);
     cJSON_AddStringToObject(library, "binary", "no-such-library");
     char *text = cJSON_PrintUnformatted(hint);
-    write_in(cache, rest, text);
+    record_hint(cache, host, text);
     cJSON_free(text);
     cJSON_Delete(hint);
-    spisor_memory_release(path);
 }
 
 /** A loader whose fixture-one front door provides x, which its TypeScript plugin `a` consumes, the contract in both. */
@@ -330,7 +329,7 @@ static inline cJSON *front_door_started(void) {
     cJSON *environment = runtime_process_environment();
     cJSON *libraries = parsed("{\"runtime\": \"0.2.0\"}");
     runtime_hosts_start_request request = {environment, LOADER, "fixture-one-host", "2.0.0", libraries, 1, 0,
-                                           "fixture-one", NULL};
+                                           "fixture-one", NULL, 0};
     cJSON *refusal = NULL;
     cJSON *started = runtime_hosts_start(&request, &refusal);
     CHECK(started != NULL && refusal == NULL);
@@ -348,7 +347,7 @@ static inline void publish_front_door(const cJSON *front, double pid, const char
     cJSON *environment = cJSON_CreateObject();
     runtime_processes_publication publication = {state, LOADER, pid, refused == NULL ? environment : NULL, refused,
                                                  refused == NULL ? NULL : "mend it", 0,
-                                                 value_at(front, "plan/crossings/session"), NULL, 0};
+                                                 value_at(front, "plan/crossings/session"), NULL, 0, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_processes_ready(&publication, &refusal));
     cJSON_Delete(refusal);

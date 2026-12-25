@@ -138,7 +138,7 @@ static inline void list_numbers_plugin(host_world *world, const char *id, const 
     char rest[128];
     snprintf(manifest, sizeof manifest,
              "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"%s\", \"language\": \"%s\", "
-             "\"entry\": \"%s\", \"capabilities\": %s}",
+             "\"entry\": \"%s\", \"capabilities\": %s, \"services\": {\"consumes\": [\"session\"]}}",
              id, id, version, language, file_name_of(NUMBERS_PLUGIN_PATH), capabilities);
     snprintf(rest, sizeof rest, "inputs/%s", id);
     char *folder = runtime_joined(world->base.root, rest);

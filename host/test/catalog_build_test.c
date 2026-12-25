@@ -150,6 +150,35 @@ static void states_what_a_plugin_is_called_and_provides(void) {
     finish_case();
 }
 
+#define READY_ACTION(file)                                                                                             \
+    ", \"actions\": {\"add\": {\"inputs\": {\"town\": {\"type\": \"text\"}}, \"ready\": {\"file\": \"" file "\", \"input\": \"town\"}}}"
+
+/** An interface offers a plugin's ready entries before the plugin is fetched, and the plugin finds the file once it is. */
+static void lists_what_is_ready_to_pick_and_ships_its_file(void) {
+    start_case("ready");
+    catalog_inputs inputs = {NULL, 0, 0};
+    cJSON *refusal = NULL;
+    char *directory = bundled_plugin("travel", "1.0.0", READY_ACTION("towns.json"));
+    CHECK(!host_read_plugin_directory(&inputs, directory, &refusal));
+    expect_refusal_naming(refusal, "towns.json", "a file that is missing");
+    refusal = NULL;
+    write_in(directory, "towns.json",
+             "{\"ready\": [{\"id\": \"ulm\", \"label\": \"Ulm\", \"said\": \"on the river\", \"notes\": [\"long\"]}, "
+             "{\"id\": \"bonn\", \"label\": \"Bonn\"}]}");
+    CHECK(host_read_plugin_directory(&inputs, directory, &refusal));
+    char *path = build(&inputs, &refusal);
+    cJSON *catalog = path == NULL ? NULL : read_back(path);
+    expect_json(cJSON_GetObjectItemCaseSensitive(item_of(catalog, "travel"), "ready"),
+                "[{\"action\": \"add\", \"id\": \"ulm\", \"label\": \"Ulm\", \"said\": \"on the river\"}, "
+                "{\"action\": \"add\", \"id\": \"bonn\", \"label\": \"Bonn\"}]", "what is ready");
+    CHECK(cJSON_HasObjectItem(value_at(item_of(catalog, "travel"), "versions/1.0.0/files"), "towns.json"));
+    cJSON_Delete(catalog);
+    spisor_memory_release(path);
+    spisor_memory_release(directory);
+    host_free_catalog_inputs(&inputs);
+    finish_case();
+}
+
 static void keys_a_plugin_by_its_import_name_and_ignores_a_stated_id(void) {
     start_case("import-name");
     catalog_inputs inputs = {NULL, 0, 0};
@@ -398,12 +427,12 @@ static void refuses_a_platform_that_is_not_an_os_arch_key_before_copying_anythin
 static void refuses_a_file_the_installer_would_take_for_its_completion_marker_in_any_case(void) {
     start_case("marker");
     char *source = source_file();
-    char *files = files_with(".INSTALLED.json", NULL, source);
+    char *files = files_with(".STORED.json", NULL, source);
     catalog_inputs inputs = {NULL, 0, 0};
     add_made_input(&inputs, "library", "native-library", "2.16.3", "linux-x64", files);
     cJSON *refusal = NULL;
     CHECK(build(&inputs, &refusal) == NULL);
-    expect_refusal_naming(refusal, ".INSTALLED.json", "marker");
+    expect_refusal_naming(refusal, ".STORED.json", "marker");
     CHECK(!catalog_written());
     host_free_catalog_inputs(&inputs);
     cJSON_free(files);
@@ -877,6 +906,7 @@ int main(void) {
     writes_an_index_of_relative_urls_the_reader_accepts_latest_by_semver();
     lists_a_plugin_as_the_provider_of_the_install_method_its_manifest_names();
     states_what_a_plugin_is_called_and_provides();
+    lists_what_is_ready_to_pick_and_ships_its_file();
     keys_a_plugin_by_its_import_name_and_ignores_a_stated_id();
     refuses_a_plugin_manifest_that_names_an_id_and_no_import_name();
     lists_every_copied_file_with_its_real_hash_and_size();

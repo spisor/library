@@ -1,5 +1,5 @@
-set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/log.c src/places.c src/user_home.c
-    src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c
+set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/remembered_settings.c src/log.c src/places.c src/user_home.c
+    src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
     src/changes.c
     src/hosts_lock.c src/install.c src/json_span.c src/json_style.c src/json_edit.c src/json_key_change.c
     src/sha256_file.c src/file_stream.c src/identity_id.c src/install_warnings.c src/import_name.c src/json_service.c src/catalog_answer.c src/marketplace_check.c
@@ -190,9 +190,13 @@ target_compile_definitions(runtime_catalog_refresh_test_hooks PRIVATE SPISOR_CAT
 spisor_strict_warnings(runtime_catalog_refresh_test_hooks)
 set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_cache_sources src/boot_hint.c src/cache.c src/cache_damaged.c src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
-    src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c src/cache_refusal.c src/cache_store.c src/cache_sweep.c
-    src/host_references.c src/node_json_file.c src/platform_key.c src/process_alive.c src/run_records.c src/run_result.c
+set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c src/cache.c src/cache_damaged.c
+    src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
+    src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
+    src/cache_refusal.c src/cache_store.c src/cache_sweep.c
+    src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
+    src/process_alive.c
+    src/run_records.c src/run_result.c src/runnable.c
     src/alive_stamp.c src/definition_host_target.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)
@@ -207,9 +211,10 @@ target_compile_definitions(runtime_cache_test_hooks PRIVATE SPISOR_CACHE_TEST_HO
 spisor_strict_warnings(runtime_cache_test_hooks)
 set_target_properties(runtime_cache_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-    set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/action_setting.c src/exposed_input.c src/ready_inputs.c src/session_list.c src/session_open.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
-    src/front_door_listing.c src/front_door_models.c src/front_door_window.c
-    src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c src/updates_recorded.c src/updates_rollback.c src/version_map.c)
+    set(runtime_updates_sources src/boot.c src/boot_resolve.c src/hosts_crossings.c src/hosts_layers.c src/hosts_session.c src/hosts_start.c src/action_manifest.c src/action_setting.c src/ready_entries.c src/exposed_input.c src/ready_inputs.c src/session_list.c src/session_open.c src/session_windows.c src/session_wire.c src/plugin_choices.c src/required_plugins.c
+    src/front_door_choices.c src/front_door_listing.c src/front_door_models.c src/front_door_window.c
+    src/active_versions.c src/updates.c src/updates_apply.c src/updates_catalog.c src/updates_check.c
+    src/updates_recorded.c src/updates_rollback.c src/version_map.c)
 add_library(runtime_updates OBJECT ${runtime_updates_sources})
 target_link_libraries(runtime_updates PUBLIC runtime_objects)
 target_include_directories(runtime_updates PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -217,7 +222,7 @@ set_target_properties(runtime_updates PROPERTIES POSITION_INDEPENDENT_CODE ON C_
 spisor_strict_warnings(runtime_updates)
 
 set(runtime_processes_sources src/holders.c src/holders_lock.c src/process_start.c src/processes.c
-    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/layer_look.c src/session_layers.c src/session_repairs.c)
+    src/processes_hold.c src/processes_ready.c src/processes_runs.c src/layer_look.c src/session_layers.c src/session_entry.c src/session_repairs.c)
 if(WIN32)
     list(APPEND runtime_processes_sources src/command_line_windows.c src/session_endpoint_windows.c
         src/windows_process.c)
@@ -240,8 +245,7 @@ target_include_directories(runtime_hosts PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_hosts PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_hosts)
 
-add_library(runtime_hosts_definition OBJECT src/hosts_definition.c src/hosts_layer_start.c src/interface_start.c
-    src/runnable.c)
+add_library(runtime_hosts_definition OBJECT src/hosts_definition.c src/hosts_layer_start.c src/interface_start.c)
 target_link_libraries(runtime_hosts_definition PUBLIC runtime_objects)
 target_include_directories(runtime_hosts_definition PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_hosts_definition PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
@@ -265,8 +269,8 @@ set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIB
 spisor_strict_warnings(runtime_ui)
 
 set(runtime_install_sources src/boot_place.c src/boot_stub.c src/install_application.c src/install_applications.c
-    src/install_definition.c src/install_ecosystem.c src/install_entries.c src/interface_choice.c src/install_hosts.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
-    src/install_references.c
+    src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
+    src/install_draft.c src/install_finish.c src/install_in_use.c src/install_references.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
     src/action_cancel.c src/process_run.c src/utf8_text.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 if(NOT WIN32)

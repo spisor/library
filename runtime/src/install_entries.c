@@ -3,13 +3,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "allocation.h"
 #include "boot_stub.h"
 #include "cache_refusal.h"
 #include "catalog_patterns.h"
 #include "catalog_text.h"
 #include "changes.h"
+#include "directory_tree.h"
 #include "entry_template.h"
+#include "host_advice.h"
 #include "hosts_lock.h"
 #include "install_support.h"
 #include "install_run.h"
@@ -46,7 +49,9 @@ typedef struct entry_context {
     char *entry_root;
     char *boot;
     char *hint;
+    char *language_host;
     char *bundles;
+    char *mend_fix;
     runtime_entry_values values;
 } entry_context;
 
@@ -55,29 +60,28 @@ static void finish_context(entry_context *context) {
     spisor_memory_release(context->entry_root);
     spisor_memory_release(context->boot);
     spisor_memory_release(context->hint);
+    spisor_memory_release(context->language_host);
     spisor_memory_release(context->bundles);
+    spisor_memory_release(context->mend_fix);
 }
 
 /**
- * Sets the hint and bundles of the front door's language host, `<language>-host`, or both empty for a loader naming
- * no language, whose entry names neither, as runtime_install_entry refuses one first; 0 when memory runs out.
+ * Sets the front door's language host, `<language>-host`, its bundles and the file its hint is in, all empty for a loader
+ * naming no language, whose entry names none, as runtime_install_entry refuses one first; 0 when memory runs out.
  */
 static int start_layer_paths(entry_context *context, const entry_loader *loader) {
     const char *suffix[2] = {loader->language, "-host"};
-    const char *hint_suffix[2] = {loader->language, "-host.json"};
-    char *layer_id = loader->language == NULL ? NULL : runtime_cache_text(suffix, 2);
-    char *hint_name = loader->language == NULL ? NULL : runtime_cache_text(hint_suffix, 2);
-    const char *hint_segments[3] = {loader->cache, "hosts", hint_name};
-    const char *bundle_segments[3] = {loader->cache, "bundles", layer_id};
-    context->hint = loader->language == NULL ? runtime_catalog_copy("")
-                    : hint_name == NULL      ? NULL
-                                             : runtime_joined_segments(hint_segments, 3);
-    context->bundles = loader->language == NULL ? runtime_catalog_copy("")
-                       : layer_id == NULL       ? NULL
-                                                : runtime_joined_segments(bundle_segments, 3);
-    spisor_memory_release(hint_name);
-    spisor_memory_release(layer_id);
-    return context->hint != NULL && context->bundles != NULL;
+    if (loader->language == NULL) {
+        context->hint = runtime_catalog_copy("");
+        context->language_host = runtime_catalog_copy("");
+        context->bundles = runtime_catalog_copy("");
+    } else {
+        context->language_host = runtime_cache_text(suffix, 2);
+        const char *bundle_segments[3] = {loader->cache, "bundles", context->language_host};
+        context->hint = runtime_active_set_path(loader->cache);
+        context->bundles = context->language_host == NULL ? NULL : runtime_joined_segments(bundle_segments, 3);
+    }
+    return context->hint != NULL && context->language_host != NULL && context->bundles != NULL;
 }
 
 static int start_context(entry_context *context, const entry_loader *loader) {
@@ -86,11 +90,14 @@ static int start_context(entry_context *context, const entry_loader *loader) {
     context->entries = runtime_joined_segments(entries_segments, 2);
     context->entry_root = runtime_joined_segments(root_segments, 3);
     context->boot = runtime_boot_stub_path(loader->cache);
+    context->mend_fix = runtime_runnable_mend_fix(loader->cache);
     int laid_out = start_layer_paths(context, loader);
     runtime_entry_values values = {loader->home, context->entry_root, loader->id, context->boot,
-                                   RUNTIME_ECOSYSTEM_HOST_ID, context->hint, context->bundles};
+                                   RUNTIME_ECOSYSTEM_HOST_ID, context->hint, context->language_host, context->bundles,
+                                   context->mend_fix};
     context->values = values;
-    return laid_out && context->entries != NULL && context->entry_root != NULL && context->boot != NULL;
+    return laid_out && context->entries != NULL && context->entry_root != NULL && context->boot != NULL &&
+           context->mend_fix != NULL;
 }
 
 static int add_change(cJSON *changes, cJSON *change) {
@@ -309,6 +316,48 @@ static void take_back(const entry_loader *loader, runtime_changes_journal *journ
     }
 }
 
+/** message with each of paths that is seen there after it, freed; "" for none, NULL when memory runs out. */
+static char *earlier_message(const cJSON *paths, const char *message, const runtime_entry_values *values) {
+    char *said = runtime_catalog_copy("");
+    const cJSON *earlier;
+    cJSON_ArrayForEach(earlier, paths) {
+        char *path = said == NULL ? NULL : expanded_path(earlier->valuestring, values);
+        runtime_entry_kind kind = path == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(path);
+        int is_unseen = kind == RUNTIME_ENTRY_MISSING || kind == RUNTIME_ENTRY_UNKNOWN;
+        const char *parts[4] = {said, said == NULL || said[0] == 0 ? message : "",
+                                said == NULL || said[0] == 0 ? ": " : ", ", path};
+        char *longer = kind == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? NULL
+                       : is_unseen                               ? runtime_catalog_copy(said)
+                                                                 : runtime_cache_text(parts, 4);
+        spisor_memory_release(path);
+        spisor_memory_release(said);
+        said = longer;
+    }
+    return said;
+}
+
+/**
+ * Adds to a written entry's answer which files the loader declares as left by a version before it lie there, and what
+ * to do about them, moving none; 0 when memory runs out.
+ */
+static int add_earlier_files(const entry_loader *loader, cJSON *answer) {
+    const cJSON *earlier = cJSON_GetObjectItemCaseSensitive(loader->entry, "earlier");
+    if (earlier == NULL) {
+        return 1;
+    }
+    entry_context context;
+    char *message = start_context(&context, loader)
+                        ? earlier_message(cJSON_GetObjectItemCaseSensitive(earlier, "paths"),
+                                          runtime_json_text(earlier, "message"), &context.values)
+                        : NULL;
+    finish_context(&context);
+    int is_empty = message != NULL && message[0] == 0;
+    int added = is_empty || (message != NULL && cJSON_AddStringToObject(answer, "message", message) != NULL &&
+                             cJSON_AddStringToObject(answer, "fix", runtime_json_text(earlier, "fix")) != NULL);
+    spisor_memory_release(message);
+    return added;
+}
+
 /**
  * Applies the entry's changes and builds its answer, or takes every change back.
  *
@@ -328,6 +377,10 @@ static cJSON *written_locked(const entry_loader *loader, const cJSON *changes, c
     runtime_changes_journal journal;
     memset(&journal, 0, sizeof journal);
     cJSON *answer = written(applied(loader, changes, &journal, refusal), loader->entry);
+    if (answer != NULL && !add_earlier_files(loader, answer)) {
+        cJSON_Delete(answer);
+        answer = NULL;
+    }
     if (answer == NULL) {
         take_back(loader, &journal, refusal);
     }

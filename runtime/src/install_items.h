@@ -9,39 +9,23 @@
 #define RUNTIME_FOREBAY_LIBRARY_ID "forebay-library"
 
 /**
- * What an install has settled so far, beside the run every step shares: the settings whose plugins.<id>.pin holds an
- * item to its version, and `running`, an object of the id and version of every item installed or found to run.
+ * Stores each of ids, of kind, into run's draft at the version its settings pin, else the catalog's latest; 0 only when
+ * memory runs out, what could not be stored being reported.
  */
-typedef struct runtime_install_items {
-    runtime_install_run *run;
-    const cJSON *values;
-    cJSON *running;
-} runtime_install_items;
+int runtime_install_pinned(runtime_install_run *run, const char *const *ids, size_t count, const char *kind);
+
+/** runtime_install_pinned of the one id. */
+int runtime_install_pinned_one(runtime_install_run *run, const char *id, const char *kind);
 
 /**
- * Installs target {id, pin?} of kind, its version referenced for host_id first, and notes it in running; 0 only when
- * memory runs out, what could not be done being reported.
+ * Stores language's host item `<language>-host`, which boots runtime and forebay-library, as runtime_install_pinned.
  */
-int runtime_install_referenced(runtime_install_items *items, const char *host_id, const cJSON *target,
-                               const char *kind);
-
-/** Installs each of ids, of kind, at the pin values hold for it or the catalog's latest, for spisor-host; as above. */
-int runtime_install_pinned(runtime_install_items *items, const char *const *ids, size_t count, const char *kind);
+int runtime_install_language_host(runtime_install_run *run, const char *language);
 
 /**
- * Records the libraries, at the versions running holds, and the host version the next start of host_id boots, when
- * running holds that host; 0 only when memory runs out, a refused write being reported.
+ * Finds or acquires the JavaScript runtime the hosts of the draft pin, into the report's javascript, without having any
+ * host run with it yet; 0 only when memory runs out, a refusal reported and the draft left incomplete.
  */
-int runtime_install_write_hint(runtime_install_items *items, const char *host_id, const char *const *libraries,
-                               size_t count);
-
-/**
- * Installs language's host item `<language>-host` for spisor-host and hints it with the runtime and forebay-library
- * running holds; 0 only when memory runs out.
- */
-int runtime_install_language_host(runtime_install_items *items, const char *language);
-
-/** Acquires the JavaScript runtime into the report's javascript; 0 only when memory runs out, a refusal reported. */
 int runtime_install_acquire_javascript(runtime_install_run *run);
 
 #endif

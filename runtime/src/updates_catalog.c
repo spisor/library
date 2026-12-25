@@ -1,6 +1,7 @@
 #include "updates_catalog.h"
 
-#include "cache_installed.h"
+#include "active_set.h"
+#include "active_versions.h"
 #include "catalog.h"
 #include "catalog_answer.h"
 #include "json_service.h"
@@ -17,20 +18,42 @@ cJSON *runtime_updates_sources(const cJSON *settings, cJSON **refusal) {
     return sources;
 }
 
+/** Empties the fetches of resolution unless a plugin may move by itself; 0 when memory runs out. */
+static int keep_fetches_alone(cJSON *resolution, const char *cache, const cJSON *catalog) {
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
+    cJSON *fetch = cJSON_GetObjectItemCaseSensitive(resolution, "fetch");
+    while (!runtime_updates_plugins_alone(set, catalog) && fetch->child != NULL) {
+        cJSON_Delete(cJSON_DetachItemViaPointer(fetch, fetch->child));
+    }
+    cJSON_Delete(set);
+    return !out_of_memory;
+}
+
+cJSON *runtime_updates_resolve_in(const cJSON *catalog, const cJSON *settings, const cJSON *defaults, const char *cache,
+                                  cJSON **refusal) {
+    cJSON *candidates = runtime_plugin_candidates(settings, defaults);
+    cJSON *versions = candidates == NULL ? NULL : runtime_versions_to_run(cache, candidates, catalog);
+    cJSON *resolution = versions == NULL ? NULL : runtime_catalog_resolve(catalog, candidates, versions, "plugin",
+                                                                          refusal);
+    if (resolution != NULL && !keep_fetches_alone(resolution, cache, catalog)) {
+        cJSON_Delete(resolution);
+        resolution = NULL;
+    }
+    cJSON_Delete(versions);
+    cJSON_Delete(candidates);
+    return resolution;
+}
+
 cJSON *runtime_updates_resolve_plugins(const cJSON *settings, const cJSON *defaults, const char *cache, cJSON **catalog,
                                        cJSON **refusal) {
     cJSON *sources = runtime_updates_sources(settings, refusal);
-    cJSON *candidates = sources == NULL ? NULL : runtime_plugin_candidates(settings, defaults);
-    cJSON *installed = candidates == NULL ? NULL : runtime_cache_installed_bundles(cache);
-    cJSON *plugins = NULL;
-    *catalog = installed == NULL ? NULL : runtime_catalog_current(sources, cache, refusal);
-    plugins = *catalog == NULL ? NULL : runtime_catalog_resolve(*catalog, candidates, installed, "plugin", refusal);
+    *catalog = sources == NULL ? NULL : runtime_catalog_current(sources, cache, refusal);
+    cJSON *plugins = *catalog == NULL ? NULL : runtime_updates_resolve_in(*catalog, settings, defaults, cache, refusal);
     if (plugins == NULL) {
         cJSON_Delete(*catalog);
         *catalog = NULL;
     }
-    cJSON_Delete(installed);
-    cJSON_Delete(candidates);
     cJSON_Delete(sources);
     return plugins;
 }

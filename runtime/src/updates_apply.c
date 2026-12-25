@@ -1,10 +1,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "boot_hint.h"
+#include "active_set.h"
 #include "allocation.h"
 #include "cache_installed.h"
 #include "cache_refusal.h"
+#include "front_door_choices.h"
 #include "host_references.h"
 #include "json_service.h"
 #include "plugin_choices.h"
@@ -15,30 +16,25 @@
 #include "updates_target.h"
 #include "version_map.h"
 
-/** What a start resolved before it takes the lock: the merged catalog and its plugins' {run, fetch}. */
+/** What a start resolved before it takes the lock: the set in use, the merged catalog and its plugins' {run, fetch}. */
 typedef struct start_plan {
+    cJSON *set;
     cJSON *catalog;
     cJSON *plugins;
 } start_plan;
 
 /**
- * What a start records: its references, the host version it runs (borrowed from them), the plugin versions
- * it runs, and what it could not record without that stopping the start.
+ * What a start records: its references, the plugin versions it runs, and what it could not record without that stopping
+ * the start.
  */
 typedef struct start_record {
     runtime_host_references references;
-    const char *version;
     cJSON *plugins;
     cJSON *unrecorded;
 } start_record;
 
-static int plan_start(const runtime_updates_apply_request *request, start_plan *plan, cJSON **refusal) {
-    plan->plugins = runtime_updates_resolve_plugins(request->settings, request->defaults, request->target.cache,
-                                                    &plan->catalog, refusal);
-    return plan->plugins != NULL;
-}
-
 static void free_plan(start_plan *plan) {
+    cJSON_Delete(plan->set);
     cJSON_Delete(plan->catalog);
     cJSON_Delete(plan->plugins);
 }
@@ -46,6 +42,22 @@ static void free_plan(start_plan *plan) {
 static const cJSON *running_of(const runtime_updates_apply_request *request) {
     const cJSON *running = request->running;
     return cJSON_IsObject(running) ? running : NULL;
+}
+
+static int plan_start(const runtime_updates_apply_request *request, start_plan *plan, cJSON **refusal) {
+    const runtime_updates_target *target = &request->target;
+    int out_of_memory = 0;
+    plan->set = runtime_read_active_set(target->cache, &out_of_memory);
+    if (out_of_memory) {
+        return 0;
+    }
+    cJSON *settings = runtime_settings_of_loader(request->settings, target->cache, target->host_id,
+                                                 runtime_map_version(running_of(request), target->host_id));
+    plan->plugins = settings == NULL ? NULL
+                                     : runtime_updates_resolve_plugins(settings, request->defaults, target->cache,
+                                                                       &plan->catalog, refusal);
+    cJSON_Delete(settings);
+    return plan->plugins != NULL;
 }
 
 static int start_references(const runtime_host_references *recorded, start_record *record) {
@@ -59,31 +71,10 @@ static int start_references(const runtime_host_references *recorded, start_recor
            (recorded->rolled_back_from == NULL || record->references.rolled_back_from != NULL);
 }
 
-/**
- * The version of the host this start runs: the one its references schedule once installed with every file
- * at its recorded size, else
- * the one they record it running, else the one the caller runs.
- */
-static int switch_host(const runtime_updates_apply_request *request, const runtime_host_references *recorded,
-                       start_record *record) {
-    const runtime_updates_target *host_target = &request->target;
-    const char *current = runtime_map_version(recorded->run, host_target->host_id);
-    current = current != NULL ? current : runtime_map_version(running_of(request), host_target->host_id);
-    const char *scheduled = runtime_map_version(recorded->next, host_target->host_id);
-    int out_of_memory = 0;
-    int switching = scheduled != NULL && (current == NULL || strcmp(scheduled, current) != 0) &&
-                    runtime_bundle_is_sized(host_target->cache, host_target->host_id, scheduled, &out_of_memory);
-    const char *version = switching ? scheduled : current;
-    if (out_of_memory || !start_references(recorded, record)) {
-        return 0;
-    }
-    if (scheduled != NULL && version != NULL && strcmp(scheduled, version) == 0) {
-        cJSON_DeleteItemFromObjectCaseSensitive(record->references.next, host_target->host_id);
-    }
-    if (switching && current != NULL && !runtime_map_set(record->references.rollback, host_target->host_id, current)) {
-        return 0;
-    }
-    return version == NULL || runtime_map_set(record->references.run, host_target->host_id, version);
+/** The version of the host this start runs: that of the active set, else the one the caller runs. */
+static const char *host_version(const runtime_updates_apply_request *request, const cJSON *set) {
+    const char *active = runtime_active_version(set, request->target.host_id);
+    return active != NULL ? active : runtime_map_version(running_of(request), request->target.host_id);
 }
 
 /** Schedules each fetch in next, leaving out a version a rollback moved away from. */
@@ -133,7 +124,8 @@ static int complete_run(const runtime_updates_apply_request *request, const runt
                         const start_plan *plan, start_record *record) {
     int completed = 1;
     const cJSON *running = running_of(request);
-    for (const cJSON *entry = running == NULL ? NULL : running->child; completed && entry != NULL; entry = entry->next) {
+    for (const cJSON *entry = running == NULL ? NULL : running->child; completed &&
+         entry != NULL; entry = entry->next) {
         completed = !cJSON_IsString(entry) || strcmp(entry->string, request->target.host_id) == 0 ||
                     runtime_map_set(record->references.run, entry->string, entry->valuestring);
     }
@@ -141,38 +133,13 @@ static int complete_run(const runtime_updates_apply_request *request, const runt
                 add_plugins(request, recorded, cJSON_GetObjectItemCaseSensitive(plan->plugins, "run"), record) &&
                 add_fetches(record->references.next, cJSON_GetObjectItemCaseSensitive(plan->plugins, "fetch"),
                             record->references.rolled_back_from);
-    record->version = runtime_map_version(record->references.run, request->target.host_id);
     return completed;
 }
 
-/**
- * The libraries the next start boots, in the order the host names them, or NULL when one is not installed, and NULL
- * with *out_of_memory set to 1 when memory runs out.
- */
-static cJSON *booted_libraries(const cJSON *ids, const cJSON *resolved, int *out_of_memory) {
-    cJSON *libraries = cJSON_CreateObject();
-    *out_of_memory = libraries == NULL;
-    for (const cJSON *id = ids->child; libraries != NULL && id != NULL; id = id->next) {
-        const char *version = cJSON_IsString(id) ? runtime_map_version(resolved, id->valuestring) : NULL;
-        if (cJSON_IsString(id) && (version == NULL || !runtime_map_set(libraries, id->valuestring, version))) {
-            *out_of_memory = version != NULL;
-            cJSON_Delete(libraries);
-            libraries = NULL;
-        }
-    }
-    return libraries;
-}
-
-static int schedule_changed(cJSON *next, const cJSON *running, const cJSON *resolved) {
-    int scheduled = 1;
-    for (const cJSON *entry = resolved == NULL ? NULL : resolved->child; scheduled && entry != NULL;
-         entry = entry->next) {
-        const char *loaded = runtime_map_version(running, entry->string);
-        if (loaded == NULL || strcmp(loaded, entry->valuestring) != 0) {
-            scheduled = runtime_map_set(next, entry->string, entry->valuestring);
-        }
-    }
-    return scheduled;
+/** Whether the user pinned plugin id in settings, whose version is then theirs alone and never that of the set. */
+static int is_pinned(const cJSON *settings, const char *id) {
+    const cJSON *choice = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(settings, "plugins"), id);
+    return cJSON_IsString(cJSON_GetObjectItemCaseSensitive(choice, "pin"));
 }
 
 /** Adds {message, fix} for what this start could not record, taking problem, which it frees. */
@@ -185,58 +152,81 @@ static int note_unrecorded(cJSON *unrecorded, char *problem) {
     return 1;
 }
 
+/** Whether plugin runs now at another version than set holds, by itself and not as the user's pin. */
+static int is_moved(const runtime_updates_apply_request *request, const cJSON *set, const cJSON *plugin) {
+    const char *active = runtime_active_version(set, plugin->string);
+    return set != NULL && !is_pinned(request->settings, plugin->string) &&
+           (active == NULL || strcmp(active, plugin->valuestring) != 0);
+}
+
 /**
- * Resolves the libraries the host boots with for its next start and records them in its boot hint with
- * the host version this start runs.
+ * Has the active set hold each plugin this start moved by itself, so that every later start runs it too; 0 when memory
+ * runs out.
  *
- * @implNote A hint naming a library that is not installed would refuse every boot, so no hint is written
- * until each one the host names resolves to an installed version. A hint that cannot be written is
- * reported in the answer's unrecorded, never refused: a step of a start must not stop the start.
+ * @implNote A set that cannot be written is reported in the answer's unrecorded, never refused: a step of a start must
+ * not stop the start, and the next one moves the plugin again.
  */
-static int hint_libraries(const runtime_updates_apply_request *request, const start_plan *plan, start_record *record,
-                          cJSON **refusal) {
-    const runtime_updates_target *host_target = &request->target;
-    const cJSON *ids = request->libraries;
-    if (!cJSON_IsArray(ids)) {
-        return 1;
+static int activate_moved(const runtime_updates_apply_request *request, const cJSON *set, start_record *record) {
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, record->plugins) {
+        spisor_status status = !is_moved(request, set, plugin)
+                                   ? SPISOR_OK
+                                   : runtime_activate_bundle(request->target.cache, plugin->string,
+                                                             plugin->valuestring);
+        const char *parts[3] = {"the record of what is in use could not be written to hold ", plugin->string,
+                                " at the version this start runs"};
+        if (status == SPISOR_OUT_OF_MEMORY ||
+            (status != SPISOR_OK && !note_unrecorded(record->unrecorded, runtime_cache_text(parts, 3)))) {
+            return 0;
+        }
     }
-    const cJSON *settings = request->settings;
-    cJSON *candidates = runtime_pinned_candidates(ids, settings);
-    cJSON *installed = runtime_cache_installed_libraries(host_target->cache, host_target->platform);
-    cJSON *resolution = candidates == NULL || installed == NULL
-                            ? NULL
-                            : runtime_catalog_resolve(plan->catalog, candidates, installed, "library", refusal);
-    const cJSON *resolved = cJSON_GetObjectItemCaseSensitive(resolution, "run");
-    int out_of_memory = 0;
-    cJSON *versions = resolved == NULL ? NULL : booted_libraries(ids, resolved, &out_of_memory);
-    int hinted = resolved != NULL && !out_of_memory &&
-                 schedule_changed(record->references.next, running_of(request), resolved);
-    char *problem = NULL;
-    cJSON *libraries = hinted && versions != NULL
-                           ? runtime_boot_hint_libraries(host_target->cache, versions, host_target->platform, &problem)
-                           : NULL;
-    if (hinted && versions != NULL &&
-        (libraries == NULL ||
-         !runtime_write_boot_hint(host_target->cache, host_target->host_id, libraries, record->version, &problem))) {
-        hinted = note_unrecorded(record->unrecorded, problem);
-    } else {
-        spisor_memory_release(problem);
+    return 1;
+}
+
+/**
+ * Whether set is still the one the start was planned with, and holds what the caller runs already.
+ *
+ * @implNote An install switches the set only while no run is recorded, which this start does now, so one that began
+ * before a switch would go on with hosts of the set before beside plugins of this one.
+ */
+static int is_as_planned(const runtime_updates_apply_request *request, const cJSON *planned, const cJSON *set) {
+    static const char *const switched[] = {"host", "libraries", "hosts", "previous"};
+    for (size_t index = 0; index < sizeof switched / sizeof switched[0]; index++) {
+        const cJSON *before = cJSON_GetObjectItemCaseSensitive(planned, switched[index]);
+        const cJSON *now = cJSON_GetObjectItemCaseSensitive(set, switched[index]);
+        if ((before != NULL || now != NULL) && !cJSON_Compare(before, now, 1)) {
+            return 0;
+        }
     }
-    cJSON_Delete(libraries);
-    cJSON_Delete(versions);
-    cJSON_Delete(resolution);
-    cJSON_Delete(installed);
-    cJSON_Delete(candidates);
-    return hinted;
+    const cJSON *running;
+    cJSON_ArrayForEach(running, running_of(request)) {
+        const char *active = runtime_active_version(set, running->string);
+        if (active != NULL && cJSON_IsString(running) && strcmp(running->string, request->target.host_id) != 0 &&
+            strcmp(active, running->valuestring) != 0) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int record_start(const runtime_updates_apply_request *request, const start_plan *plan, start_record *record,
                         cJSON **refusal) {
     const runtime_updates_target *host_target = &request->target;
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(host_target->cache, &out_of_memory);
+    if (!out_of_memory && !is_as_planned(request, plan->set, set)) {
+        cJSON_Delete(set);
+        *refusal = runtime_refusal("an update replaced the installed versions while this start began",
+                                   "start it again");
+        return 0;
+    }
     runtime_host_references recorded = runtime_read_host_references(host_target->state, host_target->host_id);
-    int built = recorded.run != NULL && switch_host(request, &recorded, record) &&
-                complete_run(request, &recorded, plan, record) && hint_libraries(request, plan, record, refusal);
+    const char *version = host_version(request, set);
+    int built = !out_of_memory && recorded.run != NULL && start_references(&recorded, record) &&
+                (version == NULL || runtime_map_set(record->references.run, host_target->host_id, version)) &&
+                complete_run(request, &recorded, plan, record) && activate_moved(request, set, record);
     runtime_free_host_references(&recorded);
+    cJSON_Delete(set);
     char *problem = NULL;
     if (built &&
         !runtime_record_host_references(host_target->state, host_target->host_id, &record->references, &problem)) {
@@ -267,7 +257,7 @@ static char *unrecorded_run(const runtime_updates_apply_request *request) {
 
 cJSON *runtime_updates_apply(const runtime_updates_apply_request *request, cJSON **refusal) {
     const runtime_updates_target *host_target = &request->target;
-    start_plan plan = {NULL, NULL};
+    start_plan plan = {NULL, NULL, NULL};
     *refusal = NULL;
     if (runtime_updates_refuse_platformless(&request->target, refusal)) {
         return NULL;
@@ -276,7 +266,7 @@ cJSON *runtime_updates_apply(const runtime_updates_apply_request *request, cJSON
         free_plan(&plan);
         return NULL;
     }
-    start_record record = {{NULL, NULL, NULL, NULL}, NULL, cJSON_CreateObject(), cJSON_CreateArray()};
+    start_record record = {{NULL, NULL, NULL, NULL}, cJSON_CreateObject(), cJSON_CreateArray()};
     spisor_lock *guard = record.unrecorded == NULL ? NULL : runtime_updates_lock_registered(&request->target, refusal);
     int recorded = guard != NULL && record_start(request, &plan, &record, refusal);
     int out_of_memory = 0;

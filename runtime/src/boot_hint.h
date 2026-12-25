@@ -7,14 +7,11 @@
 /** The declaration a library folder carries beside its binary. */
 #define RUNTIME_LIBRARY_DECLARATION "library.json"
 
-/**
- * cache/hosts/<host_id>.json, freed; NULL with *problem set (freed) when host_id is
- * no plain file name, or with *problem NULL when memory runs out.
- */
-char *runtime_boot_hint_path(const char *cache, const char *host_id, char **problem);
+/** Whether host_id may be recorded; 0 with *problem set (freed) when it is no plain file name, NULL out of memory. */
+int runtime_is_hintable(const char *cache, const char *host_id, char **problem);
 
 /**
- * The parsed text of a hint file read as a hint, {libraries: {<id>: {version, directory, binary?}}, host?}:
+ * What active_set.h records for one host read as a hint, {libraries: {<id>: {version, directory, binary?}}, host?}:
  * its host only when that is a string. NULL when recorded is no object, its libraries are no object, or any
  * library entry has another shape, and NULL with *out_of_memory set to 1 when memory runs out. The one reader of the
  * format, which the sweep and boot.read share.
@@ -42,27 +39,18 @@ cJSON *runtime_read_boot_hint(const char *cache, const char *host_id, int *out_o
 cJSON *runtime_boot_hint_libraries(const char *cache, const cJSON *versions, const char *platform, char **problem);
 
 /**
- * Records for the next start of host_id the libraries to load, as runtime_boot_hint_libraries answers
- * them, and the host bundle version to run, as JSON.stringify({libraries, host?}, null, 2) and a newline;
- * a NULL host keeps the one already recorded.
- * 1 on success; 0 with *problem set as runtime_boot_hint_path sets it, or naming the file that could not
+ * Records in the active set, for the next start of host_id, the libraries to load, as runtime_boot_hint_libraries
+ * answers them, and the host bundle version to run; a NULL host keeps the one already recorded.
+ * 1 on success; 0 with *problem set as runtime_is_hintable sets it, or naming the file that could not
  * be written, and 0 with *problem NULL when memory runs out.
- *
- * @implNote Replaced at once, so a start never reads a half-written hint. cache.sweep reads this format
- * too, so the two change together.
  */
 int runtime_write_boot_hint(const char *cache, const char *host_id, const cJSON *libraries, const char *host,
                             char **problem);
 
-/**
- * Makes version the host bundle the next start of host_id runs, keeping the libraries its hint names. OK when that
- * is recorded, and when host_id has no readable hint, which is left as it is; REFUSED when it cannot be written;
- * OUT_OF_MEMORY.
- *
- * @implNote Any readable hint is switched, whatever libraries it names: a native host boots through a
- * hint whose libraries may be empty. A host with no hint at all has never been
- * installed to boot through one, and none is invented for it.
- */
-spisor_status runtime_hint_host_version(const char *cache, const char *host_id, const char *version);
+/** Puts {libraries, host?} for host_id into set, a record not yet written; 0 when memory runs out. */
+int runtime_set_boot_hint(cJSON *set, const char *host_id, const cJSON *libraries, const char *host);
+
+/** Takes host_id's hint and item out of the active set; 0 with *problem as runtime_write_boot_hint sets it. */
+int runtime_forget_boot_hint(const char *cache, const char *host_id, char **problem);
 
 #endif

@@ -34,6 +34,11 @@ static const char *value_text(const spisor_value *record, const char *key) {
 }
 
 /** The declarations of a description's settings, which its scope's read has checked; 0 when memory runs out. */
+static uint32_t is_remembered(const spisor_value *declaration) {
+    const spisor_value *remembered = spisor_value_member(declaration, "remembered", 10);
+    return remembered != NULL && remembered->kind == SPISOR_VALUE_BOOLEAN && remembered->boolean ? 1u : 0u;
+}
+
 static int fill_declarations(void **storage, const spisor_value *description, runtime_config_plugin *config) {
     const spisor_value *settings = spisor_value_member(description, "settings", 8);
     runtime_setting_declaration *declarations = NULL;
@@ -48,6 +53,7 @@ static int fill_declarations(void **storage, const spisor_value *description, ru
         declarations[index].layer = runtime_settings_layer_named(value_text(&entry->value, "layer"));
         declarations[index].choices = spisor_value_member(&entry->value, "choices", 7);
         declarations[index].shape = spisor_value_member(&entry->value, "shape", 5);
+        declarations[index].remembered = is_remembered(&entry->value);
     }
     config->settings = declarations;
     config->setting_count = count;

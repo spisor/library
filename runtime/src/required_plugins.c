@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_refusal.h"
 #include "config.h"
 #include "registry.h"
@@ -60,7 +60,7 @@ static cJSON *not_installed(const char *id, const char *loader_id) {
     return refusal_with(id, loader_id, " requires is not installed", RUNTIME_REINSTALL_FIX);
 }
 
-static cJSON *not_enabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
+static cJSON *disabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
     char *key = runtime_plugin_enabled_key(id);
     char *settings_file =
         key == NULL ? NULL : runtime_ecosystem_settings_file_holding(loader_home, portable, key);
@@ -76,11 +76,20 @@ static cJSON *not_enabled(const char *portable, const char *id, const char *load
     return refusal;
 }
 
+/** @implNote Settings that cannot be read enable nothing, so what they say of id is only told when they can. */
+static cJSON *not_enabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
+    cJSON *unread = NULL;
+    cJSON *settings = runtime_sure_ecosystem_settings(loader_home, portable, &unread);
+    cJSON *refusal = settings == NULL ? unread : disabled(portable, id, loader_id, loader_home);
+    cJSON_Delete(settings);
+    return refusal;
+}
+
 int runtime_check_required_plugins(const char *cache, const char *portable, const char *loader_id,
                                    const char *loader_home, const cJSON *standard, cJSON **refusal) {
     const cJSON *required = cJSON_GetObjectItemCaseSensitive(standard, "plugins");
-    cJSON *bundles = runtime_cache_installed_bundles(cache);
     cJSON *settings = runtime_ecosystem_settings_values(loader_home, portable, refusal);
+    cJSON *bundles = settings == NULL ? NULL : runtime_active_versions(cache, settings, NULL);
     int fine = bundles != NULL && settings != NULL;
     for (const cJSON *id = fine && required != NULL ? required->child : NULL; fine && id != NULL; id = id->next) {
         plugin_presence presence = presence_of(cache, bundles, id->valuestring);

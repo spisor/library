@@ -95,6 +95,39 @@ typedef struct runtime_session_switched_off {
     void *storage;
 } runtime_session_switched_off;
 
+/** The key of one of the asking plugin's own settings, such as `routing.modelMap`. First shape ends at `key`. */
+typedef struct runtime_session_setting_question {
+    uint32_t size;
+    const char *key;
+} runtime_session_setting_question;
+
+/**
+ * The setting as JSON text, its default included, NULL for one that has no value. `unread` says why it cannot be told and
+ * what to do about it, for the user's screen, `json` then being NULL and what the plugin was told last still to hold, and is
+ * NULL when it can. First
+ * shape ends at `storage`.
+ */
+typedef struct runtime_session_setting {
+    uint32_t size;
+    const char *json;
+    const char *unread;
+    void *storage;
+    /** 1 when `unread` tells that a setting declared `remembered` is lost, for a plugin with words of its own for it. */
+    uint32_t is_lost;
+} runtime_session_setting;
+
+/**
+ * The secret, 64 hexadecimal digits, and the last few of the sessions `earlier`, the latest first, which let nobody in and only
+ * tell a window left over from another program. First shape ends at `storage`.
+ */
+typedef struct runtime_session_entry {
+    uint32_t size;
+    const char *secret;
+    void *storage;
+    const char *const *earlier;
+    size_t earlier_count;
+} runtime_session_entry;
+
 /** What one plugin may ask of its session. The refusal may be NULL for none. First shape ends at `release_refusal`. */
 typedef struct runtime_session {
     uint32_t size;
@@ -119,6 +152,33 @@ typedef struct runtime_session {
      */
     spisor_status (*switched_off)(void *context, runtime_session_switched_off *answer, spisor_refusal *refusal);
     void (*release_switched_off)(void *context, runtime_session_switched_off *answer);
+    /**
+     * One setting as it stands at the call, for a plugin that takes a change while windows are open. It differs from
+     * `weivel.config` in one thing: that reads a settings file that is cut short, as while an editor writes it, or gone as if
+     * it said nothing, which would undo the user's choice. Here a file that cannot be read, and one that was there at an
+     * earlier call of this scope and is no more, leaves the setting `unread`. So does the loss of a setting declared
+     * `remembered` (runtime/config.h), for it and for one that holds it. A declared secret has no value here.
+     * @blocking it reads the plugin's settings files.
+     *
+     * @return OK; MALFORMED for a question without a key or an answer that is not empty; REFUSED once the scope was
+     * released; OUT_OF_MEMORY.
+     */
+    spisor_status (*setting)(void *context, const runtime_session_setting_question *argument,
+                             runtime_session_setting *answer, spisor_refusal *refusal);
+    void (*release_setting)(void *context, runtime_session_setting *answer);
+    /**
+     * What the windows of the session put before every path they ask the front door for: `/<secret>/v1/...`. Only the
+     * loader's front door is told, and only when its manifest says `"frontDoor": {"entry": "path"}`, upon which a launch hands
+     * its application the address with it. A front door asks for it before every request, since one session may follow on
+     * another while it runs, refuses every request without it, and opens to nobody when it is refused the secret itself. It
+     * keeps the secret out of every log, error text and request it sends on.
+     * @blocking it reads the file the session keeps it in, which only the user may read.
+     *
+     * @return OK; MALFORMED for an answer that is not empty; REFUSED for any other plugin, outside a session, when it
+     * cannot be drawn or kept, and once the scope was released; OUT_OF_MEMORY.
+     */
+    spisor_status (*entry)(void *context, runtime_session_entry *answer, spisor_refusal *refusal);
+    void (*release_entry)(void *context, runtime_session_entry *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_session;
 

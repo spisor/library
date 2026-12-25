@@ -354,7 +354,7 @@ static void a_malformed_install_is_refused(void) {
                            "a version climbing out");
     expect_install_refused("{\"id\": \"a\", \"version\": \"1.0.0\", \"entry\": \"plugin.json\"}", entry_source,
                            "an entry naming the manifest");
-    expect_install_refused("{\"id\": \"a\", \"version\": \"1.0.0\", \"entry\": \"./sub/../.installed.json\"}",
+    expect_install_refused("{\"id\": \"a\", \"version\": \"1.0.0\", \"entry\": \"./sub/../.stored.json\"}",
                            entry_source, "an entry naming the completion marker");
     if (RUNTIME_HOST_IS_WINDOWS) {
         expect_install_refused("{\"id\": \"a\", \"version\": \"1.0.0\", \"entry\": \"Plugin.JSON\"}", entry_source,

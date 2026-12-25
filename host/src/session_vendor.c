@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_refusal.h"
 #include "json_members.h"
 #include "session_list.h"
@@ -52,7 +52,7 @@ static int name_missing(const cJSON *list, const loader_start *loader, const cJS
 
 /** Sets *names to the providers missing from list that are installed by now, enabled or not; 0 when memory runs out. */
 static int name_installed_since(const char *cache, const cJSON *list, const char *capability, char **names) {
-    cJSON *installed = runtime_cache_installed_bundles(cache);
+    cJSON *installed = runtime_active_versions(cache, NULL, NULL);
     int named = installed != NULL;
     const cJSON *id;
     cJSON_ArrayForEach(id, member(list, "missing")) {

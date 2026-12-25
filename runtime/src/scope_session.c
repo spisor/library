@@ -1,17 +1,27 @@
 #include "plugin_scope.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "allocation.h"
 #include "definition_support.h"
 #include "json_members.h"
+#include "remembered_settings.h"
 #include "sendable_text.h"
+#include "session_entry.h"
 #include "session_teller.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
+#include "text_copy.h"
+#include "thread.h"
 
 #define QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_question, service)
 #define PLUGINS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_plugins, storage)
+#define SETTING_QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting_question, key)
+#define SETTING_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, storage)
+#define SETTING_LOSS_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_setting, is_lost)
+#define ENTRY_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, storage)
+#define ENTRY_EARLIER_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_entry, earlier_count)
 #define SWITCHED_OFF_SHAPE SPISOR_SHAPE_THROUGH(runtime_session_switched_off, storage)
 
 static int is_awaited(uint32_t state) {
@@ -167,6 +177,186 @@ static void release_switched_off(void *context, runtime_session_switched_off *an
     runtime_plugin_scope_drop_answer(context, kept);
 }
 
+/** Fills the answer with a copy of `json` or of `unread`, one of them set or neither. */
+static spisor_status fill_setting(const char *json, const char *unread, runtime_session_setting *answer) {
+    const char *said = json != NULL ? json : unread;
+    char *kept = said == NULL ? NULL : spisor_memory_duplicate_text(said);
+    if (said != NULL && kept == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (json == NULL && kept != NULL) {
+        keep_to_one_line(kept);
+    }
+    answer->json = json != NULL ? kept : NULL;
+    answer->unread = json != NULL ? NULL : kept;
+    answer->storage = kept;
+    return SPISOR_OK;
+}
+
+static spisor_status answer_value(const cJSON *value, runtime_session_setting *answer) {
+    char *json = value == NULL ? NULL : cJSON_PrintUnformatted(value);
+    spisor_status status = value != NULL && json == NULL ? SPISOR_OUT_OF_MEMORY : fill_setting(json, NULL, answer);
+    cJSON_free(json);
+    return status;
+}
+
+static spisor_status answer_doubt(const spisor_refusal *doubt, runtime_session_setting *answer) {
+    const char *detail = doubt->detail == NULL ? "the settings cannot be read" : doubt->detail;
+    const char *fix = doubt->fix == NULL ? "repair them" : doubt->fix;
+    size_t size = strlen(detail) + strlen(fix) + sizeof ", so ";
+    char *said = spisor_memory_allocate(size);
+    if (said == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    snprintf(said, size, "%s, so %s", detail, fix);
+    spisor_status status = fill_setting(NULL, said, answer);
+    spisor_memory_release(said);
+    return status;
+}
+
+/** Answers `value` as the setting at request's key, or why it cannot be told when what the user set there is lost. */
+static spisor_status answer_sure(const runtime_config_request *request, const cJSON *value, runtime_session_setting *answer) {
+    char *why = NULL;
+    int is_lost = 0;
+    spisor_status status = runtime_tell_lost_setting(request, value, &why, &is_lost);
+    if (status == SPISOR_OK) {
+        status = why == NULL ? answer_value(value, answer) : fill_setting(NULL, why, answer);
+    }
+    if (status == SPISOR_OK && spisor_has_shape(answer->size, SETTING_LOSS_SHAPE)) {
+        answer->is_lost = is_lost ? 1 : 0;
+    }
+    spisor_memory_release(why);
+    return status;
+}
+
+/** @implNote One at a time, so an older reading never replaces what a newer one saw. */
+static spisor_mutex settings_lock = SPISOR_MUTEX_INIT;
+
+static spisor_status setting(runtime_plugin_scope *scope, const runtime_session_setting_question *question,
+                             runtime_session_setting *answer, spisor_refusal *refusal) {
+    if (question == NULL || !spisor_has_shape(question->size, SETTING_QUESTION_SHAPE) || question->key == NULL ||
+        question->key[0] == '\0' || !SPISOR_IS_EMPTY_ANSWER(answer, SETTING_SHAPE)) {
+        return spisor_refuse_shape(refusal, "session's setting");
+    }
+    runtime_config_request request = runtime_plugin_scope_request(scope);
+    spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
+    cJSON *value = NULL;
+    request.key = question->key;
+    spisor_mutex_lock(&settings_lock);
+    spisor_status status = runtime_config_sure_value(&request, &scope->settings_seen, &value, &doubt);
+    spisor_mutex_unlock(&settings_lock);
+    if (status == SPISOR_OK) {
+        status = answer_sure(&request, value, answer);
+    } else if (status != SPISOR_OUT_OF_MEMORY) {
+        status = answer_doubt(&doubt, answer);
+    }
+    spisor_refusal_release(&doubt);
+    cJSON_Delete(value);
+    return status;
+}
+
+static spisor_status entered_setting(void *context, const runtime_session_setting_question *question,
+                                     runtime_session_setting *answer, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
+        status = setting(context, question, answer, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, status == SPISOR_OK ? answer->storage : NULL, before, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static void release_setting(void *context, runtime_session_setting *answer) {
+    if (answer == NULL || !spisor_has_shape(answer->size, SETTING_SHAPE)) {
+        return;
+    }
+    void *kept = answer->storage;
+    spisor_memory_release(kept);
+    SPISOR_CLEAR_ANSWER(answer, SETTING_SHAPE);
+    runtime_plugin_scope_drop_answer(context, kept);
+}
+
+/** What an entry answer points into: the secret, and the earlier ones with their list. */
+typedef struct entry_block {
+    const char *listed[RUNTIME_EARLIER_ENTRIES];
+    char earlier[RUNTIME_EARLIER_ENTRIES][RUNTIME_ENTRY_DIGITS + 1];
+    char secret[RUNTIME_ENTRY_DIGITS + 1];
+} entry_block;
+
+static size_t entry_shape(const runtime_session_entry *answer) {
+    return spisor_has_shape(answer->size, ENTRY_EARLIER_SHAPE) ? ENTRY_EARLIER_SHAPE : ENTRY_SHAPE;
+}
+
+/** Takes the earlier secrets into the block; answers how many. */
+static size_t take_earlier(entry_block *block, const cJSON *earlier) {
+    size_t count = 0;
+    const cJSON *secret = NULL;
+    cJSON_ArrayForEach(secret, earlier) {
+        if (count < RUNTIME_EARLIER_ENTRIES) {
+            snprintf(block->earlier[count], sizeof block->earlier[count], "%s", secret->valuestring);
+            block->listed[count] = block->earlier[count];
+            count++;
+        }
+    }
+    return count;
+}
+
+static spisor_status fill_entry(const cJSON *told, runtime_session_entry *answer) {
+    entry_block *block = spisor_memory_allocate_zeroed(1, sizeof *block);
+    if (block == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    snprintf(block->secret, sizeof block->secret, "%s", runtime_json_text(told, "secret"));
+    answer->secret = block->secret;
+    answer->storage = block;
+    if (entry_shape(answer) == ENTRY_EARLIER_SHAPE) {
+        answer->earlier_count = take_earlier(block, cJSON_GetObjectItemCaseSensitive(told, "earlier"));
+        answer->earlier = block->listed;
+    }
+    return SPISOR_OK;
+}
+
+static spisor_status entry(const runtime_plugin_scope *scope, runtime_session_entry *answer, spisor_refusal *refusal) {
+    if (!SPISOR_IS_EMPTY_ANSWER(answer, ENTRY_SHAPE)) {
+        return spisor_refuse_shape(refusal, "session's entry");
+    }
+    cJSON *refused = NULL;
+    cJSON *told = runtime_session_ask_entry(scope->manifest.id, &refused);
+    if (told == NULL) {
+        return runtime_refuse_json(refusal, refused);
+    }
+    spisor_status status = fill_entry(told, answer);
+    char *secret = cJSON_GetObjectItemCaseSensitive(told, "secret")->valuestring;
+    spisor_overwrite(secret, strlen(secret));
+    cJSON_Delete(told);
+    return status;
+}
+
+static spisor_status entered_entry(void *context, runtime_session_entry *answer, spisor_refusal *refusal) {
+    spisor_status status = runtime_plugin_scope_enter(context, refusal);
+    if (status == SPISOR_OK) {
+        void *before = runtime_refusal_storage(refusal);
+        status = entry(context, answer, refusal);
+        runtime_plugin_scope_hold_spisor_answers(context, status == SPISOR_OK ? answer->storage : NULL, before, refusal);
+        runtime_plugin_scope_leave(context);
+    }
+    return status;
+}
+
+static void release_entry(void *context, runtime_session_entry *answer) {
+    if (answer == NULL || !spisor_has_shape(answer->size, ENTRY_SHAPE)) {
+        return;
+    }
+    void *kept = answer->storage;
+    if (kept != NULL) {
+        spisor_overwrite(kept, sizeof(entry_block));
+    }
+    spisor_memory_release(kept);
+    SPISOR_CLEAR_ANSWER(answer, entry_shape(answer));
+    runtime_plugin_scope_drop_answer(context, kept);
+}
+
 void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     runtime_session *session = &scope->session;
     session->size = (uint32_t)sizeof *session;
@@ -175,6 +365,10 @@ void runtime_scope_session_fill(runtime_plugin_scope *scope) {
     session->release_plugins = release_plugins;
     session->switched_off = entered_switched_off;
     session->release_switched_off = release_switched_off;
+    session->setting = entered_setting;
+    session->release_setting = release_setting;
+    session->entry = entered_entry;
+    session->release_entry = release_entry;
     session->release_refusal = runtime_plugin_scope_release_spisor_refusal;
     weivel_standard_scope_service *service = &scope->services[scope->service_count++];
     service->id = RUNTIME_SESSION_SERVICE;

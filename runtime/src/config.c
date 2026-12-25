@@ -18,6 +18,7 @@
 #include "json_service.h"
 #include "merge.h"
 #include "paths.h"
+#include "remembered_settings.h"
 #include "secrets.h"
 #include "segment.h"
 #include "setting_value.h"
@@ -1243,15 +1244,20 @@ static spisor_status read_as_set(const void *context, const char *key, cJSON **v
 }
 
 /** @implNote Read without the manifest's defaults: a url in clear counts only where the user saved it. */
-spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal) {
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, int *is_lost, spisor_refusal *refusal) {
     runtime_config_request asked = *request;
     spisor_status status = runtime_config_check_request(request, refusal);
     *note = NULL;
+    *is_lost = 0;
     if (status != SPISOR_OK) {
         return status;
     }
     if (request->key == NULL) {
         return refuse_key(refusal);
+    }
+    status = runtime_reaches_remembered(request) ? runtime_tell_setting_in_doubt(request, note, is_lost, refusal) : SPISOR_OK;
+    if (status != SPISOR_OK || *note != NULL) {
+        return status;
     }
     asked.config = NULL;
     status = runtime_access_note(request->access, request->key, read_as_set, &asked, note);
@@ -1262,8 +1268,20 @@ spisor_status runtime_config_note(const runtime_config_request *request, char **
     return status == SPISOR_OK && *note == NULL ? SPISOR_NONE : status;
 }
 
+uint32_t runtime_config_layer_of(const runtime_config_request *request) {
+    return layer_of(request) == APPLICATION_LAYER ? RUNTIME_SETTINGS_LAYER_APPLICATION : RUNTIME_SETTINGS_LAYER_PORTABLE;
+}
+
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal) {
+    *previous = NULL;
+    *secret = 0;
+    return runtime_reaches_remembered(request) ? runtime_set_remembering(request, previous, secret, refusal)
+                                               : runtime_config_set_unremembered(request, previous, secret, refusal);
+}
+
+spisor_status runtime_config_set_unremembered(const runtime_config_request *request, cJSON **previous, int *secret,
+                                              spisor_refusal *refusal) {
     config_targets targets;
     settings_layer layer = layer_of(request);
     spisor_status status = check_places(request, refusal);
@@ -1333,6 +1351,86 @@ static int are_sure(const config_targets *targets, const layer_files *files, cJS
         return 0;
     }
     return 1;
+}
+
+/** One settings file, the bit that says a reader saw it, and where it is. */
+typedef struct sighted_file {
+    int bit;
+    const settings_file *file;
+    const char *path;
+} sighted_file;
+
+#define SIGHTED_FILES 4
+
+static void sight(const config_targets *targets, const layer_files *files, sighted_file sighted[SIGHTED_FILES]) {
+    sighted[0] = (sighted_file){RUNTIME_SAW_APPLICATION_SETTINGS, &files->application, targets->application.file};
+    sighted[1] = (sighted_file){RUNTIME_SAW_PORTABLE_SETTINGS, &files->portable, targets->portable.file};
+    sighted[2] = (sighted_file){RUNTIME_SAW_APPLICATION_ACCESS, &files->access_application, targets->access_application.file};
+    sighted[3] = (sighted_file){RUNTIME_SAW_PORTABLE_ACCESS, &files->access_portable, targets->access_portable.file};
+}
+
+static int is_there(const sighted_file *sighted) {
+    return sighted->path != NULL && sighted->file->state != SPISOR_JSON_FILE_ABSENT;
+}
+
+static spisor_status refuse_doubt(const char *file, const char *what, spisor_refusal *refusal) {
+    char detail[2048];
+    snprintf(detail, sizeof detail, "%s%s", file, what);
+    return spisor_refuse_as(refusal, SPISOR_REFUSED, detail, "repair the file, or put it back");
+}
+
+/** Refuses the files as what the user wants now, naming the one in doubt; OK for files that are sure, *seen then what is there. */
+static spisor_status check_sure(const config_targets *targets, const layer_files *files, int *seen, spisor_refusal *refusal) {
+    sighted_file sighted[SIGHTED_FILES];
+    int there = 0;
+    if (ran_out_reading(files)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    sight(targets, files, sighted);
+    for (size_t index = 0; index < SIGHTED_FILES; index++) {
+        int is_present = is_there(&sighted[index]);
+        if (!is_present && (*seen & sighted[index].bit) != 0) {
+            return refuse_doubt(sighted[index].path, " is gone", refusal);
+        }
+        if (is_present && is_doubtful(sighted[index].file)) {
+            return refuse_doubt(sighted[index].path, " cannot be read", refusal);
+        }
+        there |= is_present ? sighted[index].bit : 0;
+    }
+    *seen = there;
+    return SPISOR_OK;
+}
+
+/** The value in files that are sure; NULL for none, *failed set when memory ran out. */
+static cJSON *value_in(const runtime_config_request *request, const layer_files *files, int *failed) {
+    cJSON *merged = merged_layers(request, defaults_of(request), files);
+    *failed = merged == NULL;
+    cJSON *value = merged == NULL ? NULL : copy_at(request, merged, request->key, failed);
+    cJSON_Delete(merged);
+    return value;
+}
+
+spisor_status runtime_config_sure_value(const runtime_config_request *request, int *seen, cJSON **value,
+                                        spisor_refusal *refusal) {
+    config_targets targets;
+    int failed = 0;
+    *value = NULL;
+    if (request->key == NULL || has_empty_segment(request->key)) {
+        return refuse_key(refusal);
+    }
+    spisor_status status = locate_or_refuse(request, &targets, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    layer_files files = read_layers(&targets);
+    status = check_sure(&targets, &files, seen, refusal);
+    if (status == SPISOR_OK) {
+        *value = value_in(request, &files, &failed);
+        status = failed ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    }
+    free_layers(&files);
+    free_targets(&targets);
+    return status;
 }
 
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {

@@ -2,6 +2,7 @@
 #define RUNTIME_ACTION_SETTING_H
 
 #include "cJSON.h"
+#include "spisor/lock.h"
 
 /** What the user can do about a change of what a plugin may reach that nobody agreed to. */
 #define RUNTIME_ALLOW_FIX "run it on a terminal and answer its question, or give the address with --allow"
@@ -21,6 +22,8 @@ typedef struct runtime_action_change {
     const cJSON *input;
     /** What the user agreed to have changed of what the plugin may reach, as runtime_action_reach names it, or NULL. */
     const char *approved;
+    /** Held from runtime_make_action_change to runtime_end_action_change by a run that asks its question, NULL until then. */
+    spisor_lock *asking;
 } runtime_action_change;
 
 /**
@@ -32,16 +35,24 @@ typedef struct runtime_action_change {
 int runtime_action_reach(const runtime_action_change *change, char **reach, cJSON **refusal);
 
 /**
- * Makes the change; 1, also for an action that declares none, or 0 with *refusal set when the setting cannot be read or
+ * Makes the change, to be ended with runtime_end_action_change once the action ran; 1, also for an action that declares none, or 0 with *refusal set when the setting cannot be read or
  * written, the change is one of what the plugin may reach that the user did not approve, it already holds the record to add, by the first member `add` lists compared ignoring case, or holds none to
  * remove, or with it NULL when memory runs out.
+ *
+ * While the input its `until` names is missing, the record goes to the setting that names, for the run alone. One run of a
+ * plugin asks at a time, and another is refused meanwhile, so no record changes under the run it is for. Whatever stands in
+ * such a setting while no run asks was left by a killed one, and goes with the next change of any of the plugin's actions.
  */
-int runtime_make_action_change(const runtime_action_change *change, cJSON **refusal);
+int runtime_make_action_change(runtime_action_change *change, cJSON **refusal);
 
 /**
- * Takes back what an `add` put in, for an action whose call failed; a `remove` is left as it is, since its call only
- * follows it. What refuses is left too: the record stands in the list for the user to see and remove.
+ * Ends the change after its action ran. Takes back what an `add` put in for the run alone, or for an action that is not
+ * done, whose call failed or asks for more; a `remove` is left as it is, since its call only follows it. What refuses is left
+ * too: the record stands in the list for the user to see and remove.
  */
-void runtime_undo_action_change(const runtime_action_change *change);
+void runtime_end_action_change(runtime_action_change *change, int is_done);
+
+/** Whether what an action answered asks its user for one more input, {"ask": {...}}. */
+int runtime_is_question(const cJSON *answered);
 
 #endif

@@ -1,5 +1,6 @@
 #include "install_fixture.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -271,26 +272,30 @@ static void no_host_installs_for_spisor_host_alone(void) {
 static void installs_and_hints_the_language_host_a_plugin_needs_only_while_it_has_none(void) {
     install_base base;
     prepare_world(&base, "language-host");
-    CHECK(!exists_in(base.cache, "hosts/fixture-two-host.json"));
+    CHECK(!has_hint(base.cache, "fixture-two-host"));
     plugins_result first = install_one(&base, CLAUDE, "other");
     expect_answered(&first, "the first install");
     expect_json(value_at(first.answer, "installed"), "[\"other\", \"fixture-two-host\"]", "the first install");
     expect_json(value_at(first.answer, "unavailable"), "[]", "the first install's unavailable");
-    cJSON *hint = json_in(base.cache, "hosts/fixture-two-host.json");
+    cJSON *hint = recorded_hint(base.cache, "fixture-two-host");
     expect_json(value_at(hint, "host"), "\"1.0.0\"", "fixture-two-host's hinted version");
     expect_json(value_at(hint, "libraries/runtime/version"), "\"0.1.0\"", "the runtime fixture-two-host runs on");
     expect_json(value_at(hint, "libraries/forebay-library/version"), "\"0.1.2\"", "its forebay-library");
     cJSON *references = json_in(base.state, "bundles/spisor-host.json");
-    expect_json(value_at(references, "run/fixture-two-host"), "\"1.0.0\"", "spisor-host's reference to the host");
+    CHECK(value_at(references, "run/fixture-two-host") == NULL);
+    cJSON *set = recorded_set(base.cache);
+    check_text(cJSON_GetStringValue(value_at(set, "items/fixture-two-host/version")), "1.0.0",
+               "the set holds the host");
+    cJSON_Delete(set);
     expect_session_plugins(&base, CLAUDE, "[\"announcer\", \"other\"]", "claude's next session");
-    char *hint_before = text_in(base.cache, "hosts/fixture-two-host.json");
+    char *hint_before = hint_text_of(base.cache, "fixture-two-host");
     plugins_result second = install_one(&base, CLAUDE, "other");
     expect_answered(&second, "the second install");
     expect_json(second.answer,
                 "{\"installed\": [], \"unavailable\": [], \"cached\": [\"other@2.0.0\"], \"enabled\": [], "
                 "\"javascript\": false}",
                 "the second install answer");
-    expect_same_text(hint_before, text_in(base.cache, "hosts/fixture-two-host.json"), "fixture-two-host's hint");
+    expect_same_text(hint_before, hint_text_of(base.cache, "fixture-two-host"), "fixture-two-host's hint");
     cJSON_Delete(references);
     cJSON_Delete(hint);
     cJSON_Delete(second.answer);
@@ -317,31 +322,22 @@ static void a_plugin_that_cannot_install_is_reported_and_never_enabled(void) {
     finish_install_base(&base);
 }
 
-/** Rewrites spisor-host's references so its run names runtime at a version the cache does not hold. */
-static void make_runtime_stale(const install_base *base) {
-    cJSON *references = json_in(base->state, "bundles/spisor-host.json");
-    cJSON *run = cJSON_GetObjectItemCaseSensitive(references, "run");
-    CHECK(cJSON_HasObjectItem(run, "runtime"));
-    cJSON_ReplaceItemInObjectCaseSensitive(run, "runtime", cJSON_CreateString("9.9.9"));
-    char *text = cJSON_PrintUnformatted(references);
-    write_in(base->state, "bundles/spisor-host.json", text);
-    cJSON_free(text);
-    cJSON_Delete(references);
-}
-
-static void a_language_host_whose_runtime_the_cache_lacks_is_reported_and_never_hinted(void) {
+static void nothing_is_added_to_a_set_whose_runtime_the_cache_lacks(void) {
     install_base base;
     prepare_world(&base, "stale-runtime");
-    make_runtime_stale(&base);
+    char *claude_home = loader_home(&base, "claude");
+    char *runtime = runtime_joined(base.cache, "libraries/runtime");
+    CHECK(runtime_remove_tree(runtime) == SPISOR_OK);
     plugins_result result = install_one(&base, CLAUDE, "other");
     expect_answered(&result, "an install over a stale runtime");
-    expect_json(value_at(result.answer, "installed"), "[\"other\"]", "the stale install's installed");
-    expect_json(value_at(result.answer, "unavailable"), "[\"fixture-two-host\"]", "the stale install's unavailable");
-    CHECK(!exists_in(base.cache, "hosts/fixture-two-host.json"));
-    cJSON *references = json_in(base.state, "bundles/spisor-host.json");
-    CHECK(value_at(references, "run/fixture-two-host") == NULL);
-    cJSON_Delete(references);
+    expect_json(value_at(result.answer, "unavailable"), "[\"runtime\",\"spisor-host\"]",
+                "the stale install's unavailable");
+    expect_json(value_at(result.answer, "enabled"), "[]", "the stale install's enabled");
+    CHECK(!has_hint(base.cache, "fixture-two-host"));
+    expect_enabled_in(claude_home, "other", 0, "claude's settings");
     cJSON_Delete(result.answer);
+    spisor_memory_release(runtime);
+    spisor_memory_release(claude_home);
     finish_install_base(&base);
 }
 
@@ -419,7 +415,7 @@ int main(void) {
     no_host_installs_for_spisor_host_alone();
     installs_and_hints_the_language_host_a_plugin_needs_only_while_it_has_none();
     a_plugin_that_cannot_install_is_reported_and_never_enabled();
-    a_language_host_whose_runtime_the_cache_lacks_is_reported_and_never_hinted();
+    nothing_is_added_to_a_set_whose_runtime_the_cache_lacks();
     refuses_a_plugin_no_catalog_lists_having_written_nothing();
     refuses_a_plugin_whose_language_no_catalog_hosts_having_written_nothing();
     refuses_a_host_that_is_not_registered_having_written_nothing();

@@ -8,6 +8,7 @@ int host_command_update(int count, char **arguments);
 int host_command_remove(int count, char **arguments);
 int host_command_launch(int count, char **arguments);
 int host_command_open(int count, char **arguments);
+int host_command_session(int count, char **arguments);
 int host_command_hook(int count, char **arguments);
 int host_command_background(int count, char **arguments);
 int host_command_action(int count, char **arguments);

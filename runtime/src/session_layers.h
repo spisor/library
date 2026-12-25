@@ -15,10 +15,15 @@
  * endpoints it names are those the session's wire record holds.
  */
 
-/** A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none. */
+/**
+ * A layer as it runs now: its process, NaN when none does, and the ready record that process wrote, NULL for none; when
+ * that started, as what started it noted, and since, when it last said that it runs, or was started, NaN for unknown.
+ */
 typedef struct runtime_session_layer {
     double pid;
     cJSON *record;
+    double started;
+    double since;
 } runtime_session_layer;
 
 /**
@@ -46,6 +51,9 @@ int runtime_find_unspoken_start(const char *state, const char *identity, runtime
 
 /** Whether a process still running, other than holder, holds the layer of identity; -1 when memory runs out. */
 int runtime_is_held_by_others(const char *state, const char *identity, double holder);
+
+/** Whether the running process holder holds the layer of identity, or no layer of it is recorded; 1 out of memory. */
+int runtime_is_held_by(const char *state, const char *identity, double holder);
 
 void runtime_free_session_layer(runtime_session_layer *layer);
 

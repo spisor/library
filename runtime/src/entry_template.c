@@ -23,7 +23,9 @@ static const placeholder PLACEHOLDERS[] = {
     {"boot", offsetof(runtime_entry_values, boot)},
     {"bootedHost", offsetof(runtime_entry_values, booted_host)},
     {"hint", offsetof(runtime_entry_values, hint)},
+    {"languageHost", offsetof(runtime_entry_values, language_host)},
     {"bundles", offsetof(runtime_entry_values, bundles)},
+    {"mendFix", offsetof(runtime_entry_values, mend_fix)},
 };
 
 /** One {{...}} found in a template: what it names, whether in its JSON form, and where it ends. */

@@ -384,12 +384,26 @@ static int settle_port(const char *plugin, const char *path, const char *key, co
     return status != SPISOR_OUT_OF_MEMORY;
 }
 
-int runtime_settle_front_door_port(const runtime_host_run *run, char **notice) {
+const char *runtime_front_door_of(const runtime_host_run *run) {
     const cJSON *standard = holds_front_door(run) ? member(run->started, "standard") : NULL;
-    const char *plugin = cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0));
-    const char *path = plugin == NULL || !cJSON_IsObject(member(member(standard, "application"), "proxy"))
-                           ? NULL
-                           : located_manifest(run, plugin);
+    return cJSON_IsObject(member(member(standard, "application"), "proxy"))
+               ? cJSON_GetStringValue(cJSON_GetArrayItem(member(standard, "plugins"), 0))
+               : NULL;
+}
+
+int runtime_front_door_asks_entry(const runtime_host_run *run, int *asks) {
+    const char *plugin = runtime_front_door_of(run);
+    const char *path = plugin == NULL ? NULL : located_manifest(run, plugin);
+    int out_of_memory = 0;
+    cJSON *manifest = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
+    *asks = is_text(member(manifest, "frontDoor"), "entry", "path");
+    cJSON_Delete(manifest);
+    return !out_of_memory;
+}
+
+int runtime_settle_front_door_port(const runtime_host_run *run, char **notice) {
+    const char *plugin = runtime_front_door_of(run);
+    const char *path = plugin == NULL ? NULL : located_manifest(run, plugin);
     int out_of_memory = 0;
     cJSON *manifest = path == NULL ? NULL : runtime_read_node_json(path, &out_of_memory);
     const char *key = setting_key(listening_target(manifest));

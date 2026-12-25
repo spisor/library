@@ -7,8 +7,10 @@
 #include "atomic.h"
 #include "child_process.h"
 #include "known_process.h"
+#include "pause.h"
 #include "process_alive.h"
 #include "spisor/definition.h"
+#include "spisor/lock.h"
 #include "process_run.h"
 #include "text_copy.h"
 #include "thread.h"
@@ -211,11 +213,11 @@ static void an_input_that_is_no_json_object_is_refused_without_repeating_it(void
     finish_base();
 }
 
-/** The places setting as the plugin's access store holds it, printed and freed; "null" while nothing is set. */
-static char *places_set(void) {
-    char *text = text_in(portable, "access/" PLUGIN ".json");
+/** The setting as the access store at folder/rest holds it, printed and freed; "null" while nothing is set. */
+static char *stored_at(const char *folder, const char *rest, const char *setting) {
+    char *text = text_in(folder, rest);
     cJSON *stored = text == NULL ? NULL : cJSON_Parse(text);
-    char *printed = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(stored, "places"));
+    char *printed = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(stored, setting));
     char *kept = spisor_copy_text(printed == NULL ? "null" : printed);
     cJSON_free(printed);
     cJSON_Delete(stored);
@@ -223,10 +225,21 @@ static char *places_set(void) {
     return kept;
 }
 
-static void expect_places(const char *expected, const char *label) {
-    char *set = places_set();
+static void expect_stored(const char *setting, const char *expected, const char *label) {
+    char *set = stored_at(portable, "access/" PLUGIN ".json", setting);
     check_text(set, expected, label);
     spisor_memory_release(set);
+}
+
+static void expect_places(const char *expected, const char *label) {
+    expect_stored("places", expected, label);
+}
+
+/** What the run of look-place found in the plugin's settings. */
+static void expect_seen(const char *setting, const char *expected, const char *label) {
+    char *seen = stored_at(scratch, "report.json.store", setting);
+    check_text(seen, expected, label);
+    spisor_memory_release(seen);
 }
 
 /** What the action's run would change of what the plugin may reach, its secret and all, freed; NULL for nothing. */
@@ -365,6 +378,125 @@ static void an_action_that_fails_takes_back_what_it_added(void) {
     CHECK(ran.status == SPISOR_OK && ran.answer.exit_code == 3);
     release_run(&ran);
     expect_places("[" NEAR_PLACE "]", "the places after a failed add");
+    finish_base();
+}
+
+/** A run that ends with a question has not done yet what it was started for, and is run again once that was answered. */
+static void an_action_that_asks_for_more_takes_back_what_it_added(void) {
+    start_child_world("setting-asked");
+    CHECK(runs_with("ask-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"kind\":\"near\",\"key\":\"k\"}", NULL));
+    expect_places("[]", "the places after a question");
+    CHECK(runs_with("ask-place", ADD_NEAR, NULL));
+    expect_places("[" NEAR_PLACE "]", "the places after its answer");
+    finish_base();
+}
+
+#define LOOK "{\"name\":\"mine\",\"url\":\"https://a.test\"}"
+#define LOOKED_AT "[{\"id\":\"mine\",\"url\":\"https://a.test\"}]"
+
+/** So a run that is killed before its question was answered leaves nothing in the list the user knows. */
+static void a_record_waits_in_a_setting_of_its_own_until_its_last_input_is_given(void) {
+    start_child_world("setting-until");
+    write_in(portable, "access/" PLUGIN ".json", "{\"asked\":[{\"id\":\"mine\",\"url\":\"https://killed.test\"}]}");
+    CHECK(runs_with("look-place", LOOK, NULL));
+    expect_seen("asked", LOOKED_AT, "what the run may reach");
+    expect_seen("places", "null", "the places while it asks");
+    expect_places("null", "the places after it asked");
+    expect_stored("asked", "[]", "what is asked about after it");
+    CHECK(runs_with("look-place", "{\"name\":\"mine\",\"url\":\"https://a.test\",\"tags\":[\"x\"]}", NULL));
+    expect_places("[{\"id\":\"mine\",\"url\":\"https://a.test\",\"tags\":[\"x\"]}]", "the places after its answer");
+    CHECK(runs_with("look-place", LOOK, "already one called mine"));
+    expect_stored("asked", "[]", "what is asked about after a refusal");
+    finish_base();
+}
+
+static void let_go_soon(void *argument) {
+    runtime_pause_milliseconds(300);
+    spisor_unlock(argument);
+}
+
+/** Every run of a plugin looks for what a killed one left, and holds the lock of the question for that instant. */
+static void a_question_waits_for_a_run_that_only_looks(void) {
+    spisor_lock *looking = NULL;
+    runtime_thread thread;
+    start_child_world("setting-look");
+    write_in(state, "asking/" PLUGIN ".lock", "");
+    char path[4096];
+    snprintf(path, sizeof path, "%s/asking/" PLUGIN ".lock", state);
+    CHECK(spisor_lock_file(path, &looking) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, let_go_soon, looking));
+    CHECK(runs_with("look-place", LOOK, NULL));
+    runtime_thread_join(&thread);
+    finish_base();
+}
+
+/** The address a killed run was allowed goes with the next run of any action, and that of a live one stays. */
+static void what_a_killed_run_left_waiting_goes_and_what_a_live_one_has_stays(void) {
+    spisor_lock *live = NULL;
+    start_child_world("setting-left");
+    write_in(portable, "access/" PLUGIN ".json", "{\"asked\":" LOOKED_AT "}");
+    write_in(state, "asking/" PLUGIN ".lock", "");
+    char path[4096];
+    snprintf(path, sizeof path, "%s/asking/" PLUGIN ".lock", state);
+    CHECK(spisor_lock_file(path, &live) == SPISOR_OK);
+    CHECK(runs_with("look-place", "{\"name\":\"mine\",\"url\":\"https://b.test\"}", "asking its question"));
+    CHECK(runs_with("add-place", ADD_NEAR, NULL));
+    expect_stored("asked", LOOKED_AT, "what a live run asks about");
+    spisor_unlock(live);
+    CHECK(runs_with("remove-place", "{\"name\":\"mine\"}", NULL));
+    expect_stored("asked", "[]", "what a killed run left");
+    finish_base();
+}
+
+#define ULM_PLACE                                                                                      \
+    "{\"id\":\"ulm\",\"url\":\"https://ulm.test\",\"kind\":\"far\",\"town\":\"ulm\",\"river\":\"Danube\"}"
+
+/** What the user picks fills in the inputs they did not give and what its record holds beside them, and never more. */
+static void a_picked_entry_gives_the_inputs_the_user_did_not(void) {
+    start_child_world("ready");
+    uint32_t adds = 0;
+    char *reach = reach_with("add-place", "{\"town\":\"ulm\",\"key\":\"k\"}", &adds);
+    check_text(reach, "https://ulm.test", "what the entry lets it reach");
+    spisor_memory_release(reach);
+    CHECK(runs_with("add-place", "{\"town\":\"ulm\",\"key\":\"" SECRET "\"}", NULL));
+    expect_places("[" ULM_PLACE "]", "the place of the entry");
+    cJSON *reported = report();
+    const char *given = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(reported, "arguments"), 6));
+    check_text(given, "{\"town\":\"ulm\",\"name\":\"ulm\",\"url\":\"https://ulm.test\",\"kind\":\"far\"}", "the run's input");
+    cJSON_Delete(reported);
+    CHECK(runs_with("remove-place", "{\"name\":\"ulm\"}", NULL));
+    CHECK(runs_with("add-place", "{\"town\":\"ulm\",\"url\":\"https://own.test\",\"key\":\"k\"}", NULL));
+    expect_places("[{\"id\":\"ulm\",\"url\":\"https://own.test\",\"kind\":\"far\",\"town\":\"ulm\",\"river\":\"Danube\"}]",
+                  "the place with an address of the user's own");
+    finish_base();
+}
+
+static void a_pick_that_is_none_or_leaves_an_input_open_is_refused(void) {
+    start_child_world("ready-none");
+    CHECK(runs_with("add-place", "{\"town\":\"rome\",\"key\":\"k\"}", "there is no town called rome"));
+    CHECK(runs_with("add-place", "{\"town\":\"bonn\",\"key\":\"k\"}", "needs the input name"));
+    CHECK(runs_with("add-place", "{\"town\":\"ulm\"}", "needs the input key"));
+    expect_places("null", "the places");
+    finish_base();
+}
+
+/** It takes the entries away alone: everything else its plugin does goes on. */
+static void a_file_of_entries_that_is_wrong_is_named_where_one_is_picked(void) {
+    static const char *const files[][2] = {
+        {"[", "cannot be read"},
+        {"{}", "has no list called ready"},
+        {"{\"ready\":[{\"id\":\"a\"}]}", "an entry without an id or a label"},
+        {"{\"ready\":[{\"id\":\"a\",\"label\":\"A\",\"input\":[]}]}", "whose input or record is no record"},
+        {"{\"ready\":[{\"id\":\"a\",\"label\":\"A\",\"input\":{\"key\":\"k\"}}]}", "or a secret one"},
+        {"{\"ready\":[{\"id\":\"a\",\"label\":\"A\",\"input\":{\"more\":1}}]}", "gives an input the action does not take"}};
+    start_child_world("ready-wrong");
+    for (size_t index = 0; index < sizeof files / sizeof *files; index++) {
+        write_in(cache, "bundles/" PLUGIN "/1.0.0/towns.json", files[index][0]);
+        CHECK(runs_with("add-place", "{\"town\":\"ulm\",\"key\":\"k\"}", files[index][1]));
+        CHECK(runs_with("add-place", "{\"town\":\"ulm\",\"key\":\"k\"}", "towns.json"));
+        CHECK(runs_with("add-place", ADD_NEAR, NULL));
+        CHECK(runs_with("remove-place", "{\"name\":\"mine\"}", NULL));
+    }
     finish_base();
 }
 
@@ -532,12 +664,15 @@ static int has_finished(const void *background) {
 
 static char pids[1400];
 
-/** The pid written to `name` in the pids folder, 0 until a whole one stands there. */
+/** The pid written to `name` in the pids folder, met by the start beside it; 0 until a whole one stands there. */
 static double pid_written(const char *name) {
     char *text = exists_in(pids, name) ? text_in(pids, name) : NULL;
-    double pid = text == NULL ? 0 : strtod(text, NULL);
+    char *start = NULL;
+    double pid = text == NULL ? 0 : strtod(text, &start);
+    double started = pid > 0 ? strtod(start, NULL) : 0;
     spisor_memory_release(text);
-    meet_process((long)pid);
+    CHECK(pid == 0 || started > 0);
+    meet_noted_process((long)pid, started);
     return pid;
 }
 
@@ -935,6 +1070,13 @@ int main(int count, char **arguments) {
     an_address_that_is_none_is_refused_before_it_is_asked_for();
     a_plugin_grants_itself_no_address_through_an_item_it_listed();
     an_action_that_fails_takes_back_what_it_added();
+    an_action_that_asks_for_more_takes_back_what_it_added();
+    a_record_waits_in_a_setting_of_its_own_until_its_last_input_is_given();
+    a_question_waits_for_a_run_that_only_looks();
+    what_a_killed_run_left_waiting_goes_and_what_a_live_one_has_stays();
+    a_picked_entry_gives_the_inputs_the_user_did_not();
+    a_pick_that_is_none_or_leaves_an_input_open_is_refused();
+    a_file_of_entries_that_is_wrong_is_named_where_one_is_picked();
     a_choice_that_is_none_is_refused_and_changes_nothing();
     an_action_that_writes_no_result_answers_none();
     a_long_standard_error_answers_its_end_as_valid_text();

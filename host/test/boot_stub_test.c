@@ -1,6 +1,8 @@
 #include "host_fixture.h"
+#include "active_set.h"
 #include "host_output.h"
 #include "spisor/allocation.h"
+#include "recorded_hints.h"
 
 #include "holders.h"
 #include "processes.h"
@@ -9,6 +11,12 @@
 
 static char *stub_of(const host_world *world) {
     return runtime_joined(world->base.cache, "boot/spisor-boot" EXECUTABLE_ENDING);
+}
+
+static char *spisor_host_of(const host_world *world) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "bundles/spisor-host/1.0.0/%s/spisor-host" EXECUTABLE_ENDING, runtime_platform_key());
+    return runtime_joined(world->base.cache, rest);
 }
 
 static int run_boot(host_world *world, program *run, const char *const *arguments) {
@@ -59,7 +67,7 @@ static void refuses_a_swept_version_with_the_reinstall_fix(void) {
     const char *arguments[] = {"spisor-host", "status", NULL};
     CHECK(run_boot(&world, &run, arguments) == 1);
     expect_contains(run.err, "spisor-host is not installed in", "names what is missing");
-    expect_contains(run.err, "fix: run spisor-host install --catalog <path or url> again", "reinstall fix");
+    expect_contains(run.err, "fix: run the install script of the release again", "no spisor-host is left to run");
     check_text(run.out, "", "ran nothing");
     spisor_memory_release(version);
     program_free(&run);
@@ -69,12 +77,12 @@ static void refuses_a_swept_version_with_the_reinstall_fix(void) {
 static void refuses_with_the_reinstall_fix_when_there_is_no_hint_never_guessing_a_version(void) {
     host_world world;
     install_boot_world(&world, "no-hint");
-    write_in(world.base.cache, "hosts/spisor-host.json", "{ not json");
+    record_hint(world.base.cache, "spisor-host", "{ not json");
     program run;
     const char *arguments[] = {"spisor-host", "status", NULL};
     CHECK(run_boot(&world, &run, arguments) == 1);
     expect_contains(run.err, "no host version is recorded for spisor-host", "no hint");
-    expect_contains(run.err, "fix: run spisor-host install --catalog <path or url> again", "reinstall fix");
+    expect_contains(run.err, "spisor-host" EXECUTABLE_ENDING " update", "reinstall fix");
     program_free(&run);
     finish_world(&world);
 }
@@ -90,8 +98,48 @@ static void refuses_a_bundle_whose_file_no_longer_has_its_recorded_size(void) {
     CHECK(run_boot(&world, &run, arguments) == 1);
     expect_contains(run.err, "spisor-host was not started", "damaged");
     expect_contains(run.err, "but its install recorded", "names the size");
-    expect_contains(run.err, "fix: run spisor-host install --catalog <path or url> again", "reinstall fix");
+    expect_contains(run.err, "spisor-host" EXECUTABLE_ENDING " update", "reinstall fix");
     program_free(&run);
+    finish_world(&world);
+}
+
+static int occurrences(const char *text, const char *wanted) {
+    int count = 0;
+    for (const char *at = strstr(text, wanted); at != NULL; at = strstr(at + 1, wanted)) {
+        count++;
+    }
+    return count;
+}
+
+/** The stub and spisor-host read other parts of the record, so each meets one it cannot read by itself. */
+static void says_once_what_mends_a_record_it_cannot_read_and_update_does(void) {
+    static const char *const ITEMS[] = {"5", "{\"" LOADER_ID "\": {}}", "{\"" LOADER_ID "\": \"1.0.0\"}"};
+    host_world world;
+    install_boot_world(&world, "unreadable");
+    char *executable = spisor_host_of(&world);
+    for (size_t index = 0; index < sizeof ITEMS / sizeof ITEMS[0]; index++) {
+        cJSON *set = recorded_set(world.base.cache);
+        cJSON_DeleteItemFromObjectCaseSensitive(set, "items");
+        cJSON_AddItemToObject(set, "items", cJSON_Parse(ITEMS[index]));
+        write_recorded_set(world.base.cache, set);
+        cJSON_Delete(set);
+        program refused;
+        const char *launch_arguments[] = {"spisor-host", "launch", LOADER_ID, "unreadable", "0", NULL};
+        CHECK(run_boot(&world, &refused, launch_arguments) == 1);
+        CHECK(occurrences(refused.err, "cannot be read") == 1 && occurrences(refused.err, "fix: ") == 1);
+        expect_contains(refused.err, executable, "the program that mends it, as it can be run");
+        expect_contains(refused.err, " update", "what it is to do");
+        program_free(&refused);
+        program update;
+        const char *update_arguments[] = {"update", NULL};
+        world_start(&world, &update, executable, update_arguments, NULL, 1);
+        CHECK(program_finish(&update, 60000) == 0);
+        program_free(&update);
+        set = recorded_set(world.base.cache);
+        check_text(runtime_active_version(set, LOADER_ID), "1.0.0", "installed again");
+        cJSON_Delete(set);
+    }
+    spisor_memory_release(executable);
     finish_world(&world);
 }
 
@@ -130,7 +178,7 @@ static void exits_with_the_code_refused_exit_names_for_its_own_refusal_and_for_w
     CHECK(run_boot(&world, &run, booted) == 3);
     expect_contains(run.err, "interface", "the booted host's refusal is printed");
     program_free(&run);
-    write_in(world.base.cache, "hosts/spisor-host.json", "{ not json");
+    record_hint(world.base.cache, "spisor-host", "{ not json");
     const char *own[] = {"spisor-host", "--refused-exit", "3", "status", NULL};
     CHECK(run_boot(&world, &run, own) == 3);
     expect_contains(run.err, "no host version is recorded for spisor-host", "the stub's own refusal");
@@ -154,15 +202,16 @@ static void refuses_a_start_that_names_no_host(void) {
     finish_world(&world);
 }
 
-/** What two updates leave while a launch runs: the hint names another version and no references name this one. */
+/** What two updates leave while a launch runs: the set holds another version and no references name this one. */
 static void update_twice_under_a_running_launch(host_world *world) {
     char *first = runtime_joined(world->base.cache, "bundles/spisor-host/1.0.0");
     char *second = runtime_joined(world->base.cache, "bundles/spisor-host/2.0.0");
     copy_tree(first, second);
-    cJSON *hint = json_in(world->base.cache, "hosts/spisor-host.json");
+    cJSON *hint = recorded_hint(world->base.cache, "spisor-host");
     cJSON_ReplaceItemInObjectCaseSensitive(hint, "host", cJSON_CreateString("2.0.0"));
     char *text = cJSON_PrintUnformatted(hint);
-    write_in(world->base.cache, "hosts/spisor-host.json", text);
+    record_hint(world->base.cache, "spisor-host", text);
+    hold_in_set(world, "spisor-host", "2.0.0");
     char *references = runtime_joined(world->base.state, "bundles/spisor-host.json");
     CHECK(runtime_remove_file_entry(references) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(references);
@@ -231,7 +280,7 @@ static int records_no_spisor_host(const void *context) {
 /** Holds the background host for this test's own pid, with no host process recorded yet, as a launcher would. */
 static void hold_for_this_test(const host_world *world) {
     char text[256];
-    snprintf(text, sizeof text, "{\"pid\":null,\"aliveAt\":null,\"checkMilliseconds\":%d,\"holders\":[%d]}",
+    snprintf(text, sizeof text, "{\"pid\":null,\"aliveAt\":null,\"checkMilliseconds\":%d,\"holders\":[%d],\"holderStarts\":[0]}",
              INTERVAL_MILLISECONDS, (int)fixture_process_id());
     write_in(world->base.state, "processes/" BACKGROUND_ID ".json", text);
 }
@@ -390,6 +439,7 @@ int main(void) {
     runs_the_version_the_hint_names_with_its_arguments_passed_through();
     refuses_a_swept_version_with_the_reinstall_fix();
     refuses_with_the_reinstall_fix_when_there_is_no_hint_never_guessing_a_version();
+    says_once_what_mends_a_record_it_cannot_read_and_update_does();
     refuses_a_bundle_whose_file_no_longer_has_its_recorded_size();
     starts_a_same_size_corruption_which_status_then_refuses();
     refuses_a_start_that_names_no_host();

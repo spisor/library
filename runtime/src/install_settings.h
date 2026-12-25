@@ -34,9 +34,10 @@ int runtime_install_enable_plugins(const runtime_install_settings *settings, con
                                    cJSON **refusal);
 
 /**
- * Appends each of sources that catalog.sources does not list yet, never replacing one that is: a local
- * source to the application layer, which starts from the merged list, and an https source to the
- * portable layer and to the application layer too whenever that has a list of its own. 1 on success.
+ * Puts sources first in catalog.sources, in their order, before every other one listed, since an earlier source wins an
+ * item and an update would else go back to what an older one lists: a local source in the application layer, which starts
+ * from the merged list, and an https source in the portable layer and in the application layer too whenever that has a
+ * list of its own. 1 on success.
  *
  * @implNote A local source names a path on this machine, which the portable place never holds.
  * Layers merge a list whole, so an application list hides the portable

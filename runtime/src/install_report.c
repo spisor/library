@@ -24,7 +24,20 @@ cJSON *runtime_install_new_report(void) {
     return report;
 }
 
+static int is_reported(const cJSON *rows, const char *id, const char *message) {
+    const cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        if (strcmp(runtime_json_text(row, "id"), id) == 0 && strcmp(runtime_json_text(row, "message"), message) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int runtime_install_report_unavailable(cJSON *report, const char *id, const char *message, const char *fix) {
+    if (is_reported(cJSON_GetObjectItemCaseSensitive(report, "unavailable"), id, message)) {
+        return 1;
+    }
     cJSON *row = cJSON_CreateObject();
     if (row == NULL || cJSON_AddStringToObject(row, "id", id) == NULL ||
         cJSON_AddStringToObject(row, "message", message) == NULL || cJSON_AddStringToObject(row, "fix", fix) == NULL ||
@@ -84,7 +97,7 @@ static int record_absent(cJSON *report, const char *id, const char *kind) {
 }
 
 const char *runtime_install_item(const cJSON *catalog, const cJSON *target, const char *kind, const char *cache,
-                                 cJSON *report, int *out_of_memory) {
+                                 const char *platform, cJSON *report, int *out_of_memory) {
     const char *id = runtime_json_text(target, "id");
     const cJSON *item = item_of(catalog, id, kind);
     const char *version = runtime_install_target_version(catalog, target, kind);
@@ -93,7 +106,7 @@ const char *runtime_install_item(const cJSON *catalog, const cJSON *target, cons
         return NULL;
     }
     cJSON *refusal = NULL;
-    runtime_cache_install_request request = {cache, id, item, version, NULL};
+    runtime_cache_install_request request = {cache, id, item, version, platform};
     cJSON *answer = runtime_cache_finish_installation(runtime_cache_install_storing(&request, &refusal), &refusal);
     if (answer == NULL) {
         *out_of_memory = !runtime_install_report_refusal(report, id, refusal);

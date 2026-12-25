@@ -2,11 +2,13 @@
 
 #include <string.h>
 
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_locate.h"
 #include "cache_refusal.h"
 #include "catalog_answer.h"
 #include "catalog_semver.h"
+#include "config.h"
+#include "definition_support.h"
 #include "hosts_layers.h"
 #include "json_service.h"
 #include "node_json_file.h"
@@ -15,9 +17,12 @@
 #include "setting_value.h"
 #include "allocation.h"
 #include "spisor/definition.h"
+#include "front_door_choices.h"
 #include "json_members.h"
+#include "ready_entries.h"
 
 #define MANIFEST_FIX "repair the manifest, or install the plugin again"
+#define LEFT_OUT_FIX "nothing has to be done; switch it off for this application to take this line away"
 #define NOT_INSTALLED_FIX "install it"
 #define UNDESCRIBED_DETAIL "it cannot be drawn, and what refused it gave no reason"
 #define UNDESCRIBED_FIX "install it again"
@@ -45,7 +50,7 @@ static int add_row(cJSON *group, const char *id, const char *version) {
 
 /** Adds to the last row of group what the catalog's item says of the plugin; 0 when memory runs out. */
 static int describe_row(cJSON *group, const cJSON *item) {
-    static const char *const members[] = {"displayName", "provides"};
+    static const char *const members[] = {"displayName", "provides", "ready"};
     cJSON *row = cJSON_GetArrayItem(group, cJSON_GetArraySize(group) - 1);
     for (size_t index = 0; index < sizeof members / sizeof *members; index++) {
         const cJSON *stated = cJSON_GetObjectItemCaseSensitive(item, members[index]);
@@ -109,6 +114,9 @@ static spisor_status checked_description(const char *manifest, const char *home,
         request.config = read.config;
         request.settings = read.settings;
         status = runtime_check_scope_plugin(&request, manifest, refused);
+    }
+    if (status == SPISOR_OK && !runtime_read_ready_entries(read.manifest, manifest)) {
+        status = SPISOR_OUT_OF_MEMORY;
     }
     if (status == SPISOR_OK) {
         *description = read.manifest;
@@ -223,6 +231,24 @@ static int add_uninstalled(cJSON *problems, const runtime_loader_layers *layers)
     return added;
 }
 
+/** Adds to problems each enabled plugin that is the front door of another application; 0 when memory runs out. */
+static int add_left_out(cJSON *problems, const runtime_loader_layers *layers) {
+    const cJSON *choice;
+    cJSON_ArrayForEach(choice, cJSON_GetObjectItemCaseSensitive(layers->settings, "plugins")) {
+        if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, RUNTIME_LEFT_OUT))) {
+            continue;
+        }
+        const char *parts[2] = {choice->string, " serves another application and runs only in its sessions"};
+        char *detail = runtime_cache_text(parts, 2);
+        int added = detail != NULL && add_problem(problems, choice->string, NULL, detail, LEFT_OUT_FIX);
+        spisor_memory_release(detail);
+        if (!added) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static const cJSON *items_of(const cJSON *catalog) {
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(catalog, "items");
     return cJSON_IsObject(items) ? items->child : NULL;
@@ -250,7 +276,19 @@ static cJSON *row_of(const cJSON *rows, const char *id) {
     return NULL;
 }
 
-/** Adds a row of the installed plugin at version, with the name and what it provides from its manifest. */
+/** Adds what is ready to pick in the plugin of the manifest at path, nothing when its file is wrong; 0 out of memory. */
+static int add_ready(cJSON *row, cJSON *manifest, const char *path) {
+    int is_read = manifest == NULL || runtime_read_ready_entries(manifest, path);
+    cJSON *ready = is_read ? runtime_ready_list(manifest) : NULL;
+    if (cJSON_GetArraySize(ready) > 0) {
+        return runtime_add_owned(row, "ready", ready);
+    }
+    int is_whole = ready != NULL;
+    cJSON_Delete(ready);
+    return is_whole;
+}
+
+/** Adds a row of the installed plugin at version, with the name, what it provides and what is ready to pick in it. */
 static cJSON *add_installed_row(cJSON *group, const char *cache, const char *id, const char *version) {
     static const char *const path[] = {"capabilities", "provides", NULL};
     cJSON *plugins = cJSON_CreateObject();
@@ -265,7 +303,8 @@ static cJSON *add_installed_row(cJSON *group, const char *cache, const char *id,
     int added = !out_of_memory && add_row(group, id, version);
     cJSON *row = added ? row_of(group, id) : NULL;
     added = added && (name == NULL || runtime_add_owned(row, "displayName", cJSON_Duplicate(name, 1))) &&
-            (provides == NULL || runtime_add_owned(row, "provides", cJSON_Duplicate(provides, 1)));
+            (provides == NULL || runtime_add_owned(row, "provides", cJSON_Duplicate(provides, 1))) &&
+            add_ready(row, manifest, runtime_json_text(found, "manifest"));
     cJSON_Delete(manifest);
     cJSON_Delete(located);
     cJSON_Delete(plugins);
@@ -302,7 +341,7 @@ static int add_groups(cJSON *session, const cJSON *plugins, const cJSON *problem
     cJSON *detected = cJSON_AddArrayToObject(session, "detected");
     cJSON *available = cJSON_AddArrayToObject(session, "available");
     int groups = installed != NULL && detected != NULL && available != NULL;
-    cJSON *cached = groups ? runtime_cache_installed_bundles(cache) : NULL;
+    cJSON *cached = groups ? runtime_active_versions(cache, layers->settings, layers->catalog) : NULL;
     const cJSON *plugin;
     const cJSON *item;
     int added = cached != NULL;
@@ -406,6 +445,32 @@ static int add_model_map(cJSON *loader, const cJSON *front_door, const cJSON *st
                                (tiers == NULL || runtime_add_owned(loader, "slots", cJSON_Duplicate(tiers, 1))));
 }
 
+/**
+ * Adds to problems why the settings holding the front door's model map cannot be read, nothing when they can; 0 out of memory.
+ *
+ * @implNote A page reads a file that is damaged as one that says nothing, which would show a choice that is there as none.
+ */
+static int add_unread_map(cJSON *problems, const cJSON *front_door, const char *home, const char *portable) {
+    runtime_config_request request = runtime_config_request_of(home, portable);
+    spisor_refusal doubt = SPISOR_INIT(spisor_refusal);
+    cJSON *map = NULL;
+    int seen = 0;
+    request.key = model_map_setting(front_door);
+    if (request.key == NULL) {
+        return 1;
+    }
+    request.plugin = runtime_json_text(front_door, "id");
+    request.config = cJSON_GetObjectItemCaseSensitive(front_door, "config");
+    request.access = cJSON_GetObjectItemCaseSensitive(front_door, "access");
+    spisor_status status = runtime_config_sure_value(&request, &seen, &map, &doubt);
+    int added = status != SPISOR_OUT_OF_MEMORY &&
+                (status == SPISOR_OK || add_problem(problems, request.plugin, runtime_json_text(front_door, "version"),
+                                                    doubt.detail, doubt.fix));
+    spisor_refusal_release(&doubt);
+    cJSON_Delete(map);
+    return added;
+}
+
 /** Adds the loader's own facts to session, nothing for a host that is none; 0 when memory runs out. */
 static int add_loader(cJSON *session, const cJSON *standard) {
     static const char *const label_path[] = {"application", "label", NULL};
@@ -432,13 +497,15 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
     cJSON *problems = cJSON_CreateArray();
     int built = session != NULL && problems != NULL &&
                 add_plugins(session, problems, layers, cache, runtime_json_text(places, "portable")) &&
-                add_uninstalled(problems, layers) &&
+                add_uninstalled(problems, layers) && add_left_out(problems, layers) &&
                 cJSON_AddStringToObject(session, "host", host_id) != NULL &&
                 cJSON_AddStringToObject(session, "home", runtime_json_text(layers->registration, "home")) != NULL &&
                 runtime_add_owned(session, "places", cJSON_Duplicate(places, 1)) &&
                 runtime_add_owned(session, "ui", ui_settings(layers->settings)) &&
                 add_groups(session, cJSON_GetObjectItemCaseSensitive(session, "plugins"), problems, layers, cache) &&
                 add_unyielding(problems, layers) && add_loader(session, layers->standard) &&
+                add_unread_map(problems, front_door_of(session, layers->standard),
+                               runtime_json_text(layers->registration, "home"), runtime_json_text(places, "portable")) &&
                 runtime_add_owned(session, "sources", cJSON_Duplicate(layers->sources, 1));
     if (built) {
         built = runtime_add_owned(session, "problems", problems);

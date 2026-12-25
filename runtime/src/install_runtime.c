@@ -9,7 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "active_set.h"
 #include "boot_hint.h"
+#include "install_run.h"
 #include "boot_resolve.h"
 #include "cache_refusal.h"
 #include "catalog_semver.h"
@@ -20,6 +22,7 @@
 #include "followed_entry.h"
 #include "file_times.h"
 #include "install_support.h"
+#include "json_members.h"
 #include "json_service.h"
 #include "node_json_file.h"
 #include "on_path.h"
@@ -510,21 +513,24 @@ static void sweep_stale_staging(const acquisition *runtime, const char *platform
 }
 
 /** @implNote A version still running holds its files, so one that cannot be removed waits for the next acquisition. */
-static void remove_other_versions(const acquisition *runtime) {
+static void remove_other_versions(const char *cache, const char *version) {
+    const char *folder[3] = {cache, "runtimes", RUNTIME_NAME};
+    char *versions = runtime_joined_segments(folder, 3);
     runtime_directory_listing listing;
-    if (runtime_list_directory(runtime->versions, &listing) != SPISOR_OK) {
+    if (versions == NULL || runtime_list_directory(versions, &listing) != SPISOR_OK) {
+        spisor_memory_release(versions);
         return;
     }
     for (size_t index = 0; index < listing.count; index++) {
-        const char *segments[2] = {runtime->versions, listing.entries[index].name};
-        char *path =
-            strcmp(listing.entries[index].name, runtime->version) == 0 ? NULL : runtime_joined_segments(segments, 2);
+        const char *segments[2] = {versions, listing.entries[index].name};
+        char *path = strcmp(listing.entries[index].name, version) == 0 ? NULL : runtime_joined_segments(segments, 2);
         if (path != NULL) {
             runtime_remove_tree(path);
         }
         spisor_memory_release(path);
     }
     runtime_free_directory_listing(&listing);
+    spisor_memory_release(versions);
 }
 
 static cJSON *answer_of(const char *version, const char *executable, int fetched, const char *source) {
@@ -586,9 +592,6 @@ static cJSON *acquire_pinned(const node_pin *pin, const char *cache, const char 
         runtime_remove_tree(runtime.staged.directory);
         int acquired = *refusal == NULL && !runtime.out_of_memory;
         answer = acquired ? answer_of(runtime.version, runtime.final.executable, !unpacked, "acquired") : NULL;
-        if (answer != NULL) {
-            remove_other_versions(&runtime);
-        }
     }
     discard(&runtime);
     return answer;
@@ -675,12 +678,11 @@ static int record_runtime(const char *cache, const cJSON *answer, int *out_of_me
 }
 
 /**
- * The host.json of host_id's hinted version, NULL when none is hinted or it cannot be read; NULL with *refusal set when
- * the hinted version names no bundle folder inside the cache, or with *out_of_memory set.
+ * The host.json of host_id at version, NULL when version is or it cannot be read; NULL with *refusal set when the
+ * version names no bundle folder inside the cache, or with *out_of_memory set.
  */
-static cJSON *hinted_manifest(const char *cache, const char *host_id, int *out_of_memory, cJSON **refusal) {
-    cJSON *hint = runtime_read_boot_hint(cache, host_id, out_of_memory);
-    const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hint, "host"));
+static cJSON *hinted_manifest(const char *cache, const char *host_id, const char *version, int *out_of_memory,
+                              cJSON **refusal) {
     char *directory = version == NULL ? NULL : runtime_bundle_version_directory(cache, host_id, version, refusal);
     const char *segments[2] = {directory, "host.json"};
     char *path = directory == NULL ? NULL : runtime_joined_segments(segments, 2);
@@ -689,7 +691,6 @@ static cJSON *hinted_manifest(const char *cache, const char *host_id, int *out_o
                      (directory != NULL && path == NULL);
     spisor_memory_release(path);
     spisor_memory_release(directory);
-    cJSON_Delete(hint);
     return manifest;
 }
 
@@ -726,50 +727,39 @@ static int same_pin(const cJSON *first, const cJSON *second) {
                          cJSON_GetObjectItemCaseSensitive(second, "node"), 1);
 }
 
-/** The id a hint file of the hosts folder is named for, NULL for an entry that is no hint file; freed. */
-static char *hinted_id(const runtime_directory_entry *entry, int *out_of_memory) {
-    size_t length = strlen(entry->name);
-    size_t suffix = strlen(".json");
-    if (!entry->is_file || length <= suffix || strcmp(entry->name + length - suffix, ".json") != 0) {
-        return NULL;
+/** Takes the pin of host_id's manifest, the first one found, refusing one that pins another Node than it does. */
+static void take_pin(const char *cache, const char *host_id, const char *version, cJSON **chosen, char **id,
+                     int *out_of_memory, cJSON **refusal) {
+    cJSON *manifest = hinted_manifest(cache, host_id, version, out_of_memory, refusal);
+    if (pins_node(manifest) && *chosen != NULL && !same_pin(*chosen, manifest)) {
+        *refusal = disagreeing_refusal(*id, *chosen, host_id, manifest);
+        *out_of_memory = *refusal == NULL;
+    } else if (pins_node(manifest) && *chosen == NULL) {
+        *chosen = manifest;
+        manifest = NULL;
+        *id = runtime_catalog_copy(host_id);
+        *out_of_memory = *id == NULL;
     }
-    char *id = runtime_catalog_copy_bytes(entry->name, length - suffix);
-    *out_of_memory = id == NULL;
-    return id;
+    cJSON_Delete(manifest);
 }
 
 /**
  * The host.json carrying the Node pin, that of every hinted item started on JavaScript that carries one, and in *id
- * that item's id; NULL with *refusal set when none does, two pin different Nodes or the hosts folder cannot be read,
- * or with it NULL when memory runs out.
+ * that item's id; NULL with *refusal set when none does or two pin different Nodes, or with it NULL when memory runs
+ * out.
  */
-static cJSON *pinning_manifest(const char *cache, char **id, cJSON **refusal) {
-    const char *segments[2] = {cache, "hosts"};
-    char *folder = runtime_joined_segments(segments, 2);
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
-    int out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
+static cJSON *pinning_manifest(const cJSON *set, const char *cache, char **id, cJSON **refusal) {
+    int out_of_memory = 0;
     cJSON *chosen = NULL;
     *id = NULL;
-    if (listed == SPISOR_REFUSED) {
-        *refusal = refused("the hosts folder that names every installed item cannot be read: ", folder, PIN_FIX);
-    }
-    for (size_t index = 0; listed == SPISOR_OK && !out_of_memory && *refusal == NULL && index < listing.count; index++) {
-        char *each = hinted_id(&listing.entries[index], &out_of_memory);
-        cJSON *manifest = each == NULL ? NULL : hinted_manifest(cache, each, &out_of_memory, refusal);
-        if (pins_node(manifest) && chosen != NULL && !same_pin(chosen, manifest)) {
-            *refusal = disagreeing_refusal(*id, chosen, each, manifest);
-            out_of_memory = *refusal == NULL;
-        } else if (pins_node(manifest) && chosen == NULL) {
-            chosen = manifest;
-            *id = each;
-            manifest = NULL;
-            each = NULL;
+    take_pin(cache, RUNTIME_ECOSYSTEM_HOST_ID, runtime_json_text(set, "host"), &chosen, id, &out_of_memory, refusal);
+    const cJSON *host;
+    cJSON_ArrayForEach(host, cJSON_GetObjectItemCaseSensitive(set, "hosts")) {
+        if (!out_of_memory && *refusal == NULL) {
+            take_pin(cache, host->string, runtime_json_text(host, "host"), &chosen, id, &out_of_memory, refusal);
         }
-        cJSON_Delete(manifest);
-        spisor_memory_release(each);
     }
-    if (listed == SPISOR_OK && !out_of_memory && *refusal == NULL && chosen == NULL) {
+    if (!out_of_memory && *refusal == NULL && chosen == NULL) {
         *refusal = runtime_refusal("no installed item started on JavaScript carries a Node pin in its host.json",
                                    PIN_FIX);
     }
@@ -779,17 +769,15 @@ static cJSON *pinning_manifest(const char *cache, char **id, cJSON **refusal) {
         spisor_memory_release(*id);
         *id = NULL;
     }
-    runtime_free_directory_listing(&listing);
-    spisor_memory_release(folder);
     return chosen;
 }
 
 /** Reads the Node pin into *pin: NULL, else the refusal, or NULL with *out_of_memory set when memory ran out. */
-static cJSON *read_pin(const char *cache, node_pin *pin, int *out_of_memory) {
+static cJSON *read_pin(const cJSON *set, const char *cache, node_pin *pin, int *out_of_memory) {
     cJSON *refusal = NULL;
     char *id = NULL;
     memset(pin, 0, sizeof *pin);
-    pin->manifest = pinning_manifest(cache, &id, &refusal);
+    pin->manifest = pinning_manifest(set, cache, &id, &refusal);
     const cJSON *node = cJSON_GetObjectItemCaseSensitive(pin->manifest, "node");
     pin->pinned = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(node, "pinned"));
     pin->minimum = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(node, "minimum"));
@@ -806,11 +794,12 @@ static cJSON *read_pin(const char *cache, node_pin *pin, int *out_of_memory) {
     return refusal;
 }
 
-cJSON *runtime_acquire_javascript(const char *cache, const char *platform, const cJSON *environment, cJSON **refusal) {
+cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *platform, const cJSON *environment,
+                               cJSON **refusal) {
     int this_machine = strcmp(platform, runtime_platform_key()) == 0;
     int out_of_memory = 0;
     node_pin pin;
-    *refusal = read_pin(cache, &pin, &out_of_memory);
+    *refusal = read_pin(set, cache, &pin, &out_of_memory);
     if (*refusal != NULL || out_of_memory) {
         cJSON_Delete(pin.manifest);
         return NULL;
@@ -824,13 +813,35 @@ cJSON *runtime_acquire_javascript(const char *cache, const char *platform, const
         answer = acquire_pinned(&pin, cache, platform, refusal);
     }
     cJSON_Delete(pin.manifest);
-    if (answer != NULL && !record_runtime(cache, answer, &out_of_memory)) {
-        cJSON_Delete(answer);
-        answer = NULL;
+    return answer;
+}
+
+int runtime_use_javascript(const char *cache, const cJSON *found, cJSON **refusal) {
+    int out_of_memory = 0;
+    *refusal = NULL;
+    if (!record_runtime(cache, found, &out_of_memory)) {
         *refusal = out_of_memory ? NULL
                                  : refused("the JavaScript runtime could not be recorded under ", cache, CACHE_FIX);
+        return 0;
     }
-    return answer;
+    const char *source = runtime_json_text(found, "source");
+    if (source != NULL && strcmp(source, "acquired") == 0) {
+        remove_other_versions(cache, runtime_json_text(found, "version"));
+    }
+    return 1;
+}
+
+/** Finds the runtime the set in use pins and has every host run with it. */
+static cJSON *acquire_javascript(const char *cache, const char *platform, const cJSON *environment, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
+    cJSON *found = out_of_memory ? NULL : runtime_find_javascript(set, cache, platform, environment, refusal);
+    cJSON_Delete(set);
+    if (found != NULL && !runtime_use_javascript(cache, found, refusal)) {
+        cJSON_Delete(found);
+        found = NULL;
+    }
+    return found;
 }
 
 /** The executable recorded under cache, NULL when none is, and NULL with *out_of_memory set when memory runs out. */
@@ -855,7 +866,7 @@ char *runtime_javascript_executable(const char *cache, const cJSON *environment,
     if (executable != NULL || out_of_memory) {
         return executable;
     }
-    cJSON *acquired = runtime_acquire_javascript(cache, runtime_platform_key(), environment, refusal);
+    cJSON *acquired = acquire_javascript(cache, runtime_platform_key(), environment, refusal);
     const char *found = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acquired, "executable"));
     executable = found == NULL ? NULL : runtime_catalog_copy(found);
     if (acquired != NULL && found == NULL) {
@@ -874,6 +885,5 @@ cJSON *runtime_install_runtime(const char *cache, const char *platform, const cJ
                                    "and the platform, when given, as <os>-<arch>");
         return NULL;
     }
-    return runtime_acquire_javascript(cache, platform == NULL ? runtime_platform_key() : platform, environment,
-                                      refusal);
+    return acquire_javascript(cache, platform == NULL ? runtime_platform_key() : platform, environment, refusal);
 }

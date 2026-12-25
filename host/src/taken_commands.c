@@ -114,7 +114,18 @@ cJSON *host_approve_taken_commands(const host_context *context, const cJSON *loa
     return approved;
 }
 
-void host_say_names_left_out(const cJSON *loaders) {
+static int is_among(const cJSON *names, const char *name) {
+    const cJSON *each;
+    cJSON_ArrayForEach(each, names) {
+        if (name != NULL && strcmp(each->valuestring, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int host_report_names_left_out(const cJSON *loaders, const cJSON *asked) {
+    int code = HOST_EXIT_DONE;
     const cJSON *row;
     cJSON_ArrayForEach(row, loaders) {
         const cJSON *refused;
@@ -124,9 +135,13 @@ void host_say_names_left_out(const cJSON *loaders) {
             const char *parts[6] = {name, " does not start ", host_text(row, "id"), ": ", message, "\nfix: "};
             char *said = name == NULL || message == NULL ? NULL : runtime_cache_text(parts, 6);
             host_write(1, said == NULL ? "" : said);
-            host_write(1, said == NULL ? "" : host_text(refused, "fix"));
+            char *fix = said == NULL ? NULL : host_shown_fix(host_text(refused, "fix"));
+            host_write(1, fix == NULL ? "" : fix);
+            spisor_memory_release(fix);
             host_write(1, said == NULL ? "" : "\n");
             spisor_memory_release(said);
+            code = is_among(asked, name) ? HOST_EXIT_REFUSED : code;
         }
     }
+    return code;
 }

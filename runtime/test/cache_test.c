@@ -27,6 +27,7 @@
 #include "spisor/path.h"
 #include "host_path.h"
 #include "pause.h"
+#include "recorded_hints.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -345,7 +346,7 @@ static void it_refuses_a_fetched_file_whose_length_differs_from_the_size_even_wh
     cJSON *reference = reference_serving("p.js", INDEX_JS, INDEX_JS, strlen(INDEX_JS) + 1);
     expect_refused(install("a", single_file_item(reference), "1.0.0", "linux-x64"), "bytes", "length");
     expect_absent_in_cache("bundles/a/1.0.0/p.js", "length");
-    expect_absent_in_cache("bundles/a/1.0.0/.installed.json", "length marker");
+    expect_absent_in_cache("bundles/a/1.0.0/.stored.json", "length marker");
     finish_cache();
 }
 
@@ -395,7 +396,7 @@ static void it_lets_two_concurrent_stores_of_one_path_both_succeed(void) {
     cJSON_Delete(jobs[0].answer.tree);
     cJSON_Delete(jobs[1].answer.tree);
     expect_file_text(cache, "bundles/a/1.0.0/p.js", INDEX_JS, "concurrent content");
-    expect_listing("bundles/a/1.0.0", "[\".installed.json\",\"p.js\"]", "concurrent leaves nothing else");
+    expect_listing("bundles/a/1.0.0", "[\".stored.json\",\"p.js\"]", "concurrent leaves nothing else");
     finish_cache();
 }
 
@@ -470,7 +471,7 @@ static void it_marks_a_version_complete_last_naming_every_file_its_hash_and_its_
              "{\n  \"files\": {\n    \"plugin.json\": \"%s\",\n    \"dist/index.js\": \"%s\"\n  },\n  \"sizes\": {\n"
              "    \"plugin.json\": %zu,\n    \"dist/index.js\": %zu\n  }\n}\n",
              plugin_sha256, index_sha256, sizeof PLUGIN_JSON - 1, sizeof INDEX_JS - 1);
-    expect_file_text(cache, "bundles/a/1.0.0/.installed.json", expected, "marker text");
+    expect_file_text(cache, "bundles/a/1.0.0/.stored.json", expected, "marker text");
     finish_cache();
 }
 
@@ -536,11 +537,11 @@ static void it_reports_each_installed_version_a_start_would_refuse_or_whose_hash
     write_in(cache, "bundles/a/1.0.0/dist/index.js", changed);
     expect_one_damaged("has SHA-256", "same size");
     write_in(cache, "bundles/a/1.0.0/dist/index.js", original);
-    char *marker = read_text_in("bundles/a/1.0.0/.installed.json");
+    char *marker = read_text_in("bundles/a/1.0.0/.stored.json");
     cJSON *parsed_marker = json_of((const uint8_t *)marker, strlen(marker));
     cJSON_DeleteItemFromObjectCaseSensitive(parsed_marker, "sizes");
     char *stripped = cJSON_PrintUnformatted(parsed_marker);
-    write_in(cache, "bundles/a/1.0.0/.installed.json", stripped);
+    write_in(cache, "bundles/a/1.0.0/.stored.json", stripped);
     expect_one_damaged("records no size for", "no sizes");
     cJSON_free(stripped);
     cJSON_Delete(parsed_marker);
@@ -576,7 +577,7 @@ static void it_leaves_no_runnable_version_when_the_second_of_two_files_is_refuse
     expect_refused(install("a", item_of("plugin", "1.0.0", version_with_files(files)), "1.0.0", "linux-x64"),
                    "dist/index.js", "second refused");
     char *listing = listing_of("bundles/a/1.0.0");
-    CHECK(listing != NULL && strstr(listing, ".installed.json") == NULL);
+    CHECK(listing != NULL && strstr(listing, ".stored.json") == NULL);
     cJSON_free(listing);
     char *directory = in_cache("bundles/a/1.0.0");
     catalog_answer check = check_directory(directory);
@@ -601,8 +602,8 @@ static void it_refuses_as_ambiguous_a_file_listed_both_for_every_platform_and_fo
 
 static void it_refuses_a_file_that_would_take_the_completion_marker_s_name(void) {
     start_cache("shadowing");
-    const char *names[2] = {".installed.json", ".INSTALLED.json"};
-    for (size_t index = 0; index < 2; index++) {
+    const char *names[4] = {".stored.json", ".STORED.json", ".installed.json", ".Installed.json"};
+    for (size_t index = 0; index < 4; index++) {
         cJSON *files = cJSON_CreateObject();
         cJSON_AddItemToObject(files, names[index], reference_to("index.js", INDEX_JS));
         expect_refused(install("a", item_of("plugin", "1.0.0", version_with_files(files)), "1.0.0", "linux-x64"),
@@ -618,7 +619,36 @@ static void it_marks_a_version_of_no_files_complete_making_its_directory(void) {
                                     "linux-x64");
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
-    expect_file_text(cache, "bundles/a/1.0.0/.installed.json", "{\n  \"files\": {},\n  \"sizes\": {}\n}\n", "no files marker");
+    expect_file_text(cache, "bundles/a/1.0.0/.stored.json", "{\n  \"files\": {},\n  \"sizes\": {}\n}\n", "no files marker");
+    finish_cache();
+}
+
+/** What an earlier spisor-host, still in use, looks for is the marker only spisor-host's own version gets. */
+static void it_keeps_what_it_stores_from_an_earlier_spisor_host(void) {
+    start_cache("earlier-host");
+    for (size_t index = 0; index < 2; index++) {
+        const char *id = index == 0 ? "a" : "spisor-host";
+        char marker[128];
+        cJSON *item = item_of("plugin", "1.0.0", version_with_files(cJSON_CreateObject()));
+        catalog_answer answer = install(id, item, "1.0.0", "linux-x64");
+        CHECK(answer.status == SPISOR_OK);
+        cJSON_Delete(answer.tree);
+        snprintf(marker, sizeof marker, "bundles/%s/1.0.0/.installed.json", id);
+        CHECK(exists_in_cache(marker) == (int)index);
+    }
+    finish_cache();
+}
+
+static void it_refuses_other_files_than_an_earlier_spisor_host_installed(void) {
+    start_cache("earlier-files");
+    char marker[256];
+    snprintf(marker, sizeof marker, "{\"files\":{\"index.js\":\"%064d\"}}", 0);
+    write_in(cache, "bundles/a/1.0.0/.installed.json", marker);
+    cJSON *files = cJSON_CreateObject();
+    cJSON_AddItemToObject(files, "index.js", reference_to("index.js", INDEX_JS));
+    expect_refused(install("a", item_of("plugin", "1.0.0", version_with_files(files)), "1.0.0", "linux-x64"),
+                   "the catalog lists other files as a@1.0.0 than are installed as it", "earlier-files");
+    expect_absent_in_cache("bundles/a/1.0.0/index.js", "earlier-files");
     finish_cache();
 }
 
@@ -640,7 +670,7 @@ static void it_installs_a_library_s_files_for_the_platform_into_its_library_dire
     catalog_answer answer = install("liba", linux_only_library(), "2.0.0", "linux-x64");
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
-    expect_listing("libraries/liba/2.0.0/linux-x64", "[\".installed.json\",\"liba.so\"]", "library listing");
+    expect_listing("libraries/liba/2.0.0/linux-x64", "[\".stored.json\",\"liba.so\"]", "library listing");
     finish_cache();
 }
 
@@ -738,7 +768,7 @@ static char *marked_bundle(const char *id, const char *version, int marked) {
     }
     if (marked) {
         char *text = cJSON_PrintUnformatted(marker);
-        write_in(directory, ".installed.json", text);
+        write_in(directory, ".stored.json", text);
         cJSON_free(text);
     }
     cJSON_Delete(marker);
@@ -807,9 +837,9 @@ static void it_answers_damaged_for_a_missing_file(void) {
 static void it_answers_damaged_for_a_completion_marker_that_is_not_readable(void) {
     start_cache("unreadable");
     char *directory = marked_bundle("a", "1.0.0", 1);
-    write_in(directory, ".installed.json", "{");
+    write_in(directory, ".stored.json", "{");
     expect_damaged(check_directory(directory), NULL, "is not readable", "unreadable marker");
-    write_in(directory, ".installed.json", "{\"files\":{\"index.js\":\"ABC\"}}");
+    write_in(directory, ".stored.json", "{\"files\":{\"index.js\":\"ABC\"}}");
     expect_damaged(check_directory(directory), NULL, "is not readable", "marker with a bad hash");
     spisor_memory_release(directory);
     finish_cache();
@@ -818,7 +848,7 @@ static void it_answers_damaged_for_a_completion_marker_that_is_not_readable(void
 static void it_answers_damaged_for_a_marker_that_names_a_file_outside_its_version_directory(void) {
     start_cache("outside");
     char *directory = marked_bundle("a", "1.0.0", 1);
-    write_in(directory, ".installed.json",
+    write_in(directory, ".stored.json",
              "{\"files\":{\"../../outside.js\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}");
     expect_damaged(check_directory(directory), "../../outside.js", "which is not a file of", "outside");
     spisor_memory_release(directory);
@@ -829,7 +859,7 @@ static void make_version(const char *rest, const char *marker) {
     char *directory = in_cache(rest);
     CHECK(spisor_make_directories(directory) == SPISOR_OK);
     if (marker != NULL) {
-        write_in(directory, ".installed.json", marker);
+        write_in(directory, ".stored.json", marker);
     }
     spisor_memory_release(directory);
 }
@@ -873,7 +903,7 @@ static void installed_bundle(const char *id, const char *version, int marked) {
     char *directory = in_cache(rest);
     write_in(directory, "plugin.json", "{}");
     if (marked) {
-        write_in(directory, ".installed.json", "{\"files\":{}}");
+        write_in(directory, ".stored.json", "{\"files\":{}}");
     }
     spisor_memory_release(directory);
 }
@@ -884,7 +914,7 @@ static void installed_library(const char *id, const char *version, const char *p
     char *directory = in_cache(rest);
     write_in(directory, "library.json", "{}");
     if (marked) {
-        write_in(directory, ".installed.json", "{\"files\":{}}");
+        write_in(directory, ".stored.json", "{\"files\":{}}");
     }
     spisor_memory_release(directory);
 }
@@ -1195,9 +1225,9 @@ static void it_keeps_what_a_boot_hint_names_for_the_next_start(void) {
     installed_bundle("spisor-host", "3.0.0", 1);
     installed_library("runtime", "0.1.0", "linux-x64", 1);
     installed_library("runtime", "0.2.0", "linux-x64", 1);
-    write_in(cache, "hosts/spisor-host.json",
+    record_hint(cache, "spisor-host",
              "{\"libraries\":{\"runtime\":{\"version\":\"0.1.0\",\"directory\":\"r\"}},\"host\":\"1.0.0\"}");
-    write_in(cache, "hosts/broken.json", "{");
+    record_hint(cache, "broken", "{");
     write_in(cache, "hosts/elsewhere.txt", "{\"libraries\":{},\"host\":\"2.0.0\"}");
     expect_removed("[\"spisor-host@2.0.0\"]", "hints");
     CHECK(library_present("runtime", "0.1.0", "linux-x64"));
@@ -1471,6 +1501,8 @@ int main(void) {
     it_refuses_as_ambiguous_a_file_listed_both_for_every_platform_and_for_this_one();
     it_refuses_a_file_that_would_take_the_completion_marker_s_name();
     it_marks_a_version_of_no_files_complete_making_its_directory();
+    it_keeps_what_it_stores_from_an_earlier_spisor_host();
+    it_refuses_other_files_than_an_earlier_spisor_host_installed();
     it_answers_cached_for_every_file_on_a_second_install();
     it_installs_a_library_s_files_for_the_platform_into_its_library_directory();
     it_refuses_an_item_not_built_for_this_platform_with_the_fix();

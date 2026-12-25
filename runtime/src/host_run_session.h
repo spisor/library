@@ -34,7 +34,9 @@ void runtime_publish_run_refusal(const runtime_host_run *run, const char *messag
 /**
  * Publishes that the run is planned, first waiting for the process this one replaces to end, then waits for every layer
  * the run imports from to be ready; 0 with *refusal set when one is refused or ends before it was, or once nobody holds
- * the run, language naming its layer, or with it NULL when memory runs out.
+ * the run, language naming its layer, or with it NULL when memory runs out. An in-process run publishes nothing and
+ * waits for no process before it, and is refused when a layer it imports from does not run, as whoever formed the
+ * session waited for that.
  *
  * @implNote No time of its own bounds the wait: a launch holds the run for as long as it waits, and gives its hold up
  * at its one deadline or once any layer ended.

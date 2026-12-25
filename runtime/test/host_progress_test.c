@@ -9,8 +9,10 @@
 #include "json_of.h"
 #include "host_fixture.h"
 #include "standard_input.h"
+#include "config.h"
 #include "front_door_models.h"
 #include "loopback_port.h"
+#include "session_entry.h"
 #include "session_list.h"
 #include "session_windows.h"
 #include "session_teller.h"
@@ -211,13 +213,36 @@ static void write_loader_standard(const char *standard) {
     write_in(cache, "bundles/" LOADER "/1.0.0/host.json", standard);
 }
 
+#define NAMED_PORT "43123"
+
+/**
+ * text with a port free on this machine in the place of NAMED_PORT, the same in every call and as long, in one of two
+ * buffers in turn.
+ */
+static const char *ported(const char *text) {
+    static char buffers[2][4096];
+    static char port[8];
+    static size_t turn;
+    char *buffer = buffers[turn++ % 2];
+    if (port[0] == 0) {
+        snprintf(port, sizeof port, "%d", runtime_free_port_after(20000 + (int)current_process_id() % 20000));
+    }
+    CHECK(strlen(port) == strlen(NAMED_PORT));
+    snprintf(buffer, sizeof buffers[0], "%s", text);
+    for (char *at = strstr(buffer, NAMED_PORT); at != NULL; at = strstr(at, NAMED_PORT)) {
+        memcpy(at, port, strlen(port));
+        at += strlen(port);
+    }
+    return buffer;
+}
+
 /**
  * Writes the user's settings of `a` as its host keeps them: the access settings in its portable access store, the rest
  * in its portable settings file. Each file reads only its own part, so both take the whole text.
  */
 static void write_user_settings(const char *settings) {
-    write_in(portable, "plugins/a/config.json", settings);
-    write_in(portable, "access/a.json", settings);
+    write_in(portable, "plugins/a/config.json", ported(settings));
+    write_in(portable, "access/a.json", ported(settings));
 }
 
 /**
@@ -229,7 +254,7 @@ static started_run serving_with_standard(const char *label, const char *manifest
     weivel_standard_host_outcome outcome;
     started_run run;
     start_held_host_world(label);
-    install_plugin("a", manifest);
+    install_plugin("a", ported(manifest));
     write_loader_standard(standard);
     write_user_settings(settings);
     run = start_one(serve_arguments, 2);
@@ -252,8 +277,8 @@ static void expect_front_door_environment(const char *manifest, const char *labe
     started_run run = serving_front_door(label, manifest);
     cJSON *record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 label);
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "refused") == NULL);
     cJSON_Delete(record);
@@ -373,7 +398,7 @@ static void a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_
                  members[index]);
         expect_front_door_refused(serving_with_standard(members[index], LISTENING_MANIFEST, PORT_SETTING,
                                                         standards[index]),
-                                  expected, "run spisor-host install --catalog <path or url> again", members[index]);
+                                  expected, "run spisor-host update", members[index]);
     }
 }
 
@@ -385,7 +410,7 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     list_plugin_in("z", LAYER_LANGUAGE);
     write_loader_standard("{\"plugins\": [\"z\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                           "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
     CHECK(run.status == WEIVEL_STATUS_REFUSED);
     expect_detail(&run.refusal, "the plugin z that " LOADER " requires is not installed",
@@ -394,7 +419,7 @@ static void a_serve_start_whose_required_front_door_is_not_installed_is_refused(
     const char *refused = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "refused"));
     CHECK(refused != NULL && strstr(refused, "the plugin z that " LOADER " requires is not installed") != NULL);
     check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(record, "fix")),
-               "run spisor-host install --catalog <path or url> again", "the published fix");
+               "run spisor-host update", "the published fix");
     CHECK(cJSON_GetObjectItemCaseSensitive(record, "environment") == NULL);
     cJSON_Delete(record);
     release_run(&run);
@@ -408,7 +433,7 @@ static void a_proxy_with_no_front_door_to_read_publishes_a_refusal(void) {
                               "{\"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                               "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}"),
         LOADER "'s standard declares a proxy but requires no plugin to serve it",
-        "run spisor-host install --catalog <path or url> again", "a standard requiring no plugin");
+        "run spisor-host update", "a standard requiring no plugin");
 }
 
 /** A setting the front door declares but neither its defaults nor any layer set is named as not set. */
@@ -435,7 +460,7 @@ static void a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal(void)
     write_file(outcome.manifest, "{");
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     expect_front_door_refused(run, "a, the front door of " LOADER ", has a manifest at ",
-                              "run spisor-host install --catalog <path or url> again",
+                              "run spisor-host update",
                               "a front door whose manifest cannot be read");
 }
 
@@ -447,15 +472,15 @@ static void a_front_door_hands_the_standard_its_start_read(void) {
     start_held_host_world("front-door-standard-read-once");
     install_plugin("a", LISTENING_MANIFEST);
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_one(serve_arguments, 2);
     write_loader_standard("{");
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "the standard the start read");
     cJSON_Delete(record);
     release_run(&run);
@@ -463,25 +488,20 @@ static void a_front_door_hands_the_standard_its_start_read(void) {
     finish_base();
 }
 
-/**
- * The start's gate passes on any intact version of the front door, while its plan runs the one the catalog resolves, so
- * a damaged resolved version leaves the front door unlocated at started.
- */
-static void a_front_door_whose_planned_version_is_damaged_publishes_a_refusal(void) {
+/** The version in use is the only one a start runs, so a damaged one is refused before anything starts. */
+static void a_front_door_whose_version_in_use_is_damaged_refuses_the_start(void) {
     started_run run;
-    start_held_host_world("front-door-planned-version-damaged");
+    start_held_host_world("front-door-version-damaged");
     install_plugin("a", LISTENING_MANIFEST);
-    install_plugin("a", "{\"id\": \"a\", \"version\": \"2.0.0\", \"language\": \"typescript\", "
-                        "\"entry\": \"index.js\"}");
-    write_in(cache, "bundles/a/2.0.0/index.js", "damaged beyond its recorded size");
+    write_in(cache, "bundles/a/1.0.0/index.js", "damaged beyond its recorded size");
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     run = start_with(serve_arguments, 2);
-    CHECK(run.status == WEIVEL_STATUS_OK && run.plan.plugin_count == 0);
-    CHECK(tell_started(NULL, 0, NULL) == WEIVEL_STATUS_OK);
-    expect_front_door_refused(run, "a, the front door of " LOADER ", could not be located",
-                              "run spisor-host install --catalog <path or url> again",
-                              "a front door whose planned version is damaged");
+    CHECK(run.status == WEIVEL_STATUS_REFUSED);
+    expect_detail(&run.refusal, "the plugin a that " LOADER " requires is not installed",
+                  "a front door whose version in use is damaged");
+    release_run(&run);
+    finish_base();
 }
 
 /**
@@ -495,15 +515,15 @@ static void a_front_door_port_is_never_one_its_plugin_wrote(void) {
     start_held_host_world("front-door-home-port");
     install_plugin("a", LISTENING_MANIFEST);
     write_loader_standard(PROXY_STANDARD);
-    write_in(portable, "access/a.json", PORT_SETTING);
+    write_in(portable, "access/a.json", ported(PORT_SETTING));
     write_in(application_home, "config/a.json", "{\"proxy\": {\"port\": 34000}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
     CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
     record = ready_record();
     expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"),
-                "{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
-                "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}",
+                ported("{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:43123\", "
+                       "\"ANTHROPIC_AUTH_TOKEN\": \"sk-ant-loader-proxy\"}"),
                 "a port the home sets over the portable one");
     cJSON_Delete(record);
     release_run(&run);
@@ -516,7 +536,7 @@ static void expect_placeholder_handed(const char *settings, const char *standard
                                       const char *label) {
     started_run run = serving_with_standard(label, LISTENING_MANIFEST, settings, standard);
     cJSON *record = ready_record();
-    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), expected, label);
+    expect_json(cJSON_GetObjectItemCaseSensitive(record, "environment"), ported(expected), label);
     cJSON_Delete(record);
     release_run(&run);
     stop_expecting(0, label);
@@ -596,6 +616,80 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
     }
 }
 
+#define GUARDED_MANIFEST                                                                                          \
+    "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "                       \
+    "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                          \
+    "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"entry\": \"path\"}, "                          \
+    "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
+
+/** The secret the front door a is told, freed with runtime_free_entry; NULL when it is refused. */
+static char *told_entry(const char *plugin) {
+    cJSON *refusal = NULL;
+    cJSON *told = runtime_session_ask_entry(plugin, &refusal);
+    char *secret = told == NULL ? NULL : spisor_memory_duplicate_text(cJSON_GetObjectItemCaseSensitive(told, "secret")->valuestring);
+    CHECK((told == NULL) == (refusal != NULL));
+    cJSON_Delete(refusal);
+    cJSON_Delete(told);
+    return secret;
+}
+
+static void expect_told(const char *expected, const char *label) {
+    char *told = told_entry("a");
+    check_text(told == NULL ? "refused" : told, expected, label);
+    runtime_free_entry(told);
+}
+
+/**
+ * A front door that asks for the session's secret is told it and nobody else is, the record a launch reads says that it
+ * asks and not what the secret is, and one that is gone is not drawn anew under windows that have it.
+ */
+static void a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it(void) {
+    started_run run = serving_with_standard("front-door-entry", GUARDED_MANIFEST, "{}", PROXY_STANDARD);
+    int out_of_memory = 0;
+    cJSON *refusal = NULL;
+    char *entry_file = runtime_joined(state, "wire/" LOADER ".entry");
+    char *first = told_entry("a");
+    cJSON *record = ready_record();
+    char *printed = cJSON_PrintUnformatted(record);
+    CHECK(first != NULL && told_entry("b") == NULL);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "asksEntry")));
+    CHECK(first == NULL || strstr(printed, first) == NULL);
+    char *kept = runtime_read_entry(state, LOADER, &out_of_memory);
+    check_text(kept == NULL ? "none" : kept, first == NULL ? "" : first, "what a launch reads");
+    CHECK(remove(entry_file) == 0);
+    expect_told(first == NULL ? "" : first, "a secret whose file went");
+    CHECK(runtime_make_entry(state, LOADER, &refusal) && runtime_renew_entry(state, LOADER, &refusal));
+    runtime_free_entry(kept);
+    kept = runtime_read_entry(state, LOADER, &out_of_memory);
+    expect_told(kept == NULL ? "" : kept, "the next session's");
+    cJSON *told = runtime_session_ask_entry("a", &refusal);
+    const cJSON *earlier = cJSON_GetObjectItemCaseSensitive(told, "earlier");
+    CHECK(cJSON_GetArraySize(earlier) == 1 && earlier->child->valuestring != NULL && strlen(earlier->child->valuestring) == RUNTIME_ENTRY_DIGITS);
+    cJSON_Delete(told);
+    CHECK(first == NULL || kept == NULL || strcmp(first, kept) != 0);
+    runtime_free_entry(kept);
+    runtime_free_entry(first);
+    cJSON_free(printed);
+    cJSON_Delete(record);
+    spisor_memory_release(entry_file);
+    release_run(&run);
+    stop_expecting(0, "a front door that asks for the secret");
+    CHECK(told_entry("a") == NULL);
+    finish_base();
+}
+
+/** One that does not ask for it gets none, so nothing hands its application an address it does not know. */
+static void a_front_door_that_asks_for_no_secret_is_told_none(void) {
+    started_run run = serving_with_standard("front-door-open", LISTENING_MANIFEST, PORT_SETTING, PROXY_STANDARD);
+    cJSON *record = ready_record();
+    CHECK(told_entry("a") == NULL);
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "asksEntry") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door that asks for no secret");
+    finish_base();
+}
+
 #define MODELS_STANDARD                                                                                          \
     "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "                      \
     "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "                         \
@@ -604,6 +698,7 @@ static void a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refus
 #define MODEL_MAP_MANIFEST                                                                                        \
     "{\"id\": \"a\", \"version\": \"1.0.0\", \"language\": \"typescript\", \"entry\": \"index.js\", "              \
     "\"config\": {\"name\": \"a\", \"defaults\": {\"token\": \"Bearer sk-ant-loader-proxy\"}}, "                 \
+    "\"settings\": {\"routing.modelMap\": {\"type\": \"structured\", \"layer\": \"portable\", \"remembered\": true}}, " \
     "\"frontDoor\": {\"placeholderAuthorization\": \"setting:token\", \"modelMap\": \"setting:routing.modelMap\"}, " \
     "\"access\": [{\"kind\": \"port\", \"target\": 43123, \"mode\": \"listen\"}]}"
 #define MAP_SETTING(map) "{\"routing\": {\"modelMap\": " map "}}"
@@ -675,8 +770,8 @@ static void expect_models(const char *label, const char *settings, const char *s
 
 /**
  * The model variables are the standard's data and their values the front door's stored map, read at launch: each
- * tier's first entry hands its model and its stored name, else its model id, and the default slot's first entry its
- * model under the standard's `model` variable. An empty chain names no model, and every {{TIER}} in a name stands for
+ * tier with an entry is handed its own name, which the front door answers with whatever the map holds by then, and to
+ * show the first entry's stored name, else its model id; the default slot `default` under the standard's `model` variable. An empty chain names no model, and every {{TIER}} in a name stands for
  * the tier in upper case.
  */
 static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares(void) {
@@ -685,15 +780,15 @@ static void a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its
                               "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}, {\"provider\": \"q\", "
                               "\"model\": \"m-later\"}], \"default\": " OPUS_ENTRY "}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\", "
-                  "\"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\", "
-                  "\"ACME_MODEL\": \"m-opus\"}",
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\", "
+                  "\"ACME_DEFAULT_HAIKU_MODEL\": \"haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\", "
+                  "\"ACME_MODEL\": \"default\"}",
                   NULL, 0);
     expect_models("every-tier-placeholder-replaced", MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"),
                   "{\"plugins\": [\"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                   "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}, "
                   "\"modelVariables\": {\"tierModel\": \"ZED_{{TIER}}_OR_{{TIER}}\"}}}}",
-                  "{\"ZED_OPUS_OR_OPUS\": \"m-opus\"}", NULL, 0);
+                  "{\"ZED_OPUS_OR_OPUS\": \"opus\"}", NULL, 0);
 }
 
 /** A request can reach any entry of a chain, so a fallback's model counts as mapped like the first one's. */
@@ -720,7 +815,7 @@ static void a_slot_holding_the_own_login_hands_no_model(void) {
                     "\"sonnet\": [{\"provider\": \"q\", \"model\": \"m-sonnet\"}, {\"ownLogin\": true}], "
                     "\"haiku\": [{\"provider\": \"p\", \"model\": \"m-haiku\"}], \"default\": [{\"ownLogin\": true}]}"),
         MODELS_STANDARD);
-    expect_json(read.models, "{\"ACME_DEFAULT_HAIKU_MODEL\": \"m-haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\"}",
+    expect_json(read.models, "{\"ACME_DEFAULT_HAIKU_MODEL\": \"haiku\", \"ACME_DEFAULT_HAIKU_MODEL_NAME\": \"m-haiku\"}",
                 "only the slot without it hands a model");
     expect_json(read.mapped.ids, "[\"m-opus\", \"m-sonnet\", \"m-haiku\"]", "the models of providers");
     expect_json(read.mapped.own_login, "{\"opus\": [\"m-opus\"], \"sonnet\": [\"m-sonnet\"], \"default\": []}",
@@ -729,12 +824,14 @@ static void a_slot_holding_the_own_login_hands_no_model(void) {
     release_models(&read);
 }
 
-static void expect_fallback(const char *map, const char *expected) {
+static void expect_fallback(const char *map, const char *expected, const char *expected_slot) {
     char settings[512];
     snprintf(settings, sizeof settings, MAP_SETTING("%s"), map);
     handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, settings, MODELS_STANDARD);
     cJSON *tiers = parsed("[\"opus\", \"sonnet\", \"haiku\"]");
+    const char *slot = runtime_fallback_slot(&read.mapped, tiers);
     check_text(runtime_fallback_model(&read.mapped, tiers), expected, map);
+    check_text(slot == NULL ? "none" : slot, expected_slot, map);
     cJSON_Delete(tiers);
     release_models(&read);
 }
@@ -742,13 +839,38 @@ static void expect_fallback(const char *map, const char *expected) {
 /** What the user did not map is meant for the default, else for the first tier mapped, whatever order the map is in. */
 static void the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers(void) {
     expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"opus\": " OPUS_ENTRY
-                    ", \"default\": [{\"provider\": \"p\", \"model\": \"d\"}, {\"provider\": \"q\", \"model\": \"e\"}]}", "d");
+                    ", \"default\": [{\"provider\": \"p\", \"model\": \"d\"}, {\"provider\": \"q\", \"model\": \"e\"}]}", "d", "default");
     expect_fallback("{\"haiku\": [{\"provider\": \"p\", \"model\": \"h\"}], \"mythos\": " OPUS_ENTRY
-                    ", \"opus\": [], \"sonnet\": [{\"provider\": \"p\", \"model\": \"s\"}]}", "s");
-    expect_fallback("{\"mythos\": " OPUS_ENTRY "}", "m-opus");
+                    ", \"opus\": [], \"sonnet\": [{\"provider\": \"p\", \"model\": \"s\"}]}", "s", "sonnet");
+    expect_fallback("{\"mythos\": " OPUS_ENTRY "}", "m-opus", "mythos");
+    expect_fallback("{\"opus\": [{\"ownLogin\": true}, {\"provider\": \"p\", \"model\": \"o\"}]}", "o", "none");
     handed_models read = models_at_launch("fallback", MODEL_MAP_MANIFEST, "{}", MODELS_STANDARD);
     CHECK(runtime_fallback_model(&read.mapped, NULL) == NULL);
     release_models(&read);
+}
+
+/** A remembered map is noted when a launch reads it, however it was stored, and its loss is said at the next one. */
+static void a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone(void) {
+    static const char *const WARNED[1] = {"what you set as \"routing.modelMap\" is missing from your settings"};
+    started_run run = serving_with_standard("chosen-noted", MODEL_MAP_MANIFEST, MAP_SETTING("{\"opus\": " OPUS_ENTRY "}"), MODELS_STANDARD);
+    handed_models chosen = read_models(MODELS_STANDARD);
+    cJSON *refusal = NULL;
+    cJSON *settings = runtime_ecosystem_settings_values(application_home, portable, &refusal);
+    const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(settings, "remembered"), "a");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(plugin, "routing"), "modelMap")));
+    expect_warnings(chosen.warnings, NULL, 0, "a choice noted");
+    cJSON_Delete(settings);
+    cJSON_Delete(refusal);
+    write_user_settings("{}");
+    handed_models lost = read_models(MODELS_STANDARD);
+    CHECK(lost.handed == 1 && lost.refusal == NULL);
+    expect_json(lost.models, "{}", "nothing to hand");
+    expect_warnings(lost.warnings, WARNED, 1, "a choice gone");
+    release_models(&lost);
+    release_models(&chosen);
+    release_run(&run);
+    stop_expecting(0, "a choice gone");
+    finish_base();
 }
 
 /** A front door whose user stored no map hands no models, and a standard naming no model variables reads no map. */
@@ -782,15 +904,15 @@ static void a_launch_skips_each_fault_of_the_stored_map_with_a_warning(void) {
                               "\"fable\": [{\"provider\": \"p\", \"model\": \"m-fable\"}, {\"provider\": \"p\"}], "
                               "\"mythos\": [{\"provider\": \"p\", \"model\": \"m\\r\\nX-Injected: 1\"}]}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults, 5);
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults, 5);
     expect_models("map-unseen-characters",
                   MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"mythos\": [{\"provider\": \"p\", \"model\": \"m\\u009b2J\"}]}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults + 4, 1);
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", faults + 4, 1);
     expect_models("map-repeated-tier",
                   MAP_SETTING("{\"opus\": " OPUS_ENTRY ", \"OPUS\": [{\"provider\": \"q\", \"model\": \"other\"}]}"),
                   MODELS_STANDARD,
-                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"m-opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", repeated,
+                  "{\"ACME_DEFAULT_OPUS_MODEL\": \"opus\", \"ACME_DEFAULT_OPUS_MODEL_NAME\": \"M Opus\"}", repeated,
                   1);
     expect_models("map-name-with-a-trailing-space",
                   MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-opus\", \"name\": \"M Opus \"}]}"),
@@ -820,10 +942,12 @@ static void a_map_edited_while_the_front_door_serves_reaches_the_next_launch(voi
     handed_models second;
     write_in(portable, "plugins/a/config.json", MAP_SETTING("{\"opus\": [{\"provider\": \"p\", \"model\": \"m-new\"}]}"));
     second = read_models(MODELS_STANDARD);
-    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first.models, "ACME_DEFAULT_OPUS_MODEL")),
-               "m-opus", "the map before the edit");
-    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_OPUS_MODEL")),
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first.models, "ACME_DEFAULT_OPUS_MODEL_NAME")),
+               "M Opus", "the map before the edit");
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_OPUS_MODEL_NAME")),
                "m-new", "the map after the edit");
+    check_text(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(second.models, "ACME_DEFAULT_OPUS_MODEL")),
+               "opus", "the name the window asks by, before the edit and after it");
     release_models(&second);
     release_models(&first);
     release_run(&run);
@@ -854,7 +978,7 @@ static void a_layer_not_holding_the_front_door_publishes_an_empty_environment(vo
     install_plugin("n", "{\"id\": \"n\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", "
                         "\"entry\": \"index.js\"}");
     enable_plugins("{\"plugins\": {\"a\": {\"enabled\": true}, \"n\": {\"enabled\": true}}}");
-    write_loader_standard("{\"plugins\": [\"n\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
+    write_loader_standard("{\"plugins\": [\"n\", \"a\"], \"application\": {\"proxy\": {\"baseUrlVariable\": \"WHERE\", "
                           "\"placeholder\": {\"variable\": \"TOKEN\", \"authorizationPrefix\": \"Bearer \"}}}}");
     run = start_one(serve_arguments, 2);
     outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
@@ -1208,7 +1332,7 @@ static void finished_is_refused_in_a_serve_run_and_before_started(void) {
 
 static int is_installed(const char *version) {
     char rest[128];
-    snprintf(rest, sizeof rest, "bundles/a/%s/.installed.json", version);
+    snprintf(rest, sizeof rest, "bundles/a/%s/.stored.json", version);
     return exists_in(cache, rest);
 }
 
@@ -1378,12 +1502,13 @@ static child_process start_sleeper(void) {
     return start_child(RUNTIME_BACKGROUND_FIXTURE_PATH, arguments, 1, 0, NULL);
 }
 
-/** Records `pid` as the loader's host, stamped alive at `alive_at`, held by `holders`, a JSON array. */
+/** Records `pid` as the loader's host, stamped alive at `alive_at`, held by `holders`, a JSON array of one at most. */
 static void record_the_host(long pid, int64_t alive_at, const char *holders) {
     char record[200];
     char *path = processes_file(".json");
-    snprintf(record, sizeof record, "{\"pid\":%ld,\"aliveAt\":%lld,\"checkMilliseconds\":%lld,\"holders\":%s}\n",
-             pid, (long long)alive_at, (long long)TURN, holders);
+    snprintf(record, sizeof record,
+             "{\"pid\":%ld,\"aliveAt\":%lld,\"checkMilliseconds\":%lld,\"holders\":%s,\"holderStarts\":%s}\n", pid,
+             (long long)alive_at, (long long)TURN, holders, strcmp(holders, "[]") == 0 ? "[]" : "[0]");
     write_file(path, record);
     spisor_memory_release(path);
 }
@@ -1431,6 +1556,23 @@ static void in_process_runs_serve_beside_another_host_and_leave_the_loaders_reco
     finish_base();
     kill_child(&other);
     release_child(&other);
+}
+
+/** Updates are the anchor's, so an application that stops the host inside it waits for no catalog. */
+static void an_in_process_run_checks_for_no_update(void) {
+    weivel_standard_host_outcome outcome;
+    started_run run;
+    start_host_world("in-process-update");
+    run = start_one(in_process_arguments, 3);
+    outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    publish_plugin("1.1.0");
+    expect_tick(NOW, NOW + TURN, "an in-process run's first tick beside an update");
+    expect_tick(NOW + CHECK_INTERVAL, NOW + CHECK_INTERVAL + TURN, "an in-process run's tick a check later");
+    CHECK(!is_installed("1.1.0"));
+    release_run(&run);
+    stop_expecting(0, "an in-process run beside an update");
+    finish_base();
 }
 
 /**
@@ -1604,7 +1746,7 @@ static void a_front_door_nobody_holds_serves_the_session_of_an_open_window(void)
     double own = (double)current_process_id();
     runtime_session_place place = {NULL, LOADER, LAYER_LANGUAGE, NULL};
     char holders[96];
-    snprintf(holders, sizeof holders, "{\"holders\": [%.0f]}", own);
+    snprintf(holders, sizeof holders, "{\"holders\": [%.0f], \"holderStarts\": [0]}", own);
     start_host_world("session-let-go");
     place.state = state;
     list_plugin_in("n", LAYER_LANGUAGE);
@@ -1617,7 +1759,7 @@ static void a_front_door_nobody_holds_serves_the_session_of_an_open_window(void)
     runtime_forget_open_window(&place, own);
     write_in(state, "processes/" LOADER ".far.json", holders);
     expect_run_telling(serve_arguments, 2, "n 8", NULL, "beside a window that holds another layer");
-    write_in(state, "processes/" LOADER ".far.json", "{\"holders\": []}");
+    write_in(state, "processes/" LOADER ".far.json", "{\"holders\": [], \"holderStarts\": []}");
     char *notes = runtime_joined(state, "wire/" LOADER ".windows");
     CHECK(runtime_remove_tree(notes) == SPISOR_OK);
     write_in(state, "wire/" LOADER ".windows", "no folder");
@@ -1745,16 +1887,19 @@ int main(void) {
     a_front_door_port_setting_that_is_not_set_publishes_a_refusal();
     a_front_door_whose_manifest_cannot_be_read_publishes_a_refusal();
     a_front_door_hands_the_standard_its_start_read();
-    a_front_door_whose_planned_version_is_damaged_publishes_a_refusal();
+    a_front_door_whose_version_in_use_is_damaged_refuses_the_start();
     a_front_door_port_is_never_one_its_plugin_wrote();
     a_front_door_placeholder_the_user_changes_is_the_one_its_application_is_handed();
     a_front_door_with_no_placeholder_to_hand_publishes_a_refusal();
     a_front_door_placeholder_no_header_can_carry_whole_publishes_a_refusal();
+    a_front_door_that_asks_for_the_sessions_secret_alone_is_told_it();
+    a_front_door_that_asks_for_no_secret_is_told_none();
     a_launch_hands_the_models_the_stored_map_assigns_under_the_names_its_standard_declares();
     a_launch_answers_every_model_of_the_stored_map_once();
     a_slot_holding_the_own_login_hands_no_model();
     the_model_for_what_nobody_mapped_is_the_defaults_else_the_first_mapped_tiers();
     a_launch_with_no_stored_map_or_no_model_variables_hands_no_models();
+    a_launch_notes_that_models_were_chosen_and_says_when_they_are_gone();
     a_launch_skips_each_fault_of_the_stored_map_with_a_warning();
     a_launch_whose_front_door_declares_no_model_map_is_refused();
     a_map_edited_while_the_front_door_serves_reaches_the_next_launch();
@@ -1769,6 +1914,7 @@ int main(void) {
     a_session_whose_list_is_gone_or_broken_tells_nothing();
     a_session_inside_its_application_keeps_a_plugin_too();
     a_run_refuses_while_an_enabled_plugin_is_not_installed();
+    an_in_process_run_checks_for_no_update();
     a_record_naming_a_dead_host_lets_a_serve_run_start_and_keep_ticking();
     a_record_naming_a_live_pid_with_a_stale_stamp_lets_a_serve_run_keep_ticking();
     a_refused_in_process_start_leaves_the_ready_record_alone();

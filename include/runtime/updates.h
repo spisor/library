@@ -38,10 +38,8 @@ typedef struct runtime_updates_problem {
 } runtime_updates_problem;
 
 /**
- * A start of `host_id` with its merged `settings`, a record or NULL; its host `defaults`; the other versions it runs
- * beside its plugins, such as the libraries it loaded; and whether to write its boot hint, 0 or 1, with the ids of the
- * libraries it boots with, none recording a hint naming no library. Only `writes_boot_hint` decides whether the hint is
- * written; libraries given while it is 0 are MALFORMED. First shape ends at `platform`.
+ * A start of `host_id` with its merged `settings`, a record or NULL; its host `defaults`; and the other versions it
+ * runs beside its plugins, such as the libraries it loaded. First shape ends at `platform`.
  */
 typedef struct runtime_updates_apply_argument {
     uint32_t size;
@@ -53,9 +51,6 @@ typedef struct runtime_updates_apply_argument {
     size_t default_count;
     const runtime_item_version *running;
     size_t running_count;
-    uint32_t writes_boot_hint;
-    const char *const *libraries;
-    size_t library_count;
     const char *platform;
 } runtime_updates_apply_argument;
 
@@ -226,27 +221,28 @@ typedef struct runtime_updates_definition {
     uint32_t size;
     void *context;
     /**
-     * What a start of the host does before it runs anything: switches the host to the version its references schedule
-     * once that is installed intact, keeping the one switched from as rollback; resolves the plugins the settings and
-     * defaults choose from installed versions only, a plugin whose version changed keeping the one it ran before as
-     * its rollback; with libraries, resolves those for the next start and writes the host's boot hint; then records
-     * the references and, last, this start's run record. A fetched version switches on the next start, never this one.
+     * What a start of the host does before it runs anything: takes the host and the plugins the settings and defaults
+     * choose at the versions the set in use holds, a plugin at the version the settings pin when that is installed, or
+     * at the catalog's latest once that is installed and the catalog lists no newer host or library, which the set
+     * holds from then on; a plugin whose version changed keeps the one it ran before as its rollback. Then it records
+     * the references and, last, this start's run record.
      *
      * @return OK; MALFORMED; REFUSED when the host is not registered or its registration cannot be read, the registry
      * lock cannot be taken, or the references or the run record cannot be written, writing nothing before the lock
      * is held; OUT_OF_MEMORY, removing any run record it wrote. A refused or OUT_OF_MEMORY apply may have recorded the
-     * references, which the next start would record alike; a boot hint that cannot be written is reported in the
-     * answer's unrecorded, never refused.
+     * references, which the next start would record alike; a set that cannot be written is reported in the answer's
+     * unrecorded, never refused, and one an install switched while the start began is refused, to be started again.
      */
     spisor_status (*apply)(void *context, const runtime_updates_apply_argument *argument,
                            runtime_updates_apply_answer *answer, spisor_refusal *refusal);
     /**
      * Checks every catalog source the settings name, an https one at most once per updates.intervalHours (24 by
-     * default); schedules as next every damaged version named, every newer version of a plugin the settings choose,
-     * and the version the host and spisor-host are held to, recording next under the registry lock before anything is
-     * fetched; installs each; switches the boot hint of a host it switches to; and sweeps the cache, judging every run
-     * record and every unfinished version at `now`, so a check never reads the clock. What runs now is never changed,
-     * and a version a rollback moved away from is scheduled again only once the catalog's latest is another one.
+     * default); schedules as next every damaged version named and, while the catalog lists every host and library of
+     * the set in use at the version it holds, every newer version of a plugin the settings choose, recording next under
+     * the registry lock before anything is fetched; installs each; and sweeps the cache, judging every run record and
+     * every unfinished version at `now`, so a check never reads the clock. A newer host or library is reported in
+     * refused with the command that switches the whole set, install's ecosystem. What runs now is never changed, and a
+     * version a rollback moved away from is scheduled again only once the catalog's latest is another one.
      *
      * @return OK, a version that cannot be installed or switched reported in the answer's refused; MALFORMED; REFUSED
      * when the host is not registered, the registry lock cannot be taken, next cannot be recorded, or `now` is no ISO
@@ -256,16 +252,16 @@ typedef struct runtime_updates_definition {
     spisor_status (*check)(void *context, const runtime_updates_check_argument *argument,
                            runtime_updates_check_answer *answer, spisor_refusal *refusal);
     /**
-     * Switches the item back to the version the host's last switch kept as rollback, keeping the one switched away
-     * from as rollback in turn and as the version no check schedules again until the catalog moves past it, and makes
-     * it the version the item's boot hint names.
+     * Moves the plugin back to the version the host ran before as rollback, keeping the one moved away from as rollback
+     * in turn and as the version no check schedules again until the catalog moves past it, and has the set in use hold
+     * it. A host is refused, since it is only taken back with its whole set.
      *
-     * @return OK; MALFORMED; REFUSED when no rollback is kept for the item, that version is no longer installed intact,
-     * the host is not registered, the registry lock cannot be taken, or the references or the boot hint cannot be
-     * written, having written nothing; OUT_OF_MEMORY, having rolled nothing back. The answer and the undo are built
-     * before the references are recorded, and the references are recorded as they were again when the hint cannot be
-     * switched, so OUT_OF_MEMORY never follows a rollback that stands; only an undo whose write fails leaves them
-     * rolled back with the hint unswitched, answering OUT_OF_MEMORY.
+     * @return OK; MALFORMED; REFUSED when no rollback is kept for the item, the item is a host, that version is no
+     * longer installed intact, the host is not registered, the registry lock cannot be taken, or the references or the
+     * set cannot be written, having written nothing; OUT_OF_MEMORY, having rolled nothing back. The answer and the undo
+     * are built before the references are recorded, and the references are recorded as they were again when the set
+     * cannot be written, so OUT_OF_MEMORY never follows a rollback that stands; only an undo whose write fails leaves
+     * them rolled back with the set as it was, answering OUT_OF_MEMORY.
      */
     spisor_status (*rollback)(void *context, const runtime_updates_rollback_argument *argument,
                               runtime_updates_rollback_answer *answer, spisor_refusal *refusal);

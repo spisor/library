@@ -16,20 +16,24 @@
 #endif
 
 #include "allocation.h"
-#include "cache_installed.h"
+#include "active_versions.h"
 #include "cache_refusal.h"
 #include "config.h"
+#include "host_front_door.h"
 #include "host_run_session.h"
+#include "front_door_choices.h"
 #include "hosts_layers.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "process_alive.h"
 #include "registry.h"
 #include "required_plugins.h"
+#include "session_entry.h"
 #include "session_list.h"
 #include "session_open.h"
 #include "session_standing.h"
 #include "session_teller.h"
+#include "spisor/definition.h"
 #include "thread.h"
 
 #define ENABLED_FIX "install it or disable it, then close every window and start again"
@@ -42,12 +46,14 @@
 /**
  * The run's session as its plugins ask about it, under `lock`: `run`, {places, loader, language, own, list, connected?,
  * failed?, active?, frontDoor?, switchedOff} (session_list.h, session_standing.h), or in place of the list `unread` saying why it
- * could not be read. `switchedOff` is [id] as the settings said when they could last be read.
+ * could not be read. `entryOf` is the front door that asks for the session's secret, absent for none, and `entry` that
+ * secret once it was asked for, empty before. `switchedOff` is [id] as the settings said when they could last be read.
  */
 static struct {
     spisor_mutex lock;
     cJSON *run;
-} served = {SPISOR_MUTEX_INIT, NULL};
+    char entry[RUNTIME_ENTRY_DIGITS + 1];
+} served = {SPISOR_MUTEX_INIT, NULL, ""};
 
 static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
@@ -62,6 +68,7 @@ static void replace_run(cJSON *run) {
     spisor_mutex_lock(&served.lock);
     cJSON *replaced = served.run;
     served.run = run;
+    spisor_overwrite(served.entry, sizeof served.entry);
     spisor_mutex_unlock(&served.lock);
     cJSON_Delete(replaced);
 }
@@ -134,7 +141,11 @@ static int read_settings(const cJSON *run, settings_now *now) {
     int is_read = runtime_read_loader_layers(member(run, "places"), runtime_json_text(run, "loader"), &now->layers, &unread);
     if (is_read) {
         cJSON *settings = sure_settings(run, &unread);
-        now->chosen = settings == NULL ? NULL : runtime_chosen_plugins(settings);
+        cJSON *own = settings == NULL ? NULL
+                                      : runtime_settings_of_standard(settings, now->layers.standard,
+                                                                     runtime_json_text(member(run, "places"), "cache"));
+        now->chosen = own == NULL ? NULL : runtime_chosen_plugins(own);
+        cJSON_Delete(own);
         cJSON_Delete(settings);
     }
     if (now->chosen == NULL && unread != NULL) {
@@ -178,7 +189,7 @@ static cJSON *meant_to_run(const cJSON *run, const settings_now *now, cJSON **re
     const char *cache = runtime_json_text(member(run, "places"), "cache");
     const cJSON *list = member(run, "list");
     cJSON *meant = cJSON_Duplicate(member(list, "planned"), 1);
-    cJSON *installed = runtime_cache_installed_bundles(cache);
+    cJSON *installed = runtime_active_versions(cache, now->layers.settings, now->layers.catalog);
     int built = meant != NULL && installed != NULL;
     const cJSON *id;
     cJSON_ArrayForEach(id, member(list, "missing")) {
@@ -295,6 +306,69 @@ static cJSON *tell_switched_off(cJSON **refusal) {
     return told;
 }
 
+static cJSON *not_front_door_refusal(void) {
+    return runtime_refusal("only the loader's front door is told what lets the session's windows in, and only when its manifest "
+                           "asks for it",
+                           "declare frontDoor.entry as path in the front door's manifest");
+}
+
+/**
+ * The secret of the session run serves, freed with runtime_free_entry: drawn when there is none, else as it stands now, since
+ * a front door may outlive the session it began in; NULL with *refusal set, or out of memory.
+ *
+ * @implNote One that is gone or cannot be read is never drawn again while this run knows it: the windows still have it.
+ */
+static char *entry_of(const cJSON *run, char *known, cJSON **refusal) {
+    const char *state = runtime_json_text(member(run, "places"), "state");
+    const char *loader = runtime_json_text(run, "loader");
+    int out_of_memory = 0;
+    if (known[0] == '\0' && !runtime_make_entry(state, loader, refusal)) {
+        return NULL;
+    }
+    char *secret = runtime_read_entry(state, loader, &out_of_memory);
+    if (secret == NULL && !out_of_memory) {
+        secret = known[0] == '\0' ? NULL : spisor_memory_duplicate_text(known);
+    }
+    if (secret != NULL) {
+        snprintf(known, RUNTIME_ENTRY_DIGITS + 1, "%s", secret);
+    }
+    return secret;
+}
+
+/** {secret, earlier: [secret]}, or NULL when memory runs out. */
+static cJSON *told_entries(const char *secret, const runtime_earlier_entries *earlier) {
+    cJSON *told = cJSON_CreateObject();
+    cJSON *before = told == NULL || cJSON_AddStringToObject(told, "secret", secret) == NULL
+                        ? NULL
+                        : cJSON_AddArrayToObject(told, "earlier");
+    int is_whole = before != NULL;
+    for (size_t index = 0; is_whole && index < earlier->count; index++) {
+        is_whole = cJSON_AddItemToArray(before, cJSON_CreateString(earlier->secrets[index]));
+    }
+    if (!is_whole) {
+        cJSON_Delete(told);
+        return NULL;
+    }
+    return told;
+}
+
+static cJSON *tell_entry(const char *plugin, cJSON **refusal) {
+    spisor_mutex_lock(&served.lock);
+    const char *front_door = runtime_json_text(served.run, "entryOf");
+    int is_asked_by_it = front_door != NULL && strcmp(front_door, plugin) == 0;
+    char *secret = is_asked_by_it ? entry_of(served.run, served.entry, refusal) : NULL;
+    runtime_earlier_entries earlier = {{{0}}, 0};
+    int is_read = secret != NULL && runtime_read_earlier_entries(runtime_json_text(member(served.run, "places"), "state"),
+                                                                 runtime_json_text(served.run, "loader"), &earlier);
+    spisor_mutex_unlock(&served.lock);
+    cJSON *told = is_read ? told_entries(secret, &earlier) : NULL;
+    runtime_free_entry(secret);
+    if (!is_asked_by_it) {
+        *refusal = not_front_door_refusal();
+    }
+    return told;
+}
+
 /** Under what the list of a session is kept whose front door runs inside this process, freed; NULL when memory runs out. */
 static char *name_inside(const runtime_host_run *run) {
     double pid = (double)current_process_id();
@@ -392,6 +466,12 @@ static int add_front_door(cJSON *served_run, const runtime_host_run *run) {
     return added;
 }
 
+static int add_entry_of(cJSON *served_run, const runtime_host_run *run) {
+    int asks = 0;
+    return runtime_front_door_asks_entry(run, &asks) &&
+           (!asks || cJSON_AddStringToObject(served_run, "entryOf", runtime_front_door_of(run)) != NULL);
+}
+
 static int add_own(cJSON *served_run, const runtime_host_run *run) {
     cJSON *own = cJSON_AddObjectToObject(served_run, "own");
     const cJSON *plugin;
@@ -409,7 +489,7 @@ static cJSON *described(const runtime_host_run *run, const char *language) {
                 cJSON_AddStringToObject(served_run, "loader", run->host_id) != NULL &&
                 cJSON_AddStringToObject(served_run, "language", language) != NULL &&
                 add_copy(served_run, "connected", runtime_run_session(run)) && add_own(served_run, run) &&
-                add_list(served_run, run) && add_front_door(served_run, run);
+                add_list(served_run, run) && add_front_door(served_run, run) && add_entry_of(served_run, run);
     if (!built) {
         cJSON_Delete(served_run);
         return NULL;
@@ -432,7 +512,7 @@ int runtime_session_view_open(const runtime_host_run *run, const char *language)
     }
     cJSON_Delete(at_first);
     replace_run(served_run);
-    runtime_session_told_by(tell, tell_switched_off);
+    runtime_session_told_by(tell, tell_switched_off, tell_entry);
     return 1;
 }
 
@@ -470,6 +550,6 @@ int runtime_session_view_activated(const runtime_host_run *run, const weivel_sta
 }
 
 void runtime_session_view_close(void) {
-    runtime_session_told_by(NULL, NULL);
+    runtime_session_told_by(NULL, NULL, NULL);
     replace_run(NULL);
 }

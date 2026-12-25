@@ -26,7 +26,7 @@ typedef struct runtime_cache_install_request {
  * already stored with its hash is not fetched again.
  *
  * @implNote Every destination is checked before anything is written, and the completion marker
- * .installed.json is written last, so a refusal part way leaves no version anything runs; the next
+ * .stored.json is written last, so a refusal part way leaves no version anything runs; the next
  * install of the same version stores only what is still missing.
  *
  * Stops short of the completion marker, for runtime_cache_mark_installation to write once the caller's answer

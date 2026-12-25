@@ -19,13 +19,13 @@ int runtime_install_report_refusal(cJSON *report, const char *id, cJSON *refusal
 const char *runtime_install_target_version(const cJSON *catalog, const cJSON *target, const char *kind);
 
 /**
- * Installs target {id, pin?} of kind into cache at its version, recording on the report what was fetched
+ * Installs target {id, pin?} of kind into cache for platform at its version, recording on the report what was fetched
  * (installed), what was already there (cached, as id@version) or why it could not be (unavailable), and
  * answers the version now installed, borrowed from catalog or target; NULL when it is not, with
  * *out_of_memory set when memory ran out.
  */
 const char *runtime_install_item(const cJSON *catalog, const cJSON *target, const char *kind, const char *cache,
-                                 cJSON *report, int *out_of_memory);
+                                 const char *platform, cJSON *report, int *out_of_memory);
 
 /** {id} as an install target; NULL when memory runs out. */
 cJSON *runtime_install_target(const char *id);

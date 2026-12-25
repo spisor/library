@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "process_alive.h"
+
 #if defined(_WIN32)
 #include <direct.h>
 #include <process.h>
@@ -30,10 +32,10 @@
  * RUNTIME_RUN_OUTPUT_LIMIT, then filler, an invalid byte, a NUL and its error last, and exits 5; `take-secret` adds
  * what its standard input holds to the report as `handed` and writes "taken" to the result path; `tell-secret` writes
  * what its standard input holds to standard error and exits 3; `tell-secret-early` does too, then writes so much filler
- * that the output kept begins inside the secret; `crash` exits as an
+ * that the output kept begins inside the secret; `ask-place` asks for `tags` when its input holds none; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
- * own pid to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its pid to
- * `grandchild` there and never exiting either; any other writes nothing and exits 0.
+ * own pid and start to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its own
+ * to `grandchild` there and never exiting either; any other writes nothing and exits 0.
  */
 
 #define ACTION_ARGUMENTS 9
@@ -121,6 +123,27 @@ static void make_parent(const char *path) {
     }
 }
 
+/** Copies the access store of plugin-stub as this run finds it to the report's path with `.store` after it. */
+static void keep_access_store(void) {
+    const char *portable = getenv("SPISOR_HOME");
+    const char *report_file = getenv("SPISOR_FIXTURE_REPORT");
+    char from[4096];
+    char to[4096];
+    char text[4096];
+    snprintf(from, sizeof from, "%s/access/plugin-stub.json", portable == NULL ? "" : portable);
+    FILE *read = fopen(from, "rb");
+    size_t length = read == NULL ? 0 : fread(text, 1, sizeof text, read);
+    snprintf(to, sizeof to, "%s.store", report_file == NULL ? "" : report_file);
+    FILE *file = report_file == NULL ? NULL : fopen(to, "wb");
+    if (file != NULL) {
+        fwrite(text, 1, length, file);
+        fclose(file);
+    }
+    if (read != NULL) {
+        fclose(read);
+    }
+}
+
 static int write_result(const char *path, const char *text) {
     make_parent(path);
     FILE *file = fopen(path, "wb");
@@ -131,14 +154,14 @@ static int write_result(const char *path, const char *text) {
     return fclose(file) == 0 ? 0 : 2;
 }
 
-/** Writes this process's id to `name` in the folder SPISOR_FIXTURE_PIDS names. */
+/** Writes this process's id and when it started to `name` in the folder SPISOR_FIXTURE_PIDS names. */
 static void write_pid(const char *name) {
     char path[4096];
     const char *folder = getenv("SPISOR_FIXTURE_PIDS");
     snprintf(path, sizeof path, "%s/%s", folder == NULL ? "." : folder, name);
     FILE *file = fopen(path, "wb");
     if (file != NULL) {
-        fprintf(file, "%ld", process_id());
+        fprintf(file, "%ld %.17g", process_id(), runtime_process_start((double)process_id()));
         fclose(file);
     }
 }
@@ -223,6 +246,13 @@ int main(int count, char **arguments) {
     if (strcmp(action, "take-secret") == 0 || strcmp(action, "add-place") == 0 ||
         strcmp(action, "remove-place") == 0) {
         return write_result(result, "\"taken\"");
+    }
+    if (strcmp(action, "look-place") == 0) {
+        keep_access_store();
+    }
+    if (strcmp(action, "ask-place") == 0 || strcmp(action, "look-place") == 0) {
+        const char *asks = strstr(arguments[7], "\"tags\"") == NULL ? "{\"ask\":{\"input\":\"tags\",\"say\":\"which?\"}}" : "{}";
+        return write_result(result, asks);
     }
     if (strcmp(action, "tell-secret") == 0 || strcmp(action, "tell-secret-place") == 0) {
         fprintf(stderr, "refused %s\n", handed());

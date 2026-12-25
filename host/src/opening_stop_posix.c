@@ -29,6 +29,24 @@ void host_take_stops(void) {
     }
 }
 
+static void go_on(int signal_number) {
+    (void)signal_number;
+}
+
+/** @implNote A handler, since a signal that is ignored stays so in every process started from here. */
+void host_outlive_readers(void) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_handler = go_on;
+    action.sa_flags = SA_RESTART;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGPIPE, &action, NULL);
+}
+
+void host_ask_to_stop(void) {
+    asked = SIGTERM;
+}
+
 int host_stop_code(void) {
     return asked == 0 ? 0 : SIGNAL_EXIT_BASE + (int)asked;
 }

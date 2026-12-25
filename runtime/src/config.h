@@ -96,10 +96,20 @@ spisor_status runtime_config_check_request(const runtime_config_request *request
  */
 spisor_status runtime_config_all_values(const runtime_config_request *request, cJSON **values, spisor_refusal *refusal);
 spisor_status runtime_config_get_value(const runtime_config_request *request, cJSON **value, spisor_refusal *refusal);
-/** What config's `note` tells of `key`, freed. @return OK; NONE for nothing to tell; as runtime_config_get_value. */
-spisor_status runtime_config_note(const runtime_config_request *request, char **note, spisor_refusal *refusal);
+/**
+ * What config's `note` tells of `key`, freed, *is_lost 1 when it tells of a loss.
+ *
+ * @return OK; NONE for nothing to tell; as runtime_config_get_value.
+ */
+spisor_status runtime_config_note(const runtime_config_request *request, char **note, int *is_lost, spisor_refusal *refusal);
 spisor_status runtime_config_set_value(const runtime_config_request *request, cJSON **previous, int *secret,
                                        spisor_refusal *refusal);
+/** runtime_config_set_value without the note of a remembered setting, which remembered_settings.h alone keeps around it. */
+spisor_status runtime_config_set_unremembered(const runtime_config_request *request, cJSON **previous, int *secret,
+                                              spisor_refusal *refusal);
+
+/** The runtime_settings_layer a set of `request` writes to, never the default one. */
+uint32_t runtime_config_layer_of(const runtime_config_request *request);
 
 /**
  * The settings file of the application layer a plugin's `request` reads, the one its set writes a key no declaration
@@ -121,6 +131,22 @@ cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable,
  * is none, where the values would read as if nothing had been set.
  */
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal);
+
+/** The settings files a reader saw, for it to know one that went: a sum of these. */
+enum {
+    RUNTIME_SAW_APPLICATION_SETTINGS = 1,
+    RUNTIME_SAW_PORTABLE_SETTINGS = 2,
+    RUNTIME_SAW_APPLICATION_ACCESS = 4,
+    RUNTIME_SAW_PORTABLE_ACCESS = 8
+};
+
+/**
+ * The value of request's key as runtime_config_get_value answers it but for a secret, NULL for none, when the files say for sure:
+ * each can be read, and each of those `*seen` names is there. *seen is then what is there. OK; REFUSED, naming the file;
+ * MALFORMED for a request without a usable key, name or place; OUT_OF_MEMORY.
+ */
+spisor_status runtime_config_sure_value(const runtime_config_request *request, int *seen, cJSON **value,
+                                        spisor_refusal *refusal);
 
 /** Writes one ecosystem setting as settings' set writes it; 1, or 0 with *refusal set as above. */
 int runtime_set_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,

@@ -18,6 +18,7 @@
 #include "naula/json.h"
 #include "spisor/path.h"
 #include "host_path.h"
+#include "ready_entries.h"
 
 #define PLUGIN_MANIFEST "plugin.json"
 #define HOST_MANIFEST "host.json"
@@ -353,7 +354,7 @@ static int names_language(const cJSON *manifest, const char *path, const char *f
     return 0;
 }
 
-/** {displayName?, provides?} as the manifest states them, so a plugin can be chosen before it is fetched; NULL out of memory. */
+/** {displayName?, provides?, ready?} as the manifest and the files of its actions' `ready` state them, so a plugin can be chosen before it is fetched; NULL out of memory. */
 static cJSON *about_of(const cJSON *manifest) {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(manifest, "displayName");
     const cJSON *provides =
@@ -363,11 +364,44 @@ static cJSON *about_of(const cJSON *manifest) {
                    (!cJSON_IsString(name) || runtime_add_owned(about, "displayName", cJSON_Duplicate(name, 1))) &&
                    (!runtime_are_setting_choices(provides) || cJSON_GetArraySize(provides) == 0 ||
                     runtime_add_owned(about, "provides", cJSON_Duplicate(provides, 1)));
+    cJSON *ready = complete ? runtime_ready_list(manifest) : NULL;
+    if (cJSON_GetArraySize(ready) > 0) {
+        complete = runtime_add_owned(about, "ready", ready);
+    } else {
+        complete = complete && ready != NULL;
+        cJSON_Delete(ready);
+    }
     if (!complete) {
         cJSON_Delete(about);
         return NULL;
     }
     return about;
+}
+
+/** Adds the file of each action's `ready`, which was read into the manifest from the bundle's root. */
+static int add_ready_files(cJSON *files, const char *root, const cJSON *manifest, cJSON **refusal) {
+    const cJSON *action;
+    cJSON_ArrayForEach(action, cJSON_GetObjectItemCaseSensitive(manifest, "actions")) {
+        const cJSON *ready = cJSON_GetObjectItemCaseSensitive(action, "ready");
+        const char *file = cJSON_HasObjectItem(ready, "entries") ? host_text(ready, "file") : NULL;
+        if (file != NULL && !cJSON_HasObjectItem(files, file) && !add_bundled_file(files, root, file, refusal)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Whether every file of entries the manifest names could be listed; 0 with *refusal naming one that is wrong. */
+static int reads_ready_entries(cJSON *manifest, const char *path, cJSON **refusal) {
+    const char *fault = NULL;
+    if (!runtime_read_ready_entries(manifest, path)) {
+        return 0;
+    }
+    fault = runtime_ready_fault(manifest);
+    if (fault != NULL) {
+        *refusal = refused(&fault, 1, "put the file beside plugin.json, or repair it");
+    }
+    return fault == NULL;
 }
 
 int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJSON **refusal) {
@@ -379,11 +413,12 @@ int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJ
                                "give plugin.json \"language\": the weivel implementation that loads the plugin, as "
                                "weivel names it",
                                refusal);
-    const char *entry = !named ? NULL : entry_of(manifest, path, refusal);
+    const char *entry = !named || !reads_ready_entries(manifest, path, refusal) ? NULL : entry_of(manifest, path, refusal);
     catalog_input input = {"plugin", NULL, NULL, NULL, entry == NULL ? NULL : cJSON_CreateObject(), NULL, NULL, NULL,
                            NULL, entry == NULL ? NULL : about_of(manifest)};
     int added = input.files != NULL && input.about != NULL && add_bundled_file(input.files, root, entry, refusal) &&
-                add_module_marker(input.files, entry, 0) && add_file(input.files, PLUGIN_MANIFEST, path);
+                add_module_marker(input.files, entry, 0) && add_file(input.files, PLUGIN_MANIFEST, path) &&
+                add_ready_files(input.files, root, manifest, refusal);
     if (added) {
         added = add_input(inputs, &input, host_text(manifest, "importName"), manifest, NULL);
     } else {

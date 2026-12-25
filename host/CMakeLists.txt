@@ -5,9 +5,9 @@ endif()
 
 set(host_sources src/absent_applications.c src/application_choices.c src/application_run.c src/catalog_inputs.c src/catalog_writer.c
     src/command_action.c src/command_background.c src/command_catalog_build.c src/command_hook.c src/command_install.c src/command_launch.c src/command_marketplace.c src/command_open.c
-    src/command_remove.c src/command_status.c src/command_ui.c src/command_update.c src/host_context.c
+    src/command_remove.c src/command_session.c src/command_status.c src/command_ui.c src/command_update.c src/host_context.c
     src/host_definition.c src/host_holds.c src/host_options.c
-    src/host_output.c src/host_service.c src/host_start.c src/install_by_name.c src/install_warning_report.c src/interface_run.c src/known_sizes.c src/launch_environment.c src/launch_note.c src/launch_session.c src/marketplace_copies.c src/loader_start.c src/npm_shim.c src/open_requests.c src/own_executable.c src/own_login.c src/own_run.c src/secret_answers.c src/secret_question.c src/session_awaited.c src/session_compaction.c src/session_ending.c src/session_forming.c src/session_hanging.c src/session_joining.c src/session_look.c src/session_ready.c src/session_repair.c src/session_tiers.c src/session_variables.c src/session_vendor.c src/taken_commands.c src/terminal_question.c src/terminal_state.c src/windows_command.c)
+    src/host_output.c src/host_service.c src/host_start.c src/install_by_name.c src/install_warning_report.c src/interface_run.c src/known_sizes.c src/launch_environment.c src/launch_note.c src/launch_session.c src/marketplace_copies.c src/loader_layers.c src/loader_start.c src/npm_shim.c src/open_requests.c src/own_executable.c src/own_login.c src/own_run.c src/secret_answers.c src/secret_question.c src/session_awaited.c src/session_compaction.c src/session_ending.c src/session_forming.c src/session_hanging.c src/session_joining.c src/session_look.c src/session_ready.c src/session_repair.c src/session_tiers.c src/session_variables.c src/session_vendor.c src/taken_commands.c src/terminal_question.c src/terminal_state.c src/windows_command.c)
 if(WIN32)
     set(host_platform_sources src/child_windows.c src/host_arguments.c src/open_requests_windows.c src/opening_stop_windows.c)
 else()
@@ -81,9 +81,12 @@ if(WIN32)
 else()
     set(host_boot_platform_sources src/child_posix.c)
 endif()
-set(host_boot_runtime_sources alive_stamp.c boot.c boot_hint.c boot_resolve.c cache_folders.c cache_marker.c cache_place.c cache_refusal.c
-    catalog_answer.c catalog_path.c catalog_text.c directory_tree.c file_stream.c file_times.c process_alive.c host_references.c hosts_lock.c
-    identity_id.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c atomic.c
+set(host_boot_runtime_sources active_set.c active_set_shape.c alive_stamp.c boot.c boot_hint.c boot_resolve.c
+    cache_folders.c cache_marker.c cache_place.c cache_refusal.c
+    catalog_answer.c catalog_path.c catalog_semver.c catalog_text.c directory_tree.c file_stream.c file_times.c
+    process_alive.c host_advice.c host_references.c hosts_lock.c
+    identity_id.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c
+    atomic.c
     user_home.c)
 list(TRANSFORM host_boot_runtime_sources PREPEND ${PROJECT_SOURCE_DIR}/runtime/src/)
 
@@ -101,7 +104,7 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.1.0)
+set(SPISOR_HOST_VERSION 0.3.0)
 
 if(WIN32)
     set(stage_bundle_platform_sources src/host_arguments.c)
@@ -139,7 +142,7 @@ stage_bundles(spisor_host_bundles spisor_host $<TARGET_FILE_DIR:spisor_host>/bun
 # Not built by default: it runs weivel/typescript's bundler, so it needs node and that checkout installed and built.
 # CMake's string(JSON) writes the host data's keys in its own sorted order, so host.json's node members read builds,
 # minimum, pinned: the content is what the pin says, and every reader and test compares it as JSON.
-set(SPISOR_TYPESCRIPT_HOST_VERSION 0.1.0)
+set(SPISOR_TYPESCRIPT_HOST_VERSION 0.2.0)
 set(SPISOR_TYPESCRIPT_HOST_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/bundle/typescript_host_bundle.cmake)
 add_custom_target(typescript_host_bundle
     COMMAND ${CMAKE_COMMAND} -DSTAGE_BUNDLE=$<TARGET_FILE:stage_bundle>

@@ -10,9 +10,9 @@
  * file cannot be made, opened or locked, SPISOR_OUT_OF_MEMORY when memory runs out, *guard NULL for both.
  * Release with spisor_unlock. Hold it around one check-act-store step, or around the changes of
  * one call a runtime_changes_journal can take back (a command, an entry), never around
- * an unbounded operation: no install or download is ever done while it is held. An install records the
- * version it is about to store as a reference first, under the lock, so a sweep keeps that version while
- * its files arrive unlocked; installing never makes a start or a registration wait.
+ * an unbounded operation: no install or download is ever done while it is held. An install holds the
+ * versions it is about to store first (install_holds.h), so a sweep keeps them while their files arrive
+ * unlocked; installing never makes a start or a registration wait.
  *
  * It is not reentrant: a thread that holds it and takes it again waits on itself for ever. So code
  * holding it never calls a json function that takes it (cache.sweep, registry.register, the updates

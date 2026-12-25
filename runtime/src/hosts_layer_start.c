@@ -23,6 +23,8 @@
 
 #define IN_PROCESS_WORD "in-process"
 #define ACTION_WORD "action"
+#define ANCHOR_WORD "anchor"
+#define NATIVE_RUNTIME "native"
 
 static cJSON *reinstall_refusal(const char *first, const char *second, const char *third) {
     const char *parts[3] = {first, second, third};
@@ -158,13 +160,18 @@ typedef struct layer_context {
     runtime_loader_layers layers;
 } layer_context;
 
-/** The arguments a layer of language is given: the runtime binary, the language, the loader id, then those of the mode. */
-static cJSON *layer_arguments(const layer_context *context, const char *language, const char *binary) {
+/**
+ * The arguments a layer of language is given: the runtime binary, the language, the loader id, then the word of an
+ * anchor or those of the mode.
+ */
+static cJSON *layer_arguments(const layer_context *context, const char *language, const char *binary, int anchors) {
     const runtime_hosts_layer_start_request *request = context->request;
     cJSON *arguments = cJSON_CreateArray();
     int built = arguments != NULL && add_text(arguments, binary) && add_text(arguments, language) &&
                 add_text(arguments, request->loader_id);
-    if (request->mode == RUNTIME_HOSTS_LAYER_IN_PROCESS) {
+    if (anchors) {
+        built = built && add_text(arguments, ANCHOR_WORD);
+    } else if (request->mode == RUNTIME_HOSTS_LAYER_IN_PROCESS) {
         built = built && add_text(arguments, IN_PROCESS_WORD);
     } else if (request->mode == RUNTIME_HOSTS_LAYER_ACTION) {
         built = built && add_text(arguments, ACTION_WORD) && add_text(arguments, request->plugin) &&
@@ -198,13 +205,17 @@ static const char *host_runtime(const layer_context *context, const char *langua
     return runtime_json_text(item, "runtime");
 }
 
-/** {language, hostId}, the start of the layer of language added to it; NULL with *refusal as hosts.layer_start says. */
-static cJSON *layer_of(const layer_context *context, const char *language, cJSON **refusal) {
-    const char *runtime = host_runtime(context, language, refusal);
-    char *layer_id = runtime == NULL ? NULL : runtime_language_host_id(language);
+/**
+ * {language, hostId}, the start of the layer of language added to it, run by the host program of hosted: language
+ * itself, or for its anchor another; NULL with *refusal as hosts.layer_start says.
+ */
+static cJSON *layer_of(const layer_context *context, const char *language, const char *hosted, cJSON **refusal) {
+    int anchors = strcmp(language, hosted) != 0;
+    const char *runtime = host_runtime(context, hosted, refusal);
+    char *layer_id = runtime == NULL ? NULL : runtime_language_host_id(hosted);
     cJSON *hint = layer_id == NULL ? NULL : runtime_layer_hint(context->cache, layer_id, refusal);
     const char *binary = hint == NULL ? NULL : runtime_hinted_binary(hint, layer_id, refusal);
-    cJSON *arguments = binary == NULL ? NULL : layer_arguments(context, language, binary);
+    cJSON *arguments = binary == NULL ? NULL : layer_arguments(context, language, binary, anchors);
     runtime_entry_start_request entry = {context->cache, context->request->environment, layer_id,
                                          runtime_json_text(hint, "host"), runtime, NULL, arguments};
     cJSON *layer = arguments == NULL ? NULL : runtime_entry_start(&entry, refusal);
@@ -255,8 +266,9 @@ static int add_plugins(const layer_context *context, cJSON *layer, const char *l
 }
 
 /** layer_of for a caller that goes on without a layer beside the front door, the first added, which cannot start. */
-static cJSON *named_layer(const layer_context *context, const cJSON *layers, const char *language, cJSON **refusal) {
-    cJSON *layer = layer_of(context, language, refusal);
+static cJSON *named_layer(const layer_context *context, const cJSON *layers, const char *language, const char *hosted,
+                          cJSON **refusal) {
+    cJSON *layer = layer_of(context, language, hosted, refusal);
     if (layer == NULL && *refusal != NULL && cJSON_GetArraySize(layers) > 0) {
         layer = unstartable_layer(context, language, *refusal);
         cJSON_Delete(*refusal);
@@ -269,14 +281,19 @@ static cJSON *named_layer(const layer_context *context, const cJSON *layers, con
     return layer;
 }
 
-static int add_layer(const layer_context *context, cJSON *layers, const char *language, cJSON **refusal) {
-    cJSON *layer = context->request->names_unstartable ? named_layer(context, layers, language, refusal)
-                                                       : layer_of(context, language, refusal);
+static int add_hosted(const layer_context *context, cJSON *layers, const char *language, const char *hosted,
+                      cJSON **refusal) {
+    cJSON *layer = context->request->names_unstartable ? named_layer(context, layers, language, hosted, refusal)
+                                                       : layer_of(context, language, hosted, refusal);
     if (layer == NULL || !cJSON_AddItemToArray(layers, layer)) {
         cJSON_Delete(layer);
         return 0;
     }
     return 1;
+}
+
+static int add_layer(const layer_context *context, cJSON *layers, const char *language, cJSON **refusal) {
+    return add_hosted(context, layers, language, language, refusal);
 }
 
 /**
@@ -301,6 +318,51 @@ static int named_before(const layer_context *context, const cJSON *plugin, const
     return 0;
 }
 
+static int is_hosted_natively(const layer_context *context, const char *language) {
+    cJSON *refusal = NULL;
+    const char *runtime = host_runtime(context, language, &refusal);
+    cJSON_Delete(refusal);
+    return runtime != NULL && strcmp(runtime, NATIVE_RUNTIME) == 0;
+}
+
+/**
+ * The language of a layer beside door's whose host program runs door's anchor, a native one if there is any; NULL when
+ * the loader has no layer beside.
+ *
+ * @implNote The host of a layer the session starts anyway is installed and can run, where the front door's own may need
+ * a runtime that only its application brings.
+ */
+static const char *anchoring_language(const layer_context *context, const char *door) {
+    const char *beside = NULL;
+    const cJSON *plugin;
+    cJSON_ArrayForEach(plugin, context->layers.plugins) {
+        const char *written = runtime_plugin_language(context->layers.catalog, plugin->string);
+        if (written == NULL || strcmp(written, door) == 0) {
+            continue;
+        }
+        if (is_hosted_natively(context, written)) {
+            return written;
+        }
+        beside = beside == NULL ? written : beside;
+    }
+    return beside;
+}
+
+/**
+ * The first layer of a SERVE start: the front door's, or, where that runs inside its application, the anchor that
+ * stands for it in the session, which a front door alone needs none of.
+ */
+static int add_front_door(const layer_context *context, cJSON *layers, const char *door, cJSON **refusal) {
+    if (door == NULL || !serves_in(context, door)) {
+        return 1;
+    }
+    if (!runtime_runs_inside_application(context->layers.standard)) {
+        return add_layer(context, layers, door, refusal);
+    }
+    const char *anchoring = anchoring_language(context, door);
+    return anchoring == NULL || add_hosted(context, layers, door, anchoring, refusal);
+}
+
 /**
  * Every layer a SERVE start runs, the front door's first, then one per further language in the order the loader's
  * plugins first name it.
@@ -310,7 +372,7 @@ static int named_before(const layer_context *context, const cJSON *plugin, const
  */
 static int add_serving_layers(const layer_context *context, cJSON *layers, cJSON **refusal) {
     const char *door = context->layers.front_door;
-    int added = door == NULL || !serves_in(context, door) || add_layer(context, layers, door, refusal);
+    int added = add_front_door(context, layers, door, refusal);
     const cJSON *plugin = context->layers.plugins == NULL ? NULL : context->layers.plugins->child;
     for (; added && plugin != NULL; plugin = plugin->next) {
         const char *language = runtime_plugin_language(context->layers.catalog, plugin->string);

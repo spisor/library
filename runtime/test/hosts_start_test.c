@@ -5,6 +5,7 @@
 #include "hosts_call.h"
 #include "spisor/allocation.h"
 #include "updates_fixture.h"
+#include "recorded_hints.h"
 
 #include "host_references.h"
 #include "hosts_start.h"
@@ -16,6 +17,7 @@
 #include "hosts_crossings.h"
 #include "processes_ready.h"
 #include "session_endpoint.h"
+#include "session_list.h"
 #include "session_repairs.h"
 #include "session_wire.h"
 #include "text_copy.h"
@@ -73,7 +75,7 @@ static void start_world(const char *label) {
     list_language_host("fixture-one", "native");
     list_plugin("a", "1.0.0", "1.0.0");
     write_catalog();
-    mark_installed("bundles", "a", "1.0.0");
+    use("a", "1.0.0");
 }
 
 static void write_tree(const char *base, const char *rest, cJSON *tree) {
@@ -358,7 +360,8 @@ static void a_no_color_that_is_no_text_is_refused_as_no_usable_environment(void)
     cJSON *environment = environment_json();
     cJSON_AddNumberToObject(environment, "NO_COLOR", 1);
     cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
-    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1, TYPESCRIPT, NULL};
+    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1,
+                                           TYPESCRIPT, NULL, 0};
     cJSON *refusal = NULL;
     cJSON *answer = runtime_hosts_start(&request, &refusal);
     CHECK(answer == NULL);
@@ -447,7 +450,7 @@ static void a_non_session_start_answers_no_timers(void) {
 /** A library version installed for the platform this build of the runtime resolves for. */
 static void install_library_here(const char *id, const char *version) {
     char rest[512];
-    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.installed.json", id, version, runtime_platform_key());
+    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.stored.json", id, version, runtime_platform_key());
     list_library(id, version, version);
     write_in(cache, rest, "{\"files\":{}}");
 }
@@ -461,7 +464,7 @@ static void a_start_writes_no_hint_for_the_registered_host(void) {
     enable_plugin_a();
     catalog_answer started = start_host(1);
     expect_success(started, "no hint");
-    CHECK(!exists_in(cache, "hosts/" TEST_HOST ".json"));
+    CHECK(!has_hint(cache, TEST_HOST));
     cJSON_Delete(started.tree);
     finish_base();
 }
@@ -470,8 +473,7 @@ static void the_identity_version_is_the_one_the_plan_runs(void) {
     start_world("start-identity-version");
     register_test_host("1.0.0");
     enable_plugin_a();
-    record_references(TEST_HOST, "{\"run\":{\"" TEST_HOST "\":\"1.0.0\"},\"next\":{\"" TEST_HOST "\":\"2.0.0\"}}");
-    mark_installed("bundles", TEST_HOST, "2.0.0");
+    use(TEST_HOST, "2.0.0");
     catalog_answer started = start_host(1);
     expect_success(started, "identity version");
     check_text(text_at(value_at(started.tree, "plan/run"), TEST_HOST), "2.0.0", "switched run");
@@ -483,7 +485,8 @@ static void the_identity_version_is_the_one_the_plan_runs(void) {
 static cJSON *start_in_process(void) {
     cJSON *environment = environment_json();
     cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
-    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1, TYPESCRIPT, NULL};
+    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1,
+                                           TYPESCRIPT, NULL, 0};
     cJSON *refusal = NULL;
     cJSON *answer = runtime_hosts_start(&request, &refusal);
     CHECK(answer != NULL && refusal == NULL);
@@ -495,30 +498,20 @@ static cJSON *start_in_process(void) {
 
 /**
  * A second in-process host in one home, as a second OpenCode starts, reuses the run the first recorded while the
- * first's run record is live, and leaves a version scheduled since then for the next session start to apply.
+ * first's run record is live, whatever the set in use holds by then.
  */
-static void a_second_in_process_start_reuses_the_live_run_beside_a_scheduled_version(void) {
+static void a_second_in_process_start_reuses_the_live_run_beside_a_newer_set(void) {
     start_world("start-in-process-twice");
     register_test_host("1.0.0");
     enable_plugin_a();
-    record_references(TEST_HOST, "{\"run\":{\"" TEST_HOST "\":\"1.0.0\"},\"next\":{}}");
-    mark_installed("bundles", TEST_HOST, "2.0.0");
+    use(TEST_HOST, "1.0.0");
     cJSON *first = start_in_process();
     CHECK(cJSON_IsFalse(value_at(first, "reusedRecordedRun")));
-    check_text(text_at(value_at(first, "plan/run"), TEST_HOST), "1.0.0", "the first runs the recorded version");
-    cJSON *scheduled = cJSON_CreateObject();
-    cJSON_AddItemToObject(scheduled, "run", cJSON_Duplicate(value_at(first, "plan/run"), 1));
-    cJSON_AddItemToObject(scheduled, "next", parsed("{\"" TEST_HOST "\":\"2.0.0\"}"));
-    char *references = cJSON_PrintUnformatted(scheduled);
-    record_references(TEST_HOST, references);
-    cJSON_free(references);
-    cJSON_Delete(scheduled);
+    check_text(text_at(value_at(first, "plan/run"), TEST_HOST), "1.0.0", "the first runs the version in use");
+    use(TEST_HOST, "2.0.0");
     cJSON *second = start_in_process();
     CHECK(cJSON_IsTrue(value_at(second, "reusedRecordedRun")));
     check_text(text_at(value_at(second, "plan/run"), TEST_HOST), "1.0.0", "the second reuses the running version");
-    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
-    expect_json(recorded.next, "{\"" TEST_HOST "\":\"2.0.0\"}", "the scheduled version left for a session start");
-    runtime_free_host_references(&recorded);
     cJSON_Delete(first);
     cJSON_Delete(second);
     finish_base();
@@ -560,7 +553,7 @@ static void install_granted_plugin(const char *id, const char *language, const c
     list_plugin(id, "1.0.0", "1.0.0");
     cJSON *item = cJSON_GetObjectItemCaseSensitive(catalog_items, id);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(language));
-    mark_installed("bundles", id, "1.0.0");
+    use(id, "1.0.0");
     snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"1.0.0\",\"capabilities\":%s%s%s%s%s}", id,
              capabilities, actions == NULL ? "" : ",\"actions\":", actions == NULL ? "" : actions,
              access == NULL ? "" : ",\"access\":", access == NULL ? "" : access);
@@ -597,6 +590,70 @@ static void lay_out_two_layers(const char *label) {
     install_layered_plugin("compiled", FIXTURE, NO_CAPABILITIES, NULL);
     write_catalog();
     write_settings(application_home, "{\"plugins\":{\"scripted\":{\"enabled\":true},\"compiled\":{\"enabled\":true}}}");
+}
+
+static void install_front_door(const char *id) {
+    char rest[512];
+    char manifest[512];
+    install_layered_plugin(id, TYPESCRIPT, NO_CAPABILITIES, NULL);
+    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"1.0.0\",\"frontDoor\":{}}", id);
+    snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", id);
+    write_in(cache, rest, manifest);
+}
+
+/** Two front doors and plugin a, all enabled for every loader, the loader requiring what `required` names. */
+static void lay_out_two_front_doors(const char *label, const char *required) {
+    char standard[256];
+    start_world(label);
+    register_test_host("1.0.0");
+    snprintf(standard, sizeof standard, "{\"plugins\":%s}", required);
+    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", standard);
+    install_front_door("mine");
+    install_front_door("theirs");
+    write_catalog();
+    write_settings(application_home, "{}");
+    write_in(portable, "settings.json", "{\"plugins\":{\"mine\":{\"enabled\":true},\"theirs\":{\"enabled\":true},"
+                                        "\"a\":{\"enabled\":true}}}");
+}
+
+static void expect_plugins(int session, const char *expected, const char *label) {
+    catalog_answer started = start_host(session);
+    expect_success(started, label);
+    expect_member_json(started.tree, "plan/plugins", expected, label);
+    cJSON_Delete(started.tree);
+}
+
+static void a_front_door_the_loader_does_not_require_is_in_no_session_of_it(void) {
+    lay_out_two_front_doors("start-other-door", "[\"mine\"]");
+    expect_plugins(1, "{\"a\":\"1.0.0\",\"mine\":\"1.0.0\"}", "a session start beside another loader's front door");
+    expect_references(TEST_HOST,
+                      "{\"run\":{\"test-host\":\"1.0.0\",\"typescript-host\":\"2.0.0\",\"runtime\":\"0.1.0\","
+                      "\"a\":\"1.0.0\",\"mine\":\"1.0.0\"},\"next\":{}}",
+                      "no reference to another loader's front door");
+    cJSON *places = cJSON_CreateObject();
+    cJSON_AddStringToObject(places, "state", state);
+    cJSON_AddStringToObject(places, "cache", cache);
+    cJSON_AddStringToObject(places, "portable", portable);
+    cJSON *refusal = NULL;
+    cJSON *list = runtime_new_session_list(places, TEST_HOST, &refusal);
+    CHECK(value_at(list, "planned/mine") != NULL && value_at(list, "planned/theirs") == NULL);
+    expect_member_json(list, "missing", "{}", "another loader's front door is not missing either");
+    cJSON_Delete(refusal);
+    cJSON_Delete(list);
+    cJSON_Delete(places);
+    finish_base();
+}
+
+static void a_front_door_two_loaders_require_runs_in_both(void) {
+    lay_out_two_front_doors("start-both-doors", "[\"mine\",\"theirs\"]");
+    expect_plugins(1, "{\"a\":\"1.0.0\",\"mine\":\"1.0.0\",\"theirs\":\"1.0.0\"}", "a loader requiring both");
+    finish_base();
+}
+
+static void a_front_door_no_loader_requires_runs_nowhere(void) {
+    lay_out_two_front_doors("start-no-door", "[]");
+    expect_plugins(1, "{\"a\":\"1.0.0\"}", "a loader requiring none");
+    finish_base();
 }
 
 static void a_run_identity_may_carry_its_layer_after_a_dot(void) {
@@ -660,7 +717,8 @@ static void a_start_whose_first_required_plugin_no_catalog_lists_is_refused(void
 static cJSON *started_in_process(cJSON **refusal) {
     cJSON *environment = environment_json();
     cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
-    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1, TYPESCRIPT, NULL};
+    runtime_hosts_start_request request = {environment, TEST_HOST, LAYER, "2.0.0", libraries, 1, 1,
+                                           TYPESCRIPT, NULL, 0};
     *refusal = NULL;
     cJSON *answer = runtime_hosts_start(&request, refusal);
     cJSON_Delete(libraries);
@@ -691,6 +749,20 @@ static void an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is
                "the disabled required plugin");
     const char *fix = text_at(refusal, "fix");
     CHECK(fix != NULL && strstr(fix, "set plugins.scripted.enabled to true in ") == fix);
+    cJSON_Delete(answer);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
+/** Settings nobody can read say nothing of the plugin, so the start names the file and not the plugin. */
+static void a_start_whose_settings_cannot_be_read_says_so(void) {
+    lay_out_required_world("start-required-unreadable", "{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    write_in(application_home, "config/settings.json", "{\"plugins\":{\"scripted\":{\"enab");
+    cJSON *refusal = NULL;
+    cJSON *answer = started_in_process(&refusal);
+    const char *message = text_at(refusal, "message");
+    CHECK(answer == NULL && message != NULL && strstr(message, "settings.json cannot be read") != NULL);
+    CHECK(message == NULL || strstr(message, "disabled") == NULL);
     cJSON_Delete(answer);
     cJSON_Delete(refusal);
     finish_base();
@@ -762,8 +834,8 @@ static void an_action_start_of_a_consumer_plans_its_provider_too(void) {
 /** A window runs the proxy and plugin-stub at 0.9.0, 1.0.0 of both waits, and the provider was installed since. */
 static char *lay_out_open_window(const char *label) {
     lay_out_proxy_world(label);
-    mark_installed("bundles", "proxy", "0.9.0");
-    mark_installed("bundles", "plugin-stub", "0.9.0");
+    use("proxy", "0.9.0");
+    use("plugin-stub", "0.9.0");
     record_references(TEST_HOST, SESSION_REFERENCES);
     cJSON *run = parsed(SESSION_RUN);
     char *live = written_run_record(state, TEST_HOST, run, RUNTIME_DEFAULT_CHECK_MILLISECONDS);
@@ -884,7 +956,7 @@ static void an_action_start_plans_the_route_plugins_of_its_layer_too(void) {
 static cJSON *start_layer_directly(const cJSON *environment, const cJSON *libraries, const char *layer_id,
                                    const char *layer_language) {
     runtime_hosts_start_request request = {environment, TEST_HOST, layer_id, "2.0.0", libraries, 0, 0,
-                                           layer_language, NULL};
+                                           layer_language, NULL, 0};
     cJSON *refusal = NULL;
     cJSON *answer = runtime_hosts_start(&request, &refusal);
     CHECK(answer != NULL && refusal == NULL);
@@ -948,15 +1020,14 @@ static void an_action_of_a_plugin_in_the_other_layer_is_refused_naming_its_layer
  */
 static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     lay_out_two_layers("start-one-apply");
-    record_references(TEST_HOST, "{\"run\":{\"" TEST_HOST "\":\"1.0.0\"},\"next\":{\"" TEST_HOST "\":\"2.0.0\"}}");
-    mark_installed("bundles", TEST_HOST, "2.0.0");
+    record_references(TEST_HOST, "{\"run\":{\"scripted\":\"0.9.0\"},\"next\":{}}");
     catalog_answer front = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
     expect_success(front, "the front door's session start");
     CHECK(is_false_at(front.tree, "reusedRecordedRun"));
     cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
     cJSON *environment = environment_json();
     runtime_hosts_start_request request = {environment, TEST_HOST, "fixture-one-host", "3.0.0", libraries, 1, 0,
-                                           FIXTURE, NULL};
+                                           FIXTURE, NULL, 0};
     cJSON *refusal = NULL;
     cJSON *other = runtime_hosts_start(&request, &refusal);
     CHECK(other != NULL && refusal == NULL);
@@ -965,7 +1036,7 @@ static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     check_text(text_at(value_at(other, "plan/run"), "fixture-one-host"), "3.0.0", "its own layer item");
     expect_member_json(other, "plan/plugins", "{\"compiled\":\"1.0.0\"}", "its own layer's plugins");
     runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
-    expect_json(recorded.rollback, "{\"" TEST_HOST "\":\"1.0.0\"}", "the front door's rollback kept");
+    expect_json(recorded.rollback, "{\"scripted\":\"0.9.0\"}", "the front door's rollback kept");
     check_text(text_at(recorded.run, "typescript-host"), "2.0.0", "the front door's run kept");
     runtime_free_host_references(&recorded);
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(other, "plan"));
@@ -1080,15 +1151,20 @@ static void lay_out_crossing_world(const char *label, const char *contracts) {
  * The session start of TEST_HOST's layer of language, called directly, since the plan's crossings are runtime's own
  * and never cross the hosts definition; its answer or NULL.
  */
-static cJSON *start_session_layer(const char *layer_id, const char *language, cJSON **refusal) {
+static cJSON *start_session_part(const char *layer_id, const char *language, int in_process, int anchored,
+                                 cJSON **refusal) {
     cJSON *libraries = parsed("{\"runtime\":\"0.1.0\"}");
     cJSON *environment = environment_json();
-    runtime_hosts_start_request request = {environment, TEST_HOST, layer_id, "2.0.0", libraries, 1, 0, language,
-                                           NULL};
+    runtime_hosts_start_request request = {environment, TEST_HOST, layer_id, "2.0.0", libraries, 1, in_process,
+                                           language, NULL, anchored};
     cJSON *started = runtime_hosts_start(&request, refusal);
     cJSON_Delete(environment);
     cJSON_Delete(libraries);
     return started;
+}
+
+static cJSON *start_session_layer(const char *layer_id, const char *language, cJSON **refusal) {
+    return start_session_part(layer_id, language, 0, 0, refusal);
 }
 
 static cJSON *start_fixture_layer(cJSON **refusal) {
@@ -1419,9 +1495,9 @@ static void run_layer(const char *identity, const cJSON *started) {
     char *problem = NULL;
     char *path = runtime_holders_path(state, identity, ".json", &problem);
     double self = (double)current_process_id();
-    runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1, NAN};
+    runtime_holders_record record = {self, runtime_now_milliseconds(), 5000, &self, 1, NAN, NULL};
     runtime_processes_publication publication = {
-        state, identity, self, NULL, NULL, NULL, 1, value_at(started, "plan/crossings/session"), NULL, 0};
+        state, identity, self, NULL, NULL, NULL, 1, value_at(started, "plan/crossings/session"), NULL, 0, 0};
     cJSON *refusal = NULL;
     CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
     CHECK(runtime_processes_ready(&publication, &refusal));
@@ -1654,26 +1730,179 @@ static void an_action_of_a_consumer_whose_provider_runs_in_another_layer_is_refu
     finish_base();
 }
 
-/** OpenCode runs the front door's layer inside its own process, with no launch starting the layers to import from. */
+/** OpenCode runs the front door's layer inside its own process, before anything formed a session for it to join. */
 static void an_in_process_start_of_a_consumer_whose_provider_runs_in_another_layer_is_refused(void) {
     lay_out_crossing_world("start-crossing-in-process", PROVIDER_CONTRACT);
     cJSON *refusal = NULL;
     cJSON *started = started_in_process(&refusal);
     CHECK(started == NULL);
     expect_refusal_containing(refusal,
-                              "an in-process start runs the front door's layer alone inside its application, with no "
-                              "other layer of the session started for it to import from",
+                              "no session of the loader's layers runs for the front door inside its application to "
+                              "import from",
                               "an in-process start that would cross");
     check_text(text_at(refusal, "fix"),
                "enable a provider of " PROVIDER_CAPABILITY " written in the consumer's language, or disable consumer, "
-               "or start the loader with spisor-host launch, whose layers cross",
+               "or start the application again, whose entry forms the session",
                "the in-process fix");
     cJSON_Delete(refusal);
     cJSON_Delete(started);
     finish_base();
 }
 
+/** The anchor of TEST_HOST's front door, its session formed; answered with the exporter's start beside it. */
+static cJSON *form_session_around_an_anchor(cJSON **exporter) {
+    cJSON *refusal = NULL;
+    cJSON *anchor = start_session_part(LAYER, TYPESCRIPT, 0, 1, &refusal);
+    CHECK(anchor != NULL);
+    *exporter = start_fixture_layer(&refusal);
+    CHECK(*exporter != NULL && refusal == NULL);
+    cJSON_Delete(refusal);
+    return anchor;
+}
+
+static void an_in_process_start_imports_from_the_session_formed_around_its_anchor(void) {
+    lay_out_crossing_world("start-crossing-anchor", PROVIDER_CONTRACT);
+    cJSON *refusal = NULL;
+    cJSON *exporter = NULL;
+    cJSON *anchor = form_session_around_an_anchor(&exporter);
+    const char *endpoint = first_text(exporter, "plan/crossings/exports", "endpoint");
+    check_text(first_text(anchor, "plan/crossings/imports", "endpoint"), endpoint, "where the anchor waits");
+    cJSON *started = started_in_process(&refusal);
+    CHECK(started != NULL && refusal == NULL);
+    check_text(first_text(started, "plan/crossings/imports", "endpoint"), endpoint, "where the front door connects");
+    CHECK(cJSON_GetArraySize(value_at(started, "plan/crossings/exports")) == 0);
+    cJSON_Delete(refusal);
+    cJSON_Delete(started);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(exporter, "plan"));
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
+    cJSON_Delete(exporter);
+    cJSON_Delete(anchor);
+    finish_base();
+}
+
+/** A provider that ended is started again beside the session, so its consumer goes on. */
+static void an_in_process_start_goes_on_without_a_layer_that_is_away(void) {
+    lay_out_crossing_world("start-crossing-in-process-away", PROVIDER_CONTRACT);
+    runtime_session_place place = {state, TEST_HOST, TYPESCRIPT, NULL};
+    cJSON *refusal = NULL;
+    cJSON *exporter = NULL;
+    cJSON *anchor = form_session_around_an_anchor(&exporter);
+    int out_of_memory = 0;
+    cJSON *wire = runtime_session_wire(&place, &out_of_memory);
+    CHECK(runtime_set_layer_away(wire, FIXTURE, RUNTIME_ABSENT_GIVEN_UP, "it crashed too often"));
+    CHECK(runtime_write_session_wire(&place, wire, &refusal));
+    cJSON *started = started_in_process(&refusal);
+    CHECK(started != NULL && refusal == NULL);
+    CHECK(value_at(started, "plan/crossings") == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(started);
+    cJSON_Delete(wire);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(exporter, "plan"));
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
+    cJSON_Delete(exporter);
+    cJSON_Delete(anchor);
+    finish_base();
+}
+
+/** The loader's standard, whose front door, the layer of the plugin `required`, runs inside its application. */
+#define INSIDE_STANDARD(required) \
+    "{\"plugins\":[\"" required "\"],\"application\":{\"entry\":{\"runsInProcess\":true}}}"
+
+/** `provided`'s capability is provided inside the application alone, or, with a second provider, beside it too. */
+static void lay_out_provider_inside(const char *label, int provided_beside) {
+    start_world(label);
+    register_test_host("1.0.0");
+    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", INSIDE_STANDARD("inner-provider"));
+    install_layered_plugin("inner-provider", TYPESCRIPT,
+                           "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
+    install_layered_plugin("outer-consumer", FIXTURE,
+                           "{\"provides\":[],\"consumes\":[\"" PROVIDER_CAPABILITY "\"]}", NULL);
+    if (provided_beside) {
+        install_layered_plugin("outer-provider", FIXTURE,
+                               "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[]}", NULL);
+    }
+    write_catalog();
+    write_settings(application_home,
+                   provided_beside ? "{\"plugins\":{\"inner-provider\":{\"enabled\":true},\"outer-consumer\":{"
+                                     "\"enabled\":true},\"outer-provider\":{\"enabled\":true}}}"
+                                   : "{\"plugins\":{\"inner-provider\":{\"enabled\":true},\"outer-consumer\":{"
+                                     "\"enabled\":true}}}");
+    load_contract_library_in_both_layers(PROVIDER_CONTRACT);
+}
+
+/** The other layers of the session go on, so its anchor starts, and the layer alone says why it is left out. */
+static void a_layer_that_needs_a_plugin_inside_the_application_is_left_out_naming_both(void) {
+    cJSON *refusal = NULL;
+    lay_out_provider_inside("start-crossing-inside", 0);
+    cJSON *anchor = start_session_part(LAYER, TYPESCRIPT, 0, 1, &refusal);
+    CHECK(anchor != NULL && refusal == NULL && value_at(anchor, "plan/crossings") == NULL);
+    cJSON *consumer = start_fixture_layer(&refusal);
+    CHECK(consumer == NULL);
+    expect_refusal_containing(refusal,
+                              "outer-consumer (fixture-one) consumes " PROVIDER_CAPABILITY
+                              ", which only inner-provider (typescript) provides, and that runs inside the application",
+                              "a consumer of a plugin inside the application");
+    check_text(text_at(refusal, "fix"),
+               "enable a provider of " PROVIDER_CAPABILITY
+               " written in another language than typescript, or disable outer-consumer",
+               "its fix");
+    char *path = runtime_joined(state, "processes/" FIXTURE_IDENTITY ".ready.json");
+    cJSON *record = read_json_file(path);
+    CHECK(cJSON_IsTrue(value_at(record, "waits")) && cJSON_IsTrue(value_at(record, "stays")));
+    spisor_memory_release(path);
+    cJSON_Delete(record);
+    cJSON_Delete(refusal);
+    cJSON_Delete(consumer);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
+    cJSON_Delete(anchor);
+    finish_base();
+}
+
+/** A provider that needs a plugin inside is left out, so the anchor waits for no layer of its. */
+static void a_provider_that_needs_a_plugin_inside_the_application_is_waited_for_by_none(void) {
+    cJSON *refusal = NULL;
+    lay_out_crossing_world("start-crossing-inside-provider", PROVIDER_CONTRACT);
+    write_in(cache, "bundles/" TEST_HOST "/1.0.0/host.json", INSIDE_STANDARD("consumer"));
+    install_layered_plugin("inner", TYPESCRIPT, "{\"provides\":[\"inner.capability\"],\"consumes\":[]}", NULL);
+    install_layered_plugin("compiled-provider", FIXTURE,
+                           "{\"provides\":[\"" PROVIDER_CAPABILITY "\"],\"consumes\":[\"inner.capability\"]}", NULL);
+    write_catalog();
+    write_settings(application_home,
+                   "{\"plugins\":{\"consumer\":{\"enabled\":true},\"compiled-provider\":{\"enabled\":true},"
+                   "\"inner\":{\"enabled\":true}}}");
+    cJSON *anchor = start_session_part(LAYER, TYPESCRIPT, 0, 1, &refusal);
+    CHECK(anchor != NULL && refusal == NULL && value_at(anchor, "plan/crossings") == NULL);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
+    cJSON_Delete(anchor);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
+static void a_front_door_inside_its_application_serves_no_other_layer(void) {
+    cJSON *refusal = NULL;
+    lay_out_provider_inside("start-crossing-inside-and-beside", 1);
+    cJSON *anchor = start_session_part(LAYER, TYPESCRIPT, 0, 1, &refusal);
+    CHECK(anchor != NULL && value_at(anchor, "plan/crossings") == NULL);
+    cJSON *consumer = start_fixture_layer(&refusal);
+    CHECK(consumer != NULL && value_at(consumer, "plan/crossings") == NULL);
+    cJSON *started = started_in_process(&refusal);
+    CHECK(started != NULL && value_at(started, "plan/crossings") == NULL);
+    CHECK(refusal == NULL);
+    cJSON_Delete(started);
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(consumer, "plan"));
+    runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(anchor, "plan"));
+    cJSON_Delete(consumer);
+    cJSON_Delete(anchor);
+    cJSON_Delete(refusal);
+    finish_base();
+}
+
 int main(void) {
+    an_in_process_start_imports_from_the_session_formed_around_its_anchor();
+    an_in_process_start_goes_on_without_a_layer_that_is_away();
+    a_layer_that_needs_a_plugin_inside_the_application_is_left_out_naming_both();
+    a_provider_that_needs_a_plugin_inside_the_application_is_waited_for_by_none();
+    a_front_door_inside_its_application_serves_no_other_layer();
     one_session_applies_once_and_the_other_layer_reuses_its_run();
     the_front_door_s_session_start_records_the_other_layer_s_item_at_its_hinted_version();
     each_layer_publishes_its_refusal_to_its_own_record_in_either_order();
@@ -1681,6 +1910,9 @@ int main(void) {
     an_action_of_a_plugin_in_the_other_layer_is_refused_naming_its_layer();
     a_run_identity_may_carry_its_layer_after_a_dot();
     each_layer_plans_only_the_plugins_of_its_language();
+    a_front_door_the_loader_does_not_require_is_in_no_session_of_it();
+    a_front_door_two_loaders_require_runs_in_both();
+    a_front_door_no_loader_requires_runs_nowhere();
     the_front_door_imports_a_provider_of_another_layer_whose_contract_both_layers_load();
     each_session_crosses_through_an_endpoint_and_a_secret_of_its_own();
     a_consumer_imports_another_layer_s_provider_beside_one_of_its_own_language();
@@ -1703,6 +1935,7 @@ int main(void) {
     a_start_no_language_can_hold_the_front_door_of_is_refused();
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
+    a_start_whose_settings_cannot_be_read_says_so();
     an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
     a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
     an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated();
@@ -1719,7 +1952,7 @@ int main(void) {
     a_non_session_start_answers_no_timers();
     a_start_writes_no_hint_for_the_registered_host();
     the_identity_version_is_the_one_the_plan_runs();
-    a_second_in_process_start_reuses_the_live_run_beside_a_scheduled_version();
+    a_second_in_process_start_reuses_the_live_run_beside_a_newer_set();
     a_refused_session_start_publishes_its_refusal();
     a_refused_non_session_start_publishes_nothing();
     a_session_start_applies_updates();

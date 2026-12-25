@@ -1,4 +1,6 @@
 #include "install_fixture.h"
+#include "recorded_hints.h"
+#include "active_set.h"
 
 #include <stdint.h>
 
@@ -299,7 +301,7 @@ static spisor_status run_register_loader(void) {
 
 /** typescript-host 1.0.0 installed and hinted, its host.json pinning Node version at url with sha256. */
 static void install_node_pin(const char *version, const char *url, const char *sha256) {
-    write_in(base.cache, "hosts/typescript-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "typescript-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
     char *manifest = typescript_host_json(version, "22.18.0", url, sha256);
     write_in(base.cache, "bundles/typescript-host/1.0.0/host.json", manifest);
     spisor_memory_release(manifest);
@@ -475,12 +477,13 @@ static void mark_version(const char *rest) {
 
 static void mark_library(const char *id, const char *version) {
     char rest[512];
-    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.installed.json", id, version, runtime_platform_key());
+    snprintf(rest, sizeof rest, "libraries/%s/%s/%s/.stored.json", id, version, runtime_platform_key());
     mark_version(rest);
 }
 
+/** Settings reading the catalog and enabling viewer. */
 static void settings_reading_the_catalog(void) {
-    cJSON *settings = cJSON_CreateObject();
+    cJSON *settings = cJSON_Parse("{\"plugins\":{\"viewer\":{\"enabled\":true}}}");
     cJSON_AddItemToObject(cJSON_AddObjectToObject(settings, "catalog"), "sources", local_sources(&base));
     char *text = cJSON_PrintUnformatted(settings);
     CHECK(value_of_text(text, &updates_settings));
@@ -488,28 +491,32 @@ static void settings_reading_the_catalog(void) {
     cJSON_Delete(settings);
 }
 
-/**
- * spisor-host registered, scheduled to switch to its installed 2.0.0, booting with a library the catalog lists a newer
- * version of installed, so a start switches, records, hints and writes its run record.
- */
+/** Has the active set hold viewer at version. */
+static void hold_viewer(const char *version) {
+    int out_of_memory = 0;
+    cJSON *set = recorded_set(base.cache);
+    CHECK(runtime_put_active_bundle(set, base.cache, "viewer", version, &out_of_memory));
+    write_recorded_set(base.cache, set);
+    cJSON_Delete(set);
+}
+
+/** Viewer in use at 1.0.0 with a newer 2.0.0 installed, so a start moves it, records it and writes its run record. */
 static void prepare_apply(void) {
     start_install_base(&base, "operations", "apply");
-    list_library(&base, "runtime", "0.1.0");
-    list_library(&base, "runtime", "0.2.0");
+    list_plugin(&base, "viewer", "1.0.0", "fixture-one");
+    list_plugin(&base, "viewer", "2.0.0", "fixture-one");
     write_catalog(&base);
-    mark_library("runtime", "0.1.0");
-    mark_library("runtime", "0.2.0");
-    mark_version("bundles/spisor-host/2.0.0/.installed.json");
+    mark_version("bundles/viewer/1.0.0/.stored.json");
+    mark_version("bundles/viewer/2.0.0/.stored.json");
+    hold_viewer("1.0.0");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
-    write_in(base.state, "bundles/spisor-host.json",
-             "{\"run\":{\"spisor-host\":\"1.0.0\"},\"next\":{\"spisor-host\":\"2.0.0\"}}");
+    write_in(base.state, "bundles/spisor-host.json", "{\"run\":{\"viewer\":\"1.0.0\"},\"next\":{}}");
     settings_reading_the_catalog();
     snapshot_left_out = "/state/bundles/runs";
 }
 
 static spisor_status run_apply(void) {
     static const runtime_item_version running[2] = {{"spisor-host", "1.0.0"}, {"runtime", "0.1.0"}};
-    static const char *const libraries[1] = {"runtime"};
     const runtime_updates_definition *updates = runtime_updates_definition_of();
     runtime_updates_apply_argument argument = SPISOR_INIT(runtime_updates_apply_argument);
     runtime_updates_apply_answer answer;
@@ -521,9 +528,6 @@ static spisor_status run_apply(void) {
     argument.settings = &updates_settings.root;
     argument.running = running;
     argument.running_count = 2;
-    argument.writes_boot_hint = 1;
-    argument.libraries = libraries;
-    argument.library_count = 1;
     last_status = updates->apply(updates->context, &argument, &answer, &refusal);
     last_status = empty_unless_answered(last_status, &answer, sizeof answer);
     updates->release_apply_answer(updates->context, &answer);
@@ -545,15 +549,15 @@ static int recorded_no_run_unless_applied(void) {
     return kept;
 }
 
-/** A host that switched from 1.0.0 to 2.0.0, both installed, with a boot hint naming 2.0.0. */
+/** A plugin that moved from 1.0.0 to 2.0.0, both installed, which the active set holds at 2.0.0. */
 static void prepare_rollback(void) {
     start_install_base(&base, "operations", "rollback");
-    mark_version("bundles/spisor-host/1.0.0/.installed.json");
-    mark_version("bundles/spisor-host/2.0.0/.installed.json");
-    write_in(base.cache, "hosts/spisor-host.json", "{\"libraries\":{},\"host\":\"2.0.0\"}");
+    mark_version("bundles/viewer/1.0.0/.stored.json");
+    mark_version("bundles/viewer/2.0.0/.stored.json");
+    hold_viewer("2.0.0");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
     write_in(base.state, "bundles/spisor-host.json",
-             "{\"run\":{\"spisor-host\":\"2.0.0\"},\"next\":{},\"rollback\":{\"spisor-host\":\"1.0.0\"}}");
+             "{\"run\":{\"viewer\":\"2.0.0\"},\"next\":{},\"rollback\":{\"viewer\":\"1.0.0\"}}");
 }
 
 static spisor_status run_rollback(void) {
@@ -565,7 +569,7 @@ static spisor_status run_rollback(void) {
     argument.state = base.state;
     argument.cache = base.cache;
     argument.host_id = "spisor-host";
-    argument.item = "spisor-host";
+    argument.item = "viewer";
     last_status = updates->rollback(updates->context, &argument, &answer, &refusal);
     last_status = empty_unless_answered(last_status, &answer, sizeof answer);
     updates->release_rollback_answer(updates->context, &answer);
@@ -605,27 +609,31 @@ static const char *version_in(const char *place, const char *rest, const char *o
     return version;
 }
 
-/** Whether an OK rollback rolled the references and the hint back, and any other answer left both as prepared. */
+/** Whether an OK rollback rolled the references and the active set back, and any other answer left both as prepared. */
 static int rolled_back_whole_or_not_at_all(void) {
     const char *expected = last_status == SPISOR_OK ? "1.0.0" : "2.0.0";
-    int references = strcmp(version_in(base.state, "bundles/spisor-host.json", "run", "spisor-host"), expected) == 0;
-    int hint = strcmp(version_in(base.cache, "hosts/spisor-host.json", "host", NULL), expected) == 0;
-    if (!references || !hint) {
-        fprintf(stderr, "updates' rollback: an answer of %d left the references %s and the hint %s\n",
-                (int)last_status, references ? "as expected" : "otherwise", hint ? "as expected" : "otherwise");
+    int references = strcmp(version_in(base.state, "bundles/spisor-host.json", "run", "viewer"), expected) == 0;
+    cJSON *recorded = recorded_set(base.cache);
+    const char *held = runtime_active_version(recorded, "viewer");
+    int set = held != NULL && strcmp(held, expected) == 0;
+    cJSON_Delete(recorded);
+    if (!references || !set) {
+        fprintf(stderr, "updates' rollback: an answer of %d left the references %s and the active set %s\n",
+                (int)last_status, references ? "as expected" : "otherwise", set ? "as expected" : "otherwise");
     }
-    return references && hint;
+    return references && set;
 }
 
-/** spisor-host running 1.0.0 while the local catalog lists 2.0.0, so a check fetches it, schedules it and sweeps. */
+/** Viewer in use at 1.0.0 while the local catalog lists 2.0.0, so a check fetches it, schedules it and sweeps. */
 static void prepare_check(void) {
     start_install_base(&base, "operations", "check");
-    list_host(&base, "spisor-host", "1.0.0", "native", NULL);
-    list_host(&base, "spisor-host", "2.0.0", "native", NULL);
+    list_plugin(&base, "viewer", "1.0.0", "fixture-one");
+    list_plugin(&base, "viewer", "2.0.0", "fixture-one");
     write_catalog(&base);
-    mark_version("bundles/spisor-host/1.0.0/.installed.json");
+    mark_version("bundles/viewer/1.0.0/.stored.json");
+    hold_viewer("1.0.0");
     write_in(base.state, "hosts/spisor-host.json", "{\"id\":\"spisor-host\"}");
-    write_in(base.state, "bundles/spisor-host.json", "{\"run\":{\"spisor-host\":\"1.0.0\"},\"next\":{}}");
+    write_in(base.state, "bundles/spisor-host.json", "{\"run\":{\"viewer\":\"1.0.0\"},\"next\":{}}");
     settings_reading_the_catalog();
 }
 
@@ -713,9 +721,9 @@ static void prepare_boot(void) {
     snprintf(marker, sizeof marker,
              "{\"files\":{\"%s\":\"%s\",\"%s\":\"%s\"},\"sizes\":{\"%s\":1,\"%s\":1}}", executable,
              UNREACHABLE_SHA256, stub, UNREACHABLE_SHA256, executable, stub);
-    write_in(base.cache, "bundles/spisor-host/1.0.0/.installed.json", marker);
+    write_in(base.cache, "bundles/spisor-host/1.0.0/.stored.json", marker);
     mark_library("runtime", "0.1.0");
-    write_in(base.cache, "hosts/spisor-host.json", "{\"libraries\":{},\"host\":\"1.0.0\"}");
+    record_hint(base.cache, "spisor-host", "{\"libraries\":{},\"host\":\"1.0.0\"}");
 }
 
 static spisor_status run_boot_read(void) {
@@ -827,7 +835,7 @@ static void prepare_processes(void) {
     keep_run_path(base.state, "bundles/runs/" BACKGROUND_HOST "/gone.json");
     live_stamp = runtime_now_milliseconds();
     snprintf(prepared_holders, sizeof prepared_holders,
-             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%d,%.0f]}\n",
+             "{\"pid\":%d,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%d,%.0f],\"holderStarts\":[0,0]}\n",
              (int)fixture_process_id(), live_stamp, (int)fixture_process_id(), GONE_PID);
     write_in(base.state, "processes/" BACKGROUND_HOST ".json", prepared_holders);
     snprintf(live_record, sizeof live_record, "bundles/runs/%s/%d.1-1.json", BACKGROUND_HOST,
@@ -1413,8 +1421,7 @@ static void install_layer_item(const char *id, const char *entry) {
     cJSON_AddStringToObject(runtime, "binary", node);
     cJSON_AddStringToObject(hint, "host", "1.0.0");
     char *hint_text = cJSON_PrintUnformatted(hint);
-    snprintf(rest, sizeof rest, "hosts/%s.json", id);
-    write_in(base.cache, rest, hint_text);
+    record_hint(base.cache, id, hint_text);
     cJSON_free(hint_text);
     cJSON_Delete(hint);
     cJSON_Delete(sizes);

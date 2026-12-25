@@ -14,6 +14,14 @@
 cJSON *runtime_cache_install_version(const char *cache, const char *id, const cJSON *item, const char *version,
                                      const char *platform, cJSON **refusal);
 
+/**
+ * Whether version of id is not installed for platform, or with the very files the catalog item lists: 0 with *refusal
+ * set naming both when it is installed with others, as a version number never stands for two contents, or with it NULL
+ * when memory runs out. An install that never completed counts as none, and one for another platform as the same.
+ */
+int runtime_cache_is_as_installed(const char *cache, const char *id, const cJSON *item, const char *version,
+                                  const char *platform, cJSON **refusal);
+
 /** An install with every file stored and its answer built, its completion marker not yet written. */
 typedef struct runtime_cache_installation runtime_cache_installation;
 

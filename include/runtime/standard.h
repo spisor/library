@@ -45,26 +45,26 @@ RUNTIME_DEFINITION_API const void *runtime_standard_scope_definition_of(void);
  * The static weivel_standard_host (`weivel/host.h`), living until the library is unloaded, which runs a loader's
  * plugins: a process makes one run at a time, from a `start` answering OK until its `stop`.
  *
- * `start` reads its arguments, after the layer's language, as a catalog names a plugin's, as `<loader id>` for a
- * SERVE run,
- * `<loader id> in-process` for a SERVE run that serves the process it runs in alone, or `<loader id> action <plugin>
- * <action> <input> [<result>]` for an ACTION run, the input a JSON object and the result, when given, the absolute
- * path of a file directly inside the state place's `results` folder, no segment of it `.` or `..`, and reads this
- * process's environment. An in-process run, as a host started inside another application's
- * process makes, never reads or writes the loader's holders and ready records, so any number of them serve at once,
- * each in its own process: its `started` publishes nothing, its `tick` stamps its run record and runs no prune, and
- * only a stop request ends it. The layer is the language-host item `<language>-host` at
- * the version its boot hint names, beside every library that hint names, and hosts' start plans the run, a SERVE
- * run as the loader's session start; an in-process one reuses the run a live run record names, as a start that is
- * not the session start does, so it never switches to a scheduled version under a running host. The plan loads every
- * hinted library that has a binary but runtime itself, which the program was started with, each with the
- * `library.json` beside it, and activates every plugin of hosts' start's
- * plan that cache's locate finds installed, in id order. An ACTION plan's `action_plugin` is the `manifest` of the
- * plan's plugin of that id, the very text, since the program matches it exactly; `action_name` is the action's id,
- * `action_service` and `action_method` the service and method its declared `call` names, so the program calls that
- * method of the service the plugin registered, and `action_arguments` what ui's action merges from that manifest: the
- * declared argument, then the input. A SERVE plan leaves every member naming the action NULL. The scopes then begin,
- * over the loader's home and the places, so `weivel.scope` opens the plan's plugins' scopes until `stop`.
+ * `start` reads its arguments, after the layer's language, as a catalog names a plugin's, as `<loader id>` for a SERVE
+ * run, `<loader id> in-process` for a SERVE run that serves the process it runs in alone, `<loader id> anchor` for the
+ * run that stands for such a front door in the loader's session and starts no plugin, or `<loader id> action <plugin>
+ * <action> <input> [<result>]` for an ACTION run, the input a JSON object and the result, when given, the absolute path
+ * of a file directly inside the state place's `results` folder, no segment of it `.` or `..`, and reads this process's
+ * environment. An in-process run, as a host started inside another application's process makes, never reads or writes
+ * the loader's holders and ready records, so any number of them serve at once, each in its own process: its `started`
+ * publishes nothing, its `tick` stamps its run record and runs no prune, and only a stop request ends it. The layer is
+ * the language-host item `<language>-host` at the version its boot hint names, beside every library that hint names,
+ * and hosts' start plans the run, a SERVE run as the loader's session start; an in-process one reuses the run a live
+ * run record names, as a start that is not the session
+ * start does, so it never switches to a scheduled version under a running host. The plan loads every hinted library
+ * that has a binary but runtime itself, which the program was started with, each with the `library.json` beside it, and
+ * activates every plugin of hosts' start's plan that cache's locate finds installed, in id order. An ACTION plan's
+ * `action_plugin` is the `manifest` of the plan's plugin of that id, the very text, since the program matches it
+ * exactly; `action_name` is the action's id, `action_service` and `action_method` the service and method its declared
+ * `call` names, so the program calls that method of the service the plugin registered, and `action_arguments` what ui's
+ * action merges from that manifest: the declared argument, then the input. A SERVE plan leaves every member naming the
+ * action NULL. The scopes then begin, over the loader's home and the places, so `weivel.scope` opens the plan's
+ * plugins' scopes until `stop`.
  *
  * `start` answers MALFORMED for a refusal or plan short of its first shape, a plan that is not empty, and arguments
  * that are NULL beside a count or hold a NULL. It answers REFUSED for arguments naming no run, a result path that is

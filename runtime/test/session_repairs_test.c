@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -13,12 +14,16 @@
 
 #include "check.h"
 #include "directory_tree.h"
+#include "file_times.h"
+#include "layer_look.h"
 #include "process_alive.h"
+#include "processes_ready.h"
 #include "scratch_directory.h"
 #include "session_layers.h"
 #include "session_repairs.h"
 #include "session_windows.h"
 #include "spisor/file.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #include <process.h>
@@ -31,6 +36,10 @@
 #define LANGUAGE "fixture-two"
 #define NOW 1000000.0
 #define NEVER_AN_ID 4294967295.0
+#define LOOKS 3000
+#define LOOKING_MILLISECONDS 10000
+/** How long the looks go on until they met the layer both with and without its record. */
+#define BOTH_MILLISECONDS 60000
 
 static cJSON *wire_naming(const char *endpoint) {
     cJSON *wire = cJSON_CreateObject();
@@ -87,7 +96,8 @@ static void a_layer_started_again_joins_with_its_endpoint(void) {
     CHECK(runtime_repair_of(wire, LANGUAGE) == RUNTIME_REPAIR_AGAIN && is_left_out(wire));
     CHECK(runtime_repair_time(wire, LANGUAGE, "due") == NOW + 5);
     check_text(runtime_layer_endpoint(wire, LANGUAGE), "two", "where the new run listens");
-    CHECK(!runtime_is_repair_kept(wire, LANGUAGE, NOW));
+    CHECK(runtime_is_repair_kept(wire, LANGUAGE, NOW) &&
+          !runtime_is_repair_kept(wire, LANGUAGE, NOW + 5 + RUNTIME_REPAIR_TRUST_MILLISECONDS));
     CHECK(runtime_set_repair_time(wire, LANGUAGE, "until", NOW + 100));
     CHECK(runtime_is_repair_kept(wire, LANGUAGE, NOW) && !runtime_is_repair_kept(wire, LANGUAGE, NOW + 100));
     CHECK(runtime_set_layer_back(wire, LANGUAGE, 1));
@@ -138,8 +148,8 @@ static void another_build_is_told_from_the_one_before(void) {
 static void a_layer_that_wrote_no_record_yet_belongs_while_it_runs(void) {
     cJSON *wire = wire_naming("one");
     const cJSON *endpoints = cJSON_GetObjectItemCaseSensitive(wire, "endpoints");
-    runtime_session_layer starting = {42, NULL};
-    runtime_session_layer gone = {NAN, NULL};
+    runtime_session_layer starting = {.pid = 42};
+    runtime_session_layer gone = {.pid = NAN};
     CHECK(runtime_is_layer_whole(&starting, LANGUAGE, endpoints));
     CHECK(!runtime_is_layer_whole(&gone, LANGUAGE, endpoints));
     cJSON_Delete(wire);
@@ -222,6 +232,84 @@ static void a_window_is_noted_only_with_its_start(void) {
     runtime_remove_tree(state);
 }
 
+/** A layer that writes and withdraws its first record until it is told to stop, and how often it could not write it. */
+typedef struct record_writer {
+    const char *state;
+    spisor_mutex lock;
+    int is_stopped;
+    int unwritten;
+} record_writer;
+
+static int is_told_to_stop(record_writer *writer) {
+    spisor_mutex_lock(&writer->lock);
+    int is_stopped = writer->is_stopped;
+    spisor_mutex_unlock(&writer->lock);
+    return is_stopped;
+}
+
+static void tell_to_stop(record_writer *writer) {
+    spisor_mutex_lock(&writer->lock);
+    writer->is_stopped = 1;
+    spisor_mutex_unlock(&writer->lock);
+}
+
+static void plan_and_withdraw(void *argument) {
+    record_writer *writer = argument;
+    double own = (double)current_process_id();
+    while (!is_told_to_stop(writer)) {
+        cJSON *refusal = NULL;
+        runtime_processes_publication planned = {.state = writer->state, .host_id = "layer", .pid = own, .planned = 1};
+        writer->unwritten += !runtime_processes_ready(&planned, &refusal);
+        cJSON_Delete(refusal);
+        runtime_withdraw_ready(writer->state, "layer", own);
+    }
+}
+
+/** Whether it is worth another look, milliseconds after the first: the layer is to be met with and without its record. */
+static int is_to_look_on(int recorded, int unrecorded, double milliseconds) {
+    int has_met_both = recorded > 0 && unrecorded > 0;
+    return has_met_both ? recorded + unrecorded < LOOKS && milliseconds < LOOKING_MILLISECONDS
+                        : milliseconds < BOTH_MILLISECONDS;
+}
+
+/** Without its start it could not be ended, and without its time it would be taken for as old as the window. */
+static void a_layer_is_known_by_its_start_while_it_writes_its_first_record(void) {
+    static const char state[] = RUNTIME_SCRATCH_PATH "/first-record";
+    char holders[512];
+    double own = (double)current_process_id();
+    double now = runtime_now_milliseconds();
+    record_writer writer = {.state = state, .lock = SPISOR_MUTEX_INIT};
+    runtime_thread thread;
+    int unknown = 0;
+    int recorded = 0;
+    int unrecorded = 0;
+    start_empty_directory(state);
+    start_empty_directory(RUNTIME_SCRATCH_PATH "/first-record/processes");
+    snprintf(holders, sizeof holders,
+             "{\"pid\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":600000,\"holders\":[%.0f],\"processStart\":%.17g}", own,
+             now, own, runtime_process_start(own));
+    CHECK(spisor_replace_file(RUNTIME_SCRATCH_PATH "/first-record/processes/layer.json", (const uint8_t *)holders,
+                              strlen(holders)) == SPISOR_OK);
+    CHECK(runtime_thread_start(&thread, plan_and_withdraw, &writer));
+    double since = runtime_clock_milliseconds();
+    while (is_to_look_on(recorded, unrecorded, runtime_clock_milliseconds() - since)) {
+        runtime_layer_look look;
+        CHECK(runtime_look_at_layer(state, "layer", &look));
+        unknown += look.life != LAYER_STARTING || look.started != runtime_process_start(own) || !(look.since >= floor(now));
+        recorded += look.record != NULL;
+        unrecorded += look.record == NULL;
+        runtime_end_look(&look);
+    }
+    tell_to_stop(&writer);
+    runtime_thread_join(&thread);
+    CHECK(recorded > 0 && unrecorded > 0 && writer.unwritten == 0);
+    if (unknown > 0) {
+        fprintf(stderr, "%d of %d looks did not know the starting layer\n", unknown, recorded + unrecorded);
+        check_failures++;
+    }
+    runtime_remove_tree(state);
+}
+
 int main(void) {
     ends_are_counted_within_their_span();
     misses_are_counted_until_the_layer_serves();
@@ -233,5 +321,6 @@ int main(void) {
     a_layer_that_wrote_no_record_yet_belongs_while_it_runs();
     what_an_ended_run_left_goes_with_its_endpoint();
     a_window_is_noted_only_with_its_start();
+    a_layer_is_known_by_its_start_while_it_writes_its_first_record();
     return check_summary("session_repairs_test");
 }

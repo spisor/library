@@ -24,6 +24,7 @@
 #include "paths.h"
 #include "places.h"
 #include "registry.h"
+#include "same_place.h"
 #include "shim_format.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
@@ -481,27 +482,54 @@ static char *path_directory(const char *start, size_t length, int *out_of_memory
     return directory;
 }
 
-/** The files on the PATH that start name, those that come before the shims' folder alone when is_ahead; NULL out of memory. */
+/** Whether directory is one of folders; -1 when memory runs out. */
+static int is_listed(const cJSON *folders, const char *directory) {
+    const cJSON *folder;
+    cJSON_ArrayForEach(folder, folders) {
+        int same = runtime_is_same_place(folder->valuestring, directory);
+        if (same != 0) {
+            return same;
+        }
+    }
+    return 0;
+}
+
+/** Adds what add_files_in finds in directory, which joins folders for it, unless it is one of them; 0 out of memory. */
+static int add_files_once(cJSON *files, cJSON *folders, const char *directory, const char *name,
+                          const char *extensions) {
+    int before = cJSON_GetArraySize(files);
+    int listed = is_listed(folders, directory);
+    return listed == 1 || (listed == 0 && add_files_in(files, directory, name, extensions) &&
+                           (cJSON_GetArraySize(files) == before ||
+                            cJSON_AddItemToArray(folders, cJSON_CreateString(directory))));
+}
+
+/**
+ * The files on the PATH that start name, each once however often its folder is named, those that come before the shims'
+ * folder alone when is_ahead; NULL out of memory.
+ */
 static cJSON *files_on_path(const cJSON *environment, const char *shims, const char *name, int is_ahead) {
     const char *search = environment_value(environment, "PATH");
     const char *extensions = environment_value(environment, "PATHEXT");
     extensions = extensions == NULL || extensions[0] == '\0' ? DEFAULT_PATH_EXTENSIONS : extensions;
     cJSON *files = cJSON_CreateArray();
-    int out_of_memory = files == NULL;
+    cJSON *folders = cJSON_CreateArray();
+    int out_of_memory = files == NULL || folders == NULL;
     int is_over = 0;
     const char *start = search == NULL ? "" : search;
     while (!is_over && !out_of_memory && *start != '\0') {
         const char *end = strchr(start, PATH_LIST_SEPARATOR);
         size_t length = end == NULL ? strlen(start) : (size_t)(end - start);
         char *directory = path_directory(start, length, &out_of_memory);
-        int is_shims = directory != NULL && runtime_change_paths_equal(directory, shims);
-        is_over = is_shims && is_ahead;
-        if (directory != NULL && !is_shims) {
-            out_of_memory = !add_files_in(files, directory, name, extensions);
+        int is_shims = directory == NULL ? 0 : runtime_is_same_place(directory, shims);
+        is_over = is_shims == 1 && is_ahead;
+        if (directory != NULL && is_shims != 1) {
+            out_of_memory = is_shims < 0 || !add_files_once(files, folders, directory, name, extensions);
         }
         spisor_memory_release(directory);
         start = end == NULL ? start + length : end + 1;
     }
+    cJSON_Delete(folders);
     if (out_of_memory) {
         cJSON_Delete(files);
         return NULL;
@@ -958,6 +986,7 @@ static int remove_shim(command_call *call, const char *name) {
 }
 
 #define TAKE_OVER_FIX RUNTIME_TAKE_COMMAND_FIX
+#define OTHER_COMMAND_FIX "rename or delete that command first, or leave it as it is"
 
 /** Whether the host moved a file aside from path that its removal puts back. */
 static int has_moved(const command_call *call, const char *path) {
@@ -1021,7 +1050,7 @@ static int clear_the_way(command_call *call, const char *name) {
 /** Makes the requested name the call's: free, or, once the user approved it, held by nothing but files on the PATH. */
 static int claim_name(command_call *call, const char *requested) {
     char *holder = NULL;
-    int claimed = look_for_holder(call, requested, TAKE_OVER_FIX, &holder);
+    int claimed = look_for_holder(call, requested, OTHER_COMMAND_FIX, &holder);
     if (claimed && holder != NULL) {
         claimed = call->request->take_over ? clear_the_way(call, requested)
                                            : refuse_held(call, TAKE_OVER_FIX, requested, holder);
