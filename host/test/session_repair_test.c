@@ -53,6 +53,8 @@
 #define UNHEARD_MILLISECONDS 9000
 #define LEAVING_TRIES 5
 #define LEAVES_WITHIN "2500"
+/** Longer than a launch gives a layer that may be waking, and below what one that leaves is given. */
+#define LEAVES_LATE "5000"
 /** Below the 10 seconds a layer that leaves is given. */
 #define ORDINARY_CLOSE_MILLISECONDS 5000
 #define HOUR_MILLISECONDS 3600000.0
@@ -1057,6 +1059,30 @@ static void a_provider_that_takes_long_to_leave_saves_its_state(void) {
     CHECK(gone_within(provider, STOP_ALLOWANCE));
     char *left = runtime_joined(world.base.root, "activations.txt." PROVIDER ".left");
     CHECK(spisor_probe_file(left) == SPISOR_FILE_PRESENT);
+    spisor_memory_release(left);
+    end_world(&world);
+}
+
+/** The next window comes while the provider of the last one is still ending its plugins, and lets it finish. */
+static void a_window_opened_while_a_provider_leaves_lets_it_save_its_state(void) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, "opened-while-leaving");
+    open_window(&world, &windows[0], "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", LEAVES_LATE);
+    close_window(&world, &windows[0]);
+    CHECK(is_met_leaving(&world, provider));
+    double since = runtime_now_milliseconds();
+    start_window(&world, &windows[1], "two");
+    CHECK(has_application(&world, &windows[1], since));
+    printf("opened-while-leaving: the window opened after %.0f ms\n", windows[1].started_after);
+    char *left = runtime_joined(world.base.root, "activations.txt." PROVIDER ".left");
+    CHECK(spisor_probe_file(left) == SPISOR_FILE_PRESENT);
+    CHECK(is_reachable());
+    CHECK(layer_pid(&world, PROVIDER_IDENTITY) != provider);
+    stop_telling(&world, PROVIDER, "leave");
+    close_window(&world, &windows[1]);
     spisor_memory_release(left);
     end_world(&world);
 }
@@ -3112,6 +3138,7 @@ int main(int count, char **arguments) {
         a_hanging_provider_is_ended_though_the_clock_was_set_back();
         a_provider_that_hangs_once_ready_goes_with_the_last_window();
         a_provider_that_takes_long_to_leave_saves_its_state();
+        a_window_opened_while_a_provider_leaves_lets_it_save_its_state();
         an_ordinary_close_waits_for_nobody();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {

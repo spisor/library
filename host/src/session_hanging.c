@@ -90,8 +90,12 @@ static int is_leaving(const runtime_layer_look *look) {
     return look->life == LAYER_SILENT && look->is_leaving && runtime_is_process(host_process_of(look), look->started);
 }
 
+int host_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look) {
+    return is_leaving(look) && known_for(session, "leaving", look) < LEAVING_MILLISECONDS;
+}
+
 static int has_had_time_to_leave(const launch_session *session, const runtime_layer_look *look) {
-    return is_leaving(look) && known_for(session, "leaving", look) >= LEAVING_MILLISECONDS;
+    return is_leaving(look) && !host_is_to_leave_in_peace(session, look);
 }
 
 /** @implNote Every layer is asked, so the time of all counts from the first look and not one after the other. */
@@ -101,7 +105,7 @@ static int is_any_still_leaving(const launch_session *session) {
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
-        leaving += looked && is_leaving(&look) && !has_had_time_to_leave(session, &look);
+        leaving += looked && host_is_to_leave_in_peace(session, &look);
         runtime_end_look(&look);
     }
     return leaving;

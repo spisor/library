@@ -386,7 +386,8 @@ crossings the front door recorded. A layer that belongs to the session no more i
 so a layer that came too late for the front door that runs is left out, and launch names its plugins on stderr and that
 they run once every window of the loader is closed. Layers run on for a few seconds after the last window, so a launch
 that finds the session held by no other forms it anew when a layer came too late for it or is away. A layer that runs but has not said so lately, as after the machine
-slept, is given 3 seconds to say it. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
+slept, is given 3 seconds to say it, and one that is leaving 10 to end its plugins, which then does not count against the
+time the layers have to start. Launch then waits for every layer to be ready. One beside the front door that ends or refuses
 before that is left out as above, and so is one whose program cannot be started, named with why and what to do. One that
 is not ready 10 seconds after its own start is late (`host/src/session_hanging.h`): the window opens without it and says
 so, it goes on starting, uncounted, and joins once it is ready, which the window says too. So several slow ones are

@@ -598,15 +598,20 @@ static int await_plans(launch_session *session) {
     return unplanned >= 0;
 }
 
-/** Whether any layer runs without saying so, each such ended when ends is set; -1 when memory runs out. */
-static int is_any_silent(const launch_session *session, int ends) {
+/**
+ * Whether any layer is waited for that runs without saying so: one that is leaving until it has had its time, any other
+ * while it may still be waking, and ended after that; -1 when memory runs out.
+ */
+static int is_any_silent(const launch_session *session, int may_wake) {
     const cJSON *layer;
     int silent = 0;
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
-        silent = !looked ? -1 : silent || look.life == LAYER_SILENT;
-        if (looked && ends && look.life == LAYER_SILENT) {
+        int is_silent = looked && look.life == LAYER_SILENT;
+        int is_awaited = is_silent && (host_is_to_leave_in_peace(session, &look) || (may_wake && !look.is_leaving));
+        silent = !looked ? -1 : silent || is_awaited;
+        if (is_silent && !is_awaited) {
             host_end_looked_at(&look);
         }
         runtime_end_look(&look);
@@ -618,19 +623,21 @@ static int is_any_silent(const launch_session *session, int ends) {
 }
 
 /**
- * Gives layers that run without having said so the time to, and ends those that then have not; 0 out of memory.
+ * Gives layers that run without having said so the time to, or to end when they are leaving, and ends those that then have
+ * done neither; 0 out of memory. *deadline is put off by as long as it waited, as the layers started next need their time.
  *
  * @implNote On a machine that just woke every layer's last word is old, and one taken for ended would be replaced under
- * the windows it serves.
+ * the windows it serves. One that leaves may be saving what its plugins hold.
  */
-static int await_waking(launch_session *session) {
-    double until = runtime_clock_milliseconds() + WAKING_MILLISECONDS;
-    int silent = is_any_silent(session, 0);
-    while (silent == 1 && runtime_clock_milliseconds() < until) {
+static int await_silent(launch_session *session, double *deadline) {
+    double since = runtime_clock_milliseconds();
+    int silent = is_any_silent(session, 1);
+    while (silent == 1 && !host_is_stopping(session)) {
         runtime_pause_milliseconds(POLL_MILLISECONDS);
-        silent = is_any_silent(session, 0);
+        silent = is_any_silent(session, runtime_clock_milliseconds() - since < WAKING_MILLISECONDS);
     }
-    return silent == 1 ? is_any_silent(session, 1) >= 0 : silent == 0;
+    *deadline += runtime_clock_milliseconds() - since;
+    return silent >= 0;
 }
 
 static int runs_any(const launch_session *session) {
@@ -829,14 +836,14 @@ static int form_alone(launch_session *session, int is_again, double deadline, cJ
  * Joined first and settled after: a layer nobody holds may leave at any moment, so what lives is only known
  * once this launch holds it.
  */
-static int form_session(launch_session *session, int is_again, double deadline, cJSON **refusal) {
+static int form_session(launch_session *session, int is_again, double *deadline, cJSON **refusal) {
     int is_alone = cJSON_GetArraySize(session->layers) < 2;
-    spisor_lock *lock = host_lock_session(session, deadline, refusal);
+    spisor_lock *lock = host_lock_session(session, *deadline, refusal);
     int formed = lock != NULL && runtime_is_newer_session_running(session->context->state, session->loader_id, refusal) == 0 &&
-                 await_waking(session) &&
-                 (is_alone ? form_alone(session, is_again, deadline, refusal)
+                 await_silent(session, deadline) &&
+                 (is_alone ? form_alone(session, is_again, *deadline, refusal)
                            : await_plans(session) && host_join_layers(session, session->holder, refusal) &&
-                                 take_stock(session, is_again, refusal) && host_form_layers(session, deadline, refusal));
+                                 take_stock(session, is_again, refusal) && host_form_layers(session, *deadline, refusal));
     session->outdated = 0;
     spisor_unlock(lock);
     return formed;
@@ -904,7 +911,7 @@ cJSON *host_await_session(launch_session *session, int warns, double deadline, c
 static cJSON *launched(launch_session *session, int is_again, cJSON **refusal) {
     double deadline = runtime_clock_milliseconds() + host_forming_milliseconds(session);
     session->waited_enough = 0;
-    return form_session(session, is_again, deadline, refusal) ? host_await_session(session, 1, deadline, refusal) : NULL;
+    return form_session(session, is_again, &deadline, refusal) ? host_await_session(session, 1, deadline, refusal) : NULL;
 }
 
 /** Whether a layer beside the front door failed by now, or was left out since this launch formed the session. */

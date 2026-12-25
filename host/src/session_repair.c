@@ -520,7 +520,7 @@ static void repair_session(launch_session *session, cJSON *wire, int settled, sp
     if (!looked || (!whole && (runs(&look) || look.life == LAYER_SILENT) && !settled)) {
         spisor_unlock(lock);
     } else if (!whole) {
-        if (look.life == LAYER_SILENT) {
+        if (look.life == LAYER_SILENT && !host_is_to_leave_in_peace(session, &look)) {
             host_end_looked_at(&look);
         }
         repair_front_door(session, wire, &look, crashed, lock);

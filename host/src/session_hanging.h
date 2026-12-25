@@ -41,6 +41,12 @@ void host_describe_lateness(int is_stuck, char *text, size_t capacity);
 int host_end_starting(const launch_session *session, const cJSON *wire);
 
 /**
+ * Whether the layer last seen as look is leaving, its plugins still ending or hanging, and is to be given more time for that:
+ * as long as a run gives the one it takes the place of, counted from when this launch first asked. 0 for any other layer.
+ */
+int host_is_to_leave_in_peace(const launch_session *session, const runtime_layer_look *look);
+
+/**
  * host_end_starting once this launch released what it held, unless another window is in the session. Takes longer only
  * while a layer is leaving, which is given its time first.
  */
