@@ -17,8 +17,9 @@ typedef struct cli_word {
 } cli_word;
 
 /**
- * Runs the word of words the arguments begin with and answers its exit code. `--help` in place of a word, or right after one, prints what there is on standard output.
- * No word or one that is not there is misused, with what there is on standard error.
+ * Runs the word of words the arguments begin with and answers its exit code. `--help` in place of a word, or right after
+ * one, prints what there is on standard output. No word or one that is not there is misused, with what there is on
+ * standard error.
  *
  * @implNote A word that is not there is never repeated, nor is what follows it, since either may be a secret.
  */

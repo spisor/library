@@ -46,7 +46,7 @@ static int has_error_terminal(void) {
 
 static int is_forced(void) {
 #if defined(CLI_TERMINAL_TEST_HOOK)
-    const char *forced = getenv("SPISOR_TEST_TERMINAL_ATTACHED");
+    const char *forced = getenv("CLI_TEST_TERMINAL_ATTACHED");
     return forced != NULL && strcmp(forced, "1") == 0;
 #else
     return 0;

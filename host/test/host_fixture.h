@@ -445,7 +445,7 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
         cJSON_AddStringToObject(environment, "TERM", world->terminal);
     }
     if (world->terminal_attached) {
-        cJSON_AddStringToObject(environment, "SPISOR_TEST_TERMINAL_ATTACHED", "1");
+        cJSON_AddStringToObject(environment, "CLI_TEST_TERMINAL_ATTACHED", "1");
     }
     copy_system_variable(environment, "SystemRoot");
     copy_system_variable(environment, "ComSpec");
