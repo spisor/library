@@ -94,6 +94,10 @@ typedef struct runtime_loader_layers {
 int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime_loader_layers *layers,
                                cJSON **refusal);
 
+/** runtime_read_loader_layers by settings, those of host_id's home as its caller read them. */
+int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, const cJSON *settings,
+                                  runtime_loader_layers *layers, cJSON **refusal);
+
 /**
  * Sets layers' front door: the language of the first plugin its standard requires, else the one language the catalog
  * lists its plugins in, NULL when it lists them in none. 1, or 0 with *refusal set when that first plugin is listed in

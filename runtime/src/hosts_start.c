@@ -44,7 +44,8 @@
 /**
  * What a start resolved before it plans: its places, its identity, its settings and what it runs beside its plugins;
  * and once planned, the identity its run publishes and holds under, the loader's standard it read, NULL for none, and the
- * language of its front door, NULL for none.
+ * language of its front door, NULL for none. `settings` are read once, `doubt` saying why they may not be what the user
+ * set, NULL when they are.
  */
 typedef struct start_context {
     runtime_hosts_start_request argument;
@@ -54,6 +55,7 @@ typedef struct start_context {
     const char *portable;
     cJSON *identity;
     cJSON *settings;
+    cJSON *doubt;
     cJSON *running;
     char *run_id;
     cJSON *standard;
@@ -101,13 +103,12 @@ static cJSON *identity_of(const cJSON *registration) {
     return identity;
 }
 
-static cJSON *settings_of(const char *home, const char *portable, cJSON **refusal) {
+static cJSON *settings_of(const char *home, const char *portable, cJSON **doubt, cJSON **refusal) {
     if (!runtime_is_usable_home(home)) {
         *refusal = runtime_refusal(RUNTIME_UNUSABLE_HOME_MESSAGE, RUNTIME_UNUSABLE_HOME_FIX);
         return NULL;
     }
-    int failed = 0;
-    return runtime_read_ecosystem_settings(home, NULL, portable, &failed);
+    return runtime_ecosystem_settings_or_doubt(home, portable, doubt);
 }
 
 /** The host at the version it is registered at, the layer and every library: what the start runs beside its plugins. */
@@ -173,7 +174,8 @@ static int prepare(start_context *context, cJSON **refusal) {
     cJSON_Delete(registration);
     context->settings = context->identity == NULL
                             ? NULL
-                            : settings_of(runtime_json_text(context->identity, "home"), context->portable, refusal);
+                            : settings_of(runtime_json_text(context->identity, "home"), context->portable,
+                                          &context->doubt, refusal);
     context->running = context->settings == NULL
                            ? NULL
                            : running_of(&context->argument, runtime_json_text(context->identity, "version"));
@@ -371,9 +373,17 @@ static cJSON *planned(const start_context *context, int *reused, cJSON **refusal
  */
 static int has_required_plugins(const start_context *context, const runtime_loader_layers *layers, cJSON **refusal) {
     return !context->argument.session || context->argument.action_plugin != NULL ||
-           runtime_check_required_plugins(context->cache, context->portable, context->argument.host_id,
-                                          runtime_json_nonempty_text(layers->registration, "home"), layers->standard,
-                                          refusal);
+           runtime_check_required_plugins_by(context->settings, context->doubt, context->cache, context->portable,
+                                             context->argument.host_id,
+                                             runtime_json_nonempty_text(layers->registration, "home"),
+                                             layers->standard, refusal);
+}
+
+/** Whether plan runs every plugin the loader requires, for a session start that planned it itself; else 1. */
+static int runs_required_plugins(const start_context *context, const cJSON *plan, int reused, cJSON **refusal) {
+    return !context->argument.session || context->argument.action_plugin != NULL || reused ||
+           runtime_check_planned_plugins(cJSON_GetObjectItemCaseSensitive(plan, "plugins"), context->argument.host_id,
+                                         context->standard, refusal);
 }
 
 /** Adds language's layer item to running at the version its boot hint names, unless no hint names one; 0 out of memory. */
@@ -415,7 +425,7 @@ static int add_other_layer_items(start_context *context, const runtime_loader_la
  */
 static int identified(start_context *context, cJSON **refusal) {
     runtime_loader_layers layers;
-    if (!runtime_read_loader_layers(context->places, context->argument.host_id, &layers, refusal)) {
+    if (!runtime_read_loader_layers_by(context->places, context->argument.host_id, context->settings, &layers, refusal)) {
         return 0;
     }
     context->run_id = runtime_read_front_door(&layers, refusal) && has_required_plugins(context, &layers, refusal)
@@ -818,6 +828,7 @@ static void free_context(start_context *context) {
     cJSON_Delete(context->places);
     cJSON_Delete(context->identity);
     cJSON_Delete(context->settings);
+    cJSON_Delete(context->doubt);
     cJSON_Delete(context->running);
     spisor_memory_release(context->run_id);
     cJSON_Delete(context->standard);
@@ -856,7 +867,8 @@ cJSON *runtime_hosts_start(const runtime_hosts_start_request *request, cJSON **r
     if (is_usable_request(request, refusal) && prepare(&context, refusal) && identified(&context, refusal)) {
         int reused = 0;
         cJSON *plan = planned(&context, &reused, refusal);
-        if (plan != NULL && !layered(&context, plan, refusal)) {
+        if (plan != NULL &&
+            !(runs_required_plugins(&context, plan, reused, refusal) && layered(&context, plan, refusal))) {
             runtime_hosts_start_undo(plan);
             cJSON_Delete(plan);
             plan = NULL;
