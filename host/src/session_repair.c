@@ -432,7 +432,7 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
         done = now < runtime_repair_time(wire, language, "due") || start_beside(session, wire, layer, &look, refusal);
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
         done = now < runtime_repair_time(wire, language, "asked") || prove(session, wire, layer, joined);
-    } else if (done && is_over(session, wire, layer, &look)) {
+    } else if (done && !host_is_to_leave_in_peace(session, &look) && is_over(session, wire, layer, &look)) {
         done = host_outlives_end(session, &look) || host_note_beside_front(session, wire, layer, &look, refusal);
     }
     runtime_end_look(&look);
@@ -452,7 +452,8 @@ static int repair_beside(launch_session *session, cJSON *wire, const cJSON *laye
     }
     int done = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     int doubtful = runs(&look) || look.life == LAYER_SILENT;
-    if (done && !runtime_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled)) {
+    if (done && !runtime_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled) &&
+        !host_is_to_leave_in_peace(session, &look)) {
         done = (look.life == LAYER_SILENT && host_outlives_end(session, &look)) ||
                host_note_beside_front(session, wire, layer, &look, refusal);
     }

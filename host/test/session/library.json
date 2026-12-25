@@ -6,6 +6,11 @@
       "capability": "session.numbers",
       "revision": 1,
       "description": "session_numbers_definition_description"
+    },
+    {
+      "capability": "session.deep",
+      "revision": 1,
+      "description": "session_numbers_definition_description"
     }
   ]
 }
