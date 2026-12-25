@@ -296,6 +296,128 @@ static void lists_each_staged_kind_per_platform_and_spisor_host_as_a_host(void) 
     finish_case();
 }
 
+#define QUILL_JSON                                                                                                    \
+    "{\"id\": \"quill-loader\", \"version\": \"2.0.0\", \"label\": \"Quill\", \"commands\": [\"quill\"], "           \
+    "\"frontDoor\": \"quill-proxy\", \"libraries\": [\"runtime\"], \"pages\": \"quill-pages\"}"
+
+/** Stages the native host host_json describes into <base>/<folder> with a file of inputs; its exit code. */
+static int stage_quill(const char *folder, const char *host_json, const char *file, program *run) {
+    write_native_inputs("{}");
+    write_in(base_folder, "quill.json", host_json);
+    write_in(base_folder, "built/quill.bin", "the quill program");
+    char *directory = in_base(folder);
+    char *manifest = in_base("quill.json");
+    char *binary = in_base("built/quill.bin");
+    char *core = in_base("built/core.bin");
+    char *standard = in_base("built/standard.bin");
+    char *inputs = in_base("inputs");
+    const char *arguments[] = {"native-host", directory, manifest, binary, core, standard, file, NULL};
+    int code = run_in(STAGE_BUNDLE_PATH, arguments, inputs, run);
+    spisor_memory_release(inputs);
+    spisor_memory_release(standard);
+    spisor_memory_release(core);
+    spisor_memory_release(binary);
+    spisor_memory_release(manifest);
+    spisor_memory_release(directory);
+    return code;
+}
+
+static void expect_platform_file(const char *directory, const char *name, const char *content) {
+    char key[256];
+    per_platform(name, key, sizeof key);
+    expect_file(directory, key, content);
+}
+
+static void stages_a_native_host_as_a_program_named_by_its_id(void) {
+    start_case("native-host");
+    program run;
+    CHECK(stage_quill("quill", QUILL_JSON, "data", &run) == 0);
+    check_text(run.err, "", "nothing refused");
+    char *directory = in_base("quill");
+    char library[64];
+    expect_platform_file(directory, "quill-loader" EXECUTABLE_ENDING, "the quill program");
+    expect_platform_file(directory, "data/nested/two.txt", "two");
+    shared_library_name("weivel_core", library, sizeof library);
+    expect_platform_file(directory, library, "the core");
+    shared_library_name("weivel_standard", library, sizeof library);
+    expect_platform_file(directory, library, "the standard");
+    char expected[1024];
+    snprintf(expected, sizeof expected,
+             "{\"kind\": \"host\", \"id\": \"quill-loader\", \"version\": \"2.0.0\", \"libraryForm\": 1, "
+             "\"runtime\": \"native\", \"entry\": \"%s/quill-loader" EXECUTABLE_ENDING "\", \"label\": \"Quill\", "
+             "\"commands\": [\"quill\"], \"frontDoor\": \"quill-proxy\", \"libraries\": [\"runtime\"], "
+             "\"pages\": \"quill-pages\"}",
+             runtime_platform_key());
+    expect_manifest(directory, expected);
+    spisor_memory_release(directory);
+    program_free(&run);
+    finish_case();
+}
+
+static void expect_quill_refused(const char *label, const char *host_json, const char *file, const char *part) {
+    start_case(label);
+    program run;
+    CHECK(stage_quill("quill", host_json, file, &run) == 1);
+    expect_contains(run.err, part, label);
+    CHECK(!exists_in(base_folder, "quill") && !exists_in(base_folder, "quill.staging"));
+    program_free(&run);
+    finish_case();
+}
+
+static void refuses_a_native_host_naming_what_stage_bundle_writes_itself(void) {
+    expect_quill_refused("native-entry", "{\"id\": \"quill-loader\", \"version\": \"2.0.0\", \"label\": \"Quill\", "
+                                         "\"entry\": \"other\"}",
+                         "data", "names entry, which stage-bundle writes itself");
+    expect_quill_refused("native-form", "{\"id\": \"quill-loader\", \"version\": \"2.0.0\", \"label\": \"Quill\", "
+                                        "\"libraryForm\": 7}",
+                         "data", "names libraryForm, which stage-bundle writes itself");
+}
+
+static void refuses_a_native_host_whose_manifest_is_wrong_saying_what_to_do(void) {
+    static const char UNKNOWN[] = "{\"id\": \"quill-loader\", \"version\": \"2.0.0\", \"label\": \"Quill\", "
+                                  "\"librarys\": []}";
+    expect_quill_refused("native-unknown", UNKNOWN, "data", "names librarys, which no native host has");
+    expect_quill_refused("native-fix", UNKNOWN, "data", "take it out");
+    expect_quill_refused("native-label", "{\"id\": \"quill-loader\", \"version\": \"2.0.0\"}", "data", "label");
+    expect_quill_refused("native-id", "{\"id\": \"Quill Loader\", \"version\": \"2.0.0\", \"label\": \"Quill\"}",
+                         "data", "id is no name a catalog can list");
+    expect_quill_refused("native-twice", "{\"id\": \"quill-loader\", \"version\": \"2.0.0\", \"label\": \"a\", "
+                                         "\"label\": \"b\"}",
+                         "data", "names label twice");
+}
+
+static void refuses_a_native_host_file_that_is_outside_or_would_replace_the_program(void) {
+    expect_quill_refused("native-outside", QUILL_JSON, "../built/quill.bin", "is not a relative path");
+    start_case("native-replaces");
+    program run;
+    write_in(base_folder, "inputs/QUILL-loader" EXECUTABLE_ENDING, "another program");
+    CHECK(stage_quill("quill", QUILL_JSON, "QUILL-loader" EXECUTABLE_ENDING, &run) == 1);
+    expect_contains(run.err, "is the name of a file the bundle carries already", "the program");
+    CHECK(!exists_in(base_folder, "quill"));
+    program_free(&run);
+    finish_case();
+}
+
+static void lists_a_staged_native_host_under_its_platform_by_its_label(void) {
+    start_case("native-catalog");
+    program run;
+    CHECK(stage_quill("quill", QUILL_JSON, "data", &run) == 0);
+    program_free(&run);
+    char *directory = in_base("quill");
+    const char *directories[2] = {directory, NULL};
+    cJSON *catalog = built_catalog(directories);
+    const cJSON *item = value_at(catalog, "items/quill-loader");
+    check_text(text_at(item, "kind"), "host", "its kind");
+    check_text(text_at(item, "displayName"), "Quill", "its label");
+    char key[256];
+    per_platform("quill-loader" EXECUTABLE_ENDING, key, sizeof key);
+    CHECK(cJSON_HasObjectItem(platform_files(catalog, "quill-loader", "2.0.0"), key));
+    CHECK(cJSON_HasObjectItem(platform_files(catalog, "quill-loader", "2.0.0"), "host.json"));
+    cJSON_Delete(catalog);
+    spisor_memory_release(directory);
+    finish_case();
+}
+
 /**
  * A weivel/typescript checkout as the typescript-host script reads one: its package.json naming the Node it needs, a
  * bundler whose program word writes the two program files and prints their paths, koffi with this platform's
@@ -682,7 +804,11 @@ static void answers_2_for_a_mode_missing_an_argument(void) {
     const char *interface_item[] = {"interface", "bundle", "1.0.0", NULL};
     const char *retired[] = {"typescript-host", "bundle", "1.0.0", "checkout", "node.json", "core", "standard", NULL};
     const char *loader[] = {"loader", "bundle", NULL};
+    const char *native_host[] = {"native-host", "bundle", "host.json", "program", "core", NULL};
     program run;
+    CHECK(stage(native_host, &run) == 2);
+    expect_contains(run.err, "stage-bundle native-host", "the usage");
+    program_free(&run);
     CHECK(stage(loader, &run) == 2);
     expect_contains(run.err, "stage-bundle loader", "the usage");
     program_free(&run);
@@ -1338,6 +1464,11 @@ int main(int count, char **arguments) {
     refuses_an_interface_binary_named_as_a_library_or_no_catalog_name();
     a_refused_interface_leaves_the_bundle_staged_before_untouched();
     lists_each_staged_kind_per_platform_and_spisor_host_as_a_host();
+    stages_a_native_host_as_a_program_named_by_its_id();
+    refuses_a_native_host_naming_what_stage_bundle_writes_itself();
+    refuses_a_native_host_whose_manifest_is_wrong_saying_what_to_do();
+    refuses_a_native_host_file_that_is_outside_or_would_replace_the_program();
+    lists_a_staged_native_host_under_its_platform_by_its_label();
     stages_a_loader_from_its_standard_json_under_its_package_name_and_version();
     refuses_a_loader_whose_proxy_lacks_its_base_url_variable();
     catalog_build_refuses_a_loader_bundle_holding_more_naming_how_to_stage_it();
