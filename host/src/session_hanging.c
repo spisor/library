@@ -36,9 +36,9 @@ static double lateness_milliseconds(int is_stuck) {
 
 /** How long ago this launch first found trouble with the process that was looked at. */
 static double known_for(const launch_session *session, const char *trouble, const runtime_layer_look *look) {
-    char name[48];
+    char name[96];
     double now = runtime_clock_milliseconds();
-    snprintf(name, sizeof name, "%s %.0f", trouble, host_process_of(look));
+    snprintf(name, sizeof name, "%s %.0f %.17g", trouble, host_process_of(look), look->started);
     double met = runtime_number_or_nan(session->met, name);
     if (isnan(met)) {
         (void)cJSON_AddNumberToObject(session->met, name, now);
@@ -94,13 +94,14 @@ static int has_had_time_to_leave(const launch_session *session, const runtime_la
     return is_leaving(look) && known_for(session, "leaving", look) >= LEAVING_MILLISECONDS;
 }
 
+/** @implNote Every layer is asked, so the time of all counts from the first look and not one after the other. */
 static int is_any_still_leaving(const launch_session *session) {
     const cJSON *layer;
     int leaving = 0;
     cJSON_ArrayForEach(layer, session->layers) {
         runtime_layer_look look;
         int looked = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
-        leaving = leaving || (looked && is_leaving(&look) && !has_had_time_to_leave(session, &look));
+        leaving += looked && is_leaving(&look) && !has_had_time_to_leave(session, &look);
         runtime_end_look(&look);
     }
     return leaving;

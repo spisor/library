@@ -403,7 +403,9 @@ started again. A window waits as long for a layer another window is starting aga
 one that pauses between ends, is on trial or was given up. The front door has 10 seconds for each layer, and a launch
 refused for it names the folder of the plugins' logs. A layer that is stuck cannot notice that nobody holds it, so a
 launch that fails, is interrupted or closes ends what is still starting once no other window is in the session, with its
-record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A window opened
+record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A layer nobody
+holds has its holders name nobody and then ends its plugins; where the window closes meanwhile, it waits up to 10 seconds
+for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody. A window opened
 right after the last one closed takes up to 5 seconds more, until the front door that still runs has left.
 
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
