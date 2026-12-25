@@ -350,6 +350,11 @@ application's folder: `{paths, message, fix}`, each path under `{{home}}` or `{{
 entry names those it finds there in the loader's row, and neither moves nor reads them. Only the `install` command also
 says it on standard error.
 
+A file or folder under `{{entryRoot}}` that an installed version declared and the one installed over it does not is taken
+back through the change record, once the new entry stands; what is held open is named in the loader's row instead and is
+taken back with the next install. Outside that folder nothing is, and neither is a member of a settings file, since the
+loader's plugins record changes under the same id (`runtime/src/entry_leftovers.h`).
+
 A front door that runs inside its application, as OpenCode's does (`application.entry.runsInProcess` in the loader
 standard), is a process no session may start, replace or end. An *anchor* stands for it: the first layer of the session,
 under the loader's identity, which applies the updates, names the endpoints and is replaced as any front door is, but

@@ -69,6 +69,60 @@ static void checks_every_host_for_updates_and_updates_an_application_through_its
     finish_world(&world);
 }
 
+#define ENTRY_APPLICATION "sample"
+
+static cJSON *application_with_entry(void) {
+    return application_with_hook_entry(ENTRY_APPLICATION, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}");
+}
+
+/** The application of the loader's version before: its entry also has a command, and a hook on it. */
+static cJSON *application_with_command(void) {
+    cJSON *application = application_with_entry();
+    cJSON *entry = cJSON_GetObjectItemCaseSensitive(application, "entry");
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(entry, "files");
+    cJSON *hooks = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(files, 0), "json"), "hooks");
+    cJSON_AddItemToObject(hooks, "CommandTyped", parsed("[{\"matcher\": \"spisor:show\"}]"));
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(entry, "directories"),
+                         cJSON_CreateString("{{entryRoot}}/commands"));
+    cJSON_AddItemToArray(files, parsed("{\"path\": \"{{entryRoot}}/commands/show.md\", \"text\": \"Show it\"}"));
+    return application;
+}
+
+static void list_loader_at(host_world *world, const char *version, cJSON *application) {
+    list_loader(&world->base, LOADER_ID, version, application, "[]", 0, "[\"" BACKGROUND_ID "\"]");
+    write_catalog(&world->base);
+}
+
+static void an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_longer_has(void) {
+    static const char command[] = "entries/" LOADER_ID "/commands/show.md";
+    static const char hooks[] = "entries/" LOADER_ID "/hooks/hooks.json";
+    host_world world;
+    start_world_at(&world, "lifecycle", "shrunk-entry");
+    list_launch_catalog(&world, "[]", 0);
+    cJSON_DeleteItemFromObjectCaseSensitive(catalog_item(&world.base, LOADER_ID, "host", "native", "1.0.0"), "application");
+    list_loader_at(&world, "1.0.0", application_with_command());
+    char *homes = runtime_joined(world.base.user, "homes");
+    CHECK(spisor_make_directories(homes) == SPISOR_OK);
+    spisor_memory_release(homes);
+    const char *choice[] = {"--application", ENTRY_APPLICATION "=fake", NULL};
+    CHECK(world_install(&world, choice, NULL) == 0);
+    char *before = text_in(world.base.state, hooks);
+    CHECK(exists_in(world.base.state, command) && before != NULL && strstr(before, "CommandTyped") != NULL);
+    spisor_memory_release(before);
+    cJSON_DeleteItemFromObjectCaseSensitive(catalog_item(&world.base, LOADER_ID, "host", "native", "1.1.0"), "application");
+    list_loader_at(&world, "1.1.0", application_with_entry());
+    program run;
+    const char *arguments[] = {"update", NULL};
+    CHECK(run_command(&world, &run, arguments) == 0);
+    CHECK(!exists_in(world.base.state, "entries/" LOADER_ID "/commands"));
+    char *after = text_in(world.base.state, hooks);
+    CHECK(after != NULL && strstr(after, "session-start") != NULL && strstr(after, "CommandTyped") == NULL);
+    spisor_memory_release(after);
+    program_free(&run);
+    finish_world(&world);
+}
+
 static void removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs(void) {
     host_world world;
     install_launch_world(&world, "lifecycle", "remove", 0);
@@ -169,6 +223,7 @@ int main(void) {
     guard_user_path(&guard);
     reports_every_registered_host_and_what_the_cache_holds();
     checks_every_host_for_updates_and_updates_an_application_through_its_recorded_method();
+    an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_longer_has();
     removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs();
     reports_a_marker_that_records_no_sizes_and_update_repairs_it();
     mends_a_registration_whose_home_is_none();

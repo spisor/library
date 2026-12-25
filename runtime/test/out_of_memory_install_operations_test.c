@@ -197,6 +197,26 @@ static spisor_status run_entry(void) {
     return last_status;
 }
 
+/** The loader's entry written with a command, which the entry declared from now on no longer holds. */
+static void prepare_shrunk_entry(void) {
+    prepare_entry();
+    cJSON *before = application_with_hook_entry("sample", "sample-binary", "{}");
+    cJSON *entry = cJSON_GetObjectItemCaseSensitive(before, "entry");
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(entry, "directories"),
+                         cJSON_CreateString("{{entryRoot}}/commands"));
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(entry, "files"),
+                         parsed("{\"path\": \"{{entryRoot}}/commands/show.md\", \"text\": \"Show it\"}"));
+    char *text = cJSON_PrintUnformatted(before);
+    spisor_value_release(&application);
+    CHECK(value_of_text(text, &application));
+    cJSON_free(text);
+    cJSON_Delete(before);
+    CHECK(run_entry() == SPISOR_OK);
+    CHECK(exists_in(base.state, "entries/" ENTRY_LOADER "/commands/show.md"));
+    spisor_value_release(&application);
+    declare_hook_entry();
+}
+
 static int is_tree(const char *tree, size_t length, const char *expected, size_t expected_length) {
     return tree != NULL && expected != NULL && length == expected_length && memcmp(tree, expected, length) == 0;
 }
@@ -218,6 +238,24 @@ static int entry_left_nothing_unless_written(void) {
         fprintf(stderr, "entry: an answer of %d left something it wrote\n", (int)last_status);
     }
     return kept;
+}
+
+/** Whether the next entry written finishes what one that did not answer OK left, so nothing stays for good. */
+static int next_entry_leaves_what_a_clean_run_does(void) {
+    if (last_status == SPISOR_OK) {
+        return 1;
+    }
+    spisor_status stopped = last_status;
+    spisor_status next = run_entry();
+    size_t length = 0;
+    char *tree = base_snapshot(&length);
+    int finished = next == SPISOR_OK && is_tree(tree, length, clean_tree, clean_tree_length);
+    spisor_memory_release(tree);
+    if (!finished) {
+        fprintf(stderr, "entry shrunk: the entry after an answer of %d answered %d and left another tree\n", (int)stopped,
+                (int)next);
+    }
+    return finished;
 }
 
 /** The catalog's claude loader installed through the ecosystem, claude found on PATH or installed through fake. */
@@ -1760,6 +1798,8 @@ int main(int argc, char **argv) {
                                          entry_left_nothing_unless_written};
     static const operation_case refused_entry = {"entry refused", prepare_refused_entry, run_entry,
                                                  entry_left_nothing_unless_written};
+    static const operation_case shrunk_entry = {"entry shrunk", prepare_shrunk_entry, run_entry,
+                                                next_entry_leaves_what_a_clean_run_does};
     static const operation_case update = {"application", prepare_fake_application, run_update, NULL};
     static const operation_case path_update = {"application on path", prepare_path_application, run_update, NULL};
     static const operation_case found = {"runtime", prepare_runtime, run_runtime, acquired_nothing};
@@ -1809,11 +1849,15 @@ int main(int argc, char **argv) {
     spisor_json_use_library_allocator();
     download_allow_plain_http(1);
     install = runtime_install_definition_of();
-    if (is_selected(only, entry.label) && strcmp(only, refused_entry.label) != 0) {
+    if (is_selected(only, entry.label) && strcmp(only, refused_entry.label) != 0 &&
+        strcmp(only, shrunk_entry.label) != 0) {
         every_failure_of(&entry, SPISOR_OK, first == 0 ? 1 : first, last);
     }
     if (is_selected(only, refused_entry.label)) {
         every_failure_of(&refused_entry, SPISOR_REFUSED, first == 0 ? 1 : first, last);
+    }
+    if (is_selected(only, shrunk_entry.label)) {
+        every_failure_of(&shrunk_entry, SPISOR_OK, first == 0 ? 1 : first, last);
     }
     if (is_selected(only, update.label) && strcmp(only, path_update.label) != 0) {
         every_failure_of(&update, SPISOR_OK, first == 0 ? 1 : first, last);
