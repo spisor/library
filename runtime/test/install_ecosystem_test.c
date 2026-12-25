@@ -326,6 +326,16 @@ static void expect_hint(const install_base *base, const char *host, const char *
     cJSON_Delete(hint);
 }
 
+/** fixture-one-host boots at host_version, with runtime at runtime_version and the other library as list_foundation has it. */
+static void expect_fixture_host(const install_base *base, const char *runtime_version, const char *host_version,
+                                const char *label) {
+    char expected[256];
+    snprintf(expected, sizeof expected,
+             "{\"libraries\":{\"runtime\":\"%s\",\"forebay-library\":\"0.1.2\"},\"host\":\"%s\"}", runtime_version,
+             host_version);
+    expect_hint(base, "fixture-one-host", expected, label);
+}
+
 #define OLD_HOST_HINT "{\"libraries\":{\"runtime\":\"0.1.0\"},\"host\":\"1.0.0\"}"
 #define NEW_HOST_HINT "{\"libraries\":{\"runtime\":\"0.2.0\"},\"host\":\"1.1.0\"}"
 
@@ -402,7 +412,6 @@ static void list_at_form(const install_base *base, const char *id, const char *v
 }
 
 #define FIXTURE_HOST_JSON "\"entry\": \"program\", \"runtime\": \"native\"}"
-#define FIXTURE_HOST_HINT "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}"
 
 static void list_fixture_host(install_base *base, const char *version, int form) {
     list_language_host(base, "fixture-one", "native", version, "{" FIXTURE_HOST_JSON);
@@ -425,7 +434,7 @@ static void expect_mixed_set_stays_out(install_base *base, const char *said, con
         check_failures++;
     }
     expect_hint(base, "spisor-host", OLD_HOST_HINT, label);
-    expect_hint(base, "fixture-one-host", FIXTURE_HOST_HINT, label);
+    expect_fixture_host(base, "0.1.0", "1.0.0", label);
     expect_starter(base, "stub", label);
     cJSON_free(unavailable);
     cJSON_Delete(report);
@@ -460,16 +469,26 @@ static void keeps_a_library_and_a_host_of_two_forms_out_of_use(void) {
     finish_install_base(&base);
 }
 
+static void unlist_the_other_library(install_base *base) {
+    cJSON *item = base->items->child;
+    while (item != NULL) {
+        cJSON *next = item->next;
+        if (strcmp(text_at(item, "kind"), "library") == 0 && strcmp(item->string, "runtime") != 0) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(base->items, item));
+        }
+        item = next;
+    }
+}
+
 /** `catalog build` leaves a library of another form out, so this is what a catalog built while one lags lists. */
 static void keeps_a_newer_set_out_of_use_beside_a_library_listed_no_more(void) {
     install_base base;
     start_installed(&base, "forms-unlisted");
-    cJSON_DeleteItemFromObjectCaseSensitive(base.items, "forebay-library");
+    unlist_the_other_library(&base);
     list_library(&base, "runtime", "0.2.0");
     list_at_form(&base, "runtime", "0.2.0", 2);
     list_fixture_host(&base, "2.0.0", 2);
-    expect_mixed_set_stays_out(&base, "fixture-one-host 2.0.0 cannot load forebay-library 0.1.2",
-                               "a library listed no more");
+    expect_mixed_set_stays_out(&base, "fixture-one-host 2.0.0 cannot load", "a library listed no more");
     finish_install_base(&base);
 }
 
@@ -553,15 +572,11 @@ static void reads_the_form_of_an_installed_host_the_catalog_lists_no_more(void) 
     install_base base;
     pin_an_unlisted_host(&base, "unlisted-form", "{\"libraryForm\": 1, " FIXTURE_HOST_JSON);
     cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a pinned host of this form"));
-    expect_hint(&base, "fixture-one-host",
-                "{\"libraries\":{\"runtime\":\"0.2.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"0.9.0\"}",
-                "a pinned host of this form");
+    expect_fixture_host(&base, "0.2.0", "0.9.0", "a pinned host of this form");
     finish_install_base(&base);
     pin_an_unlisted_host(&base, "unlisted-before", "{" FIXTURE_HOST_JSON);
     cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a pinned host of before"));
-    expect_hint(&base, "fixture-one-host",
-                "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"0.9.0\"}",
-                "a pinned host of before");
+    expect_fixture_host(&base, "0.1.0", "0.9.0", "a pinned host of before");
     finish_install_base(&base);
 }
 
@@ -591,9 +606,7 @@ static void has_every_host_boot_the_new_set_and_keeps_the_old_one(void) {
     write_catalog(&base);
     cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a catalog without the language's host"));
     expect_hint(&base, "spisor-host", NEW_HOST_HINT, "spisor-host");
-    expect_hint(&base, "fixture-one-host",
-                "{\"libraries\":{\"runtime\":\"0.2.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}",
-                "a host the catalog does not list");
+    expect_fixture_host(&base, "0.2.0", "1.0.0", "a host the catalog does not list");
     snprintf(library, sizeof library, "libraries/runtime/0.1.0/%s/library.bin", runtime_platform_key());
     CHECK(exists_in(base.cache, library) && exists_in(base.cache, "bundles/spisor-host/1.0.0/host.json"));
     finish_install_base(&base);
@@ -614,9 +627,7 @@ static void keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored(vo
     cJSON_free(unavailable);
     cJSON_Delete(report);
     expect_hint(&base, "spisor-host", OLD_HOST_HINT, "spisor-host stays");
-    expect_hint(&base, "fixture-one-host",
-                "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}",
-                "the language's host stays");
+    expect_fixture_host(&base, "0.1.0", "1.0.0", "the language's host stays");
     finish_install_base(&base);
 }
 

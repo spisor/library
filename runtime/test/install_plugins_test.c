@@ -11,8 +11,8 @@
 #include "runtime/ui.h"
 #include "tree_snapshot.h"
 
-#define CLAUDE "claude-loader"
-#define CODEX "codex-loader"
+#define AMBER "amber-loader"
+#define BIRCH "birch-loader"
 
 /**
  * What one install.plugins call answered: `detail` the refusal, or why the first unavailable item is, and its answer as
@@ -57,13 +57,13 @@ static void prepare_world(install_base *base, const char *label) {
     list_plugin(base, "wanted", "1.0.0", "fixture-one");
     list_plugin(base, "other", "2.0.0", "fixture-two");
     list_language_host(base, "fixture-two", "native", "1.0.0", "{\"entry\": \"program\", \"runtime\": \"native\"}");
-    list_loader(base, CLAUDE, "1.0.0", application_json("claude", "claude-binary", "{}"), "[]", 0, "[]");
-    list_loader(base, CODEX, "1.0.0", application_json("codex", "codex-binary", "{}"), "[]", 0, "[]");
+    list_loader(base, AMBER, "1.0.0", application_json("amber", "amber-binary", "{}"), "[]", 0, "[]");
+    list_loader(base, BIRCH, "1.0.0", application_json("birch", "birch-binary", "{}"), "[]", 0, "[]");
     write_catalog(base);
-    place_binary(base, "claude-binary");
-    place_binary(base, "codex-binary");
-    make_application_home(base, "claude");
-    make_application_home(base, "codex");
+    place_binary(base, "amber-binary");
+    place_binary(base, "birch-binary");
+    make_application_home(base, "amber");
+    make_application_home(base, "birch");
     cJSON *report = expect_report(install_with(base, "{\"defaults\": [\"announcer\"]}", NULL), "the ecosystem");
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(report, "loaders")) == 2);
     cJSON_Delete(report);
@@ -225,51 +225,51 @@ static void expect_same_text(char *before, char *after, const char *label) {
 static void a_rows_plugin_becomes_enabled_for_the_loader_and_its_next_session_lists_it(void) {
     install_base base;
     prepare_world(&base, "row");
-    char *claude_home = loader_home(&base, "claude");
-    char *codex_home = loader_home(&base, "codex");
+    char *amber_home = loader_home(&base, "amber");
+    char *birch_home = loader_home(&base, "birch");
     char *own_home = runtime_joined(base.state, "home/spisor-host");
-    char *codex_before = host_snapshot(&base, CODEX, codex_home);
+    char *birch_before = host_snapshot(&base, BIRCH, birch_home);
     char *own_before = host_snapshot(&base, "spisor-host", own_home);
     char *portable_before = tree_snapshot(base.portable, NULL);
-    expect_session_plugins(&base, CLAUDE, "[\"announcer\"]", "claude's session before");
-    plugins_result result = install_one(&base, CLAUDE, "wanted");
+    expect_session_plugins(&base, AMBER, "[\"announcer\"]", "amber's session before");
+    plugins_result result = install_one(&base, AMBER, "wanted");
     expect_answered(&result, "a row's install");
     expect_json(result.answer,
                 "{\"installed\": [\"wanted\"], \"unavailable\": [], \"cached\": [], \"enabled\": [\"wanted\"], "
                 "\"javascript\": false}",
                 "a row's install answer");
-    expect_enabled_in(claude_home, "wanted", 1, "claude's settings");
-    expect_session_plugins(&base, CLAUDE, "[\"announcer\", \"wanted\"]", "claude's next session");
-    expect_session_plugins(&base, CODEX, "[\"announcer\"]", "codex's session");
+    expect_enabled_in(amber_home, "wanted", 1, "amber's settings");
+    expect_session_plugins(&base, AMBER, "[\"announcer\", \"wanted\"]", "amber's next session");
+    expect_session_plugins(&base, BIRCH, "[\"announcer\"]", "birch's session");
     expect_session_plugins(&base, NULL, "[\"announcer\"]", "spisor-host's session");
-    cJSON *references = json_in(base.state, "bundles/" CLAUDE ".json");
-    expect_json(value_at(references, "run/wanted"), "\"1.0.0\"", "claude's reference to wanted");
-    expect_same_text(codex_before, host_snapshot(&base, CODEX, codex_home), "codex-loader");
+    cJSON *references = json_in(base.state, "bundles/" AMBER ".json");
+    expect_json(value_at(references, "run/wanted"), "\"1.0.0\"", "amber's reference to wanted");
+    expect_same_text(birch_before, host_snapshot(&base, BIRCH, birch_home), "birch-loader");
     expect_same_text(own_before, host_snapshot(&base, "spisor-host", own_home), "spisor-host's settings");
     expect_same_text(portable_before, tree_snapshot(base.portable, NULL), "the portable place");
     cJSON_Delete(references);
     cJSON_Delete(result.answer);
     spisor_memory_release(own_home);
-    spisor_memory_release(codex_home);
-    spisor_memory_release(claude_home);
+    spisor_memory_release(birch_home);
+    spisor_memory_release(amber_home);
     finish_install_base(&base);
 }
 
 static void no_host_installs_for_spisor_host_alone(void) {
     install_base base;
     prepare_world(&base, "own");
-    char *claude_home = loader_home(&base, "claude");
+    char *amber_home = loader_home(&base, "amber");
     char *own_home = runtime_joined(base.state, "home/spisor-host");
-    char *claude_before = host_snapshot(&base, CLAUDE, claude_home);
+    char *amber_before = host_snapshot(&base, AMBER, amber_home);
     plugins_result result = install_one(&base, NULL, "wanted");
     expect_answered(&result, "spisor-host's install");
     expect_enabled_in(own_home, "wanted", 1, "spisor-host's settings");
     expect_session_plugins(&base, NULL, "[\"announcer\", \"wanted\"]", "spisor-host's next session");
-    expect_session_plugins(&base, CLAUDE, "[\"announcer\"]", "claude's session");
-    expect_same_text(claude_before, host_snapshot(&base, CLAUDE, claude_home), "claude-loader");
+    expect_session_plugins(&base, AMBER, "[\"announcer\"]", "amber's session");
+    expect_same_text(amber_before, host_snapshot(&base, AMBER, amber_home), "amber-loader");
     cJSON_Delete(result.answer);
     spisor_memory_release(own_home);
-    spisor_memory_release(claude_home);
+    spisor_memory_release(amber_home);
     finish_install_base(&base);
 }
 
@@ -277,7 +277,7 @@ static void installs_and_hints_the_language_host_a_plugin_needs_only_while_it_ha
     install_base base;
     prepare_world(&base, "language-host");
     CHECK(!has_hint(base.cache, "fixture-two-host"));
-    plugins_result first = install_one(&base, CLAUDE, "other");
+    plugins_result first = install_one(&base, AMBER, "other");
     expect_answered(&first, "the first install");
     expect_json(value_at(first.answer, "installed"), "[\"other\", \"fixture-two-host\"]", "the first install");
     expect_json(value_at(first.answer, "unavailable"), "[]", "the first install's unavailable");
@@ -291,9 +291,9 @@ static void installs_and_hints_the_language_host_a_plugin_needs_only_while_it_ha
     check_text(cJSON_GetStringValue(value_at(set, "items/fixture-two-host/version")), "1.0.0",
                "the set holds the host");
     cJSON_Delete(set);
-    expect_session_plugins(&base, CLAUDE, "[\"announcer\", \"other\"]", "claude's next session");
+    expect_session_plugins(&base, AMBER, "[\"announcer\", \"other\"]", "amber's next session");
     char *hint_before = hint_text_of(base.cache, "fixture-two-host");
-    plugins_result second = install_one(&base, CLAUDE, "other");
+    plugins_result second = install_one(&base, AMBER, "other");
     expect_answered(&second, "the second install");
     expect_json(second.answer,
                 "{\"installed\": [], \"unavailable\": [], \"cached\": [\"other@2.0.0\"], \"enabled\": [], "
@@ -315,13 +315,13 @@ static void a_language_s_first_host_of_another_form_is_never_put_beside_the_inst
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, "1.0.0"),
                                             RUNTIME_LIBRARY_FORM_MEMBER);
     write_catalog(&base);
-    plugins_result result = install_one(&base, CLAUDE, "other");
+    plugins_result result = install_one(&base, AMBER, "other");
     expect_answered(&result, "a host stating no form");
     CHECK(strstr(result.detail, "fixture-two-host 1.0.0 cannot load runtime 0.1.0") != NULL &&
           strstr(result.detail, "runs on unchanged") != NULL);
     expect_json(value_at(result.answer, "enabled"), "[]", "nothing is enabled");
     CHECK(!has_hint(base.cache, "fixture-two-host"));
-    expect_session_plugins(&base, CLAUDE, "[\"announcer\"]", "claude's next session");
+    expect_session_plugins(&base, AMBER, "[\"announcer\"]", "amber's next session");
     cJSON_Delete(result.answer);
     finish_install_base(&base);
 }
@@ -332,35 +332,35 @@ static void a_plugin_that_cannot_install_is_reported_and_never_enabled(void) {
     prepare_world(&base, "foreign");
     list_foreign_plugin(&base, "rival", "1.0.0");
     write_catalog(&base);
-    char *claude_home = loader_home(&base, "claude");
-    plugins_result result = install_plugins_for(&base, CLAUDE, plugins, 2);
+    char *amber_home = loader_home(&base, "amber");
+    plugins_result result = install_plugins_for(&base, AMBER, plugins, 2);
     expect_answered(&result, "an install beside a foreign plugin");
     expect_json(value_at(result.answer, "installed"), "[\"wanted\"]", "the foreign install's installed");
     expect_json(value_at(result.answer, "unavailable"), "[\"rival\"]", "the foreign install's unavailable");
     expect_json(value_at(result.answer, "enabled"), "[\"wanted\"]", "the foreign install's enabled");
-    expect_enabled_in(claude_home, "wanted", 1, "claude's settings");
-    expect_enabled_in(claude_home, "rival", 0, "claude's settings");
+    expect_enabled_in(amber_home, "wanted", 1, "amber's settings");
+    expect_enabled_in(amber_home, "rival", 0, "amber's settings");
     cJSON_Delete(result.answer);
-    spisor_memory_release(claude_home);
+    spisor_memory_release(amber_home);
     finish_install_base(&base);
 }
 
 static void nothing_is_added_to_a_set_whose_runtime_the_cache_lacks(void) {
     install_base base;
     prepare_world(&base, "stale-runtime");
-    char *claude_home = loader_home(&base, "claude");
+    char *amber_home = loader_home(&base, "amber");
     char *runtime = runtime_joined(base.cache, "libraries/runtime");
     CHECK(runtime_remove_tree(runtime) == SPISOR_OK);
-    plugins_result result = install_one(&base, CLAUDE, "other");
+    plugins_result result = install_one(&base, AMBER, "other");
     expect_answered(&result, "an install over a stale runtime");
     expect_json(value_at(result.answer, "unavailable"), "[\"runtime\",\"spisor-host\"]",
                 "the stale install's unavailable");
     expect_json(value_at(result.answer, "enabled"), "[]", "the stale install's enabled");
     CHECK(!has_hint(base.cache, "fixture-two-host"));
-    expect_enabled_in(claude_home, "other", 0, "claude's settings");
+    expect_enabled_in(amber_home, "other", 0, "amber's settings");
     cJSON_Delete(result.answer);
     spisor_memory_release(runtime);
-    spisor_memory_release(claude_home);
+    spisor_memory_release(amber_home);
     finish_install_base(&base);
 }
 
@@ -391,8 +391,8 @@ static void refuses_a_plugin_no_catalog_lists_having_written_nothing(void) {
     static const char *const no_plugin[1] = {"forebay-library"};
     install_base base;
     prepare_world(&base, "unlisted");
-    expect_refused_having_written_nothing(&base, CLAUDE, unlisted, 2, "ghost", "an unlisted plugin");
-    expect_refused_having_written_nothing(&base, CLAUDE, no_plugin, 1, "forebay-library", "an item that is no plugin");
+    expect_refused_having_written_nothing(&base, AMBER, unlisted, 2, "ghost", "an unlisted plugin");
+    expect_refused_having_written_nothing(&base, AMBER, no_plugin, 1, "forebay-library", "an item that is no plugin");
     finish_install_base(&base);
 }
 
@@ -402,7 +402,7 @@ static void refuses_a_plugin_whose_language_no_catalog_hosts_having_written_noth
     prepare_world(&base, "unhosted");
     list_plugin(&base, "stranger", "1.0.0", "fixture-three");
     write_catalog(&base);
-    expect_refused_having_written_nothing(&base, CLAUDE, unhosted, 1, "fixture-three", "an unhosted language");
+    expect_refused_having_written_nothing(&base, AMBER, unhosted, 1, "fixture-three", "an unhosted language");
     finish_install_base(&base);
 }
 
@@ -419,14 +419,14 @@ static void answers_malformed_for_no_plugins_a_host_that_is_no_host_id_or_a_rela
     static const char *const blank[1] = {NULL};
     install_base base;
     prepare_world(&base, "malformed");
-    CHECK(install_plugins_for(&base, CLAUDE, wanted, 0).status == SPISOR_MALFORMED);
-    CHECK(install_plugins_for(&base, CLAUDE, NULL, 1).status == SPISOR_MALFORMED);
-    CHECK(install_plugins_for(&base, CLAUDE, blank, 1).status == SPISOR_MALFORMED);
+    CHECK(install_plugins_for(&base, AMBER, wanted, 0).status == SPISOR_MALFORMED);
+    CHECK(install_plugins_for(&base, AMBER, NULL, 1).status == SPISOR_MALFORMED);
+    CHECK(install_plugins_for(&base, AMBER, blank, 1).status == SPISOR_MALFORMED);
     CHECK(install_plugins_for(&base, "no/host", wanted, 1).status == SPISOR_MALFORMED);
     char relative[] = "relative/state";
     char *state = base.state;
     base.state = relative;
-    CHECK(install_plugins_for(&base, CLAUDE, wanted, 1).status == SPISOR_MALFORMED);
+    CHECK(install_plugins_for(&base, AMBER, wanted, 1).status == SPISOR_MALFORMED);
     base.state = state;
     finish_install_base(&base);
 }
