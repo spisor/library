@@ -5,8 +5,7 @@
 
 /**
  * Whether the run may install from its catalog, asked before it stores anything: 0 with *refusal set when the catalog
- * lists a version that is installed with other files, or a spisor-host that cannot read what this one records, or a
- * library and a program loading it of two library forms (library_form.h) at the versions this run would use, or while
+ * lists a version that is installed with other files, or a spisor-host that cannot read what this one records, or while
  * something runs that boots a host or library this run would replace, or with it NULL when memory runs out.
  *
  * @implNote Processes of one state share its records, and no version reads what an older one wrote, so a set is only

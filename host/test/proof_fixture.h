@@ -155,7 +155,7 @@ static inline char *write_proof_language_host(const host_world *world) {
 /** forebay-library's directory, which every language host is hinted with, a version and no binary. */
 static inline char *write_proof_forebay_library(const host_world *world) {
     char *directory = runtime_joined(world->base.root, "inputs/forebay-library");
-    write_in(directory, "package.json", "{\"version\": \"0.1.0\", \"libraryForm\": 1}");
+    write_in(directory, "library.json", "{\"version\": \"0.1.0\", \"libraryForm\": 1}");
     return directory;
 }
 

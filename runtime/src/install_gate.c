@@ -9,12 +9,9 @@
 #include "catalog_semver.h"
 #include "text_builder.h"
 #include "file_times.h"
-#include "hosts_layers.h"
 #include "install_in_use.h"
-#include "interface_choice.h"
 #include "json_members.h"
 #include "json_service.h"
-#include "library_form.h"
 #include "registry.h"
 #include "run_records.h"
 
@@ -142,86 +139,10 @@ static int records_as_this_does(const runtime_install_run *run, cJSON **refusal)
     return 0;
 }
 
-/** A library, or a program that loads every one, at the version this run would use; `form` 0 when it states none. */
-typedef struct formed_item {
-    const char *id;
-    const char *version;
-    double form;
-} formed_item;
-
-static double form_in(const cJSON *manifest) {
-    const cJSON *form = member(manifest, RUNTIME_LIBRARY_FORM_MEMBER);
-    return cJSON_IsNumber(form) ? form->valuedouble : 0;
-}
-
-/**
- * Reads item as this run would use it, a pinned bundle the catalog lists no more from the disk, since an install keeps
- * it. `version` is NULL for what is not there to be used. 0 only when memory ran out.
- */
-static int read_formed_item(const runtime_install_run *run, const cJSON *item, formed_item *formed) {
-    int out_of_memory = 0;
-    const char *version = version_to_be(run, item->string);
-    const cJSON *listed = version == NULL ? NULL : member(member(item, "versions"), version);
-    cJSON *installed = NULL;
-    if (version != NULL && listed == NULL) {
-        installed = runtime_loader_standard(run->cache, item->string, version, &out_of_memory);
-    }
-    formed->id = item->string;
-    formed->version = listed != NULL || installed != NULL ? version : NULL;
-    formed->form = form_in(listed != NULL ? listed : installed);
-    cJSON_Delete(installed);
-    return !out_of_memory;
-}
-
-static cJSON *forms_refusal(const formed_item *program, const formed_item *library) {
-    const char *parts[8] = {program->id, " ", program->version, " cannot load ", library->id, " ", library->version,
-                            ", since they are built for two forms of a library"};
-    return spisor_refusal_json(parts, 8, "remove the pin that keeps one of them at an older version, or pin both to "
-                                         "versions released together");
-}
-
-/** Whether program can load every library the catalog lists, each at the version this run would use. */
-static int loads_every_library(const runtime_install_run *run, const formed_item *program, cJSON **refusal) {
-    const cJSON *item;
-    cJSON_ArrayForEach(item, member(run->catalog, "items")) {
-        if (strcmp(runtime_json_text(item, "kind"), "library") != 0) {
-            continue;
-        }
-        formed_item library;
-        if (!read_formed_item(run, item, &library)) {
-            return 0;
-        }
-        if (library.version != NULL && (library.form == 0 || library.form != program->form)) {
-            *refusal = forms_refusal(program, &library);
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/** Whether every language host, and the interface this install has, can load the libraries it would find. */
-static int loads_what_it_finds(const runtime_install_run *run, cJSON **refusal) {
-    runtime_interface_choice chosen = runtime_choose_interface(run->values, run->catalog);
-    const cJSON *item;
-    int loads = chosen.kind != RUNTIME_INTERFACE_OUT_OF_MEMORY;
-    cJSON_ArrayForEach(item, member(run->catalog, "items")) {
-        int is_program = strcmp(runtime_json_text(item, "kind"), "language-host") == 0 ||
-                         (chosen.kind == RUNTIME_INTERFACE_CHOSEN && strcmp(item->string, chosen.id) == 0);
-        formed_item program;
-        if (loads && is_program) {
-            loads = read_formed_item(run, item, &program) &&
-                    (program.version == NULL || loads_every_library(run, &program, refusal));
-        }
-    }
-    runtime_free_interface_choice(&chosen);
-    return loads;
-}
-
 int runtime_may_install(const runtime_install_run *run, cJSON **refusal) {
     int out_of_memory = 0;
     *refusal = NULL;
-    if (!records_as_this_does(run, refusal) || !is_catalog_as_installed(run, refusal) ||
-        !loads_what_it_finds(run, refusal)) {
+    if (!records_as_this_does(run, refusal) || !is_catalog_as_installed(run, refusal)) {
         return 0;
     }
     cJSON *set = runtime_read_active_set(run->cache, &out_of_memory);

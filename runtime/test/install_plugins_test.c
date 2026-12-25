@@ -14,7 +14,10 @@
 #define CLAUDE "claude-loader"
 #define CODEX "codex-loader"
 
-/** What one install.plugins call answered, its answer as {installed, cached, unavailable, enabled, javascript}. */
+/**
+ * What one install.plugins call answered: `detail` the refusal, or why the first unavailable item is, and its answer as
+ * {installed, cached, unavailable, enabled, javascript}.
+ */
 typedef struct plugins_result {
     spisor_status status;
     char detail[2048];
@@ -109,7 +112,8 @@ static plugins_result install_plugins_for(const install_base *base, const char *
     argument.plugins = plugins;
     argument.plugin_count = count;
     result.status = install->plugins(install->context, &argument, &answer, &refusal);
-    snprintf(result.detail, sizeof result.detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
+    const char *told = answer.unavailable_count > 0 ? answer.unavailable[0].detail : refusal.detail;
+    snprintf(result.detail, sizeof result.detail, "%s", told == NULL ? "" : told);
     result.answer = result.status == SPISOR_OK ? answer_json(&answer) : NULL;
     install->release_plugins_answer(install->context, &answer);
     install->release_refusal(install->context, &refusal);
@@ -303,6 +307,25 @@ static void installs_and_hints_the_language_host_a_plugin_needs_only_while_it_ha
     finish_install_base(&base);
 }
 
+static void a_language_s_first_host_of_another_form_is_never_put_beside_the_installed_libraries(void) {
+    install_base base;
+    prepare_world(&base, "unfit-host");
+    cJSON *versions = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(base.items, "fixture-two-host"), "versions");
+    cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, "1.0.0"),
+                                            RUNTIME_LIBRARY_FORM_MEMBER);
+    write_catalog(&base);
+    plugins_result result = install_one(&base, CLAUDE, "other");
+    expect_answered(&result, "a host stating no form");
+    CHECK(strstr(result.detail, "fixture-two-host 1.0.0 cannot load runtime 0.1.0") != NULL &&
+          strstr(result.detail, "runs on unchanged") != NULL);
+    expect_json(value_at(result.answer, "enabled"), "[]", "nothing is enabled");
+    CHECK(!has_hint(base.cache, "fixture-two-host"));
+    expect_session_plugins(&base, CLAUDE, "[\"announcer\"]", "claude's next session");
+    cJSON_Delete(result.answer);
+    finish_install_base(&base);
+}
+
 static void a_plugin_that_cannot_install_is_reported_and_never_enabled(void) {
     static const char *const plugins[2] = {"wanted", "rival"};
     install_base base;
@@ -414,6 +437,7 @@ int main(void) {
     a_rows_plugin_becomes_enabled_for_the_loader_and_its_next_session_lists_it();
     no_host_installs_for_spisor_host_alone();
     installs_and_hints_the_language_host_a_plugin_needs_only_while_it_has_none();
+    a_language_s_first_host_of_another_form_is_never_put_beside_the_installed_libraries();
     a_plugin_that_cannot_install_is_reported_and_never_enabled();
     nothing_is_added_to_a_set_whose_runtime_the_cache_lacks();
     refuses_a_plugin_no_catalog_lists_having_written_nothing();

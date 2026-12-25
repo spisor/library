@@ -1246,11 +1246,13 @@ run after it is refused, to be started again.
 
 **A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that says
 how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json` of a
-language host and of an interface state it as `libraryForm`, and a catalog lists it at each version. An install is refused
-before anything is stored when a library, at the version this install would use, states none or another one than a
-language host or the chosen interface, as a pin to an older version can bring about, and the installed set runs on.
-`catalog build` leaves out every version of another form than its own and names it on stderr, so a spisor-host that does
-not know the number finds no mixed set in a catalog either.
+language host and of an interface state it as `libraryForm`, and a catalog lists it at each version. Right before a set
+would come into use, by an install or because a plugin brings the first host of its language, each host it would start is
+compared with the libraries it boots: one stating none, or another number, keeps the whole set out of use, and what is
+installed runs on unchanged, its spisor-boot too. What the catalog lists and nobody uses is not compared, and a version it
+lists no more is read from its manifest on the disk. The versions fetched by then stay beside the installed ones, so that
+the next install fetches none of them again, until a newer one is there and the sweep takes them. `catalog build` leaves
+out every version of another form than its own and names it on stderr.
 
 **Whoever pinned a language host before this number existed takes the pin out** (`plugins.<language>-host.pin`), then
 runs `spisor-host update` again. A spisor-host before 0.7.0 keeps the pinned one beside the new libraries, which it

@@ -35,7 +35,7 @@ static char *bundled_plugin(const char *id, const char *version, const char *ext
 
 static char *library_directory(void) {
     char *directory = in_base("library");
-    write_in(directory, "package.json", "{\"version\": \"2.16.3\", \"libraryForm\": 1}");
+    write_in(directory, "library.json", "{\"version\": \"2.16.3\", \"libraryForm\": 1}");
     write_in(directory, "lib/native.node", "native bytes");
     return directory;
 }

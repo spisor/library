@@ -582,21 +582,12 @@ int host_read_host_directory(catalog_inputs *inputs, const char *directory, cons
 int host_read_library_directory(catalog_inputs *inputs, const char *id, const char *directory, const char *platform,
                                 cJSON **refusal) {
     char *root = absolute(directory);
-    char *library = root == NULL ? NULL : runtime_joined(root, "library.json");
-    char *package = root == NULL ? NULL : runtime_joined(root, "package.json");
-    spisor_file_presence library_presence = presence_of(library);
-    int library_settles = library_presence == SPISOR_FILE_PRESENT || library_presence == SPISOR_FILE_OUT_OF_MEMORY;
-    spisor_file_presence package_presence = library_settles ? SPISOR_FILE_MISSING : presence_of(package);
-    int out_of_memory =
-        library_presence == SPISOR_FILE_OUT_OF_MEMORY || package_presence == SPISOR_FILE_OUT_OF_MEMORY;
-    const char *path = library_presence == SPISOR_FILE_PRESENT   ? library
-                       : package_presence == SPISOR_FILE_PRESENT ? package
-                                                                 : NULL;
-    if (root != NULL && path == NULL && !out_of_memory) {
-        const char *parts[2] = {root, " has neither library.json nor package.json"};
-        *refusal = refused(parts, 2, "give the library directory a manifest naming its version");
+    char *path = root == NULL ? NULL : runtime_joined(root, "library.json");
+    if (path != NULL && presence_of(path) == SPISOR_FILE_MISSING) {
+        const char *parts[2] = {root, " has no library.json"};
+        *refusal = refused(parts, 2, "give the library directory a library.json naming its version and its libraryForm");
     }
-    cJSON *manifest = path == NULL ? NULL : read_manifest(path, refusal);
+    cJSON *manifest = path == NULL || *refusal != NULL ? NULL : read_manifest(path, refusal);
     int versioned = manifest != NULL && accepts_version(manifest, path, refusal);
     catalog_input input = {.kind = "library", .files = versioned ? every_file(root) : NULL};
     int added = input.files != NULL;
@@ -606,8 +597,7 @@ int host_read_library_directory(catalog_inputs *inputs, const char *id, const ch
         added = add_of_this_form(inputs, &input, id, manifest, path, platform);
     }
     cJSON_Delete(manifest);
-    spisor_memory_release(package);
-    spisor_memory_release(library);
+    spisor_memory_release(path);
     spisor_memory_release(root);
     return added;
 }

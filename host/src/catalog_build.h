@@ -52,7 +52,7 @@ int host_read_plugin_directory(catalog_inputs *inputs, const char *directory, cJ
  */
 int host_read_host_directory(catalog_inputs *inputs, const char *directory, const char *platform, cJSON **refusal);
 
-/** Adds a library directory for platform: every file in it, its version from library.json, else package.json. */
+/** Adds a library directory for platform: every file in it, its version from library.json. */
 int host_read_library_directory(catalog_inputs *inputs, const char *id, const char *directory, const char *platform,
                                 cJSON **refusal);
 

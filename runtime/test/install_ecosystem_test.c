@@ -1,4 +1,6 @@
 #include "install_fixture.h"
+
+#include "cache_sweep.h"
 #include "spisor/allocation.h"
 #include "hooks.h"
 #include "recorded_hints.h"
@@ -371,6 +373,23 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
     finish_install_base(&base);
 }
 
+#if defined(_WIN32)
+#define EXECUTABLE_SUFFIX ".exe"
+#else
+#define EXECUTABLE_SUFFIX ""
+#endif
+
+/** Lists a spisor-boot of content, and an executable beside it, in a listed version of spisor-host. */
+static void add_boot_stub(install_base *base, const char *version, const char *content) {
+    cJSON *versions = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(base->items, "spisor-host"), "versions");
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, version), "files");
+    char name[128];
+    snprintf(name, sizeof name, "%s/spisor-host" EXECUTABLE_SUFFIX, runtime_platform_key());
+    cJSON_AddItemToObject(files, name, served_reference(base, "spisor-host", version, name, "host"));
+    snprintf(name, sizeof name, "%s/spisor-boot" EXECUTABLE_SUFFIX, runtime_platform_key());
+    cJSON_AddItemToObject(files, name, served_reference(base, "spisor-host", version, name, content));
+}
+
 /** States form at a listed version of id, or removes what it states for 0. */
 static void list_at_form(const install_base *base, const char *id, const char *version, int form) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(base->items, id);
@@ -382,50 +401,142 @@ static void list_at_form(const install_base *base, const char *id, const char *v
     }
 }
 
-static void expect_mixed_set_refused(install_base *base, const char *part, const char *label) {
-    write_catalog(base);
-    expect_refused(install_with(base, "{\"defaults\": " PLUGINS "}", NULL), part, label);
-    CHECK(!exists_in(base->cache, "bundles"));
+#define FIXTURE_HOST_JSON "\"entry\": \"program\", \"runtime\": \"native\"}"
+#define FIXTURE_HOST_HINT "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"1.0.0\"}"
+
+static void list_fixture_host(install_base *base, const char *version, int form) {
+    list_language_host(base, "fixture-one", "native", version, "{" FIXTURE_HOST_JSON);
+    list_at_form(base, "fixture-one-host", version, form);
 }
 
-static void refuses_a_library_and_a_host_of_two_forms_having_stored_nothing(void) {
+static void expect_starter(const install_base *base, const char *expected, const char *label) {
+    char *starter = text_in(base->cache, "boot/spisor-boot" EXECUTABLE_SUFFIX);
+    check_text(starter, expected, label);
+    spisor_memory_release(starter);
+}
+
+/** An install answers that said, and every host still boots what it did, by the starter that was there. */
+static void expect_mixed_set_stays_out(install_base *base, const char *said, const char *label) {
+    write_catalog(base);
+    cJSON *report = expect_report(install_with(base, "{}", NULL), label);
+    char *unavailable = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(report, "unavailable"));
+    if (unavailable == NULL || strstr(unavailable, said) == NULL || strstr(unavailable, "runs on unchanged") == NULL) {
+        fprintf(stderr, "%s: expected \"%s\", got %s\n", label, said, unavailable == NULL ? "nothing" : unavailable);
+        check_failures++;
+    }
+    expect_hint(base, "spisor-host", OLD_HOST_HINT, label);
+    expect_hint(base, "fixture-one-host", FIXTURE_HOST_HINT, label);
+    expect_starter(base, "stub", label);
+    cJSON_free(unavailable);
+    cJSON_Delete(report);
+}
+
+static void start_installed(install_base *base, const char *label) {
+    start_install_base(base, "ecosystem", label);
+    list_ecosystem(base);
+    add_boot_stub(base, "1.0.0", "stub");
+    write_catalog(base);
+    cJSON_Delete(install_defaults(base, ""));
+}
+
+static void keeps_a_library_and_a_host_of_two_forms_out_of_use(void) {
     install_base base;
-    start_install_base(&base, "ecosystem", "forms");
-    list_ecosystem(&base);
-    list_at_form(&base, "fixture-one-host", "1.0.0", 0);
-    expect_mixed_set_refused(&base, "fixture-one-host 1.0.0 cannot load runtime 0.1.0", "a host stating no form");
-    list_at_form(&base, "fixture-one-host", "1.0.0", 1);
-    list_at_form(&base, "forebay-library", "0.1.2", 0);
-    expect_mixed_set_refused(&base, "cannot load forebay-library 0.1.2", "a library stating no form");
-    list_at_form(&base, "forebay-library", "0.1.2", 2);
-    expect_mixed_set_refused(&base, "cannot load forebay-library 0.1.2", "a library of a later form");
-    list_at_form(&base, "forebay-library", "0.1.2", 1);
+    start_installed(&base, "forms");
+    list_host(&base, "spisor-host", "1.1.0", "native", NULL);
+    add_boot_stub(&base, "1.1.0", "newer stub");
+    list_library(&base, "runtime", "0.2.0");
+    list_fixture_host(&base, "1.1.0", 0);
+    expect_mixed_set_stays_out(&base, "fixture-one-host 1.1.0 cannot load", "a host stating no form");
+    list_fixture_host(&base, "1.1.0", 1);
+    list_at_form(&base, "runtime", "0.2.0", 2);
+    expect_mixed_set_stays_out(&base, "cannot load runtime 0.2.0", "a library of a later form");
+    list_at_form(&base, "runtime", "0.2.0", 1);
     write_catalog(&base);
-    cJSON_Delete(install_defaults(&base, ""));
+    cJSON *report = expect_report(install_with(&base, "{}", NULL), "once they fit");
+    expect_hint(&base, "spisor-host", NEW_HOST_HINT, "once they fit");
+    expect_starter(&base, "newer stub", "once they fit");
+    expect_member(report, "installed", "[]", "what was fetched before is fetched once");
+    cJSON_Delete(report);
+    finish_install_base(&base);
+}
+
+/** `catalog build` leaves a library of another form out, so this is what a catalog built while one lags lists. */
+static void keeps_a_newer_set_out_of_use_beside_a_library_listed_no_more(void) {
+    install_base base;
+    start_installed(&base, "forms-unlisted");
+    cJSON_DeleteItemFromObjectCaseSensitive(base.items, "forebay-library");
+    list_library(&base, "runtime", "0.2.0");
+    list_at_form(&base, "runtime", "0.2.0", 2);
+    list_fixture_host(&base, "2.0.0", 2);
+    expect_mixed_set_stays_out(&base, "fixture-one-host 2.0.0 cannot load forebay-library 0.1.2",
+                               "a library listed no more");
+    finish_install_base(&base);
+}
+
+/** A sweep keeps the newest installed version as the way back, so one kept out of use goes once a newer one is there. */
+static void sweeps_what_was_kept_out_of_use_once_a_newer_version_is_in_use(void) {
+    install_base base;
+    start_installed(&base, "forms-swept");
+    list_fixture_host(&base, "1.1.0", 0);
+    expect_mixed_set_stays_out(&base, "fixture-one-host 1.1.0 cannot load", "before the sweep");
+    CHECK(exists_in(base.cache, "bundles/fixture-one-host/1.1.0"));
+    list_fixture_host(&base, "1.2.0", 1);
+    write_catalog(&base);
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a version that fits"));
+    cJSON_Delete(runtime_cache_sweep_versions(base.cache, base.state, runtime_now_milliseconds()));
+    CHECK(!exists_in(base.cache, "bundles/fixture-one-host/1.1.0") &&
+          exists_in(base.cache, "bundles/fixture-one-host/1.2.0"));
+    finish_install_base(&base);
+}
+
+/** What is kept as the way back is named by the record of the set, which an install kept out of use does not write. */
+static void keeps_the_version_before_beside_one_kept_out_of_use(void) {
+    install_base base;
+    start_installed(&base, "forms-way-back");
+    list_fixture_host(&base, "1.1.0", 1);
+    write_catalog(&base);
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a version that fits"));
+    list_fixture_host(&base, "1.2.0", 0);
+    write_catalog(&base);
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "one that does not"));
+    cJSON_Delete(runtime_cache_sweep_versions(base.cache, base.state, runtime_now_milliseconds()));
+    CHECK(exists_in(base.cache, "bundles/fixture-one-host/1.0.0") &&
+          exists_in(base.cache, "bundles/fixture-one-host/1.1.0") &&
+          exists_in(base.cache, "bundles/fixture-one-host/1.2.0"));
+    finish_install_base(&base);
+}
+
+/** The catalog joins every source, so one that lists what nobody uses must not hold up the rest. */
+static void installs_whatever_form_an_item_nobody_uses_states(void) {
+    install_base base;
+    start_installed(&base, "forms-unused");
+    list_host(&base, "spisor-host", "1.1.0", "native", NULL);
+    list_library(&base, "runtime", "0.2.0");
+    list_library(&base, "stranger-library", "1.0.0");
+    list_at_form(&base, "stranger-library", "1.0.0", 0);
+    list_language_host(&base, "fixture-two", "native", "1.0.0", "{" FIXTURE_HOST_JSON);
+    list_at_form(&base, "fixture-two-host", "1.0.0", 0);
+    write_catalog(&base);
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "beside items nobody uses"));
+    expect_hint(&base, "spisor-host", NEW_HOST_HINT, "beside items nobody uses");
     finish_install_base(&base);
 }
 
 /** The catalog still lists a version of before, which only a pin asks for. */
-static void refuses_a_pin_to_a_library_of_another_form_and_the_installed_set_runs_on(void) {
+static void names_the_pin_that_keeps_a_newer_set_out_of_use(void) {
     install_base base;
-    start_install_base(&base, "ecosystem", "pinned-form");
+    start_installed(&base, "forms-pinned");
     list_library(&base, "runtime", "0.0.9");
-    list_ecosystem(&base);
+    list_library(&base, "runtime", "0.1.0");
     list_at_form(&base, "runtime", "0.0.9", 0);
-    write_catalog(&base);
-    cJSON_Delete(install_defaults(&base, ""));
     set_portable(&base, "plugins.runtime.pin", cJSON_CreateString("0.0.9"));
-    expect_refused(install_with(&base, "{}", NULL), "cannot load runtime 0.0.9", "a pin to a library of before");
-    CHECK(!exists_in(base.cache, "bundles/runtime/0.0.9"));
-    expect_hint(&base, "spisor-host", OLD_HOST_HINT, "the installed set still boots");
+    expect_mixed_set_stays_out(&base, "plugins.runtime.pin", "a pin to a library of before");
     finish_install_base(&base);
 }
 
-#define FIXTURE_HOST_JSON "\"entry\": \"program\", \"runtime\": \"native\"}"
-
 /** Installs fixture-one-host 0.9.0 with host_json, then pins it there while the catalog lists a newer one alone. */
-static void pin_an_unlisted_host(install_base *base, const char *name, const char *host_json) {
-    start_install_base(base, "ecosystem", name);
+static void pin_an_unlisted_host(install_base *base, const char *label, const char *host_json) {
+    start_install_base(base, "ecosystem", label);
     list_ecosystem(base);
     cJSON_DeleteItemFromObjectCaseSensitive(base->items, "fixture-one-host");
     list_language_host(base, "fixture-one", "native", "0.9.0", host_json);
@@ -433,23 +544,24 @@ static void pin_an_unlisted_host(install_base *base, const char *name, const cha
     cJSON_Delete(install_defaults(base, ""));
     cJSON_DeleteItemFromObjectCaseSensitive(base->items, "fixture-one-host");
     list_language_host(base, "fixture-one", "native", "1.0.0", "{" FIXTURE_HOST_JSON);
+    list_library(base, "runtime", "0.2.0");
     write_catalog(base);
     set_portable(base, "plugins.fixture-one-host.pin", cJSON_CreateString("0.9.0"));
 }
 
-static void keeps_an_installed_host_of_this_form_the_catalog_lists_no_more(void) {
+static void reads_the_form_of_an_installed_host_the_catalog_lists_no_more(void) {
     install_base base;
     pin_an_unlisted_host(&base, "unlisted-form", "{\"libraryForm\": 1, " FIXTURE_HOST_JSON);
-    cJSON_Delete(install_defaults(&base, ""));
-    CHECK(!exists_in(base.cache, "bundles/fixture-one-host/1.0.0"));
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a pinned host of this form"));
+    expect_hint(&base, "fixture-one-host",
+                "{\"libraries\":{\"runtime\":\"0.2.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"0.9.0\"}",
+                "a pinned host of this form");
     finish_install_base(&base);
-}
-
-static void refuses_an_installed_host_of_before_the_catalog_lists_no_more(void) {
-    install_base base;
     pin_an_unlisted_host(&base, "unlisted-before", "{" FIXTURE_HOST_JSON);
-    expect_refused(install_with(&base, "{}", NULL), "fixture-one-host 0.9.0 cannot load runtime 0.1.0",
-                   "a pin to an installed host of before");
+    cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "a pinned host of before"));
+    expect_hint(&base, "fixture-one-host",
+                "{\"libraries\":{\"runtime\":\"0.1.0\",\"forebay-library\":\"0.1.2\"},\"host\":\"0.9.0\"}",
+                "a pinned host of before");
     finish_install_base(&base);
 }
 
@@ -534,12 +646,6 @@ static void registers_the_host_at_install_keeping_its_provenance_on_a_later_inst
     finish_install_base(&base);
 }
 
-#if defined(_WIN32)
-#define EXECUTABLE_SUFFIX ".exe"
-#else
-#define EXECUTABLE_SUFFIX ""
-#endif
-
 #define OLD_HOST_FILE "bundles/forebay-host/1.0.0/host.json"
 #define OLD_STUB_FILE "boot/forebay-boot" EXECUTABLE_SUFFIX
 #define OLD_FILE_CONTENT "left by an earlier install"
@@ -547,14 +653,7 @@ static void registers_the_host_at_install_keeping_its_provenance_on_a_later_inst
 /** The ecosystem catalog, its host build carrying the host executable and the boot stub for this platform. */
 static void list_ecosystem_carrying_the_boot_stub(install_base *base) {
     list_foundation(base);
-    cJSON *versions = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(base->items, "spisor-host"), "versions");
-    cJSON *files = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, "1.0.0"), "files");
-    char executable[128];
-    snprintf(executable, sizeof executable, "%s/spisor-host" EXECUTABLE_SUFFIX, runtime_platform_key());
-    cJSON_AddItemToObject(files, executable, served_reference(base, "spisor-host", "1.0.0", executable, "host"));
-    char stub[128];
-    snprintf(stub, sizeof stub, "%s/spisor-boot" EXECUTABLE_SUFFIX, runtime_platform_key());
-    cJSON_AddItemToObject(files, stub, served_reference(base, "spisor-host", "1.0.0", stub, "stub"));
+    add_boot_stub(base, "1.0.0", "stub");
     list_plugin(base, "announcer", "1.0.0", "fixture-one");
     list_plugin(base, "viewer", "1.0.0", "fixture-one");
     write_catalog(base);
@@ -1159,10 +1258,13 @@ int main(int argc, char **argv) {
     puts_the_source_installed_from_first_and_keeps_the_others();
     refuses_other_files_under_an_installed_version_having_changed_nothing();
     refuses_to_replace_what_an_open_window_runs();
-    refuses_a_library_and_a_host_of_two_forms_having_stored_nothing();
-    refuses_a_pin_to_a_library_of_another_form_and_the_installed_set_runs_on();
-    keeps_an_installed_host_of_this_form_the_catalog_lists_no_more();
-    refuses_an_installed_host_of_before_the_catalog_lists_no_more();
+    keeps_a_library_and_a_host_of_two_forms_out_of_use();
+    keeps_a_newer_set_out_of_use_beside_a_library_listed_no_more();
+    sweeps_what_was_kept_out_of_use_once_a_newer_version_is_in_use();
+    keeps_the_version_before_beside_one_kept_out_of_use();
+    installs_whatever_form_an_item_nobody_uses_states();
+    names_the_pin_that_keeps_a_newer_set_out_of_use();
+    reads_the_form_of_an_installed_host_the_catalog_lists_no_more();
     installs_beside_an_open_window_what_it_does_not_replace();
     has_every_host_boot_the_new_set_and_keeps_the_old_one();
     keeps_the_installed_set_when_part_of_the_new_one_cannot_be_stored();

@@ -8,6 +8,7 @@
 #include "boot.h"
 #include "boot_hint.h"
 #include "cache_marker.h"
+#include "library_form.h"
 #include "refusal_json.h"
 #include "hosts_lock.h"
 #include "directory_tree.h"
@@ -119,7 +120,7 @@ static const char *unlisted_pin(const runtime_install_run *run, const cJSON *tar
 
 static int report_pin(runtime_install_run *run, const char *id, const char *pin) {
     const char *parts[5] = {"the settings hold ", id, " to version ", pin,
-                            ", which the catalog does not list and which is not installed"};
+                            ", which the catalog does not list and nothing installed can stand in for"};
     const char *fix_parts[3] = {"take plugins.", id,
                                 ".pin out of the settings or set it to a version the catalog lists, then try again"};
     char *message = spisor_joined_text(parts, 5);
@@ -363,7 +364,9 @@ static runtime_switch replace_locked(runtime_install_run *run, cJSON *set, const
         !runtime_add_owned(run->draft, "unfinished", cJSON_Duplicate(unfinished, 1))) {
         return RUNTIME_SWITCH_OUT_OF_MEMORY;
     }
-    return runtime_is_quiet_for(run, set, &refusal) && place_starter(run, &refusal) ? replaced(run, run->draft)
+    return runtime_is_quiet_for(run, set, &refusal) && runtime_forms_fit(run, run->draft, &refusal) &&
+                   place_starter(run, &refusal)
+               ? replaced(run, run->draft)
                                                                                     : stayed(run, refusal);
 }
 
@@ -396,7 +399,11 @@ static runtime_switch extend_locked(runtime_install_run *run, cJSON *set, const 
     if (!is_as_drafted(run, set) || member(set, "items") == NULL) {
         return stayed_meanwhile(run);
     }
-    return add_stored(run, set) ? replaced(run, set) : RUNTIME_SWITCH_OUT_OF_MEMORY;
+    if (!add_stored(run, set)) {
+        return RUNTIME_SWITCH_OUT_OF_MEMORY;
+    }
+    cJSON *refusal = NULL;
+    return runtime_forms_fit(run, set, &refusal) ? replaced(run, set) : stayed(run, refusal);
 }
 
 /** Keeps a copy of the record that cannot be read, so that nobody loses what only it said, then does step. */
