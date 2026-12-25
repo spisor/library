@@ -134,7 +134,7 @@ check a library's host load test runs to prove weivel/c's host refuses one servi
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.5.1, each service one
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.6.0, each service one
 function of kind `definition` and its `description`, `runtime_<service>_definition_description`, or for a standard
 service `weivel.<name>` the getter `runtime_standard_<name>_definition_of` and its `_description`, and a test keeps
 it complete against the headers; another loads the built `runtime` through `weivel/c`'s host, which checks every
