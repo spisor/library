@@ -6,7 +6,7 @@ endif()
 set(host_sources src/absent_applications.c src/application_choices.c src/application_run.c src/catalog_inputs.c src/catalog_writer.c
     src/command_action.c src/command_background.c src/command_catalog_build.c src/command_hook.c src/command_install.c src/command_launch.c src/command_marketplace.c src/command_open.c
     src/command_remove.c src/command_session.c src/command_status.c src/command_ui.c src/command_update.c src/host_context.c
-    src/host_definition.c src/host_holds.c
+    src/host_definition.c src/host_holds.c src/offered_hosts.c
     src/host_output.c src/host_service.c src/host_start.c src/install_by_name.c src/install_warning_report.c src/interface_run.c src/known_sizes.c src/launch_environment.c src/launch_note.c src/launch_session.c src/marketplace_copies.c src/loader_layers.c src/loader_start.c src/npm_shim.c src/open_requests.c src/own_login.c src/own_run.c src/secret_answers.c src/session_awaited.c src/session_compaction.c src/session_ending.c src/session_forming.c src/session_hanging.c src/session_joining.c src/session_look.c src/session_ready.c src/session_repair.c src/session_tiers.c src/session_variables.c src/session_vendor.c src/taken_commands.c)
 if(WIN32)
     set(host_platform_sources src/open_requests_windows.c src/opening_stop_windows.c)
@@ -86,7 +86,7 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.7.0)
+set(SPISOR_HOST_VERSION 0.8.0)
 
 host_executable(stage_bundle stage-bundle bundle/stage_bundle.c ${host_runtime_objects})
 

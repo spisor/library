@@ -327,6 +327,27 @@ static inline cJSON *application_with_hook_entry(const char *id, const char *bin
     return application;
 }
 
+/**
+ * The native host id at version for this platform, called label: its host.json alone, naming members beside what every
+ * native host's does.
+ */
+static inline void list_native_manifest(install_base *base, const char *id, const char *version, const char *label,
+                                        const char *members) {
+    char manifest[2048];
+    int written = snprintf(manifest, sizeof manifest,
+                           "{\"kind\": \"host\", \"id\": \"%s\", \"version\": \"%s\", \"libraryForm\": %d, "
+                           "\"runtime\": \"native\", \"entry\": \"%s/%s\", \"label\": \"%s\"%s%s}",
+                           id, version, RUNTIME_LIBRARY_FORM, runtime_platform_key(), id, label,
+                           members[0] == 0 ? "" : ", ", members);
+    CHECK(written > 0 && (size_t)written < sizeof manifest);
+    cJSON *item = catalog_item(base, id, "host", "native", version);
+    cJSON_DeleteItemFromObjectCaseSensitive(item, "displayName");
+    cJSON_AddStringToObject(item, "displayName", label);
+    list_file(base, item, id, version, "host.json", manifest, 1);
+    cJSON *listed = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
+    cJSON_AddNumberToObject(listed, RUNTIME_LIBRARY_FORM_MEMBER, RUNTIME_LIBRARY_FORM);
+}
+
 /** A loader host for application, its host.json the loader standard asking for commands, background hosts and required plugins. */
 static inline void list_loader_requiring(install_base *base, const char *loader_id, const char *version, cJSON *application,
                                          const char *commands_json, int minimum, const char *background_json,

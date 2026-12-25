@@ -8,4 +8,28 @@
 /** Fills a runtime_install_register_loader_answer from what hosts' register answered, as a runtime_answer_filler. */
 spisor_status runtime_fill_register_answer(const cJSON *answered, void *filled);
 
+/** A native host (native_host.h) nobody chose: its id and what the user knows it by. */
+typedef struct runtime_install_offered_host {
+    const char *id;
+    const char *label;
+} runtime_install_offered_host;
+
+/** The ids of the native hosts `chosen` and, filled in, the others `offered`, which the answer's storage holds. */
+typedef struct runtime_install_host_choice {
+    const char *const *chosen;
+    size_t chosen_count;
+    const runtime_install_offered_host *offered;
+    size_t offered_count;
+} runtime_install_host_choice;
+
+/**
+ * install's ecosystem with the native hosts the user chose, answering beside it which there are to choose. A chosen one
+ * the catalog does not list is refused before anything is installed.
+ *
+ * @implNote Not in the public header, where a member needs a second repo that installs hosts for its user.
+ */
+spisor_status runtime_install_ecosystem_with_hosts(const runtime_install_ecosystem_argument *argument,
+                                                   runtime_install_host_choice *hosts,
+                                                   runtime_install_ecosystem_answer *answer, spisor_refusal *refusal);
+
 #endif

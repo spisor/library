@@ -6,6 +6,9 @@
 /** Asks one question and answers what was typed, freed, or NULL when nothing can be asked. */
 typedef char *(*host_question)(const char *question, void *context);
 
+/** Whether answer agrees to what was asked: y or yes. */
+int host_is_yes(const char *answer);
+
 /**
  * The method chosen for each application of missing, the [{application, methods}] install's ecosystem
  * answered, as {id: method}: a number picks that method or skip, a method's name picks it, an empty

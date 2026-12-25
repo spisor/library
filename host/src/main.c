@@ -25,7 +25,8 @@ static const cli_word MARKETPLACE[] = {
 
 static const cli_word WORDS[] = {
     {"install",
-     "--catalog <path or url> [--plugin <id>]... [--application <id>=<method|skip>]... [--take-command <name>]...\n"
+     "--catalog <path or url> [--plugin <id>]... [--host <id>]... [--application <id>=<method|skip>]... "
+     "[--take-command <name>]...\n"
      "--name <[marketplace/]name> --application <id> [--accept <id>] [--accept-rewrite <commit>] "
      "[--accept-number <account>=<number>,...] [--accept-at <place>,...]",
      "installs what a catalog lists, or one plugin by its name", host_command_install, NULL, 0},

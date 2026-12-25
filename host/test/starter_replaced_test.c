@@ -2,7 +2,6 @@
 
 #include "active_set.h"
 #include "file_age.h"
-#include "places.h"
 #include "recorded_hints.h"
 
 /**
@@ -25,22 +24,6 @@ static void list_second_host(install_base *base) {
     list_platform_copy(base, cJSON_GetObjectItemCaseSensitive(base->items, SECOND_HOST), SECOND_HOST, "1.0.0", key,
                        FAKE_APPLICATION_PATH);
     write_catalog(base);
-}
-
-/** No install of this test reaches the places or the PATH of whoever runs it. */
-static void expect_scratch_places(const host_world *world) {
-    runtime_places_answer places = SPISOR_INIT(runtime_places_answer);
-    cJSON *refusal = NULL;
-    cJSON *environment = world_environment(world);
-    CHECK(runtime_resolve_places_answer(environment, &places, &refusal));
-    check_text(places.portable, world->base.portable, "the portable place");
-    check_text(places.state, world->base.state, "the state place");
-    check_text(places.cache, world->base.cache, "the cache place");
-    check_text(places.path_entries, world->base.entries, "the PATH entries");
-    const runtime_places_definition *definition = runtime_places_definition_of();
-    definition->release_answer(definition->context, &places);
-    cJSON_Delete(environment);
-    cJSON_Delete(refusal);
 }
 
 /** The launch ecosystem beside the second host, spisor-host's newest version carrying the starter of this build. */

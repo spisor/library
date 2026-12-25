@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "install_definition.h"
 #include "spisor/json_value.h"
 #include "json_members.h"
 #include "paths.h"
@@ -622,7 +623,18 @@ static cJSON *any_missing_row(const void *row) {
     return missing_row_json(row);
 }
 
-static cJSON *ecosystem_json(const runtime_install_ecosystem_answer *report) {
+static cJSON *any_offered_host(const void *row) {
+    const runtime_install_offered_host *offered = row;
+    cJSON *json = cJSON_CreateObject();
+    if (json == NULL || !runtime_json_add_text(json, "id", offered->id) ||
+        !runtime_json_add_text(json, "label", offered->label)) {
+        cJSON_Delete(json);
+        return NULL;
+    }
+    return json;
+}
+
+static cJSON *ecosystem_json(const runtime_install_ecosystem_answer *report, const runtime_install_host_choice *hosts) {
     cJSON *json = cJSON_CreateObject();
     int complete =
         json != NULL && add_owned(json, "installed", item_versions_json(report->installed, report->installed_count)) &&
@@ -634,7 +646,9 @@ static cJSON *ecosystem_json(const runtime_install_ecosystem_answer *report) {
         add_rows(json, "loaders", report->loaders, report->loader_count, sizeof *report->loaders, any_loader_row) &&
         add_rows(json, "missing", report->missing, report->missing_count, sizeof *report->missing,
                  any_missing_row) &&
-        (report->javascript == NULL || add_owned(json, "javascript", javascript_json(report->javascript)));
+        (report->javascript == NULL || add_owned(json, "javascript", javascript_json(report->javascript))) &&
+        (hosts->offered_count == 0 || add_rows(json, "offeredHosts", hosts->offered, hosts->offered_count,
+                                               sizeof *hosts->offered, any_offered_host));
     if (!complete) {
         cJSON_Delete(json);
         return NULL;
@@ -681,22 +695,25 @@ typedef struct ecosystem_parts {
     runtime_install_choice *choices;
     const char **requested;
     const char **approved_commands;
+    const char **hosts;
 } ecosystem_parts;
 
 static int take_parts(const host_ecosystem_call *call, ecosystem_parts *parts,
-                      runtime_install_ecosystem_argument *argument) {
+                      runtime_install_ecosystem_argument *argument, runtime_install_host_choice *hosts) {
     parts->sources = catalog_sources_of(call->sources, &argument->source_count);
     parts->environment = host_variables_of(call->environment, &argument->environment_count);
     parts->choices = choices_of(call->choices, &argument->choice_count);
     parts->requested = host_texts_of(call->requested, &argument->requested_count);
     parts->approved_commands = host_texts_of(call->approved_commands, &argument->approved_command_count);
+    parts->hosts = host_texts_of(call->hosts, &hosts->chosen_count);
+    hosts->chosen = parts->hosts;
     argument->sources = parts->sources;
     argument->environment = parts->environment;
     argument->choices = parts->choices;
     argument->requested = parts->requested;
     argument->approved_commands = parts->approved_commands;
     return parts->sources != NULL && parts->environment != NULL && parts->choices != NULL &&
-           parts->requested != NULL && parts->approved_commands != NULL;
+           parts->requested != NULL && parts->approved_commands != NULL && parts->hosts != NULL;
 }
 
 static void release_parts(ecosystem_parts *parts) {
@@ -705,6 +722,7 @@ static void release_parts(ecosystem_parts *parts) {
     spisor_memory_release(parts->choices);
     spisor_memory_release(parts->requested);
     spisor_memory_release(parts->approved_commands);
+    spisor_memory_release(parts->hosts);
 }
 
 cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal) {
@@ -712,15 +730,16 @@ cJSON *host_install_ecosystem(const host_ecosystem_call *call, cJSON **refusal) 
     runtime_install_ecosystem_argument argument = SPISOR_INIT(runtime_install_ecosystem_argument);
     runtime_install_ecosystem_answer report = SPISOR_INIT(runtime_install_ecosystem_answer);
     spisor_refusal declined = SPISOR_INIT(spisor_refusal);
-    ecosystem_parts parts = {NULL, NULL, NULL, NULL, NULL};
+    ecosystem_parts parts = {NULL, NULL, NULL, NULL, NULL, NULL};
+    runtime_install_host_choice hosts = {NULL, 0, NULL, 0};
     argument.portable = call->portable;
     argument.state = call->state;
     argument.cache = call->cache;
-    spisor_status status = take_parts(call, &parts, &argument) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    spisor_status status = take_parts(call, &parts, &argument, &hosts) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
     if (status == SPISOR_OK) {
-        status = install->ecosystem(install->context, &argument, &report, &declined);
+        status = runtime_install_ecosystem_with_hosts(&argument, &hosts, &report, &declined);
     }
-    cJSON *json = status == SPISOR_OK ? ecosystem_json(&report) : NULL;
+    cJSON *json = status == SPISOR_OK ? ecosystem_json(&report, &hosts) : NULL;
     *refusal = status == SPISOR_OK ? NULL : host_refusal_json(&declined);
     install->release_ecosystem_answer(install->context, &report);
     install->release_refusal(install->context, &declined);

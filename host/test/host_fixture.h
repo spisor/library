@@ -9,6 +9,7 @@
 #include "child_process.h"
 #include "file_times.h"
 #include "known_process.h"
+#include "places.h"
 #include "process_alive.h"
 #include "recorded_hints.h"
 #include "registry.h"
@@ -463,6 +464,22 @@ static inline cJSON *world_environment_with_path(const host_world *world, const 
 
 static inline cJSON *world_environment(const host_world *world) {
     return world_environment_with_path(world, world->bin);
+}
+
+/** No install of this test reaches the places or the PATH of whoever runs it. */
+static inline void expect_scratch_places(const host_world *world) {
+    runtime_places_answer places = SPISOR_INIT(runtime_places_answer);
+    cJSON *refusal = NULL;
+    cJSON *environment = world_environment(world);
+    CHECK(runtime_resolve_places_answer(environment, &places, &refusal));
+    check_text(places.portable, world->base.portable, "the portable place");
+    check_text(places.state, world->base.state, "the state place");
+    check_text(places.cache, world->base.cache, "the cache place");
+    check_text(places.path_entries, world->base.entries, "the PATH entries");
+    const runtime_places_definition *definition = runtime_places_definition_of();
+    definition->release_answer(definition->context, &places);
+    cJSON_Delete(environment);
+    cJSON_Delete(refusal);
 }
 
 /** Starts executable with the NULL-ended arguments under the world's environment and path, in directory. */

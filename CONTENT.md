@@ -133,7 +133,7 @@ the library's text to its declaration first.
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.7.0, each service a definition,
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.8.0, each service a definition,
 and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
 the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header, or for a standard service
 from the standard's headers, so a language that cannot read a C header binds a definition from it. It names the function
@@ -1244,15 +1244,15 @@ so one opened in the last half second before the switch is not seen: both script
 to be closed and none opened until they have ended. A start that began before a switch and records its
 run after it is refused, to be started again.
 
-**A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that says
-how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json` of a
-language host and of an interface state it as `libraryForm`, and a catalog lists it at each version. Right before a set
-would come into use, by an install or because a plugin brings the first host of its language, each host it would start is
-compared with the libraries it boots: one stating none, or another number, keeps the whole set out of use, and what is
-installed runs on unchanged, its spisor-boot too. What the catalog lists and nobody uses is not compared, and a version it
-lists no more is read from its manifest on the disk. The versions fetched by then stay beside the installed ones, so that
-the next install fetches none of them again, until a newer one is there and the sweep takes them. `catalog build` leaves
-out every version of another form than its own and names it on stderr.
+**A library and a program loading it have to be of one library form** (`runtime/src/library_form.h`), the number that
+says how a library offers itself: 1 is a library carrying the text of its contracts. `library.json` and the `host.json`
+of a language host, of an interface and of a native host state it as `libraryForm`, and a catalog lists it at each
+version. Right before a set would come into use, by an install or because a plugin brings the first host of its
+language, each host it would start is compared with the libraries it boots: one stating none, or another number, keeps
+the whole set out of use, and what is installed runs on unchanged, its spisor-boot too. What the catalog lists and
+nobody uses is not compared, and a version it lists no more is read from its manifest on the disk. The versions fetched
+by then stay beside the installed ones, so that the next install fetches none of them again, until a newer one is there
+and the sweep takes them. `catalog build` leaves out every version of another form than its own and names it on stderr.
 
 **Whoever pinned a language host before this number existed takes the pin out** (`plugins.<language>-host.pin`), then
 runs `spisor-host update` again. A spisor-host before 0.7.0 keeps the pinned one beside the new libraries, which it
@@ -1279,32 +1279,69 @@ sh install/install.sh <path to catalog.json> [install options]
 powershell -ExecutionPolicy Bypass -File install/install.ps1 <path to catalog.json> [install options]
 ```
 
-A language's host item and an interface item are staged by `stage-bundle`, which names no language and no item:
+A language's host item, an interface item and a native host are staged by `stage-bundle`, which names no language and no
+item:
 
 ```
 stage-bundle language-host <directory> <version> <language> <runtime> <entry> <host-data json> <weivel_core> <weivel_standard> [<file or directory>...]
 stage-bundle interface <directory> <version> <interface id> <binary> <weivel_core> <weivel_standard>
+stage-bundle native-host <directory> <host.json> <program> <weivel_core> <weivel_standard> [<file or directory>...]
 ```
 
-`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version",
-"libraryForm", "language", "runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file or
-directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
+`language-host` writes `host.json` as `{"kind": "language-host", "id": "<language>-host", "version", "libraryForm",
+"language", "runtime", "entry"}` followed by every member of the host-data file, and copies the entry, each further file
+or directory and the build's `weivel_core` and `weivel_standard` into the bundle. The host-data file is trusted build
 input, written by the build that stages the item: it must be a JSON object naming each member once, and neither
 `application` nor any of those seven. The entry and the files are relative paths read from the working directory and
 keep that path in the bundle, under `<platform>/` for a `native` runtime, whose entry `host.json` then names as
 `<platform>/<entry>`. Every source must be a real file or folder: a link, or on Windows any reparse point, is refused
-wherever it stands, at the top of an argument or inside a folder. `interface`
-writes `{"kind": "interface", "id", "version", "libraryForm", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the
-binary and both libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's.
-Both modes check every argument before writing anything. `<directory>` loses its trailing separators and must name a
-folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling `<directory>.staging` and, once
-every file is in it, swapped in: the bundle before moves aside to the sibling `<directory>.previous`, the staging folder
-is renamed into place, and the previous folder is removed, or renamed back when the staging folder could not be. A
-staging or previous folder left by an earlier run is removed first. `<directory>`, the staging folder and the previous
-folder are replaced only when each is missing, empty, or a real folder holding a top-level `host.json`; anything else,
-a link, a file or a folder that is no bundle, is refused by name and left as it is. So a
-refusal at any step leaves the bundle staged before as it was. `stage-bundle platform` prints the platform key a
-bundle staged here is for. `spisor-host catalog build --host <bundle>@<platform>` lists each under the kind its `host.json` names.
+wherever it stands, at the top of an argument or inside a folder. `interface` writes `{"kind": "interface", "id",
+"version", "libraryForm", "runtime": "native", "entry": "<platform>/<binary's name>"}` with the binary and both
+libraries under `<platform>/`; the binary's name must be one a catalog can list and neither library's. `native-host` is
+told of below. Every mode checks its arguments before writing anything. `<directory>` loses its trailing separators and
+must name a folder of its own, never a root, a drive, `.` or `..`. The item is staged in the sibling
+`<directory>.staging` and, once every file is in it, swapped in: the bundle before moves aside to the sibling
+`<directory>.previous`, the staging folder is renamed into place, and the previous folder is removed, or renamed back
+when the staging folder could not be. A staging or previous folder left by an earlier run is removed first.
+`<directory>`, the staging folder and the previous folder are replaced only when each is missing, empty, or a real
+folder holding a top-level `host.json`; anything else, a link, a file or a folder that is no bundle, is refused by name
+and left as it is. So a refusal at any step leaves the bundle staged before as it was. `stage-bundle platform` prints
+the platform key a bundle staged here is for. `spisor-host catalog build --host <bundle>@<platform>` lists each under
+the kind its `host.json` names.
+
+**A native host is a program of its own that an install stores and starts**, such as a loader written in C. Its author
+writes one `host.json` (`runtime/src/native_host.h`), here that of an invented one:
+
+```json
+{
+  "id": "quill-loader",
+  "version": "2.0.0",
+  "label": "Quill",
+  "commands": ["quill"],
+  "frontDoor": "quill-proxy",
+  "requires": ["quill-notes"],
+  "libraries": ["runtime", "quill-library"],
+  "pages": "quill-pages"
+}
+```
+
+`label` is what the user knows it by. `frontDoor` is the one plugin that holds the front door and `requires` lists the
+others the host cannot run without. `libraries` are stored with it, and `pages` is the library that draws, without which
+it runs too. All but the first three may be left out, and a member that is none of these is refused by its name.
+`stage-bundle native-host` adds `kind`, `libraryForm`, `runtime` and `entry`, which the author may not name, and puts
+the program under `<platform>/` as `<id>`, beside both libraries and the files. A catalog lists it as a `host` of that
+platform, called by its label.
+
+An install takes a native host only when the user chose it, or when it is in use already
+(`runtime/src/install_native_hosts.h`). On a terminal `spisor-host install` asks for each of the others by its label,
+and `--host <id>`, as often as wanted, answers beforehand. Without a terminal they are left out, each named on standard
+error with that flag, and the install still exits 0. `update` names none. A `--host` that names no native host of the
+catalog is a misuse, refused with those there are before anything is installed. With the host come its plugins, its
+libraries and its pages, and the record says for it where each of the libraries lies. The setting `interface` names the
+library that draws in place of the one in `pages`, and with `none` there is no such library. A plugin or a library that
+no catalog lists, or a `host.json` that is wrong, leaves the set in use as it is.
+
+Nothing registers a native host yet: its commands are not put on the PATH and its plugins are not switched on.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into
@@ -1367,8 +1404,8 @@ A command name another program holds is left out of an install and named in its 
 standard error, with the file that starts it. On a terminal `spisor-host install` asks for each such name whether to take
 it over, naming every file it would rename, and only a yes does; `--take-command <name>` says so without a terminal. A
 folder the PATH names twice, however each is written or linked, counts once (`runtime/src/same_place.h`), and one the
-user's own Path names with a variable is known by what that stands for. A name given there that no loader of the catalog
-asks for is a misuse, refused with the commands there are before anything is installed. It
+user's own Path names with a variable is known by what that stands for. A name given there that no loader or native host
+of the catalog asks for is a misuse, refused with the commands there are before anything is installed. It
 asks only where its standard output is a terminal, since a program run without a window has a console nobody sees, and
 what was typed before the question answers nothing.
 

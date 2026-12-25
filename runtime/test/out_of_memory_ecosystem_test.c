@@ -9,6 +9,7 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "spisor/json_allocation.h"
+#include "install_definition.h"
 #include "runtime/install.h"
 #include "timestamp_text.h"
 
@@ -46,6 +47,40 @@ static void prepare_ecosystem(install_base *base) {
     write_catalog(base);
     place_binary(base);
 }
+
+/**
+ * The foundation and two native hosts of invented loaders: Quill's, which names one of everything a manifest can, and
+ * one that nobody chooses.
+ */
+static void prepare_native_hosts(install_base *base) {
+    start_install_base(base, "out-of-memory", "native-hosts");
+    list_foundation(base);
+    list_plugin(base, "quill-proxy", "1.0.0", "fixture-one");
+    list_plugin(base, "quill-notes", "1.0.0", "fixture-one");
+    list_library(base, "quill-library", "1.0.0");
+    list_library(base, "quill-pages", "1.0.0");
+    list_native_manifest(base, "quill-loader", "1.0.0", "Quill",
+                         "\"commands\": [\"quill\"], \"frontDoor\": \"quill-proxy\", \"requires\": [\"quill-notes\"], "
+                         "\"libraries\": [\"runtime\", \"quill-library\"], \"pages\": \"quill-pages\"");
+    list_native_manifest(base, "ink-loader", "1.0.0", "Ink", "\"commands\": [\"ink\"]");
+    write_catalog(base);
+}
+
+/** What the test prepares and asks for: the ecosystem, or with the word native a chosen native host and its command. */
+typedef struct asked_case {
+    void (*prepare)(install_base *base);
+    size_t default_count;
+    size_t requested_count;
+    size_t approved_count;
+    size_t chosen_count;
+    size_t offered_count;
+} asked_case;
+
+static const char *const APPROVED_COMMANDS[1] = {"quill"};
+static const char *const CHOSEN_HOSTS[1] = {"quill-loader"};
+static const asked_case ECOSYSTEM_CASE = {prepare_ecosystem, 2, 1, 0, 0, 0};
+static const asked_case NATIVE_CASE = {prepare_native_hosts, 0, 0, 1, 1, 1};
+static const asked_case *asked = &ECOSYSTEM_CASE;
 
 /** Empties every place an install writes, keeping the catalog and PATH, so each attempt starts as the first did. */
 static void fresh_places(const install_base *base) {
@@ -94,10 +129,15 @@ static spisor_status install_from(const install_base *base, const char *index_na
     argument.environment = environment;
     argument.environment_count = 4;
     argument.defaults = DEFAULT_PLUGINS;
-    argument.default_count = 2;
+    argument.default_count = asked->default_count;
     argument.requested = REQUESTED_PLUGINS;
-    argument.requested_count = 1;
-    spisor_status status = install->ecosystem(install->context, &argument, &answer, &refusal);
+    argument.requested_count = asked->requested_count;
+    argument.approved_commands = APPROVED_COMMANDS;
+    argument.approved_command_count = asked->approved_count;
+    runtime_install_host_choice hosts = {CHOSEN_HOSTS, asked->chosen_count, NULL, 0};
+    spisor_status status = runtime_install_ecosystem_with_hosts(&argument, &hosts, &answer, &refusal);
+    CHECK(hosts.offered_count == (status == SPISOR_OK ? asked->offered_count : 0));
+    CHECK(status != SPISOR_OK || answer.unavailable_count == 0);
     status = empty_unless_answered(status, &answer, sizeof answer);
     snprintf(refused_detail, sizeof refused_detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
     install->release_ecosystem_answer(install->context, &answer);
@@ -310,7 +350,7 @@ static int fails_as_promised(const install_base *base, const cJSON *clean, uint6
 /** Fails the ecosystem install allocation by allocation, between first and last when given. */
 static void every_ecosystem_failure_in_mode(uint64_t first, uint64_t last) {
     install_base base;
-    prepare_ecosystem(&base);
+    asked->prepare(&base);
     uint64_t allocations = 0;
     cJSON *clean = clean_install(&base, &allocations);
     if (last == 0 || last > allocations) {
@@ -393,9 +433,14 @@ static void every_refused_ecosystem_failure(void) {
 
 int main(int argc, char **argv) {
     spisor_json_use_library_allocator();
+    if (argc > 1 && strcmp(argv[1], "native") == 0) {
+        asked = &NATIVE_CASE;
+        argc--;
+        argv++;
+    }
     uint64_t first = argc > 1 ? strtoull(argv[1], NULL, 10) : 1;
     uint64_t last = argc > 2 ? strtoull(argv[2], NULL, 10) : 0;
-    if (argc <= 1) {
+    if (argc <= 1 && asked == &ECOSYSTEM_CASE) {
         every_refused_ecosystem_failure();
     }
     every_ecosystem_failure(first == 0 ? 1 : first, last);

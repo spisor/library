@@ -19,6 +19,7 @@
 #include "install_hosts.h"
 #include "install_items.h"
 #include "install_loaders.h"
+#include "install_native_hosts.h"
 #include "install_report.h"
 #include "install_run.h"
 #include "install_settings.h"
@@ -34,7 +35,8 @@
 #define ECOSYSTEM_FIX                                                                                           \
     "send {\"sources\": [{\"kind\": \"local\", \"path\"} | {\"kind\": \"https\", \"url\"}], \"places\": "         \
     "{\"portable\", \"state\", \"cache\"}, \"environment\": {<name>: <value>}, \"choices\"?: {<application>: "  \
-    "<method>}, \"defaults\"?: [<plugin id>], \"requested\"?: [<plugin id>], \"platform\"?: \"<os>-<arch>\"}"
+    "<method>}, \"defaults\"?: [<plugin id>], \"requested\"?: [<plugin id>], \"platform\"?: \"<os>-<arch>\", "       \
+    "\"hosts\"?: [<host id>]}"
 
 static const char *const FOUNDATION_IDS[] = {RUNTIME_ECOSYSTEM_HOST_ID, RUNTIME_LIBRARY_ID, RUNTIME_FOREBAY_LIBRARY_ID};
 
@@ -476,8 +478,9 @@ static int store_all(ecosystem *install) {
     return runtime_install_pinned_one(run, RUNTIME_ECOSYSTEM_HOST_ID, "host") &&
            runtime_install_pinned_one(run, RUNTIME_LIBRARY_ID, "library") &&
            runtime_draft_boot(run, RUNTIME_ECOSYSTEM_HOST_ID, libraries, 1) && store_plugins(install) &&
-           runtime_install_store_loaders(run, install->unfinished) && store_in_use(install) &&
-           store_language_hosts(install) && install_interface(install) && store_javascript(install);
+           runtime_install_store_loaders(run, install->unfinished) && runtime_install_store_native_hosts(run) &&
+           store_in_use(install) && store_language_hosts(install) && install_interface(install) &&
+           store_javascript(install);
 }
 
 /** Notes what every finish needs from this call: the sources, the applications settled and the names approved. */
@@ -494,6 +497,7 @@ static int install_all(ecosystem *install, cJSON **refusal) {
                           : NULL;
     install->run.values = install->values;
     if (install->values == NULL || !runtime_may_install(&install->run, refusal) ||
+        !runtime_install_knows_hosts(&install->run, refusal) ||
         !runtime_install_knows_commands(&install->run, refusal) ||
         !runtime_start_draft(&install->run, refusal) ||
         !runtime_install_resolve_applications(&install->run, refusal) || !note_call(install) || !store_all(install)) {
@@ -511,13 +515,15 @@ static int read_request(const runtime_install_ecosystem_request *request, ecosys
     install->run.environment = request->environment;
     install->run.choices = request->choices;
     install->run.approved_commands = request->approved_commands;
+    install->run.hosts = request->hosts;
     install->run.platform = request->platform == NULL ? runtime_platform_key() : request->platform;
     install->defaults = request->defaults;
     install->requested = request->requested;
     return install->run.portable != NULL && install->run.state != NULL && install->run.cache != NULL &&
            cJSON_IsObject(install->run.environment) && is_choice_map(install->run.choices) &&
            (install->defaults == NULL || is_text_array(install->defaults)) &&
-           (install->requested == NULL || is_text_array(install->requested)) && install->run.platform != NULL &&
+           (install->requested == NULL || is_text_array(install->requested)) &&
+           (install->run.hosts == NULL || is_text_array(install->run.hosts)) && install->run.platform != NULL &&
            runtime_is_platform_key(install->run.platform);
 }
 

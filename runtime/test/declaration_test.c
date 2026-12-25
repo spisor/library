@@ -11,7 +11,7 @@
 
 /**
  * @file
- * Reads `runtime/library.json` with the weivel standard's own reader and requires it to declare runtime 0.7.0 without a
+ * Reads `runtime/library.json` with the weivel standard's own reader and requires it to declare runtime 0.8.0 without a
  * release and every service for the host alone, and reads the record of what runtime's text says, which the build holds
  * to the library. The record names exactly the `runtime_*_definition_of` a header under `include/runtime` declares, each
  * for the service of that middle, or for `weivel.<name>` with the middle `standard_<name>`. The symbols come from the
@@ -179,7 +179,7 @@ static void the_declaration_reads_in_the_standards_format(void) {
         return;
     }
     check_text(library.import_name, "runtime", "importName");
-    check_text(library.version, "0.7.0", "version");
+    check_text(library.version, "0.8.0", "version");
     CHECK(library.release == NULL);
     every_service_is_kept_for_the_host(&library);
     weivel_standard_library_release(&library);

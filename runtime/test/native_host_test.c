@@ -15,8 +15,8 @@
 static const char WHOLE[] =
     "{\"kind\": \"host\", \"id\": \"quill-loader\", \"version\": \"2.0.0\", \"libraryForm\": 1,"
     " \"runtime\": \"native\", \"entry\": \"fixture-os/quill-loader\", \"label\": \"Quill\","
-    " \"commands\": [\"quill\", \"Quill_2.x\"], \"frontDoor\": \"quill-proxy\", \"requires\": [\"quill-notes\"], \"libraries\": [\"runtime\", \"quill-library\"],"
-    " \"pages\": \"quill-pages\"}";
+    " \"commands\": [\"quill\", \"Quill_2.x\"], \"frontDoor\": \"quill-proxy\", \"requires\": [\"quill-notes\"],"
+    " \"libraries\": [\"runtime\", \"quill-library\"], \"pages\": \"quill-pages\"}";
 
 static char cache[1024];
 
