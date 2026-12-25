@@ -77,31 +77,59 @@ static cJSON *disabled(const char *portable, const char *id, const char *loader_
 }
 
 /** @implNote Settings that cannot be read enable nothing, so what they say of id is only told when they can. */
-static cJSON *not_enabled(const char *portable, const char *id, const char *loader_id, const char *loader_home) {
-    cJSON *unread = NULL;
-    cJSON *settings = runtime_sure_ecosystem_settings(loader_home, portable, &unread);
-    cJSON *refusal = settings == NULL ? unread : disabled(portable, id, loader_id, loader_home);
-    cJSON_Delete(settings);
-    return refusal;
+static cJSON *not_enabled(const cJSON *doubt, const char *portable, const char *id, const char *loader_id,
+                          const char *loader_home) {
+    return doubt == NULL ? disabled(portable, id, loader_id, loader_home) : cJSON_Duplicate(doubt, 1);
 }
 
 int runtime_check_required_plugins(const char *cache, const char *portable, const char *loader_id,
                                    const char *loader_home, const cJSON *standard, cJSON **refusal) {
+    cJSON *doubt = NULL;
+    cJSON *settings = runtime_ecosystem_settings_or_doubt(loader_home, portable, &doubt);
+    int fine = settings != NULL && runtime_check_required_plugins_by(settings, doubt, cache, portable, loader_id,
+                                                                     loader_home, standard, refusal);
+    cJSON_Delete(settings);
+    cJSON_Delete(doubt);
+    return fine;
+}
+
+int runtime_check_required_plugins_by(const cJSON *settings, const cJSON *doubt, const char *cache, const char *portable,
+                                      const char *loader_id, const char *loader_home, const cJSON *standard,
+                                      cJSON **refusal) {
     const cJSON *required = cJSON_GetObjectItemCaseSensitive(standard, "plugins");
-    cJSON *settings = runtime_ecosystem_settings_values(loader_home, portable, refusal);
-    cJSON *bundles = settings == NULL ? NULL : runtime_active_versions(cache, settings, NULL);
-    int fine = bundles != NULL && settings != NULL;
+    cJSON *bundles = runtime_active_versions(cache, settings, NULL);
+    int fine = bundles != NULL;
     for (const cJSON *id = fine && required != NULL ? required->child : NULL; fine && id != NULL; id = id->next) {
         plugin_presence presence = presence_of(cache, bundles, id->valuestring);
         if (presence != PLUGIN_PRESENT) {
             *refusal = presence == PLUGIN_ABSENT ? not_installed(id->valuestring, loader_id) : NULL;
             fine = 0;
         } else if (!runtime_plugin_enabled(settings, id->valuestring)) {
-            *refusal = not_enabled(portable, id->valuestring, loader_id, loader_home);
+            *refusal = not_enabled(doubt, portable, id->valuestring, loader_id, loader_home);
             fine = 0;
         }
     }
-    cJSON_Delete(settings);
     cJSON_Delete(bundles);
     return fine;
+}
+
+static cJSON *not_planned(const char *id, const char *loader_id) {
+    const char *parts[3] = {"run spisor-host update, or take plugins.", id,
+                            ".pin out of the settings when it names a version that is not installed"};
+    char *fix = spisor_joined_text(parts, 3);
+    cJSON *refusal = fix == NULL ? NULL : refusal_with(id, loader_id, " requires is enabled, but no version of it can run",
+                                                       fix);
+    spisor_memory_release(fix);
+    return refusal;
+}
+
+int runtime_check_planned_plugins(const cJSON *plugins, const char *loader_id, const cJSON *standard, cJSON **refusal) {
+    const cJSON *id;
+    cJSON_ArrayForEach(id, cJSON_GetObjectItemCaseSensitive(standard, "plugins")) {
+        if (cJSON_IsString(id) && cJSON_GetObjectItemCaseSensitive(plugins, id->valuestring) == NULL) {
+            *refusal = not_planned(id->valuestring, loader_id);
+            return 0;
+        }
+    }
+    return 1;
 }

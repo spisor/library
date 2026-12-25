@@ -1466,18 +1466,32 @@ spisor_status runtime_config_sure_value_in(const runtime_config_request *request
     return status;
 }
 
-cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
+cJSON *runtime_ecosystem_settings_or_doubt(const char *home, const char *portable, cJSON **doubt) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     config_targets targets;
-    *refusal = NULL;
+    *doubt = NULL;
     if (locate_targets(&request, &targets) != LOCATED) {
         return NULL;
     }
     layer_files files = read_layers(&targets);
-    cJSON *merged = are_sure(&targets, &files, refusal) ? merged_layers(&request, NULL, &files) : NULL;
+    int is_told = are_sure(&targets, &files, doubt) || *doubt != NULL;
+    cJSON *merged = is_told ? merged_layers(&request, NULL, &files) : NULL;
+    if (merged == NULL) {
+        cJSON_Delete(*doubt);
+        *doubt = NULL;
+    }
     free_layers(&files);
     free_targets(&targets);
     return merged;
+}
+
+cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal) {
+    cJSON *settings = runtime_ecosystem_settings_or_doubt(home, portable, refusal);
+    if (*refusal != NULL) {
+        cJSON_Delete(settings);
+        settings = NULL;
+    }
+    return settings;
 }
 
 static int set_ecosystem_setting(runtime_config_request *request, const char *key, const cJSON *value, uint32_t layer,

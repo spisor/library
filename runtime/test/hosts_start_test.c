@@ -9,6 +9,8 @@
 
 #include "host_references.h"
 #include "hosts_start.h"
+#include "install_run.h"
+#include "pause.h"
 #include "platform_key.h"
 #include "run_records.h"
 
@@ -21,6 +23,7 @@
 #include "session_repairs.h"
 #include "session_wire.h"
 #include "text_copy.h"
+#include "thread.h"
 
 #include <math.h>
 #if defined(_WIN32)
@@ -35,6 +38,9 @@
 #define LAYER "typescript-host"
 #define TYPESCRIPT "typescript"
 #define FIXTURE "fixture-one"
+/** So many starts of both outcomes, or as many as there is time for. */
+#define STARTS 200
+#define STARTING_MILLISECONDS 20000
 #define RECORDED_RUN                                                                                                \
     "{\"test-host\":\"1.0.0\",\"typescript-host\":\"2.0.0\",\"runtime\":\"0.1.0\",\"a\":\"0.9.0\"}"
 
@@ -765,6 +771,106 @@ static void a_start_whose_settings_cannot_be_read_says_so(void) {
     CHECK(message == NULL || strstr(message, "disabled") == NULL);
     cJSON_Delete(answer);
     cJSON_Delete(refusal);
+    finish_base();
+}
+
+/** Somebody who saves the settings again and again, broken at every other time, until told to stop. */
+typedef struct settings_writer {
+    char path[1500];
+    char *whole;
+    spisor_mutex lock;
+    int is_stopped;
+} settings_writer;
+
+static int is_told_to_stop(settings_writer *writer) {
+    spisor_mutex_lock(&writer->lock);
+    int is_stopped = writer->is_stopped;
+    spisor_mutex_unlock(&writer->lock);
+    return is_stopped;
+}
+
+static void tell_to_stop(settings_writer *writer) {
+    spisor_mutex_lock(&writer->lock);
+    writer->is_stopped = 1;
+    spisor_mutex_unlock(&writer->lock);
+}
+
+static void break_and_mend(void *argument) {
+    settings_writer *writer = argument;
+    for (int turn = 0; !is_told_to_stop(writer); turn++) {
+        const char *text = turn % 2 == 0 ? "{ half" : writer->whole;
+        (void)spisor_replace_file(writer->path, (const uint8_t *)text, strlen(text));
+        runtime_pause_milliseconds(turn % 7);
+    }
+}
+
+/** Has spisor-host's own settings name the catalog source, as an install does, and the loader's only what it runs. */
+static void name_sources_apart(const char *loader_settings) {
+    char ecosystem_home[1500];
+    cJSON *registration = cJSON_CreateObject();
+    snprintf(ecosystem_home, sizeof ecosystem_home, "%s/ecosystem", scratch);
+    cJSON_AddStringToObject(registration, "id", RUNTIME_ECOSYSTEM_HOST_ID);
+    cJSON_AddStringToObject(registration, "kind", "host");
+    cJSON_AddStringToObject(registration, "version", "1.0.0");
+    cJSON_AddStringToObject(registration, "home", ecosystem_home);
+    write_tree(state, "hosts/" RUNTIME_ECOSYSTEM_HOST_ID ".json", registration);
+    write_settings(ecosystem_home, "{}");
+    write_in(application_home, "config/settings.json", loader_settings);
+}
+
+/** What the starts beside a settings file being mended came to. */
+typedef struct start_counts {
+    int started;
+    int refused;
+    int without;
+    int blamed;
+} start_counts;
+
+static void count_start(start_counts *counts) {
+    catalog_answer answer = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    const char *message = text_at(answer.tree, "message");
+    int is_told = message != NULL && strstr(message, "settings.json cannot be read") != NULL;
+    counts->started += answer.status == SPISOR_OK;
+    counts->refused += is_told;
+    counts->without += answer.status == SPISOR_OK && value_at(answer.tree, "plan/plugins/scripted") == NULL;
+    counts->blamed += answer.status != SPISOR_OK && !is_told;
+    cJSON_Delete(answer.tree);
+}
+
+/** A start that read the file broken and whole would pass for one whose plugin is enabled, and run without it. */
+static void a_start_while_the_settings_are_mended_runs_its_plugin_or_is_refused(void) {
+    lay_out_required_world("start-while-mended", "{}");
+    name_sources_apart("{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    settings_writer writer = {.whole = text_in(application_home, "config/settings.json"), .lock = SPISOR_MUTEX_INIT};
+    runtime_thread thread;
+    start_counts counts = {0, 0, 0, 0};
+    snprintf(writer.path, sizeof writer.path, "%s/config/settings.json", application_home);
+    CHECK(runtime_thread_start(&thread, break_and_mend, &writer));
+    double since = runtime_clock_milliseconds();
+    while ((counts.started < STARTS || counts.refused < STARTS) &&
+           runtime_clock_milliseconds() - since < STARTING_MILLISECONDS) {
+        count_start(&counts);
+    }
+    tell_to_stop(&writer);
+    runtime_thread_join(&thread);
+    CHECK(counts.started > 0 && counts.refused > 0);
+    if (counts.without > 0 || counts.blamed > 0) {
+        fprintf(stderr, "%d of %d starts run without the plugin the loader requires, %d were refused for another reason\n",
+                counts.without, counts.started, counts.blamed);
+        check_failures++;
+    }
+    spisor_memory_release(writer.whole);
+    finish_base();
+}
+
+/** Enabled and installed, but not at the one version its user pinned: ready without it, the start would serve nothing. */
+static void a_start_that_would_run_without_a_required_plugin_is_refused(void) {
+    lay_out_required_world("start-required-pinned-away", "{}");
+    name_sources_apart("{\"plugins\":{\"scripted\":{\"enabled\":true,\"pin\":\"9.9.9\"}}}");
+    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    const char *message = text_at(started.tree, "message");
+    CHECK(started.status == SPISOR_REFUSED && message != NULL && strstr(message, "scripted") != NULL);
+    cJSON_Delete(started.tree);
     finish_base();
 }
 
@@ -1937,6 +2043,8 @@ int main(void) {
     a_start_whose_first_required_plugin_no_catalog_lists_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
     a_start_whose_settings_cannot_be_read_says_so();
+    a_start_while_the_settings_are_mended_runs_its_plugin_or_is_refused();
+    a_start_that_would_run_without_a_required_plugin_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
     a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();
     an_action_start_of_a_loader_whose_required_plugin_is_disabled_is_not_gated();

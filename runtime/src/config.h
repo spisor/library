@@ -132,6 +132,14 @@ cJSON *runtime_ecosystem_settings_values(const char *home, const char *portable,
  */
 cJSON *runtime_sure_ecosystem_settings(const char *home, const char *portable, cJSON **refusal);
 
+/**
+ * What one reading of the files makes of the ecosystem settings, *doubt then set to what runtime_sure_ecosystem_settings
+ * would refuse them with, and NULL when they are sure; NULL, *doubt too, when memory runs out.
+ *
+ * @implNote For whoever goes on without what cannot be read and says so later: a second reading may find the file mended.
+ */
+cJSON *runtime_ecosystem_settings_or_doubt(const char *home, const char *portable, cJSON **doubt);
+
 /** The settings files a reader saw, for it to know one that went: a sum of these. */
 enum {
     RUNTIME_SAW_APPLICATION_SETTINGS = 1,
