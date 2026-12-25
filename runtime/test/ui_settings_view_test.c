@@ -23,7 +23,7 @@ static int is_model_node_id(const char *id) {
 }
 
 static void generates_one_form_holding_one_field_node_per_setting_in_key_order(void) {
-    cJSON *view = settings_view_of("{\"id\": \"tools\", \"displayName\": \"The tools\", \"api\": 1, \"settings\": {"
+    cJSON *view = settings_view_of("{\"id\": \"tools\", \"displayName\": \"The tools\", \"settings\": {"
                                    "\"theme\": {\"type\": \"choice\", \"label\": \"Theme\", \"choices\": [\"light\", \"dark\"]},"
                                    "\"depth\": {\"type\": \"number\", \"label\": \"Depth\"}}}");
     check_text(text_at(view, "title"), "The tools settings", "the title");
@@ -45,7 +45,7 @@ static void generates_one_form_holding_one_field_node_per_setting_in_key_order(v
 }
 
 static void gives_every_node_an_id_the_model_accepts_and_no_two_the_same(void) {
-    cJSON *view = settings_view_of("{\"id\": \"tools\", \"api\": 1, \"settings\": {"
+    cJSON *view = settings_view_of("{\"id\": \"tools\", \"settings\": {"
                                    "\"proxy.port\": {\"type\": \"number\", \"label\": \"Port\"},"
                                    "\"settings\": {\"type\": \"text\", \"label\": \"Named like the form\"}}}");
     const cJSON *nodes = cJSON_GetObjectItemCaseSensitive(view, "nodes");
@@ -61,7 +61,7 @@ static void gives_every_node_an_id_the_model_accepts_and_no_two_the_same(void) {
 }
 
 static void generates_an_empty_form_for_a_plugin_declaring_no_settings(void) {
-    cJSON *view = settings_view_of("{\"id\": \"tools\", \"api\": 1}");
+    cJSON *view = settings_view_of("{\"id\": \"tools\"}");
     check_json_at(view, "nodes", "[{\"id\": \"settingsForm\", \"component\": \"form\"}]", "an empty form");
     cJSON_Delete(view);
 }

@@ -39,6 +39,7 @@ static int hold_background(const launch_session *session, double holder, cJSON *
 static void free_session(launch_session *session) {
     cJSON_Delete(session->pids);
     cJSON_Delete(session->started);
+    cJSON_Delete(session->met);
     cJSON_Delete(session->unheld);
     cJSON_Delete(session->connected);
     cJSON_Delete(session->left_out);
@@ -51,6 +52,7 @@ static void free_session(launch_session *session) {
     runtime_condition_destroy(&session->woken);
     session->pids = NULL;
     session->started = NULL;
+    session->met = NULL;
     session->unheld = NULL;
     session->connected = NULL;
     session->left_out = NULL;
@@ -88,11 +90,12 @@ int host_open_session(launch_session *session, cJSON **refusal) {
     session->opened = runtime_clock_milliseconds();
     session->pids = cJSON_CreateObject();
     session->started = cJSON_CreateObject();
+    session->met = cJSON_CreateObject();
     session->unheld = cJSON_CreateObject();
     session->left_out = cJSON_CreateObject();
     session->said = cJSON_CreateObject();
     session->told_before = cJSON_CreateArray();
-    int held = session->pids != NULL && session->started != NULL && session->unheld != NULL &&
+    int held = session->pids != NULL && session->started != NULL && session->met != NULL && session->unheld != NULL &&
                session->left_out != NULL && session->said != NULL &&
                hold_background(session, session->holder, refusal);
     session->published = held ? host_launch_layers(session, refusal) : NULL;

@@ -19,6 +19,7 @@
 #include "process_alive.h"
 #include "processes.h"
 #include "processes_call.h"
+#include "processes_holders.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "pause.h"
@@ -251,7 +252,7 @@ static void it_reads_back_what_was_written_and_reads_as_empty_when_there_is_none
     runtime_free_holders(&back);
     char *text = read_text("processes/" HOST ".json");
     check_text(text,
-               "{\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
+               "{\"format\":1,\"pid\":41,\"aliveAt\":1000,\"checkMilliseconds\":200,\"holders\":[7,9],\"holderStarts\":[0,0]}\n",
                "holders file");
     spisor_memory_release(text);
     finish_case();
@@ -265,7 +266,7 @@ static void it_removes_the_file_once_it_records_neither_a_process_nor_a_holder(v
     CHECK(runtime_write_holders(path, &only_pid) == SPISOR_OK);
     char *text = read_text("processes/" HOST ".json");
     check_text(text,
-               "{\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
+               "{\"format\":1,\"pid\":41,\"aliveAt\":null,\"checkMilliseconds\":null,\"holders\":[],\"holderStarts\":[]}\n",
                "pid only");
     spisor_memory_release(text);
     runtime_holders_record none = runtime_no_holders();
@@ -963,6 +964,25 @@ static void it_exits_without_touching_the_record_when_another_process_is_the_hos
     finish_case();
 }
 
+static void it_names_the_holders_record_of_a_newer_version_and_leaves_it(void) {
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %.0f, \"windows\": [5]}", self_pid());
+    cJSON *refusal = NULL;
+    fresh_state("holders-newer");
+    write_record("7", "null", "null", "[]");
+    char path[1200];
+    snprintf(path, sizeof path, "%s/processes/" HOST ".json", state);
+    CHECK(spisor_replace_file(path, (const uint8_t *)newer, strlen(newer)) == SPISOR_OK);
+    cJSON *answer = runtime_processes_with_holders(state, HOST, runtime_now_milliseconds(), NULL, NULL, &refusal);
+    const char *message = text_at(refusal, "message");
+    CHECK(answer == NULL && message != NULL && strstr(message, "written by a newer version") != NULL);
+    char *kept = read_text("processes/" HOST ".json");
+    check_text(kept, newer, "the newer record");
+    spisor_memory_release(kept);
+    cJSON_Delete(refusal);
+    finish_case();
+}
+
 /** A prune a day ahead of the clock judges the holders lock's age at its own now, so a live process's lock is old. */
 static void it_judges_the_holders_lock_s_age_at_the_prune_s_now(void) {
     fresh_state("prune-lock-now");
@@ -1479,6 +1499,7 @@ int main(void) {
     it_prunes_a_dead_holder_and_keeps_the_live_ones();
     it_exits_without_touching_the_record_when_another_process_is_the_host();
     it_exits_at_once_when_nothing_holds_it();
+    it_names_the_holders_record_of_a_newer_version_and_leaves_it();
     it_judges_the_holders_lock_s_age_at_the_prune_s_now();
     one_holder_starts_one_fixture_and_its_release_stops_it();
     two_holders_share_one_process();

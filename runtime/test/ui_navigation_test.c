@@ -9,18 +9,18 @@
 #define VIEW_NODES "\"nodes\": [{\"id\": \"root\", \"component\": \"stack\"}]"
 
 static const char *TOOLS =
-    "{\"id\": \"tools\", \"api\": 1, \"views\": {"
+    "{\"id\": \"tools\", \"views\": {"
     "\"beta\": {\"title\": \"Beta\", " VIEW_NODES "}, \"alpha\": {\"title\": \"Alpha\", " VIEW_NODES "},"
     "\"gamma\": {\"title\": \"Gamma\", " VIEW_NODES "}, \"delta\": {\"title\": \"Delta\", " VIEW_NODES "}},"
     "\"settings\": {\"depth\": {\"type\": \"number\", \"label\": \"Depth\"}},"
     "\"actions\": {\"sync\": {\"label\": \"Sync\", \"call\": {\"service\": \"tools:main\", \"method\": \"sync\"}},"
     "\"clear\": {\"label\": \"Clear\", \"call\": {\"service\": \"tools:main\", \"method\": \"clear\"}}}}";
 
-static const char *NOTES = "{\"id\": \"notes\", \"api\": 1, \"views\": {\"list\": {\"title\": \"List\", " VIEW_NODES "}}}";
+static const char *NOTES = "{\"id\": \"notes\", \"views\": {\"list\": {\"title\": \"List\", " VIEW_NODES "}}}";
 
 #define NOTES_LIST "[{\"id\": \"notes\", \"views\": {\"list\": {\"title\": \"List\", " VIEW_NODES "}}}]"
 
-static const char *ARCHIVE = "{\"id\": \"archive\", \"api\": 1, \"views\": {\"old\": {\"title\": \"Old\", " VIEW_NODES "}}}";
+static const char *ARCHIVE = "{\"id\": \"archive\", \"views\": {\"old\": {\"title\": \"Old\", " VIEW_NODES "}}}";
 
 /** ui.navigation of the manifests given as JSON texts, under the ui settings given as JSON text. */
 static cJSON *navigation_of(const char *const *manifests, size_t count, const char *ui) {
@@ -165,7 +165,7 @@ static void sorts_a_fractional_order_as_no_order_after_every_integer_one(void) {
 }
 
 static void adds_no_settings_entry_for_a_plugin_declaring_an_empty_settings_object(void) {
-    const char *manifests[] = {"{\"id\": \"bare\", \"api\": 1, \"settings\": {}}"};
+    const char *manifests[] = {"{\"id\": \"bare\", \"settings\": {}}"};
     cJSON *navigation = navigation_of(manifests, 1, "{}");
     check_json_at(navigation, "entries", "[]", "empty settings");
     cJSON_Delete(navigation);

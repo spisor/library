@@ -569,13 +569,13 @@ static void install_layered_plugin(const char *id, const char *language, const c
 #define GREET_ACTION "{\"greet\":{\"call\":{\"service\":\"plugin-stub\",\"method\":\"greet\"}}}"
 #define LOGIN_ACTION "{\"login\":{\"call\":{\"service\":\"provider:accounts\",\"method\":\"login\"}}}"
 
-/** plugin-stub with an action, a SERVE-only proxy consuming forebay.provider, and its provider, all TypeScript. */
+/** plugin-stub with an action, a SERVE-only proxy consuming forebay.connector, and its provider, all TypeScript. */
 static void lay_out_proxy_world(const char *label) {
     start_world(label);
     register_test_host("1.0.0");
     install_layered_plugin("plugin-stub", TYPESCRIPT, NO_CAPABILITIES, GREET_ACTION);
-    install_layered_plugin("proxy", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"forebay.provider\"]}", NULL);
-    install_layered_plugin("provider", TYPESCRIPT, "{\"provides\":[\"forebay.provider\"],\"consumes\":[]}",
+    install_layered_plugin("proxy", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"forebay.connector\"]}", NULL);
+    install_layered_plugin("provider", TYPESCRIPT, "{\"provides\":[\"forebay.connector\"],\"consumes\":[]}",
                            LOGIN_ACTION);
     write_catalog();
     write_settings(application_home, "{\"plugins\":{\"plugin-stub\":{\"enabled\":true},\"proxy\":{\"enabled\":true},"
@@ -872,7 +872,7 @@ static void an_action_of_a_plugin_the_open_window_runs_keeps_its_version(void) {
 /** What it needs runs at the window's version where the window runs it, and as installed where not. */
 static void an_action_of_an_installed_consumer_plans_its_provider_beside_an_open_window(void) {
     char *live = lay_out_open_window("start-action-needs-the-session");
-    install_layered_plugin("consumer", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"forebay.provider\"]}", LOGIN_ACTION);
+    install_layered_plugin("consumer", TYPESCRIPT, "{\"provides\":[],\"consumes\":[\"forebay.connector\"]}", LOGIN_ACTION);
     write_catalog();
     write_settings(application_home, "{\"plugins\":{\"plugin-stub\":{\"enabled\":true},\"proxy\":{\"enabled\":true},"
                                      "\"provider\":{\"enabled\":true},\"consumer\":{\"enabled\":true}}}");
@@ -1035,7 +1035,7 @@ static void one_session_applies_once_and_the_other_layer_reuses_its_run(void) {
     check_text(text_at(value_at(other, "plan/run"), "typescript-host"), "2.0.0", "the front door's layer item");
     check_text(text_at(value_at(other, "plan/run"), "fixture-one-host"), "3.0.0", "its own layer item");
     expect_member_json(other, "plan/plugins", "{\"compiled\":\"1.0.0\"}", "its own layer's plugins");
-    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
+    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST, &refusal);
     expect_json(recorded.rollback, "{\"scripted\":\"0.9.0\"}", "the front door's rollback kept");
     check_text(text_at(recorded.run, "typescript-host"), "2.0.0", "the front door's run kept");
     runtime_free_host_references(&recorded);
@@ -1054,7 +1054,8 @@ static void the_front_door_s_session_start_records_the_other_layer_s_item_at_its
     write_hint("fixture-one-host", "{\"libraries\":{},\"host\":\"3.0.0\"}");
     catalog_answer front = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
     expect_success(front, "the front door's session start");
-    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST);
+    cJSON *refusal = NULL;
+    runtime_host_references recorded = runtime_read_host_references(state, TEST_HOST, &refusal);
     check_text(text_at(recorded.run, "fixture-one-host"), "3.0.0", "the other layer's item in the references");
     check_text(text_at(recorded.run, LAYER), "2.0.0", "the front door's own layer item");
     runtime_free_host_references(&recorded);
@@ -1109,7 +1110,7 @@ static void each_layer_publishes_its_refusal_to_its_own_record_in_either_order(v
     }
 }
 
-#define PROVIDER_CAPABILITY "forebay.provider"
+#define PROVIDER_CAPABILITY "forebay.connector"
 #define PROVIDER_CONTRACT "[{\"capability\":\"" PROVIDER_CAPABILITY "\",\"description\":\"provider_description\"}]"
 #define FIXTURE_IDENTITY TEST_HOST "." FIXTURE
 
@@ -1130,7 +1131,7 @@ static void load_contract_library_in_both_layers(const char *contracts) {
     write_hint("fixture-one-host", hint);
 }
 
-/** The TypeScript front door consuming forebay.provider, which only a fixture-one plugin provides. */
+/** The TypeScript front door consuming forebay.connector, which only a fixture-one plugin provides. */
 static void lay_out_crossing_world(const char *label, const char *contracts) {
     start_world(label);
     register_test_host("1.0.0");

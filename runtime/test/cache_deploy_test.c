@@ -83,11 +83,11 @@ static void expect_nothing_written_beside_the_bundle(const char *before_snapshot
 
 static void deploys_under_the_import_name(void) {
     start_case("deploys");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"dist/index.js\"}", "dist/index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"dist/index.js\"}", "dist/index.js", "export default {};");
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(answer.status == SPISOR_OK);
     check_text(text_at(answer.tree, "importName"), "greeter", "answered import name");
-    expect_file("plugins/greeter.json", "{\"importName\":\"greeter\",\"api\":1,\"entry\":\"dist/index.js\"}", "manifest");
+    expect_file("plugins/greeter.json", "{\"importName\":\"greeter\",\"entry\":\"dist/index.js\"}", "manifest");
     expect_file("plugins/greeter.js", "export default {};", "entry");
     char *identity_text = read_from_scratch("plugins/greeter_identity.json");
     cJSON *identity = identity_text == NULL ? NULL
@@ -102,7 +102,7 @@ static void deploys_under_the_import_name(void) {
 
 static void writes_no_entry_file_for_a_plugin_without_an_entry(void) {
     start_case("no-entry");
-    write_bundle("{\"importName\":\"quiet\",\"api\":1}", NULL, NULL);
+    write_bundle("{\"importName\":\"quiet\"}", NULL, NULL);
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(answer.status == SPISOR_OK);
     char *entry = in_scratch("plugins/quiet.js");
@@ -116,7 +116,7 @@ static void writes_no_entry_file_for_a_plugin_without_an_entry(void) {
 
 static void writes_the_identity_from_its_argument_ignoring_a_stated_id(void) {
     start_case("stated-id");
-    write_bundle("{\"importName\":\"greeter\",\"id\":\"git:00000000000000000000000000000000000003e7\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"id\":\"git:00000000000000000000000000000000000003e7\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     write_in_scratch("bundle/greeter_identity.json", "{\"id\":\"git:00000000000000000000000000000000000003e7\",\"name\":\"stolen\"}");
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(answer.status == SPISOR_OK);
@@ -135,7 +135,7 @@ static void refuses_an_import_name_that_fails_the_grammar_and_writes_nothing(voi
     for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
         start_case("bad-name");
         char manifest[256];
-        snprintf(manifest, sizeof manifest, "{\"importName\":\"%s\",\"api\":1,\"entry\":\"index.js\"}", refused[index]);
+        snprintf(manifest, sizeof manifest, "{\"importName\":\"%s\",\"entry\":\"index.js\"}", refused[index]);
         write_bundle(manifest, "index.js", "export default {};");
         char *before = tree_snapshot(scratch, NULL);
         catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
@@ -151,7 +151,7 @@ static void accepts_the_import_names_the_grammar_allows(void) {
     for (size_t index = 0; index < sizeof accepted / sizeof accepted[0]; index++) {
         start_case("good-name");
         char manifest[256];
-        snprintf(manifest, sizeof manifest, "{\"importName\":\"%s\",\"api\":1}", accepted[index]);
+        snprintf(manifest, sizeof manifest, "{\"importName\":\"%s\"}", accepted[index]);
         write_bundle(manifest, NULL, NULL);
         catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
         CHECK(answer.status == SPISOR_OK);
@@ -162,7 +162,7 @@ static void accepts_the_import_names_the_grammar_allows(void) {
 
 static void refuses_a_missing_import_name_and_writes_nothing(void) {
     start_case("no-name");
-    write_bundle("{\"api\":1}", NULL, NULL);
+    write_bundle("{\"version\":\"1\"}", NULL, NULL);
     char *before = tree_snapshot(scratch, NULL);
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(expect_cache_refusal_refused(answer, "import name", "no import name"));
@@ -176,7 +176,7 @@ static void refuses_an_entry_that_leaves_the_bundle_or_is_named_like_an_identity
     for (size_t index = 0; index < sizeof entries / sizeof entries[0]; index++) {
         start_case("bad-entry");
         char manifest[256];
-        snprintf(manifest, sizeof manifest, "{\"importName\":\"greeter\",\"api\":1,\"entry\":\"%s\"}", entries[index]);
+        snprintf(manifest, sizeof manifest, "{\"importName\":\"greeter\",\"entry\":\"%s\"}", entries[index]);
         write_bundle(manifest, "other_identity.json", "{}");
         write_in_scratch("outside.js", "export default {};");
         char *before = tree_snapshot(scratch, NULL);
@@ -190,7 +190,7 @@ static void refuses_an_entry_that_leaves_the_bundle_or_is_named_like_an_identity
 
 static void a_bundle_file_named_like_an_identity_file_is_never_copied(void) {
     start_case("identity-like");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     write_in_scratch("bundle/other_identity.json", "{\"id\":\"git:0000000000000000000000000000000000000007\",\"name\":\"other\"}");
     write_in_scratch("bundle/dist/third_identity.json", "{\"id\":\"git:0000000000000000000000000000000000000008\",\"name\":\"third\"}");
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
@@ -211,7 +211,7 @@ static void refuses_an_identity_id_outside_the_grammar_as_malformed_and_writes_n
     const char *ids[] = {"calendar", "git:../x", "git:0000000000000000000000000000000000000001/..", ""};
     for (size_t index = 0; index < sizeof ids / sizeof ids[0]; index++) {
         start_case("bad-identity");
-        write_bundle("{\"importName\":\"greeter\",\"api\":1}", NULL, NULL);
+        write_bundle("{\"importName\":\"greeter\"}", NULL, NULL);
         char *before = tree_snapshot(scratch, NULL);
         char identity[128];
         snprintf(identity, sizeof identity, "{\"id\":\"%s\",\"name\":\"greeter\"}", ids[index]);
@@ -225,7 +225,7 @@ static void refuses_an_identity_id_outside_the_grammar_as_malformed_and_writes_n
 
 static void writes_the_module_marker_beside_the_plugins(void) {
     start_case("marker");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(answer.status == SPISOR_OK);
     expect_file("plugins/package.json", "{\"type\":\"module\"}\n", "module marker");
@@ -234,7 +234,7 @@ static void writes_the_module_marker_beside_the_plugins(void) {
 
 static void refuses_to_replace_another_plugin_and_changes_nothing(void) {
     start_case("replace");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     catalog_answer first = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(first.status == SPISOR_OK);
     cJSON_Delete(first.tree);
@@ -252,7 +252,7 @@ static void refuses_to_replace_another_plugin_and_changes_nothing(void) {
 
 static void treats_code_with_no_readable_identity_as_another_plugin(void) {
     start_case("orphan");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     write_in_scratch("plugins/greeter.js", "export default 'someone else';");
     char *before = tree_snapshot(scratch, NULL);
     catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
@@ -268,13 +268,13 @@ static void treats_code_with_no_readable_identity_as_another_plugin(void) {
 
 static void a_new_version_with_no_entry_removes_the_old_entry_file(void) {
     start_case("drop-entry");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     catalog_answer first = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(first.status == SPISOR_OK);
     cJSON_Delete(first.tree);
     char *entry = in_scratch("plugins/greeter.js");
     CHECK(spisor_probe_file(entry) == SPISOR_FILE_PRESENT);
-    write_bundle("{\"importName\":\"greeter\",\"api\":1}", NULL, NULL);
+    write_bundle("{\"importName\":\"greeter\"}", NULL, NULL);
     catalog_answer second = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(second.status == SPISOR_OK);
     CHECK(spisor_probe_file(entry) != SPISOR_FILE_PRESENT);
@@ -287,7 +287,7 @@ static void refuses_an_entry_that_is_empty_or_not_text(void) {
     for (size_t index = 0; index < sizeof entries / sizeof entries[0]; index++) {
         start_case("odd-entry");
         char manifest[256];
-        snprintf(manifest, sizeof manifest, "{\"importName\":\"greeter\",\"api\":1,\"entry\":%s}", entries[index]);
+        snprintf(manifest, sizeof manifest, "{\"importName\":\"greeter\",\"entry\":%s}", entries[index]);
         write_bundle(manifest, NULL, NULL);
         char *before = tree_snapshot(scratch, NULL);
         catalog_answer answer = deploy_with(IDENTITY_ARGUMENT, NULL);
@@ -302,7 +302,7 @@ static void refuses_a_plugin_directory_that_is_the_bundle_or_inside_it(void) {
     const char *directories[] = {"bundle", "bundle/../bundle", "bundle/plugins"};
     for (size_t index = 0; index < sizeof directories / sizeof directories[0]; index++) {
         start_case("same-directory");
-        write_bundle("{\"importName\":\"greeter\",\"api\":1}", NULL, NULL);
+        write_bundle("{\"importName\":\"greeter\"}", NULL, NULL);
         char *before = tree_snapshot(scratch, NULL);
         char *bundle = in_scratch("bundle");
         char *plugins = in_scratch(directories[index]);
@@ -322,7 +322,7 @@ static void refuses_a_plugin_directory_that_is_the_bundle_or_inside_it(void) {
 
 static void replaces_the_plugin_of_the_id_it_is_told_to_and_no_other(void) {
     start_case("replaces");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default {};");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default {};");
     catalog_answer first = deploy_with(IDENTITY_ARGUMENT, NULL);
     CHECK(first.status == SPISOR_OK);
     cJSON_Delete(first.tree);
@@ -353,17 +353,17 @@ static void expect_deployed(catalog_answer answer, const char *label) {
 
 /** Another plugin, then greeter's first version, deployed into this case's pluginDir. */
 static void deploy_another_then_the_first_greeter(void) {
-    write_bundle("{\"importName\":\"other\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default 'other';");
+    write_bundle("{\"importName\":\"other\",\"entry\":\"index.js\"}", "index.js", "export default 'other';");
     expect_deployed(deploy_with(OTHER_IDENTITY, NULL), "the other plugin");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default 'one';");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default 'one';");
     expect_deployed(deploy_with(IDENTITY_ARGUMENT, NULL), "the first greeter");
 }
 
 static void write_the_second_greeter(int with_entry) {
     if (with_entry) {
-        write_bundle("{\"importName\":\"greeter\",\"api\":2,\"entry\":\"main.js\"}", "main.js", "export default 2;");
+        write_bundle("{\"importName\":\"greeter\",\"version\":\"2\",\"entry\":\"main.js\"}", "main.js", "export default 2;");
     } else {
-        write_bundle("{\"importName\":\"greeter\",\"api\":2}", NULL, NULL);
+        write_bundle("{\"importName\":\"greeter\",\"version\":\"2\"}", NULL, NULL);
     }
 }
 
@@ -411,7 +411,7 @@ static void finishes_a_deploy_stopped_after_any_move(int with_entry) {
 /** A deploy stopped part way through a first deploy of another identity is finished, and then refused as that one. */
 static void finishes_a_stopped_deploy_of_another_identity_before_refusing_it(void) {
     start_case("stopped-other-identity");
-    write_bundle("{\"importName\":\"greeter\",\"api\":1,\"entry\":\"index.js\"}", "index.js", "export default 'one';");
+    write_bundle("{\"importName\":\"greeter\",\"entry\":\"index.js\"}", "index.js", "export default 'one';");
     runtime_cache_stop_deploys_after(2);
     catalog_answer stopped = deploy_with(OTHER_IDENTITY, NULL);
     runtime_cache_stop_deploys_after(-1);

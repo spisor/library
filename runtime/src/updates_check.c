@@ -168,9 +168,10 @@ static cJSON *plugin_fetches(const runtime_updates_check_request *request, const
 }
 
 static int plan_targets(const runtime_updates_check_request *request, check_plan *plan, cJSON **refusal) {
-    runtime_host_references recorded = runtime_read_host_references(request->target.state, request->target.host_id);
-    cJSON *fetch = plugin_fetches(request, runtime_map_version(recorded.run, request->target.host_id), plan->catalog,
-                                  refusal);
+    runtime_host_references recorded = runtime_read_host_references(request->target.state, request->target.host_id, refusal);
+    cJSON *fetch = recorded.run == NULL ? NULL
+                                        : plugin_fetches(request, runtime_map_version(recorded.run, request->target.host_id),
+                                                         plan->catalog, refusal);
     plan->targets = cJSON_CreateArray();
     plan->rolled_back_from = recorded.rolled_back_from;
     recorded.rolled_back_from = NULL;
@@ -224,7 +225,7 @@ static int record_next(const runtime_updates_check_request *request, const check
     spisor_lock *guard = runtime_updates_lock_registered(&request->target, refusal);
     runtime_host_references recorded =
         guard == NULL ? (runtime_host_references){NULL, NULL, NULL, NULL}
-                      : runtime_read_host_references(host_target->state, host_target->host_id);
+                      : runtime_read_host_references(host_target->state, host_target->host_id, refusal);
     release_rollbacks(recorded.rolled_back_from, plan->catalog);
     int recorded_next = recorded.run != NULL && schedule(recorded.next, plan->targets, &recorded);
     char *problem = NULL;

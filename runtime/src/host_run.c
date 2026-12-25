@@ -295,6 +295,7 @@ static void free_run(runtime_host_run *run) {
     spisor_memory_release(run->host_id);
     spisor_memory_release(run->result_path);
     spisor_memory_release(run->notice);
+    spisor_memory_release(run->unstarted);
     spisor_memory_release(run);
 }
 

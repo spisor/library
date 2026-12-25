@@ -1,18 +1,39 @@
 {
   "id": "dormant",
-  "api": 1,
+  "contracts": {
+    "dormant:status": 1,
+    "demo:greeting": 1
+  },
   "version": "1.0.0",
   "entry": "index.js",
   "services": {
-    "provides": ["dormant:status"],
-    "consumes": [{ "id": "demo:greeting", "optional": false }]
+    "provides": [
+      "dormant:status"
+    ],
+    "consumes": [
+      {
+        "id": "demo:greeting",
+        "optional": false
+      }
+    ]
   },
   "views": {
     "status": {
       "title": "Status",
       "nodes": [
-        { "id": "summary", "component": "text", "bind": { "service": "dormant:status", "method": "read" } },
-        { "id": "heading", "component": "text", "text": "Dormant" }
+        {
+          "id": "summary",
+          "component": "text",
+          "bind": {
+            "service": "dormant:status",
+            "method": "read"
+          }
+        },
+        {
+          "id": "heading",
+          "component": "text",
+          "text": "Dormant"
+        }
       ]
     }
   }

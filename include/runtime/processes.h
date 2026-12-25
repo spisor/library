@@ -245,6 +245,8 @@ typedef struct runtime_processes_run_action_answer {
  * NULL. Memory running out never reads as a process that is gone or a record that is not live, so it never deletes a
  * record of a live process and never starts a second host. The answer arguments are required and the refusal may be
  * NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_processes_definition {
     uint32_t size;

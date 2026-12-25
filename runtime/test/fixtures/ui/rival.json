@@ -1,6 +1,8 @@
 {
   "id": "rival",
-  "api": 1,
+  "contracts": {
+    "demo:greeting": 1
+  },
   "version": "1.0.0",
   "entry": "index.js",
   "services": {

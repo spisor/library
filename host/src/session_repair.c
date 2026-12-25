@@ -1,3 +1,4 @@
+#include "record_head.h"
 #include "session_repair.h"
 
 #include <math.h>
@@ -432,8 +433,7 @@ static int go_on_repairing(launch_session *session, cJSON *wire, const cJSON *la
     } else if (done && is_ready_at(&look, runtime_layer_endpoint(wire, language))) {
         done = now < runtime_repair_time(wire, language, "asked") || prove(session, wire, layer, joined);
     } else if (done && is_over(session, wire, layer, &look)) {
-        host_end_looked_at(&look);
-        done = host_note_beside_front(session, wire, layer, &look, refusal);
+        done = host_outlives_end(session, &look) || host_note_beside_front(session, wire, layer, &look, refusal);
     }
     runtime_end_look(&look);
     return done;
@@ -453,10 +453,8 @@ static int repair_beside(launch_session *session, cJSON *wire, const cJSON *laye
     int done = runtime_look_at_layer(session->context->state, host_layer_identity(layer), &look);
     int doubtful = runs(&look) || look.life == LAYER_SILENT;
     if (done && !runtime_is_look_whole(&look, language_of(layer), wire) && (!doubtful || settled)) {
-        if (look.life == LAYER_SILENT) {
-            host_end_looked_at(&look);
-        }
-        done = host_note_beside_front(session, wire, layer, &look, refusal);
+        done = (look.life == LAYER_SILENT && host_outlives_end(session, &look)) ||
+               host_note_beside_front(session, wire, layer, &look, refusal);
     }
     runtime_end_look(&look);
     return done;
@@ -552,10 +550,18 @@ static cJSON *wire_of(const launch_session *session) {
     return wire;
 }
 
+/** Whether a newer version runs the session by now, whose windows see to it; 1 when memory runs out. */
+static int is_run_by_newer(const launch_session *session) {
+    cJSON *refusal = NULL;
+    int is_newer = runtime_is_newer_session_running(session->context->state, session->loader_id, &refusal);
+    cJSON_Delete(refusal);
+    return is_newer != 0;
+}
+
 static void repair_locked(launch_session *session, int settled) {
     cJSON *refusal = NULL;
     spisor_lock *lock = host_lock_session(session, runtime_clock_milliseconds() + LOCK_MILLISECONDS, &refusal);
-    cJSON *wire = lock == NULL ? NULL : wire_of(session);
+    cJSON *wire = lock == NULL || is_run_by_newer(session) ? NULL : wire_of(session);
     if (wire != NULL) {
         repair_session(session, wire, settled, lock);
     } else {
@@ -625,7 +631,7 @@ static void hold_on_for_application(const launch_session *session) {
 
 void host_watch_session(launch_session *session) {
     session_state found = {0, 0};
-    if (!session->watched) {
+    if (!session->watched || is_run_by_newer(session)) {
         return;
     }
     cJSON *wire = wire_of(session);

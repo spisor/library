@@ -1,17 +1,25 @@
 {
-  "api": 1,
+  "contracts": {
+    "weivel.typescript": 1,
+    "weivel.config": 1
+  },
   "language": "typescript",
   "importName": "b",
   "id": "b",
   "version": "1.0.0",
   "entry": "index.js",
   "services": {
-    "consumes": ["weivel.config"]
+    "consumes": [
+      "weivel.config"
+    ]
   },
   "config": {
     "name": "b"
   },
   "settings": {
-    "report": {"type": "text", "layer": "aplication"}
+    "report": {
+      "type": "text",
+      "layer": "aplication"
+    }
   }
 }

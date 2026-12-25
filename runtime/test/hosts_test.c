@@ -20,6 +20,7 @@
 #include "check.h"
 #include "commands_call.h"
 #include "commands.h"
+#include "directory_tree.h"
 #include "file_times.h"
 #include "holders.h"
 #include "host_references.h"
@@ -31,6 +32,8 @@
 #include "session_entry.h"
 #include "run_records.h"
 #include "service_scratch.h"
+#include "spisor/file.h"
+#include "spisor/lock.h"
 #include "recorded_hints.h"
 
 #define HOST_ID "fixture-host"
@@ -420,6 +423,98 @@ static void removes_a_host_by_reversing_its_changes_and_then_forgetting_it(void)
     discard(&place);
 }
 
+static void put_file(const char *base, const char *rest, const char *text) {
+    char *path = joined_path(base, rest);
+    char *folder = joined_path(path, "..");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    CHECK(spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK);
+    spisor_memory_release(folder);
+    spisor_memory_release(path);
+}
+
+/** Adds the text of every file below folder to files by its path, but the locks, which hold nothing. */
+static void add_files(cJSON *files, const char *folder) {
+    runtime_directory_listing listing = {NULL, 0};
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    for (size_t index = 0; index < listing.count; index++) {
+        char *path = joined_path(folder, listing.entries[index].name);
+        size_t length = strlen(path);
+        if (listing.entries[index].is_directory) {
+            add_files(files, path);
+        } else if (length < 5 || strcmp(path + length - 5, ".lock") != 0) {
+            size_t size = 0;
+            spisor_read_outcome outcome;
+            uint8_t *bytes = spisor_read_file_reporting(path, &size, &outcome);
+            CHECK(bytes != NULL);
+            cJSON_AddItemToObject(files, path, cJSON_CreateString(bytes == NULL ? "" : (const char *)bytes));
+            spisor_memory_release(bytes);
+        }
+        spisor_memory_release(path);
+    }
+    runtime_free_directory_listing(&listing);
+}
+
+static cJSON *files_of(const hosts_scratch *place) {
+    cJSON *files = cJSON_CreateObject();
+    add_files(files, place->base);
+    return files;
+}
+
+/** Whatever a newer version keeps that stands against the removal, it is found before anything is undone or deleted. */
+static void a_removal_beside_a_newer_version_leaves_every_file_as_it_was(void) {
+    static const char *const FILES[] = {"processes/" HOST_ID ".json", "processes/" HOST_ID ".c.ready.json",
+                                        "bundles/runs/" HOST_ID "/5.json", "bundles/" HOST_ID ".json"};
+    char newer[128];
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %d}", SCRATCH_PROCESS_ID);
+    for (size_t index = 0; index < sizeof FILES / sizeof FILES[0]; index++) {
+        hosts_scratch place;
+        cJSON *refusal = NULL;
+        fresh(&place, "remove-newer");
+        register_present(&place, HOST_ID);
+        char *changed = joined_path(place.base, "changed.txt");
+        apply_file_change(&place, changed);
+        CHECK(runtime_make_entry(place.state, HOST_ID, &refusal) && runtime_renew_entry(place.state, HOST_ID, &refusal));
+        put_file(place.state, "processes/" HOST_ID ".json", "{\"holders\": [7]}");
+        put_file(place.state, FILES[index], newer);
+        cJSON *before = files_of(&place);
+        catalog_answer answer = remove_host(&place, HOST_ID);
+        const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(answer.tree, "message"));
+        CHECK(answer.status == SPISOR_REFUSED && message != NULL && strstr(message, "newer version") != NULL);
+        cJSON *after = files_of(&place);
+        check_same(after, before, FILES[index]);
+        cJSON_Delete(after);
+        cJSON_Delete(before);
+        cJSON_Delete(answer.tree);
+        spisor_memory_release(changed);
+        discard(&place);
+    }
+}
+
+/** A launch that has begun is not taken apart: the removal waits for it, and gives up with everything as it was. */
+static void a_removal_waits_for_a_launch_that_is_starting(void) {
+    hosts_scratch place;
+    spisor_lock *launch = NULL;
+    fresh(&place, "remove-launch");
+    register_present(&place, HOST_ID);
+    put_file(place.state, "processes/" HOST_ID ".json", "{\"holders\": [7]}");
+    char *lock = joined_path(place.state, "processes/" HOST_ID ".launch.lock");
+    CHECK(spisor_lock_file(lock, &launch) == SPISOR_OK);
+    cJSON *before = files_of(&place);
+    catalog_answer refused = remove_host(&place, HOST_ID);
+    CHECK(refused.status == SPISOR_REFUSED);
+    cJSON *after = files_of(&place);
+    check_same(after, before, "the files beside a launch");
+    spisor_unlock(launch);
+    catalog_answer removed = remove_host(&place, HOST_ID);
+    CHECK(removed.status == SPISOR_OK && lists_only(&place, NULL));
+    cJSON_Delete(removed.tree);
+    cJSON_Delete(refused.tree);
+    cJSON_Delete(after);
+    cJSON_Delete(before);
+    spisor_memory_release(lock);
+    discard(&place);
+}
+
 /** Rewrites the kind of the host's first change to one no runtime can reverse, so its reversal is refused. */
 static void make_the_first_change_irreversible(const hosts_scratch *place) {
     cJSON *registration = stored_registration(place, HOST_ID);
@@ -567,13 +662,14 @@ static void deletes_every_run_record_of_the_host_with_its_references(void) {
     cJSON *run = parsed("{\"a\": \"1.0.0\"}");
     char *record = written_run_record(place.state, HOST_ID, run, RUNTIME_DEFAULT_CHECK_MILLISECONDS);
     CHECK(record != NULL);
-    cJSON *runs = runtime_live_runs(place.state, runtime_now_milliseconds());
+    int has_newer = 0;
+    cJSON *runs = runtime_live_runs(place.state, runtime_now_milliseconds(), &has_newer);
     CHECK(cJSON_GetArraySize(runs) == 1);
     cJSON_Delete(runs);
     catalog_answer answer = remove_host(&place, HOST_ID);
     CHECK(answer.status == SPISOR_OK);
     cJSON_Delete(answer.tree);
-    runs = runtime_live_runs(place.state, runtime_now_milliseconds());
+    runs = runtime_live_runs(place.state, runtime_now_milliseconds(), &has_newer);
     CHECK(runs != NULL && cJSON_GetArraySize(runs) == 0);
     cJSON_Delete(runs);
     char *folder = joined_path(place.state, "bundles/runs/" HOST_ID);
@@ -748,6 +844,8 @@ int main(void) {
     reports_a_refused_command_for_a_host_that_can_run_without_one();
     refuses_a_host_that_requires_the_command_it_was_refused();
     removes_a_host_by_reversing_its_changes_and_then_forgetting_it();
+    a_removal_beside_a_newer_version_leaves_every_file_as_it_was();
+    a_removal_waits_for_a_launch_that_is_starting();
     leaves_the_registration_and_its_references_in_place_when_the_reverse_is_refused();
     answers_as_orphans_the_hosts_whose_install_location_is_gone();
     adds_renames_and_deletes_a_command();

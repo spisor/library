@@ -206,6 +206,8 @@ typedef struct runtime_hosts_layer_start_answer {
  * `release_refusal`.
  *
  * @implNote `register_host` and not `register`, which is a C keyword.
+ *
+ * @revision 1
  */
 typedef struct runtime_hosts_definition {
     uint32_t size;

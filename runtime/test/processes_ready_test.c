@@ -118,6 +118,14 @@ static void it_refuses_a_record_that_is_no_usable_publication(void) {
     runtime_remove_tree(state);
 }
 
+#if defined(_WIN32)
+#include <process.h>
+#define fixture_process_id() _getpid()
+#else
+#include <unistd.h>
+#define fixture_process_id() getpid()
+#endif
+
 /** The definition's answer to an unusable environment: a refusal naming it, never memory running out. */
 static void expect_environment_refused(const char *label, cJSON *environment) {
     cJSON *argument = call_with("\"pid\":7");
@@ -210,7 +218,33 @@ static void a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_othe
     runtime_remove_tree(state);
 }
 
+static void a_record_of_a_newer_version_is_told_as_such_and_never_written_over(void) {
+    char newer[128];
+    char wait[64];
+    int own = (int)fixture_process_id();
+    snprintf(newer, sizeof newer, "{\"format\": 2, \"pid\": %d, \"serves\": []}", own);
+    snprintf(wait, sizeof wait, "\"pid\":%d,\"timeoutMilliseconds\":50", own);
+    char path[1100];
+    fresh_state("newer");
+    snprintf(path, sizeof path, "%s/processes", state);
+    CHECK(spisor_make_directories(path) == SPISOR_OK);
+    snprintf(path, sizeof path, "%s/processes/" HOST ".ready.json", state);
+    CHECK(spisor_replace_file(path, (const uint8_t *)newer, strlen(newer)) == SPISOR_OK);
+    catalog_answer answers[] = {await_ready(wait), publish("\"pid\":9,\"environment\":{}")};
+    for (size_t index = 0; index < sizeof answers / sizeof answers[0]; index++) {
+        const char *message = text_at(answers[index].tree, "message");
+        CHECK(answers[index].status == SPISOR_REFUSED && message != NULL && strstr(message, "written by a newer version") != NULL);
+        cJSON_Delete(answers[index].tree);
+    }
+    runtime_withdraw_ready(state, HOST, own);
+    cJSON *kept = read_json_file(path);
+    CHECK(value_at(kept, "format") != NULL && value_at(kept, "serves") != NULL);
+    cJSON_Delete(kept);
+    runtime_remove_tree(state);
+}
+
 int main(void) {
+    a_record_of_a_newer_version_is_told_as_such_and_never_written_over();
     it_waits_past_a_planned_record();
     a_run_that_ends_takes_its_own_record_away_but_no_refusal_and_no_other_s();
     it_writes_the_record_with_the_environment_it_publishes();

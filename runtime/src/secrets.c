@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "definition_support.h"
+#include "kept_format.h"
 #include "paths.h"
 #include "secret_backend.h"
 #include "secret_file.h"
@@ -34,6 +35,10 @@ static spisor_status refuse_file(const char *file_path, runtime_secret_file_answ
         snprintf(fix, sizeof fix, "repair %s so it holds one JSON object of strings, or remove it; it was left unchanged",
                  file_path);
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the secrets file is not a readable JSON object", fix);
+    }
+    if (answer == RUNTIME_SECRET_FILE_OTHER_FORMAT) {
+        return spisor_refuse_as(refusal, SPISOR_REFUSED, "the secrets file was written by a newer version",
+                                RUNTIME_NEWER_FORMAT_FIX);
     }
     if (answer == RUNTIME_SECRET_FILE_LINKED) {
         snprintf(fix, sizeof fix,
@@ -271,6 +276,14 @@ static spisor_status remove_from_file(const runtime_secret_places *place, const 
     return file == RUNTIME_SECRET_FILE_DONE ? SPISOR_OK : refuse_file(place->secrets_file, file, refusal);
 }
 
+/** Refuses a secrets file a newer version wrote before the credential store is touched, so a removal happens whole or not. */
+static spisor_status refuse_newer_file(const runtime_secret_places *place, spisor_refusal *refusal) {
+    runtime_secret_file_answer answer;
+    cJSON *entries = runtime_read_secret_file(place->secrets_file, &answer);
+    cJSON_Delete(entries);
+    return answer == RUNTIME_SECRET_FILE_OTHER_FORMAT ? refuse_file(place->secrets_file, answer, refusal) : SPISOR_OK;
+}
+
 static spisor_status delete_entry(const runtime_secret_places *place, const char *entry, spisor_refusal *refusal) {
     runtime_secret_answer store =
         place->force_file_store ? RUNTIME_SECRET_UNAVAILABLE : runtime_secret_store_delete(entry);
@@ -312,7 +325,8 @@ static spisor_status delete_entry_locked(const runtime_secret_places *place, con
     spisor_lock *guard;
     spisor_status status = lock_secrets(place, &guard, refusal);
     if (status == SPISOR_OK) {
-        status = delete_entry(place, entry, refusal);
+        status = refuse_newer_file(place, refusal);
+        status = status == SPISOR_OK ? delete_entry(place, entry, refusal) : status;
         spisor_unlock(guard);
     }
     return status;
@@ -323,7 +337,8 @@ static spisor_status clear_under_locked(const runtime_secret_places *place, cons
     spisor_lock *guard;
     spisor_status status = lock_secrets(place, &guard, refusal);
     if (status == SPISOR_OK) {
-        status = clear_under(place, prefix, refusal);
+        status = refuse_newer_file(place, refusal);
+        status = status == SPISOR_OK ? clear_under(place, prefix, refusal) : status;
         spisor_unlock(guard);
     }
     return status;

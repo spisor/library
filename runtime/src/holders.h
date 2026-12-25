@@ -39,6 +39,8 @@ int runtime_is_recorded_host_running(const runtime_holders_record *record, doubl
  */
 char *runtime_holders_path(const char *state, const char *host_id, const char *extension, char **problem);
 
+#define RUNTIME_PROCESSES_FOLDER "processes"
+
 /** state/processes, freed; NULL when memory runs out. */
 char *runtime_processes_folder(const char *state);
 
@@ -52,7 +54,7 @@ int runtime_holders_of(const cJSON *value, runtime_holders_record *record);
 int runtime_read_holders(const char *path, runtime_holders_record *record);
 
 /**
- * Records record at path as JSON.stringify({pid, aliveAt, checkMilliseconds, holders, holderStarts, processStart?})
+ * Records record at path as JSON.stringify({format, pid, started?, aliveAt, checkMilliseconds, holders, holderStarts})
  * and a newline, removing the file once it names neither a process nor a holder. OK; REFUSED when the file cannot be
  * written or removed; OUT_OF_MEMORY, having written nothing.
  *

@@ -538,6 +538,20 @@ static void an_unreadable_registration_is_reported_and_never_overwritten(void) {
     CHECK(refused(REGISTRY_GET, id_request(&place, "broken"), "broken.json"));
 }
 
+static void a_registration_of_a_newer_format_is_refused_and_never_overwritten(void) {
+    static const char newer[] = "{\"id\": \"later\", \"format\": 2, \"version\": \"9.0.0\", \"home\": \"/x\"}";
+    scratch place;
+    fresh_scratch(&place, "newer-format");
+    CHECK(register_host(&place, registration_for("fine", "1.0.0", "npm", place.directory)));
+    char path[1300];
+    snprintf(path, sizeof path, "%s/hosts/later.json", place.state);
+    write_raw_file(path, newer);
+    CHECK(refused(REGISTRY_REGISTER, register_request(&place, registration_for("later", "1.0.0", "npm", "/x")), "update"));
+    CHECK(refused(REGISTRY_GET, id_request(&place, "later"), "update"));
+    CHECK(refused(REGISTRY_FORGET, id_request(&place, "later"), "update"));
+    expect_file_bytes(path, newer, "the newer registration is left byte-identical");
+}
+
 #ifdef _WIN32
 static int create_directory_link(const char *link_path, const char *target_path) {
     wchar_t wide_link[1024];
@@ -654,6 +668,7 @@ int main(void) {
     a_registration_without_a_usable_home_is_refused();
     unusable_places_are_refused();
     an_unreadable_registration_is_reported_and_never_overwritten();
+    a_registration_of_a_newer_format_is_refused_and_never_overwritten();
     forget_deletes_links_and_never_follows_them();
     return summary_with_links("registry_test");
 }

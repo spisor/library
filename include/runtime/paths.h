@@ -57,7 +57,11 @@ typedef struct runtime_paths_answer {
     void *storage;
 } runtime_paths_answer;
 
-/** The paths service. First shape ends at `release_refusal`. */
+/**
+ * The paths service. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_paths_definition {
     uint32_t size;
     void *context;

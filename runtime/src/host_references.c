@@ -8,6 +8,7 @@
 #include "cache_refusal.h"
 #include "directory_tree.h"
 #include "json_service.h"
+#include "kept_file.h"
 #include "node_json_file.h"
 #include "run_records.h"
 #include "segment.h"
@@ -93,7 +94,8 @@ static runtime_host_references copied(const cJSON *run, const cJSON *next, const
     return references;
 }
 
-runtime_host_references runtime_read_host_references(const char *state, const char *host_id) {
+runtime_host_references runtime_read_host_references(const char *state, const char *host_id, cJSON **refusal) {
+    *refusal = NULL;
     runtime_host_references none = {NULL, NULL, NULL, NULL};
     char *problem = NULL;
     char *path = runtime_host_references_path(state, host_id, &problem);
@@ -103,8 +105,11 @@ runtime_host_references runtime_read_host_references(const char *state, const ch
     }
     int out_of_memory;
     cJSON *recorded = runtime_read_node_json(path, &out_of_memory);
+    int is_newer = !out_of_memory && !runtime_is_known_format(recorded);
+    *refusal = is_newer ? runtime_newer_file_refusal(RUNTIME_REFERENCES_FILE, path) : NULL;
     spisor_memory_release(path);
-    if (out_of_memory) {
+    if (out_of_memory || is_newer) {
+        cJSON_Delete(recorded);
         return none;
     }
     const cJSON *run = NULL;
@@ -192,18 +197,25 @@ void runtime_free_references_draft(runtime_references_draft *draft) {
 }
 
 spisor_status runtime_remove_host_references(const char *state, const char *host_id) {
+    spisor_status runs = runtime_is_plain_host_id(host_id) ? runtime_remove_run_records(state, host_id) : SPISOR_REFUSED;
+    if (runs != SPISOR_OK) {
+        return runs;
+    }
     char *problem = NULL;
     char *path = runtime_host_references_path(state, host_id, &problem);
-    runtime_entry_outcome removed = path == NULL ? RUNTIME_ENTRY_FAILED : runtime_remove_file_entry(path);
-    if (path == NULL && problem == NULL) {
+    cJSON *newer = NULL;
+    int stays = path != NULL && runtime_is_newer_file(path, RUNTIME_REFERENCES_FILE, &newer);
+    runtime_entry_outcome removed = path == NULL || stays ? RUNTIME_ENTRY_FAILED : runtime_remove_file_entry(path);
+    if ((path == NULL && problem == NULL) || (stays && newer == NULL)) {
         removed = RUNTIME_ENTRY_OUT_OF_MEMORY;
     }
+    cJSON_Delete(newer);
     spisor_memory_release(problem);
     spisor_memory_release(path);
     if (removed != RUNTIME_ENTRY_DONE) {
         return removed == RUNTIME_ENTRY_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY : SPISOR_REFUSED;
     }
-    return runtime_remove_run_records(state, host_id);
+    return SPISOR_OK;
 }
 
 void runtime_free_host_references(runtime_host_references *references) {

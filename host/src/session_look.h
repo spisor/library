@@ -29,6 +29,9 @@ int host_is_open_elsewhere(const launch_session *session);
  */
 int host_end_looked_at(const runtime_layer_look *look);
 
+/** The process of the layer last seen as look, whether or not it said lately that it runs. */
+double host_process_of(const runtime_layer_look *look);
+
 /** Whether the user is told of a layer that stays away or of one the session waits for. */
 typedef enum layer_absence { ABSENT_FOR_GOOD, ABSENT_FOR_NOW } layer_absence;
 

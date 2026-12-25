@@ -43,7 +43,7 @@ static int change_under_lock(const char *state, const char *host_id, const cJSON
                        : runtime_refusal("the registry lock under the state folder could not be taken", STATE_FIX);
         return 0;
     }
-    runtime_host_references references = runtime_read_host_references(state, host_id);
+    runtime_host_references references = runtime_read_host_references(state, host_id, refusal);
     char *problem = NULL;
     int recorded = references.run != NULL && references.next != NULL && change(&references, versions) &&
                    runtime_record_host_references(state, host_id, &references, &problem);

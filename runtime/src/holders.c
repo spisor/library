@@ -13,6 +13,8 @@
 #include "directory_tree.h"
 #include "host_references.h"
 #include "json_service.h"
+#include "kept_format.h"
+#include "record_head.h"
 #include "node_json_file.h"
 #include "process_alive.h"
 #include "spisor/file.h"
@@ -40,7 +42,7 @@ int runtime_is_recorded_host_running(const runtime_holders_record *record, doubl
 }
 
 char *runtime_processes_folder(const char *state) {
-    const char *segments[2] = {state, "processes"};
+    const char *segments[2] = {state, RUNTIME_PROCESSES_FOLDER};
     return runtime_joined_segments(segments, 2);
 }
 
@@ -114,7 +116,7 @@ static int copy_record(const cJSON *value, runtime_holders_record *record) {
     record->pid = is_pid(pid) ? pid->valuedouble : NAN;
     record->alive_at = runtime_number_or_nan(value, "aliveAt");
     record->check_milliseconds = runtime_number_or_nan(value, "checkMilliseconds");
-    record->process_start = runtime_number_or_nan(value, "processStart");
+    record->process_start = runtime_number_or_nan(value, "started");
     for (const cJSON *holder = holders->child; holder != NULL; holder = holder->next) {
         if (!append_holder(record, holder->valuedouble, start->valuedouble)) {
             return 0;
@@ -136,7 +138,8 @@ int runtime_holders_of(const cJSON *value, runtime_holders_record *record) {
 int runtime_read_holders(const char *path, runtime_holders_record *record) {
     int out_of_memory;
     cJSON *value = runtime_read_node_json(path, &out_of_memory);
-    int read = runtime_holders_of(value, record) && !out_of_memory;
+    int read = runtime_holders_of(runtime_is_known_format(value) ? value : NULL, record) && !out_of_memory &&
+               !runtime_is_newer_running(value);
     cJSON_Delete(value);
     return read;
 }
@@ -161,14 +164,11 @@ static int add_numbers(cJSON *object, const char *name, const double *numbers, s
 
 static cJSON *record_tree(const runtime_holders_record *record) {
     cJSON *object = cJSON_CreateObject();
-    int built = object != NULL && runtime_add_owned(object, "pid", number_or_null(record->pid)) &&
+    int built = object != NULL && runtime_add_record_head(object, record->pid, record->process_start) &&
                 runtime_add_owned(object, "aliveAt", number_or_null(record->alive_at)) &&
                 runtime_add_owned(object, "checkMilliseconds", number_or_null(record->check_milliseconds)) &&
                 add_numbers(object, "holders", record->holders, record->count) &&
                 add_numbers(object, "holderStarts", record->holder_starts, record->count);
-    if (!isnan(record->pid) && !isnan(record->process_start)) {
-        built = built && cJSON_AddNumberToObject(object, "processStart", record->process_start) != NULL;
-    }
     if (!built) {
         cJSON_Delete(object);
         return NULL;
@@ -228,7 +228,7 @@ int runtime_draft_started_host(const runtime_holders_record *record, runtime_hol
     started.pid = 0;
     started.alive_at = 0;
     started.check_milliseconds = NAN;
-    started.process_start = 0;
+    started.process_start = 1;
     draft->tree = record_tree(&started);
     char *printed = draft->tree == NULL ? NULL : cJSON_PrintUnformatted(draft->tree);
     draft->capacity = printed == NULL ? 0 : strlen(printed) + 3 * NUMBER_TEXT_WIDTH + PREALLOCATED_SLACK + 2;
@@ -244,7 +244,7 @@ int runtime_draft_started_host(const runtime_holders_record *record, runtime_hol
 int runtime_print_started_host(runtime_holders_draft *draft, double pid, double process_start, double alive_at) {
     (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "pid"), pid);
     (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "aliveAt"), alive_at);
-    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "processStart"), process_start);
+    (void)cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(draft->tree, "started"), process_start);
     if (!cJSON_PrintPreallocated(draft->tree, draft->text, (int)draft->capacity - 1, 0)) {
         return 0;
     }

@@ -10,7 +10,7 @@
 
 /**
  * @file
- * Reads `runtime/library.json` with the weivel standard's own reader and requires it to declare runtime 0.3.0 with its
+ * Reads `runtime/library.json` with the weivel standard's own reader and requires it to declare runtime 0.5.0 with its
  * release, and exactly one service per `runtime_*_definition_of` a header under `include/runtime` declares: named by
  * the symbol's middle, or `weivel.<name>` for the middle `standard_<name>` of a standard service, holding that symbol
  * as its one function of the definition kind and declaring the `_description` beside it as its description. The
@@ -180,15 +180,26 @@ static void every_definition_struct_has_its_getter_beside_it(void) {
     }
 }
 
+/** A plugin reaches runtime only through its own scope, which asks nobody for a service declared here. */
+static void every_service_is_kept_for_the_host(const weivel_standard_library *library) {
+    for (size_t index = 0; index < library->service_count; index++) {
+        if (!library->services[index].host_only) {
+            fprintf(stderr, "%s is offered to plugins\n", library->services[index].id);
+            check_failures++;
+        }
+    }
+}
+
 static void the_declaration_reads_in_the_standards_format(void) {
     weivel_standard_library library = WEIVEL_INIT(weivel_standard_library);
     if (!read_library(&library)) {
         return;
     }
     check_text(library.import_name, "runtime", "importName");
-    check_text(library.version, "0.4.0", "version");
+    check_text(library.version, "0.5.0", "version");
     CHECK(library.release == NULL);
     every_header_definition_is_declared_and_nothing_else(&library);
+    every_service_is_kept_for_the_host(&library);
     weivel_standard_library_release(&library);
 }
 

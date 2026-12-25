@@ -110,6 +110,8 @@ typedef struct runtime_boot_place_answer {
  * NULL or empty text or an id twice, or a platform that is not a key; such a call has written nothing. The one array
  * whose texts may be empty is resolve's `arguments`, since a program may take an empty argument; it still refuses NULL.
  * The answer arguments are required and the refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_boot_definition {
     uint32_t size;

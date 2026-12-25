@@ -7,6 +7,7 @@
 #include "spisor/file.h"
 #include "spisor/json_file.h"
 #include "spisor/json_write.h"
+#include "kept_format.h"
 #include "path_separator.h"
 #include "text_copy.h"
 
@@ -19,6 +20,11 @@ cJSON *runtime_read_secret_file(const char *path, runtime_secret_file_answer *an
         entries = cJSON_CreateObject();
         *answer = entries != NULL ? RUNTIME_SECRET_FILE_DONE : RUNTIME_SECRET_FILE_OUT_OF_MEMORY;
         return entries;
+    }
+    if (state == SPISOR_JSON_FILE_PARSED && cJSON_IsObject(entries) && !runtime_is_known_format(entries)) {
+        cJSON_Delete(entries);
+        *answer = RUNTIME_SECRET_FILE_OTHER_FORMAT;
+        return NULL;
     }
     if (state == SPISOR_JSON_FILE_PARSED && cJSON_IsObject(entries)) {
         *answer = RUNTIME_SECRET_FILE_DONE;

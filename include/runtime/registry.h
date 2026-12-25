@@ -143,6 +143,8 @@ typedef struct runtime_registry_forget_answer {
  * arguments are required and the refusal may be NULL for none. First shape ends at `release_refusal`.
  *
  * @implNote `register_host` and not `register`, which is a C keyword.
+ *
+ * @revision 1
  */
 typedef struct runtime_registry_definition {
     uint32_t size;

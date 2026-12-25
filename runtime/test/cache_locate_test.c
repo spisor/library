@@ -14,7 +14,7 @@ static void installed(const char *id, const char *version, bundle shape) {
     snprintf(rest, sizeof rest, "bundles/%s/%s", id, version);
     char *directory = runtime_joined(cache, rest);
     char manifest[512];
-    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"api\":1,\"version\":\"%s\",\"entry\":\"index.js\"}", id,
+    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"%s\",\"entry\":\"index.js\"}", id,
              shape.manifest_version == NULL ? version : shape.manifest_version);
     const char *names[2] = {"plugin.json", shape.entry};
     const char *contents[2] = {manifest, "export default {};"};
@@ -107,7 +107,7 @@ static void it_reports_a_version_whose_plugin_json_names_another_version(void) {
 static void it_reports_a_plugin_json_it_cannot_read_as_unreadable_not_as_another_version(void) {
     start_base("locate-unreadable");
     installed("a", "1.0.0", (bundle){NULL, "index.js"});
-    write_in(cache, "bundles/a/1.0.0/plugin.json", "x\"id\":\"a\",\"api\":1,\"version\":\"1.0.0\",\"entry\":\"index.js\"}");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", "x\"id\":\"a\",\"version\":\"1.0.0\",\"entry\":\"index.js\"}");
     catalog_answer answer = located("{\"a\":\"1.0.0\"}");
     expect_member_json(answer.tree, "located", "[]", "unreadable not located");
     const cJSON *problem = only(answer.tree, "problems", "unreadable");

@@ -192,6 +192,8 @@ typedef struct runtime_catalog_resolve_answer {
  * without its array, or a catalog that is not a well-formed record
  * with an `items` record; and OUT_OF_MEMORY. The answer arguments are required
  * and the refusal may be NULL for none. First shape ends at `release_refusal`.
+ *
+ * @revision 1
  */
 typedef struct runtime_catalog_definition {
     uint32_t size;

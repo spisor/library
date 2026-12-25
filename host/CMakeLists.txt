@@ -85,7 +85,7 @@ set(host_boot_runtime_sources active_set.c active_set_shape.c alive_stamp.c boot
     cache_folders.c cache_marker.c cache_place.c cache_refusal.c
     catalog_answer.c catalog_path.c catalog_semver.c catalog_text.c directory_tree.c file_stream.c file_times.c
     process_alive.c host_advice.c host_references.c hosts_lock.c
-    identity_id.c json_service.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c
+    identity_id.c json_service.c kept_file.c record_head.c kept_format.c node_json_file.c platform_key.c run_records.c runnable.c segment.c sha256_file.c
     atomic.c
     user_home.c)
 list(TRANSFORM host_boot_runtime_sources PREPEND ${PROJECT_SOURCE_DIR}/runtime/src/)
@@ -104,7 +104,7 @@ if(WIN32)
     add_dependencies(spisor_host runtime_launcher)
 endif()
 
-set(SPISOR_HOST_VERSION 0.3.0)
+set(SPISOR_HOST_VERSION 0.4.0)
 
 if(WIN32)
     set(stage_bundle_platform_sources src/host_arguments.c)

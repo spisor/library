@@ -19,7 +19,7 @@
 #include "sha256_file.h"
 #include "hooks.h"
 
-#define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"api\":1,\"language\":\"typescript\",\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
+#define PLUGIN_MANIFEST "{\"importName\":\"greeter\",\"language\":\"typescript\",\"version\":\"1.0.0\",\"entry\":\"dist/index.js\"}"
 #define PLUGIN_ENTRY "export default {};"
 #define FOLDER "git+" FAKE_ROOT
 

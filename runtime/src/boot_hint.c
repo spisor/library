@@ -267,7 +267,7 @@ cJSON *runtime_read_boot_hint(const char *cache, const char *host_id, int *out_o
     int hintable = runtime_is_hintable(cache, host_id, &problem);
     *out_of_memory = !hintable && problem == NULL;
     spisor_memory_release(problem);
-    cJSON *set = hintable ? runtime_read_active_set(cache, out_of_memory) : NULL;
+    cJSON *set = hintable ? runtime_read_booted_set(cache, out_of_memory) : NULL;
     cJSON *hint = set == NULL ? NULL : runtime_boot_hint_of(recorded_for(set, host_id), out_of_memory);
     cJSON_Delete(set);
     return hint;
@@ -315,7 +315,7 @@ int runtime_set_boot_hint(cJSON *set, const char *host_id, const cJSON *librarie
 static cJSON *changeable_set(const char *cache, char **problem) {
     cJSON *set = NULL;
     runtime_set_presence presence = runtime_open_active_set(cache, &set);
-    cJSON *refusal = presence == RUNTIME_SET_UNREADABLE ? runtime_unreadable_set_refusal(cache) : NULL;
+    cJSON *refusal = runtime_set_refusal(cache, presence);
     const char *parts[1] = {runtime_json_text(refusal, "message")};
     *problem = refusal == NULL ? NULL : runtime_cache_text(parts, 1);
     cJSON_Delete(refusal);

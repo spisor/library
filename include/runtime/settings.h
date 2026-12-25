@@ -59,7 +59,11 @@ typedef struct runtime_settings_change {
     uint32_t layer;
 } runtime_settings_change;
 
-/** The settings service. First shape ends at `release_refusal`. */
+/**
+ * The settings service. First shape ends at `release_refusal`.
+ *
+ * @revision 1
+ */
 typedef struct runtime_settings_definition {
     uint32_t size;
     void *context;

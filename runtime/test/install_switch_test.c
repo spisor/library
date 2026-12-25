@@ -408,6 +408,30 @@ static void takes_a_record_of_another_shape_for_unreadable(void) {
     }
 }
 
+/** An older version beside a newer one never puts its own record in the place of the newer one's. */
+static void leaves_a_record_of_a_newer_format_as_it_is(void) {
+    install_base base;
+    int out_of_memory = 0;
+    start_with_set(&base, "newer-format");
+    cJSON *set = recorded_set(base.cache);
+    cJSON_AddNumberToObject(set, "format", 2);
+    write_recorded_set(base.cache, set);
+    CHECK(runtime_read_active_set(base.cache, &out_of_memory) == NULL && !out_of_memory);
+    char *record = text_in(base.cache, "hosts/spisor-host.json");
+    list_set(&base, "1.1.0");
+    catalog_answer answer = install_with(&base, "{\"defaults\": [\"announcer\"]}", NULL);
+    char *after = text_in(base.cache, "hosts/spisor-host.json");
+    char *kept = text_in(base.cache, "hosts/spisor-host.json.unreadable");
+    check_text(after, record, "the record a newer version wrote");
+    CHECK(kept == NULL);
+    cJSON_Delete(answer.tree);
+    spisor_memory_release(kept);
+    spisor_memory_release(after);
+    spisor_memory_release(record);
+    cJSON_Delete(set);
+    finish_install_base(&base);
+}
+
 /** A window that opens while the files arrive is found by the last look, which a start cannot slip past. */
 static void stays_when_a_window_opened_while_it_stored(void) {
     install_base base;
@@ -517,6 +541,7 @@ int main(void) {
     stays_when_a_window_opened_while_it_stored();
     refuses_beside_an_open_window_without_a_record_it_can_read();
     takes_a_record_of_another_shape_for_unreadable();
+    leaves_a_record_of_a_newer_format_as_it_is();
     refuses_a_pin_the_catalog_does_not_list_naming_it();
     takes_a_pin_that_an_older_spisor_host_installed();
     takes_over_every_plugin_of_a_set_that_names_no_items();
