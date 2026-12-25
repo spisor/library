@@ -1034,16 +1034,22 @@ static int a_hanging_provider_goes_with_the_last_window(const char *label, leavi
     return hangs;
 }
 
-/** Waits until the provider had its holders name nobody, which it does before its plugins end; 0 when it left at once. */
-static int is_met_leaving(const host_world *world, long provider) {
-    char *holders = runtime_joined(world->base.state, "processes/" PROVIDER_IDENTITY ".json");
+/** Waits until a layer had its holders name nobody, which it does before its plugins end; 0 when it left at once. */
+static int is_layer_met_leaving(const host_world *world, const char *identity, long process) {
+    char place[64];
+    snprintf(place, sizeof place, "processes/%s.json", identity);
+    char *holders = runtime_joined(world->base.state, place);
     double since = runtime_now_milliseconds();
     while (spisor_probe_file(holders) == SPISOR_FILE_PRESENT && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
         runtime_pause_milliseconds(5);
     }
-    int is_leaving = spisor_probe_file(holders) == SPISOR_FILE_MISSING && is_met_running(provider);
+    int is_leaving = spisor_probe_file(holders) == SPISOR_FILE_MISSING && is_met_running(process);
     spisor_memory_release(holders);
     return is_leaving;
+}
+
+static int is_met_leaving(const host_world *world, long provider) {
+    return is_layer_met_leaving(world, PROVIDER_IDENTITY, provider);
 }
 
 /** It ends its plugins in order, one of which saves what it holds last, and the window waits for that. */
@@ -1090,17 +1096,18 @@ static void a_window_opened_while_a_provider_leaves_lets_it_save_its_state(void)
     end_world(&world);
 }
 
-/** The user loses patience while the launch waits, and tries again: neither launch cuts the provider off. */
-static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(void) {
+/** The user loses patience while the launch waits, and tries again: neither launch cuts off the layer that leaves. */
+static void a_launch_interrupted_while_a_layer_leaves_lets_it_save_its_state(const char *label, const char *plugin,
+                                                                            const char *identity) {
     host_world world;
     window windows[3];
-    install_session_world(&world, "interrupted-while-leaving");
+    install_session_world(&world, label);
     let_programs_be_interrupted();
     open_window(&world, &windows[0], "one");
-    long provider = layer_pid(&world, PROVIDER_IDENTITY);
-    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    long leaving_layer = layer_pid(&world, identity);
+    tell_plugin(&world, plugin, "leave", LEAVES_LAST);
     close_window(&world, &windows[0]);
-    CHECK(is_met_leaving(&world, provider));
+    CHECK(is_layer_met_leaving(&world, identity, leaving_layer));
     start_window(&world, &windows[1], "interrupted");
     runtime_pause_milliseconds(IMPATIENT_MILLISECONDS);
     interrupt_launcher(&windows[1]);
@@ -1108,14 +1115,16 @@ static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(
     CHECK(program_finish(&windows[1].launcher, START_TIMEOUT) == INTERRUPTED_CODE);
     CHECK(runtime_now_milliseconds() - since < CLOSE_MILLISECONDS);
     program_free(&windows[1].launcher);
-    CHECK(is_met_running(provider));
+    CHECK(is_met_running(leaving_layer));
     since = runtime_now_milliseconds();
     start_window(&world, &windows[2], "again");
     CHECK(has_application(&world, &windows[2], since));
-    char *left = runtime_joined(world.base.root, "activations.txt." PROVIDER ".left");
+    char place[64];
+    snprintf(place, sizeof place, "activations.txt.%s.left", plugin);
+    char *left = runtime_joined(world.base.root, place);
     CHECK(spisor_probe_file(left) == SPISOR_FILE_PRESENT);
     CHECK(is_reachable());
-    stop_telling(&world, PROVIDER, "leave");
+    stop_telling(&world, plugin, "leave");
     close_window(&world, &windows[2]);
     spisor_memory_release(left);
     end_world(&world);
@@ -3173,7 +3182,9 @@ int main(int count, char **arguments) {
         a_provider_that_hangs_once_ready_goes_with_the_last_window();
         a_provider_that_takes_long_to_leave_saves_its_state();
         a_window_opened_while_a_provider_leaves_lets_it_save_its_state();
-        a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state();
+        a_launch_interrupted_while_a_layer_leaves_lets_it_save_its_state("interrupted-while-leaving", PROVIDER,
+                                                                         PROVIDER_IDENTITY);
+        a_launch_interrupted_while_a_layer_leaves_lets_it_save_its_state("interrupted-front-leaving", CONSUMER, LOADER_ID);
         an_ordinary_close_waits_for_nobody();
     }
     if (only != NULL && strcmp(only, "unreached") == 0) {
