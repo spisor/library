@@ -11,10 +11,6 @@
 #include "session_hanging.h"
 #include "session_repair.h"
 
-#if !defined(_WIN32)
-#include <signal.h>
-#endif
-
 #define HOLD_FIX "nothing is needed now; the application runs, and a background host it lacks starts with the next launch"
 
 /** Holds the background hosts, which come before the layers in the session's starts. */
@@ -143,25 +139,15 @@ static int is_closed_while_waiting(launch_session *session) {
     return closed;
 }
 
-/** @implNote The thread that waits for the application handles its signals, so this one takes none. */
-static void leave_signals_to_the_wait(void) {
-#if !defined(_WIN32)
-    sigset_t every;
-    sigfillset(&every);
-    pthread_sigmask(SIG_BLOCK, &every, NULL);
-#endif
-}
-
 static void watch(void *argument) {
     launch_session *session = argument;
-    leave_signals_to_the_wait();
     while (!is_closed_while_waiting(session)) {
         host_watch_session(session);
     }
 }
 
 void host_start_watching(launch_session *session) {
-    session->watching = session->watched && runtime_thread_start(&session->watcher, watch, session);
+    session->watching = session->watched && runtime_thread_start_beside_signals(&session->watcher, watch, session);
 }
 
 static void end_watching(launch_session *session) {
