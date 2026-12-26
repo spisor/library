@@ -13,9 +13,10 @@
 /**
  * Gives the run, which just ended, RUNTIME_LEAVING_MILLISECONDS until runtime_run_has_left, and then ends its process
  * with RUNTIME_HOST_EXIT_FAILED: the loader's log says which plugin has not left, and the run takes its ready record,
- * its run record and what it listened at with it, as one that left does, so that nobody takes it for crashed. Nothing
- * for an ACTION run, one inside an application's process, whose end would be the application's, one whose time runs
- * already, or where no thread can start, which leaves it to the next launch.
+ * its run record and what it listened at with it, as one that left does, so that nobody takes it for crashed. What of that
+ * takes over a second is left undone. A sleep of the machine does not count. Nothing for an ACTION run, one inside an
+ * application's process, whose end would be the application's, one whose time runs already, or where no thread can start,
+ * which leaves it to the next launch.
  *
  * @implNote Only a run that ended is given a time, which a holder that joins before that prevents and one that joins
  * later cannot undo, as the program was told to stop.
