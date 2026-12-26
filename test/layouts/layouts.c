@@ -1269,6 +1269,7 @@ static void print_install_layouts(void) {
     FIELD(runtime_install_ecosystem_argument, platform);
     FIELD(runtime_install_ecosystem_argument, approved_commands);
     FIELD(runtime_install_ecosystem_argument, approved_command_count);
+    FIELD(runtime_install_ecosystem_argument, are_sources_recorded);
     SIZE(runtime_install_ecosystem_argument);
     FIELD(runtime_install_unavailable, id);
     FIELD(runtime_install_unavailable, detail);

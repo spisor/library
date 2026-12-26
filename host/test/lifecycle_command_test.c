@@ -352,6 +352,59 @@ static void an_update_does_not_go_back_to_an_older_release_whose_folder_still_st
     finish_world(&world);
 }
 
+/** Installs the loader at 1.0.0 from one folder and at 1.1.0 from another, both recorded and both still there. */
+static void install_two_releases(host_world *world, const char *label) {
+    install_launch_world(world, "lifecycle", label, 0);
+    list_release_in(world, "newer", "1.1.0");
+    CHECK(world_install(world, NULL, world->bin) == 0);
+    expect_loader_in_use(world, "1.1.0");
+}
+
+/** Runs an update that cannot read the newest release, which says so, exits 1 and leaves the loader at 1.1.0. */
+static void expect_update_stays(host_world *world, const char *said) {
+    program run;
+    const char *arguments[] = {"update", NULL};
+    CHECK(run_command(world, &run, arguments) == 1);
+    char *told = spisor_memory_allocate(strlen(run.out) + strlen(run.err) + 1);
+    strcat(strcpy(told, run.out), run.err);
+    expect_contains(told, said, "what is wrong with the newest release");
+    expect_loader_in_use(world, "1.1.0");
+    spisor_memory_release(told);
+    program_free(&run);
+}
+
+static void an_update_does_not_go_back_when_the_newest_index_is_cut(void) {
+    host_world world;
+    install_two_releases(&world, "newest-cut");
+    char *index = index_path_of(&world.base);
+    write_file(index, "{");
+    expect_update_stays(&world, "served an index the host refuses");
+    spisor_memory_release(index);
+    finish_world(&world);
+}
+
+static void an_update_does_not_go_back_when_the_newest_index_cannot_be_read(void) {
+    host_world world;
+    install_two_releases(&world, "newest-unreadable");
+    char *index = index_path_of(&world.base);
+    CHECK(runtime_remove_file_entry(index) == RUNTIME_ENTRY_DONE);
+    write_in(index, "inside", "");
+    expect_update_stays(&world, "the file could not be read");
+    spisor_memory_release(index);
+    finish_world(&world);
+}
+
+static void an_update_switches_nothing_while_a_recorded_source_yields_nothing(void) {
+    host_world world;
+    install_two_releases(&world, "newest-never-kept");
+    char *kept = runtime_joined(world.base.cache, "catalog");
+    CHECK(runtime_remove_tree(kept) == SPISOR_OK);
+    delete_catalog_of(&world);
+    expect_update_stays(&world, "a recorded catalog source yields no catalog, so nothing is switched: ");
+    spisor_memory_release(kept);
+    finish_world(&world);
+}
+
 static void an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder(void) {
     host_world world;
     install_launch_world(&world, "lifecycle", "gone-and-missing", 0);
@@ -425,6 +478,9 @@ int main(void) {
     mends_a_registration_whose_home_is_none();
     an_update_needs_no_folder_a_release_was_installed_from();
     an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands();
+    an_update_does_not_go_back_when_the_newest_index_is_cut();
+    an_update_does_not_go_back_when_the_newest_index_cannot_be_read();
+    an_update_switches_nothing_while_a_recorded_source_yields_nothing();
     an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder();
     an_install_from_a_folder_that_is_gone_writes_nothing();
     expect_user_path_unchanged(&guard);
