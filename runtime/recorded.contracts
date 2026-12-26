@@ -2939,13 +2939,18 @@ struct terminal_writer terminal_column sized 5
 struct terminal_writer terminal_cell unsized 0
   member text text none - - -
   member role u32 none terminal_role - -
-struct terminal_writer terminal_row sized 6
+struct terminal_writer terminal_key unsized 0
+  member key text none - - -
+  member label text none - - -
+struct terminal_writer terminal_row sized 8
   member size u32 none - - -
   member id text none - - -
   member label text none - - -
   member cells array struct terminal_cell cell_count -
   member cell_count size none - - -
   member about text none - - -
+  member keys array struct terminal_key key_count -
+  member key_count size none - - -
 struct terminal_writer terminal_bar sized 6
   member size u32 none - - -
   member label text none - - -
@@ -3581,4 +3586,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3583
+end 3588
