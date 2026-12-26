@@ -249,10 +249,10 @@ int runtime_is_native_host_installed(const char *cache, const char *id, const ch
 
 /** The host.json of the bundle this executable lies in at <bundle>/<platform>/<program>, freed. */
 static cJSON *own_manifest(int *out_of_memory) {
-    char *executable = spisor_own_executable();
+    char *executable = spisor_own_executable(out_of_memory);
     const char *segments[4] = {executable, "..", "..", "host.json"};
     char *file = executable == NULL ? NULL : spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 4);
-    *out_of_memory = executable != NULL && file == NULL;
+    *out_of_memory = *out_of_memory || (executable != NULL && file == NULL);
     cJSON *manifest = file == NULL ? NULL : runtime_read_node_json(file, out_of_memory);
     spisor_memory_release(file);
     spisor_memory_release(executable);
