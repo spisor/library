@@ -1452,8 +1452,10 @@ host are refused too, and so is a call without folders, of `register_host` or `s
 the bundle of the native host it is for.
 
 **The frame of a native host**, `program/`, does all of this for a program written in C, linked into it as the CMake
-target `spisor_program` beside one allocator and `naula`. `program/test/quill_loader.c` is one, and includes nothing but
-`program/program.h` and the public headers of `cli/` and `runtime`.
+target `spisor_program` beside `spisor_allocator` and `naula`. A project that adds this one turns the target on with
+`set(SPISOR_PROGRAM ON)` before its `add_subdirectory`, and pins `weivel/c` beside `weivel/core` and `weivel/standard`;
+nothing of a test comes with it. `spisor/loader-stub` is such a project. `program/test/quill_loader.c` is one here, and
+includes nothing but `program/program.h` and the public headers of `cli/` and `runtime`.
 
 - `spisor_program_open` finds the program's id, version and cache from where its file lies, and refuses one that lies
   anywhere but in the cache its environment names. **It is recorded as running before it reads what is in use**, and its
@@ -1461,8 +1463,10 @@ target `spisor_program` beside one allocator and `naula`. `program/test/quill_lo
   is open. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
 - Started with `register` it goes by the folders it was handed, and what refuses it is written to the result too.
 - `spisor_program_register` calls `register_host` and `settle` with those folders and its version, and answers the
-  install. `spisor_program_finish_registration` is for every other start: it does the same when the last install did not
-  come to it, and goes on with a word about it when that is refused again but this version is registered.
+  install. `spisor_program_finish_registration` is for every other start: it does the same when this version is not
+  registered or its entry is still to be written, and goes on with a word about it, at every start, when that is refused
+  again but this version is registered. `register_host` notes in the set in use that the entry is still to be written, and
+  only `settle` takes that out, so a start with nothing to do reads two files and takes no lock.
 - `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
   which is loaded only then.
 - `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
