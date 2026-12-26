@@ -11,13 +11,38 @@
 #define ANOTHER_KIND_FIX "take another path for it in the entry, or remove the host first and install it again"
 #define LEFT_FIX "fix the cause and write the entry again, which puts these right too"
 
+/** What to do about the file or folder of change, as it is recorded, that reason names; NULL when it names none. */
+static char *fix_naming_the_place(const char *reason, const cJSON *change) {
+    static const char *const PLACES[][3] = {{"path", "repair ", ", or move it away, then try again"},
+                                            {"file", "repair ", ", or move it away, then try again"},
+                                            {"source", "restore ", ", then try again"}};
+    for (size_t index = 0; index < sizeof PLACES / sizeof *PLACES; index++) {
+        const char *place = runtime_json_text(change, PLACES[index][0]);
+        if (place != NULL && strstr(reason, place) != NULL) {
+            const char *parts[3] = {PLACES[index][1], place, PLACES[index][2]};
+            return spisor_joined_text(parts, 3);
+        }
+    }
+    return NULL;
+}
+
+/** Why change could not be made, the fix naming what is to be repaired; NULL when memory runs out. */
+static cJSON *refusal_of(const runtime_changes_outcome *outcome, const cJSON *change) {
+    cJSON *normal = outcome->answer == RUNTIME_CHANGES_OUT_OF_MEMORY ? NULL : runtime_change_normalized(change);
+    char *fix = fix_naming_the_place(outcome->reason, normal);
+    cJSON *refusal = fix == NULL ? runtime_changes_refusal(outcome) : runtime_refusal(outcome->reason, fix);
+    spisor_memory_release(fix);
+    cJSON_Delete(normal);
+    return refusal;
+}
+
 /** Applies one change, keeping its sequence when it was recorded; 0 with *refusal set, or NULL for memory. */
 static int apply_one(runtime_changes_settling *settling, const cJSON *change, cJSON **refusal) {
     runtime_changes_outcome outcome =
         runtime_changes_apply_journaled(settling->state, settling->host, change, &settling->journal);
     int is_applied = outcome.answer == RUNTIME_CHANGES_RECORDED || outcome.answer == RUNTIME_CHANGES_UNNEEDED;
     int is_new = outcome.answer == RUNTIME_CHANGES_RECORDED && outcome.sequence > 0;
-    *refusal = is_applied ? NULL : runtime_changes_refusal(&outcome);
+    *refusal = is_applied ? NULL : refusal_of(&outcome, change);
     return is_applied &&
            (!is_new || cJSON_AddItemToArray(settling->sequences, cJSON_CreateNumber((double)outcome.sequence)));
 }

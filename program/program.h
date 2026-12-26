@@ -92,6 +92,9 @@ const void *spisor_program_pages(spisor_program *program, const char *id, uint32
  * Registers the program and its commands and makes its entry what the registration says: 1 with *answer, freed by the
  * caller, set to {home, commands, refusedCommands, entry: {written, left: [{path, reason, fix}]}}; 0 with *refusal set.
  * Either is written to the result when an install asked for it. NULL for answer drops it.
+ *
+ * A refusal an install gets says what became of the registration: the program's first is taken back, unless the program
+ * also runs elsewhere, and any other stays.
  */
 int spisor_program_register(spisor_program *program, const spisor_program_registration *registration, cJSON **answer,
                             cJSON **refusal);
