@@ -16,6 +16,8 @@
 #include "runtime/processes.h"
 #include "path_separator.h"
 
+#define STAMP_MILLISECONDS 5000u
+
 #if defined(_WIN32)
 #include <windows.h>
 
@@ -111,7 +113,7 @@ static char *recorded(const own_run *run, const char *version) {
     argument.host_id = run->id;
     argument.run = version == NULL ? NULL : &ran;
     argument.run_count = version == NULL ? 0 : 1;
-    argument.check_milliseconds = HOST_OWN_RUN_INTERVAL_MILLISECONDS;
+    argument.check_milliseconds = STAMP_MILLISECONDS;
     argument.record = run->record;
     char *copy = NULL;
     if (processes->record_run(processes->context, &argument, &answer, NULL) == SPISOR_OK) {
@@ -124,15 +126,57 @@ static char *recorded(const own_run *run, const char *version) {
     return copy;
 }
 
+static void stamp_until_over(void *argument) {
+    own_run *run = argument;
+    double due = runtime_clock_milliseconds() + STAMP_MILLISECONDS;
+    spisor_mutex_lock(&run->mutex);
+    while (!run->is_over) {
+        double left = due - runtime_clock_milliseconds();
+        if (left > 0) {
+            runtime_condition_wait_for(&run->wake, &run->mutex, left);
+            continue;
+        }
+        spisor_memory_release(recorded(run, run->version));
+        due = runtime_clock_milliseconds() + STAMP_MILLISECONDS;
+    }
+    spisor_mutex_unlock(&run->mutex);
+}
+
+static void start_stamping(own_run *run) {
+    run->is_over = 0;
+    run->mutex = (spisor_mutex)SPISOR_MUTEX_INIT;
+    runtime_condition_init(&run->wake);
+    run->is_stamped = runtime_thread_start_beside_signals(&run->thread, stamp_until_over, run);
+    if (!run->is_stamped) {
+        runtime_condition_destroy(&run->wake);
+        report(run, run->version, " is recorded, but the system starts no thread that keeps the record up to date");
+    }
+}
+
+static void end_stamping(own_run *run) {
+    if (!run->is_stamped) {
+        return;
+    }
+    spisor_mutex_lock(&run->mutex);
+    run->is_over = 1;
+    runtime_condition_wake_all(&run->wake);
+    spisor_mutex_unlock(&run->mutex);
+    runtime_thread_join(&run->thread);
+    runtime_condition_destroy(&run->wake);
+    run->is_stamped = 0;
+}
+
 void host_start_own_run(own_run *run, const host_context *context, const host_caller *caller, const char *id) {
     run->context = context;
     run->caller = caller;
     run->id = id;
     run->record = NULL;
+    run->is_stamped = 0;
     run->version = own_version(run);
     run->record = run->version == NULL ? NULL : recorded(run, run->version);
-    run->stamped = runtime_now_milliseconds();
-    if (run->version != NULL && run->record == NULL) {
+    if (run->record != NULL) {
+        start_stamping(run);
+    } else if (run->version != NULL) {
         report(run, run->version, " could not be recorded as running");
     }
 }
@@ -153,21 +197,8 @@ int host_is_own_run_current(const own_run *run, cJSON **refusal) {
     return current && !out_of_memory;
 }
 
-void host_stamp_own_run(own_run *run) {
-    if (run->record != NULL) {
-        spisor_memory_release(recorded(run, run->version));
-        run->stamped = runtime_now_milliseconds();
-    }
-}
-
-void host_stamp_own_run_when_due(own_run *run) {
-    double age = runtime_now_milliseconds() - run->stamped;
-    if (age < 0 || age >= HOST_OWN_RUN_INTERVAL_MILLISECONDS) {
-        host_stamp_own_run(run);
-    }
-}
-
 void host_finish_own_run(own_run *run) {
+    end_stamping(run);
     spisor_memory_release(run->version);
     run->version = NULL;
     if (run->record == NULL) {
