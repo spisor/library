@@ -140,6 +140,21 @@ static inline void close_world(pages_world *world) {
     finish_pages_world();
 }
 
+static inline void write_ecosystem_settings(const char *json) {
+    write_tree(application_home, "config/settings.json", settings_with(json));
+}
+
+/** Whether the host's settings enable plugin. */
+static inline int is_enabled(const char *plugin) {
+    char *text = text_in(application_home, "config/settings.json");
+    cJSON *settings = parsed(text);
+    const cJSON *choice = value_at(settings, "plugins");
+    int enabled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(choice, plugin), "enabled"));
+    cJSON_Delete(settings);
+    spisor_memory_release(text);
+    return enabled;
+}
+
 /** The process `hang` or what it started wrote down as name, 0 while it did not. */
 static inline double hung_process(const char *name) {
     char *text = exists_in(pids, name) ? text_in(pids, name) : NULL;

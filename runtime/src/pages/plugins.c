@@ -6,10 +6,9 @@
 #include "pages/paint.h"
 #include "spisor/allocation.h"
 #include "text_builder.h"
+#include "ui_session.h"
 
 #define PLUGIN_ID "plugin/"
-/** @implNote What the session calls the problem of its catalog, which is no plugin's. */
-#define CATALOG_PROBLEM "catalog"
 /** How many rows are read at one glance, above which they can be searched. */
 #define FEW_ROWS 12
 
@@ -54,7 +53,7 @@ static char *words_of_problem(const cJSON *problem) {
 
 static int paint_plugin_that_is_on(const runtime_pages_handle *pages, const cJSON *plugin) {
     const char *id = runtime_json_text(plugin, "id");
-    const cJSON *problem = runtime_pages_row_of(pages, "problems", id);
+    const cJSON *problem = runtime_pages_problem_of(pages, id);
     plugin_row row = {id, runtime_json_text(plugin, "version"), "on", TERMINAL_ROLE_SUCCESS_TEXT, NULL};
     if (problem != NULL) {
         row.state = "on, with a problem";
@@ -64,12 +63,8 @@ static int paint_plugin_that_is_on(const runtime_pages_handle *pages, const cJSO
     return (problem == NULL || row.about != NULL) && paint_plugin(pages, &row);
 }
 
-static int is_catalog_problem(const cJSON *problem) {
-    return strcmp(runtime_json_text(problem, "id"), CATALOG_PROBLEM) == 0;
-}
-
 static int is_damaged(const runtime_pages_handle *pages, const cJSON *problem) {
-    return !is_catalog_problem(problem) &&
+    return !runtime_ui_is_catalog_problem(problem) &&
            runtime_pages_row_of(pages, "plugins", runtime_json_text(problem, "id")) == NULL;
 }
 
@@ -79,7 +74,7 @@ static int paint_damaged(const runtime_pages_handle *pages) {
     cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
         const char *id = runtime_json_text(problem, "id");
         plugin_row row = {id, runtime_json_text(problem, "version"), "damaged", TERMINAL_ROLE_DANGER_TEXT, NULL};
-        if (!is_damaged(pages, problem) || runtime_pages_row_of(pages, "problems", id) != problem) {
+        if (!is_damaged(pages, problem) || runtime_pages_problem_of(pages, id) != problem) {
             continue;
         }
         row.about = words_of_problem(problem);
@@ -148,10 +143,20 @@ static row_counts count_rows(const runtime_pages_handle *pages) {
     return counts;
 }
 
+static const cJSON *catalog_problem(const runtime_pages_handle *pages) {
+    const cJSON *problem;
+    cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
+        if (runtime_ui_is_catalog_problem(problem)) {
+            return problem;
+        }
+    }
+    return NULL;
+}
+
 /** Says what keeps the list from being whole; 0 when memory runs out. */
 static int tell_doubts(const runtime_pages_handle *pages) {
     const terminal_writer *writer = &pages->writer;
-    const cJSON *problem = runtime_pages_row_of(pages, "problems", CATALOG_PROBLEM);
+    const cJSON *problem = catalog_problem(pages);
     char *words = problem == NULL ? NULL : words_of_problem(problem);
     if (pages->doubt != NULL) {
         writer->text(writer->context, pages->doubt, TERMINAL_ROLE_DANGER_TEXT);
