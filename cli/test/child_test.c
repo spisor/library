@@ -194,6 +194,21 @@ static int run_quietly(const char *script) {
     return exit_code;
 }
 
+/** The signal that ended script, run in the place of a process that holds back what this thread does; 0 for none. */
+static int run_in_place(const char *script) {
+    int status = 0;
+    pid_t child = fork();
+    if (child == 0) {
+        cJSON *arguments = cJSON_CreateArray();
+        cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
+        cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
+        cJSON_Delete(cli_replace_process("/bin/sh", arguments, NULL));
+        _exit(127);
+    }
+    CHECK(child > 0 && waitpid(child, &status, 0) == child);
+    return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+}
+
 /** From a thread that takes no signal, as runtime_thread_start_beside_signals starts one. */
 static void a_child_of_a_thread_that_takes_no_signal_ends_on_a_terminate(void) {
     static const char *const ENDS_ITSELF = "kill -TERM $$; exit 3";
@@ -203,10 +218,11 @@ static void a_child_of_a_thread_that_takes_no_signal_ends_on_a_terminate(void) {
     pthread_sigmask(SIG_BLOCK, &every, &before);
     CHECK(run_child(ENDS_ITSELF, NULL) == 128 + SIGTERM);
     CHECK(run_quietly(ENDS_ITSELF) == 128 + SIGTERM);
+    CHECK(run_in_place(ENDS_ITSELF) == SIGTERM);
     pthread_sigmask(SIG_SETMASK, &before, NULL);
 }
 
-/** In this test started again by one that holds SIGUSR1 back, as nohup or a service would have it. */
+/** In this test, started again by a process that holds SIGUSR1 back, which an exec leaves held back. */
 static void a_child_holds_back_what_its_program_was_started_to_hold_back(void) {
     static const char *const SIGNALS_ITSELF = "kill -USR1 $$; exit 3";
     sigset_t none;
