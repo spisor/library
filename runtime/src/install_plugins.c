@@ -21,6 +21,7 @@
 #include "platform_key.h"
 #include "plugin_choices.h"
 #include "json_members.h"
+#include "stopping.h"
 
 #define UNLISTED_FIX                                                                                           \
     "check the catalog sources with spisor-host install, or add a source listing the plugin to spisor-host's " \
@@ -28,12 +29,15 @@
 #define UNINSTALLED_FIX "install the ecosystem with spisor-host install, then install the plugin again"
 #define NEWER_FIX "close every window, run spisor-host update, then install the plugin again"
 
+#define ASK_AGAIN_FIX "choose it again to see what it wants to access now"
+
 /** One install of plugins for a host: the run every step shares and what the host's layers stand on. */
 typedef struct plugins_install {
     runtime_install_run run;
     runtime_loader_layers layers;
     const char *host_id;
     const cJSON *plugins;
+    const cJSON *agreed;
     cJSON *own_values;
 } plugins_install;
 
@@ -75,15 +79,102 @@ static int is_installed(const plugins_install *install, const char *id) {
     return cJSON_HasObjectItem(install->run.stored, id);
 }
 
-/** Stores each plugin at the pin the host's settings hold for it, else the latest; 0 only when memory runs out. */
+/** Plugin id held to version, as runtime_pinned_candidates holds one to its pin; NULL when memory runs out. */
+static cJSON *agreed_target(const char *id, const char *version) {
+    cJSON *target = cJSON_CreateObject();
+    if (target == NULL || cJSON_AddStringToObject(target, "id", id) == NULL ||
+        cJSON_AddStringToObject(target, "pin", version) == NULL) {
+        cJSON_Delete(target);
+        return NULL;
+    }
+    return target;
+}
+
+/** Stores plugin id at version and no other, kept from a sweep meanwhile; 0 only when memory runs out. */
+static int store_agreed(plugins_install *install, const char *id, const char *version) {
+    runtime_install_run *run = &install->run;
+    cJSON *target = agreed_target(id, version);
+    int out_of_memory = target == NULL;
+    cJSON_DeleteItemFromObjectCaseSensitive(run->held, id);
+    out_of_memory = out_of_memory || cJSON_AddStringToObject(run->held, id, version) == NULL;
+    if (!out_of_memory) {
+        runtime_install_drafted(run, target, "plugin", &out_of_memory);
+    }
+    cJSON_Delete(target);
+    return !out_of_memory;
+}
+
+/**
+ * Stores each plugin at the version agreed to, else at the pin the host's settings hold for it, else at the latest; 0 only
+ * when memory runs out.
+ */
 static int store_each(plugins_install *install) {
     const cJSON *id;
     int stored = 1;
     install->run.values = install->layers.settings;
     cJSON_ArrayForEach(id, install->plugins) {
-        stored = stored && runtime_install_pinned_one(&install->run, id->valuestring, "plugin");
+        const char *agreed = runtime_json_text(cJSON_GetObjectItemCaseSensitive(install->agreed, id->valuestring), "version");
+        stored = stored && (agreed != NULL ? store_agreed(install, id->valuestring, agreed)
+                                           : runtime_install_pinned_one(&install->run, id->valuestring, "plugin"));
     }
     return stored;
+}
+
+/** Whether what the draft holds of the agreed plugin is what the user was asked about. */
+static int is_content_agreed(const plugins_install *install, const cJSON *agreed) {
+    const cJSON *item = catalog_item(install->run.draft, agreed->string);
+    return is_text(runtime_json_text(item, "version"), runtime_json_text(agreed, "version")) &&
+           is_text(runtime_json_text(item, "content"), runtime_json_text(agreed, "content"));
+}
+
+/** Whether neither the settings' pin nor a version in the cache would run instead of the agreed one; 0 as is_as_agreed. */
+static int is_version_agreed(const plugins_install *install, const cJSON *agreed, cJSON **refusal) {
+    const cJSON *choices = cJSON_GetObjectItemCaseSensitive(install->layers.settings, "plugins");
+    const char *pin = runtime_json_text(cJSON_GetObjectItemCaseSensitive(choices, agreed->string), "pin");
+    const char *version = runtime_json_text(agreed, "version");
+    char *running = NULL;
+    if (!runtime_version_once_enabled(install->run.places, &install->layers, agreed->string, &running, refusal)) {
+        return 0;
+    }
+    int is_agreed = (running == NULL || is_text(running, version)) && (pin == NULL || is_text(pin, version));
+    spisor_memory_release(running);
+    if (!is_agreed) {
+        const char *parts[4] = {"another version of ", agreed->string, " would run by now than the one you were asked about, ",
+                                version};
+        *refusal = spisor_refusal_json(parts, 4, ASK_AGAIN_FIX);
+    }
+    return is_agreed;
+}
+
+/**
+ * Whether each agreed plugin that was stored is what the user was asked about and what would run; 0 with *refusal set, or
+ * with it NULL when memory runs out. One that was not stored is told by the report.
+ */
+static int is_as_agreed(const plugins_install *install, cJSON **refusal) {
+    const cJSON *agreed;
+    cJSON_ArrayForEach(agreed, install->agreed) {
+        if (!is_installed(install, agreed->string)) {
+            continue;
+        }
+        if (!is_content_agreed(install, agreed)) {
+            const char *parts[2] = {"the files of the version you were asked about changed: ", agreed->string};
+            *refusal = spisor_refusal_json(parts, 2, ASK_AGAIN_FIX);
+            return 0;
+        }
+        if (!is_version_agreed(install, agreed, refusal)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Whether nobody stopped the install yet; 0 with *refusal set, or with it NULL when memory runs out. */
+static int goes_on(const plugins_install *install, cJSON **refusal) {
+    if (!runtime_is_stopped(install->run.stop)) {
+        return 1;
+    }
+    *refusal = runtime_refusal("the install was stopped before it changed anything", "start it again");
+    return 0;
 }
 
 /** Reports refusal, which it deletes, under each of ids; 0 when memory ran out. */
@@ -210,8 +301,15 @@ static int settle(plugins_install *install) {
     return settled && enable_installed(install);
 }
 
-static int install_all(plugins_install *install) {
-    if (!store_each(install) || !store_language_hosts(install)) {
+/**
+ * Stores everything, then puts it in use; 0 with *refusal set, or with it NULL when memory runs out.
+ *
+ * @implNote The stop is looked at last right before the set is extended: what follows is short, and broken off it would
+ * leave the plugin half switched on.
+ */
+static int install_all(plugins_install *install, cJSON **refusal) {
+    if (!store_each(install) || !goes_on(install, refusal) || !is_as_agreed(install, refusal) ||
+        !store_language_hosts(install) || !goes_on(install, refusal)) {
         return 0;
     }
     if (install->run.stored->child == NULL) {
@@ -268,6 +366,8 @@ static int is_usable(const runtime_install_plugins_request *request, plugins_ins
     install->run.platform = runtime_platform_key();
     install->host_id = request->host_id;
     install->plugins = request->plugins;
+    install->agreed = request->agreed;
+    install->run.stop = request->stop;
     return plugins && install->run.portable != NULL && install->run.state != NULL && install->run.cache != NULL &&
            cJSON_IsObject(request->environment) && request->host_id != NULL && install->run.platform != NULL;
 }
@@ -284,7 +384,7 @@ cJSON *runtime_install_plugins(const runtime_install_plugins_request *request, c
     }
     install.run.report = runtime_install_new_report();
     int done = install.run.report != NULL && read_layers(&install, refusal) &&
-               runtime_start_draft(&install.run, refusal) && install_all(&install);
+               runtime_start_draft(&install.run, refusal) && install_all(&install, refusal);
     cJSON *report = done ? install.run.report : NULL;
     if (!done) {
         cJSON_Delete(install.run.report);
