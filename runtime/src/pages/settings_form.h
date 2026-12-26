@@ -9,8 +9,9 @@
 
 /**
  * One plugin's settings as the user fills them in, the few-needed ones last. `unread` says why the plugin's settings cannot
- * be read and what to do, NULL when they can; its fields then hold nothing and none is saved. `told` is what the last
- * save has to tell the user of the values it wrote, NULL for nothing. Freed with runtime_pages_settings_free.
+ * be read and what to do, NULL when they can; its fields then hold nothing and none is saved. `secrets_unread` says why it is
+ * not known which secrets are stored, NULL when it is. `told` is what the last save has to tell the user of the values it
+ * wrote, NULL for nothing. Freed with runtime_pages_settings_free.
  */
 typedef struct runtime_pages_settings {
     cJSON *description;
@@ -22,6 +23,7 @@ typedef struct runtime_pages_settings {
     runtime_pages_field *fields;
     size_t field_count;
     char *unread;
+    char *secrets_unread;
     char *told;
 } runtime_pages_settings;
 
@@ -33,7 +35,7 @@ typedef struct runtime_pages_saved {
 
 /**
  * The settings of the plugin description describes, as the home of session, what runtime_ui_session answers, holds them.
- * The secrets are not read. NULL when memory runs out.
+ * Of a secret only whether it is stored is read. NULL when memory runs out.
  */
 runtime_pages_settings *runtime_pages_settings_read(const cJSON *session, const cJSON *description);
 
@@ -43,8 +45,8 @@ void runtime_pages_settings_free(runtime_pages_settings *settings);
 runtime_pages_field *runtime_pages_settings_field(const runtime_pages_settings *settings, const char *key);
 
 /**
- * Takes what the user typed in field. A secret left empty is no change, and what is typed for one replaces the choice to
- * take it out. 0 when memory runs out.
+ * Takes what the user typed in field. A secret left empty is no change, whatever was typed before, and what is
+ * typed for one replaces the choice to take it out. 0 when memory runs out.
  */
 int runtime_pages_settings_type(runtime_pages_field *field, const char *text);
 

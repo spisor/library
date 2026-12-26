@@ -272,7 +272,9 @@ target_link_libraries(out_of_memory_ui_session_test PRIVATE runtime_testing_obje
 set_tests_properties(out_of_memory_ui_session_test PROPERTIES TIMEOUT 1800)
 
 set(runtime_pages_test_objects $<TARGET_OBJECTS:runtime_pages> ${runtime_ui_test_objects})
-runtime_test(pages_settings_test TEST_HOOKS ${runtime_pages_test_objects})
+set(runtime_pages_fake_store_test_objects ${runtime_pages_test_objects})
+list(FILTER runtime_pages_fake_store_test_objects EXCLUDE REGEX "runtime_secret_store>$")
+runtime_test(pages_settings_test TEST_HOOKS fake_secret_backend.c ${runtime_pages_fake_store_test_objects})
 target_link_libraries(pages_settings_test PRIVATE runtime_testing_objects)
 runtime_test_with_allocator(out_of_memory_pages_test spisor_allocator_counting TEST_HOOKS ${runtime_pages_test_objects})
 target_link_libraries(out_of_memory_pages_test PRIVATE runtime_testing_objects)

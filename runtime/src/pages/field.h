@@ -7,11 +7,11 @@
 #include "cJSON.h"
 #include "spisor/status.h"
 
-/** What a page knows of a stored secret. It never reads one, so before it stored or took one out it knows nothing. */
+/** Whether a secret is stored, which is all a page knows of it; UNKNOWN where that could not be read. */
 typedef enum runtime_pages_secret {
     RUNTIME_PAGES_SECRET_UNKNOWN = 0,
     RUNTIME_PAGES_SECRET_STORED = 1,
-    RUNTIME_PAGES_SECRET_GONE = 2
+    RUNTIME_PAGES_SECRET_ABSENT = 2
 } runtime_pages_secret;
 
 /**

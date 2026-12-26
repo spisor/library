@@ -413,6 +413,75 @@ spisor_status runtime_clear_secrets(const runtime_secret_places *place, const ch
     return status;
 }
 
+/** Adds what follows prefix in entry to names, unless it begins with something else; 0 when memory runs out. */
+static int add_name_under(cJSON *names, const char *entry, const char *prefix) {
+    size_t length = strlen(prefix);
+    cJSON *name;
+    if (entry == NULL || strncmp(entry, prefix, length) != 0) {
+        return entry != NULL;
+    }
+    name = cJSON_CreateString(entry + length);
+    if (name == NULL || !cJSON_AddItemToArray(names, name)) {
+        cJSON_Delete(name);
+        return 0;
+    }
+    return 1;
+}
+
+static spisor_status add_file_names(const char *file_path, const char *prefix, cJSON *names, spisor_refusal *refusal) {
+    runtime_secret_file_answer answer;
+    cJSON *entries = runtime_read_secret_file(file_path, &answer);
+    const cJSON *entry;
+    int added = 1;
+    if (entries == NULL) {
+        return refuse_file(file_path, answer, refusal);
+    }
+    cJSON_ArrayForEach(entry, entries) {
+        added = added && (!cJSON_IsString(entry) || add_name_under(names, entry->string, prefix));
+    }
+    runtime_overwrite_json_texts(entries);
+    cJSON_Delete(entries);
+    return added ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+static spisor_status add_store_names(const char *prefix, cJSON *names, spisor_refusal *refusal) {
+    runtime_secret_names listed = {NULL, 0};
+    runtime_secret_answer answer = runtime_secret_store_list(prefix, &listed);
+    int added = 1;
+    for (size_t index = 0; answer == RUNTIME_SECRET_DONE && index < listed.count; index++) {
+        added = added && add_name_under(names, listed.names[index], prefix);
+    }
+    runtime_free_secret_names(&listed);
+    if (answer == RUNTIME_SECRET_OUT_OF_MEMORY || !added) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    return answer == RUNTIME_SECRET_DONE || answer == RUNTIME_SECRET_UNAVAILABLE ? SPISOR_OK
+                                                                                 : refuse_store("list", answer, refusal);
+}
+
+spisor_status runtime_stored_secret_names(const runtime_secret_places *place, const char *plugin, cJSON **names,
+                                          spisor_refusal *refusal) {
+    char *prefix;
+    spisor_status status;
+    *names = NULL;
+    if (!is_usable_plugin(plugin)) {
+        return refuse_plugin(refusal);
+    }
+    prefix = entry_name(plugin, "");
+    *names = cJSON_CreateArray();
+    status = prefix == NULL || *names == NULL ? SPISOR_OUT_OF_MEMORY
+                                              : add_file_names(place->secrets_file, prefix, *names, refusal);
+    if (status == SPISOR_OK && !place->force_file_store) {
+        status = add_store_names(prefix, *names, refusal);
+    }
+    spisor_memory_release(prefix);
+    if (status != SPISOR_OK) {
+        cJSON_Delete(*names);
+        *names = NULL;
+    }
+    return status;
+}
+
 spisor_status runtime_reconcile_secrets(const runtime_secret_places *place, uint64_t *moved, spisor_refusal *refusal) {
     move_result result;
     spisor_lock *guard;

@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "cJSON.h"
 #include "runtime/secrets.h"
 #include "spisor/status.h"
 
@@ -23,6 +24,14 @@ spisor_status runtime_set_secret(const runtime_secret_places *place, const char 
 spisor_status runtime_delete_secret(const runtime_secret_places *place, const char *plugin, const char *name,
                                     spisor_refusal *refusal);
 spisor_status runtime_clear_secrets(const runtime_secret_places *place, const char *plugin, spisor_refusal *refusal);
+/**
+ * The names of the secrets plugin has stored, an array of texts freed, in *names, for whoever tells that one is stored and
+ * not what it is. The OS store is asked for names alone; the file's values are read with it and overwritten at once.
+ *
+ * @return OK, also for none; MALFORMED for no usable plugin; REFUSED when the store or the file cannot tell; OUT_OF_MEMORY.
+ */
+spisor_status runtime_stored_secret_names(const runtime_secret_places *place, const char *plugin, cJSON **names,
+                                          spisor_refusal *refusal);
 spisor_status runtime_reconcile_secrets(const runtime_secret_places *place, uint64_t *moved, spisor_refusal *refusal);
 
 #endif
