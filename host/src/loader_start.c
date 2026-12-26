@@ -1,5 +1,4 @@
 #include "loader_start.h"
-#include "cli/output.h"
 #include "allocation.h"
 
 #include <string.h>
@@ -12,12 +11,13 @@
 #include "runtime/loader.h"
 
 /**
- * Registers loader id at version again, requesting its commands, and writes what it could not do to stderr.
+ * Registers loader id at version again, requesting its commands, and says what it could not do.
  *
  * @implNote Never refuses the start (RULES section 2): the registration and its commands stand from the
  * last time they could be written, and a shim rewrite can fail, a running image above all.
  */
-static void register_again(const host_context *context, const char *id, const char *version) {
+static void register_again(const host_context *context, const host_caller *caller, const char *id,
+                           const char *version) {
     const runtime_install_definition *install = runtime_install_definition_of();
     runtime_install_register_loader_argument argument = SPISOR_INIT(runtime_install_register_loader_argument);
     runtime_install_register_loader_answer registered = SPISOR_INIT(runtime_install_register_loader_answer);
@@ -34,10 +34,8 @@ static void register_again(const host_context *context, const char *id, const ch
                                                                           &declined);
     if (status != SPISOR_OK) {
         cJSON *refusal = host_refusal_json(&declined);
-        cli_write(1, "spisor could not register ");
-        cli_write(1, id);
-        cli_write(1, " again: ");
-        cli_print_refusal(refusal);
+        const char *parts[3] = {"spisor could not register ", id, " again: "};
+        host_say_refusal(caller, parts, 3, refusal);
         cJSON_Delete(refusal);
     }
     install->release_register_loader_answer(install->context, &registered);
@@ -73,7 +71,8 @@ cJSON *host_registered_standard(const host_context *context, const char *id, cJS
     return standard;
 }
 
-int host_start_loader(const host_context *context, const char *id, loader_start *start, cJSON **refusal) {
+int host_start_loader(const host_context *context, const host_caller *caller, const char *id, loader_start *start,
+                      cJSON **refusal) {
     memset(start, 0, sizeof *start);
     start->registration = host_registration(context, id, refusal);
     if (start->registration == NULL ||
@@ -81,7 +80,7 @@ int host_start_loader(const host_context *context, const char *id, loader_start 
         start->version == NULL) {
         return 0;
     }
-    register_again(context, id, start->version);
+    register_again(context, caller, id, start->version);
     start->standard = installed_standard(context, id, start->version, refusal);
     return start->standard != NULL;
 }
