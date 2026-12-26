@@ -1,0 +1,521 @@
+#include "runtime/pages.h"
+
+#include <string.h>
+
+#include "config.h"
+#include "definition_support.h"
+#include "json_members.h"
+#include "json_service.h"
+#include "pages/pages.h"
+#include "places.h"
+#include "spisor/allocation.h"
+#include "spisor/definition.h"
+#include "text_builder.h"
+#include "text_copy.h"
+#include "ui_session.h"
+
+#define HEADER "include/runtime/pages.h"
+#define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_open_argument, host_id)
+#define WRITER_SHAPE SPISOR_SHAPE_THROUGH(terminal_writer, stand)
+#define PLUGINS_NAME "plugins"
+#define NO_ROOM "It could not be started or its answer read: memory or threads ran out. Close other programs and try again."
+
+/** What a page's name begins with below the prefix, by its runtime_pages_kind; the page of all plugins is the word alone. */
+static const char *const KIND_NAMES[] = {NULL, PLUGINS_NAME, "plugin/", "switch/", "take/", "action/", "agree/"};
+
+char *runtime_pages_words_of(const cJSON *refusal) {
+    const char *parts[] = {runtime_json_text(refusal, "message"), "; ", runtime_json_text(refusal, "fix")};
+    return refusal == NULL ? NULL : spisor_joined_text(parts, 3);
+}
+
+int runtime_pages_say(runtime_pages_page *page, char *said, uint32_t role) {
+    spisor_memory_release(page->said);
+    page->said = said;
+    page->said_role = role;
+    return said != NULL;
+}
+
+spisor_status runtime_pages_say_refusal(runtime_pages_page *page, const cJSON *refusal) {
+    char *said = refusal == NULL ? spisor_copy_text(NO_ROOM) : runtime_pages_words_of(refusal);
+    return runtime_pages_say(page, said, TERMINAL_ROLE_DANGER_TEXT) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+/* The session. */
+
+/** Sets why the settings of the session's home cannot be told for sure; 0 when memory runs out. */
+static int read_doubt(runtime_pages_handle *pages) {
+    cJSON *refusal = NULL;
+    cJSON *settings = runtime_sure_ecosystem_settings(runtime_json_text(pages->session, "home"),
+                                                      runtime_json_text(pages->places, "portable"), &refusal);
+    int is_sure = settings != NULL;
+    cJSON_Delete(settings);
+    pages->doubt = is_sure ? NULL : runtime_pages_words_of(refusal);
+    cJSON_Delete(refusal);
+    return is_sure || pages->doubt != NULL;
+}
+
+static void forget_session(runtime_pages_handle *pages) {
+    cJSON_Delete(pages->session);
+    spisor_memory_release(pages->unread);
+    spisor_memory_release(pages->doubt);
+    pages->session = NULL;
+    pages->unread = NULL;
+    pages->doubt = NULL;
+}
+
+spisor_status runtime_pages_read_session(runtime_pages_handle *pages) {
+    cJSON *refusal = NULL;
+    forget_session(pages);
+    pages->session = runtime_ui_session(pages->places, pages->host_id, &refusal);
+    if (pages->session != NULL) {
+        return read_doubt(pages) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    }
+    pages->unread = runtime_pages_words_of(refusal);
+    cJSON_Delete(refusal);
+    return pages->unread == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+const cJSON *runtime_pages_row_of(const runtime_pages_handle *pages, const char *rows, const char *id) {
+    const cJSON *row;
+    cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(pages->session, rows)) {
+        const char *row_id = runtime_json_text(row, "id");
+        if (row_id != NULL && strcmp(row_id, id) == 0) {
+            return row;
+        }
+    }
+    return NULL;
+}
+
+const cJSON *runtime_pages_description(const runtime_pages_handle *pages, const char *plugin) {
+    return runtime_pages_row_of(pages, "descriptions", plugin);
+}
+
+const char *runtime_pages_plugin_name(const runtime_pages_handle *pages, const char *plugin) {
+    static const char *const rows[] = {"descriptions", "detected", "available"};
+    for (size_t index = 0; index < sizeof rows / sizeof *rows; index++) {
+        const char *name = runtime_json_nonempty_text(runtime_pages_row_of(pages, rows[index], plugin), "displayName");
+        if (name != NULL) {
+            return name;
+        }
+    }
+    return plugin;
+}
+
+/* Names and open pages. */
+
+char *runtime_pages_name_of(const runtime_pages_handle *pages, runtime_pages_kind kind, const char *plugin,
+                            const char *action) {
+    const char *parts[] = {pages->prefix, KIND_NAMES[kind], plugin, "/", action};
+    return spisor_joined_text(parts, plugin == NULL ? 2 : action == NULL ? 3 : 5);
+}
+
+spisor_status runtime_pages_go(const runtime_pages_handle *pages, runtime_pages_kind kind, const char *plugin,
+                               const char *action) {
+    char *name = runtime_pages_name_of(pages, kind, plugin, action);
+    if (name == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    pages->writer.go(pages->writer.context, name);
+    spisor_memory_release(name);
+    return SPISOR_OK;
+}
+
+static int is_same(const char *left, const char *right) {
+    return left == NULL || right == NULL ? left == right : strcmp(left, right) == 0;
+}
+
+runtime_pages_page *runtime_pages_open_page(const runtime_pages_handle *pages, runtime_pages_kind kind,
+                                            const char *plugin, const char *action) {
+    runtime_pages_page *page = pages->pages;
+    while (page != NULL &&
+           !(page->kind == kind && is_same(page->plugin, plugin) && is_same(page->action_id, action))) {
+        page = page->next;
+    }
+    return page;
+}
+
+/** Has what page waits for stopped where it can be, and waited for later, since the page is gone; 0 when memory runs out. */
+static int leave_run(runtime_pages_handle *pages, runtime_pages_page *page) {
+    runtime_pages_left_run *left;
+    if (page->run == NULL) {
+        return 1;
+    }
+    runtime_pages_run_stop(page->run);
+    left = spisor_memory_allocate(sizeof *left);
+    if (left == NULL) {
+        runtime_pages_run_end(page->run, NULL);
+        page->run = NULL;
+        return 0;
+    }
+    left->run = page->run;
+    left->next = pages->left_runs;
+    pages->left_runs = left;
+    page->run = NULL;
+    return 1;
+}
+
+static void free_page(runtime_pages_page *page) {
+    runtime_pages_free_action(page->action);
+    cJSON_Delete(page->access);
+    runtime_pages_settings_free(page->settings);
+    spisor_memory_release(page->plugin);
+    spisor_memory_release(page->action_id);
+    spisor_memory_release(page->said);
+    spisor_memory_release(page);
+}
+
+static int copy_part(const char *part, char **copy) {
+    *copy = part == NULL ? NULL : spisor_copy_text(part);
+    return part == NULL || *copy != NULL;
+}
+
+runtime_pages_page *runtime_pages_page_of(runtime_pages_handle *pages, runtime_pages_kind kind, const char *plugin,
+                                          const char *action) {
+    runtime_pages_page *page = runtime_pages_open_page(pages, kind, plugin, action);
+    if (page != NULL) {
+        return page;
+    }
+    page = spisor_memory_allocate_zeroed(1, sizeof *page);
+    if (page == NULL) {
+        return NULL;
+    }
+    page->kind = kind;
+    if (!copy_part(plugin, &page->plugin) || !copy_part(action, &page->action_id)) {
+        free_page(page);
+        return NULL;
+    }
+    page->next = pages->pages;
+    pages->pages = page;
+    return page;
+}
+
+static spisor_status leave_page(runtime_pages_handle *pages, runtime_pages_page *left) {
+    runtime_pages_page **link = &pages->pages;
+    while (*link != NULL && *link != left) {
+        link = &(*link)->next;
+    }
+    if (*link == NULL) {
+        return SPISOR_OK;
+    }
+    if (left->kind == RUNTIME_PAGES_AGREE) {
+        runtime_pages_left_agree(pages, left);
+    } else if (left->kind == RUNTIME_PAGES_TAKE) {
+        runtime_pages_left_take(pages, left);
+    }
+    *link = left->next;
+    int is_left = leave_run(pages, left);
+    free_page(left);
+    return is_left ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+/* What the terminal tells. */
+
+/** What a name stands for, its `plugin` and `action` in one text of their own, `names`. */
+typedef struct named_page {
+    runtime_pages_kind kind;
+    char *names;
+    const char *plugin;
+    const char *action;
+} named_page;
+
+static int is_of_action(runtime_pages_kind kind) {
+    return kind == RUNTIME_PAGES_ACTION || kind == RUNTIME_PAGES_AGREE;
+}
+
+/** Splits what stands behind the kind into plugin and action; 0 when memory runs out, a name short of them of no kind. */
+static int read_names(named_page *named, const char *names) {
+    named->names = spisor_copy_text(names);
+    if (named->names == NULL) {
+        return 0;
+    }
+    char *slash = strchr(named->names, '/');
+    named->plugin = named->names;
+    if (is_of_action(named->kind) && slash != NULL) {
+        *slash = '\0';
+        named->action = slash + 1;
+    }
+    if (named->plugin[0] == '\0' || (is_of_action(named->kind) && named->action == NULL)) {
+        named->kind = RUNTIME_PAGES_NONE;
+    }
+    return 1;
+}
+
+static int read_name(const runtime_pages_handle *pages, const char *name, named_page *named) {
+    size_t length = strlen(pages->prefix);
+    const char *below = strncmp(name, pages->prefix, length) == 0 ? name + length : "";
+    memset(named, 0, sizeof *named);
+    if (strcmp(below, PLUGINS_NAME) == 0) {
+        named->kind = RUNTIME_PAGES_PLUGINS;
+        return 1;
+    }
+    for (int kind = RUNTIME_PAGES_PLUGIN; kind <= RUNTIME_PAGES_AGREE; kind++) {
+        size_t kind_length = strlen(KIND_NAMES[kind]);
+        if (strncmp(below, KIND_NAMES[kind], kind_length) == 0) {
+            named->kind = (runtime_pages_kind)kind;
+            return read_names(named, below + kind_length);
+        }
+    }
+    return 1;
+}
+
+/** Frees each left run that is over, and with `waits` every other one once it is; 1 when there was one. */
+static int end_left_runs(runtime_pages_handle *pages, int waits) {
+    runtime_pages_left_run **link = &pages->left_runs;
+    int ended = 0;
+    while (*link != NULL) {
+        runtime_pages_left_run *left = *link;
+        if (waits || runtime_pages_run_is_over(left->run)) {
+            *link = left->next;
+            runtime_pages_run_end(left->run, NULL);
+            spisor_memory_release(left);
+            ended = 1;
+        } else {
+            link = &left->next;
+        }
+    }
+    return ended;
+}
+
+/** Has the page read its settings anew, unless that would drop what the user typed. */
+static void forget_settings(runtime_pages_page *page) {
+    if (page->settings != NULL && !runtime_pages_settings_are_edited(page->settings)) {
+        runtime_pages_settings_free(page->settings);
+        page->settings = NULL;
+    }
+}
+
+/** Reads anew what an action that ended may have changed, which is anything. */
+static spisor_status read_anew(runtime_pages_handle *pages) {
+    for (runtime_pages_page *page = pages->pages; page != NULL; page = page->next) {
+        forget_settings(page);
+    }
+    return runtime_pages_read_session(pages);
+}
+
+/** Takes in every run that ended and reads anew where one did. */
+static spisor_status settle_runs(runtime_pages_handle *pages) {
+    int ended = end_left_runs(pages, 0);
+    runtime_pages_page *page;
+    for (page = pages->pages; page != NULL; page = page->next) {
+        if (page->run == NULL || !runtime_pages_run_is_over(page->run)) {
+            continue;
+        }
+        spisor_status status = page->kind == RUNTIME_PAGES_ACTION ? runtime_pages_settle_action(page)
+                                                                  : runtime_pages_settle_taking(pages, page);
+        if (status != SPISOR_OK) {
+            return status;
+        }
+        ended = 1;
+    }
+    return ended ? read_anew(pages) : SPISOR_OK;
+}
+
+static spisor_status tell_page(runtime_pages_handle *pages, runtime_pages_page *page) {
+    switch (page->kind) {
+    case RUNTIME_PAGES_PLUGINS:
+        return runtime_pages_tell_plugins(pages);
+    case RUNTIME_PAGES_PLUGIN:
+        return runtime_pages_tell_plugin(pages, page);
+    case RUNTIME_PAGES_SWITCH:
+        return runtime_pages_tell_switch(pages, page);
+    case RUNTIME_PAGES_TAKE:
+        return runtime_pages_tell_take(pages, page);
+    case RUNTIME_PAGES_ACTION:
+        return runtime_pages_tell_action(pages, page);
+    default:
+        return runtime_pages_tell_agree(pages, page);
+    }
+}
+
+/** Tells the page, begun now when it is not open yet, for which the session is read anew. */
+static spisor_status tell_named(runtime_pages_handle *pages, const named_page *named) {
+    int is_new = runtime_pages_open_page(pages, named->kind, named->plugin, named->action) == NULL;
+    runtime_pages_page *page = runtime_pages_page_of(pages, named->kind, named->plugin, named->action);
+    spisor_status status = page == NULL ? SPISOR_OUT_OF_MEMORY : settle_runs(pages);
+    if (status == SPISOR_OK && (is_new || pages->session == NULL)) {
+        status = runtime_pages_read_session(pages);
+    }
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    if (page->said != NULL) {
+        pages->writer.status(pages->writer.context, page->said, page->said_role);
+    }
+    return tell_page(pages, page);
+}
+
+static spisor_status tell(void *context, const char *name) {
+    runtime_pages_handle *pages = context;
+    named_page named;
+    if (!read_name(pages, name, &named)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    spisor_status status = SPISOR_OK;
+    if (named.kind == RUNTIME_PAGES_NONE) {
+        pages->writer.back(pages->writer.context);
+    } else {
+        status = tell_named(pages, &named);
+    }
+    spisor_memory_release(named.names);
+    return status;
+}
+
+/** The open page of the name in *page, NULL for none. */
+static spisor_status find_page(runtime_pages_handle *pages, const char *name, runtime_pages_page **page) {
+    named_page named;
+    if (!read_name(pages, name, &named)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    *page = runtime_pages_open_page(pages, named.kind, named.plugin, named.action);
+    spisor_memory_release(named.names);
+    return SPISOR_OK;
+}
+
+static spisor_status choose_on(runtime_pages_handle *pages, runtime_pages_page *page, const char *row) {
+    switch (page->kind) {
+    case RUNTIME_PAGES_PLUGINS:
+        return runtime_pages_chosen_on_plugins(pages, row);
+    case RUNTIME_PAGES_PLUGIN:
+        return runtime_pages_chosen_on_plugin(pages, page, row);
+    case RUNTIME_PAGES_SWITCH:
+        return runtime_pages_chosen_on_switch(pages, page, row);
+    case RUNTIME_PAGES_TAKE:
+        return runtime_pages_chosen_on_take(pages, page, row);
+    case RUNTIME_PAGES_ACTION:
+        return runtime_pages_chosen_on_action(pages, page, row);
+    default:
+        return runtime_pages_chosen_on_agree(pages, page, row);
+    }
+}
+
+static spisor_status chosen(void *context, const char *name, const char *row, const char *key) {
+    runtime_pages_handle *pages = context;
+    runtime_pages_page *page = NULL;
+    spisor_status status = find_page(pages, name, &page);
+    (void)key;
+    if (status != SPISOR_OK || page == NULL) {
+        return status;
+    }
+    spisor_memory_release(page->said);
+    page->said = NULL;
+    return choose_on(pages, page, row);
+}
+
+static spisor_status filled(void *context, const char *name, const char *field, const char *value) {
+    runtime_pages_page *page = NULL;
+    spisor_status status = find_page(context, name, &page);
+    if (status != SPISOR_OK || page == NULL) {
+        return status;
+    }
+    if (page->kind == RUNTIME_PAGES_PLUGIN) {
+        return runtime_pages_filled_on_plugin(page, field, value);
+    }
+    return page->kind == RUNTIME_PAGES_ACTION ? runtime_pages_filled_on_action(page, field, value) : SPISOR_OK;
+}
+
+static spisor_status left(void *context, const char *name) {
+    runtime_pages_page *page = NULL;
+    spisor_status status = find_page(context, name, &page);
+    return status != SPISOR_OK || page == NULL ? status : leave_page(context, page);
+}
+
+static spisor_status draw(void *context, const char *name, const char *area, uint32_t columns, uint32_t lines) {
+    (void)context;
+    (void)name;
+    (void)area;
+    (void)columns;
+    (void)lines;
+    return SPISOR_OK;
+}
+
+/* The definition. */
+
+static spisor_status check_argument(const runtime_pages_open_argument *argument, spisor_refusal *refusal) {
+    if (argument->writer == NULL || !spisor_has_shape(argument->writer->size, WRITER_SHAPE)) {
+        return runtime_refuse_member(refusal, "writer", HEADER);
+    }
+    if (argument->prefix == NULL) {
+        return runtime_refuse_member(refusal, "prefix", HEADER);
+    }
+    if (!runtime_is_environment(argument->environment, argument->environment_count)) {
+        return runtime_refuse_environment(refusal);
+    }
+    return runtime_check_host_id(refusal, argument->host_id, HEADER);
+}
+
+static void close_pages(void *context, runtime_pages_handle *pages) {
+    (void)context;
+    if (pages == NULL) {
+        return;
+    }
+    for (runtime_pages_page *page = pages->pages; page != NULL; page = page->next) {
+        if (page->run != NULL) {
+            runtime_pages_run_stop(page->run);
+        }
+    }
+    while (pages->pages != NULL) {
+        leave_page(pages, pages->pages);
+    }
+    end_left_runs(pages, 1);
+    forget_session(pages);
+    cJSON_Delete(pages->environment);
+    cJSON_Delete(pages->places);
+    spisor_memory_release(pages->prefix);
+    spisor_memory_release(pages->host_id);
+    spisor_memory_release(pages);
+}
+
+static void fill_program(runtime_pages_handle *pages) {
+    terminal_program program = {(uint32_t)sizeof program, pages, tell, chosen, filled, left, draw};
+    pages->program = program;
+}
+
+/** Copies what the pages keep of the argument, and resolves its places. */
+static spisor_status take_argument(runtime_pages_handle *pages, const runtime_pages_open_argument *argument,
+                                   spisor_refusal *refusal) {
+    size_t writer_size = argument->writer->size < sizeof pages->writer ? argument->writer->size : sizeof pages->writer;
+    cJSON *refused = NULL;
+    memcpy(&pages->writer, argument->writer, writer_size);
+    pages->prefix = spisor_copy_text(argument->prefix);
+    pages->host_id = spisor_copy_text(argument->host_id);
+    if (pages->prefix == NULL || pages->host_id == NULL ||
+        runtime_environment_json(argument->environment, argument->environment_count, &pages->environment) != SPISOR_OK) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    pages->places = runtime_places_of_environment(pages->environment, &refused);
+    if (pages->places == NULL) {
+        return runtime_refuse_json(refusal, refused);
+    }
+    pages->place = (runtime_pages_run_place){pages->environment, pages->places, pages->host_id, &pages->writer};
+    fill_program(pages);
+    return SPISOR_OK;
+}
+
+static spisor_status open_pages(void *context, const runtime_pages_open_argument *argument, runtime_pages_handle **pages,
+                                const terminal_program **program, spisor_refusal *refusal) {
+    (void)context;
+    if (argument == NULL || !spisor_has_shape(argument->size, ARGUMENT_SHAPE) || pages == NULL || program == NULL) {
+        return spisor_refuse_shape(refusal, "pages' open");
+    }
+    spisor_status status = check_argument(argument, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    runtime_pages_handle *opened = spisor_memory_allocate_zeroed(1, sizeof *opened);
+    status = opened == NULL ? SPISOR_OUT_OF_MEMORY : take_argument(opened, argument, refusal);
+    if (status != SPISOR_OK) {
+        close_pages(NULL, opened);
+        return status;
+    }
+    *pages = opened;
+    *program = &opened->program;
+    return SPISOR_OK;
+}
+
+static const runtime_pages_definition definition = {
+    (uint32_t)sizeof(runtime_pages_definition), NULL, open_pages, close_pages, spisor_release_refusal,
+};
+
+const void *runtime_pages_definition_of(void) {
+    return &definition;
+}

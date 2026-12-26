@@ -17,6 +17,7 @@
 #include "runtime/lists.h"
 #include "runtime/log.h"
 #include "runtime/marketplace.h"
+#include "runtime/pages.h"
 #include "runtime/paths.h"
 #include "runtime/places.h"
 #include "runtime/hosts.h"
@@ -2005,6 +2006,22 @@ static void print_ui_layouts(void) {
     SIZE(runtime_ui_definition);
 }
 
+static void print_pages_layouts(void) {
+    FIELD(runtime_pages_open_argument, size);
+    FIELD(runtime_pages_open_argument, writer);
+    FIELD(runtime_pages_open_argument, prefix);
+    FIELD(runtime_pages_open_argument, environment);
+    FIELD(runtime_pages_open_argument, environment_count);
+    FIELD(runtime_pages_open_argument, host_id);
+    SIZE(runtime_pages_open_argument);
+    FIELD(runtime_pages_definition, size);
+    FIELD(runtime_pages_definition, context);
+    FIELD(runtime_pages_definition, open);
+    FIELD(runtime_pages_definition, close);
+    FIELD(runtime_pages_definition, release_refusal);
+    SIZE(runtime_pages_definition);
+}
+
 int main(void) {
     print_status_layouts();
     print_shape_layouts();
@@ -2034,5 +2051,6 @@ int main(void) {
     print_hosts_layouts();
     print_loader_layouts();
     print_ui_layouts();
+    print_pages_layouts();
     return 0;
 }

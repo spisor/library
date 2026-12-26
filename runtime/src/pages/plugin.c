@@ -1,0 +1,320 @@
+#include "pages/pages.h"
+
+#include <string.h>
+
+#include "json_members.h"
+#include "json_service.h"
+#include "pages/paint.h"
+#include "runtime/ui.h"
+#include "spisor/allocation.h"
+#include "text_append.h"
+#include "text_builder.h"
+#include "text_copy.h"
+
+#define FIELD_ID "setting/"
+#define TAKE_OUT_ID "take-out/"
+#define ACTION_ID "action/"
+#define SAVE_ID "save"
+#define SWITCH_OFF_ID "switch-off"
+#define SWITCH_ON_ID "switch-on"
+#define INSTALL_ID "install"
+#define NO_ID "no"
+#define YES_ID "yes"
+#define NOT_SAVED "Not saved yet: choose Save."
+#define SECRET_HELP "What is stored is never shown. Left empty, it stays as it is."
+#define SECRET_STORED_HELP "Stored. Left empty, it stays as it is."
+#define SECRET_GONE_HELP "Nothing is stored any more."
+#define SECRET_LEAVES_HELP "It is taken out when you save."
+
+static const char *secret_help(const runtime_pages_field *field) {
+    if (field->takes_out) {
+        return SECRET_LEAVES_HELP;
+    }
+    switch (field->secret) {
+    case RUNTIME_PAGES_SECRET_STORED:
+        return SECRET_STORED_HELP;
+    case RUNTIME_PAGES_SECRET_GONE:
+        return SECRET_GONE_HELP;
+    default:
+        return SECRET_HELP;
+    }
+}
+
+/** The row that takes the field's stored secret out, or takes that choice back; 0 when memory runs out. */
+static int paint_take_out(const terminal_writer *writer, const runtime_pages_field *field) {
+    const char *parts[] = {field->takes_out ? "Keep the stored " : "Take the stored ", field->label,
+                           field->takes_out ? "" : " out"};
+    char *id = runtime_pages_id(TAKE_OUT_ID, field->key);
+    char *label = spisor_joined_text(parts, 3);
+    if (id != NULL && label != NULL) {
+        runtime_pages_paint_choice(writer, id, label);
+    }
+    int is_painted = id != NULL && label != NULL;
+    spisor_memory_release(label);
+    spisor_memory_release(id);
+    return is_painted;
+}
+
+static int paint_setting(const terminal_writer *writer, const runtime_pages_field *field) {
+    int is_secret = field->kind == RUNTIME_UI_FIELD_SECRET;
+    return runtime_pages_paint_field(writer, FIELD_ID, field, NULL, 0, is_secret ? secret_help(field) : NULL) &&
+           (!is_secret || field->secret == RUNTIME_PAGES_SECRET_GONE || paint_take_out(writer, field));
+}
+
+static int paint_settings(const terminal_writer *writer, const runtime_pages_settings *settings) {
+    if (settings->field_count == 0) {
+        return 1;
+    }
+    writer->heading(writer->context, "Settings");
+    runtime_pages_paint_text(writer, settings->unread, TERMINAL_ROLE_DANGER_TEXT);
+    if (settings->unread != NULL) {
+        return 1;
+    }
+    for (size_t index = 0; index < settings->field_count; index++) {
+        const runtime_pages_field *field = &settings->fields[index];
+        if (index > 0 && field->is_advanced && !settings->fields[index - 1].is_advanced) {
+            writer->heading(writer->context, "Rarely needed");
+        }
+        if (!paint_setting(writer, field)) {
+            return 0;
+        }
+    }
+    runtime_pages_paint_choice(writer, SAVE_ID, "Save");
+    runtime_pages_paint_text(writer, settings->told, TERMINAL_ROLE_WARNING_TEXT);
+    return 1;
+}
+
+static int paint_actions(const terminal_writer *writer, const cJSON *description) {
+    const cJSON *actions = cJSON_GetObjectItemCaseSensitive(description, "actions");
+    const cJSON *action;
+    if (cJSON_GetArraySize(actions) > 0) {
+        writer->heading(writer->context, "Actions");
+    }
+    cJSON_ArrayForEach(action, actions) {
+        char *id = runtime_pages_id(ACTION_ID, action->string);
+        runtime_pages_row row = {id, runtime_pages_action_label(action), NULL, TERMINAL_ROLE_TEXT,
+                                 runtime_json_nonempty_text(action, "note")};
+        if (id == NULL) {
+            return 0;
+        }
+        runtime_pages_paint_row(writer, &row);
+        spisor_memory_release(id);
+    }
+    return 1;
+}
+
+/** Says each problem the session has with the plugin; 0 when memory runs out. */
+static int tell_problems(const runtime_pages_handle *pages, const char *plugin, uint32_t role) {
+    const cJSON *problem;
+    cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
+        const char *parts[] = {runtime_json_text(problem, "detail"), "; ", runtime_json_text(problem, "fix")};
+        if (strcmp(runtime_json_text(problem, "id"), plugin) != 0) {
+            continue;
+        }
+        char *words = spisor_joined_text(parts, 3);
+        if (words == NULL) {
+            return 0;
+        }
+        runtime_pages_paint_text(&pages->writer, words, role);
+        spisor_memory_release(words);
+    }
+    return 1;
+}
+
+/** Tells a plugin that is on and can be drawn. */
+static spisor_status tell_drawn(runtime_pages_handle *pages, runtime_pages_page *page, const cJSON *description) {
+    const terminal_writer *writer = &pages->writer;
+    if (page->settings == NULL) {
+        page->settings = runtime_pages_settings_read(pages->session, description);
+    }
+    if (page->settings == NULL || !tell_problems(pages, page->plugin, TERMINAL_ROLE_WARNING_TEXT)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (page->said == NULL && runtime_pages_settings_are_edited(page->settings)) {
+        writer->status(writer->context, NOT_SAVED, TERMINAL_ROLE_WARNING_TEXT);
+    }
+    if (!paint_settings(writer, page->settings) || !paint_actions(writer, description)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    writer->heading(writer->context, "");
+    runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off");
+    return SPISOR_OK;
+}
+
+static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runtime_pages_page *page) {
+    const terminal_writer *writer = &pages->writer;
+    if (runtime_pages_row_of(pages, "detected", page->plugin) != NULL) {
+        writer->text(writer->context, "It is not on.", TERMINAL_ROLE_TEXT);
+        runtime_pages_paint_choice(writer, SWITCH_ON_ID, "Switch on");
+        return SPISOR_OK;
+    }
+    if (runtime_pages_row_of(pages, "problems", page->plugin) != NULL) {
+        if (!tell_problems(pages, page->plugin, TERMINAL_ROLE_DANGER_TEXT)) {
+            return SPISOR_OUT_OF_MEMORY;
+        }
+        runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off");
+        return SPISOR_OK;
+    }
+    if (runtime_pages_row_of(pages, "available", page->plugin) != NULL) {
+        writer->text(writer->context, "It is not installed.", TERMINAL_ROLE_TEXT);
+        runtime_pages_paint_choice(writer, INSTALL_ID, "Install and switch on");
+        return SPISOR_OK;
+    }
+    writer->back(writer->context);
+    return SPISOR_OK;
+}
+
+/** Tells a plugin that is about to be on; 0 for one that is not. */
+static int tell_taking(const terminal_writer *writer, const runtime_pages_page *page) {
+    switch (page->taking) {
+    case RUNTIME_PAGES_TAKING_LOOK:
+        writer->status(writer->context, "Fetching it to see what it wants to access...", TERMINAL_ROLE_ACCENT_TEXT);
+        return 1;
+    case RUNTIME_PAGES_TAKING_INSTALL:
+        writer->status(writer->context, "Installing...", TERMINAL_ROLE_ACCENT_TEXT);
+        runtime_pages_paint_text(writer, "You may leave this page, it goes on.", TERMINAL_ROLE_TEXT_MUTED);
+        return 1;
+    default:
+        return page->taking != RUNTIME_PAGES_TAKING_NOTHING;
+    }
+}
+
+spisor_status runtime_pages_tell_plugin(runtime_pages_handle *pages, runtime_pages_page *page) {
+    const terminal_writer *writer = &pages->writer;
+    const cJSON *description = runtime_pages_description(pages, page->plugin);
+    const char *version = runtime_json_text(runtime_pages_row_of(pages, "plugins", page->plugin), "version");
+    writer->title(writer->context, runtime_pages_plugin_name(pages, page->plugin), version == NULL ? "" : version);
+    if (pages->session == NULL) {
+        runtime_pages_paint_text(writer, pages->unread, TERMINAL_ROLE_DANGER_TEXT);
+        return SPISOR_OK;
+    }
+    if (tell_taking(writer, page)) {
+        return SPISOR_OK;
+    }
+    return description != NULL ? tell_drawn(pages, page, description) : tell_undrawn(pages, page);
+}
+
+/** Names every field the save refused; 0 when memory runs out. */
+static int add_refused_names(char **said, const runtime_pages_settings *settings) {
+    const char *between = "Not saved: ";
+    for (size_t index = 0; index < settings->field_count; index++) {
+        if (settings->fields[index].problem != NULL) {
+            if (!runtime_append_text(said, "%s%s", between, settings->fields[index].label)) {
+                return 0;
+            }
+            between = ", ";
+        }
+    }
+    return runtime_append_text(said, "%s", ". Everything else is saved.");
+}
+
+static spisor_status save(runtime_pages_page *page) {
+    runtime_pages_saved saved;
+    char *said = NULL;
+    spisor_status status = runtime_pages_settings_save(page->settings, &saved);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    if (saved.refused == 0) {
+        said = spisor_copy_text(saved.saved == 0 ? "Nothing was changed." : "Saved.");
+    } else if (!add_refused_names(&said, page->settings)) {
+        spisor_memory_release(said);
+        said = NULL;
+    }
+    uint32_t role = saved.refused == 0 ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT;
+    return runtime_pages_say(page, said, role) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+/** {<plugin>: {enabled}}, what the settings' plugins are merged with. */
+static cJSON *choice_of(const char *plugin, int is_on) {
+    cJSON *choices = cJSON_CreateObject();
+    cJSON *choice = cJSON_AddObjectToObject(choices, plugin);
+    if (choice == NULL || cJSON_AddBoolToObject(choice, "enabled", is_on) == NULL) {
+        cJSON_Delete(choices);
+        return NULL;
+    }
+    return choices;
+}
+
+/** @implNote Merged below `plugins` and not set at a dotted key, since a plugin's id may hold a dot. */
+spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on) {
+    cJSON *choices = choice_of(page->plugin, is_on);
+    cJSON *refusal = NULL;
+    if (choices == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    int is_switched = runtime_merge_ecosystem_setting(runtime_json_text(pages->session, "home"),
+                                                      runtime_json_text(pages->places, "portable"), "plugins", choices,
+                                                      RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal);
+    cJSON_Delete(choices);
+    char *said = is_switched ? spisor_copy_text(is_on ? "It is on." : "It is off.") : runtime_pages_words_of(refusal);
+    cJSON_Delete(refusal);
+    if (!runtime_pages_say(page, said, is_switched ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT)) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    if (is_switched) {
+        runtime_pages_settings_free(page->settings);
+        page->settings = NULL;
+    }
+    return is_switched ? runtime_pages_read_session(pages) : SPISOR_OK;
+}
+
+spisor_status runtime_pages_chosen_on_plugin(runtime_pages_handle *pages, runtime_pages_page *page, const char *row) {
+    const char *key = runtime_pages_id_after(row, TAKE_OUT_ID);
+    const char *action = runtime_pages_id_after(row, ACTION_ID);
+    if (pages->session == NULL) {
+        return SPISOR_OK;
+    }
+    if (strcmp(row, SAVE_ID) == 0 && page->settings != NULL) {
+        return save(page);
+    }
+    if (key != NULL && page->settings != NULL) {
+        runtime_pages_field *field = runtime_pages_settings_field(page->settings, key);
+        return field == NULL || runtime_pages_settings_take_out(field) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    }
+    if (action != NULL) {
+        return runtime_pages_choose_action(pages, page->plugin, action);
+    }
+    if (strcmp(row, SWITCH_OFF_ID) == 0) {
+        return runtime_pages_go(pages, RUNTIME_PAGES_SWITCH, page->plugin, NULL);
+    }
+    return strcmp(row, SWITCH_ON_ID) == 0 || strcmp(row, INSTALL_ID) == 0 ? runtime_pages_take(pages, page) : SPISOR_OK;
+}
+
+spisor_status runtime_pages_filled_on_plugin(runtime_pages_page *page, const char *field, const char *value) {
+    const char *key = runtime_pages_id_after(field, FIELD_ID);
+    runtime_pages_field *filled =
+        key == NULL || page->settings == NULL ? NULL : runtime_pages_settings_field(page->settings, key);
+    spisor_memory_release(page->said);
+    page->said = NULL;
+    return filled == NULL || runtime_pages_settings_type(filled, value) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runtime_pages_page *page) {
+    const terminal_writer *writer = &pages->writer;
+    const char *parts[] = {"Switch ", runtime_pages_plugin_name(pages, page->plugin), " off?"};
+    char *question = spisor_joined_text(parts, 3);
+    if (question == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    writer->title(writer->context, "Switch off", "");
+    writer->text(writer->context, question, TERMINAL_ROLE_TEXT);
+    writer->text(writer->context, "What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED);
+    runtime_pages_paint_choice(writer, NO_ID, "No, leave it on");
+    runtime_pages_paint_choice(writer, YES_ID, "Yes, switch it off");
+    spisor_memory_release(question);
+    return SPISOR_OK;
+}
+
+spisor_status runtime_pages_chosen_on_switch(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row) {
+    const terminal_writer *writer = &pages->writer;
+    if (strcmp(row, NO_ID) != 0 && strcmp(row, YES_ID) != 0) {
+        return SPISOR_OK;
+    }
+    writer->back(writer->context);
+    if (strcmp(row, YES_ID) != 0 || pages->session == NULL) {
+        return SPISOR_OK;
+    }
+    runtime_pages_page *below = runtime_pages_page_of(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
+    return below == NULL ? SPISOR_OUT_OF_MEMORY : runtime_pages_switch_plugin(pages, below, 0);
+}

@@ -268,7 +268,8 @@ target_include_directories(runtime_ui PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_ui)
 
-set(runtime_pages_sources src/pages/field.c src/pages/settings_form.c)
+set(runtime_pages_sources src/pages/open.c src/pages/plugins.c src/pages/plugin.c src/pages/action.c src/pages/action_form.c
+    src/pages/action_run.c src/pages/run.c src/pages/offer.c src/pages/take.c src/pages/field.c src/pages/settings_form.c src/pages/paint.c)
 add_library(runtime_pages OBJECT ${runtime_pages_sources})
 target_link_libraries(runtime_pages PUBLIC runtime_objects)
 target_include_directories(runtime_pages PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -315,6 +316,8 @@ target_link_libraries(runtime_text PUBLIC runtime_objects weivel_standard)
 set_target_properties(runtime_text PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 file(GLOB runtime_described_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/runtime/*.h)
 list(SORT runtime_described_headers)
+# The pages nest a contract of another library, which no other service's description knows.
+list(FILTER runtime_described_headers EXCLUDE REGEX "/pages[.]h$")
 set(spisor_contract_roles STATUS spisor_status REFUSAL spisor_refusal VALUE spisor_value TREE spisor_value_tree)
 foreach(service IN ITEMS paths identity marketplace places config settings log secrets registry changes commands install
         fetch catalog cache updates boot processes hosts loader detect lists ui)
@@ -322,6 +325,12 @@ foreach(service IN ITEMS paths identity marketplace places config settings log s
         ANSWERED_BY runtime_${service}_definition_of
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${runtime_described_headers} ${spisor_contract_roles})
 endforeach()
+weivel_contract(runtime_text pages.0 DEFINITION runtime_pages_definition
+    ANSWERED_BY runtime_pages_definition_of
+    HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/terminal/pages.h
+    ${PROJECT_SOURCE_DIR}/include/runtime/environment.h ${PROJECT_SOURCE_DIR}/include/runtime/pages.h
+    TEXT_OF ${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
+    ${spisor_contract_roles})
 foreach(service IN ITEMS http routes session)
     weivel_contract(runtime_text spisor.${service} DEFINITION runtime_${service} MADE_AT_RUN_TIME
         HEADERS ${PROJECT_SOURCE_DIR}/include/spisor/status.h ${PROJECT_SOURCE_DIR}/include/runtime/${service}.h

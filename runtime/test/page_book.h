@@ -1,0 +1,332 @@
+#ifndef RUNTIME_TEST_PAGE_BOOK_H
+#define RUNTIME_TEST_PAGE_BOOK_H
+
+#include <stdio.h>
+#include <string.h>
+
+#include "check.h"
+#include "pause.h"
+#include "spisor/definition.h"
+#include "spisor/mutex.h"
+#include "terminal/pages.h"
+
+/**
+ * @file
+ * A stand-in for the terminal: it has a program tell its pages and follows where they go as the contract says, keeps the
+ * page seen as text, one part a line, and everything ever told, and refuses what the contract refuses.
+ */
+
+#define BOOK_PAGES 8
+#define BOOK_NAME_SIZE 256
+#define BOOK_SHEET_SIZE 16384
+#define BOOK_TOLD_SIZE 400000
+#define BOOK_IDS 64
+#define BOOK_PATIENCE_STEPS 1500
+
+typedef struct page_book {
+    terminal_writer writer;
+    const terminal_program *program;
+    char open[BOOK_PAGES][BOOK_NAME_SIZE];
+    int open_count;
+    /** Where the program asked to go, an empty name for back. */
+    char asked[BOOK_PAGES][BOOK_NAME_SIZE];
+    int asked_count;
+    char sheet[BOOK_SHEET_SIZE];
+    char told[BOOK_TOLD_SIZE];
+    char ids[BOOK_IDS][BOOK_NAME_SIZE];
+    int id_count;
+    size_t column_count;
+    char left[BOOK_SHEET_SIZE];
+    spisor_mutex lock;
+    int is_changed;
+    int is_closed;
+} page_book;
+
+static inline void book_add(char *kept, size_t size, const char *text) {
+    size_t length = strlen(kept);
+    CHECK(length + strlen(text) + 1 < size);
+    snprintf(kept + length, size - length, "%s", text);
+}
+
+/** Writes a line of the sheet: what, then each of the texts that is not NULL, between bars. */
+static inline void book_line(page_book *book, const char *what, const char *const *texts, size_t count) {
+    book_add(book->sheet, sizeof book->sheet, what);
+    for (size_t index = 0; index < count; index++) {
+        if (texts[index] != NULL) {
+            book_add(book->sheet, sizeof book->sheet, index == 0 ? " " : " | ");
+            book_add(book->sheet, sizeof book->sheet, texts[index]);
+        }
+    }
+    book_add(book->sheet, sizeof book->sheet, "\n");
+}
+
+static inline spisor_status book_changed(void *context) {
+    page_book *book = context;
+    spisor_mutex_lock(&book->lock);
+    spisor_status status = book->is_closed ? SPISOR_REFUSED : SPISOR_OK;
+    book->is_changed = 1;
+    spisor_mutex_unlock(&book->lock);
+    return status;
+}
+
+static inline spisor_status book_go(void *context, const char *page) {
+    page_book *book = context;
+    CHECK(book->asked_count < BOOK_PAGES && page[0] != '\0');
+    snprintf(book->asked[book->asked_count++], BOOK_NAME_SIZE, "%s", page);
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_back(void *context) {
+    page_book *book = context;
+    CHECK(book->asked_count < BOOK_PAGES);
+    book->asked[book->asked_count++][0] = '\0';
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_title(void *context, const char *title, const char *beside) {
+    const char *texts[] = {title, beside[0] == '\0' ? NULL : beside};
+    book_line(context, "title", texts, 2);
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_text(void *context, const char *text, uint32_t role) {
+    CHECK(role <= TERMINAL_ROLE_DANGER_TEXT);
+    book_line(context, "text", &text, 1);
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_heading(void *context, const char *heading) {
+    ((page_book *)context)->column_count = 0;
+    book_line(context, "heading", &heading, 1);
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_column(void *context, const terminal_column *column) {
+    ((page_book *)context)->column_count++;
+    CHECK(column->size == sizeof *column && column->label != NULL);
+    return SPISOR_OK;
+}
+
+static inline void book_take_id(page_book *book, const char *id) {
+    for (int index = 0; index < book->id_count; index++) {
+        CHECK(strcmp(book->ids[index], id) != 0);
+    }
+    CHECK(book->id_count < BOOK_IDS);
+    snprintf(book->ids[book->id_count++], BOOK_NAME_SIZE, "%s", id);
+}
+
+static inline spisor_status book_row(void *context, const terminal_row *row) {
+    page_book *book = context;
+    const char *texts[8] = {row->label};
+    size_t count = 1;
+    CHECK(row->size == sizeof *row && row->cell_count < 7);
+    CHECK(row->cell_count == 0 || row->cell_count + 1 <= book->column_count);
+    if (row->id != NULL) {
+        book_take_id(book, row->id);
+    }
+    for (size_t index = 0; index < row->cell_count; index++) {
+        texts[count++] = row->cells[index].text;
+    }
+    texts[count++] = row->about;
+    book_line(book, row->id == NULL ? "told" : "row", texts, count);
+    return SPISOR_OK;
+}
+
+static inline int book_offers(const terminal_field *field) {
+    for (size_t index = 0; index < field->choice_count; index++) {
+        if (strcmp(field->choices[index].value, field->value) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static inline void book_check_value(const terminal_field *field) {
+    if (field->kind == TERMINAL_KIND_SECRET) {
+        CHECK(field->value == NULL);
+        return;
+    }
+    CHECK(field->value != NULL && !field->is_held);
+    CHECK(field->kind != TERMINAL_KIND_CHOICE || book_offers(field));
+    CHECK(field->kind != TERMINAL_KIND_SWITCH || strcmp(field->value, "on") == 0 || strcmp(field->value, "off") == 0 ||
+          field->value[0] == '\0');
+}
+
+static inline spisor_status book_field(void *context, const terminal_field *field) {
+    const char *texts[] = {field->label, field->kind == TERMINAL_KIND_SECRET ? (field->is_held ? "held" : "") : field->value,
+                           field->help, field->problem};
+    CHECK(field->size == sizeof *field);
+    book_take_id(context, field->id);
+    book_check_value(field);
+    book_line(context, "field", texts, 4);
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_search(void *context, const char *label) {
+    book_line(context, "search", &label, 1);
+    return SPISOR_OK;
+}
+
+static inline spisor_status book_status(void *context, const char *status, uint32_t role) {
+    CHECK(role <= TERMINAL_ROLE_DANGER_TEXT);
+    book_line(context, "status", &status, 1);
+    return SPISOR_OK;
+}
+
+static inline void book_start(page_book *book) {
+    memset(book, 0, sizeof *book);
+    book->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
+    book->writer.size = (uint32_t)sizeof book->writer;
+    book->writer.context = book;
+    book->writer.changed = book_changed;
+    book->writer.go = book_go;
+    book->writer.back = book_back;
+    book->writer.title = book_title;
+    book->writer.text = book_text;
+    book->writer.heading = book_heading;
+    book->writer.column = book_column;
+    book->writer.row = book_row;
+    book->writer.field = book_field;
+    book->writer.search = book_search;
+    book->writer.status = book_status;
+}
+
+static inline const char *book_page(const page_book *book) {
+    return book->open_count == 0 ? "" : book->open[book->open_count - 1];
+}
+
+/** Leaves the page seen. */
+static inline void book_leave(page_book *book) {
+    char name[BOOK_NAME_SIZE];
+    snprintf(name, sizeof name, "%s", book_page(book));
+    book->open_count--;
+    book_add(book->left, sizeof book->left, name);
+    book_add(book->left, sizeof book->left, "\n");
+    CHECK(book->program->left(book->program->context, name) == SPISOR_OK);
+}
+
+static inline void book_open_page(page_book *book, const char *name) {
+    for (int index = 0; index < book->open_count; index++) {
+        if (strcmp(book->open[index], name) == 0) {
+            while (book->open_count > index + 1) {
+                book_leave(book);
+            }
+            return;
+        }
+    }
+    CHECK(book->open_count < BOOK_PAGES);
+    snprintf(book->open[book->open_count++], BOOK_NAME_SIZE, "%s", name);
+}
+
+static inline void book_follow(page_book *book) {
+    char asked[BOOK_PAGES][BOOK_NAME_SIZE];
+    int count = book->asked_count;
+    memcpy(asked, book->asked, sizeof asked);
+    book->asked_count = 0;
+    for (int index = 0; index < count; index++) {
+        if (asked[index][0] != '\0') {
+            book_open_page(book, asked[index]);
+        } else if (book->open_count > 0) {
+            book_leave(book);
+        }
+    }
+}
+
+/** Has the page seen told, and every one it goes to, until one stays. */
+static inline void book_tell(page_book *book) {
+    for (int turn = 0; turn < BOOK_PAGES; turn++) {
+        book_follow(book);
+        if (book->open_count == 0) {
+            return;
+        }
+        spisor_mutex_lock(&book->lock);
+        book->is_changed = 0;
+        spisor_mutex_unlock(&book->lock);
+        book->sheet[0] = '\0';
+        book->id_count = 0;
+        book->column_count = 0;
+        CHECK(book->program->tell(book->program->context, book_page(book)) == SPISOR_OK);
+        book_add(book->told, sizeof book->told, book->sheet);
+        if (book->asked_count == 0) {
+            return;
+        }
+    }
+    CHECK(!"the pages send one back and forth");
+}
+
+static inline void book_open(page_book *book, const char *page) {
+    book_open_page(book, page);
+    book_tell(book);
+}
+
+static inline int book_has_id(const page_book *book, const char *id) {
+    for (int index = 0; index < book->id_count; index++) {
+        if (strcmp(book->ids[index], id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static inline void book_expect_id(const page_book *book, const char *id) {
+    if (!book_has_id(book, id)) {
+        fprintf(stderr, "nothing on the page is `%s`:\n%s", id, book->sheet);
+        check_failures++;
+    }
+}
+
+static inline void book_choose(page_book *book, const char *id) {
+    book_expect_id(book, id);
+    CHECK(book->program->chosen(book->program->context, book_page(book), id, "Enter") == SPISOR_OK);
+    book_tell(book);
+}
+
+static inline void book_fill(page_book *book, const char *id, const char *value) {
+    book_expect_id(book, id);
+    CHECK(book->program->filled(book->program->context, book_page(book), id, value) == SPISOR_OK);
+    book_tell(book);
+}
+
+/** Presses Esc. */
+static inline void book_escape(page_book *book) {
+    book_back(book);
+    book_tell(book);
+}
+
+/** Leaves every page, the one seen first, as the end of a run does. */
+static inline void book_end(page_book *book) {
+    while (book->open_count > 0) {
+        book_leave(book);
+    }
+}
+
+/** Waits until the program says that something changed, and has the page told anew. */
+static inline void book_wait(page_book *book) {
+    int is_changed = 0;
+    for (int step = 0; step < BOOK_PATIENCE_STEPS && !is_changed; step++) {
+        spisor_mutex_lock(&book->lock);
+        is_changed = book->is_changed;
+        spisor_mutex_unlock(&book->lock);
+        if (!is_changed) {
+            runtime_pause_milliseconds(20);
+        }
+    }
+    CHECK(is_changed);
+    book_tell(book);
+}
+
+static inline void book_expect(const page_book *book, const char *text) {
+    if (strstr(book->sheet, text) == NULL) {
+        fprintf(stderr, "the page does not say `%s`:\n%s", text, book->sheet);
+        check_failures++;
+    }
+}
+
+static inline void book_expect_not(const page_book *book, const char *text) {
+    if (strstr(book->sheet, text) != NULL) {
+        fprintf(stderr, "the page says `%s`:\n%s", text, book->sheet);
+        check_failures++;
+    }
+}
+
+#endif
