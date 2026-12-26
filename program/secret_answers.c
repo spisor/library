@@ -5,7 +5,7 @@
 #include "cli/refusal.h"
 #include "cli/output.h"
 #include "ascii.h"
-#include "secret_answers.h"
+#include "program/secret_answers.h"
 
 #include <string.h>
 
@@ -13,8 +13,7 @@
 #include "allocation.h"
 #include "refusal_json.h"
 #include "text_builder.h"
-#include "host_output.h"
-#include "host_service.h"
+#include "json_members.h"
 #include "cli/secret_question.h"
 #include "spisor/definition.h"
 #include "utf8_text.h"
@@ -192,7 +191,7 @@ static cJSON *missing_refusal(const cJSON *inputs, const cJSON *secrets, int *ou
     return NULL;
 }
 
-cJSON *host_secrets_in(const cJSON *inputs, const char *text, size_t length, cJSON **refusal) {
+cJSON *program_secrets_in(const cJSON *inputs, const char *text, size_t length, cJSON **refusal) {
     size_t mark = strlen(BYTE_ORDER_MARK);
     int out_of_memory = 0;
     if (length >= mark && memcmp(text, BYTE_ORDER_MARK, mark) == 0) {
@@ -238,7 +237,7 @@ static cJSON *read_from_stream(const cJSON *inputs, cJSON **refusal) {
     if (length > CLI_LONGEST_SECRET) {
         *refusal = too_long_refusal(inputs);
     } else {
-        secrets = host_secrets_in(inputs, text, length, refusal);
+        secrets = program_secrets_in(inputs, text, length, refusal);
     }
     spisor_overwrite(text, CLI_LONGEST_SECRET + 1);
     spisor_memory_release(text);
@@ -248,7 +247,7 @@ static cJSON *read_from_stream(const cJSON *inputs, cJSON **refusal) {
 
 /** `<label or name> (not shown as you type): `, its control characters visible, freed; NULL when memory runs out. */
 static char *question_for(const cJSON *input) {
-    const char *label = host_text(input, "label");
+    const char *label = runtime_json_text(input, "label");
     const char *parts[2] = {label == NULL ? input->string : label, " (not shown as you type): "};
     char *question = spisor_joined_text(parts, 2);
     char *printable = question == NULL ? NULL : cli_printable(question);
@@ -321,7 +320,7 @@ static cJSON *read_from_terminal(const cJSON *inputs, cJSON **refusal) {
     return secrets;
 }
 
-cJSON *host_read_secrets(const cJSON *inputs, cJSON **refusal) {
+cJSON *program_read_secrets(const cJSON *inputs, cJSON **refusal) {
     input_kind kind = kind_of_input();
     *refusal = NULL;
     if (kind == INPUT_SHOWN_TERMINAL) {

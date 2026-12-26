@@ -293,21 +293,24 @@ static runtime_switch stayed_incomplete(runtime_install_run *run) {
 #ifdef SPISOR_INSTALL_TEST_HOOKS
 #define STOPPED_BY_A_TEST 70
 
-static void stop_for_a_test(void) {
-    if (getenv("SPISOR_TEST_STOP_BEFORE_SWITCH") != NULL) {
+static void stop_for_a_test(const char *step) {
+    const char *asked = getenv("SPISOR_TEST_STOP");
+    if (asked != NULL && strcmp(asked, step) == 0) {
         _Exit(STOPPED_BY_A_TEST);
     }
 }
 #else
-static void stop_for_a_test(void) {
-}
+#define stop_for_a_test(step) ((void)0)
 #endif
 
 static runtime_switch replaced(runtime_install_run *run, const cJSON *set) {
     char *problem = NULL;
-    stop_for_a_test();
-    return runtime_replace_active_set(run->cache, set, &problem) ? RUNTIME_SWITCHED
-                                                                 : stayed_for(run, problem, UNWRITTEN_FIX);
+    stop_for_a_test("before the switch");
+    if (!runtime_replace_active_set(run->cache, set, &problem)) {
+        return stayed_for(run, problem, UNWRITTEN_FIX);
+    }
+    stop_for_a_test("after the switch");
+    return RUNTIME_SWITCHED;
 }
 
 /** What one kind of switch does under the registry lock, set being the one in use then, NULL for none. */
