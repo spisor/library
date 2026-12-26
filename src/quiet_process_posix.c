@@ -27,7 +27,8 @@
 
 #define POLL_MILLISECONDS 10
 #define OUTPUT_GRACE_MILLISECONDS 250
-#define NOT_YET (-1.0)
+/** More than a pipe holds, so what a child wrote before it ended is within it. */
+#define REST_BYTES (1024 * 1024)
 
 extern char **environ;
 
@@ -230,39 +231,57 @@ static pid_t reap_if_ended(posix_run *run, int *status) {
     return reaped;
 }
 
-static void drain(kept_stream *kept) {
+/** Takes what one read gives of the stream, which is closed at its end; how much. */
+static size_t drain(kept_stream *kept) {
     char buffer[4096];
     ssize_t read_now = read(kept->read_end, buffer, sizeof buffer);
     if (read_now > 0) {
         spisor_quiet_text_take(kept->text, buffer, (size_t)read_now);
-    } else if (read_now == 0 || errno != EINTR) {
+        return (size_t)read_now;
+    }
+    if (read_now == 0 || errno != EINTR) {
         close_end(&kept->read_end);
     }
+    return 0;
 }
 
-/** Takes what the kept streams hold, waiting one interval at most for it. */
-static void take_streams(posix_run *run) {
+/** Takes what the kept streams hold, waiting milliseconds at most for it; how much. */
+static size_t take_streams(posix_run *run, int milliseconds) {
     struct pollfd waiting[2] = {{run->kept[0].read_end, POLLIN, 0}, {run->kept[1].read_end, POLLIN, 0}};
-    if (poll(waiting, 2, POLL_MILLISECONDS) <= 0) {
-        return;
+    size_t taken = 0;
+    int ready;
+    while ((ready = poll(waiting, 2, milliseconds)) < 0 && errno == EINTR) {
     }
-    for (int index = 0; index < 2; index++) {
+    for (int index = 0; ready > 0 && index < 2; index++) {
         if (waiting[index].revents != 0) {
-            drain(&run->kept[index]);
+            taken += drain(&run->kept[index]);
         }
     }
+    return taken;
 }
 
 static int is_silent(const posix_run *run) {
     return run->kept[0].read_end < 0 && run->kept[1].read_end < 0;
 }
 
-/** Takes what the streams still hold of a child that ended, for no longer than the grace or until deadline. */
+/**
+ * Takes all that a child that ended has written, then waits for what others still write, for no longer than the grace or
+ * until deadline.
+ *
+ * @implNote What is there is taken however late the end was seen, as after this process was stopped for a while: an
+ * answer that lacks a part would look whole.
+ */
 static void take_rest(posix_run *run, double deadline) {
     double grace = spisor_monotonic_milliseconds() + OUTPUT_GRACE_MILLISECONDS;
     double until = grace < deadline ? grace : deadline;
+    size_t rest = 0;
+    size_t taken = 0;
+    do {
+        taken = take_streams(run, 0);
+        rest += taken;
+    } while (!is_silent(run) && taken > 0 && rest < REST_BYTES);
     while (!is_silent(run) && spisor_monotonic_milliseconds() < until) {
-        take_streams(run);
+        take_streams(run, POLL_MILLISECONDS);
     }
 }
 
@@ -281,7 +300,7 @@ static spisor_quiet_end await_end(posix_run *run) {
     spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0};
     for (;;) {
         int status = 0;
-        take_streams(run);
+        take_streams(run, POLL_MILLISECONDS);
         pid_t reaped = reap_if_ended(run, &status);
         if (reaped > 0) {
             take_rest(run, deadline);

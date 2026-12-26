@@ -78,7 +78,8 @@ typedef struct spisor_quiet_end {
  * Runs run and waits for its end. The kept streams are ended texts unless memory ran out, whatever the outcome, and are
  * the caller's to free.
  *
- * @implNote The child gets only its three standard streams, so a run never carries another of the caller's files away.
+ * @implNote On Windows the child gets only its three standard streams; elsewhere it also gets each file of the caller's
+ * that does not close on exec.
  * What it writes is read while it runs, so a child writing more than a pipe holds never blocks, and for a moment after
  * it ended, so a grandchild that holds the pipe, as a node shim's node does, never holds the run open. A job on Windows
  * and a process group elsewhere hold what is grouped, the job killed on close and its one handle never inherited, the

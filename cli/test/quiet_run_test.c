@@ -3,13 +3,17 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(_WIN32)
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 #include "allocation.h"
@@ -243,6 +247,85 @@ static void join_thread(test_thread thread) {
 }
 #endif
 
+#define HELD_TIMEOUT_MILLISECONDS 5000
+#define HELD_MILLISECONDS 6000
+
+static void await_mark(const char *folder) {
+    while (!is_marked(folder, "started")) {
+        pause_milliseconds(10);
+    }
+}
+
+#if defined(_WIN32)
+#define LATE_BYTES "3000"
+typedef HANDLE holder;
+
+typedef struct hold_request {
+    HANDLE held;
+    const char *folder;
+} hold_request;
+
+static hold_request asked_hold;
+
+static DWORD WINAPI hold_it(void *request) {
+    const hold_request *asked = request;
+    await_mark(asked->folder);
+    SuspendThread(asked->held);
+    Sleep(HELD_MILLISECONDS);
+    ResumeThread(asked->held);
+    CloseHandle(asked->held);
+    return 0;
+}
+
+/** Holds this thread still from the mark in folder on, past the time of the run. */
+static holder hold_this(const char *folder) {
+    asked_hold.held = OpenThread(THREAD_SUSPEND_RESUME, FALSE, GetCurrentThreadId());
+    asked_hold.folder = folder;
+    return CreateThread(NULL, 0, hold_it, &asked_hold, 0, NULL);
+}
+
+static void end_holder(holder thread) {
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+}
+#else
+#define LATE_BYTES "20000"
+typedef pid_t holder;
+
+/** Holds this process still from the mark in folder on, past the time of the run. */
+static holder hold_this(const char *folder) {
+    pid_t held = getpid();
+    pid_t child = fork();
+    if (child == 0) {
+        await_mark(folder);
+        kill(held, SIGSTOP);
+        pause_milliseconds(HELD_MILLISECONDS);
+        kill(held, SIGCONT);
+        _exit(0);
+    }
+    return child;
+}
+
+static void end_holder(holder process) {
+    waitpid(process, NULL, 0);
+}
+#endif
+
+/** Of a run that ended in time and is looked at only later, as after a Ctrl+Z, no part of the answer is missing. */
+static void answers_whole_when_its_end_is_seen_late(void) {
+    char *folder = fresh_folder("late");
+    cli_quiet_run run = run_of((const char *const[]){"say-late", folder, LATE_BYTES, NULL});
+    run.timeout_milliseconds = HELD_TIMEOUT_MILLISECONDS;
+    holder holding = hold_this(folder);
+    cli_quiet_answer answer = answer_of(&run);
+    end_holder(holding);
+    if (answer.output == NULL || strlen(answer.output) != (size_t)atoi(LATE_BYTES) || answer.is_output_cut) {
+        fprintf(stderr, "%zu bytes came of " LATE_BYTES "\n", answer.output == NULL ? 0 : strlen(answer.output));
+        check_failures++;
+    }
+    finish(&run, &answer);
+}
+
 static const char *is_stopped_from_another_thread(void) {
     char *folder = fresh_folder("stopped");
     cli_quiet_run run = run_of((const char *const[]){"stay", folder, NULL});
@@ -351,6 +434,7 @@ int main(void) {
     starts_the_program_behind_an_npm_shim();
     refuses_what_another_batch_file_would_cut();
 #endif
+    answers_whole_when_its_end_is_seen_late();
     ends_all_it_started_unless_it_ends_itself();
     CHECK(spisor_memory_live_blocks() == blocks);
     return check_summary("cli_quiet_run_test");
