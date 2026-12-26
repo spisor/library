@@ -109,16 +109,57 @@ static int begin(runtime_changes_settling *settling, cJSON **refusal) {
     return outcome.answer == RUNTIME_CHANGES_UNNEEDED;
 }
 
-/** Whether a change of the entry before change makes the file that change needs there; -1 when memory runs out. */
-static int is_made_before(const cJSON *changes, const cJSON *change) {
-    const char *place = runtime_entry_place(change);
+/** The place where change puts a file, whether it writes or moves it there; NULL when it makes none. */
+static const char *place_of_file(const cJSON *change) {
+    const char *aside = runtime_json_text(change, "aside");
+    int is_folder = strcmp(runtime_json_text(change, "kind"), "directory") == 0;
+    return is_folder ? NULL : aside != NULL ? aside : runtime_entry_place(change);
+}
+
+/** Whether a change of the entry before change makes the file that is missing at place; -1 when memory runs out. */
+static int is_made_before(const cJSON *changes, const cJSON *change, const char *place) {
     int is_named = 0;
     for (const cJSON *earlier = changes->child; place != NULL && earlier != change; earlier = earlier->next) {
-        const char *there = runtime_entry_place(earlier);
+        const char *there = place_of_file(earlier);
         is_named = is_named || (there != NULL && runtime_change_paths_equal(there, place));
     }
     runtime_entry_kind found = is_named ? runtime_probe_entry(place) : RUNTIME_ENTRY_OTHER;
     return found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? -1 : found == RUNTIME_ENTRY_MISSING;
+}
+
+/**
+ * Looks at change, a copy of a file that is still to be made, as at a file of no content.
+ *
+ * @implNote Whether a file can be made does not depend on its bytes: one that is there already is in the way of any.
+ */
+static runtime_changes_outcome look_at_copy(const char *state, const char *host, const cJSON *change) {
+    runtime_changes_outcome outcome = {RUNTIME_CHANGES_OUT_OF_MEMORY, 0, ""};
+    cJSON *written = cJSON_Duplicate(change, 1);
+    cJSON_DeleteItemFromObjectCaseSensitive(written, "source");
+    if (written != NULL && cJSON_AddStringToObject(written, "content", "") != NULL) {
+        outcome = runtime_changes_look_at(state, host, written);
+    }
+    cJSON_Delete(written);
+    return outcome;
+}
+
+/** What a look at change answers once the changes of the entry before it are made. */
+static runtime_changes_outcome look_after_earlier(const char *state, const char *host, const cJSON *changes,
+                                                  const cJSON *change) {
+    runtime_changes_outcome outcome = runtime_changes_look_at(state, host, change);
+    if (outcome.answer != RUNTIME_CHANGES_REFUSED) {
+        return outcome;
+    }
+    int is_copy_of_made = is_made_before(changes, change, runtime_json_text(change, "source"));
+    int is_made = is_copy_of_made != 0 ? is_copy_of_made : is_made_before(changes, change, runtime_entry_place(change));
+    if (is_made < 0) {
+        outcome.answer = RUNTIME_CHANGES_OUT_OF_MEMORY;
+    } else if (is_copy_of_made) {
+        outcome = look_at_copy(state, host, change);
+    } else if (is_made) {
+        outcome.answer = RUNTIME_CHANGES_UNNEEDED;
+    }
+    return outcome;
 }
 
 int runtime_changes_settle_look(const char *state, const char *host, const char *root, const cJSON *changes,
@@ -130,11 +171,8 @@ int runtime_changes_settle_look(const char *state, const char *host, const char 
         if (outcome.answer != RUNTIME_CHANGES_UNNEEDED) {
             return 0;
         }
-        outcome = runtime_changes_look_at(state, host, change);
-        int is_made = outcome.answer == RUNTIME_CHANGES_REFUSED ? is_made_before(changes, change) : 0;
-        if (is_made > 0) {
-            outcome.answer = RUNTIME_CHANGES_UNNEEDED;
-        } else if (is_made == 0 && outcome.answer != RUNTIME_CHANGES_UNNEEDED) {
+        outcome = look_after_earlier(state, host, changes, change);
+        if (outcome.answer != RUNTIME_CHANGES_UNNEEDED) {
             *refusal = refusal_of(&outcome, change);
         }
     }

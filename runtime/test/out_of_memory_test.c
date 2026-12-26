@@ -809,18 +809,20 @@ static spisor_status look_over_a_broken_file(void) {
     return refused_over_a_broken_file(1);
 }
 
-/** Looks at two members of a file only the first of them makes, and at a folder. */
+/** Looks at a folder, at two members of a file only the first of them makes, and at a copy of that file. */
 static spisor_status look_at_an_entry(void) {
     const runtime_changes_definition *changes = runtime_changes_definition_of();
     static const char *const FIRST[1] = {"theme"};
     static const char *const SECOND[1] = {"editor"};
     char settings[1300];
+    char copied[1300];
     char root[1300];
     spisor_value set = {.kind = SPISOR_VALUE_BOOLEAN, .boolean = 1};
     runtime_change folder = SPISOR_INIT(runtime_change);
     runtime_change making = SPISOR_INIT(runtime_change);
     runtime_change made = SPISOR_INIT(runtime_change);
-    const runtime_settled_change looked[3] = {{&folder}, {&making}, {&made}};
+    runtime_change copy = SPISOR_INIT(runtime_change);
+    const runtime_settled_change looked[4] = {{&folder}, {&making}, {&made}, {&copy}};
     runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     entry_path(root, sizeof root, "looked");
@@ -834,11 +836,15 @@ static spisor_status look_at_an_entry(void) {
     making.key_count = made.key_count = 1;
     making.value = made.value = &set;
     making.create = 1;
+    entry_path(copied, sizeof copied, "looked-copy.json");
+    copy.kind = RUNTIME_CHANGE_KIND_FILE;
+    copy.path = copied;
+    copy.source = settings;
     argument.state = place.state;
     argument.host = ENTRY_HOST;
     argument.root = root;
     argument.changes = looked;
-    argument.change_count = 3;
+    argument.change_count = 4;
     spisor_status status = changes->look(changes->context, &argument, &refusal);
     changes->release_refusal(changes->context, &refusal);
     return status;
