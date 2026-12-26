@@ -40,6 +40,7 @@
 /** An index is small, so a request that takes longer is stuck. */
 #define INDEX_TIMEOUT_SECONDS 30
 #define BYTE_ORDER_MARK "\xEF\xBB\xBF"
+#define LAST_LISTED_STANDS ", so what it listed last still stands"
 
 #ifdef SPISOR_CATALOG_TEST_HOOKS
 static const char *redirected_from = NULL;
@@ -96,12 +97,13 @@ static cJSON *answer_kind(const char *kind) {
     return result;
 }
 
-static cJSON *answer_failed(const char *subject, const char *middle, const char *cause) {
+static cJSON *answer_failed_ending(const char *subject, const char *middle, const char *cause, const char *ending) {
     spisor_text detail;
     spisor_text_start(&detail);
     spisor_text_add(&detail, subject);
     spisor_text_add(&detail, middle);
     spisor_text_add(&detail, cause);
+    spisor_text_add(&detail, ending);
     char *written = spisor_text_finish(&detail);
     cJSON *result = written == NULL ? NULL : answer_kind("failed");
     if (result != NULL && cJSON_AddStringToObject(result, "detail", written) == NULL) {
@@ -110,6 +112,16 @@ static cJSON *answer_failed(const char *subject, const char *middle, const char 
     }
     spisor_memory_release(written);
     return result;
+}
+
+static cJSON *answer_failed(const char *subject, const char *middle, const char *cause) {
+    return answer_failed_ending(subject, middle, cause, "");
+}
+
+/** The failed answer about an index that is there and cannot be used, which says when the one kept counts instead. */
+static cJSON *answer_unusable(const check_order *order, const char *middle, const char *cause) {
+    int counts_kept = order->previous.index != NULL && !(order->source.local && order->is_named);
+    return answer_failed_ending(order->location, middle, cause, counts_kept ? LAST_LISTED_STANDS : "");
 }
 
 static cJSON *answer_changed(cJSON *catalog) {
@@ -124,7 +136,7 @@ static cJSON *answer_changed(cJSON *catalog) {
 static cJSON *refused_index(const check_order *order, const runtime_catalog_refusal *refusal) {
     char *message = runtime_catalog_refusal_message(refusal);
     cJSON *result = message == NULL ? NULL
-                                    : answer_failed(order->location, " served an index the host refuses: ", message);
+                                    : answer_unusable(order, " served an index the host refuses: ", message);
     spisor_memory_release(message);
     return result;
 }
@@ -191,7 +203,7 @@ static int stands_as_kept(const check_order *order, int *out_of_memory) {
 }
 
 static cJSON *answer_gone(const check_order *order) {
-    cJSON *result = answer_failed(order->location, " is gone", ", so what it listed last still stands");
+    cJSON *result = answer_failed(order->location, " is gone", LAST_LISTED_STANDS);
     if (result != NULL && cJSON_AddTrueToObject(result, RUNTIME_CATALOG_GONE) == NULL) {
         cJSON_Delete(result);
         result = NULL;
@@ -210,7 +222,7 @@ static cJSON *check_local(const check_order *order) {
     }
     uint8_t *bytes = read_index(order->location, &length, &out_of_memory);
     if (bytes == NULL) {
-        return out_of_memory ? NULL : answer_failed(order->location, " could not be checked: ", "the file could not be read");
+        return out_of_memory ? NULL : answer_unusable(order, " could not be checked: ", "the file could not be read");
     }
     cJSON *result = accept_index(order, NULL, (char *)bytes, length);
     spisor_memory_release(bytes);
@@ -270,8 +282,7 @@ static cJSON *settle_stored(const check_order *order, const runtime_fetch_get_an
     spisor_remove_file_in_place(download);
     if (bytes == NULL) {
         return out_of_memory ? NULL
-                             : answer_failed(order->location, " could not be checked: ",
-                                             "the downloaded index could not be read");
+                             : answer_unusable(order, " could not be checked: ", "the downloaded index could not be read");
     }
     size_t skipped = length >= 3 && memcmp(bytes, BYTE_ORDER_MARK, 3) == 0 ? 3 : 0;
     cJSON *result = accept_index(order, answer->etag, (char *)bytes + skipped, length - skipped);
@@ -460,11 +471,18 @@ static spisor_status current_catalog(const runtime_catalog_location *source, con
 }
 
 static spisor_status add_silent(cJSON *silent, const runtime_catalog_location *source) {
-    char *location = silent == NULL ? NULL : runtime_catalog_location_of(source);
-    cJSON *text = location == NULL ? NULL : cJSON_CreateString(location);
-    int added = silent == NULL || (text != NULL && cJSON_AddItemToArray(silent, text));
+    if (silent == NULL) {
+        return SPISOR_OK;
+    }
+    char *location = runtime_catalog_location_of(source);
+    cJSON *row = location == NULL ? NULL : cJSON_CreateObject();
+    cJSON *entry = cJSON_AddObjectToObject(row, "source");
+    int added = entry != NULL && cJSON_AddStringToObject(row, "location", location) != NULL &&
+                cJSON_AddStringToObject(entry, "kind", source->local ? "local" : "https") != NULL &&
+                cJSON_AddStringToObject(entry, source->local ? "path" : "url", source->location) != NULL &&
+                cJSON_AddItemToArray(silent, row);
     if (!added) {
-        cJSON_Delete(text);
+        cJSON_Delete(row);
     }
     spisor_memory_release(location);
     return added ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
