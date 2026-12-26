@@ -9,4 +9,10 @@
  */
 int runtime_make_runnable(const char *path);
 
+/**
+ * The file key of the program of the native host id inside its version's folder, <platform>/<id>, with .exe on Windows;
+ * freed, NULL when memory runs out.
+ */
+char *runtime_executable_key(const char *id, const char *platform);
+
 #endif

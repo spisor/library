@@ -39,7 +39,8 @@ int runtime_run_between_files(const char *executable, const cJSON *arguments, un
 /**
  * One run whose standard error is taken: the absolute `executable` with `arguments`, an array of strings, under
  * `environment`, an object of strings that replaces the caller's, `cancel`, NULL for none, which stops the child
- * and every process it started, and `secrets`, the filled pipe it reads as its standard input, NULL for none.
+ * and every process it started, `secrets`, the filled pipe it reads as its standard input, NULL for none, and
+ * `most_milliseconds` after which it is stopped and counts as not run, 0 for however long it takes.
  */
 typedef struct runtime_reported_run {
     const char *executable;
@@ -47,16 +48,17 @@ typedef struct runtime_reported_run {
     const cJSON *environment;
     runtime_processes_cancel *cancel;
     const runtime_secret_pipe *secrets;
+    unsigned most_milliseconds;
 } runtime_reported_run;
 
 /**
- * Runs the run's executable, its standard output on the null device and its standard input too without `secrets`, and waits for it to exit however long
- * it runs, unless its cancel is requested: 1 with *exit_code set, never negative, a Windows code kept unsigned, in
- * *errors (freed) the last RUNTIME_RUN_OUTPUT_LIMIT bytes of its standard error as runtime_utf8_text makes them text,
- * and *cancelled 1 when the cancel stopped it, its exit code then the stop's; 0 with *problem set (freed) when
- * environment holds a value that is no string, which starts nothing, or the run could not be started, and with
- * *problem NULL when memory ran out. The cancel is attached once the child runs, and taken back before the run lets go
- * of the child.
+ * Runs the run's executable, its standard output on the null device and its standard input too without `secrets`, and
+ * waits for it to exit, unless its cancel is requested or its time is up: 1 with *exit_code set, never negative, a
+ * Windows code kept unsigned, in *errors (freed) the last RUNTIME_RUN_OUTPUT_LIMIT bytes of its standard error as
+ * runtime_utf8_text makes them text, and *cancelled 1 when the cancel stopped it, its exit code then the stop's; 0
+ * with *problem set (freed) when environment holds a value that is no string, which starts nothing, or the run could
+ * not be started, and with *problem NULL when memory ran out. The cancel is attached once the child runs, and taken
+ * back before the run lets go of the child.
  *
  * @implNote On Windows it starts with CREATE_NO_WINDOW, as every run here does, so a caller with no console opens
  * no console window for it. With a cancel the child runs in a job object of its
