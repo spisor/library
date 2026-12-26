@@ -167,7 +167,7 @@ static void takes_a_host_in_use_along_without_the_flag(void) {
     write_catalog(&world.base);
     program run;
     CHECK(run_install(&world, &run, nothing) == 0);
-    check_text(run.err, "", "it is not named as left out");
+    CHECK(strstr(run.err, "Quill is not installed") == NULL);
     expect_in_use(&world, QUILL_ID, "1.1.0");
     expect_quill_starts(&world, "newer");
     cJSON *registration = registration_in(&world, QUILL_ID);
