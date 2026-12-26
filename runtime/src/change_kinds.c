@@ -416,8 +416,13 @@ int runtime_change_note_writing(cJSON *record, const char *digest) {
     return set_text(record, "writing", digest);
 }
 
+/** @implNote A change of the right to run the file alone notes nothing, so its content is not taken for unfinished. */
 runtime_change_step runtime_change_begin_rewrite(const cJSON *change, cJSON *record, runtime_change_note *note) {
     char digest[RUNTIME_CHANGE_DIGEST_SIZE];
+    int out_of_memory = 0;
+    if (!runtime_change_asks_other_bytes(record, change, &out_of_memory)) {
+        return out_of_memory ? runtime_change_out_of_memory(note) : RUNTIME_CHANGE_DONE;
+    }
     file_bytes asked = bytes_asked_for(change);
     if (asked.bytes == NULL) {
         return unread_source(&asked, change, note, "the file to copy cannot be read");
