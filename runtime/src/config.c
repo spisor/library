@@ -1093,6 +1093,11 @@ static spisor_status lock_layer(const config_target *target, spisor_lock **guard
     return status;
 }
 
+static spisor_status ask_condition(const runtime_config_condition *condition, spisor_refusal *refusal) {
+    cJSON *refused = NULL;
+    return condition->holds(condition->context, &refused) ? SPISOR_OK : runtime_refuse_json(refusal, refused);
+}
+
 static spisor_status store_after_previous(const runtime_config_request *request, const config_targets *targets,
                                           settings_layer layer, int in_store, cJSON **previous,
                                           spisor_refusal *refusal) {
@@ -1107,7 +1112,11 @@ static spisor_status store_after_previous(const runtime_config_request *request,
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the settings folder could not be locked for writing",
                                  "check that the settings folder is writable, then try again");
     }
-    spisor_status status = store_locked(request, targets, layer, in_store, previous, refusal);
+    const runtime_config_condition *condition = request->condition;
+    spisor_status status = condition == NULL ? SPISOR_OK : ask_condition(condition, refusal);
+    if (status == SPISOR_OK) {
+        status = store_locked(request, targets, layer, in_store, previous, refusal);
+    }
     spisor_unlock(guard);
     return status;
 }
@@ -1502,8 +1511,9 @@ int runtime_set_ecosystem_setting(const char *home, const char *portable, const 
 }
 
 int runtime_merge_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
-                                    uint32_t layer, cJSON **refusal) {
+                                    uint32_t layer, const runtime_config_condition *condition, cJSON **refusal) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     request.merges = 1;
+    request.condition = condition;
     return set_ecosystem_setting(&request, key, value, layer, refusal);
 }

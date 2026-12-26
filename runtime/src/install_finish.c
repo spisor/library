@@ -51,7 +51,7 @@ static int enable_plugins(finishing *finish) {
     if (cJSON_GetArraySize(enabling) == 0) {
         return 1;
     }
-    if (!runtime_install_enable_plugins(&finish->settings, enabling, "portable", &refusal)) {
+    if (!runtime_install_enable_plugins(&finish->settings, enabling, "portable", NULL, &refusal)) {
         return keep_refused(finish, "enable", enabling->child->valuestring, refusal);
     }
     int reported = 1;

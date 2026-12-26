@@ -21,6 +21,7 @@
 #define OFFERED_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"https://fresh.test\",\"why\":\"to ask it\"}]"
 
 #define WIDER_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"any\",\"why\":\"to ask all\"}]"
+#define OTHER_HASH "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 #define STALLED_MILLISECONDS 60000u
 #define STOPPED_WITHIN_MILLISECONDS 2000.0
 
@@ -42,6 +43,14 @@ static void offer_a_plugin(const char *version, const char *access) {
     activate(LANGUAGE "-host", LAYER_VERSION);
 }
 
+static int is_there_a_folder(const char *base, const char *rest) {
+    int out_of_memory = 0;
+    char *path = runtime_joined(base, rest);
+    int is_there = runtime_is_followed_directory(path, &out_of_memory);
+    spisor_memory_release(path);
+    return is_there;
+}
+
 static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) {
     static pages_world world;
     page_book *book = &world.book;
@@ -59,9 +68,11 @@ static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) 
     book_choose(book, "no");
     book_expect(book, "row Install and switch on\n");
     CHECK(!is_enabled(OFFERED));
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
     book_choose(book, "install");
     book_wait(book);
     book_escape(book);
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
     CHECK(!is_enabled(OFFERED));
     book_choose(book, "install");
     book_wait(book);
@@ -101,7 +112,15 @@ static void installs_the_version_that_was_shown_and_not_a_newer_one(void) {
     close_world(&world);
 }
 
-/** Has the user say yes, expecting that they are asked anew since says, and that nothing is on. */
+static int is_switching_over(const void *unused) {
+    (void)unused;
+    cJSON *set = recorded_set(cache);
+    int is_in_use = runtime_active_version(set, OFFERED) != NULL;
+    cJSON_Delete(set);
+    return is_in_use;
+}
+
+/** Has the user say yes, expecting that they are asked anew since says, and that nothing is on or in use. */
 static void expect_asked_again(pages_world *world, const char *says) {
     page_book *book = &world->book;
     book_choose(book, "yes");
@@ -109,16 +128,22 @@ static void expect_asked_again(pages_world *world, const char *says) {
     book_expect(book, says);
     book_expect(book, "choose it again");
     CHECK(!is_enabled(OFFERED));
+    CHECK(!is_switching_over(NULL));
 }
 
-static void switches_nothing_on_when_a_newer_version_would_run(void) {
-    static pages_world world;
-    ask_about_the_offered(&world, "take-newer");
+/** Lists 1.3.0, which wants more, and has it lie whole in the cache, as another host's update leaves it. */
+static void have_a_wider_version_installed(void) {
     offer_a_plugin("1.3.0", WIDER_ACCESS);
     char *manifest = text_in(catalog_folder, OFFERED "/1.3.0/plugin.json");
     mark_installed("bundles", OFFERED, "1.3.0");
     write_in(cache, "bundles/" OFFERED "/1.3.0/plugin.json", manifest);
     spisor_memory_release(manifest);
+}
+
+static void switches_nothing_on_when_a_newer_version_would_run(void) {
+    static pages_world world;
+    ask_about_the_offered(&world, "take-newer");
+    have_a_wider_version_installed();
     expect_asked_again(&world, "another version of fresh would run by now");
     close_world(&world);
 }
@@ -135,8 +160,56 @@ static void switches_nothing_on_when_the_settings_pin_another_version(void) {
 static void installs_nothing_whose_files_changed_since_they_were_shown(void) {
     static pages_world world;
     ask_about_the_offered(&world, "take-changed");
-    write_in(cache, "bundles/" OFFERED "/1.2.0/.stored.json", "{\"files\":{\"plugin.json\":\"other\"}}");
+    write_in(cache, "bundles/" OFFERED "/1.2.0/.stored.json",
+             "{\"files\":{\"plugin.json\":\"" OTHER_HASH "\"},\"sizes\":{\"plugin.json\":2}}");
     expect_asked_again(&world, "are gone or changed");
+    close_world(&world);
+}
+
+static void installs_nothing_whose_file_was_changed_before_the_yes(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-changed-file");
+    write_in(cache, "bundles/" OFFERED "/1.2.0/plugin.json", "{}");
+    book_choose(book, "yes");
+    book_wait(book);
+    book_expect(book, "status file plugin.json of fresh@1.2.0 is gone or changed since it was fetched");
+    CHECK(!is_enabled(OFFERED));
+    CHECK(!exists_in(cache, "bundles/" OFFERED "/1.2.0/.stored.json"));
+    close_world(&world);
+}
+
+/** @implNote A plugin the settings have on runs as soon as a version of it is marked, whatever the user answers. */
+static void a_no_leaves_nothing_a_start_could_run(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("take-missing");
+    offer_a_plugin("1.2.0", WIDER_ACCESS);
+    write_ecosystem_settings("{\"plugins\":{\"" OFFERED "\":{\"enabled\":true}}}");
+    open_pages_of(&world, LOADER);
+    book_open(book, PREFIX "plugin/" OFFERED);
+    book_choose(book, "install");
+    book_wait(book);
+    book_expect(book, "told network, connect | anything | to ask all\n");
+    CHECK(!exists_in(cache, "bundles/" OFFERED "/1.2.0/.stored.json"));
+    book_choose(book, "no");
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
+    book_expect(book, "enabled but not installed");
+    book_choose(book, "install");
+    book_wait(book);
+    book_choose(book, "yes");
+    book_wait(book);
+    book_expect(book, "status It is installed and on.\n");
+    book_expect(book, "title fresh | 1.2.0\n");
+    close_world(&world);
+}
+
+static void a_no_leaves_what_another_install_completed_meanwhile(void) {
+    static pages_world world;
+    ask_about_the_offered(&world, "take-completed");
+    mark_installed("bundles", OFFERED, "1.2.0");
+    book_choose(&world.book, "no");
+    CHECK(exists_in(cache, "bundles/" OFFERED "/1.2.0/plugin.json"));
     close_world(&world);
 }
 
@@ -231,14 +304,6 @@ static void start_a_stalled_download(pages_world *world, const char *label) {
     runtime_pause_milliseconds(200);
 }
 
-static int is_there_a_folder(const char *base, const char *rest) {
-    int out_of_memory = 0;
-    char *path = runtime_joined(base, rest);
-    int is_there = runtime_is_followed_directory(path, &out_of_memory);
-    spisor_memory_release(path);
-    return is_there;
-}
-
 static void expect_nothing_was_left(double started) {
     double took = runtime_now_milliseconds() - started;
     if (took > STOPPED_WITHIN_MILLISECONDS) {
@@ -306,14 +371,6 @@ static spisor_lock *hold_the_settings(void) {
     return held;
 }
 
-static int is_switching_over(const void *unused) {
-    (void)unused;
-    cJSON *set = recorded_set(cache);
-    int is_in_use = runtime_active_version(set, OFFERED) != NULL;
-    cJSON_Delete(set);
-    return is_in_use;
-}
-
 /** Says yes to the offered plugin and leaves its page once the install switches over, held up by the lock answered. */
 static spisor_lock *leave_while_it_switches_over(pages_world *world, const char *label) {
     ask_about_the_offered(world, label);
@@ -332,12 +389,28 @@ static void a_begun_switch_over_is_finished_and_not_begun_twice(void) {
     spisor_lock *held = leave_while_it_switches_over(&world, "take-begun");
     book_choose(book, "plugin/" OFFERED);
     CHECK(!book_has_id(book, "install"));
-    book_expect(book, "status Stopping what was still loading...\n");
+    book_expect(book, "status What was begun before is coming to its end...\n");
     spisor_unlock(held);
     book_wait(book);
     book_expect(book, "status fresh is installed and on.\n");
     book_expect(book, "row Switch off\n");
     CHECK(is_enabled(OFFERED));
+    close_world(&world);
+}
+
+static void switches_nothing_on_when_a_newer_version_came_during_the_switch_over(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-overtaken-late");
+    spisor_lock *held = hold_the_settings();
+    book_choose(book, "yes");
+    CHECK(wait_until(is_switching_over, NULL, PATIENCE_MILLISECONDS));
+    have_a_wider_version_installed();
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status another version of fresh would run by now");
+    book_expect(book, "choose it again");
+    CHECK(!is_enabled(OFFERED));
     close_world(&world);
 }
 
@@ -376,12 +449,13 @@ static void closing_lets_go_of_what_was_fetched_and_not_yet_shown(void) {
     open_pages_of(&world, LOADER);
     book_open(&world.book, PREFIX "plugin/" OFFERED);
     book_choose(&world.book, "install");
-    char *marker = runtime_joined(cache, "bundles/" OFFERED "/1.2.0/.stored.json");
-    CHECK(wait_until(is_present, marker, PATIENCE_MILLISECONDS));
-    spisor_memory_release(marker);
+    char *manifest = runtime_joined(cache, "bundles/" OFFERED "/1.2.0/plugin.json");
+    CHECK(wait_until(is_present, manifest, PATIENCE_MILLISECONDS));
+    spisor_memory_release(manifest);
     runtime_pause_milliseconds(200);
     close_pages_of(&world);
     expect_nothing_held();
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
     finish_pages_world();
 }
 
@@ -420,6 +494,9 @@ int main(void) {
     switches_nothing_on_when_a_newer_version_would_run();
     switches_nothing_on_when_the_settings_pin_another_version();
     installs_nothing_whose_files_changed_since_they_were_shown();
+    installs_nothing_whose_file_was_changed_before_the_yes();
+    a_no_leaves_nothing_a_start_could_run();
+    a_no_leaves_what_another_install_completed_meanwhile();
     installs_the_shown_version_though_it_is_listed_no_more();
     asks_about_the_version_that_runs_once_it_is_on();
     switches_on_only_the_version_that_was_shown();
@@ -427,6 +504,7 @@ int main(void) {
     leaving_the_page_stops_what_still_loads();
     closing_stops_what_still_loads();
     a_begun_switch_over_is_finished_and_not_begun_twice();
+    switches_nothing_on_when_a_newer_version_came_during_the_switch_over();
     a_failure_is_told_on_whichever_page_is_seen();
     closing_finishes_a_begun_switch_over();
     closing_lets_go_of_what_was_fetched_and_not_yet_shown();

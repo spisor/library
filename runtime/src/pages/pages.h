@@ -2,6 +2,7 @@
 #define RUNTIME_PAGES_PAGES_H
 
 #include "cJSON.h"
+#include "config.h"
 #include "pages/action_form.h"
 #include "pages/action_run.h"
 #include "pages/settings_form.h"
@@ -173,8 +174,9 @@ spisor_status runtime_pages_filled_on_plugin(runtime_pages_page *page, const cha
 spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runtime_pages_page *page);
 spisor_status runtime_pages_chosen_on_switch(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row);
 
-/** Switches the plugin of page on or off for this host, and says so there. */
-spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on);
+/** Switches the plugin of page on or off for this host if condition, NULL for none, holds, and says what came of it. */
+spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on,
+                                          const runtime_config_condition *condition);
 
 /** The way of a plugin that is off or only on offer to be on: what it wants to access is asked first. */
 spisor_status runtime_pages_take(runtime_pages_handle *pages, runtime_pages_page *page);

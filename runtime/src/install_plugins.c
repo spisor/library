@@ -116,13 +116,14 @@ static int is_content_agreed(const plugins_install *install, const cJSON *agreed
            is_text(runtime_json_text(item, "content"), runtime_json_text(agreed, "content"));
 }
 
-/** Whether neither the settings' pin nor a version in the cache would run instead of the agreed one; 0 as is_as_agreed. */
-static int is_version_agreed(const plugins_install *install, const cJSON *agreed, cJSON **refusal) {
-    const cJSON *choices = cJSON_GetObjectItemCaseSensitive(install->layers.settings, "plugins");
+/** Whether neither the pin in layers nor a version in the cache would run instead of the agreed one; 0 as is_as_agreed. */
+static int is_version_agreed(const cJSON *places, const runtime_loader_layers *layers, const cJSON *agreed,
+                             cJSON **refusal) {
+    const cJSON *choices = cJSON_GetObjectItemCaseSensitive(layers->settings, "plugins");
     const char *pin = runtime_json_text(cJSON_GetObjectItemCaseSensitive(choices, agreed->string), "pin");
     const char *version = runtime_json_text(agreed, "version");
     char *running = NULL;
-    if (!runtime_version_once_enabled(install->run.places, &install->layers, agreed->string, &running, refusal)) {
+    if (!runtime_version_once_enabled(places, layers, agreed->string, &running, refusal)) {
         return 0;
     }
     int is_agreed = (running == NULL || is_text(running, version)) && (pin == NULL || is_text(pin, version));
@@ -139,7 +140,7 @@ static int is_version_agreed(const plugins_install *install, const cJSON *agreed
  * Whether each agreed plugin that was stored is what the user was asked about and what would run; 0 with *refusal set, or
  * with it NULL when memory runs out. One that was not stored is told by the report.
  */
-static int is_as_agreed(const plugins_install *install, cJSON **refusal) {
+static int is_as_agreed(const plugins_install *install, const runtime_loader_layers *layers, cJSON **refusal) {
     const cJSON *agreed;
     cJSON_ArrayForEach(agreed, install->agreed) {
         if (!is_installed(install, agreed->string)) {
@@ -150,11 +151,29 @@ static int is_as_agreed(const plugins_install *install, cJSON **refusal) {
             *refusal = spisor_refusal_json(parts, 2, ASK_AGAIN_FIX);
             return 0;
         }
-        if (!is_version_agreed(install, agreed, refusal)) {
+        if (!is_version_agreed(install->run.places, layers, agreed, refusal)) {
             return 0;
         }
     }
     return 1;
+}
+
+/** is_as_agreed by what the settings and the cache say at this moment. */
+static int is_as_agreed_now(const plugins_install *install, cJSON **refusal) {
+    runtime_loader_layers layers;
+    if (install->agreed == NULL) {
+        return 1;
+    }
+    if (!runtime_read_loader_layers(install->run.places, install->host_id, &layers, refusal)) {
+        return 0;
+    }
+    int is_agreed = is_as_agreed(install, &layers, refusal);
+    runtime_free_loader_layers(&layers);
+    return is_agreed;
+}
+
+static int is_still_as_agreed(void *context, cJSON **refusal) {
+    return is_as_agreed_now(context, refusal);
 }
 
 /** Whether nobody stopped the install yet; 0 with *refusal set, or with it NULL when memory runs out. */
@@ -202,11 +221,12 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
 static int enable_installed(plugins_install *install) {
     runtime_install_settings settings = {runtime_json_text(install->layers.registration, "home"),
                                          install->run.portable, install->run.state};
+    const runtime_config_condition agreed = {install, is_still_as_agreed};
     cJSON *enabling = not_yet_enabled(install);
     cJSON *refusal = NULL;
     int done = enabling != NULL;
     if (done && cJSON_GetArraySize(enabling) > 0) {
-        if (!runtime_install_enable_plugins(&settings, enabling, "application", &refusal)) {
+        if (!runtime_install_enable_plugins(&settings, enabling, "application", &agreed, &refusal)) {
             done = report_each_refused(install, enabling, refusal);
         } else {
             cJSON *enabled = cJSON_GetObjectItemCaseSensitive(install->run.report, "enabled");
@@ -294,11 +314,12 @@ static int settle(plugins_install *install) {
  * Stores everything, then puts it in use; 0 with *refusal set, or with it NULL when memory runs out.
  *
  * @implNote The stop is looked at last right before the set is extended: what follows is short, and broken off it would
- * leave the plugin half switched on.
+ * leave the plugin half switched on. What was agreed to is looked at after the last download, which may take minutes, and
+ * once more under the lock its switching on may wait for.
  */
 static int install_all(plugins_install *install, cJSON **refusal) {
-    if (!store_each(install) || !goes_on(install, refusal) || !is_as_agreed(install, refusal) ||
-        !store_language_hosts(install) || !goes_on(install, refusal)) {
+    if (!store_each(install) || !goes_on(install, refusal) || !store_language_hosts(install) ||
+        !is_as_agreed_now(install, refusal) || !goes_on(install, refusal)) {
         return 0;
     }
     if (install->run.stored->child == NULL) {

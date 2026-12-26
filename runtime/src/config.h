@@ -57,7 +57,15 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
  * defaults and the plugin's access store alone (`<portable>/access/<id>.json`, then `<config>/access/<id>.json`),
  * never from its settings files, and a set at or inside it writes the store of its layer (rev 349). `note`, NULL or a
  * place holding NULL, is where set answers what the user is told of the value written, freed, or NULL for nothing.
+ * `condition`, NULL for none, is asked right before set writes a settings file.
  */
+typedef struct runtime_config_condition {
+    void *context;
+    /** 1 to write; 0 with *refusal set, or with it NULL when memory runs out, to leave everything as it is. */
+    int (*holds)(void *context, cJSON **refusal);
+} runtime_config_condition;
+
+/** @implNote `condition` is asked under the lock, so that waiting for it is over by the time its answer counts. */
 typedef struct runtime_config_request {
     const char *home;
     const char *portable;
@@ -73,6 +81,7 @@ typedef struct runtime_config_request {
     int merges;
     const cJSON *access;
     char **note;
+    const runtime_config_condition *condition;
 } runtime_config_request;
 
 /** A request for the settings of home over portable, every other field NULL or the default layer. */
@@ -160,8 +169,11 @@ spisor_status runtime_config_sure_value_in(const runtime_config_request *request
 int runtime_set_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
                                   uint32_t layer, cJSON **refusal);
 
-/** As runtime_set_ecosystem_setting, merging value into what the layer holds at key in the one write. */
+/**
+ * As runtime_set_ecosystem_setting, merging value into what the layer holds at key in the one write, if condition, NULL for
+ * none, holds.
+ */
 int runtime_merge_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
-                                    uint32_t layer, cJSON **refusal);
+                                    uint32_t layer, const runtime_config_condition *condition, cJSON **refusal);
 
 #endif
