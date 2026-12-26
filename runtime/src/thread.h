@@ -67,6 +67,10 @@ int runtime_thread_start(runtime_thread *thread, void (*run)(void *argument), vo
 /**
  * As runtime_thread_start, for a thread beside one that waits for signals: it takes none of those sent to the process,
  * which would otherwise end no wait of the other's. On Windows, which sends none, no other than that one.
+ *
+ * @implNote A process this thread starts would hold every signal back as well, and SIGTERM never end it. So a program
+ * is started through "quiet_process.h" or "cli/child.h", which give it what this program was started with, and a host
+ * through "process_start.h", which gives it none to hold back, since it outlives the window that starts it.
  */
 int runtime_thread_start_beside_signals(runtime_thread *thread, void (*run)(void *argument), void *argument);
 
