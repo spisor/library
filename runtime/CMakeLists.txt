@@ -109,7 +109,7 @@ if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(runtime_secret_store_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 endif()
 
-set(runtime_fetch_sources src/fetch.c src/fetch_file.c src/fetch_repeat.c)
+set(runtime_fetch_sources src/fetch.c src/fetch_file.c src/fetch_many.c src/fetch_repeat.c)
 add_library(runtime_fetch OBJECT ${runtime_fetch_sources})
 target_include_directories(runtime_fetch PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(runtime_fetch PUBLIC runtime_objects)

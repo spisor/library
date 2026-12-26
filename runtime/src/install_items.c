@@ -46,7 +46,7 @@ int runtime_install_language_host(runtime_install_run *run, const char *language
 int runtime_install_acquire_javascript(runtime_install_run *run) {
     cJSON *refusal = NULL;
     cJSON *acquired = runtime_find_javascript(run->draft, run->cache, run->platform, run->environment, run->stop,
-                                              &refusal);
+                                              run->servers, &refusal);
     if (acquired == NULL) {
         run->is_incomplete = 1;
         return refusal != NULL && runtime_install_report_refusal(run->report, "node", refusal);

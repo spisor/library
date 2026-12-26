@@ -281,7 +281,7 @@ static spisor_status serve_check(const runtime_catalog_check_request *request, r
 
 static spisor_status check(void *context, const runtime_catalog_check_argument *argument,
                            runtime_catalog_check_answer *answer, spisor_refusal *refusal) {
-    runtime_catalog_check_request request;
+    runtime_catalog_check_request request = {0};
     cJSON *source;
     spisor_status status;
     (void)context;

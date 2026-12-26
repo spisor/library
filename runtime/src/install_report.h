@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include "download/cancel.h"
+#include "fetch_many.h"
 
 /**
  * An empty install report: {installed, cached, unavailable, enabled, applications, loaders, missing}, each
@@ -23,9 +24,11 @@ const char *runtime_install_target_version(const cJSON *catalog, const cJSON *ta
  * Installs target {id, pin?} of kind into cache for platform at its version, recording on the report what was fetched
  * (installed), what was already there (cached, as id@version) or why it could not be (unavailable), and
  * answers the version now installed, borrowed from catalog or target; NULL when it is not, with
- * *out_of_memory set when memory ran out. A stop ends it as runtime_cache_install_version says.
+ * *out_of_memory set when memory ran out. A stop ends it as runtime_cache_install_version says, and
+ * servers, or NULL, is what the install knows of the servers of its files.
  */
 const char *runtime_install_item(const cJSON *catalog, const cJSON *target, const char *kind, const char *cache,
-                                 const char *platform, download_cancel *stop, cJSON *report, int *out_of_memory);
+                                 const char *platform, download_cancel *stop, runtime_failing_servers *servers,
+                                 cJSON *report, int *out_of_memory);
 
 #endif

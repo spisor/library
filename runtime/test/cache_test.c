@@ -598,7 +598,7 @@ static void expect_stopped(const char *label) {
     download_cancel *stop = download_cancel_create();
     CHECK(stop != NULL);
     download_cancel_stop(stop);
-    cJSON *answer = runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", stop, &refusal);
+    cJSON *answer = runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", stop, NULL, &refusal);
     if (answer != NULL || refusal == NULL) {
         fprintf(stderr, "%s: it was not refused\n", label);
         check_failures++;
@@ -713,7 +713,7 @@ static void expect_unmarked(const char *label, void (*mark)(void *job)) {
     marking_job job = {NULL, NULL, 0};
     cJSON *item = plugin_item();
     runtime_thread marking;
-    job.installation = runtime_cache_store_version(cache, "a", item, "1.0.0", "linux-x64", NULL, &job.refusal);
+    job.installation = runtime_cache_store_version(cache, "a", item, "1.0.0", "linux-x64", NULL, NULL, &job.refusal);
     CHECK(job.installation != NULL);
     spisor_lock *taking = hold_the_markers();
     CHECK(runtime_thread_start(&marking, mark, &job));
@@ -745,7 +745,7 @@ static void it_leaves_what_it_cannot_take_back_in_time_unmarked(void) {
     CHECK(exists_in_cache("bundles/a/1.0.0/plugin.json"));
     cJSON *refusal = NULL;
     cJSON *item = plugin_item();
-    CHECK(runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", NULL, &refusal) == NULL);
+    CHECK(runtime_cache_install_version(cache, "a", item, "1.0.0", "linux-x64", NULL, NULL, &refusal) == NULL);
     const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message"));
     CHECK(message != NULL && strcmp(message, "the cache is locked by another program") == 0);
     CHECK(!exists_in_cache("bundles/a/1.0.0/.stored.json"));

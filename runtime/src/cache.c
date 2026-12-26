@@ -47,7 +47,8 @@ runtime_cache_installation *runtime_cache_install_storing(const runtime_cache_in
         runtime_catalog_refuse_member("version", "one of the versions the item lists", refusal);
         return NULL;
     }
-    return runtime_cache_store_version(cache, id, item, version, platform, request->stop, refusal);
+    return runtime_cache_store_version(cache, id, item, version, platform, request->stop, request->servers,
+                                       refusal);
 }
 
 cJSON *runtime_cache_installed(const char *cache, const char *platform, cJSON **refusal) {

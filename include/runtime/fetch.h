@@ -75,8 +75,8 @@ typedef struct runtime_fetch_definition {
      *
      * A server that answers 429 or a 5xx but 501 and 505, and a connection that fails, are asked again up to four
      * times, after 1, 2, 4 and 8 seconds or the longer wait `Retry-After` names. All of it stays within
-     * `timeout_seconds`: a wait longer than what is left of them is not begun, and the refusal names it. Nothing else
-     * is asked for twice, least of all a file with another digest.
+     * `timeout_seconds`: a wait longer than what is left of them is not begun, and the refusal names it, one
+     * past a day as no more than later. Nothing else is asked for twice, least of all a file with another digest.
      *
      * @param answer the consumer's empty answer. Required.
      * @param refusal the consumer's empty refusal, or NULL for none.
