@@ -52,7 +52,10 @@ void host_tell(const launch_session *session, const char *const *parts, size_t c
 /** Writes parts, joined, to stderr as host_tell does, but keeps them for no later: what is over once it was read. */
 void host_tell_for_now(const char *const *parts, size_t count);
 
-/** Tells for now that layer, whose last record is record, is waited for while it leaves, and what Ctrl+C does: way_out. */
+/**
+ * Tells for now that layer, whose last record is record, is waited for while it leaves, and, unless the session is kept
+ * for another's application, what Ctrl+C does: way_out.
+ */
 void host_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out);
 
 /** Writes to stderr once more, in order, what host_tell kept, when that is a terminal the application drew on. */
