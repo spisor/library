@@ -843,6 +843,119 @@ static void a_switch_whose_page_was_left_says_why_it_failed(void) {
     close_world(&world);
 }
 
+/** Has the plugin on be switched off too while the settings are held, the user staying on its page. */
+static void switch_the_other_off(page_book *book) {
+    book_open(book, PLUGINS_PAGE);
+    book_choose(book, "plugin/" PLUGIN);
+    book_choose(book, "switch-off");
+    choose_at_once(book, "yes");
+}
+
+/** The world where one plugin is on and another off, and a yes to switching on the second waits, its page left. */
+static spisor_lock *leave_a_waiting_switch(pages_world *world, const char *label) {
+    open_a_plugin_that_is_off(world, label, "1.1.0");
+    write_ecosystem_settings("{\"plugins\":{\"" PLUGIN "\":{\"enabled\":true},\"" DETECTED "\":{\"enabled\":false}}}");
+    book_choose(&world->book, "switch-on");
+    spisor_lock *held = hold_the_settings();
+    choose_at_once(&world->book, "yes");
+    book_escape(&world->book);
+    return held;
+}
+
+static int is_the_first_switched(const void *unused) {
+    (void)unused;
+    return is_enabled(DETECTED);
+}
+
+static int are_both_switched(const void *unused) {
+    (void)unused;
+    return is_enabled(DETECTED) && !is_enabled(PLUGIN);
+}
+
+/** Lets the settings go and waits until both runs wrote theirs and ended. */
+static void let_both_switch(spisor_lock *held) {
+    spisor_unlock(held);
+    CHECK(wait_until(are_both_switched, NULL, PATIENCE_MILLISECONDS));
+    runtime_pause_milliseconds(1500);
+}
+
+static void tells_what_came_of_several_left_pages_together(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = leave_a_waiting_switch(&world, "take-two-left");
+    switch_the_other_off(book);
+    book_back(book);
+    let_both_switch(held);
+    book_tell(book);
+    book_expect(book, "idle is on.\n");
+    book_expect(book, "Orchard is off.\n");
+    close_world(&world);
+}
+
+static void what_a_page_says_itself_stays_beside_what_came_of_a_left_one(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = leave_a_waiting_switch(&world, "take-own-and-left");
+    switch_the_other_off(book);
+    let_both_switch(held);
+    book_tell(book);
+    book_expect(book, "status It is off.\nidle is on.\n");
+    close_world(&world);
+}
+
+static void let_the_first_switch(spisor_lock *held) {
+    spisor_unlock(held);
+    CHECK(wait_until(is_the_first_switched, NULL, PATIENCE_MILLISECONDS));
+    runtime_pause_milliseconds(1500);
+}
+
+static void what_came_of_a_left_page_waits_until_the_page_seen_is_done(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = leave_a_waiting_switch(&world, "take-left-busy");
+    book_open(book, PLUGINS_PAGE);
+    book_choose(book, "plugin/" PLUGIN);
+    book_choose(book, "action/hang");
+    wait_until_it_hangs();
+    let_the_first_switch(held);
+    book_tell(book);
+    book_expect(book, "status Working...\n");
+    book_expect_not(book, "idle is on.");
+    book_choose(book, "stop");
+    book_wait(book);
+    book_expect(book, "status Stopped before it finished.\nidle is on.\n");
+    close_world(&world);
+}
+
+static void what_came_of_a_left_page_is_not_told_on_one_that_goes_back(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = leave_a_waiting_switch(&world, "take-left-back");
+    book_open_page(book, PLUGINS_PAGE);
+    let_the_first_switch(held);
+    book_open(book, PREFIX "plugin/gone");
+    check_text(book_page(book), PLUGINS_PAGE, "the page seen in the end");
+    book_expect(book, "status idle is on.\n");
+    close_world(&world);
+}
+
+static void switches_that_closing_gave_up_are_told_when_the_pages_are_opened_again(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = leave_a_waiting_switch(&world, "take-two-given-up");
+    switch_the_other_off(book);
+    close_pages_of(&world);
+    spisor_unlock(held);
+    CHECK(!is_enabled(DETECTED) && is_enabled(PLUGIN));
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_expect(book, " switched on: ");
+    book_expect(book, " switched off: ");
+    CHECK(book->status_role == TERMINAL_ROLE_WARNING_TEXT || book->status_role == TERMINAL_ROLE_DANGER_TEXT);
+    check_text(kept_untold(), "", "what is left to tell");
+    close_world(&world);
+}
+
 static void closing_gives_a_switch_its_time(void) {
     static pages_world world;
     short_hold hold;
@@ -851,6 +964,7 @@ static void closing_gives_a_switch_its_time(void) {
     CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
     close_pages_of(&world);
     runtime_thread_join(&hold.thread);
+    check_text(kept_untold(), "", "what is left to tell of a switch that was done");
     CHECK(is_enabled(DETECTED));
     finish_pages_world();
 }
@@ -1037,6 +1151,11 @@ int main(int count, char **arguments) {
     a_switch_that_waits_is_stopped_on_its_page();
     a_switch_goes_on_when_its_page_is_left();
     a_switch_whose_page_was_left_says_why_it_failed();
+    tells_what_came_of_several_left_pages_together();
+    what_a_page_says_itself_stays_beside_what_came_of_a_left_one();
+    what_came_of_a_left_page_waits_until_the_page_seen_is_done();
+    what_came_of_a_left_page_is_not_told_on_one_that_goes_back();
+    switches_that_closing_gave_up_are_told_when_the_pages_are_opened_again();
     closing_gives_a_switch_its_time();
     switches_off_beside_the_page();
     a_begun_switch_over_is_finished_and_not_begun_twice();

@@ -415,19 +415,20 @@ static int paint_result(const terminal_writer *writer, const cJSON *result) {
 }
 
 /** Tells the action that waits for its user, whose page has nothing to show when it takes nothing and the user said no. */
-static int tell_filling(const terminal_writer *writer, const runtime_pages_page *page) {
+static int tell_filling(runtime_pages_handle *pages, const runtime_pages_page *page) {
     if (page->action->form.field_count == 0 && page->action->is_refused) {
-        writer->back(writer->context);
+        runtime_pages_go_back(pages);
         return 1;
     }
-    return paint_form(writer, &page->action->form);
+    return paint_form(&pages->writer, &page->action->form);
 }
 
-static int tell_stage(const terminal_writer *writer, const runtime_pages_page *page) {
+static int tell_stage(runtime_pages_handle *pages, const runtime_pages_page *page) {
+    const terminal_writer *writer = &pages->writer;
     const runtime_pages_action *action = page->action;
     switch (action->stage) {
     case RUNTIME_PAGES_RUNNING:
-        writer->status(writer->context, action->is_stopping ? "Stopping..." : "Working...", TERMINAL_ROLE_ACCENT_TEXT);
+        runtime_pages_say_waiting(pages, action->is_stopping ? "Stopping..." : "Working...");
         runtime_pages_paint_text(writer, "Leaving this page stops it.", TERMINAL_ROLE_TEXT_MUTED);
         runtime_pages_paint_choice(writer, STOP_ID, "Stop", "stop");
         return 1;
@@ -436,7 +437,7 @@ static int tell_stage(const terminal_writer *writer, const runtime_pages_page *p
     case RUNTIME_PAGES_ASKING:
         return 1;
     default:
-        return tell_filling(writer, page);
+        return tell_filling(pages, page);
     }
 }
 
@@ -450,12 +451,12 @@ spisor_status runtime_pages_tell_action(runtime_pages_handle *pages, runtime_pag
         if (pages->session == NULL) {
             runtime_pages_paint_text(writer, pages->unread, TERMINAL_ROLE_DANGER_TEXT);
         } else {
-            writer->back(writer->context);
+            runtime_pages_go_back(pages);
         }
         return SPISOR_OK;
     }
     writer->title(writer->context, runtime_pages_action_label(page->action->form.action), "");
-    return tell_stage(writer, page) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    return tell_stage(pages, page) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
 /* What the user does there. */
@@ -530,7 +531,7 @@ static int paint_question(const runtime_pages_handle *pages, const runtime_pages
     if (is_made) {
         const char *tone = runtime_json_text(action->form.action, "tone");
         int is_danger = tone != NULL && strcmp(tone, "danger") == 0;
-        const runtime_pages_note note = {reach, TERMINAL_ROLE_WARNING_TEXT};
+        const runtime_pages_note note = {(uint32_t)sizeof note, reach, TERMINAL_ROLE_WARNING_TEXT};
         runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
         question.question = confirm == NULL ? own : confirm;
         question.role = is_danger ? TERMINAL_ROLE_DANGER_TEXT : TERMINAL_ROLE_TEXT;
@@ -551,10 +552,9 @@ static runtime_pages_page *asked_page(const runtime_pages_handle *pages, const r
 }
 
 spisor_status runtime_pages_tell_agree(runtime_pages_handle *pages, const runtime_pages_page *page) {
-    const terminal_writer *writer = &pages->writer;
     const runtime_pages_page *asked = asked_page(pages, page);
     if (asked == NULL) {
-        writer->back(writer->context);
+        runtime_pages_go_back(pages);
         return SPISOR_OK;
     }
     return paint_question(pages, asked) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;

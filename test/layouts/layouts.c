@@ -2040,6 +2040,7 @@ static void print_pages_layouts(void) {
     FIELD(runtime_pages_open_argument, environment_count);
     FIELD(runtime_pages_open_argument, host_id);
     SIZE(runtime_pages_open_argument);
+    FIELD(runtime_pages_note, size);
     FIELD(runtime_pages_note, text);
     FIELD(runtime_pages_note, role);
     SIZE(runtime_pages_note);

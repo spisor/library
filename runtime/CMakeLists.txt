@@ -269,7 +269,8 @@ set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIB
 spisor_strict_warnings(runtime_ui)
 
 set(runtime_pages_sources src/pages/open.c src/pages/plugins.c src/pages/plugin.c src/pages/action.c src/pages/action_form.c
-    src/pages/action_run.c src/pages/run.c src/pages/offer.c src/pages/take.c src/pages/field.c src/pages/settings_form.c src/pages/settings_run.c src/pages/paint.c)
+    src/pages/action_run.c src/pages/run.c src/pages/offer.c src/pages/take.c src/pages/field.c src/pages/settings_form.c src/pages/settings_run.c src/pages/paint.c
+    src/pages/untold.c)
 add_library(runtime_pages OBJECT ${runtime_pages_sources})
 target_link_libraries(runtime_pages PUBLIC runtime_objects)
 target_include_directories(runtime_pages PRIVATE ${PROJECT_SOURCE_DIR}/src)
