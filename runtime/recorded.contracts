@@ -2873,7 +2873,7 @@ struct runtime_pages_definition runtime_pages_open_argument sized 6
 struct runtime_pages_definition runtime_pages_definition sized 2
   member size u32 none - - -
   member context context none - - -
-definition terminal_writer 18
+definition terminal_writer 19
 operation terminal_writer changed status
   parameter context context input none - - -
 operation terminal_writer go status
@@ -2883,6 +2883,9 @@ operation terminal_writer back status
   parameter context context input none - - -
 operation terminal_writer hand_over status
   parameter context context input none - - -
+operation terminal_writer await_key status
+  parameter context context input none - - -
+  parameter words text input none - - -
 operation terminal_writer title status
   parameter context context input none - - -
   parameter title text input none - - -
@@ -3587,4 +3590,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3589
+end 3592
