@@ -1287,13 +1287,13 @@ Who does which part of `unfinished` (`runtime/src/unfinished.h`), so that nobody
 | a layer that starts | the shared parts: sources, plugins switched on, Node, `spisor-host`'s own record; it registers no native host |
 
 Several may finish at the same moment, and an update may come in between. The shared parts are done under the registry
-lock, which an install takes to switch, and only while the set in use still keeps them as they were read; they are
-taken out in the same hold. So whoever was held brings back neither an older Node nor an older order of the catalogs.
-A native host's row goes out once its entry stands, by the `settle` that wrote it, and not before. What was done for a
-loader of the older form at another version than the one now in use is put back to be done again. The names the user
-agreed to give up stay in the record until the last host is registered. A layer compares its host's registered version
-with the one in use whatever finishing came to, and is refused with "the last update is not finished" when they
-differ. `spisor-host`'s own references name no native host, which records its own.
+lock, which an install takes to switch, from what the set in use keeps then, and are taken out in the same hold. So
+whoever was held brings back neither an older Node nor an older order of the catalogs, and a plugin added meanwhile
+keeps nothing undone. A native host's row goes out once its entry stands, by the `settle` that wrote it, and not
+before. What was done for a loader of the older form at another version than the one now in use is put back to be done
+again. The names the user agreed to give up stay in the record until the last host is registered. A layer compares its
+host's registered version with the one in use whatever finishing came to, and is refused with "the last update is not
+finished" when they differ. `spisor-host`'s own references name no native host, which records its own.
 
 **`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
 (`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
@@ -1445,7 +1445,8 @@ runs inside its application. It asks for the commands, each of which starts the 
 enables the plugins, and takes over the names the user agreed to give up. A program an update overtook is refused with
 "start it again": the version is compared under the registry lock at every write, of the references, the registration,
 each command and the entry, so an older program writes nothing over what a newer one wrote. Folders that hold no such
-host are refused too.
+host are refused too, and so is a call without folders from a program that lies in the bundle of the native host it
+registers.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into

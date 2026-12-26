@@ -20,7 +20,8 @@ spisor_add_naula()
 set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.c
     src/windows_file.c src/prepared_undo.c src/lock.c src/mutex.c src/json_write.c src/json_file.c src/refusal.c
     src/value.c src/value_block.c src/json_value.c src/entry_order.c src/json_allocation.c src/definition.c
-    src/model_map.c src/setting_shape.c src/refusal_json.c src/text_builder.c)
+    src/model_map.c src/setting_shape.c src/refusal_json.c src/text_builder.c
+    src/executable_path.c)
 if(WIN32)
     list(APPEND spisor_library_sources src/command_line_windows.c src/windows_process.c)
 endif()
