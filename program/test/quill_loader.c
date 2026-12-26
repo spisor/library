@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #include "cli/output.h"
 #include "cli/refusal.h"
@@ -24,7 +28,8 @@
  * @file
  * quill-loader <word>: `register` as an install starts it; `open` registers what is left, says so in the signals folder
  * and stays until it is released there; `pages` prints whether something draws; `action` runs one of a plugin's; `layers`
- * asks how its layers start; `files` prints where the files lie an entry may name. Files in the signals folder tell it what has become of Quill, and where to wait or end.
+ * asks how its layers start; `files` prints where the files lie an entry may name; `signals` prints who takes a signal its
+ * own thread holds back. Files in the signals folder tell it what has become of Quill, and where to wait or end.
  */
 
 #define OPENED_CODE 5
@@ -249,6 +254,35 @@ static int show_pages(spisor_program *program) {
     return 0;
 }
 
+#if !defined(_WIN32)
+static volatile sig_atomic_t is_taken;
+
+static void take(int number) {
+    (void)number;
+    is_taken = 1;
+}
+
+/** Prints whether a signal this thread holds back still waits for it, or another thread of the program took it. */
+static int show_signals(spisor_program *program) {
+    struct sigaction action;
+    sigset_t held;
+    sigset_t pending;
+    memset(&action, 0, sizeof action);
+    action.sa_handler = take;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGUSR1, &action, NULL);
+    sigemptyset(&held);
+    sigaddset(&held, SIGUSR1);
+    sigprocmask(SIG_BLOCK, &held, NULL);
+    kill(getpid(), SIGUSR1);
+    runtime_pause_milliseconds(200);
+    sigpending(&pending);
+    puts(!is_taken && sigismember(&pending, SIGUSR1) == 1 ? "left to the program" : "taken by another thread");
+    spisor_program_close(program);
+    return 0;
+}
+#endif
+
 static int run(int count, char **arguments) {
     static const cli_program SPEAKER = {"quill-loader", NULL, NULL};
     spisor_program *program = NULL;
@@ -272,6 +306,11 @@ static int run(int count, char **arguments) {
     if (count > 1 && strcmp(arguments[1], "files") == 0) {
         return show_files(program);
     }
+#if !defined(_WIN32)
+    if (count > 1 && strcmp(arguments[1], "signals") == 0) {
+        return show_signals(program);
+    }
+#endif
     return count > 1 && strcmp(arguments[1], "pages") == 0 ? show_pages(program) : stay_open(program);
 }
 
