@@ -5,7 +5,7 @@
 #include "allocation_failure.h"
 #include "cJSON.h"
 #include "check.h"
-#include "npm_shim.h"
+#include "cli/npm_shim.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "spisor/json_allocation.h"
@@ -37,7 +37,7 @@ static void starts_the_interpreter_beside_the_shim_or_says_that_memory_ran_out(a
         int out_of_memory = 0;
         int64_t baseline = spisor_memory_live_blocks();
         fail_allocation(mode, attempt);
-        cJSON *start = host_npm_shim_start(FOLDER "/app.cmd", arguments, environment, &out_of_memory);
+        cJSON *start = cli_npm_shim_start(FOLDER "/app.cmd", arguments, environment, &out_of_memory);
         has_failed = spisor_memory_failed();
         spisor_memory_fail_at(0);
         if (has_failed ? !(out_of_memory && start == NULL) : !is_beside(start)) {
