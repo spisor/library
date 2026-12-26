@@ -86,8 +86,12 @@ int runtime_check_required_plugins(const char *cache, const char *portable, cons
                                    const char *loader_home, const cJSON *standard, cJSON **refusal) {
     runtime_settings_doubt doubt;
     cJSON *settings = runtime_ecosystem_settings_or_doubt(loader_home, portable, &doubt);
-    int fine = settings != NULL && runtime_check_required_plugins_by(settings, doubt.refusal, cache, portable,
-                                                                     loader_id, loader_home, standard, refusal);
+    if (settings == NULL) {
+        *refusal = doubt.refusal;
+        return 0;
+    }
+    int fine = runtime_check_required_plugins_by(settings, doubt.refusal, cache, portable, loader_id, loader_home,
+                                                 standard, refusal);
     cJSON_Delete(settings);
     cJSON_Delete(doubt.refusal);
     return fine;

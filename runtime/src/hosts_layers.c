@@ -91,17 +91,20 @@ char *runtime_run_identity(const char *host_id, const char *language, const char
 
 /**
  * spisor-host's settings values, *unread then the refusal of a file that cannot be read, NULL for none; NULL when it is
- * not registered usably, and NULL with *out_of_memory set when memory runs out.
+ * not registered usably, with *refusal set when its home is no full path, and with *out_of_memory set when memory runs out.
  */
-static cJSON *ecosystem_settings(const char *state, const char *portable, cJSON **unread, int *out_of_memory) {
+static cJSON *ecosystem_settings(const char *state, const char *portable, cJSON **unread, int *out_of_memory,
+                                 cJSON **refusal) {
     cJSON *unregistered = NULL;
     runtime_settings_doubt doubt = {NULL, 0};
     cJSON *registration = runtime_usable_registration(state, RUNTIME_ECOSYSTEM_HOST_ID, &unregistered);
     const char *home = runtime_json_text(registration, "home");
     cJSON *settings = registration == NULL ? NULL : runtime_ecosystem_settings_or_doubt(home, portable, &doubt);
-    *out_of_memory = registration == NULL ? unregistered == NULL : settings == NULL;
+    int is_refused = settings == NULL && doubt.refusal != NULL;
+    *out_of_memory = registration == NULL ? unregistered == NULL : settings == NULL && !is_refused;
+    *refusal = is_refused ? doubt.refusal : NULL;
     *unread = doubt.is_unreadable ? doubt.refusal : NULL;
-    if (!doubt.is_unreadable) {
+    if (!is_refused && !doubt.is_unreadable) {
         cJSON_Delete(doubt.refusal);
     }
     cJSON_Delete(unregistered);
@@ -120,9 +123,11 @@ static cJSON *ecosystem_settings(const char *state, const char *portable, cJSON 
 static cJSON *layer_sources(const char *state, const char *portable, const cJSON *settings, cJSON **unread,
                             cJSON **refusal) {
     int out_of_memory = 0;
-    *refusal = NULL;
-    cJSON *ecosystem = ecosystem_settings(state, portable, unread, &out_of_memory);
-    cJSON *sources = out_of_memory ? NULL : runtime_updates_sources(ecosystem == NULL ? settings : ecosystem, refusal);
+    cJSON *ecosystem = ecosystem_settings(state, portable, unread, &out_of_memory, refusal);
+    int is_refused = *refusal != NULL;
+    cJSON *sources = out_of_memory || is_refused
+                         ? NULL
+                         : runtime_updates_sources(ecosystem == NULL ? settings : ecosystem, refusal);
     cJSON_Delete(ecosystem);
     return sources;
 }
@@ -130,15 +135,16 @@ static cJSON *layer_sources(const char *state, const char *portable, const cJSON
 cJSON *runtime_unready_settings(const char *state, const char *home, const char *portable, int *out_of_memory) {
     runtime_settings_doubt doubt;
     cJSON *unread = NULL;
+    cJSON *refused = NULL;
     cJSON *own = runtime_ecosystem_settings_or_doubt(home, portable, &doubt);
-    *out_of_memory = own == NULL;
+    *out_of_memory = own == NULL && doubt.refusal == NULL;
     if (own != NULL && !doubt.is_unreadable) {
-        cJSON_Delete(ecosystem_settings(state, portable, &unread, out_of_memory));
+        cJSON_Delete(ecosystem_settings(state, portable, &unread, out_of_memory, &refused));
     }
     cJSON_Delete(own);
-    if (unread != NULL) {
+    if (unread != NULL || refused != NULL) {
         cJSON_Delete(doubt.refusal);
-        return unread;
+        return unread != NULL ? unread : refused;
     }
     return doubt.refusal;
 }

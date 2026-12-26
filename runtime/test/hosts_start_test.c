@@ -6,6 +6,7 @@
 #include "spisor/allocation.h"
 #include "updates_fixture.h"
 #include "recorded_hints.h"
+#include "required_plugins.h"
 
 #include "host_references.h"
 #include "hosts_start.h"
@@ -816,6 +817,36 @@ static void name_sources_apart(const char *loader_settings) {
     write_tree(state, "hosts/" RUNTIME_ECOSYSTEM_HOST_ID ".json", registration);
     write_settings(ecosystem_home, "{}");
     write_in(application_home, "config/settings.json", loader_settings);
+}
+
+/**
+ * Settings of a home that is no full path would be those of the folder the user stands in, and with them the place
+ * plugins are fetched from.
+ */
+static void a_damaged_registration_never_reads_settings_of_the_current_folder(void) {
+    lay_out_required_world("start-relative-home", "{}");
+    name_sources_apart("{\"plugins\":{\"scripted\":{\"enabled\":true}}}");
+    write_in(state, "hosts/" RUNTIME_ECOSYSTEM_HOST_ID ".json",
+             "{\"id\":\"" RUNTIME_ECOSYSTEM_HOST_ID "\",\"kind\":\"host\",\"version\":\"1.0.0\",\"home\":\"ecosystem\"}");
+    catalog_answer started = start_layer_in(environment_json(), 1, TYPESCRIPT, NULL);
+    CHECK(started.status != SPISOR_OK);
+    check_text(text_at(started.tree, "message"), RUNTIME_UNUSABLE_HOME_MESSAGE, "a start whose sources have no full path");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
+static void required_plugins_are_not_looked_for_in_settings_of_the_current_folder(void) {
+    static const char *const homes[] = {"", "application"};
+    lay_out_required_world("required-relative-home", "{}");
+    cJSON *standard = cJSON_Parse("{\"plugins\":[\"scripted\"]}");
+    for (int index = 0; index < 2; index++) {
+        cJSON *refusal = NULL;
+        CHECK(!runtime_check_required_plugins(cache, portable, TEST_HOST, homes[index], standard, &refusal));
+        check_text(text_at(refusal, "message"), RUNTIME_UNUSABLE_HOME_MESSAGE, "a loader whose home is no full path");
+        cJSON_Delete(refusal);
+    }
+    cJSON_Delete(standard);
+    finish_base();
 }
 
 /** What the starts beside a settings file being mended came to. */
@@ -2082,6 +2113,8 @@ int main(void) {
     a_start_while_settings_are_mended_runs_its_plugin_or_is_refused("start-while-mended", "application");
     a_start_while_settings_are_mended_runs_its_plugin_or_is_refused("start-while-sources-mended", "ecosystem");
     a_start_that_would_miss_what_an_unreadable_file_sets_names_it();
+    a_damaged_registration_never_reads_settings_of_the_current_folder();
+    required_plugins_are_not_looked_for_in_settings_of_the_current_folder();
     a_start_that_would_run_without_a_required_plugin_is_refused();
     an_in_process_start_of_a_loader_whose_required_plugin_is_enabled_starts();
     a_serve_session_start_of_a_loader_whose_required_plugin_is_disabled_is_refused();

@@ -106,11 +106,12 @@ static cJSON *identity_of(const cJSON *registration) {
 
 static cJSON *settings_of(const char *home, const char *portable, runtime_settings_doubt *doubt,
                           cJSON **refusal) {
-    if (!runtime_is_usable_home(home)) {
-        *refusal = runtime_refusal(RUNTIME_UNUSABLE_HOME_MESSAGE, RUNTIME_UNUSABLE_HOME_FIX);
-        return NULL;
+    cJSON *settings = runtime_ecosystem_settings_or_doubt(home, portable, doubt);
+    if (settings == NULL) {
+        *refusal = doubt->refusal;
+        doubt->refusal = NULL;
     }
-    return runtime_ecosystem_settings_or_doubt(home, portable, doubt);
+    return settings;
 }
 
 /** The host at the version it is registered at, the layer and every library: what the start runs beside its plugins. */

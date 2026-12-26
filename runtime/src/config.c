@@ -1464,8 +1464,14 @@ spisor_status runtime_config_sure_value_in(const runtime_config_request *request
 
 cJSON *runtime_ecosystem_settings_or_doubt(const char *home, const char *portable, runtime_settings_doubt *doubt) {
     runtime_config_request request = runtime_config_request_of(home, portable);
+    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
     config_targets targets;
     *doubt = (runtime_settings_doubt){NULL, 0};
+    spisor_status status = check_places(&request, &refused);
+    if (status != SPISOR_OK) {
+        doubt->refusal = refusal_json(status, &refused);
+        return NULL;
+    }
     if (locate_targets(&request, &targets) != LOCATED) {
         return NULL;
     }

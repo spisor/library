@@ -143,7 +143,7 @@ typedef struct runtime_settings_doubt {
 
 /**
  * What one reading of the files makes of the ecosystem settings, and *doubt of them, its refusal freed by the caller;
- * NULL, without a refusal, when memory runs out.
+ * NULL with a refusal when home or portable is no full path, and without one when memory runs out.
  *
  * @implNote For whoever goes on with what it read: a second reading may find the file mended, or broken since.
  */

@@ -85,7 +85,7 @@ int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, cons
 
 /**
  * What a start of a loader of home has to wait for: the refusal of a file of its settings or of spisor-host's that
- * cannot be read, else of its settings when they are gone; NULL when nothing is in doubt, or with *out_of_memory set.
+ * cannot be read or whose home is no full path, else of its settings when they are gone; NULL when nothing is in doubt, or with *out_of_memory set.
  */
 cJSON *runtime_unready_settings(const char *state, const char *home, const char *portable, int *out_of_memory);
 
