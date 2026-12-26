@@ -2,7 +2,6 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#include "cli/output.h"
 #include "session_look.h"
 
 #include <math.h>
@@ -22,7 +21,7 @@
 #include "session_repairs.h"
 #include "session_open.h"
 #include "session_windows.h"
-#include "cli/terminal_question.h"
+#include "visible_text.h"
 
 #define ENDING_MILLISECONDS 2000
 #define POLL_MILLISECONDS 10
@@ -148,7 +147,7 @@ void host_tell_of_leaving(const launch_session *session, const cJSON *layer, con
     char *names = joined_names(plugins_of(session, runtime_json_text(layer, "language"), record), "a plugin");
     const char *parts[7] = {"spisor: waiting for ", names == NULL ? "a plugin" : names, " of ", session->loader_id,
                             " to end, up to 10 seconds, as it may be saving something", "; Ctrl+C ", way_out};
-    host_tell_for_now(parts, session->is_kept ? 5 : 7);
+    host_tell_for_now(session, parts, session->is_kept ? 5 : 7);
     spisor_memory_release(names);
 }
 
@@ -157,32 +156,34 @@ static int is_told(const launch_session *session, const char *language, const ch
     return said != NULL && strcmp(said, text) == 0;
 }
 
-/** parts joined as a terminal may show them, freed; NULL when memory runs out. */
+/** parts joined, every fix in them as the user can run it and with nothing a terminal acts on; freed, NULL out of memory. */
 static char *shown_text(const char *const *parts, size_t count) {
     char *text = spisor_joined_text(parts, count);
     char *named = text == NULL ? NULL : host_shown_text(text);
-    char *shown = named == NULL ? NULL : cli_printable(named);
+    char *shown = named == NULL ? NULL : spisor_visible_text(named);
     spisor_memory_release(named);
     spisor_memory_release(text);
     return shown;
 }
 
-static void write_line(const char *shown) {
-    cli_write(1, shown == NULL ? "spisor ran out of memory" : shown);
-    cli_write(1, "\n");
+static void say_shown(const launch_session *session, const char *shown) {
+    if (session->caller != NULL) {
+        session->caller->say(session->caller->context, shown == NULL ? "spisor ran out of memory" : shown);
+    }
 }
 
-void host_tell_for_now(const char *const *parts, size_t count) {
+void host_tell_for_now(const launch_session *session, const char *const *parts, size_t count) {
     char *shown = shown_text(parts, count);
-    write_line(shown);
+    say_shown(session, shown);
     spisor_memory_release(shown);
 }
 
 void host_tell(const launch_session *session, const char *const *parts, size_t count) {
     char *shown = shown_text(parts, count);
-    const char *line[2] = {shown == NULL ? "spisor ran out of memory" : shown, "\n"};
-    write_line(shown);
-    cJSON *lines = session->told == NULL ? session->told_before : session->told;
+    int is_before = session->told == NULL;
+    const char *line[2] = {shown == NULL ? "spisor ran out of memory" : shown, is_before ? "\n" : ""};
+    say_shown(session, shown);
+    cJSON *lines = is_before ? session->told_before : session->told;
     char *whole = lines == NULL ? NULL : spisor_joined_text(line, 2);
     cJSON *kept = whole == NULL ? NULL : cJSON_CreateString(whole);
     if (kept != NULL && !cJSON_AddItemToArray(lines, kept)) {
@@ -194,11 +195,11 @@ void host_tell(const launch_session *session, const char *const *parts, size_t c
 
 void host_tell_again(const launch_session *session) {
     const cJSON *text;
-    if (!cli_error_is_terminal()) {
+    if (!session->is_told_again) {
         return;
     }
     cJSON_ArrayForEach(text, session->told) {
-        cli_write(1, text->valuestring);
+        say_shown(session, text->valuestring);
     }
 }
 

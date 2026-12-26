@@ -101,7 +101,7 @@ static void start_run(own_run *run) {
     CHECK(processes->record_run(processes->context, &argument, &answer, NULL) == SPISOR_OK);
     snprintf(record, sizeof record, "%s", answer.record);
     processes->release_record_answer(processes->context, &answer);
-    *run = (own_run){&context, version, record, 0};
+    *run = (own_run){&context, NULL, "spisor-host", version, record, 0};
     host_stamp_own_run(run);
     CHECK(remove(record) == 0);
 }

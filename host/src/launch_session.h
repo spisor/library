@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "host_context.h"
 #include "own_run.h"
+#include "session_caller.h"
 #include "thread.h"
 
 /**
@@ -19,7 +20,8 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
  * One launch's part in the session of loader_id: the context it reads, `layers`, the start of each in the
  * order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before; `own_run`, the record of this process, which its close stamps while it waits, NULL
- * for none, and `is_kept`, whether it is held for an application this process did not start, so that nobody can press
+ * for none; `caller`, whom it tells and asks, NULL for nobody, and `is_told_again`, whether what the caller was told while
+ * the application ran is said once more after it, as on a terminal it drew on; and `is_kept`, whether it is held for an application this process did not start, so that nobody can press
  * Ctrl+C for it. The rest is the session's own, empty to begin with: `renewed`, the layers as a repair read them again,
  * NULL before; `pids`, the process of each layer it holds; `started`, {host id: true} of those it started itself;
  * `opened`, when the launch began, on runtime_clock_milliseconds; `met`, {trouble and process and its start: when it
@@ -43,6 +45,8 @@ typedef struct launch_session {
     double holder;
     double application;
     own_run *own_run;
+    const host_caller *caller;
+    int is_told_again;
     int is_kept;
     cJSON *renewed;
     cJSON *pids;
@@ -78,7 +82,7 @@ typedef struct launch_session {
 } launch_session;
 
 /**
- * Forms or joins the session and waits until each layer is ready, writing to stderr what a layer warns its user of and
+ * Forms or joins the session and waits until each layer is ready, saying what a layer warns its user of and
  * which plugins the session goes on without; 0 with *refusal set when a hold is refused, a layer publishes a refusal or
  * ends before it is ready, or the launch's one deadline passes, nothing then held, or with it NULL when memory runs out.
  * Closed with host_close_session once opened.
@@ -87,7 +91,7 @@ int host_open_session(launch_session *session, cJSON **refusal);
 
 /**
  * Holds every layer for the application's process as well, so a launcher killed hard leaves each one serving it until it
- * exits; what cannot be held is written to stderr and never ends the launch.
+ * exits; what cannot be held is said and never ends the launch.
  */
 void host_hold_for_application(launch_session *session, double application);
 
@@ -98,7 +102,7 @@ void host_hold_for_application(launch_session *session, double application);
 void host_start_watching(launch_session *session);
 
 /**
- * Ends the watch, a repair under way included, writes to stderr once more what the user was told while the application
+ * Ends the watch, a repair under way included, says once more what the user was told while the application
  * ran, releases every hold of the launch and its application, and frees.
  */
 void host_close_session(launch_session *session);

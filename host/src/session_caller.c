@@ -1,0 +1,36 @@
+#include "session_caller.h"
+
+#include "host_output.h"
+#include "json_members.h"
+#include "spisor/allocation.h"
+#include "visible_text.h"
+
+#define OUT_OF_MEMORY "spisor ran out of memory"
+
+void host_say(const host_caller *caller, const char *const *parts, size_t count) {
+    if (caller == NULL) {
+        return;
+    }
+    char *text = spisor_joined_text(parts, count);
+    char *line = text == NULL ? NULL : spisor_visible_text(text);
+    caller->say(caller->context, line == NULL ? OUT_OF_MEMORY : line);
+    spisor_memory_release(line);
+    spisor_memory_release(text);
+}
+
+void host_say_refusal(const host_caller *caller, const char *const *parts, size_t count, const cJSON *refusal) {
+    const char *message = runtime_json_text(refusal, "message");
+    const char *fix = runtime_json_text(refusal, "fix");
+    char *before = spisor_joined_text(parts, count);
+    char *shown = fix == NULL ? NULL : host_shown_fix(fix);
+    const char *line[2] = {before == NULL ? "spisor: " : before, message == NULL ? "out of memory" : message};
+    const char *way_out[2] = {"fix: ", shown == NULL ? "close other programs, then try again" : shown};
+    host_say(caller, line, 2);
+    host_say(caller, way_out, 2);
+    spisor_memory_release(shown);
+    spisor_memory_release(before);
+}
+
+int host_asks_to_stop(const host_caller *caller, host_wait wait) {
+    return caller != NULL && caller->asks_to_stop(caller->context, wait);
+}

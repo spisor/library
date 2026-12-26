@@ -7,6 +7,8 @@
 #include "cli/words.h"
 #include "allocation.h"
 #include "application_run.h"
+#include "command_caller.h"
+#include "cli/terminal_question.h"
 #include "host_commands.h"
 #include "host_context.h"
 #include "host_output.h"
@@ -19,6 +21,7 @@
 #include "paths.h"
 #include "required_plugins.h"
 #include "runtime/hosts.h"
+#include "install_run.h"
 #include "launch.h"
 #include "launch_session.h"
 #include "cli/stops.h"
@@ -92,7 +95,8 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
-                              .own_run = run};
+                              .own_run = run, .caller = &host_command_caller,
+                              .is_told_again = cli_error_is_terminal()};
     cli_take_stops();
     int opened = host_open_session(&session, &refusal);
     cli_give_stops_back();
@@ -124,14 +128,14 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
     const host_context *context = run->context;
     loader_start loader;
     cJSON *refusal = NULL;
-    char *binary = host_start_loader(context, loader_id, &loader, &refusal) ? application_binary(context,
+    char *binary = host_start_loader(context, &host_command_caller, loader_id, &loader, &refusal) ? application_binary(context,
                                                                                                  loader.standard,
         &refusal)
                                                                              : NULL;
     int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                                     host_text(loader.registration, "home"),
                                                                     loader.standard, &refusal);
-    cJSON *layers = required ? host_loader_layers(context, loader_id, &loader, &refusal) : NULL;
+    cJSON *layers = required ? host_loader_layers(context, &host_command_caller, loader_id, &loader, &refusal) : NULL;
     cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
     int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(run, loader_id, &loader, layers, binary,
                                                                           passed);
@@ -149,7 +153,7 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
 int host_launch(const host_context *context, const char *loader_id, int count, char **arguments) {
     own_run run = {0};
     cJSON *refusal = NULL;
-    host_start_own_run(&run, context);
+    host_start_own_run(&run, context, &host_command_caller, RUNTIME_ECOSYSTEM_HOST_ID);
     int code = host_is_own_run_current(&run, &refusal) ? launch_recorded(&run, loader_id, count, arguments)
                                                        : cli_refuse_printably(refusal);
     host_finish_own_run(&run);

@@ -17,8 +17,10 @@
 #include "json_service.h"
 #include "loader_start.h"
 #include "cli/stops.h"
+#include "command_caller.h"
 #include "hosts_session.h"
-#include "opening_stop.h"
+#include "cli/terminal_question.h"
+#include "install_run.h"
 #include "own_run.h"
 #include "pause.h"
 #include "process_alive.h"
@@ -79,6 +81,16 @@ static int is_input_over(void) {
 }
 #endif
 
+/** Whether nobody needs the session any more. That asks for no stop, so what leaves keeps its time. */
+static volatile int is_called_off;
+
+static int is_to_stop(void *context, host_wait wait) {
+    (void)context;
+    return cli_stop_code() != 0 || (wait == HOST_WAIT_OPENING && is_called_off);
+}
+
+static const host_caller keeper = {NULL, host_write_line, is_to_stop};
+
 /**
  * Waits for the end of this process's input, which the system closes too when whoever holds its other end is killed.
  *
@@ -88,7 +100,7 @@ static void await_the_end_of_input(void *unused) {
     (void)unused;
     while (is_more_input()) {
     }
-    host_call_off_opening();
+    is_called_off = 1;
 }
 
 /** The process a session is kept for, by its id and, 0 where that is not known, when it started. */
@@ -102,7 +114,7 @@ static void await_the_end_of_application(void *argument) {
     while (runtime_may_be_process(application->id, application->started)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
-    host_call_off_opening();
+    is_called_off = 1;
 }
 
 /** {<language>: <endpoint>} of every layer that serves others now; NULL when it cannot be told. */
@@ -155,7 +167,7 @@ static void keep(launch_session *session, double application) {
     host_hold_for_application(session, application);
     host_start_watching(session);
     cli_write(0, READY_LINE);
-    while (!host_asks_to_stop(HOST_WAIT_OPENING)) {
+    while (!host_asks_to_stop(&keeper, HOST_WAIT_OPENING)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (runtime_clock_milliseconds() >= look_due) {
             say_what_changed(session, &serving);
@@ -180,11 +192,11 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     cJSON *refusal = NULL;
     launch_session session = {.context = run->context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
-                              .own_run = run, .is_kept = 1};
+                              .own_run = run, .caller = &keeper,
+                              .is_told_again = cli_error_is_terminal(), .is_kept = 1};
     awaited.id = application;
     awaited.started = runtime_process_start(application);
     cli_take_stops();
-    cli_outlive_readers();
     if (!start_waiting(&awaited)) {
         return cli_refuse(NULL);
     }
@@ -193,7 +205,7 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
         keep(&session, application);
         host_close_session(&session);
     }
-    if (opened || host_asks_to_stop(HOST_WAIT_OPENING)) {
+    if (opened || host_asks_to_stop(&keeper, HOST_WAIT_OPENING)) {
         cJSON_Delete(refusal);
         return cli_stop_code();
     }
@@ -204,10 +216,10 @@ static int form_recorded(own_run *run, const char *loader_id, double application
     const host_context *context = run->context;
     loader_start loader;
     cJSON *refusal = NULL;
-    int started = host_start_loader(context, loader_id, &loader, &refusal) &&
+    int started = host_start_loader(context, &keeper, loader_id, &loader, &refusal) &&
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                  host_text(loader.registration, "home"), loader.standard, &refusal);
-    cJSON *layers = started ? host_loader_layers(context, loader_id, &loader, &refusal) : NULL;
+    cJSON *layers = started ? host_loader_layers(context, &keeper, loader_id, &loader, &refusal) : NULL;
     int code = layers == NULL ? cli_refuse(refusal)
                               : keep_session(run, loader_id, &loader, layers, application);
     cJSON_Delete(layers);
@@ -219,7 +231,7 @@ static int form_recorded(own_run *run, const char *loader_id, double application
 static int form_for(const host_context *context, const char *loader_id, double application) {
     own_run run = {0};
     cJSON *refusal = NULL;
-    host_start_own_run(&run, context);
+    host_start_own_run(&run, context, &keeper, RUNTIME_ECOSYSTEM_HOST_ID);
     int code = host_is_own_run_current(&run, &refusal) ? form_recorded(&run, loader_id, application)
                                                        : cli_refuse(refusal);
     host_finish_own_run(&run);
@@ -257,6 +269,7 @@ int host_command_session(int count, char **arguments) {
     if (is_input_over()) {
         return cli_refuse(input_refusal());
     }
+    cli_outlive_readers();
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? form_for(&context, arguments[0], application)
