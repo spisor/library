@@ -58,10 +58,8 @@ cJSON *runtime_updates_resolve_plugins(const cJSON *settings, const cJSON *defau
     return plugins;
 }
 
-cJSON *runtime_updates_check_source(const cJSON *source, const char *cache, const char *now, double interval_hours,
-                                    cJSON **refusal) {
-    runtime_catalog_check_request request = {source, cache, now, interval_hours};
-    cJSON *answer = runtime_catalog_check(&request, refusal);
+cJSON *runtime_updates_check_source(const runtime_catalog_check_request *request, cJSON **refusal) {
+    cJSON *answer = runtime_catalog_check(request, refusal);
     cJSON_DeleteItemFromObjectCaseSensitive(answer, "catalog");
     return answer;
 }

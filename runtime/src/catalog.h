@@ -3,6 +3,8 @@
 
 #include "cJSON.h"
 #include "catalog_state.h"
+#include "download/cancel.h"
+#include "fetch_many.h"
 
 /** The format of a catalog index, its `format` member, as catalog.schema.json pins it. */
 #define RUNTIME_CATALOG_FORMAT 2
@@ -29,12 +31,17 @@ cJSON *runtime_catalog_sources(const cJSON *settings);
 /** catalog's merge: catalogs, [{source, catalog}], as {catalog, shadowed}, an earlier source winning an id. */
 cJSON *runtime_catalog_merge(const cJSON *catalogs, cJSON **refusal);
 
-/** One check: the source as catalog's sources answers it, the cache place, the time now, and the update interval. */
+/**
+ * One check: the source as catalog's sources answers it, the cache place, the time now, the update interval, what ends
+ * asking an https source from any thread, and what the call knows of the servers it asks, each of the two or NULL.
+ */
 typedef struct runtime_catalog_check_request {
     const cJSON *source;
     const char *cache;
     const char *now;
     double interval_hours;
+    download_cancel *stop;
+    runtime_failing_servers *servers;
 } runtime_catalog_check_request;
 
 /**

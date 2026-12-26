@@ -3,19 +3,22 @@
 
 #include "cJSON.h"
 #include "download/cancel.h"
+#include "fetch_many.h"
 #include "lock_wait.h"
 
 /**
  * Installs version of the catalog item id into cache for platform, answering {id, version, directory,
  * fetched, cached}. A refusal answers NULL with *refusal set to its {message, fix}; NULL with *refusal
  * NULL means memory ran out. A stop, NULL for none, may be stopped from any thread: what is being fetched then ends at
- * once, refused, and a version that was not complete before is left without the files fetched for it.
+ * once, refused, and a version that was not complete before is left without the files fetched for it. servers, or NULL, is
+ * what the call knows of the servers of its files.
  *
  * @implNote The catalog schema already refuses escaping ids and file keys; every destination is resolved
  * and checked again because cache.install takes any item, not only one catalog.read produced.
  */
 cJSON *runtime_cache_install_version(const char *cache, const char *id, const cJSON *item, const char *version,
-                                     const char *platform, download_cancel *stop, cJSON **refusal);
+                                     const char *platform, download_cancel *stop, runtime_failing_servers *servers,
+                                     cJSON **refusal);
 
 /**
  * Whether version of id is not installed for platform, or with the very files the catalog item lists: 0 with *refusal
@@ -34,7 +37,8 @@ typedef struct runtime_cache_installation runtime_cache_installation;
  */
 runtime_cache_installation *runtime_cache_store_version(const char *cache, const char *id, const cJSON *item,
                                                         const char *version, const char *platform,
-                                                        download_cancel *stop, cJSON **refusal);
+                                                        download_cancel *stop, runtime_failing_servers *servers,
+                                                        cJSON **refusal);
 
 /** {id, version, directory, fetched, cached}, owned by the installation. */
 const cJSON *runtime_cache_installation_answer(const runtime_cache_installation *installation);

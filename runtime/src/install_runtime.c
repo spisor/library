@@ -99,10 +99,12 @@ typedef struct runtime_layout {
     char *executable;
 } runtime_layout;
 
-/** One acquisition: the build chosen, the folder it is published to and the staging folder it is built in. */
+/**
+ * One acquisition: the build chosen, what the call knows of the `servers` of its files or NULL, the folder it is published to and the staging folder it is built in. */
 typedef struct acquisition {
     const char *version;
     runtime_build build;
+    runtime_failing_servers *servers;
     int zip;
     char *archive_name;
     char *versions;
@@ -288,7 +290,8 @@ static int fetched_archive(acquisition *runtime, cJSON **refusal) {
     argument.destination = runtime->staged.archive;
     argument.sha256 = runtime->build.sha256;
     argument.timeout_seconds = DOWNLOAD_SECONDS;
-    spisor_status status = runtime_fetch_stoppable(&argument, runtime->stop, &answer, &fetch_refusal);
+    spisor_status status = runtime_fetch_one_of_many(&argument, runtime->stop, runtime->servers, &answer,
+                                                     &fetch_refusal);
     *refusal = NULL;
     if (status == SPISOR_OUT_OF_MEMORY) {
         ran_out(runtime);
@@ -567,11 +570,12 @@ static cJSON *unpinned_refusal(const node_pin *pin, const char *message, const c
 }
 
 static cJSON *acquire_pinned(const node_pin *pin, const char *cache, const char *platform, download_cancel *stop,
-                             cJSON **refusal) {
+                             runtime_failing_servers *servers, cJSON **refusal) {
     acquisition runtime;
     memset(&runtime, 0, sizeof runtime);
     runtime.version = pin->pinned;
     runtime.stop = stop;
+    runtime.servers = servers;
     if (!build_for(pin, platform, &runtime.build)) {
         *refusal = unpinned_refusal(pin, " has no pinned build for ", platform);
         return NULL;
@@ -805,7 +809,7 @@ static cJSON *read_pin(const cJSON *set, const char *cache, node_pin *pin, int *
 }
 
 cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *platform, const cJSON *environment,
-                               download_cancel *stop, cJSON **refusal) {
+                               download_cancel *stop, runtime_failing_servers *servers, cJSON **refusal) {
     int this_machine = strcmp(platform, runtime_platform_key()) == 0;
     int out_of_memory = 0;
     node_pin pin;
@@ -820,7 +824,7 @@ cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *
         return NULL;
     }
     if (answer == NULL) {
-        answer = acquire_pinned(&pin, cache, platform, stop, refusal);
+        answer = acquire_pinned(&pin, cache, platform, stop, servers, refusal);
     }
     cJSON_Delete(pin.manifest);
     return answer;
@@ -845,7 +849,8 @@ int runtime_use_javascript(const char *cache, const cJSON *found, cJSON **refusa
 static cJSON *acquire_javascript(const char *cache, const char *platform, const cJSON *environment, cJSON **refusal) {
     int out_of_memory = 0;
     cJSON *set = runtime_read_active_set(cache, &out_of_memory);
-    cJSON *found = out_of_memory ? NULL : runtime_find_javascript(set, cache, platform, environment, NULL, refusal);
+    cJSON *found = out_of_memory ? NULL
+                                 : runtime_find_javascript(set, cache, platform, environment, NULL, NULL, refusal);
     cJSON_Delete(set);
     if (found != NULL && !runtime_use_javascript(cache, found, refusal)) {
         cJSON_Delete(found);

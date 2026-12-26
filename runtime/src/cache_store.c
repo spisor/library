@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "fetch_stoppable.h"
+#include "fetch_many.h"
 #include "refusal_json.h"
 #include "prepared_undo.h"
 #include "json_service.h"
@@ -42,14 +42,15 @@ static spisor_status holds(const char *destination, const file_reference *refere
 
 /** Fetches the reference into destination, its answer in `answer` and its refusal in `refusal`. */
 static spisor_status fetched(const char *destination, const file_reference *reference, download_cancel *stop,
-                             runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
+                             runtime_failing_servers *servers, runtime_fetch_get_answer *answer,
+                             spisor_refusal *refusal) {
     runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
     argument.url = reference->url;
     argument.destination = destination;
     argument.sha256 = reference->sha256;
     argument.limited = 1;
     argument.max_bytes = reference->size;
-    return runtime_fetch_stoppable(&argument, stop, answer, refusal);
+    return runtime_fetch_one_of_many(&argument, stop, servers, answer, refusal);
 }
 
 static cJSON *wrong_length(const file_reference *reference, uint64_t served) {
@@ -78,7 +79,7 @@ static runtime_cache_stored settle(spisor_status status, const runtime_fetch_get
 }
 
 runtime_cache_stored runtime_cache_store_file(const cJSON *reference, const char *destination, download_cancel *stop,
-                                              cJSON **refusal) {
+                                              runtime_failing_servers *servers, cJSON **refusal) {
     *refusal = NULL;
     file_reference read = reference_of(reference);
     spisor_status held = holds(destination, &read);
@@ -88,7 +89,7 @@ runtime_cache_stored runtime_cache_store_file(const cJSON *reference, const char
     const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
     runtime_fetch_get_answer answer = SPISOR_INIT(runtime_fetch_get_answer);
     spisor_refusal fetch_refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status = fetched(destination, &read, stop, &answer, &fetch_refusal);
+    spisor_status status = fetched(destination, &read, stop, servers, &answer, &fetch_refusal);
     runtime_cache_stored stored = settle(status, &answer, &fetch_refusal, destination, &read, refusal);
     fetch->release_answer(fetch->context, &answer);
     fetch->release_refusal(fetch->context, &fetch_refusal);

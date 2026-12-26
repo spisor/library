@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "directory_tree.h"
 #include "download/cancel.h"
+#include "fetch_many.h"
 
 /** One install: what it was given, the catalog it read, the set it prepares and the report it is filling. */
 typedef struct runtime_install_run {
@@ -14,6 +15,8 @@ typedef struct runtime_install_run {
     const cJSON *environment;
     const cJSON *choices;
     const char *platform;
+    /** What the run knows of the servers of its files, or NULL. */
+    runtime_failing_servers *servers;
     cJSON *catalog;
     cJSON *report;
     /** The command names the user approved taking from what holds them, an array of texts, or NULL for none. */

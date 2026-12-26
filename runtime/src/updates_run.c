@@ -20,6 +20,7 @@ typedef struct update_run {
     const char *cache;
     cJSON *places;
     const char *now;
+    runtime_failing_servers *servers;
     cJSON *summary;
 } update_run;
 
@@ -95,7 +96,8 @@ static cJSON *check_settings(const update_run *run, const cJSON *registration, c
 /** Checks the host id, with its settings; NULL with *refusal set when it refused, or when memory runs out. */
 static cJSON *checked(const update_run *run, const char *id, const cJSON *settings, cJSON **refusal) {
     runtime_updates_check_request request = {
-        {run->state, run->cache, id, runtime_platform_key()}, run->now, settings, NULL, NULL, NULL};
+        {run->state, run->cache, id, runtime_platform_key()}, run->now, settings, NULL, NULL, NULL,
+        run->servers};
     if (!runtime_is_plain_host_id(id)) {
         *refusal = runtime_refusal("the host id is not a plain file name", RUNTIME_PLAIN_HOST_ID_FIX);
         return NULL;
@@ -163,7 +165,8 @@ static cJSON *summary_of(void) {
 
 cJSON *runtime_updates_run(const char *portable, const char *state, const char *cache, const char *now,
                           cJSON **refusal) {
-    update_run run = {portable, state, cache, places_of(portable, state, cache), now, NULL};
+    runtime_failing_servers servers = {0};
+    update_run run = {portable, state, cache, places_of(portable, state, cache), now, &servers, NULL};
     *refusal = NULL;
     run.summary = run.places == NULL ? NULL : summary_of();
     cJSON *registrations = run.summary == NULL ? NULL : registrations_of(&run, refusal);

@@ -414,6 +414,16 @@ if(WIN32)
     target_link_libraries(install_by_id_test PRIVATE Ws2_32)
     add_dependencies(install_by_id_test runtime_launcher)
 endif()
+# It serves an https source from the loopback fixture through the catalog's request redirect, a test hook.
+set(runtime_failing_server_test_objects ${runtime_install_plain_http_test_objects})
+list(TRANSFORM runtime_failing_server_test_objects REPLACE "runtime_catalog_refresh>$"
+    "runtime_catalog_refresh_test_hooks>")
+runtime_test(failing_server_test TEST_HOOKS http_fixture.c ${runtime_failing_server_test_objects})
+target_include_directories(failing_server_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+if(WIN32)
+    target_link_libraries(failing_server_test PRIVATE Ws2_32)
+    add_dependencies(failing_server_test runtime_launcher)
+endif()
 target_compile_definitions(install_runtime_test PRIVATE RUNTIME_NODE_PROBE_PATH="$<TARGET_FILE:node_probe>")
 add_dependencies(install_runtime_test node_probe)
 
