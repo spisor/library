@@ -22,6 +22,14 @@ typedef struct runtime_changes_settling {
 } runtime_changes_settling;
 
 /**
+ * Whether nothing on the disk stands in the way of changes, a host's whole entry with root, writing nothing: 1, or 0
+ * with *refusal as runtime_changes_settle_start would set it, or NULL when memory ran out. What only shows in writing,
+ * a file that cannot be written or a full disk, is not found. The caller holds runtime_hosts_lock.
+ */
+int runtime_changes_settle_look(const char *state, const char *host, const char *root, const cJSON *changes,
+                                cJSON **refusal);
+
+/**
  * Applies every change and finds what only an earlier entry put beneath root, `sequences` then listing the changes
  * recorded now: 1, or 0 with the entry as it was and *refusal set, or NULL when memory ran out.
  */

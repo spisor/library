@@ -171,6 +171,37 @@ static inline changes_result changes_settle_call(const char *state, const char *
     return changes_settle_in_call(state, NULL, host, NULL, root, entry);
 }
 
+/** Looks whether the entry a test wrote as an array of changes could be settled for host in state, deleting it. */
+static inline changes_result changes_look_call(const char *state, const char *host, const char *root, cJSON *entry) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    size_t count = (size_t)cJSON_GetArraySize(entry);
+    changes_read *read = spisor_memory_allocate_zeroed(count + 1, sizeof *read);
+    runtime_settled_change *asked = spisor_memory_allocate_zeroed(count + 1, sizeof *asked);
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    changes_result result;
+    memset(&result, 0, sizeof result);
+    for (size_t index = 0; index < count; index++) {
+        changes_read_json(cJSON_GetArrayItem(entry, (int)index), &read[index]);
+        asked[index].change = &read[index].change;
+    }
+    argument.state = state;
+    argument.host = host;
+    argument.root = root;
+    argument.changes = asked;
+    argument.change_count = count;
+    result.status = changes->look(changes->context, &argument, &refusal);
+    changes_keep_refusal(&result, &refusal);
+    changes->release_refusal(changes->context, &refusal);
+    for (size_t index = 0; index < count; index++) {
+        changes_release_read(&read[index]);
+    }
+    spisor_memory_release(asked);
+    spisor_memory_release(read);
+    cJSON_Delete(entry);
+    return result;
+}
+
 /** Reverses every change of host in state. */
 static inline changes_result changes_reverse_call(const char *state, const char *host) {
     const runtime_changes_definition *changes = runtime_changes_definition_of();

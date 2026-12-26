@@ -117,16 +117,9 @@ static int register_host(spisor_program *program, const spisor_program_registrat
     return is_registered;
 }
 
-/** Makes the entry what asked says; 0 as spisor_program_register. */
-static int settle_entry(spisor_program *program, const spisor_program_registration *asked, cJSON *answer,
-                        cJSON **refusal) {
-    const runtime_changes_definition *changes = spisor_program_service(program, "changes", SERVICE_REVISION, refusal);
-    if (changes == NULL) {
-        return 0;
-    }
+static runtime_changes_settle_argument entry_argument(const spisor_program *program,
+                                                      const spisor_program_registration *asked) {
     runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
-    runtime_changes_settle_answer settled = SPISOR_INIT(runtime_changes_settle_answer);
-    spisor_refusal why = SPISOR_INIT(spisor_refusal);
     argument.state = program->state;
     argument.host = program->place.id;
     argument.root = asked->root;
@@ -134,6 +127,33 @@ static int settle_entry(spisor_program *program, const spisor_program_registrati
     argument.change_count = asked->change_count;
     argument.cache = program->cache;
     argument.version = program->place.version;
+    return argument;
+}
+
+/** Whether nothing stands in the way of the entry asked says, before anything is written; 0 as spisor_program_register. */
+static int may_settle(spisor_program *program, const spisor_program_registration *asked, cJSON **refusal) {
+    const runtime_changes_definition *changes = spisor_program_service(program, "changes", SERVICE_REVISION, refusal);
+    if (changes == NULL) {
+        return 0;
+    }
+    runtime_changes_settle_argument argument = entry_argument(program, asked);
+    spisor_refusal why = SPISOR_INIT(spisor_refusal);
+    int is_free = changes->look(changes->context, &argument, &why) == SPISOR_OK;
+    *refusal = runtime_refusal_of(&why);
+    changes->release_refusal(changes->context, &why);
+    return is_free;
+}
+
+/** Makes the entry what asked says; 0 as spisor_program_register. */
+static int settle_entry(spisor_program *program, const spisor_program_registration *asked, cJSON *answer,
+                        cJSON **refusal) {
+    const runtime_changes_definition *changes = spisor_program_service(program, "changes", SERVICE_REVISION, refusal);
+    if (changes == NULL) {
+        return 0;
+    }
+    runtime_changes_settle_argument argument = entry_argument(program, asked);
+    runtime_changes_settle_answer settled = SPISOR_INIT(runtime_changes_settle_answer);
+    spisor_refusal why = SPISOR_INIT(spisor_refusal);
     int is_settled = changes->settle(changes->context, &argument, &settled, &why) == SPISOR_OK &&
                      add_settled(answer, &settled);
     *refusal = runtime_refusal_of(&why);
@@ -181,12 +201,19 @@ char *spisor_program_find_home(spisor_program *program, const spisor_program_hom
     return home;
 }
 
+/**
+ * @implNote Only a first registration of an install looks first, being the one that is taken back when its entry is
+ * refused: every command would else register it and take it back until the user mended the file. Any other stays, so
+ * its program goes on.
+ */
 int spisor_program_register(spisor_program *program, const spisor_program_registration *registration, cJSON **answer,
                             cJSON **refusal) {
     cJSON *made = cJSON_CreateObject();
     int was_registered = program_is_registered(program, NULL);
     *refusal = NULL;
-    int is_registered = made != NULL && register_host(program, registration, made, refusal);
+    int is_first = program->is_registering && was_registered == 0;
+    int is_registered = made != NULL && (!is_first || may_settle(program, registration, refusal)) &&
+                        register_host(program, registration, made, refusal);
     program_reached("registered");
     int is_settled = is_registered && settle_entry(program, registration, made, refusal);
     program_reached("settled");

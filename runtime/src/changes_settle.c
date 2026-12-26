@@ -109,6 +109,38 @@ static int begin(runtime_changes_settling *settling, cJSON **refusal) {
     return outcome.answer == RUNTIME_CHANGES_UNNEEDED;
 }
 
+/** Whether a change of the entry before change makes the file that change needs there; -1 when memory runs out. */
+static int is_made_before(const cJSON *changes, const cJSON *change) {
+    const char *place = runtime_entry_place(change);
+    int is_named = 0;
+    for (const cJSON *earlier = changes->child; place != NULL && earlier != change; earlier = earlier->next) {
+        const char *there = runtime_entry_place(earlier);
+        is_named = is_named || (there != NULL && runtime_change_paths_equal(there, place));
+    }
+    runtime_entry_kind found = is_named ? runtime_probe_entry(place) : RUNTIME_ENTRY_OTHER;
+    return found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? -1 : found == RUNTIME_ENTRY_MISSING;
+}
+
+int runtime_changes_settle_look(const char *state, const char *host, const char *root, const cJSON *changes,
+                                cJSON **refusal) {
+    runtime_changes_outcome outcome = runtime_changes_look_at_kinds(state, host, changes, root);
+    *refusal = outcome.answer == RUNTIME_CHANGES_REFUSED ? runtime_refusal(outcome.reason, ANOTHER_KIND_FIX) : NULL;
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changes) {
+        if (outcome.answer != RUNTIME_CHANGES_UNNEEDED) {
+            return 0;
+        }
+        outcome = runtime_changes_look_at(state, host, change);
+        int is_made = outcome.answer == RUNTIME_CHANGES_REFUSED ? is_made_before(changes, change) : 0;
+        if (is_made > 0) {
+            outcome.answer = RUNTIME_CHANGES_UNNEEDED;
+        } else if (is_made == 0 && outcome.answer != RUNTIME_CHANGES_UNNEEDED) {
+            *refusal = refusal_of(&outcome, change);
+        }
+    }
+    return outcome.answer == RUNTIME_CHANGES_UNNEEDED;
+}
+
 int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **refusal) {
     *refusal = NULL;
     settling->journal.names_links = 1;

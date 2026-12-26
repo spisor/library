@@ -684,6 +684,7 @@ static void print_changes_layouts(void) {
     FIELD(runtime_changes_definition, release_refusal);
     FIELD(runtime_changes_definition, settle);
     FIELD(runtime_changes_definition, release_settle_answer);
+    FIELD(runtime_changes_definition, look);
     SIZE(runtime_changes_definition);
 }
 
