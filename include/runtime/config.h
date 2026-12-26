@@ -86,7 +86,7 @@ typedef struct runtime_config_get_argument {
  * What a set answers: for a secret setting `secret` 1 and no previous value, so a secret never leaves through it;
  * otherwise the merged value the key held before the write, of kind NONE when it held none; and when its size reaches
  * it the `note` the user is told of what was saved, NULL for none, as config's `note` words it, of the value the
- * layer written now holds. First shape ends at `storage`.
+ * layer written now holds, and that the note a remembered setting keeps could not be written. First shape ends at `storage`.
  */
 typedef struct runtime_config_set_answer {
     uint32_t size;
