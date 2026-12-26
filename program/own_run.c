@@ -49,7 +49,7 @@ int program_start_run(spisor_program *program, cJSON **refusal) {
     }
     spisor_release_prepared_path(&removal);
     runtime_condition_init(&run->wake);
-    run->is_stamped = runtime_thread_start(&run->thread, stamp_until_over, program);
+    run->is_stamped = runtime_thread_start_beside_signals(&run->thread, stamp_until_over, program);
     if (!run->is_stamped) {
         runtime_condition_destroy(&run->wake);
         *refusal = runtime_refusal("the system starts no further thread for this program", "close some programs, then "
