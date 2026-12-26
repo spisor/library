@@ -1445,8 +1445,8 @@ runs inside its application. It asks for the commands, each of which starts the 
 enables the plugins, and takes over the names the user agreed to give up. A program an update overtook is refused with
 "start it again": the version is compared under the registry lock at every write, of the references, the registration,
 each command and the entry, so an older program writes nothing over what a newer one wrote. Folders that hold no such
-host are refused too, and so is a call without folders from a program that lies in the bundle of the native host it
-registers.
+host are refused too, and so is a call without folders, of `register_host` or `settle`, from a program that lies in
+the bundle of the native host it is for.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into

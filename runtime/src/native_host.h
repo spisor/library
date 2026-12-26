@@ -33,10 +33,10 @@ int runtime_is_native_host(const char *file, const cJSON *manifest, cJSON **refu
 int runtime_is_native_host_installed(const char *cache, const char *id, const char *version, int *out_of_memory);
 
 /**
- * Whether this process runs the program of the native host id, by the host.json of the bundle its executable lies in; 0
- * with *out_of_memory set when memory runs out.
+ * Whether a call for the host id may name no folders of an install: not from the program of that native host, which the
+ * host.json of the bundle its executable lies in tells. 0 with *refusal set, or with it NULL when memory runs out.
  */
-int runtime_runs_native_host(const char *id, int *out_of_memory);
+int runtime_may_name_no_folders(const char *id, cJSON **refusal);
 
 /**
  * The host.json of the native host id installed at version in cache, checked; NULL with *refusal set, or with it NULL

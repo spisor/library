@@ -12,6 +12,7 @@
 #include "registry.h"
 #include "unfinished.h"
 #include "json_service.h"
+#include "native_host.h"
 #include "spisor/json_value.h"
 #include "paths.h"
 #include "json_members.h"
@@ -342,9 +343,10 @@ static int is_registered(const runtime_changes_settle_argument *argument, cJSON 
 
 /** Whether nobody replaced the version that calls, so that it writes over nothing newer than itself. */
 static int may_write(const runtime_changes_settle_argument *argument, cJSON **refusal) {
-    return argument->cache == NULL ||
-           (runtime_is_version_in_use(argument->cache, argument->host, argument->version, refusal) &&
-            is_registered(argument, refusal));
+    return argument->cache == NULL
+               ? runtime_may_name_no_folders(argument->host, refusal)
+               : runtime_is_version_in_use(argument->cache, argument->host, argument->version, refusal) &&
+                     is_registered(argument, refusal);
 }
 
 static int finish_registration(const runtime_changes_settle_argument *argument, cJSON **refusal) {

@@ -191,7 +191,7 @@ target_compile_definitions(runtime_catalog_refresh_test_hooks PRIVATE SPISOR_CAT
 spisor_strict_warnings(runtime_catalog_refresh_test_hooks)
 set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/unfinished.c src/boot_hint.c
+set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/native_host.c src/unfinished.c src/boot_hint.c
     src/boot_restore.c src/boot_stub.c src/cache.c src/cache_damaged.c
     src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
@@ -236,7 +236,7 @@ set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON 
 spisor_strict_warnings(runtime_processes)
 
 set(runtime_hosts_sources src/application_home.c src/application_provenance.c src/followed_entry.c
-    src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c src/native_host.c
+    src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c
     src/overtaken_commands.c
     src/loader_definition.c src/loader_standard.c src/loader_application_facts.c src/entry_template.c src/on_path.c
     src/lists_definition.c)

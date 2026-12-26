@@ -25,8 +25,6 @@
     "making them would find no provider"
 #define UNCARRIED_FIX "run the layer with its language-host program, which weivel.host's start hands them"
 #define HEADER "the hosts header"
-#define FOLDERLESS_MESSAGE "this program belongs to an install, and the call names none of its folders"
-#define FOLDERLESS_FIX "pass the portable, state and cache folders register was started with"
 #define REGISTER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_register_argument, cache)
 #define REGISTER_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_install_register_loader_answer, storage)
 #define REMOVE_SHAPE SPISOR_SHAPE_THROUGH(runtime_registry_forget_argument, id)
@@ -108,14 +106,6 @@ static int are_commands(const runtime_hosts_command *commands, size_t count) {
 /** Whether an install handed the host its folders: one says so already, and then both have to be there. */
 static int is_installed(const runtime_hosts_register_argument *argument) {
     return argument->portable != NULL || argument->cache != NULL;
-}
-
-/** Whether the caller is no program an install stored, whose host.json says so; 0 with *refusal, or NULL for memory. */
-static int may_come_without_folders(const runtime_hosts_register_argument *argument, cJSON **refusal) {
-    int out_of_memory = 0;
-    int is_native = runtime_runs_native_host(argument->registration->id, &out_of_memory);
-    *refusal = is_native ? runtime_refusal(FOLDERLESS_MESSAGE, FOLDERLESS_FIX) : NULL;
-    return !is_native && !out_of_memory;
 }
 
 static spisor_status check_register(const runtime_hosts_register_argument *argument, spisor_refusal *refusal) {
@@ -211,7 +201,7 @@ static spisor_status register_host(void *context, const runtime_hosts_register_a
         .identity = cJSON_GetObjectItemCaseSensitive(call, "identity"),
         .provenance = cJSON_GetObjectItemCaseSensitive(call, "provenance"),
         .environment = cJSON_GetObjectItemCaseSensitive(call, "environment")};
-    if (!is_installed(argument) && !may_come_without_folders(argument, &operation_refusal)) {
+    if (!is_installed(argument) && !runtime_may_name_no_folders(argument->registration->id, &operation_refusal)) {
         cJSON_Delete(call);
         return runtime_refuse_json(refusal, operation_refusal);
     }

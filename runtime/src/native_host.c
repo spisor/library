@@ -244,6 +244,9 @@ int runtime_is_native_host_installed(const char *cache, const char *id, const ch
     return is_native;
 }
 
+#define FOLDERLESS_MESSAGE "this program belongs to an install, and the call names none of its folders"
+#define FOLDERLESS_FIX "pass the portable, state and cache folders register was started with"
+
 /** The host.json of the bundle this executable lies in at <bundle>/<platform>/<program>, freed. */
 static cJSON *own_manifest(int *out_of_memory) {
     char *executable = spisor_own_executable();
@@ -256,12 +259,14 @@ static cJSON *own_manifest(int *out_of_memory) {
     return manifest;
 }
 
-int runtime_runs_native_host(const char *id, int *out_of_memory) {
-    cJSON *manifest = own_manifest(out_of_memory);
+int runtime_may_name_no_folders(const char *id, cJSON **refusal) {
+    int out_of_memory = 0;
+    cJSON *manifest = own_manifest(&out_of_memory);
     const char *own_id = runtime_json_text(manifest, "id");
-    int runs = own_id != NULL && strcmp(own_id, id) == 0 && runtime_describes_native_host(manifest);
+    int is_native = own_id != NULL && strcmp(own_id, id) == 0 && runtime_describes_native_host(manifest);
+    *refusal = is_native ? runtime_refusal(FOLDERLESS_MESSAGE, FOLDERLESS_FIX) : NULL;
     cJSON_Delete(manifest);
-    return runs;
+    return !is_native && !out_of_memory;
 }
 
 cJSON *runtime_native_host(const char *cache, const char *id, const char *version, cJSON **refusal) {
