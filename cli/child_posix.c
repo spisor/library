@@ -19,11 +19,12 @@
 #include "allocation.h"
 #include "argument_vector.h"
 #include "cli/refusal.h"
+#include "cli/terminal_state.h"
 #include "monotonic_clock.h"
 
 extern char **environ;
 
-#define TAKEN_SIGNALS 4
+#define TAKEN_SIGNALS 5
 
 static volatile sig_atomic_t running_child = 0;
 static volatile sig_atomic_t terminate_pending = 0;
@@ -45,6 +46,9 @@ static int is_on_waiting_thread(int signal_number) {
     return is_on_it;
 }
 
+/** Whether this process was told to go on since its child was last looked at. */
+static volatile sig_atomic_t was_continued = 0;
+
 static void pass_terminate_on(int signal_number) {
     if (!is_on_waiting_thread(signal_number)) {
         return;
@@ -64,27 +68,42 @@ static void hold_on(int signal_number) {
     (void)signal_number;
 }
 
-/** @implNote SIGCHLD is among them only so that a child's end wakes the wait for it. */
-static const int taken_signals[TAKEN_SIGNALS] = {SIGINT, SIGHUP, SIGTERM, SIGCHLD};
-
-static void (*handler_of(int signal_number))(int) {
-    return signal_number == SIGTERM ? pass_terminate_on : signal_number == SIGCHLD ? wake_the_wait : hold_on;
+/**
+ * @implNote On whichever thread it runs, and never handed to the waiting one as the others are: a SIGCONT that is sent
+ * takes back every stop still on its way, a Ctrl+Z pressed since among them.
+ */
+static void note_continued(int signal_number) {
+    (void)signal_number;
+    was_continued = 1;
 }
+
+/** A signal this process takes while its child runs, and what it does then. */
+typedef struct taken_signal {
+    int number;
+    void (*handler)(int signal_number);
+} taken_signal;
+
+/** @implNote SIGCHLD is among them only so that a child's end or stop wakes the wait for it. */
+static const taken_signal taken_signals[TAKEN_SIGNALS] = {{SIGINT, hold_on},
+                                                          {SIGHUP, hold_on},
+                                                          {SIGTERM, pass_terminate_on},
+                                                          {SIGCHLD, wake_the_wait},
+                                                          {SIGCONT, note_continued}};
 
 /** The handlers this process runs while its child does; the ones it had are kept in previous. */
 static void take_signals(struct sigaction previous[TAKEN_SIGNALS]) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
         struct sigaction action;
         memset(&action, 0, sizeof action);
-        action.sa_handler = handler_of(taken_signals[index]);
+        action.sa_handler = taken_signals[index].handler;
         sigemptyset(&action.sa_mask);
-        sigaction(taken_signals[index], &action, &previous[index]);
+        sigaction(taken_signals[index].number, &action, &previous[index]);
     }
 }
 
 static void restore_signals(const struct sigaction previous[TAKEN_SIGNALS]) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
-        sigaction(taken_signals[index], &previous[index], NULL);
+        sigaction(taken_signals[index].number, &previous[index], NULL);
     }
 }
 
@@ -98,8 +117,8 @@ static void pause_briefly(void) {
 }
 
 /**
- * Looks once whether child ended, answering as waitpid does, and when it has not and waits is set, awaits a signal, a
- * child's end among them though the caller holds that back.
+ * Looks once whether child ended or stopped, answering as waitpid does, and when neither and waits is set, awaits a
+ * signal, a child's end and stop among them though the caller holds that back.
  *
  * @implNote Once reaped, child's id is any process's, so a SIGTERM is passed on to it only while it is not: held back
  * from before the look until running_child is cleared.
@@ -110,13 +129,17 @@ static pid_t reap(pid_t child, int waits, int *status) {
     sigemptyset(&held);
     sigaddset(&held, SIGTERM);
     sigaddset(&held, SIGCHLD);
+    sigaddset(&held, SIGCONT);
     pthread_sigmask(SIG_BLOCK, &held, &before);
-    pid_t waited = waitpid(child, status, WNOHANG);
+    pid_t waited = waitpid(child, status, WNOHANG | WUNTRACED);
+    int is_gone = waited > 0 ? !WIFSTOPPED(*status) : waited < 0 && errno != EINTR;
+    was_continued = waited == 0 ? 0 : was_continued;
     if (waited == 0 && waits) {
         sigset_t awaited = before;
         sigdelset(&awaited, SIGCHLD);
+        sigdelset(&awaited, SIGCONT);
         sigsuspend(&awaited);
-    } else if (waited != 0 && (waited > 0 || errno != EINTR)) {
+    } else if (is_gone) {
         running_child = 0;
     }
     int error = errno;
@@ -125,14 +148,35 @@ static pid_t reap(pid_t child, int waits, int *status) {
     return waited;
 }
 
-/** Waits for child, ticking watch every interval while it runs; its exit code. */
-static int wait_for(pid_t child, const cli_child_watch *watch) {
+/**
+ * Stops this process and all else in its group as its child has stopped, so the shell has its prompt, and has the child
+ * go on with it.
+ *
+ * @implNote A child that stopped the whole group stopped this process as well, which then looks at it only after both
+ * were told to go on, and may do so before the child does: that stop is over, and is not made a second time. SIGTSTP
+ * rather than SIGSTOP, since the system drops it where no shell is there to have the group go on.
+ */
+static void stop_with(pid_t child) {
+    if (!was_continued) {
+        kill(0, SIGTSTP);
+    }
+    if (was_continued) {
+        was_continued = 0;
+        kill(child, SIGCONT);
+    }
+}
+
+/** Waits for child, ticking watch every interval while it runs; its exit code, *was_killed 1 when a signal ended it. */
+static int wait_for(pid_t child, const cli_child_watch *watch, int *was_killed) {
     int ticking = watch != NULL && watch->tick != NULL;
     double ticked = spisor_monotonic_milliseconds();
     int status = 0;
     for (;;) {
         pid_t waited = reap(child, !ticking, &status);
-        if (waited == child) {
+        if (waited == child && WIFSTOPPED(status)) {
+            stop_with(child);
+        } else if (waited == child) {
+            *was_killed = WIFSIGNALED(status);
             return exit_code_of(status);
         }
         if (waited < 0 && errno != EINTR) {
@@ -176,8 +220,11 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
         return 0;
     }
     struct sigaction previous[TAKEN_SIGNALS];
+    cli_terminal_state *terminal = cli_keep_terminal();
+    int was_killed = 0;
     terminate_pending = 0;
     waiting = pthread_self();
+    was_continued = 0;
     take_signals(previous);
     pid_t child = 0;
     int error = spawn(&child, executable, list, variables, input);
@@ -189,14 +236,23 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
     } else {
         running_child = (sig_atomic_t)child;
         if (terminate_pending) {
+            terminate_pending = 0;
             kill(child, SIGTERM);
         }
         if (watch != NULL && watch->started != NULL) {
             watch->started((double)child, watch->context);
         }
-        *exit_code = wait_for(child, watch);
+        *exit_code = wait_for(child, watch, &was_killed);
+    }
+    if (was_killed) {
+        cli_restore_terminal(terminal);
+    } else {
+        cli_leave_terminal(terminal);
     }
     restore_signals(previous);
+    if (terminate_pending) {
+        raise(SIGTERM);
+    }
     return ran;
 }
 

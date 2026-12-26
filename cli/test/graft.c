@@ -1,0 +1,193 @@
+#if !defined(_WIN32)
+#define _XOPEN_SOURCE 700
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#include <process.h>
+#include <windows.h>
+#define current_folder _getcwd
+#else
+#include <signal.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+#define current_folder getcwd
+#endif
+
+/** @file The invented program the command line library's tests start: its first argument says what it does. */
+
+#define OUTLIVES_AFTER_SECONDS 6
+
+static void sleep_seconds(int seconds) {
+#if defined(_WIN32)
+    Sleep((DWORD)seconds * 1000);
+#else
+    struct timespec left = {seconds, 0};
+    while (nanosleep(&left, &left) != 0) {
+    }
+#endif
+}
+
+static int write_mark(const char *folder, const char *name) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *mark = fopen(path, "wb");
+    return mark == NULL || fclose(mark) != 0;
+}
+
+/** Starts this program again, which outlives in folder, and goes on. */
+static int start_outliving(const char *program, char *folder) {
+#if defined(_WIN32)
+    char quoted[4096];
+    snprintf(quoted, sizeof quoted, "\"%s\"", folder);
+    return _spawnl(_P_NOWAIT, program, program, "outlive", quoted, (char *)NULL) == -1;
+#else
+    pid_t child = fork();
+    if (child == 0) {
+        execl(program, program, "outlive", folder, (char *)NULL);
+        _exit(127);
+    }
+    return child < 0;
+#endif
+}
+
+static int outlive(const char *folder) {
+    if (write_mark(folder, "started") != 0) {
+        return 1;
+    }
+    sleep_seconds(OUTLIVES_AFTER_SECONDS);
+    return write_mark(folder, "outlived");
+}
+
+static int flood(size_t bytes) {
+    for (size_t index = 0; index < bytes; index++) {
+        fputc('a', stdout);
+        fputc('b', stderr);
+    }
+    return 0;
+}
+
+static int count_input(void) {
+    int count = 0;
+    while (fgetc(stdin) != EOF) {
+        count++;
+    }
+    printf("%d", count);
+    return 0;
+}
+
+static int name_folder(void) {
+    char folder[4096];
+    fputs(current_folder(folder, sizeof folder) == NULL ? "(none)" : folder, stdout);
+    return 0;
+}
+
+#if defined(_WIN32)
+
+static int name_window(void) {
+    fputs(GetConsoleWindow() == NULL ? "none" : "a window", stdout);
+    return 0;
+}
+
+static int run_of_the_system(int count, char **arguments) {
+    return count == 2 && strcmp(arguments[1], "window") == 0 ? name_window() : 2;
+}
+
+#else
+
+static void draw(void) {
+    struct termios settings;
+    if (tcgetattr(STDIN_FILENO, &settings) == 0) {
+        settings.c_lflag &= ~(tcflag_t)(ECHO | ICANON | ISIG | IEXTEN);
+        settings.c_iflag &= ~(tcflag_t)(ICRNL | IXON);
+        tcsetattr(STDIN_FILENO, TCSANOW, &settings);
+    }
+    fputs("\033[?1049h\033[?1003h", stdout);
+    fflush(stdout);
+}
+
+/** Stops process, this one or with 0 its group, and says so once told to go on. */
+static int stop_and_go_on(pid_t process) {
+    kill(process, SIGTSTP);
+    puts("went-on");
+    return 7;
+}
+
+static int run_of_the_system(int count, char **arguments) {
+    const char *word = count == 2 ? arguments[1] : "";
+    if (strcmp(word, "stop-alone") == 0) {
+        return stop_and_go_on(getpid());
+    }
+    if (strcmp(word, "stop-all") == 0) {
+        return stop_and_go_on(0);
+    }
+    if (strcmp(word, "draw") == 0 || strcmp(word, "draw-and-die") == 0) {
+        draw();
+        return strcmp(word, "draw") == 0 ? 0 : raise(SIGKILL);
+    }
+    return 2;
+}
+
+#endif
+
+static int run(int count, char **arguments) {
+    const char *word = count > 1 ? arguments[1] : "";
+    if (strcmp(word, "say") == 0 && count == 5) {
+        fputs(arguments[2], stdout);
+        fputs(arguments[3], stderr);
+        return atoi(arguments[4]);
+    }
+    if (strcmp(word, "outlive") == 0 && count == 3) {
+        return outlive(arguments[2]);
+    }
+    if (strcmp(word, "leave") == 0 && count == 3) {
+        return start_outliving(arguments[0], arguments[2]);
+    }
+    if (strcmp(word, "stay") == 0 && count == 3) {
+        int failed = start_outliving(arguments[0], arguments[2]);
+        sleep_seconds(60);
+        return failed;
+    }
+    if (strcmp(word, "flood") == 0 && count == 3) {
+        return flood((size_t)atoi(arguments[2]));
+    }
+    if (strcmp(word, "count-input") == 0) {
+        return count_input();
+    }
+    return strcmp(word, "name-folder") == 0 ? name_folder() : run_of_the_system(count, arguments);
+}
+
+#if defined(_WIN32)
+
+#define MOST_ARGUMENTS 8
+
+int wmain(int count, wchar_t **wide) {
+    static char texts[MOST_ARGUMENTS][4096];
+    char *arguments[MOST_ARGUMENTS];
+    count = count > MOST_ARGUMENTS ? MOST_ARGUMENTS : count;
+    for (int index = 0; index < count; index++) {
+        arguments[index] = texts[index];
+        WideCharToMultiByte(CP_UTF8, 0, wide[index], -1, texts[index], sizeof texts[index], NULL, NULL);
+    }
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+    return run(count, arguments);
+}
+
+#else
+
+int main(int count, char **arguments) {
+    return run(count, arguments);
+}
+
+#endif
