@@ -44,6 +44,20 @@ int runtime_fetch_is_passing(const download_answer *answer) {
     }
 }
 
+int runtime_fetch_is_lasting_answer(const download_answer *answer) {
+    switch (answer->outcome) {
+    case DOWNLOAD_RECEIVED:
+    case DOWNLOAD_NOT_MODIFIED:
+    case DOWNLOAD_TOO_LARGE:
+    case DOWNLOAD_HASH_MISMATCH:
+        return 1;
+    case DOWNLOAD_STATUS:
+        return !is_passing_status(answer->status);
+    default:
+        return 0;
+    }
+}
+
 /** The days from 1970-01-01 to a day of the Gregorian calendar, its month counted from 1. */
 static double days_since_1970(int year, int month, int day) {
     int years = month <= 2 ? year - 1 : year;
