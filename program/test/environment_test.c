@@ -1,4 +1,10 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "program/environment.h"
+
+#include <stdlib.h>
 
 #include "allocation_failure.h"
 #include "check.h"
@@ -22,6 +28,18 @@
 #endif
 
 #define USER ROOT "users/maria"
+
+#define OWN_VARIABLE "SPISOR_ENVIRONMENT_TEST"
+/** Above every allocation of one call, of which reading the environment of a build machine takes hundreds. */
+#define MOST_ATTEMPTS 10000
+
+static void set_own_variable(const char *value) {
+#if defined(_WIN32)
+    CHECK(_putenv_s(OWN_VARIABLE, value) == 0);
+#else
+    CHECK(setenv(OWN_VARIABLE, value, 1) == 0);
+#endif
+}
 
 /** The environment of pairs, a name and its value in turn, ended by NULL. */
 static cJSON *environment_of(const char *const *pairs) {
@@ -180,6 +198,28 @@ static int refusal_answers(void) {
     return is_answered;
 }
 
+static void a_program_reads_its_own_environment_as_a_copy(void) {
+    set_own_variable("first");
+    cJSON *environment = spisor_program_own_environment();
+    check_text(spisor_program_variable(environment, OWN_VARIABLE), "first", "what the process has");
+    CHECK(spisor_program_set_variable(environment, OWN_VARIABLE, "changed"));
+    cJSON *again = spisor_program_own_environment();
+    check_text(spisor_program_variable(again, OWN_VARIABLE), "first", "the process after its copy was changed");
+    set_own_variable("second");
+    cJSON *later = spisor_program_own_environment();
+    check_text(spisor_program_variable(later, OWN_VARIABLE), "second", "what the process has by then");
+    cJSON_Delete(later);
+    cJSON_Delete(again);
+    cJSON_Delete(environment);
+}
+
+static int own_environment_answers(void) {
+    cJSON *environment = spisor_program_own_environment();
+    int is_read = environment != NULL;
+    cJSON_Delete(environment);
+    return is_read;
+}
+
 static int setting_answers(void) {
     int is_set = spisor_program_set_variable(failing_environment, "CHANGED", "new");
     check_text(spisor_program_variable(failing_environment, "CHANGED"), is_set ? "new" : "old", "all or nothing");
@@ -188,17 +228,17 @@ static int setting_answers(void) {
 }
 
 static void fail_each_allocation(allocation_failure_mode mode) {
-    static const failing_call CALLS[] = {home_answers, refusal_answers, setting_answers};
+    static const failing_call CALLS[] = {home_answers, refusal_answers, setting_answers, own_environment_answers};
     for (size_t index = 0; index < sizeof CALLS / sizeof *CALLS; index++) {
         const char *pairs[] = {"CHANGED", "old", "RELATIVE", "here", USER_VARIABLE, USER, NULL};
         uint64_t attempt = 1;
         failing_environment = environment_of(pairs);
-        for (int is_done = 0; !is_done && attempt < 1000; attempt++) {
+        for (int is_done = 0; !is_done && attempt < MOST_ATTEMPTS; attempt++) {
             fail_allocation(mode, attempt);
             is_done = CALLS[index]();
             fail_allocation(mode, 0);
         }
-        if (attempt <= 2 || attempt >= 1000) {
+        if (attempt <= 2 || attempt >= MOST_ATTEMPTS) {
             fprintf(stderr, "call %d%s: %d attempts\n", (int)index, allocation_failure_mode_name(mode), (int)attempt);
             check_failures++;
         }
@@ -214,6 +254,7 @@ int main(void) {
     a_variable_is_found_and_replaced_as_the_system_does();
     a_service_takes_every_variable();
     an_entry_is_told_what_lies_in_the_cache();
+    a_program_reads_its_own_environment_as_a_copy();
     in_every_failure_mode(fail_each_allocation);
     return check_summary("environment_test");
 }
