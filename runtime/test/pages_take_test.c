@@ -26,12 +26,16 @@
 
 #define WIDER_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"any\",\"why\":\"to ask all\"}]"
 #define OTHER_HASH "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+/** The argument that has this very test do nothing but stand there, as another program. */
+#define STANDS_STILL "stands-still"
 #define STALLED_MILLISECONDS 60000u
 #define STOPPED_WITHIN_MILLISECONDS 2000.0
 /** Longer than the five seconds waited once and shorter than twice as long. */
 #define CLOSED_WITHIN_MILLISECONDS 8000.0
 /** The five seconds a page waits for its locks, and what the rest of the work takes on a busy machine. */
 #define GIVEN_UP_WITHIN_MILLISECONDS 15000.0
+
+static const char *itself;
 
 /** Lists the plugin id, not installed, at version and wanting access, served from the scratch folder, for an install to extend. */
 static void offer(const char *id, const char *version, const char *access) {
@@ -457,6 +461,28 @@ static spisor_lock *hold_the_registry(void) {
     return held;
 }
 
+/** Holds the settings' lock with a note that pid, which started at started, does. */
+static spisor_lock *hold_the_settings_noted(long pid, double started) {
+    char note[64];
+    int length = snprintf(note, sizeof note, " %ld %.0f\n", pid, started);
+    char *path = runtime_joined(application_home, "config/.settings.lock");
+    CHECK(spisor_replace_file(path, (const uint8_t *)note, (size_t)length) == SPISOR_OK);
+    spisor_memory_release(path);
+    return hold_the_settings();
+}
+
+static child_process standing;
+
+/** As a program of another process does that says so. */
+static spisor_lock *hold_the_settings_for_another(void) {
+    return hold_the_settings_noted(standing.pid, runtime_process_start((double)standing.pid));
+}
+
+/** As one did that ended without letting go, whose id this very process has by now. */
+static spisor_lock *hold_the_settings_with_an_old_note(void) {
+    return hold_the_settings_noted((long)current_process_id(), 1);
+}
+
 /** Has the page book choose yes, until the install stands before a lock held by the test. */
 static void say_yes_and_wait_for_the_lock(pages_world *world) {
     char *marker = runtime_joined(cache, "bundles/" OFFERED "/1.2.0/.stored.json");
@@ -554,9 +580,18 @@ static void gives_up_on_a_lock(const char *label, spisor_lock *(*hold)(void), co
 
 static void gives_up_on_a_lock_that_is_not_let_go(void) {
     char holder[200];
-    snprintf(holder, sizeof holder, "is locked by pages_take_test (process %ld)", (long)current_process_id());
+    const char *arguments[] = {STANDS_STILL};
+    standing = start_child(itself, arguments, 1, 0, NULL);
+    CHECK(standing.pid > 0);
+    snprintf(holder, sizeof holder, "is locked by pages_take_test (process %ld); wait until it is done or close it",
+             standing.pid);
     gives_up_on_a_lock("take-settings-held", hold_the_settings, "is locked by another program");
-    gives_up_on_a_lock("take-registry-held", hold_the_registry, holder);
+    gives_up_on_a_lock("take-settings-other", hold_the_settings_for_another, holder);
+    gives_up_on_a_lock("take-settings-old-note", hold_the_settings_with_an_old_note, "is locked by another program");
+    kill_child(&standing);
+    release_child(&standing);
+    gives_up_on_a_lock("take-registry-held", hold_the_registry,
+                       "is in use by this program itself, by something else it does; try again in a moment");
 }
 
 static void switches_nothing_on_when_a_newer_version_came_during_the_wait(void) {
@@ -798,7 +833,12 @@ static void says_why_a_plugin_could_not_be_fetched(void) {
     close_world(&world);
 }
 
-int main(void) {
+int main(int count, char **arguments) {
+    if (count == 2 && strcmp(arguments[1], STANDS_STILL) == 0) {
+        runtime_pause_milliseconds(120000);
+        return 0;
+    }
+    itself = arguments[0];
     asks_what_a_plugin_on_offer_may_access_before_it_is_installed();
     installs_the_version_that_was_shown_and_not_a_newer_one();
     switches_nothing_on_when_a_newer_version_would_run();

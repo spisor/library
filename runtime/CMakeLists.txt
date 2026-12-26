@@ -1,7 +1,7 @@
 set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c src/remembered_settings.c src/log.c src/places.c src/user_home.c
     src/secret_file.c src/secrets.c src/directory_tree.c src/registry.c src/change_kinds.c src/path_comparison.c src/same_place.c
     src/changes.c
-    src/hosts_lock.c src/hosts_lock_wait.c src/lock_wait.c src/process_name.c src/install.c src/json_span.c src/json_style.c src/json_edit.c src/json_key_change.c
+    src/hosts_lock.c src/hosts_lock_wait.c src/lock_wait.c src/process_alive.c src/process_name.c src/install.c src/json_span.c src/json_style.c src/json_edit.c src/json_key_change.c
     src/sha256_file.c src/file_stream.c src/identity_id.c src/install_warnings.c src/import_name.c src/json_service.c src/catalog_answer.c src/marketplace_check.c
     src/definition_support.c src/answer_storage.c src/paths_definition.c src/places_definition.c
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
@@ -196,7 +196,6 @@ set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
     src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
-    src/process_alive.c
     src/run_records.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
     src/alive_stamp.c src/definition_host_target.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
