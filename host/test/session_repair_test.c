@@ -56,6 +56,8 @@
 #define HUNG_ALLOWANCE 15000
 /** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
 #define UNHEARD_MILLISECONDS 9000
+/** The pauses before the third and the fourth start of a layer, 2 and 8 seconds, hurried. */
+#define PAUSES_MILLISECONDS 4000
 /** Longer than windows take to end a front door they do not hear, from when it was ready. */
 #define SERVES_CHECKING_MILLISECONDS (UNHEARD_MILLISECONDS + 6000)
 /** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
@@ -2586,9 +2588,13 @@ static void a_program_taken_away_while_a_window_is_open_is_named(void) {
     window only;
     install_session_world(&world, "taken-meanwhile");
     open_window(&world, &only, "one");
+    double since = runtime_now_milliseconds();
     kill_pid(layer_pid(&world, PROVIDER_IDENTITY));
     take_program(&world, 0, PROGRAM_FORBIDDEN);
     CHECK(awaits_told(&only, GIVEN_UP, CRASHING_MILLISECONDS));
+    double took = runtime_now_milliseconds() - since;
+    printf("taken-meanwhile: given up after %.0f ms\n", took);
+    CHECK(took >= PAUSES_MILLISECONDS);
     expect_unstartable_named(&only, PROVIDER);
     CHECK(is_reachable());
     give_program_back(&world, 0, PROGRAM_FORBIDDEN);

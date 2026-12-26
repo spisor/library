@@ -211,53 +211,63 @@ static int set_away(const launch_session *session, cJSON *wire, const cJSON *lay
     return set;
 }
 
-/** Has layer started again once pause milliseconds are over, at an endpoint of its own when it had one. */
-static int start_again(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
-                       double pause, const char *why, cJSON **refusal) {
+/** Has layer started again once milliseconds are over, at an endpoint of its own when it had one. */
+static int start_again_after_milliseconds(const launch_session *session, cJSON *wire, const cJSON *layer,
+                                          const runtime_layer_look *look, double milliseconds, const char *why,
+                                          cJSON **refusal) {
     runtime_session_place place = host_session_place(session);
     int listens = runtime_layer_endpoint(wire, language_of(layer)) != NULL;
     char *endpoint = listens ? runtime_name_endpoint(&place, refusal) : NULL;
     char *text = host_absence_text(session, ABSENT_FOR_NOW, language_of(layer), look->record, why);
     int set = (!listens || endpoint != NULL) && text != NULL &&
               runtime_set_layer_again(wire, language_of(layer), endpoint, text,
-                                      runtime_clock_milliseconds() + host_wait_of(pause)) &&
+                                      runtime_clock_milliseconds() + host_wait_of(milliseconds)) &&
               keep_why(wire, language_of(layer), look, why);
     spisor_memory_release(text);
     spisor_memory_release(endpoint);
     return set;
 }
 
+/** The same once the pause is over that so many ends of layer call for. */
+static int start_again(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
+                       int ends, const char *why, cJSON **refusal) {
+    return start_again_after_milliseconds(session, wire, layer, look, runtime_repair_pause(ends), why, refusal);
+}
+
 /**
- * @implNote The record goes on naming the ended run's endpoint, as those that imported from it do, so what stands there
- * goes now.
+ * Removes what the ended run of layer left where the session has it listen.
+ *
+ * @implNote The record goes on naming that endpoint, as those that imported from it do, so nobody else would.
  */
+static void remove_socket(const cJSON *wire, const cJSON *layer) {
+    const char *endpoint = session_endpoint(wire, language_of(layer));
+    if (endpoint != NULL) {
+        runtime_remove_endpoint(endpoint);
+    }
+}
+
 int host_note_beside_front(launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                            cJSON **refusal) {
-    const char *endpoint = session_endpoint(wire, language_of(layer));
     int ends = host_note_end(session, wire, layer, look);
     if (ends == 0) {
         return 0;
     }
     char why[128];
     describe_last_end(session, look, ends, why, sizeof why);
-    if (endpoint != NULL) {
-        runtime_remove_endpoint(endpoint);
-    }
+    remove_socket(wire, layer);
     if (ends > RUNTIME_REPAIR_MOST_ENDS) {
         host_end_looked_at(look);
         return set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, why);
     }
-    return start_again(session, wire, layer, look, runtime_repair_pause(ends), why, refusal);
+    return start_again(session, wire, layer, look, ends, why, refusal);
 }
 
 int host_await_settings(const launch_session *session, cJSON *wire, const cJSON *layer, const runtime_layer_look *look,
                         cJSON **refusal) {
-    const char *endpoint = session_endpoint(wire, language_of(layer));
-    if (endpoint != NULL) {
-        runtime_remove_endpoint(endpoint);
-    }
+    remove_socket(wire, layer);
     return runtime_set_noted_run(wire, language_of(layer), host_run_of(look)) &&
-           start_again(session, wire, layer, look, HOST_SETTINGS_PAUSE_MILLISECONDS, "waits for its settings", refusal);
+           start_again_after_milliseconds(session, wire, layer, look, HOST_SETTINGS_PAUSE_MILLISECONDS,
+                                          "waits for its settings", refusal);
 }
 
 /** Lets a layer whose end was noted before join a new front door, unless it was given up or is still on trial. */
@@ -282,6 +292,7 @@ int host_note_with_front(launch_session *session, cJSON *wire, const cJSON *laye
         int ends = host_note_end(session, wire, layer, &look);
         char why[128];
         describe_last_end(session, &look, ends, why, sizeof why);
+        remove_socket(wire, layer);
         noted = ends > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, &look, RUNTIME_ABSENT_GIVEN_UP, why)
                 : ends > 1                      ? start_again(session, wire, layer, &look, ends, why, refusal)
                                                 : ends == 1;
@@ -397,6 +408,7 @@ static int go_on_without(const launch_session *session, cJSON *wire, const cJSON
     char why[128];
     describe_last_end(session, look, ends, why, sizeof why);
     host_end_looked_at(look);
+    remove_socket(wire, layer);
     return ends == 0                         ? 0
            : ends > RUNTIME_REPAIR_MOST_ENDS ? set_away(session, wire, layer, look, RUNTIME_ABSENT_GIVEN_UP, why)
                                              : start_again(session, wire, layer, look, ends, why, refusal);
