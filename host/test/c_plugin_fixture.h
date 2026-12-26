@@ -218,7 +218,7 @@ static inline void write_portable_settings(host_world *world, const char *id, co
 static inline void expect_runs_program_of(long pid, const char *item, const char *version, const char *label) {
     char ending[512];
     snprintf(ending, sizeof ending, "/bundles/%s/%s/%s/" WEIVEL_HOST_FILE, item, version, runtime_platform_key());
-    char *image = process_image_of(pid);
+    char *image = runtime_process_image_of(pid);
     size_t length = image == NULL ? 0 : strlen(image);
     size_t ending_length = strlen(ending);
     if (length < ending_length || strcmp(image + length - ending_length, ending) != 0) {

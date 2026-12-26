@@ -72,7 +72,7 @@ static int build_folder(char *folder, size_t capacity) {
 static int runs_a_program_of_this_build(long pid) {
     char folder[4200];
     char image[4096];
-    return build_folder(folder, sizeof folder) && read_process_image(pid, image, sizeof image) &&
+    return build_folder(folder, sizeof folder) && runtime_read_process_image(pid, image, sizeof image) &&
            compare_paths(image, folder, strlen(folder)) == 0;
 }
 
