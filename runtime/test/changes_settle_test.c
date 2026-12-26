@@ -1093,6 +1093,98 @@ static void a_look_knows_what_an_earlier_change_makes(void) {
     finish_scratch(&place);
 }
 
+static void add_copied(cJSON *entry, const char *folder, const char *relative, const char *source) {
+    char from[2048];
+    char to[2048];
+    path_below(folder, source, from);
+    path_below(folder, relative, to);
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "file");
+    cJSON_AddStringToObject(change, "path", to);
+    cJSON_AddStringToObject(change, "source", from);
+    cJSON_AddItemToArray(entry, change);
+}
+
+/** A file, a copy of it and a copy of that, none of which is there yet. */
+static cJSON *entry_of_copies(const scratch *place) {
+    cJSON *entry = cJSON_CreateArray();
+    add_file(entry, place->home, "made.txt", "made");
+    add_copied(entry, place->home, "copy.txt", "made.txt");
+    add_copied(entry, place->home, "again.txt", "copy.txt");
+    return entry;
+}
+
+static void a_look_knows_what_an_earlier_change_makes_to_be_copied(void) {
+    scratch place;
+    start_scratch(&place, "look-copied");
+    cJSON *entry = entry_of_copies(&place);
+    add_setting(entry, place.home, "made.json", "editor");
+    add_copied(entry, place.home, "copy.json", "made.json");
+    expect_looked(&place, entry);
+    CHECK(file_is(place.home, "again.txt", "made"));
+    CHECK(is_there(place.home, "copy.json"));
+    expect_looked(&place, entry);
+    cJSON_Delete(entry);
+    finish_scratch(&place);
+}
+
+static void a_look_finds_what_is_in_the_way_of_a_copy_of_what_is_made(void) {
+    scratch place;
+    char path[2048];
+    start_scratch(&place, "look-copy-blocked");
+    path_below(place.home, "again.txt", path);
+    write_text(path, "the user's");
+    cJSON *entry = entry_of_copies(&place);
+    expect_looked(&place, entry);
+    CHECK(file_is(place.home, "again.txt", "the user's") && !is_there(place.home, "made.txt"));
+    cJSON_Delete(entry);
+    finish_scratch(&place);
+}
+
+static void a_look_refuses_a_copy_of_what_no_earlier_change_makes_a_file(void) {
+    scratch place;
+    start_scratch(&place, "look-later");
+    cJSON *entry = cJSON_CreateArray();
+    add_copied(entry, place.home, "copy.txt", "made.txt");
+    add_file(entry, place.home, "made.txt", "made");
+    expect_looked(&place, entry);
+    CHECK(!is_there(place.home, "made.txt"));
+    cJSON *of_folder = cJSON_CreateArray();
+    add_folder(of_folder, place.home, "made");
+    add_copied(of_folder, place.home, "copy.txt", "made");
+    expect_looked(&place, of_folder);
+    cJSON_Delete(of_folder);
+    cJSON_Delete(entry);
+    finish_scratch(&place);
+}
+
+/** @implNote No plugin can ask for a file to be moved, so this one goes past the service. */
+static void a_look_knows_where_an_earlier_change_moves_a_file(void) {
+    scratch place;
+    char path[2048];
+    char aside[2048];
+    cJSON *refusal = NULL;
+    start_scratch(&place, "look-moved");
+    path_below(place.home, "tool.txt", path);
+    path_below(place.home, "tool.aside", aside);
+    write_text(path, "the user's");
+    cJSON *entry = cJSON_CreateArray();
+    cJSON *moved = cJSON_CreateObject();
+    cJSON_AddStringToObject(moved, "kind", "moved-file");
+    cJSON_AddStringToObject(moved, "path", path);
+    cJSON_AddStringToObject(moved, "aside", aside);
+    cJSON_AddItemToArray(entry, moved);
+    add_copied(entry, place.home, "copy.txt", "tool.aside");
+    CHECK(runtime_changes_settle_look(place.state, HOST, NULL, entry, &refusal) && refusal == NULL);
+    runtime_changes_settling settling = {.state = place.state, .host = HOST, .changes = entry};
+    CHECK(runtime_changes_settle_start(&settling, &refusal) && refusal == NULL);
+    runtime_changes_settle_end(&settling);
+    CHECK(file_is(place.home, "copy.txt", "the user's") && !is_there(place.home, "tool.txt"));
+    cJSON_Delete(refusal);
+    cJSON_Delete(entry);
+    finish_scratch(&place);
+}
+
 /** Settles only change, which nobody can make, and expects its fix to be start, with ending at its end. */
 static void expect_fix(const scratch *place, cJSON *change, const char *start, const char *ending) {
     cJSON *entry = cJSON_CreateArray();
@@ -1148,6 +1240,10 @@ int main(void) {
     a_file_to_copy_that_is_gone_is_named_by_the_fix();
     a_look_answers_as_settling_does();
     a_look_knows_what_an_earlier_change_makes();
+    a_look_knows_what_an_earlier_change_makes_to_be_copied();
+    a_look_finds_what_is_in_the_way_of_a_copy_of_what_is_made();
+    a_look_refuses_a_copy_of_what_no_earlier_change_makes_a_file();
+    a_look_knows_where_an_earlier_change_moves_a_file();
     a_file_that_is_not_there_is_to_be_restored();
     a_path_entry_that_cannot_be_made_says_what_to_look_at();
     a_refused_change_gives_a_rewritten_file_its_earlier_bytes();
