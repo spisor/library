@@ -38,13 +38,13 @@ runtime_lock_wait runtime_wait_for_no_lock(int *was_held) {
     return (runtime_lock_wait){0, NULL, NULL, was_held};
 }
 
-static int may_wait(const runtime_lock_wait *wait) {
+int runtime_may_wait(const runtime_lock_wait *wait) {
     return now_milliseconds() < wait->until && (wait->is_stopped == NULL || !wait->is_stopped(wait->stop));
 }
 
 static spisor_status take_in_time(const char *path, const runtime_lock_wait *wait, spisor_lock **lock) {
     spisor_status status = spisor_try_lock_file(path, lock);
-    while (status == SPISOR_NONE && may_wait(wait)) {
+    while (status == SPISOR_NONE && runtime_may_wait(wait)) {
         runtime_pause_milliseconds(PAUSE_MILLISECONDS);
         status = spisor_try_lock_file(path, lock);
     }

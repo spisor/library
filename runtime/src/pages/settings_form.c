@@ -218,27 +218,22 @@ static int tell(runtime_pages_settings *settings, const char *note) {
     return note == NULL || runtime_append_text(&settings->told, settings->told == NULL ? "%s" : "\n%s", note);
 }
 
-/** Writes field's value, telling what there is to tell of it. */
+/** Writes field's value, with what there is to tell of it, freed, in *note. */
 static spisor_status write_field(runtime_pages_settings *settings, const runtime_pages_field *field,
-                                 const runtime_lock_wait *wait, spisor_refusal *refusal) {
+                                 const runtime_lock_wait *wait, char **note, spisor_refusal *refusal) {
     const runtime_config_terms terms = {NULL, wait, 0};
     runtime_config_request request = request_for(settings, field->key);
     cJSON *value = NULL;
     cJSON *previous = NULL;
-    char *note = NULL;
     int secret = 0;
     spisor_status status = value_to_save(field, &value, refusal);
     if (status == SPISOR_OK) {
         request.value = value;
-        request.note = &note;
+        request.note = note;
         request.terms = &terms;
         status = runtime_config_set_value(&request, &previous, &secret, refusal);
     }
-    if (status == SPISOR_OK && !tell(settings, note)) {
-        status = SPISOR_OUT_OF_MEMORY;
-    }
     runtime_overwrite_json_texts(value);
-    spisor_memory_release(note);
     cJSON_Delete(previous);
     cJSON_Delete(value);
     return status;
@@ -257,30 +252,56 @@ static int settle(runtime_pages_settings *settings, runtime_pages_field *field) 
     return read_field(settings, field);
 }
 
+/**
+ * Saves field, unless its wait notes what was held, for a later try, and something was.
+ *
+ * @implNote A set that was stored though what is noted of it was not is made once more by that try, which waits for both.
+ */
 static spisor_status save_field(runtime_pages_settings *settings, runtime_pages_field *field,
                                 const runtime_lock_wait *wait, runtime_pages_saved *saved) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status = write_field(settings, field, wait, &refusal);
+    char *note = NULL;
+    spisor_status status = write_field(settings, field, wait, &note, &refusal);
+    int is_for_later = wait->was_held != NULL && *wait->was_held;
     int kept = 1;
-    if (status == SPISOR_OK) {
+    if (is_for_later) {
+        status = status == SPISOR_OUT_OF_MEMORY ? status : SPISOR_OK;
+    } else if (status == SPISOR_OK) {
         saved->saved++;
-        kept = settle(settings, field);
+        kept = tell(settings, note) && settle(settings, field);
     } else if (status != SPISOR_OUT_OF_MEMORY) {
         saved->refused++;
         kept = runtime_pages_field_refuse(field, refusal.detail, refusal.fix);
         status = SPISOR_OK;
     }
+    spisor_memory_release(note);
     spisor_refusal_release(&refusal);
     return kept ? status : SPISOR_OUT_OF_MEMORY;
 }
 
-spisor_status runtime_pages_settings_save(runtime_pages_settings *settings, runtime_pages_saved *saved) {
-    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+spisor_status runtime_pages_settings_save(runtime_pages_settings *settings, int *was_held, runtime_pages_saved *saved) {
     spisor_status status = SPISOR_OK;
     memset(saved, 0, sizeof *saved);
+    *was_held = 0;
     spisor_memory_release(settings->told);
     settings->told = NULL;
     for (size_t index = 0; settings->unread == NULL && status == SPISOR_OK && index < settings->field_count; index++) {
+        int is_held = 0;
+        const runtime_lock_wait at_once = runtime_wait_for_no_lock(&is_held);
+        if (settings->fields[index].is_edited) {
+            status = save_field(settings, &settings->fields[index], &at_once, saved);
+        }
+        *was_held = *was_held || is_held;
+    }
+    return status;
+}
+
+spisor_status runtime_pages_settings_save_waiting(runtime_pages_settings *settings, download_cancel *stop,
+                                                  runtime_pages_saved *saved) {
+    spisor_status status = SPISOR_OK;
+    memset(saved, 0, sizeof *saved);
+    for (size_t index = 0; status == SPISOR_OK && index < settings->field_count; index++) {
+        const runtime_lock_wait wait = runtime_wait_for_locks(stop);
         if (settings->fields[index].is_edited) {
             status = save_field(settings, &settings->fields[index], &wait, saved);
         }

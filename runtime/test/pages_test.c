@@ -130,9 +130,11 @@ static void save_while_held(const char *label, const char *place, const char *re
     book_fill(book, "setting/mode", "far");
     book_fill(book, "setting/depth", "7");
     book_fill(book, "setting/token", KEY);
-    double started = runtime_now_milliseconds();
-    book_choose(book, "save");
-    CHECK(runtime_now_milliseconds() - started < 15000.0);
+    choose_at_once(book, "save");
+    book_expect(book, "status Saving...\n");
+    book_expect_id(book, "stop");
+    book_expect_not(book, "field ");
+    book_wait(book);
     book_expect(book, says);
     book_expect(book, " is locked by another program");
     spisor_unlock(held);
@@ -148,6 +150,89 @@ static void says_who_holds_what_it_cannot_save(void) {
     save_while_held("pages-save-held", portable, "plugins/" PLUGIN, ".settings.lock",
                     "status Not saved: How deep, mode. ");
     save_while_held("pages-save-secret-held", secrets_directory, "", "secrets.json.lock", "status Not saved: Token. ");
+}
+
+/** The world with mode and depth filled in and their file's lock held by the test. */
+static pages_world *open_a_held_save(const char *label, spisor_lock **held) {
+    pages_world *world = open_world(label);
+    char *folder = runtime_joined(portable, "plugins/" PLUGIN);
+    char *path = runtime_joined(folder, ".settings.lock");
+    open_plugin(world);
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, held) == SPISOR_OK);
+    book_fill(&world->book, "setting/mode", "far");
+    book_fill(&world->book, "setting/depth", "7");
+    spisor_memory_release(path);
+    spisor_memory_release(folder);
+    return world;
+}
+
+static void each_field_of_a_save_waits_for_itself(void) {
+    spisor_lock *held = NULL;
+    pages_world *world = open_a_held_save("pages-save-each", &held);
+    page_book *book = &world->book;
+    choose_at_once(book, "save");
+    runtime_pause_milliseconds(7000);
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status Not saved: How deep. Everything else is saved.\n");
+    book_expect(book, "field How deep | 7 | ");
+    book_choose(book, "save");
+    book_expect(book, "status Saved.\n");
+    book_expect(book, "field mode | far\n");
+    close_world(world);
+}
+
+static void a_save_is_stopped_on_its_page(void) {
+    spisor_lock *held = NULL;
+    pages_world *world = open_a_held_save("pages-save-stopped", &held);
+    page_book *book = &world->book;
+    choose_at_once(book, "save");
+    double started = runtime_now_milliseconds();
+    book_choose(book, "stop");
+    book_wait(book);
+    CHECK(runtime_now_milliseconds() - started < ANSWERED_WITHIN_MILLISECONDS);
+    book_expect(book, "status Not saved: How deep, mode. ");
+    spisor_unlock(held);
+    book_expect(book, "field mode | far | ");
+    close_world(world);
+}
+
+static void a_save_goes_on_when_its_page_is_left(void) {
+    spisor_lock *held = NULL;
+    pages_world *world = open_a_held_save("pages-save-left", &held);
+    page_book *book = &world->book;
+    choose_at_once(book, "save");
+    book_escape(book);
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status The settings of Orchard are saved.\n");
+    book_choose(book, "plugin/" PLUGIN);
+    book_expect(book, "field mode | far\n");
+    close_world(world);
+}
+
+static void a_save_whose_page_was_left_says_what_it_could_not_save(void) {
+    spisor_lock *held = NULL;
+    pages_world *world = open_a_held_save("pages-save-left-held", &held);
+    page_book *book = &world->book;
+    book_fill(book, "setting/depth", "2");
+    choose_at_once(book, "save");
+    book_escape(book);
+    book_wait(book);
+    book_expect(book, "status The settings of Orchard: Not saved: How deep, mode. ");
+    spisor_unlock(held);
+    close_world(world);
+}
+
+static void closing_gives_a_save_the_time_of_one_wait(void) {
+    spisor_lock *held = NULL;
+    pages_world *world = open_a_held_save("pages-save-close", &held);
+    choose_at_once(&world->book, "save");
+    double started = runtime_now_milliseconds();
+    close_pages_of(world);
+    CHECK(runtime_now_milliseconds() - started < 8000.0);
+    spisor_unlock(held);
+    finish_pages_world();
 }
 
 static void says_that_a_plugin_s_settings_cannot_be_read(void) {
@@ -652,6 +737,11 @@ int main(void) {
     shows_a_plugin_s_settings_and_actions();
     saves_all_but_the_refused_field_and_names_it();
     says_who_holds_what_it_cannot_save();
+    each_field_of_a_save_waits_for_itself();
+    a_save_is_stopped_on_its_page();
+    a_save_goes_on_when_its_page_is_left();
+    a_save_whose_page_was_left_says_what_it_could_not_save();
+    closing_gives_a_save_the_time_of_one_wait();
     says_that_a_plugin_s_settings_cannot_be_read();
     never_shows_a_secret();
     takes_a_secret_out_only_by_a_choice_of_its_own();
