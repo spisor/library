@@ -8,6 +8,7 @@
 #include "cache_place.h"
 #include "directory_tree.h"
 #include "download/cancel.h"
+#include "host_path.h"
 #include "hosts_layers.h"
 #include "install_holds.h"
 #include "install_support.h"
@@ -25,12 +26,13 @@
 
 #define DAMAGED_FIX "install it again with spisor-host install"
 #define CHANGED_FIX "choose it again to see what it wants now"
+#define MISNAMED_FIX "ask the publisher of the catalog to correct the plugin"
 #define UNLISTED_FIX "check the catalog sources in spisor-host's settings, then try again"
 
 typedef struct offer_work {
     const runtime_pages_run_place *place;
     char *plugin;
-    /** What the user agreed to, NULL where nothing was asked yet. */
+    /** The offer the user agreed to, NULL where nothing was asked yet. */
     cJSON *agreed;
     download_cancel *stop;
 } offer_work;
@@ -39,20 +41,27 @@ static const cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
+static int is_same_text(const char *left, const char *right) {
+    return left != NULL && right != NULL && strcmp(left, right) == 0;
+}
+
 static cJSON *refusal_about(const char *before, const char *plugin, const char *after, const char *fix) {
     const char *parts[] = {before, plugin, after};
     return spisor_refusal_json(parts, 3, fix);
 }
 
-/** The `access` of the manifest at path, none of it an empty list; NULL as access_of. */
-static cJSON *read_access(const char *path, cJSON **refusal) {
+/** The `access` that the manifest at path states for version, none of it an empty list; NULL as access_of. */
+static cJSON *read_access(const char *path, const char *version, cJSON **refusal) {
     runtime_scope_manifest read;
     spisor_refusal refused = SPISOR_INIT(spisor_refusal);
     memset(&read, 0, sizeof read);
     spisor_status status = runtime_read_scope_manifest(path, &read, &refused);
     const cJSON *stated = status == SPISOR_OK ? member(read.manifest, "access") : NULL;
     cJSON *access = NULL;
-    if (status == SPISOR_OK) {
+    if (status == SPISOR_OK && !is_same_text(runtime_json_text(read.manifest, "version"), version)) {
+        const char *parts[] = {path, " does not name the version it is listed under, ", version};
+        *refusal = spisor_refusal_json(parts, 3, MISNAMED_FIX);
+    } else if (status == SPISOR_OK) {
         access = cJSON_IsArray(stated) ? cJSON_Duplicate(stated, 1) : cJSON_CreateArray();
     } else if (status == SPISOR_REFUSED) {
         *refusal = runtime_refusal(refused.detail, refused.fix == NULL ? DAMAGED_FIX : refused.fix);
@@ -72,7 +81,7 @@ static cJSON *access_of(const cJSON *places, const char *plugin, const char *ver
     cJSON *access = NULL;
     *refusal = NULL;
     if (manifest != NULL) {
-        access = read_access(manifest, refusal);
+        access = read_access(manifest, version, refusal);
     } else if (located != NULL) {
         *refusal = refusal_about("the installed files of ", plugin, " are damaged", DAMAGED_FIX);
     }
@@ -110,10 +119,6 @@ static char *content_of(const cJSON *places, const char *plugin, const char *ver
     return content;
 }
 
-static int is_same_text(const char *left, const char *right) {
-    return left != NULL && right != NULL && strcmp(left, right) == 0;
-}
-
 /** Whether plugin at version is installed with content still; 0 with *refusal set, or with it NULL when memory runs out. */
 static int is_content(const cJSON *places, const char *plugin, const char *version, const char *content,
                       cJSON **refusal) {
@@ -127,6 +132,21 @@ static int is_content(const cJSON *places, const char *plugin, const char *versi
     return is_same;
 }
 
+/** {version, content, access}, access taken over; NULL when memory runs out. */
+static cJSON *new_offer(const char *version, const char *content, cJSON *access) {
+    cJSON *offer = cJSON_CreateObject();
+    if (offer == NULL) {
+        cJSON_Delete(access);
+        return NULL;
+    }
+    if (!runtime_add_owned(offer, "access", access) || cJSON_AddStringToObject(offer, "version", version) == NULL ||
+        !runtime_json_add_text(offer, "content", content)) {
+        cJSON_Delete(offer);
+        return NULL;
+    }
+    return offer;
+}
+
 /**
  * The offer of plugin at version as it is installed; NULL with *refusal set, or with it NULL when memory runs out.
  *
@@ -137,14 +157,8 @@ static cJSON *offer_of(const cJSON *places, const char *plugin, const char *vers
     int out_of_memory = 0;
     char *content = content_of(places, plugin, version, &out_of_memory);
     cJSON *access = out_of_memory ? NULL : access_of(places, plugin, version, refusal);
-    cJSON *offer = access == NULL ? NULL : cJSON_CreateObject();
-    if (offer == NULL) {
-        cJSON_Delete(access);
-    }
-    int is_built = offer != NULL && runtime_add_owned(offer, "access", access) &&
-                   cJSON_AddStringToObject(offer, "version", version) != NULL &&
-                   runtime_json_add_text(offer, "content", content);
-    if (!is_built || !is_content(places, plugin, version, content, refusal)) {
+    cJSON *offer = access == NULL ? NULL : new_offer(version, content, access);
+    if (offer != NULL && !is_content(places, plugin, version, content, refusal)) {
         cJSON_Delete(offer);
         offer = NULL;
     }
@@ -182,6 +196,11 @@ int runtime_pages_is_agreed(const cJSON *offer, const cJSON *agreed, const char 
 
 void runtime_pages_drop_offer(cJSON *offer) {
     const char *hold = runtime_json_text(offer, "hold");
+    const cJSON *stored = member(offer, "stored");
+    if (stored != NULL) {
+        runtime_cache_take_back(runtime_json_text(stored, "cache"), runtime_json_text(stored, "directory"),
+                                member(stored, "fetched"));
+    }
     if (hold != NULL) {
         runtime_remove_file_entry(hold);
     }
@@ -201,18 +220,55 @@ static int hold_version(const cJSON *places, const char *plugin, const char *ver
     return is_held;
 }
 
-/** Fetches plugin at version, held, and answers its offer; NULL as offer_of. */
-static cJSON *fetch_offer(const offer_work *work, const cJSON *item, const char *version, const char *hold,
-                          cJSON **refusal) {
-    const cJSON *places = work->place->places;
-    cJSON *fetched = runtime_cache_install_version(runtime_json_text(places, "cache"), work->plugin, item, version,
-                                                   runtime_platform_key(), work->stop, refusal);
-    cJSON *offer = fetched == NULL ? NULL : offer_of(places, work->plugin, version, refusal);
-    cJSON_Delete(fetched);
-    if (offer != NULL && cJSON_AddStringToObject(offer, "hold", hold) == NULL) {
+/** Has offer say what was stored for it, to be marked after a yes and taken back after a no; 0 when memory runs out. */
+static int add_stored(cJSON *offer, const char *cache, const runtime_cache_installation *installation) {
+    const cJSON *answer = runtime_cache_installation_answer(installation);
+    cJSON *stored = cJSON_AddObjectToObject(offer, "stored");
+    return stored != NULL && cJSON_AddStringToObject(stored, "cache", cache) != NULL &&
+           runtime_add_owned(stored, "directory", cJSON_Duplicate(member(answer, "directory"), 1)) &&
+           runtime_add_owned(stored, "fetched", cJSON_Duplicate(member(answer, "fetched"), 1)) &&
+           runtime_add_owned(stored, "hashes", cJSON_Duplicate(runtime_cache_installation_hashes(installation), 1)) &&
+           runtime_add_owned(stored, "sizes", cJSON_Duplicate(runtime_cache_installation_sizes(installation), 1));
+}
+
+/** The offer of what installation stored; NULL as offer_of. */
+static cJSON *offer_of_stored(const char *cache, const char *version, const runtime_cache_installation *installation,
+                              const char *hold, cJSON **refusal) {
+    const char *const segments[] = {runtime_json_text(runtime_cache_installation_answer(installation), "directory"),
+                                    RUNTIME_PLUGIN_MANIFEST};
+    char *manifest = runtime_joined_segments(segments, 2);
+    char *content = runtime_content_of_hashes(runtime_cache_installation_hashes(installation));
+    cJSON *access = manifest == NULL || content == NULL ? NULL : read_access(manifest, version, refusal);
+    cJSON *offer = access == NULL ? NULL : new_offer(version, content, access);
+    if (offer != NULL &&
+        (!add_stored(offer, cache, installation) || cJSON_AddStringToObject(offer, "hold", hold) == NULL)) {
         cJSON_Delete(offer);
         offer = NULL;
     }
+    spisor_memory_release(content);
+    spisor_memory_release(manifest);
+    return offer;
+}
+
+/**
+ * Fetches plugin at version, held, and answers its offer; NULL as offer_of, having left nothing it fetched.
+ *
+ * @implNote Its completion marker waits for the yes, since a host that has the plugin on runs whatever is marked.
+ */
+static cJSON *fetch_offer(const offer_work *work, const cJSON *item, const char *version, const char *hold,
+                          cJSON **refusal) {
+    const char *cache = runtime_json_text(work->place->places, "cache");
+    runtime_cache_installation *installation = runtime_cache_store_version(cache, work->plugin, item, version,
+                                                                           runtime_platform_key(), work->stop, refusal);
+    if (installation == NULL) {
+        return NULL;
+    }
+    cJSON *offer = offer_of_stored(cache, version, installation, hold, refusal);
+    if (offer == NULL) {
+        const cJSON *answer = runtime_cache_installation_answer(installation);
+        runtime_cache_take_back(cache, runtime_json_text(answer, "directory"), member(answer, "fetched"));
+    }
+    runtime_cache_free_installation(installation);
     return offer;
 }
 
@@ -268,13 +324,31 @@ static int name_agreed(const offer_work *work, cJSON **plugins, cJSON **agreed) 
            runtime_add_owned(*agreed, work->plugin, cJSON_Duplicate(work->agreed, 1));
 }
 
+/** Marks what was fetched for the question as installed, unless it is by now; 0 as runtime_cache_mark_stored. */
+static int complete_stored(const offer_work *work, cJSON **refusal) {
+    const cJSON *stored = member(work->agreed, "stored");
+    const char *version = runtime_json_text(work->agreed, "version");
+    const runtime_cache_stored_version files = {runtime_json_text(stored, "directory"), work->plugin, version,
+                                                member(stored, "hashes"), member(stored, "sizes")};
+    int out_of_memory = 0;
+    char *installed = content_of(work->place->places, work->plugin, version, &out_of_memory);
+    int is_installed = installed != NULL;
+    spisor_memory_release(installed);
+    if (runtime_is_stopped(work->stop)) {
+        *refusal = runtime_refusal("the install was stopped before it changed anything", "start it again");
+        return 0;
+    }
+    return !out_of_memory && (is_installed || runtime_cache_mark_stored(&files, refusal));
+}
+
 static cJSON *install(void *context, cJSON **refusal) {
     const offer_work *work = context;
     const runtime_pages_run_place *place = work->place;
     cJSON *plugins = NULL;
     cJSON *agreed = NULL;
     cJSON *report = NULL;
-    if (is_content(place->places, work->plugin, runtime_json_text(work->agreed, "version"),
+    if (complete_stored(work, refusal) &&
+        is_content(place->places, work->plugin, runtime_json_text(work->agreed, "version"),
                    runtime_json_text(work->agreed, "content"), refusal) &&
         name_agreed(work, &plugins, &agreed)) {
         runtime_install_plugins_request request = {place->places, place->environment, place->host_id,
@@ -299,21 +373,23 @@ static void release(void *context) {
         download_cancel_release(work->stop);
     }
     spisor_memory_release(work->plugin);
-    cJSON_Delete(work->agreed);
+    runtime_pages_drop_offer(work->agreed);
     spisor_memory_release(work);
 }
 
-static runtime_pages_run *start(const runtime_pages_run_place *place, const char *plugin, const cJSON *agreed,
+static runtime_pages_run *start(const runtime_pages_run_place *place, const char *plugin, cJSON *agreed,
                                 cJSON *(*perform)(void *context, cJSON **refusal)) {
     offer_work *context = spisor_memory_allocate_zeroed(1, sizeof *context);
     runtime_pages_work work = {context, perform, stop, release};
-    if (context != NULL) {
+    if (context == NULL) {
+        runtime_pages_drop_offer(agreed);
+    } else {
         context->place = place;
         context->plugin = spisor_copy_text(plugin);
-        context->agreed = cJSON_Duplicate(agreed, 1);
+        context->agreed = agreed;
         context->stop = download_cancel_create();
     }
-    if (context == NULL || context->plugin == NULL || context->stop == NULL || (agreed != NULL && context->agreed == NULL)) {
+    if (context == NULL || context->plugin == NULL || context->stop == NULL) {
         release(context);
         return NULL;
     }
@@ -325,6 +401,6 @@ runtime_pages_run *runtime_pages_look_run(const runtime_pages_run_place *place, 
 }
 
 runtime_pages_run *runtime_pages_install_run(const runtime_pages_run_place *place, const char *plugin,
-                                             const cJSON *agreed) {
+                                             cJSON *agreed) {
     return start(place, plugin, agreed, install);
 }

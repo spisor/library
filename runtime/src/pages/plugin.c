@@ -191,7 +191,7 @@ static void tell_loading(const terminal_writer *writer, const runtime_pages_page
 static int tell_taking(const runtime_pages_handle *pages, const runtime_pages_page *page) {
     const terminal_writer *writer = &pages->writer;
     if (page->taking == RUNTIME_PAGES_TAKING_NOTHING && runtime_pages_is_still_taking(pages, page->plugin)) {
-        writer->status(writer->context, "Stopping what was still loading...", TERMINAL_ROLE_ACCENT_TEXT);
+        writer->status(writer->context, "What was begun before is coming to its end...", TERMINAL_ROLE_ACCENT_TEXT);
         return 1;
     }
     if (page->run != NULL) {
@@ -258,7 +258,8 @@ static cJSON *choice_of(const char *plugin, int is_on) {
 }
 
 /** @implNote Merged below `plugins` and not set at a dotted key, since a plugin's id may hold a dot. */
-spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on) {
+spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on,
+                                          const runtime_config_condition *condition) {
     cJSON *choices = choice_of(page->plugin, is_on);
     cJSON *refusal = NULL;
     if (choices == NULL) {
@@ -266,7 +267,7 @@ spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_p
     }
     int is_switched = runtime_merge_ecosystem_setting(runtime_json_text(pages->session, "home"),
                                                       runtime_json_text(pages->places, "portable"), "plugins", choices,
-                                                      RUNTIME_SETTINGS_LAYER_APPLICATION, &refusal);
+                                                      RUNTIME_SETTINGS_LAYER_APPLICATION, condition, &refusal);
     cJSON_Delete(choices);
     char *said = is_switched ? spisor_copy_text(is_on ? "It is on." : "It is off.") : runtime_pages_words_of(refusal);
     cJSON_Delete(refusal);
@@ -345,5 +346,5 @@ spisor_status runtime_pages_chosen_on_switch(runtime_pages_handle *pages, const 
         return SPISOR_OK;
     }
     runtime_pages_page *below = runtime_pages_page_of(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
-    return below == NULL ? SPISOR_OUT_OF_MEMORY : runtime_pages_switch_plugin(pages, below, 0);
+    return below == NULL ? SPISOR_OUT_OF_MEMORY : runtime_pages_switch_plugin(pages, below, 0, NULL);
 }
