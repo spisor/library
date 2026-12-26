@@ -385,11 +385,27 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
     finish_install_base(&base);
 }
 
+#if defined(_WIN32)
+#define EXECUTABLE_SUFFIX ".exe"
+#else
+#define EXECUTABLE_SUFFIX ""
+#endif
+
+/** Its id alone can be another program's by the time the user reads it, so the fix names this test's program with it. */
+static void expect_fix_names_process(const char *fix, double pid) {
+    char process[128];
+    snprintf(process, sizeof process, "end process %.0f (install_ecosystem_test" EXECUTABLE_SUFFIX
+             "), but only while it still has that name", pid);
+    if (fix == NULL || strstr(fix, process) == NULL) {
+        fprintf(stderr, "expected a fix with \"%s\", got \"%s\"\n", process, fix == NULL ? "" : fix);
+        check_failures++;
+    }
+}
+
 /** A window that hangs for good shows nothing to close, so the refusal names its process. */
 static void refuses_beside_a_window_that_hangs_and_names_its_process(void) {
     install_base base;
     char record[512];
-    char process[64];
     double pid = (double)fixture_process_id();
     start_install_base(&base, "ecosystem", "hanging-window");
     install_and_list_newer(&base);
@@ -399,20 +415,12 @@ static void refuses_beside_a_window_that_hangs_and_names_its_process(void) {
              pid, runtime_process_start(pid), runtime_now_milliseconds() - 60000);
     write_in(base.state, "bundles/runs/some-loader/window.json", record);
     catalog_answer answer = install_with(&base, "{}", NULL);
-    snprintf(process, sizeof process, "end process %.0f", pid);
-    const char *fix = text_at(answer.tree, "fix");
-    CHECK(fix != NULL && strstr(fix, process) != NULL);
+    expect_fix_names_process(text_at(answer.tree, "fix"), pid);
     expect_refused(answer, "an open window of some-loader still runs", "an install beside a window that hangs");
     CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
     CHECK(exists_in(base.state, "bundles/runs/some-loader/window.json"));
     finish_install_base(&base);
 }
-
-#if defined(_WIN32)
-#define EXECUTABLE_SUFFIX ".exe"
-#else
-#define EXECUTABLE_SUFFIX ""
-#endif
 
 /** Lists a spisor-boot of content, and an executable beside it, in a listed version of spisor-host. */
 static void add_boot_stub(install_base *base, const char *version, const char *content) {

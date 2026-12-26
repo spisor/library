@@ -230,7 +230,7 @@ add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
 
 # What a test ends a process it only knows the id of by, so that an id given on to another program ends nothing.
-set(known_process_sources known_process.c process_image.c)
+set(known_process_sources known_process.c)
 
 set(runtime_install_by_id_objects $<TARGET_OBJECTS:runtime_install_by_id> $<TARGET_OBJECTS:runtime_identity>)
 set(runtime_install_test_objects $<TARGET_OBJECTS:runtime_install_test_hooks> $<TARGET_OBJECTS:runtime_updates>

@@ -1434,8 +1434,8 @@ is tried for a second first, as every file the library opens on Windows is.
 
 The processes of one state share its records, and no version reads what an older one wrote, so an install that would
 replace a host or a library is refused while anything of the state runs, naming the application whose windows are to be
-closed and the processes, since a window that hangs shows nothing to close (`runtime/src/install_gate.h`); it sees them by
-their run records, which count for as long as their process lives, also after the machine slept. One that
+closed and the processes with the program each runs, since a window that hangs shows nothing to close and an id is given
+on (`runtime/src/install_gate.h`); it sees them by their run records, which count for as long as their process lives, also after the machine slept. One that
 replaces none, as for another plugin, installs beside open windows. Without a record that can be read nothing says what
 a window runs, so any open one is in the way. A window of a spisor-host before 0.2.0 records its run only once it is up,
 so one opened in the last half second before the switch is not seen: both scripts say at the start that every window is
