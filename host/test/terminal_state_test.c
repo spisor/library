@@ -1,9 +1,14 @@
 #define _XOPEN_SOURCE 700
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
 
 #include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -52,9 +57,19 @@ static int was_told(int controller, const char *text) {
     return strstr(written, text) != NULL;
 }
 
-int main(void) {
-    int kept_output = dup(1);
+static void leaves_the_terminal_of_another_session_alone(void) {
     int controller = take_terminal();
+    cli_terminal_state *kept = cli_keep_terminal();
+    draw_on_it();
+    cli_restore_terminal(kept);
+    CHECK(!shows_typing() && !was_told(controller, "\033"));
+    close(controller);
+}
+
+static void puts_its_own_terminal_back(void) {
+    setsid();
+    int controller = take_terminal();
+    CHECK(ioctl(0, TIOCSCTTY, 0) == 0);
     cli_terminal_state *kept = cli_keep_terminal();
     CHECK(kept != NULL);
     draw_on_it();
@@ -67,6 +82,18 @@ int main(void) {
     CHECK(shows_typing() && !was_told(controller, "\033"));
     dup2(open("/dev/null", O_RDWR), 0);
     CHECK(cli_keep_terminal() == NULL);
+}
+
+int main(void) {
+    int kept_output = dup(1);
+    int status = 1;
+    pid_t owner = fork();
+    if (owner == 0) {
+        puts_its_own_terminal_back();
+        _exit(check_failures == 0 ? 0 : 1);
+    }
+    CHECK(waitpid(owner, &status, 0) == owner && status == 0);
+    leaves_the_terminal_of_another_session_alone();
     dup2(kept_output, 1);
     return check_summary("terminal_state_test");
 }
