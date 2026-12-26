@@ -38,6 +38,8 @@ typedef struct page_book {
     /** The keys each row of the sheet names, a line `<id>: <key> <label>, <key> <label>` for one. */
     char keys[BOOK_SHEET_SIZE];
     size_t column_count;
+    /** The terminal_role the page's status was last told in. */
+    uint32_t status_role;
     char left[BOOK_SHEET_SIZE];
     spisor_mutex lock;
     int is_changed;
@@ -191,6 +193,7 @@ static inline spisor_status book_search(void *context, const char *label) {
 
 static inline spisor_status book_status(void *context, const char *status, uint32_t role) {
     CHECK(role <= TERMINAL_ROLE_DANGER_TEXT);
+    ((page_book *)context)->status_role = role;
     book_line(context, "status", &status, 1);
     return SPISOR_OK;
 }

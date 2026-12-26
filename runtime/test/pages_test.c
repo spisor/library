@@ -700,6 +700,113 @@ static void says_what_a_stopped_action_could_not_take_back(void) {
     close_world(world);
 }
 
+#define KEPT                                                                                                        \
+    "what it added to the setting places stays there, since the settings folder is locked by another program; "      \
+    "take it out of that setting yourself"
+#define KEPT_NEWS "status An action of Orchard has ended, but " KEPT "\n"
+
+/** Has an action that added a place hang, and holds the settings that place would be taken out of. */
+static spisor_lock *hang_and_hold_the_places(pages_world *world) {
+    add_a_place_with(world, "action/hang-place");
+    wait_until_it_hangs();
+    return hold_the_places();
+}
+
+static void what_stayed_after_an_action_is_told_though_its_page_was_left(void) {
+    pages_world *world = open_world("pages-kept-left");
+    page_book *book = &world->book;
+    spisor_lock *held = hang_and_hold_the_places(world);
+    book_escape(book);
+    check_text(book_page(book), PLUGIN_PAGE, "the page below");
+    book_wait(book);
+    book_expect(book, KEPT_NEWS);
+    spisor_unlock(held);
+    book_escape(book);
+    book_open(book, PLUGINS_PAGE);
+    book_expect_not(book, "status ");
+    close_pages_of(world);
+    expect_told_anew(world, NULL);
+    close_world(world);
+}
+
+static int is_noted_as_begun(const void *unused) {
+    (void)unused;
+    return hung_process("child") > 0;
+}
+
+static void what_stayed_after_a_failed_action_is_told_though_its_page_was_left(void) {
+    pages_world *world = open_world("pages-kept-failed");
+    page_book *book = &world->book;
+    add_a_place_with(world, "action/late-garbage-place");
+    CHECK(wait_until(is_noted_as_begun, NULL, PATIENCE_MILLISECONDS));
+    spisor_lock *held = hold_the_places();
+    write_in(pids, "go", "");
+    runtime_pause_milliseconds(2500);
+    book_escape(book);
+    book_wait(book);
+    book_expect(book, KEPT_NEWS);
+    spisor_unlock(held);
+    close_world(world);
+}
+
+static void what_stayed_after_an_action_is_told_once_when_the_pages_are_opened_again(void) {
+    static pages_world other;
+    pages_world *world = open_world("pages-kept-closed");
+    spisor_lock *held = hang_and_hold_the_places(world);
+    close_pages_of(world);
+    spisor_unlock(held);
+    CHECK(strstr(kept_untold(), "places") != NULL);
+    CHECK(strstr(kept_untold(), "ulm") == NULL);
+    open_pages_of(&other, LOADER);
+    expect_told_anew(world, KEPT_NEWS);
+    check_text(kept_untold(), "", "what is left to tell");
+    book_open(&other.book, PLUGINS_PAGE);
+    book_expect_not(&other.book, "status ");
+    book_end(&other.book);
+    close_pages_of(&other);
+    book_end(&world->book);
+    close_pages_of(world);
+    expect_told_anew(world, NULL);
+    close_world(world);
+}
+
+static void what_nobody_saw_is_told_by_the_pages_after(void) {
+    pages_world *world = open_world("pages-kept-unseen");
+    spisor_lock *held = hang_and_hold_the_places(world);
+    close_pages_of(world);
+    spisor_unlock(held);
+    open_pages_of(world, LOADER);
+    close_pages_of(world);
+    expect_told_anew(world, KEPT_NEWS);
+    close_world(world);
+}
+
+static void what_a_newer_version_left_to_tell_is_let_be(void) {
+    static const char newer[] = "{\"format\":2,\"news\":[{\"text\":\"later\",\"role\":5}]}";
+    pages_world *world = open_world("pages-kept-newer");
+    write_in(state, "hosts/" LOADER "/untold/1.json", newer);
+    book_open(&world->book, PLUGINS_PAGE);
+    book_expect_not(&world->book, "status ");
+    check_text(kept_untold(), newer, "what the newer version left");
+    close_world(world);
+}
+
+static void a_save_that_closing_gave_up_is_told_when_the_pages_are_opened_again(void) {
+    spisor_lock *held = NULL;
+    pages_world *world = open_a_held_save("pages-save-given-up", &held);
+    book_fill(&world->book, "setting/depth", "471147");
+    book_fill(&world->book, "setting/token", KEY);
+    choose_at_once(&world->book, "save");
+    close_pages_of(world);
+    spisor_unlock(held);
+    CHECK(strstr(kept_untold(), "How deep") != NULL);
+    CHECK(strstr(kept_untold(), "471147") == NULL && strstr(kept_untold(), KEY) == NULL);
+    expect_told_anew(world, "status The settings of Orchard: Not saved: How deep, mode");
+    book_open(&world->book, PLUGIN_PAGE);
+    book_expect_not(&world->book, "status ");
+    close_world(world);
+}
+
 static page_book *a_page_of_one_s_own(void) {
     static page_book book;
     book_start(&book);
@@ -708,7 +815,9 @@ static page_book *a_page_of_one_s_own(void) {
 
 static void a_program_asks_on_a_page_of_its_own(void) {
     page_book *book = a_page_of_one_s_own();
-    runtime_pages_note notes[] = {{"tar -x orchard.tar", TERMINAL_ROLE_ACCENT_TEXT}, {"It is not undone.", TERMINAL_ROLE_WARNING_TEXT}};
+    const uint32_t size = (uint32_t)sizeof(runtime_pages_note);
+    runtime_pages_note notes[] = {{size, "tar -x orchard.tar", TERMINAL_ROLE_ACCENT_TEXT},
+                                  {size, "It is not undone.", TERMINAL_ROLE_WARNING_TEXT}};
     runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
     question.title = "Install";
     question.question = "Run this command?";
@@ -722,6 +831,24 @@ static void a_program_asks_on_a_page_of_its_own(void) {
                "the page that asks");
     book_expect_keys(book, "no", "enter leave it");
     book_expect_keys(book, "yes", "enter run it");
+}
+
+/** A note as a later version may have it. */
+typedef struct longer_note {
+    runtime_pages_note note;
+    const char *later;
+} longer_note;
+
+static void a_note_of_a_later_version_is_found_by_its_size(void) {
+    page_book *book = a_page_of_one_s_own();
+    const uint32_t size = (uint32_t)sizeof(longer_note);
+    const longer_note notes[] = {{{size, "First.", TERMINAL_ROLE_TEXT}, "more"}, {{size, "Second.", TERMINAL_ROLE_TEXT}, "more"}};
+    runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+    question.question = "Run this command?";
+    question.notes = &notes[0].note;
+    question.note_count = 2;
+    CHECK(pages_service()->ask(NULL, &book->writer, &question, NULL) == SPISOR_OK);
+    check_text(book->sheet, "title Are you sure?\ntext Run this command?\ntext First.\ntext Second.\n", "the page that asks");
 }
 
 static void a_question_without_a_title_asks_whether_one_is_sure(void) {
@@ -759,7 +886,9 @@ static void refuses_a_question_out_of_shape(void) {
     page_book *book = a_page_of_one_s_own();
     const runtime_pages_definition *service = pages_service();
     runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
-    runtime_pages_note empty = {NULL, TERMINAL_ROLE_TEXT};
+    const uint32_t size = (uint32_t)sizeof(runtime_pages_note);
+    runtime_pages_note empty = {size, NULL, TERMINAL_ROLE_TEXT};
+    runtime_pages_note unsized[] = {{size, "First.", TERMINAL_ROLE_TEXT}, {0, "Second.", TERMINAL_ROLE_TEXT}};
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     uint32_t answer = 0;
     expect_refused(service->ask(NULL, &book->writer, NULL, &refusal), &refusal, "short");
@@ -770,6 +899,11 @@ static void refuses_a_question_out_of_shape(void) {
     expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "notes");
     question.notes = &empty;
     expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "text");
+    question.notes = &unsized[1];
+    expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "short");
+    question.notes = unsized;
+    question.note_count = 2;
+    expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "short");
     question.note_count = 0;
     question.size = 4;
     expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "short");
@@ -847,8 +981,15 @@ int main(void) {
     closing_waits_for_a_run_that_has_not_started_yet();
     closing_does_not_wait_for_an_action_that_waits();
     says_what_a_stopped_action_could_not_take_back();
+    what_stayed_after_an_action_is_told_though_its_page_was_left();
+    what_stayed_after_a_failed_action_is_told_though_its_page_was_left();
+    what_stayed_after_an_action_is_told_once_when_the_pages_are_opened_again();
+    what_nobody_saw_is_told_by_the_pages_after();
+    what_a_newer_version_left_to_tell_is_let_be();
+    a_save_that_closing_gave_up_is_told_when_the_pages_are_opened_again();
     refuses_an_argument_out_of_shape();
     a_program_asks_on_a_page_of_its_own();
+    a_note_of_a_later_version_is_found_by_its_size();
     a_question_without_a_title_asks_whether_one_is_sure();
     only_enter_on_an_answer_is_one();
     refuses_a_question_out_of_shape();

@@ -5,14 +5,18 @@
 #include "allocation.h"
 #include "allocation_failure.h"
 #include "config.h"
+#include "directory_tree.h"
 #include "page_book.h"
 #include "pages/settings_form.h"
+#include "pages/untold.h"
 #include "pages_home.h"
 #include "runtime/pages.h"
 #include "spisor/json_allocation.h"
+#include "text_copy.h"
 
 #define EDITED "orchard"
 #define SWITCHED_OFF "meadow"
+#define UNTOLD "what earlier pages had left to tell"
 #define NO_ROOM "memory or threads ran out"
 
 static const char *const MANIFESTS[] = {
@@ -121,9 +125,34 @@ static void switch_one_off(const pages_home *home) {
     cJSON_Delete(refusal);
 }
 
+static const char *state_of(const pages_home *home) {
+    return runtime_json_text(home->places, "state");
+}
+
+static cJSON *two_news(void) {
+    cJSON *news = cJSON_CreateArray();
+    CHECK(runtime_pages_add_news(news, spisor_copy_text(UNTOLD), TERMINAL_ROLE_WARNING_TEXT));
+    CHECK(runtime_pages_add_news(news, spisor_copy_text("and more"), TERMINAL_ROLE_DANGER_TEXT));
+    return news;
+}
+
+/** Has earlier pages have left something to tell. */
+static void leave_untold(const pages_home *home) {
+    cJSON *news = two_news();
+    CHECK(runtime_pages_keep_untold(state_of(home), PAGES_LOADER, news) == SPISOR_OK);
+    cJSON_Delete(news);
+}
+
+static void forget_untold(const pages_home *home) {
+    char *folder = runtime_joined(state_of(home), "hosts/" PAGES_LOADER "/untold");
+    CHECK(runtime_remove_tree(folder) == SPISOR_OK);
+    spisor_memory_release(folder);
+}
+
 /** Puts back what a run saved. */
 static void forget_what_was_saved(const pages_home *home) {
     switch_one_off(home);
+    forget_untold(home);
     runtime_pages_saved saved = {0, 0};
     runtime_pages_settings *form = runtime_pages_settings_read(home->session, pages_home_description(home, EDITED));
     CHECK(form != NULL && runtime_pages_settings_type(runtime_pages_settings_field(form, "depth"), "2"));
@@ -146,6 +175,7 @@ static int matches_clean(const pages_run *clean, const pages_run *failed, uint64
 static void check_failure(const pages_home *home, const pages_run *clean, allocation_failure_mode mode, uint64_t attempt,
                           int *ran_whole) {
     static pages_run failed;
+    leave_untold(home);
     int64_t baseline = spisor_memory_live_blocks();
     fail_allocation(mode, attempt);
     run_once(home, &failed);
@@ -164,6 +194,7 @@ static void every_failure(const pages_home *home, allocation_failure_mode mode) 
     static pages_run clean;
     int ran_whole = 0;
     uint64_t attempt = 1;
+    leave_untold(home);
     spisor_memory_fail_at(0);
     run_once(home, &clean);
     uint64_t allocations = spisor_memory_attempts();
@@ -171,11 +202,37 @@ static void every_failure(const pages_home *home, allocation_failure_mode mode) 
     CHECK(clean.status == SPISOR_OK && strstr(clean.book.told, "https://meadow.test") != NULL);
     CHECK(strstr(clean.book.told, "elsewhere") != NULL);
     CHECK(strstr(clean.book.told, "It is on.") != NULL);
+    CHECK(strstr(clean.book.told, "status " UNTOLD "\nand more\n") != NULL);
     for (; check_failures == 0 && !ran_whole; attempt++) {
         check_failure(home, &clean, mode, attempt, &ran_whole);
     }
     printf("the pages%s: %llu allocations, failures 1 to %llu checked\n", allocation_failure_mode_name(mode),
            (unsigned long long)allocations, (unsigned long long)(attempt - 1));
+}
+
+/** Expects that what is left to tell are count news. */
+static void expect_untold(const pages_home *home, int count) {
+    cJSON *news = cJSON_CreateArray();
+    CHECK(runtime_pages_take_untold(state_of(home), PAGES_LOADER, news) == SPISOR_OK);
+    CHECK(cJSON_GetArraySize(news) == count);
+    cJSON_Delete(news);
+}
+
+/** What is left to tell is kept whole or not at all. */
+static void every_failure_of_keeping(const pages_home *home, allocation_failure_mode mode) {
+    cJSON *news = two_news();
+    int ran_whole = 0;
+    for (uint64_t attempt = 1; check_failures == 0 && !ran_whole; attempt++) {
+        int64_t baseline = spisor_memory_live_blocks();
+        fail_allocation(mode, attempt);
+        spisor_status status = runtime_pages_keep_untold(state_of(home), PAGES_LOADER, news);
+        ran_whole = !spisor_memory_failed();
+        spisor_memory_fail_at(0);
+        CHECK(spisor_memory_live_blocks() == baseline);
+        CHECK(status == (ran_whole ? SPISOR_OK : SPISOR_OUT_OF_MEMORY));
+        expect_untold(home, status == SPISOR_OK ? 2 : 0);
+    }
+    cJSON_Delete(news);
 }
 
 /** Runs one failure mode, the lasting one when its only argument is `sticky`, so that both can run side by side. */
@@ -187,6 +244,7 @@ int main(int count, char **arguments) {
     pages_home_open(&home, "pages-memory", MANIFESTS, 2);
     switch_one_off(&home);
     if (check_failures == 0) {
+        every_failure_of_keeping(&home, mode);
         every_failure(&home, mode);
     }
     pages_home_close(&home);

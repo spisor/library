@@ -45,8 +45,12 @@ typedef struct runtime_pages_open_argument {
     const char *host_id;
 } runtime_pages_open_argument;
 
-/** A paragraph below a question, `role` a terminal_role. */
+/**
+ * A paragraph below a question, `role` a terminal_role. An element of an array whose elements all have the same `size`, that
+ * of the caller's own runtime_pages_note, by which the next one is found. First shape ends at `role`.
+ */
 typedef struct runtime_pages_note {
+    uint32_t size;
     const char *text;
     uint32_t role;
 } runtime_pages_note;
@@ -81,7 +85,8 @@ typedef struct runtime_pages_definition {
     uint32_t size;
     void *context;
     /**
-     * Makes the pages. `writer` has to work until `close` returned, and everything else is copied.
+     * Makes the pages. `writer` has to work until `close` returned, and everything else is copied. The first page told also
+     * says what earlier pages of the host had left to tell when they were closed.
      *
      * @param pages what close is given.
      * @param program the table the program passes its calls on to, which lives until `close`.
@@ -94,14 +99,17 @@ typedef struct runtime_pages_definition {
      * Stops every action still running, with all it started, and every plugin still loading, of which nothing is left. Waits
      * until each ended, and until an install that has begun to put a plugin in use is through, and frees the pages. For what
      * another program holds locked it waits five seconds at most in all, a save or a switch that needs longer being given
-     * up, and an action it stopped as long for what that has to take back. Called before the terminal is closed, and on no
+     * up, and an action it stopped as long for what that has to take back. What went wrong and no page told yet, such a
+     * save or switch and what an action could not take back among it, is kept in the host's own folder of the state for
+     * the pages opened next, and lost when that folder cannot be written. Called before the terminal is closed, and on no
      * thread that is inside a call of `program`.
      */
     void (*close)(void *context, runtime_pages_handle *pages);
     /**
      * Tells the title, the question and its notes. Called while the page is told, as `writer` demands.
      *
-     * @return OK, or MALFORMED for a question or a note without a text or no writer, with nothing told.
+     * @return OK, or MALFORMED for no writer or for a question or a note without a text or short of its shape, with
+     * nothing told.
      */
     spisor_status (*ask)(void *context, const terminal_writer *writer, const runtime_pages_question *question,
                          spisor_refusal *refusal);

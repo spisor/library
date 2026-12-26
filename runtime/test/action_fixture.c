@@ -35,7 +35,8 @@
  * that the output kept begins inside the secret; `ask-place` asks for `tags` when its input holds none; `crash` exits as an
  * access violation does on Windows, 0xC0000005; `hang` starts this program again as `<program> grandchild`, writes its
  * own pid and start to `child` in the folder SPISOR_FIXTURE_PIDS names, and never exits, the grandchild writing its own
- * to `grandchild` there and never exiting either; any other writes nothing and exits 0.
+ * to `grandchild` there and never exiting either; `late-garbage-place` writes `child` there too and does as `garbage` once
+ * a file `go` stands beside it; any other writes nothing and exits 0.
  */
 
 #define ACTION_ARGUMENTS 9
@@ -166,14 +167,30 @@ static void write_pid(const char *name) {
     }
 }
 
+static void rest_a_second(void) {
+#if defined(_WIN32)
+    Sleep(1000);
+#else
+    sleep(1);
+#endif
+}
+
 static void wait_for_ever(void) {
     for (;;) {
-#if defined(_WIN32)
-        Sleep(1000);
-#else
-        sleep(1);
-#endif
+        rest_a_second();
     }
+}
+
+/** Waits until a file `go` stands in the folder SPISOR_FIXTURE_PIDS names. */
+static void wait_to_go(void) {
+    char path[4096];
+    const char *folder = getenv("SPISOR_FIXTURE_PIDS");
+    FILE *file = NULL;
+    snprintf(path, sizeof path, "%s/go", folder == NULL ? "." : folder);
+    while ((file = fopen(path, "rb")) == NULL) {
+        rest_a_second();
+    }
+    fclose(file);
 }
 
 static void start_grandchild(const char *program) {
@@ -268,6 +285,11 @@ int main(int count, char **arguments) {
             fputc('y', stderr);
         }
         return 3;
+    }
+    if (strcmp(action, "late-garbage-place") == 0) {
+        write_pid("child");
+        wait_to_go();
+        return write_result(result, "not json");
     }
     if (strcmp(action, "garbage") == 0) {
         return write_result(result, "not json");

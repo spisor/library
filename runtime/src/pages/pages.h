@@ -127,9 +127,12 @@ struct runtime_pages_handle {
     cJSON *owed;
     /** How long closing the pages may still wait for locks, NULL while they are open. */
     const runtime_lock_wait *closing;
-    /** What came of a run whose page was left, for the next page that is seen; NULL for nothing. */
-    char *news;
-    uint32_t news_role;
+    /** What came of runs whose page was left, untold.h's list, for the next page that is seen. */
+    cJSON *news;
+    /** The page being told goes back, or says beneath it what it waits for, so news told there now would not be seen. */
+    int hides_news;
+    /** What earlier pages kept to be told was looked for. */
+    int is_untold_taken;
 };
 
 #define RUNTIME_PAGES_NO_ROOM "not enough memory was free"
@@ -142,6 +145,12 @@ int runtime_pages_say(runtime_pages_page *page, char *said, uint32_t role);
 
 /** Sets that page says why something was refused, NULL for memory or threads that ran out. */
 spisor_status runtime_pages_say_refusal(runtime_pages_page *page, const cJSON *refusal);
+
+/** Leaves the page that is being told, which has nothing to show. */
+void runtime_pages_go_back(runtime_pages_handle *pages);
+
+/** Says beneath the page that is being told what it waits for. */
+void runtime_pages_say_waiting(runtime_pages_handle *pages, const char *waits_for);
 
 /** Reads the session anew; OK, also when it cannot be read, which is then said; OUT_OF_MEMORY. */
 spisor_status runtime_pages_read_session(runtime_pages_handle *pages);
@@ -213,7 +222,8 @@ int runtime_pages_is_written(runtime_pages_taking taking);
 spisor_status runtime_pages_wait_for(runtime_pages_handle *pages, runtime_pages_page *page, runtime_pages_run *run,
                                      runtime_pages_taking taking);
 
-/** Takes over a run no page waits for, with its plugin, freed, and settings; 0, having waited for it, when memory runs out. */
+/** Takes over a run no page waits for, with its plugin, freed, and settings; 0, having waited for it and settled it, when
+ * memory runs out. */
 int runtime_pages_keep_run(runtime_pages_handle *pages, runtime_pages_run *run, char *plugin, runtime_pages_taking taking,
                            runtime_pages_settings *settings);
 
@@ -236,7 +246,7 @@ spisor_status runtime_pages_take(runtime_pages_handle *pages, runtime_pages_page
 int runtime_pages_is_still_taking(const runtime_pages_handle *pages, const char *plugin);
 /** Takes in what page waited for, once it is over. */
 spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_pages_page *page);
-/** Takes in what left waited for, once it is over, as the handle's news. */
+/** Takes in what left waited for, once it is over, adding what the user is to hear of it to the handle's news. */
 spisor_status runtime_pages_settle_left(runtime_pages_handle *pages, const runtime_pages_left_run *left,
                                         runtime_pages_ended *ended);
 spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime_pages_page *page);

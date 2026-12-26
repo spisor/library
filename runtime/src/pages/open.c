@@ -13,6 +13,7 @@
 #include "pages/pages.h"
 #include "pages/offer.h"
 #include "pages/paint.h"
+#include "pages/untold.h"
 #include "pause.h"
 #include "places.h"
 #include "spisor/allocation.h"
@@ -25,6 +26,7 @@
 #define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_open_argument, host_id)
 #define WRITER_SHAPE SPISOR_SHAPE_THROUGH(terminal_writer, stand)
 #define QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_question, note_count)
+#define NOTE_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_note, role)
 #define PLUGINS_NAME "plugins"
 #define SLASH_CODE "%2F"
 #define PERCENT_CODE "%25"
@@ -50,6 +52,16 @@ int runtime_pages_say(runtime_pages_page *page, char *said, uint32_t role) {
 spisor_status runtime_pages_say_refusal(runtime_pages_page *page, const cJSON *refusal) {
     char *said = refusal == NULL ? spisor_copy_text(NO_ROOM) : runtime_pages_words_of(refusal);
     return runtime_pages_say(page, said, TERMINAL_ROLE_DANGER_TEXT) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+void runtime_pages_go_back(runtime_pages_handle *pages) {
+    pages->hides_news = 1;
+    pages->writer.back(pages->writer.context);
+}
+
+void runtime_pages_say_waiting(runtime_pages_handle *pages, const char *waits_for) {
+    pages->hides_news = 1;
+    pages->writer.status(pages->writer.context, waits_for, TERMINAL_ROLE_ACCENT_TEXT);
 }
 
 /* The session. */
@@ -203,12 +215,11 @@ runtime_pages_page *runtime_pages_open_page(const runtime_pages_handle *pages, r
     return page;
 }
 
-/** Waits for run and drops what it came to, with what that holds. */
-static void drop_run(runtime_pages_handle *pages, runtime_pages_run *run) {
+/** Waits for left's run and takes in what it came to. */
+static spisor_status settle_left_run(runtime_pages_handle *pages, const runtime_pages_left_run *left) {
     runtime_pages_ended came_to;
-    runtime_pages_end_run(pages, run, &came_to);
-    runtime_pages_drop_offer(pages, came_to.answer);
-    cJSON_Delete(came_to.refusal);
+    runtime_pages_end_run(pages, left->run, &came_to);
+    return runtime_pages_settle_left(pages, left, &came_to);
 }
 
 static void free_left_run(runtime_pages_left_run *left) {
@@ -219,14 +230,15 @@ static void free_left_run(runtime_pages_left_run *left) {
 
 int runtime_pages_keep_run(runtime_pages_handle *pages, runtime_pages_run *run, char *plugin, runtime_pages_taking taking,
                            runtime_pages_settings *settings) {
+    const runtime_pages_left_run now = {pages->left_runs, plugin, taking, settings, run};
     runtime_pages_left_run *left = spisor_memory_allocate(sizeof *left);
     if (left == NULL) {
-        drop_run(pages, run);
+        settle_left_run(pages, &now);
         runtime_pages_settings_free(settings);
         spisor_memory_release(plugin);
         return 0;
     }
-    *left = (runtime_pages_left_run){pages->left_runs, plugin, taking, settings, run};
+    *left = now;
     pages->left_runs = left;
     return 1;
 }
@@ -357,12 +369,12 @@ static int read_name(const runtime_pages_handle *pages, const char *name, named_
     return 1;
 }
 
-/** Waits for every left run and drops what it came to. */
-static void drop_left_runs(runtime_pages_handle *pages) {
+/** Waits for every left run and takes in what it came to. */
+static void finish_left_runs(runtime_pages_handle *pages) {
     while (pages->left_runs != NULL) {
         runtime_pages_left_run *left = pages->left_runs;
         pages->left_runs = left->next;
-        drop_run(pages, left->run);
+        settle_left_run(pages, left);
         free_left_run(left);
     }
 }
@@ -373,14 +385,12 @@ static spisor_status end_left_runs(runtime_pages_handle *pages, int *ended) {
     spisor_status status = SPISOR_OK;
     while (*link != NULL && status == SPISOR_OK) {
         runtime_pages_left_run *left = *link;
-        runtime_pages_ended came_to;
         if (!runtime_pages_run_is_over(left->run)) {
             link = &left->next;
             continue;
         }
         *link = left->next;
-        runtime_pages_end_run(pages, left->run, &came_to);
-        status = runtime_pages_settle_left(pages, left, &came_to);
+        status = settle_left_run(pages, left);
         free_left_run(left);
         *ended = 1;
     }
@@ -448,12 +458,41 @@ static spisor_status tell_page(runtime_pages_handle *pages, runtime_pages_page *
     }
 }
 
-/** Has page say what came of a run whose page was left. */
-static void hand_news(runtime_pages_handle *pages, runtime_pages_page *page) {
-    if (pages->news != NULL) {
-        runtime_pages_say(page, pages->news, pages->news_role);
-        pages->news = NULL;
+static spisor_status take_untold(runtime_pages_handle *pages) {
+    if (pages->is_untold_taken) {
+        return SPISOR_OK;
     }
+    spisor_status status =
+        runtime_pages_take_untold(runtime_json_text(pages->places, "state"), pages->host_id, pages->news);
+    pages->is_untold_taken = status == SPISOR_OK;
+    return status;
+}
+
+/** Has page say, below what it says itself, what came of runs whose page was left, before the pages were opened too. */
+static spisor_status hand_news(runtime_pages_handle *pages, runtime_pages_page *page) {
+    spisor_status status = take_untold(pages);
+    if (status != SPISOR_OK || cJSON_GetArraySize(pages->news) == 0) {
+        return status;
+    }
+    uint32_t role = page->said_role;
+    char *said = runtime_pages_words_of_news(pages->news, page->said, &role);
+    if (said == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    runtime_pages_say(page, said, role);
+    while (cJSON_GetArraySize(pages->news) > 0) {
+        cJSON_DeleteItemFromArray(pages->news, 0);
+    }
+    return SPISOR_OK;
+}
+
+/** Tells beneath page what it says itself and the news, which wait while it does not stay or says there what it waits for. */
+static spisor_status tell_beneath(runtime_pages_handle *pages, runtime_pages_page *page) {
+    spisor_status status = pages->hides_news ? SPISOR_OK : hand_news(pages, page);
+    if (status == SPISOR_OK && !pages->hides_news && page->said != NULL) {
+        pages->writer.status(pages->writer.context, page->said, page->said_role);
+    }
+    return status;
 }
 
 /** Tells the page, begun now when it is not open yet, for which the session is read anew. */
@@ -464,14 +503,11 @@ static spisor_status tell_named(runtime_pages_handle *pages, const named_page *n
     if (status == SPISOR_OK && (is_new || pages->session == NULL)) {
         status = runtime_pages_read_session(pages);
     }
-    if (status != SPISOR_OK) {
-        return status;
+    pages->hides_news = 0;
+    if (status == SPISOR_OK) {
+        status = tell_page(pages, page);
     }
-    hand_news(pages, page);
-    if (page->said != NULL) {
-        pages->writer.status(pages->writer.context, page->said, page->said_role);
-    }
-    return tell_page(pages, page);
+    return status == SPISOR_OK ? tell_beneath(pages, page) : status;
 }
 
 static spisor_status tell(void *context, const char *name) {
@@ -596,6 +632,13 @@ static void finish_writing(runtime_pages_handle *pages) {
     }
 }
 
+/** @implNote What cannot be written now is lost: the program is about to end, and there is nobody left to tell. */
+static void keep_untold(const runtime_pages_handle *pages) {
+    if (cJSON_GetArraySize(pages->news) > 0) {
+        runtime_pages_keep_untold(runtime_json_text(pages->places, "state"), pages->host_id, pages->news);
+    }
+}
+
 static void close_pages(void *context, runtime_pages_handle *pages) {
     (void)context;
     if (pages == NULL) {
@@ -612,11 +655,12 @@ static void close_pages(void *context, runtime_pages_handle *pages) {
         leave_page(pages, pages->pages);
     }
     finish_writing(pages);
-    drop_left_runs(pages);
+    finish_left_runs(pages);
     runtime_pages_take_back_owed(pages);
+    keep_untold(pages);
     cJSON_Delete(pages->owed);
+    cJSON_Delete(pages->news);
     forget_session(pages);
-    spisor_memory_release(pages->news);
     cJSON_Delete(pages->environment);
     cJSON_Delete(pages->places);
     spisor_memory_release(pages->prefix);
@@ -638,7 +682,8 @@ static spisor_status take_argument(runtime_pages_handle *pages, const runtime_pa
     pages->prefix = spisor_copy_text(argument->prefix);
     pages->host_id = spisor_copy_text(argument->host_id);
     pages->owed = cJSON_CreateArray();
-    if (pages->prefix == NULL || pages->host_id == NULL || pages->owed == NULL ||
+    pages->news = cJSON_CreateArray();
+    if (pages->prefix == NULL || pages->host_id == NULL || pages->owed == NULL || pages->news == NULL ||
         runtime_environment_json(argument->environment, argument->environment_count, &pages->environment) != SPISOR_OK) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -686,7 +731,11 @@ static spisor_status check_question(const terminal_writer *writer, const runtime
         return runtime_refuse_member(refusal, "notes", HEADER);
     }
     for (size_t index = 0; index < question->note_count; index++) {
-        if (question->notes[index].text == NULL) {
+        const runtime_pages_note *note = runtime_pages_note_at(question, index);
+        if (note->size != question->notes->size || !spisor_has_shape(note->size, NOTE_SHAPE)) {
+            return spisor_refuse_shape(refusal, "a note of pages' ask");
+        }
+        if (note->text == NULL) {
             return runtime_refuse_member(refusal, "text", HEADER);
         }
     }

@@ -2920,7 +2920,8 @@ struct runtime_pages_definition runtime_pages_open_argument sized 6
   member environment array struct runtime_variable environment_count -
   member environment_count size none - - -
   member host_id text none - - -
-struct runtime_pages_definition runtime_pages_note unsized 0
+struct runtime_pages_definition runtime_pages_note sized 3
+  member size u32 none - - -
   member text text none - - -
   member role u32 none terminal_role - -
 struct runtime_pages_definition runtime_pages_question sized 6
@@ -3664,4 +3665,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3666
+end 3667

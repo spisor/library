@@ -146,7 +146,7 @@ static spisor_status tell_drawn(runtime_pages_handle *pages, runtime_pages_page 
     return SPISOR_OK;
 }
 
-static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runtime_pages_page *page) {
+static spisor_status tell_undrawn(runtime_pages_handle *pages, const runtime_pages_page *page) {
     const terminal_writer *writer = &pages->writer;
     if (runtime_pages_row_of(pages, "detected", page->plugin) != NULL) {
         writer->text(writer->context, "It is not on.", TERMINAL_ROLE_TEXT);
@@ -169,7 +169,7 @@ static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runti
         runtime_pages_paint_choice(writer, INSTALL_ID, "Install and switch on", "install");
         return SPISOR_OK;
     }
-    writer->back(writer->context);
+    runtime_pages_go_back(pages);
     return SPISOR_OK;
 }
 
@@ -193,26 +193,26 @@ static const char *doing(runtime_pages_taking taking) {
     }
 }
 
-static void tell_loading(const terminal_writer *writer, const runtime_pages_page *page) {
+static void tell_loading(runtime_pages_handle *pages, const runtime_pages_page *page) {
+    const terminal_writer *writer = &pages->writer;
     const char *leaving = runtime_pages_is_written(page->taking)
                               ? "Another program is writing the settings. Leaving this page does not stop it."
                           : page->taking == RUNTIME_PAGES_TAKING_INSTALL
                               ? "Leaving this page stops it, unless it is all but done."
                               : "Leaving this page stops it.";
-    writer->status(writer->context, page->is_stopping ? "Stopping..." : doing(page->taking), TERMINAL_ROLE_ACCENT_TEXT);
+    runtime_pages_say_waiting(pages, page->is_stopping ? "Stopping..." : doing(page->taking));
     runtime_pages_paint_text(writer, leaving, TERMINAL_ROLE_TEXT_MUTED);
     runtime_pages_paint_choice(writer, STOP_ID, "Stop", "stop");
 }
 
 /** Tells a plugin that something is done with; 0 for one that is only shown. */
-static int tell_taking(const runtime_pages_handle *pages, const runtime_pages_page *page) {
-    const terminal_writer *writer = &pages->writer;
+static int tell_taking(runtime_pages_handle *pages, const runtime_pages_page *page) {
     if (page->taking == RUNTIME_PAGES_TAKING_NOTHING && runtime_pages_is_still_taking(pages, page->plugin)) {
-        writer->status(writer->context, "What was begun before is coming to its end...", TERMINAL_ROLE_ACCENT_TEXT);
+        runtime_pages_say_waiting(pages, "What was begun before is coming to its end...");
         return 1;
     }
     if (page->run != NULL) {
-        tell_loading(writer, page);
+        tell_loading(pages, page);
     }
     return page->taking != RUNTIME_PAGES_TAKING_NOTHING;
 }
@@ -413,8 +413,8 @@ spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runti
     const terminal_writer *writer = &pages->writer;
     const char *parts[] = {"Switch ", runtime_pages_plugin_name(pages, page->plugin), " off?"};
     const runtime_pages_note notes[] = {
-        {"What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED},
-        {"What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT},
+        {(uint32_t)sizeof *notes, "What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED},
+        {(uint32_t)sizeof *notes, "What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT},
     };
     const runtime_pages_page *below = runtime_pages_open_page(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
     int loses_edits = below != NULL && has_free_settings(below) && runtime_pages_settings_are_edited(below->settings);
