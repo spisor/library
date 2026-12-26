@@ -1,5 +1,6 @@
 # WORKFLOW's three sanitized jobs run every test once between them: the first leaves out whatever goes on after a pattern,
-# the second runs of that what goes on with any letter but one, and the third what goes on with that one.
+# the second runs of that what goes on with any letter but one, and the third what goes on with that one, all on the same
+# systems.
 file(READ "${WORKFLOW}" workflow)
 string(REGEX MATCHALL "SPISOR_SANITIZE=ON" sanitized "${workflow}")
 list(LENGTH sanitized jobs)
@@ -13,5 +14,14 @@ endif()
 set(letter "${CMAKE_MATCH_1}")
 if(NOT workflow MATCHES "ctest [^\n]* -R \"${left_out}${letter}\"")
     message(FATAL_ERROR "no sanitized job of ${WORKFLOW} runs \"${left_out}${letter}\", which the first two leave out")
+endif()
+string(REGEX MATCHALL "runners: '[^\n]*\n *cmake_configure: '[^\n]*SPISOR_SANITIZE=ON" configured "${workflow}")
+list(TRANSFORM configured REPLACE "\n.*" "")
+list(LENGTH configured with_runners)
+list(REMOVE_DUPLICATES configured)
+list(LENGTH configured different)
+if(NOT with_runners EQUAL 3 OR NOT different EQUAL 1 OR NOT configured MATCHES "ubuntu.*macos")
+    message(FATAL_ERROR "the sanitized jobs of ${WORKFLOW} are to run on Linux and macOS alike, each with its runners in "
+        "the line before its cmake_configure: ${configured}")
 endif()
 message(STATUS "the sanitized jobs split the tests at ${left_out}, and those at ${letter}")
