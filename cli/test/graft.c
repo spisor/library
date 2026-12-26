@@ -69,6 +69,18 @@ static int outlive(const char *folder) {
     return write_mark(folder, "outlived");
 }
 
+/** Marks in folder that it runs, and a second later says bytes letters. */
+static int say_late(const char *folder, int bytes) {
+    if (write_mark(folder, "started") != 0) {
+        return 1;
+    }
+    sleep_seconds(1);
+    for (int index = 0; index < bytes; index++) {
+        fputc('a', stdout);
+    }
+    return 0;
+}
+
 static int flood(size_t bytes) {
     for (size_t index = 0; index < bytes; index++) {
         fputc('a', stdout);
@@ -149,6 +161,9 @@ static int run(int count, char **arguments) {
     }
     if (strcmp(word, "outlive") == 0 && count == 3) {
         return outlive(arguments[2]);
+    }
+    if (strcmp(word, "say-late") == 0 && count == 4) {
+        return say_late(arguments[2], atoi(arguments[3]));
     }
     if (strcmp(word, "leave") == 0 && count == 3) {
         return start_outliving(arguments[0], arguments[2]);

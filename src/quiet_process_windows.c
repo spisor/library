@@ -277,7 +277,12 @@ static void drain(kept_stream *kept, size_t *taken) {
     }
 }
 
-/** Waits until process ended or its time is up, what it writes taken meanwhile: whether it ended. */
+/**
+ * Waits until process ended or its time is up, what it writes taken meanwhile: whether it ended.
+ *
+ * @implNote The streams are taken once more after the end was seen, however late that was: what was written between the
+ * last look and the end would be missing from an answer that looks whole.
+ */
 static int await_end(windows_run *run, HANDLE process) {
     ULONGLONG most = run->asked->most_milliseconds;
     ULONGLONG deadline = most == 0 ? ULLONG_MAX : GetTickCount64() + most;
@@ -287,18 +292,18 @@ static int await_end(windows_run *run, HANDLE process) {
         size_t taken = 0;
         drain(&run->kept[0], &taken);
         drain(&run->kept[1], &taken);
-        int ended_now = WaitForSingleObject(process, taken > 0 ? 0 : POLL_MILLISECONDS) == WAIT_OBJECT_0;
         ULONGLONG now = GetTickCount64();
-        if (ended_now && !has_ended) {
+        if (has_ended) {
+            int is_silent = run->kept[0].read_end == NULL && run->kept[1].read_end == NULL;
+            if (is_silent || now - ended_at >= OUTPUT_GRACE_MILLISECONDS || now >= deadline) {
+                return 1;
+            }
+            Sleep(taken > 0 ? 0 : POLL_MILLISECONDS);
+        } else if (WaitForSingleObject(process, taken > 0 ? 0 : POLL_MILLISECONDS) == WAIT_OBJECT_0) {
             take_job_back(run);
             has_ended = 1;
-            ended_at = now;
-        }
-        int is_silent = run->kept[0].read_end == NULL && run->kept[1].read_end == NULL;
-        if (has_ended && (is_silent || now - ended_at >= OUTPUT_GRACE_MILLISECONDS || now >= deadline)) {
-            return 1;
-        }
-        if (!has_ended && now >= deadline) {
+            ended_at = GetTickCount64();
+        } else if (now >= deadline) {
             return 0;
         }
     }
