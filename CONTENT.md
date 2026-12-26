@@ -1494,6 +1494,10 @@ includes nothing but the headers in `program/` named here and the public ones of
   only `settle` takes that out, so a start with nothing to do reads two files and takes no lock. The entry itself is not
   compared at a start: one that changes without a new version cannot be released, since the check `released-numbers`
   refuses a program that changed and kept its number, and a new version registers anew.
+- **An install whose entry is refused says what became of the registration.** The fix names the file to repair. A first
+  registration is taken back: its commands go, a name taken over is given back, and only the settings of its plugins stay.
+  It is left where an earlier version was registered, whose command would go with it, and where the program also runs
+  elsewhere. The program stays installed either way, so whatever starts next tries again.
 - `program/environment.h` reads an environment as the system does, in UTF-8 on Windows too, where `getenv` answers in
   the code page. `spisor_program_find_home` takes the application's home from a list of places: variables in their order,
   then folders in the user's own, of which the first that is there counts. A relative path is refused by the name of its
