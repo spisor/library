@@ -64,6 +64,12 @@ double runtime_clock_milliseconds(void);
 /** Starts `run(argument)` on a new thread `thread` holds, which lives until the join; 0 when none could start. */
 int runtime_thread_start(runtime_thread *thread, void (*run)(void *argument), void *argument);
 
+/**
+ * As runtime_thread_start, for a thread beside one that waits for signals: it takes none of those sent to the process,
+ * which would otherwise end no wait of the other's. On Windows, which sends none, no other than that one.
+ */
+int runtime_thread_start_beside_signals(runtime_thread *thread, void (*run)(void *argument), void *argument);
+
 /** Waits until the thread's run returned, and frees what the thread held. */
 void runtime_thread_join(runtime_thread *thread);
 
