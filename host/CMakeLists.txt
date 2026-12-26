@@ -3,7 +3,7 @@ if(NOT WIN32)
     find_package(Threads REQUIRED)
 endif()
 
-set(host_sources src/absent_applications.c src/application_choices.c src/application_run.c src/catalog_inputs.c src/catalog_writer.c
+set(host_sources src/absent_applications.c src/application_choices.c src/application_run.c src/catalog_inputs.c src/catalog_writer.c src/fetch_waits.c
     src/command_action.c src/command_background.c src/command_catalog_build.c src/command_hook.c src/command_install.c src/command_launch.c src/command_marketplace.c src/command_open.c
     src/command_remove.c src/command_session.c src/command_status.c src/command_ui.c src/command_update.c src/host_context.c
     src/host_definition.c src/host_holds.c src/offered_hosts.c

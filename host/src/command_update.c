@@ -4,6 +4,7 @@
 #include "cli/words.h"
 #include "allocation.h"
 #include "catalog_time.h"
+#include "fetch_waits.h"
 #include "file_times.h"
 #include "host_commands.h"
 #include "host_advice.h"
@@ -104,6 +105,7 @@ int host_command_update(int count, char **arguments) {
     if (count != 0) {
         return cli_misuse("update takes no arguments");
     }
+    host_say_fetch_waits();
     host_context context;
     cJSON *refusal = NULL;
     int code = host_open_context(&context, &refusal) ? update_everything(&context) : cli_refuse(refusal);
