@@ -31,6 +31,7 @@
     "send {\"places\": {\"state\": \"<absolute directory>\", \"cache\": \"<absolute directory>\"}, \"loader\": " \
     "{\"id\", \"application\": {\"id\", \"label\", \"entry\"}, \"home\": \"<absolute directory>\", "       \
     "\"language\"?: \"<the front door's language>\"}}"
+#define ASIDE_MESSAGE "you had changed a file of the entry that this version writes anew, so yours is kept in: "
 #define STUCK_MESSAGE "what a version before put into the entry could not be taken back: "
 #define CHANGED_MESSAGE "a version before put this into the entry and you changed it since, so it was left: "
 #define DOORLESS_FIX "require the plugin that holds the loader's front door in its standard, then install it again"
@@ -349,7 +350,11 @@ static int say_what_stayed(const cJSON *paths, const char *message, const char *
     return complete;
 }
 
-static int say_leftovers(const runtime_entry_leftovers *left, cJSON *answer) {
+static int say_leftovers(const runtime_changes_settling *settling, cJSON *answer) {
+    const runtime_entry_leftovers *left = &settling->leftovers;
+    if (cJSON_GetArraySize(settling->asides) > 0) {
+        return say_what_stayed(settling->asides, ASIDE_MESSAGE, RUNTIME_LEFT_ASIDE_FIX, answer);
+    }
     return cJSON_GetArraySize(left->paths) > 0
                ? say_what_stayed(left->paths, STUCK_MESSAGE, RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX, answer)
                : say_what_stayed(left->changed, CHANGED_MESSAGE, RUNTIME_LEFT_CHANGED_FIX RUNTIME_REINSTALL_FIX,
@@ -365,7 +370,7 @@ static cJSON *settled_answer(const entry_loader *loader, runtime_changes_settlin
         cJSON_Delete(answer);
         return NULL;
     }
-    if (!runtime_changes_settle_sweep(settling) || !say_leftovers(&settling->leftovers, answer)) {
+    if (!runtime_changes_settle_sweep(settling) || !say_leftovers(settling, answer)) {
         cJSON_Delete(answer);
         return NULL;
     }

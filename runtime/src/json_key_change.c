@@ -399,6 +399,15 @@ runtime_change_presence runtime_json_key_is_on_disk(const cJSON *record) {
     return on_disk ? RUNTIME_CHANGE_PRESENT : RUNTIME_CHANGE_ABSENT;
 }
 
+int runtime_json_key_is_taken_out(const cJSON *record, int *out_of_memory) {
+    spisor_json_file_state state;
+    cJSON *root = spisor_read_json_file(runtime_json_text(record, "file"), &state);
+    int is_taken_out = cJSON_IsObject(root) && value_at(root, key_of(record)) == NULL;
+    cJSON_Delete(root);
+    *out_of_memory = state == SPISOR_JSON_FILE_OUT_OF_MEMORY;
+    return is_taken_out;
+}
+
 static void key_text(const cJSON *key, char *text, size_t size) {
     size_t used = 0;
     text[0] = '\0';

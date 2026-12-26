@@ -117,24 +117,44 @@ static int refuse_stuck(const cJSON *entry, const char *detail, cJSON **refusal)
                 refusal);
 }
 
-/** Reverses one change and stores its mark; answers 1 to go on, 0 to stop with *refusal set or not. */
+static int store(const reversal_session *session, cJSON **refusal) {
+    runtime_registry_answer stored = runtime_registry_store(session->state, session->registration);
+    if (stored == RUNTIME_REGISTRY_OK) {
+        return 1;
+    }
+    return stored == RUNTIME_REGISTRY_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unwritable(session, refusal);
+}
+
+/**
+ * Reverses one change and stores its mark; answers 1 to go on, 0 to stop with *refusal set or not.
+ *
+ * @implNote It is stored pending first, so a stop after the disk was changed leaves a record the next call settles by
+ * the disk, and not one that says what is no longer there.
+ */
 static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
     int failed = 0;
     runtime_change_note note = {""};
+    runtime_changes_mark_pending(entry, 1);
+    if (!store(session, refusal)) {
+        return 0;
+    }
+    runtime_changes_mark_pending(entry, 0);
     runtime_change_reversal reversal =
         runtime_changes_reverse_entry(session->state, session->host, session->registration, entry, &note, &failed);
     if (failed) {
         return out_of_memory(refusal);
     }
     if (reversal == RUNTIME_CHANGE_NOT_REVERSED) {
-        return refuse_stuck(entry, note.detail, refusal);
+        return store(session, refusal) && refuse_stuck(entry, note.detail, refusal);
+    }
+    if (!runtime_changes_hand_over_created(session->registration, entry)) {
+        return out_of_memory(refusal);
     }
     if (reversal == RUNTIME_CHANGE_DRIFTED && !add_drift(session->drifted, entry, note.detail)) {
         return out_of_memory(refusal);
     }
-    runtime_registry_answer stored = runtime_registry_store(session->state, session->registration);
-    if (stored != RUNTIME_REGISTRY_OK) {
-        return stored == RUNTIME_REGISTRY_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unwritable(session, refusal);
+    if (!store(session, refusal)) {
+        return 0;
     }
     session->reversed++;
     return 1;
@@ -158,12 +178,7 @@ static int refuse_load(runtime_registry_answer loaded, const char *host, cJSON *
 
 static int finish(reversal_session *session, int settled, cJSON **refusal) {
     session->finished = 1;
-    runtime_registry_answer stored =
-        settled ? runtime_registry_store(session->state, session->registration) : RUNTIME_REGISTRY_OK;
-    if (stored != RUNTIME_REGISTRY_OK) {
-        return stored == RUNTIME_REGISTRY_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unwritable(session, refusal);
-    }
-    return 1;
+    return !settled || store(session, refusal);
 }
 
 /** One step under the lock: read the registration afresh, settle it, reverse its newest change and store. */

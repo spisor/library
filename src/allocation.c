@@ -16,6 +16,7 @@ static uint64_t countdown;
 static uint64_t attempts;
 static int failed;
 static int sticky;
+static int stops;
 static int64_t live_blocks;
 
 static int suspended;
@@ -81,6 +82,9 @@ static int counted_failure(void) {
     if (countdown > 0) {
         return 0;
     }
+    if (stops) {
+        _Exit(SPISOR_MEMORY_STOPPED);
+    }
     failed = 1;
     return 1;
 }
@@ -130,22 +134,27 @@ void *spisor_memory_reallocate(void *block, size_t bytes) {
     return grown;
 }
 
-static void set_failure_point(uint64_t attempt, int sticks) {
+static void set_failure_point(uint64_t attempt, int sticks, int is_stop) {
     lock_counts();
     arm_this_thread();
     countdown = attempt;
     attempts = 0;
     failed = 0;
     sticky = sticks;
+    stops = is_stop;
     unlock_counts();
 }
 
 void spisor_memory_fail_at(uint64_t attempt) {
-    set_failure_point(attempt, 0);
+    set_failure_point(attempt, 0, 0);
 }
 
 void spisor_memory_fail_from(uint64_t attempt) {
-    set_failure_point(attempt, 1);
+    set_failure_point(attempt, 1, 0);
+}
+
+void spisor_memory_stop_at(uint64_t attempt) {
+    set_failure_point(attempt, 0, 1);
 }
 
 int spisor_memory_failed(void) {
