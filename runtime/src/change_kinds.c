@@ -467,8 +467,11 @@ static runtime_entry_outcome write_asked(const cJSON *change, const cJSON *recor
         }
         return runtime_set_executable(path, is_executable(change)) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
     }
-    int is_missing = runtime_probe_entry(path) == RUNTIME_ENTRY_MISSING;
-    int is_as_before = !is_missing && is_executable(record) == is_executable(change);
+    runtime_entry_kind found = runtime_probe_entry(path);
+    if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+        return RUNTIME_ENTRY_OUT_OF_MEMORY;
+    }
+    int is_as_before = found != RUNTIME_ENTRY_MISSING && is_executable(record) == is_executable(change);
     return write_content(path, asked, is_as_before ? RIGHTS_AS_THEY_ARE : is_executable(change));
 }
 
@@ -537,8 +540,10 @@ static int is_deletable(const cJSON *record, runtime_change_reversal *reversal, 
     const char *path = runtime_json_text(record, "path");
     int out_of_memory = 0;
     int is_linked = spisor_is_link(path, &out_of_memory);
+    runtime_entry_kind found = runtime_probe_entry(path);
+    out_of_memory = out_of_memory || found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY;
     if (!out_of_memory &&
-        (is_linked || runtime_probe_entry(path) != RUNTIME_ENTRY_OTHER || runtime_json_text(record, "digest") == NULL ||
+        (is_linked || found != RUNTIME_ENTRY_OTHER || runtime_json_text(record, "digest") == NULL ||
          runtime_change_is_as_written(record, &out_of_memory))) {
         return 1;
     }
