@@ -291,8 +291,9 @@ spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime
         return SPISOR_OUT_OF_MEMORY;
     }
     writer->heading(writer->context, "");
-    runtime_pages_paint_choice(writer, NO_ID, "No, leave it");
-    runtime_pages_paint_choice(writer, YES_ID, installs ? "Yes, install it" : "Yes, switch it on");
+    runtime_pages_paint_choice(writer, NO_ID, "No, leave it", "leave it");
+    runtime_pages_paint_choice(writer, YES_ID, installs ? "Yes, install it" : "Yes, switch it on",
+                               installs ? "install it" : "switch it on");
     return SPISOR_OK;
 }
 

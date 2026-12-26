@@ -11,17 +11,20 @@
 
 void runtime_pages_paint_row(const terminal_writer *writer, const runtime_pages_row *row) {
     terminal_cell cell = {row->cell, row->role};
+    terminal_key key = {RUNTIME_PAGES_ENTER, row->enter};
     terminal_row painted = SPISOR_INIT(terminal_row);
     painted.id = row->id;
     painted.label = row->label;
     painted.cells = row->cell == NULL ? NULL : &cell;
     painted.cell_count = row->cell == NULL ? 0 : 1;
     painted.about = row->about;
+    painted.keys = row->id == NULL ? NULL : &key;
+    painted.key_count = row->id == NULL ? 0 : 1;
     writer->row(writer->context, &painted);
 }
 
-void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label) {
-    runtime_pages_row row = {id, label, NULL, TERMINAL_ROLE_TEXT, NULL};
+void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label, const char *enter) {
+    runtime_pages_row row = {id, label, NULL, TERMINAL_ROLE_TEXT, NULL, enter};
     runtime_pages_paint_row(writer, &row);
 }
 

@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "pages/pages.h"
 #include "pages/offer.h"
+#include "pages/paint.h"
 #include "places.h"
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
@@ -476,8 +477,6 @@ static spisor_status find_page(runtime_pages_handle *pages, const char *name, ru
 
 static spisor_status choose_on(runtime_pages_handle *pages, runtime_pages_page *page, const char *row) {
     switch (page->kind) {
-    case RUNTIME_PAGES_PLUGINS:
-        return runtime_pages_chosen_on_plugins(pages, row);
     case RUNTIME_PAGES_PLUGIN:
         return runtime_pages_chosen_on_plugin(pages, page, row);
     case RUNTIME_PAGES_SWITCH:
@@ -495,13 +494,16 @@ static spisor_status chosen(void *context, const char *name, const char *row, co
     runtime_pages_handle *pages = context;
     runtime_pages_page *page = NULL;
     spisor_status status = find_page(pages, name, &page);
-    (void)key;
     if (status != SPISOR_OK || page == NULL) {
         return status;
     }
+    if (page->kind != RUNTIME_PAGES_PLUGINS && strcmp(key, RUNTIME_PAGES_ENTER) != 0) {
+        return SPISOR_OK;
+    }
     spisor_memory_release(page->said);
     page->said = NULL;
-    return choose_on(pages, page, row);
+    return page->kind == RUNTIME_PAGES_PLUGINS ? runtime_pages_chosen_on_plugins(pages, row, key)
+                                               : choose_on(pages, page, row);
 }
 
 static spisor_status filled(void *context, const char *name, const char *field, const char *value) {

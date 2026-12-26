@@ -4,7 +4,12 @@
 #include "pages/field.h"
 #include "runtime/pages.h"
 
-/** One row that can be chosen, or that only tells for an id of NULL, with one cell; about NULL for nothing. */
+#define RUNTIME_PAGES_ENTER "enter"
+
+/**
+ * One row that can be chosen, `enter` saying what Enter does there, or that only tells for an id of NULL, with one cell;
+ * about NULL for nothing.
+ */
 typedef struct runtime_pages_row {
     const char *id;
     const char *label;
@@ -12,12 +17,13 @@ typedef struct runtime_pages_row {
     /** A terminal_role. */
     uint32_t role;
     const char *about;
+    const char *enter;
 } runtime_pages_row;
 
 void runtime_pages_paint_row(const terminal_writer *writer, const runtime_pages_row *row);
 
-/** A row to choose that needs no more than its label. */
-void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label);
+/** A row to choose that needs no more than its label and what Enter does there. */
+void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label, const char *enter);
 
 /** A paragraph, nothing for a text of NULL. */
 void runtime_pages_paint_text(const terminal_writer *writer, const char *text, uint32_t role);

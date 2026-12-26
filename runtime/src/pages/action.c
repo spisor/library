@@ -283,7 +283,7 @@ static void paint_choice(const terminal_writer *writer, const runtime_pages_form
     const char *said = runtime_json_nonempty_text(choice, "said");
     snprintf(id, sizeof id, CHOICE_ID "%d", index);
     if (!runtime_pages_form_takes_several(form)) {
-        runtime_pages_row row = {id, choice_label(choice), said, TERMINAL_ROLE_TEXT_MUTED, NULL};
+        runtime_pages_row row = {id, choice_label(choice), said, TERMINAL_ROLE_TEXT_MUTED, NULL, "choose"};
         runtime_pages_paint_row(writer, &row);
         return;
     }
@@ -334,14 +334,16 @@ static int paint_form(const terminal_writer *writer, const runtime_pages_form *f
     if (!paint_fields(writer, form)) {
         return 0;
     }
-    runtime_pages_paint_choice(writer, RUN_ID, form->asked != NULL ? "Go on" : runtime_pages_action_label(form->action));
+    int is_asked = form->asked != NULL;
+    runtime_pages_paint_choice(writer, RUN_ID, is_asked ? "Go on" : runtime_pages_action_label(form->action),
+                               is_asked ? "go on" : "do it");
     return 1;
 }
 
 /** One member of what the action answered as a row that tells; 0 when memory runs out. */
 static int paint_answered(const terminal_writer *writer, const char *name, const cJSON *value) {
     char *text = cJSON_IsString(value) ? spisor_copy_text(value->valuestring) : spisor_json_stringify(value);
-    runtime_pages_row row = {NULL, name, text, TERMINAL_ROLE_TEXT, NULL};
+    runtime_pages_row row = {NULL, name, text, TERMINAL_ROLE_TEXT, NULL, NULL};
     if (text != NULL) {
         runtime_pages_paint_row(writer, &row);
     }
@@ -418,7 +420,7 @@ static int tell_stage(const terminal_writer *writer, const runtime_pages_page *p
     case RUNTIME_PAGES_RUNNING:
         writer->status(writer->context, action->is_stopping ? "Stopping..." : "Working...", TERMINAL_ROLE_ACCENT_TEXT);
         runtime_pages_paint_text(writer, "Leaving this page stops it.", TERMINAL_ROLE_TEXT_MUTED);
-        runtime_pages_paint_choice(writer, STOP_ID, "Stop");
+        runtime_pages_paint_choice(writer, STOP_ID, "Stop", "stop");
         return 1;
     case RUNTIME_PAGES_DONE:
         return paint_result(writer, action->result);
@@ -524,8 +526,8 @@ static int paint_question(const runtime_pages_handle *pages, const runtime_pages
         runtime_pages_paint_text(writer, question == NULL ? own : question,
                    is_danger ? TERMINAL_ROLE_DANGER_TEXT : TERMINAL_ROLE_TEXT);
         runtime_pages_paint_text(writer, reach, TERMINAL_ROLE_WARNING_TEXT);
-        runtime_pages_paint_choice(writer, NO_ID, "No, leave it");
-        runtime_pages_paint_choice(writer, YES_ID, yes);
+        runtime_pages_paint_choice(writer, NO_ID, "No, leave it", "leave it");
+        runtime_pages_paint_choice(writer, YES_ID, yes, "do it");
     }
     spisor_memory_release(reach);
     spisor_memory_release(yes);
