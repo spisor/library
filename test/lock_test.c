@@ -11,9 +11,11 @@
 
 #if defined(_WIN32)
 #include <process.h>
+#define current_process_id() _getpid()
 #else
 #include <sys/wait.h>
 #include <unistd.h>
+#define current_process_id() getpid()
 #endif
 
 #define WORKER_ARGUMENT "worker"
@@ -123,6 +125,23 @@ static void a_try_answers_none_while_another_holds_the_lock(void) {
     CHECK(spisor_try_lock_file(SPISOR_SCRATCH_PATH "/no-such-folder/x.lock", &tried) == SPISOR_REFUSED && tried == NULL);
 }
 
+static void tells_who_holds_it_until_it_is_released(void) {
+    spisor_lock *held;
+    CHECK(spisor_lock_file(LOCK_PATH, &held) == SPISOR_OK);
+    CHECK(spisor_lock_holder(LOCK_PATH) == 0);
+    spisor_note_lock_holder(held);
+    CHECK(spisor_lock_holder(LOCK_PATH) == (uint32_t)current_process_id());
+    spisor_unlock(held);
+    CHECK(spisor_lock_holder(LOCK_PATH) == 0);
+    FILE *file = fopen(LOCK_PATH, "rb");
+    CHECK(file != NULL && fgetc(file) == EOF);
+    if (file != NULL) {
+        fclose(file);
+    }
+    CHECK(spisor_lock_holder(SPISOR_SCRATCH_PATH "/no-such-folder/x.lock") == 0);
+    CHECK(spisor_lock_holder(NULL) == 0);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], WORKER_ARGUMENT) == 0) {
         return run_worker();
@@ -130,6 +149,7 @@ int main(int argc, char **argv) {
     a_lock_can_be_taken_again_once_released();
     a_lock_in_a_missing_folder_is_refused();
     a_try_answers_none_while_another_holds_the_lock();
+    tells_who_holds_it_until_it_is_released();
     processes_exclude_each_other(argv[0]);
     return check_summary("lock_test");
 }

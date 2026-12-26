@@ -24,8 +24,9 @@ typedef struct runtime_install_plugins_request {
  * enabled, javascript?}, as runtime_install_definition's plugins describes it. NULL with *refusal set to {message,
  * fix}, having written nothing, for a host whose layers cannot be read and a plugin the catalog lists as no plugin, not
  * at all, or in a language it lists no host for; NULL with none when memory runs out. Refused too, with nothing enabled,
- * when an agreed plugin could not be installed as it was agreed to or another version of it would run, and when it was
- * stopped before it began to put what it stored in use; from there on it is finished.
+ * when an agreed plugin could not be installed as it was agreed to or another version of it would run, when it was
+ * stopped before it began to put what it stored in use, from where on it is finished, and when another program did not let go
+ * of the registry or the settings within the time lock_wait.h gives.
  */
 cJSON *runtime_install_plugins(const runtime_install_plugins_request *request, cJSON **refusal);
 

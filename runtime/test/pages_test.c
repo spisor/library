@@ -117,6 +117,39 @@ static void saves_all_but_the_refused_field_and_names_it(void) {
     close_world(world);
 }
 
+/** Holds the lock file name in rest below place while the user saves mode and the token, expecting that says is told in time. */
+static void save_while_held(const char *label, const char *place, const char *rest, const char *name,
+                            const char *says) {
+    pages_world *world = open_world(label);
+    page_book *book = &world->book;
+    spisor_lock *held = NULL;
+    char *folder = runtime_joined(place, rest);
+    char *path = runtime_joined(folder, name);
+    open_plugin(world);
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, &held) == SPISOR_OK);
+    book_fill(book, "setting/mode", "far");
+    book_fill(book, "setting/depth", "7");
+    book_fill(book, "setting/token", KEY);
+    double started = runtime_now_milliseconds();
+    book_choose(book, "save");
+    CHECK(runtime_now_milliseconds() - started < 15000.0);
+    book_expect(book, says);
+    book_expect(book, " is locked by another program");
+    spisor_unlock(held);
+    book_choose(book, "save");
+    book_expect(book, "status Saved.\n");
+    book_expect(book, "field mode | far\n");
+    spisor_memory_release(path);
+    spisor_memory_release(folder);
+    close_world(world);
+}
+
+static void says_who_holds_what_it_cannot_save(void) {
+    save_while_held("pages-save-held", portable, "plugins/" PLUGIN, ".settings.lock",
+                    "status Not saved: How deep, mode. ");
+    save_while_held("pages-save-secret-held", secrets_directory, "", "secrets.json.lock", "status Not saved: Token. ");
+}
+
 static void says_that_a_plugin_s_settings_cannot_be_read(void) {
     pages_world *world = open_world("pages-plugin-unreadable");
     page_book *book = &world->book;
@@ -568,6 +601,7 @@ int main(void) {
     shows_the_reason_for_a_host_that_is_not_registered();
     shows_a_plugin_s_settings_and_actions();
     saves_all_but_the_refused_field_and_names_it();
+    says_who_holds_what_it_cannot_save();
     says_that_a_plugin_s_settings_cannot_be_read();
     never_shows_a_secret();
     takes_a_secret_out_only_by_a_choice_of_its_own();

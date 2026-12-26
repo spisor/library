@@ -14,20 +14,21 @@
 #define YES_ID "yes"
 #define SETTING_TARGET "setting:"
 #define ANY_TARGET "any"
+#define RUNS_ANYWAY " is fetched and the settings have it on, so it runs from the next start."
 
 static int is_installed(const runtime_pages_handle *pages, const char *plugin) {
     return runtime_pages_row_of(pages, "detected", plugin) != NULL;
 }
 
 /** Drops what the page asked about, its plugin staying as it is. */
-static void drop_question(runtime_pages_page *page) {
-    runtime_pages_drop_offer(page->offer);
+static void drop_question(const runtime_pages_handle *pages, runtime_pages_page *page) {
+    runtime_pages_drop_offer(&pages->place, page->offer);
     page->offer = NULL;
     page->taking = RUNTIME_PAGES_TAKING_NOTHING;
 }
 
 static spisor_status ask(const runtime_pages_handle *pages, runtime_pages_page *page, cJSON *offer, int is_to_install) {
-    drop_question(page);
+    drop_question(pages, page);
     page->offer = offer;
     page->is_to_install = is_to_install;
     page->taking = RUNTIME_PAGES_TAKING_ASK;
@@ -46,7 +47,7 @@ static int is_what_would_run(void *context, cJSON **refusal) {
     cJSON *offer = NULL;
     int is_agreed = runtime_pages_installed_offer(&agreement->pages->place, asked->plugin, &offer, refusal) &&
                     runtime_pages_is_agreed(offer, asked->offer, asked->plugin, refusal);
-    runtime_pages_drop_offer(offer);
+    runtime_pages_drop_offer(&agreement->pages->place, offer);
     return is_agreed;
 }
 
@@ -55,14 +56,15 @@ static spisor_status switch_agreed_on(runtime_pages_handle *pages, runtime_pages
     switch_agreement agreement = {pages, asked};
     const runtime_config_condition condition = {&agreement, is_what_would_run};
     spisor_status status = runtime_pages_switch_plugin(pages, asked, 1, &condition);
-    drop_question(asked);
+    drop_question(pages, asked);
     return status;
 }
 
 /** Has page wait for run, or say that it could not be started. */
-static spisor_status wait_for(runtime_pages_page *page, runtime_pages_run *run, runtime_pages_taking taking) {
+static spisor_status wait_for(const runtime_pages_handle *pages, runtime_pages_page *page, runtime_pages_run *run,
+                              runtime_pages_taking taking) {
     if (run == NULL) {
-        drop_question(page);
+        drop_question(pages, page);
         return runtime_pages_say_refusal(page, NULL);
     }
     page->run = run;
@@ -94,7 +96,7 @@ spisor_status runtime_pages_take(runtime_pages_handle *pages, runtime_pages_page
     if (offer != NULL) {
         return ask(pages, page, offer, 0);
     }
-    return wait_for(page, runtime_pages_look_run(&pages->place, page->plugin), RUNTIME_PAGES_TAKING_LOOK);
+    return wait_for(pages, page, runtime_pages_look_run(&pages->place, page->plugin), RUNTIME_PAGES_TAKING_LOOK);
 }
 
 static const cJSON *first_missing(const cJSON *report) {
@@ -113,30 +115,73 @@ static spisor_status say_installed(runtime_pages_page *page, const cJSON *report
     return runtime_pages_say(page, said, role) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
-/** @implNote One that the settings had on already runs from the next start if all of it was fetched before the stop. */
-static spisor_status say_stopped(const runtime_pages_handle *pages, runtime_pages_page *page) {
+/** said, freed, with what a start runs all the same as ended tells, offer.h's `runs`; NULL when it is or memory runs out. */
+static char *with_what_runs(char *said, const char *between, const cJSON *ended) {
+    const char *runs = runtime_json_text(ended, "runs");
+    const char *parts[] = {said, between, runs, RUNS_ANYWAY};
+    if (said == NULL || runs == NULL) {
+        return said;
+    }
+    char *joined = spisor_joined_text(parts, 4);
+    spisor_memory_release(said);
+    return joined;
+}
+
+static spisor_status say_stopped(const runtime_pages_handle *pages, runtime_pages_page *page, const cJSON *answer) {
     int was_on = runtime_ui_is_uninstalled_problem(runtime_pages_problem_of(pages, page->plugin));
-    return runtime_pages_say(page, spisor_copy_text(was_on ? "Stopped." : "Stopped. Nothing was switched on."),
+    const char *said = runtime_json_text(answer, "runs") != NULL ? "Stopped."
+                       : was_on                                  ? "Stopped. Nothing was installed."
+                                                                 : "Stopped. Nothing was switched on.";
+    return runtime_pages_say(page, with_what_runs(spisor_copy_text(said), " But ", answer),
                              TERMINAL_ROLE_WARNING_TEXT)
                ? SPISOR_OK
                : SPISOR_OUT_OF_MEMORY;
 }
 
+static char *words_of_failure(const cJSON *refusal) {
+    return with_what_runs(runtime_pages_words_of(refusal), ". But ", refusal);
+}
+
+static spisor_status say_failed(runtime_pages_page *page, const cJSON *refusal) {
+    if (refusal == NULL) {
+        return runtime_pages_say_refusal(page, NULL);
+    }
+    return runtime_pages_say(page, words_of_failure(refusal), TERMINAL_ROLE_DANGER_TEXT) ? SPISOR_OK
+                                                                                      : SPISOR_OUT_OF_MEMORY;
+}
+
+/** What is told of an install that ended after its page was left, *role with it; NULL for nothing or when memory runs out. */
+static char *news_of(const char *name, const runtime_pages_ended *ended, uint32_t *role) {
+    const cJSON *missing = ended->answer == NULL ? ended->refusal : first_missing(ended->answer);
+    const char *stopped[] = {name, " was stopped."};
+    const char *installed[] = {name, " is installed and on."};
+    if (was_stopped(ended->answer)) {
+        *role = TERMINAL_ROLE_WARNING_TEXT;
+        return with_what_runs(spisor_joined_text(stopped, 2), " But ", ended->answer);
+    }
+    *role = missing == NULL && ended->answer != NULL ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT;
+    if (missing == NULL && ended->answer != NULL) {
+        return spisor_joined_text(installed, 2);
+    }
+    char *reason = missing == NULL ? spisor_copy_text("not enough memory was free") : words_of_failure(missing);
+    const char *failed[] = {name, " could not be installed: ", reason};
+    char *news = reason == NULL ? NULL : spisor_joined_text(failed, 3);
+    spisor_memory_release(reason);
+    return news;
+}
+
 spisor_status runtime_pages_settle_left(runtime_pages_handle *pages, const runtime_pages_left_run *left,
                                         runtime_pages_ended *ended) {
-    int is_told = left->taking == RUNTIME_PAGES_TAKING_INSTALL && !was_stopped(ended->answer);
-    const cJSON *missing = ended->answer == NULL ? ended->refusal : first_missing(ended->answer);
-    char *reason = is_told && missing != NULL ? runtime_pages_words_of(missing) : NULL;
-    const char *parts[] = {is_told ? runtime_pages_plugin_name(pages, left->plugin) : "",
-                           missing != NULL ? " could not be installed: " : " is installed and on.", reason};
-    char *news = is_told && (missing == NULL || reason != NULL) ? spisor_joined_text(parts, missing != NULL ? 3 : 2) : NULL;
-    spisor_memory_release(reason);
-    runtime_pages_drop_offer(ended->answer);
+    int is_told = left->taking == RUNTIME_PAGES_TAKING_INSTALL &&
+                  (!was_stopped(ended->answer) || runtime_json_text(ended->answer, "runs") != NULL);
+    uint32_t role = 0;
+    char *news = is_told ? news_of(runtime_pages_plugin_name(pages, left->plugin), ended, &role) : NULL;
+    runtime_pages_drop_offer(&pages->place, ended->answer);
     cJSON_Delete(ended->refusal);
     if (is_told) {
         spisor_memory_release(pages->news);
         pages->news = news;
-        pages->news_role = missing == NULL ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT;
+        pages->news_role = role;
     }
     return is_told && news == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
@@ -147,16 +192,17 @@ spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_p
     spisor_status status;
     runtime_pages_run_end(page->run, &ended);
     page->run = NULL;
-    drop_question(page);
+    drop_question(pages, page);
     if (ended.answer == NULL) {
-        status = runtime_pages_say_refusal(page, ended.refusal);
+        status = say_failed(page, ended.refusal);
         cJSON_Delete(ended.refusal);
         return status;
     }
     int is_look = taking == RUNTIME_PAGES_TAKING_LOOK;
     if (was_stopped(ended.answer) || (is_look && page->is_stopping)) {
-        runtime_pages_drop_offer(ended.answer);
-        return say_stopped(pages, page);
+        status = say_stopped(pages, page, ended.answer);
+        runtime_pages_drop_offer(&pages->place, ended.answer);
+        return status;
     }
     if (is_look) {
         return ask(pages, page, ended.answer, 1);
@@ -257,7 +303,7 @@ spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const ru
     }
     pages->writer.back(pages->writer.context);
     if (strcmp(row, NO_ID) == 0) {
-        drop_question(asked);
+        drop_question(pages, asked);
         return SPISOR_OK;
     }
     if (!asked->is_to_install) {
@@ -265,12 +311,13 @@ spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const ru
     }
     cJSON *agreed = asked->offer;
     asked->offer = NULL;
-    return wait_for(asked, runtime_pages_install_run(&pages->place, page->plugin, agreed), RUNTIME_PAGES_TAKING_INSTALL);
+    return wait_for(pages, asked, runtime_pages_install_run(&pages->place, page->plugin, agreed),
+                    RUNTIME_PAGES_TAKING_INSTALL);
 }
 
 void runtime_pages_left_take(const runtime_pages_handle *pages, const runtime_pages_page *page) {
     runtime_pages_page *asked = asked_page(pages, page);
     if (asked != NULL) {
-        drop_question(asked);
+        drop_question(pages, asked);
     }
 }

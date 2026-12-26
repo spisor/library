@@ -5,7 +5,9 @@
 #include "spisor/lock.h"
 #include "allocation.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -24,7 +26,12 @@ struct spisor_lock {
 #else
     int descriptor;
 #endif
+    int is_noted;
 };
+
+/** @implNote Behind the first byte, the one the lock covers, which Windows lets nobody else read while it is held. */
+#define HOLDER_OFFSET 1
+#define HOLDER_CAPACITY 16
 
 #if defined(_WIN32)
 
@@ -68,6 +75,7 @@ static spisor_status take_lock(const char *path, DWORD flags, spisor_lock **lock
         return status;
     }
     taken->handle = handle;
+    taken->is_noted = 0;
     *lock = taken;
     return SPISOR_OK;
 }
@@ -80,9 +88,41 @@ spisor_status spisor_try_lock_file(const char *path, spisor_lock **lock) {
     return take_lock(path, LOCKFILE_FAIL_IMMEDIATELY, lock);
 }
 
+static void write_holder(spisor_lock *lock, const char *text) {
+    OVERLAPPED place = {0};
+    DWORD written = 0;
+    place.Offset = HOLDER_OFFSET;
+    lock->is_noted = WriteFile(lock->handle, text, (DWORD)strlen(text), &written, &place) != 0;
+}
+
+static size_t read_holder(const char *path, char *text, size_t capacity) {
+    wchar_t *wide = path == NULL || !spisor_is_convertible_path(path) ? NULL : spisor_wide_path(path);
+    HANDLE file = wide == NULL ? INVALID_HANDLE_VALUE
+                               : CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                             NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    OVERLAPPED place = {0};
+    DWORD length = 0;
+    place.Offset = HOLDER_OFFSET;
+    spisor_memory_release(wide);
+    if (file == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    int is_read = ReadFile(file, text, (DWORD)capacity, &length, &place) != 0;
+    CloseHandle(file);
+    return is_read ? length : 0;
+}
+
+static unsigned long own_process_id(void) {
+    return GetCurrentProcessId();
+}
+
 void spisor_unlock(spisor_lock *lock) {
     if (lock == NULL) {
         return;
+    }
+    if (lock->is_noted) {
+        FILE_END_OF_FILE_INFO empty = {0};
+        SetFileInformationByHandle(lock->handle, FileEndOfFileInfo, &empty, sizeof empty);
     }
     OVERLAPPED whole = {0};
     UnlockFileEx(lock->handle, 0, 1, 0, &whole);
@@ -115,6 +155,7 @@ static spisor_status take_lock(const char *path, int flags, spisor_lock **lock) 
         return status;
     }
     taken->descriptor = descriptor;
+    taken->is_noted = 0;
     *lock = taken;
     return SPISOR_OK;
 }
@@ -127,9 +168,29 @@ spisor_status spisor_try_lock_file(const char *path, spisor_lock **lock) {
     return take_lock(path, LOCK_NB, lock);
 }
 
+static void write_holder(spisor_lock *lock, const char *text) {
+    lock->is_noted = pwrite(lock->descriptor, text, strlen(text), HOLDER_OFFSET) > 0;
+}
+
+static size_t read_holder(const char *path, char *text, size_t capacity) {
+    int file = path == NULL ? -1 : open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t length = file < 0 ? 0 : pread(file, text, capacity, HOLDER_OFFSET);
+    if (file >= 0) {
+        close(file);
+    }
+    return length > 0 ? (size_t)length : 0;
+}
+
+static unsigned long own_process_id(void) {
+    return (unsigned long)getpid();
+}
+
 void spisor_unlock(spisor_lock *lock) {
     if (lock == NULL) {
         return;
+    }
+    if (lock->is_noted) {
+        (void)!ftruncate(lock->descriptor, 0);
     }
     flock(lock->descriptor, LOCK_UN);
     close(lock->descriptor);
@@ -137,3 +198,15 @@ void spisor_unlock(spisor_lock *lock) {
 }
 
 #endif
+
+void spisor_note_lock_holder(spisor_lock *lock) {
+    char text[HOLDER_CAPACITY];
+    snprintf(text, sizeof text, "%lu\n", own_process_id());
+    write_holder(lock, text);
+}
+
+uint32_t spisor_lock_holder(const char *path) {
+    char text[HOLDER_CAPACITY + 1];
+    text[read_holder(path, text, HOLDER_CAPACITY)] = 0;
+    return (uint32_t)strtoul(text, NULL, 10);
+}

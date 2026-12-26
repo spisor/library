@@ -7,6 +7,7 @@
 #include "active_versions.h"
 #include "refusal_json.h"
 #include "hosts_layers.h"
+#include "hosts_lock.h"
 #include "install_entries.h"
 #include "install_draft.h"
 #include "install_hosts.h"
@@ -183,10 +184,6 @@ static int is_as_agreed_now(const plugins_install *install, cJSON **refusal) {
     return is_agreed;
 }
 
-static int is_still_as_agreed(void *context, cJSON **refusal) {
-    return is_as_agreed_now(context, refusal);
-}
-
 /** Whether nobody stopped the install yet; 0 with *refusal set, or with it NULL when memory runs out. */
 static int goes_on(const plugins_install *install, cJSON **refusal) {
     if (!runtime_is_stopped(install->run.stop)) {
@@ -224,7 +221,8 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
 }
 
 /**
- * Enables every plugin installed now in one write to the host's application layer; 0 only when memory runs out.
+ * Enables every plugin installed now in one write to the host's application layer, whose lock is held; 0 only when memory
+ * runs out.
  *
  * @implNote The application layer is the host's own: the portable layer is read by every host, so enabling a row's
  * plugin there would enable it for every loader.
@@ -232,12 +230,12 @@ static cJSON *not_yet_enabled(const plugins_install *install) {
 static int enable_installed(plugins_install *install) {
     runtime_install_settings settings = {runtime_json_text(install->layers.registration, "home"),
                                          install->run.portable, install->run.state};
-    const runtime_config_condition agreed = {install, is_still_as_agreed};
+    const runtime_config_terms terms = {NULL, NULL, 1};
     cJSON *enabling = not_yet_enabled(install);
     cJSON *refusal = NULL;
     int done = enabling != NULL;
     if (done && cJSON_GetArraySize(enabling) > 0) {
-        if (!runtime_install_enable_plugins(&settings, enabling, "application", &agreed, &refusal)) {
+        if (!runtime_install_enable_plugins(&settings, enabling, "application", &terms, &refusal)) {
             done = report_each_refused(install, enabling, refusal);
         } else {
             cJSON *enabled = cJSON_GetObjectItemCaseSensitive(install->run.report, "enabled");
@@ -315,29 +313,52 @@ static int settle(plugins_install *install) {
     refusal = NULL;
     cJSON *plugins = settled ? stored_plugins(install) : NULL;
     settled = plugins != NULL &&
-              (runtime_install_reference_versions(run->state, install->host_id, plugins, NULL, &refusal) ||
+              (runtime_install_reference_versions_in_lock(run->state, install->host_id, plugins, &refusal) ||
                (refusal != NULL && runtime_install_report_refusal(run->report, install->host_id, refusal)));
     cJSON_Delete(plugins);
     return settled && enable_installed(install);
 }
 
+/** What nobody else may change from the last look at what was agreed to until the plugins are on. */
+typedef struct switch_locks {
+    spisor_lock *registry;
+    spisor_lock *settings;
+} switch_locks;
+
+/** Takes both locks, waiting no longer than for one; 0 with *refusal set, or with it NULL when memory runs out. */
+static int take_locks(const plugins_install *install, switch_locks *locks, cJSON **refusal) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(install->run.stop);
+    return runtime_hosts_lock_within(install->run.state, &wait, &locks->registry, refusal) &&
+           runtime_lock_settings(runtime_json_text(install->layers.registration, "home"), install->run.portable,
+                                 RUNTIME_SETTINGS_LAYER_APPLICATION, &wait, &locks->settings, refusal);
+}
+
 /**
- * Stores everything, then puts it in use; 0 with *refusal set, or with it NULL when memory runs out.
+ * Puts what was stored in use; 0 as install_all.
  *
- * @implNote The stop is looked at last right before the set is extended: what follows is short, and broken off it would
- * leave the plugin half switched on. What was agreed to is looked at after the last download, which may take minutes, and
- * once more under the lock its switching on may wait for.
+ * @implNote All waiting is done before the first change, so neither a stop nor a lock that is not let go leaves a plugin half
+ * switched on, and what follows the locks is short. What was agreed to is looked at under them, since anything may have
+ * happened during the last download and the wait.
  */
+static int put_in_use(plugins_install *install, cJSON **refusal) {
+    switch_locks locks = {NULL, NULL};
+    int done = take_locks(install, &locks, refusal) && is_as_agreed_now(install, refusal) && goes_on(install, refusal);
+    if (done) {
+        runtime_switch outcome = runtime_extend_set(&install->run);
+        done = outcome == RUNTIME_SWITCHED ? settle(install) : outcome == RUNTIME_STAYED;
+    }
+    spisor_unlock(locks.settings);
+    spisor_unlock(locks.registry);
+    return done;
+}
+
+/** Stores everything, then puts it in use; 0 with *refusal set, or with it NULL when memory runs out. */
 static int install_all(plugins_install *install, cJSON **refusal) {
     if (!store_each(install) || !goes_on(install, refusal) || !store_language_hosts(install) ||
-        !is_as_agreed_now(install, refusal) || !goes_on(install, refusal)) {
+        !goes_on(install, refusal)) {
         return 0;
     }
-    if (install->run.stored->child == NULL) {
-        return 1;
-    }
-    runtime_switch outcome = runtime_extend_set(&install->run);
-    return outcome == RUNTIME_SWITCHED ? settle(install) : outcome == RUNTIME_STAYED;
+    return install->run.stored->child == NULL ? is_as_agreed_now(install, refusal) : put_in_use(install, refusal);
 }
 
 /**

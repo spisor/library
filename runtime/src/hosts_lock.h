@@ -2,6 +2,7 @@
 #define RUNTIME_HOSTS_LOCK_H
 
 #include "cJSON.h"
+#include "lock_wait.h"
 #include "spisor/lock.h"
 
 /**
@@ -24,6 +25,12 @@
  * because it does not end in .json.
  */
 spisor_status runtime_hosts_lock(const char *state, spisor_lock **guard);
+
+/** The lock file of runtime_hosts_lock in *path, its folder made; the status as there. */
+spisor_status runtime_hosts_lock_path(const char *state, char **path);
+
+/** runtime_hosts_lock for as long as wait says: 1, or 0 with *refusal naming who holds it, or with it NULL out of memory. */
+int runtime_hosts_lock_within(const char *state, const runtime_lock_wait *wait, spisor_lock **guard, cJSON **refusal);
 
 /**
  * What has to hold for a write, asked once the lock is held and before anything is written, since what was so when the

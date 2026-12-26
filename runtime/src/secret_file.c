@@ -59,7 +59,8 @@ static spisor_status make_parent_directory(const char *path) {
     return made;
 }
 
-spisor_status runtime_lock_secret_file(const char *path, spisor_lock **guard) {
+spisor_status runtime_lock_secret_file(const char *path, const runtime_lock_wait *wait, spisor_lock **guard,
+                                         cJSON **held) {
     size_t length = strlen(path);
     char *lock_path;
     spisor_status status = make_parent_directory(path);
@@ -73,7 +74,10 @@ spisor_status runtime_lock_secret_file(const char *path, spisor_lock **guard) {
     }
     memcpy(lock_path, path, length);
     memcpy(lock_path + length, ".lock", sizeof ".lock");
-    status = spisor_lock_file(lock_path, guard);
+    status = runtime_take_lock(lock_path, wait, guard);
+    if (status == SPISOR_NONE) {
+        *held = runtime_held_lock_refusal(lock_path, "the secrets file");
+    }
     spisor_memory_release(lock_path);
     return status;
 }

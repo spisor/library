@@ -35,7 +35,7 @@ static weivel_status remove_secret(void *context, const char *name, weivel_stand
     if (name == NULL) {
         return runtime_answer_service(refuse_missing_name(&filled, "remove"), &filled, refusal);
     }
-    status = as_scope_answer(runtime_delete_secret(&places, scope->manifest.id, name, &filled));
+    status = as_scope_answer(runtime_delete_secret(&places, scope->manifest.id, name, NULL, &filled));
     return runtime_answer_service(status, &filled, refusal);
 }
 
@@ -100,7 +100,7 @@ static spisor_status store_text(const runtime_plugin_scope *scope, const char *n
         memcpy(text, bytes, length);
     }
     text[length] = '\0';
-    status = as_scope_answer(runtime_set_secret(&places, scope->manifest.id, name, text, &location, refusal));
+    status = as_scope_answer(runtime_set_secret(&places, scope->manifest.id, name, text, NULL, &location, refusal));
     spisor_overwrite(text, length);
     spisor_memory_release(text);
     return status;

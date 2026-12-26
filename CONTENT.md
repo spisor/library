@@ -965,8 +965,14 @@ given and a prefix to `open`, and passes every page whose name begins with the p
   version that is only listed by then is not taken. An update that comes later and wants more access is not asked about here.
 - **What still loads can be stopped**, by its row "Stop", by leaving the page and by `close`: nothing is switched on, and
   nothing that was fetched is left of a version that was not whole yet. Once an install has begun to put a version in use it
-  is finished, for that is short unless another program holds a lock it needs. Until it has ended its page offers no second
-  one, and what came of it is told on whichever page is seen next.
+  is finished, for that is short. Until it has ended its page offers no second one, and what came of it is told on whichever
+  page is seen next. When the settings have the plugin on and the agreed version was whole before the stop, it runs from the
+  next start, and the page says so.
+- **Nothing waits for another program without a limit.** An install takes the lock of the registry and that of the settings
+  before it changes anything, and looks at what was agreed to under them, so it is in use and on, or neither. A lock that is
+  not let go for five seconds refuses the install, the switch or the setting that needs it, and the page names the program
+  that holds it and its process, where that one noted itself in the lock's file, as every program built on this library does. A
+  stop ends the wait at once, and `close` waits those five seconds at most, for all it has to clear away together.
 - A plugin's page goes by the name the catalog lists it under, and its settings by the id its manifest says.
 - `<prefix>plugin/<id>` opens for a plugin that is off or on offer too, so a program can send its user there and has its own
   page told again after.
