@@ -627,11 +627,24 @@ static void leave_unheld(const host_world *world, const char *identity) {
     cJSON_Delete(holders);
 }
 
-/** The provider is gone, by itself with its state saved, or ended because it hung, with its record. */
+/** Whether identity's layer has no ready record any more, or loses it within milliseconds. */
+static int is_withdrawn_within(const host_world *world, const char *identity, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (is_there(world, identity, ".ready.json") && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(20);
+    }
+    return !is_there(world, identity, ".ready.json");
+}
+
+/**
+ * The provider is gone, by itself with its state saved, or ended because it stood still and could not end itself.
+ *
+ * @implNote Who ends a layer takes its record away once its process is gone, so that may follow a moment later.
+ */
 static void expect_provider_left(const host_world *world, const char *tag, long provider, int saves) {
     CHECK(gone_within(provider, END_MILLISECONDS));
     CHECK(has_saved_beside(world, tag, PROVIDER) == saves);
-    CHECK(!is_there(world, PROVIDER_IDENTITY, ".ready.json"));
+    CHECK(is_withdrawn_within(world, PROVIDER_IDENTITY, STOP_ALLOWANCE));
     stop_if_alive(provider);
 }
 
@@ -656,6 +669,9 @@ static void a_server_killed_while_a_provider_leaves_gives_it_its_time(const char
     stop_telling(&second, "wait");
     CHECK(is_said_within(&second, STILL_ENDING, START_TIMEOUT));
     expect_not_said(&second, "Ctrl+C", "a keeper that waits while it opens");
+    if (!saves) {
+        hold_still(provider, 1);
+    }
     kill_server(&second);
     expect_provider_left(&world, "one", provider, saves);
     end_world(&world);
@@ -716,12 +732,30 @@ static void a_server_that_ends_while_its_provider_leaves_gives_it_its_time(const
     long keeper = 0;
     install_keeper_world(&world, label);
     long provider = end_server_while_its_provider_leaves(&world, milliseconds, &keeper);
+    if (!saves) {
+        hold_still(provider, 1);
+    }
     hold_still(keeper, 0);
     if (!saves) {
         expect_stamped_while_waiting(&world);
     }
     expect_provider_left(&world, "one", provider, saves);
     CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    end_world(&world);
+}
+
+/** The provider begins to leave only after its keeper is gone, so nobody sees whether it does. */
+static void a_provider_nobody_waits_for_ends_itself_when_it_hangs(const char *label, const char *milliseconds,
+                                                              int saves) {
+    host_world world;
+    server only;
+    install_keeper_world(&world, label);
+    long provider = open_server(&world, &only, "one");
+    long keeper = keeper_of(&world, only.process.child.pid);
+    tell_to_leave_after(&world, "one", milliseconds);
+    close_server(&only);
+    CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    expect_left_unwatched(&world, "one", provider, saves);
     end_world(&world);
 }
 
@@ -875,6 +909,10 @@ int main(int count, char **arguments) {
 #if !defined(_WIN32)
         a_keeper_asked_to_stop_leaves_its_provider_to_itself();
 #endif
+    }
+    if (is_asked(only, "unwatched")) {
+        a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-leaves", LEAVES_LAST, 1);
+        a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-hangs", HANGING_FOR, 0);
     }
     if (is_asked(only, "late")) {
         a_provider_that_comes_in_late_cuts_no_answer();

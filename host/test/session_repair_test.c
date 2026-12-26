@@ -1525,6 +1525,27 @@ static void an_ordinary_close_waits_for_nobody(void) {
     end_world(&world);
 }
 
+/**
+ * The provider begins to leave only after the launch is gone, so nobody sees whether it does; the next window is told
+ * nothing of it.
+ */
+static void a_provider_nobody_waits_for_ends_itself_when_it_hangs(const char *label, const char *milliseconds,
+                                                              int saves) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, label);
+    open_window(&world, &windows[0], "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", milliseconds);
+    close_window(&world, &windows[0]);
+    expect_left_unwatched(&world, "activations.txt", provider, saves);
+    stop_telling(&world, PROVIDER, "leave");
+    open_window(&world, &windows[1], "two");
+    expect_told(&windows[1], PROVIDER, 0, "the window after one that hung");
+    close_window(&world, &windows[1]);
+    end_world(&world);
+}
+
 /** @implNote On a busy machine it may have left before it is stopped, which shows nothing, so it is tried again. */
 static void a_provider_that_hangs_once_ready_goes_with_the_last_window(void) {
     static const char *const LABELS[] = {"hung-once-ready", "hung-while-leaving"};
@@ -3588,6 +3609,10 @@ int main(int count, char **arguments) {
     }
     if (is_in_part(only, "hung", "checking-late")) {
         a_front_door_that_waits_for_a_server_is_in_nobodys_way();
+    }
+    if (only != NULL && strcmp(only, "unwatched") == 0) {
+        a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-leaves", LEAVES_LAST, 1);
+        a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-hangs", HANGING_FOR, 0);
     }
     if (only != NULL && strcmp(only, "leaving") == 0) {
         a_provider_that_leaves_an_open_window_saves_its_state();

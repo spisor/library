@@ -8,8 +8,8 @@
 #define HOST_OWN_RUN_INTERVAL_MILLISECONDS 5000u
 
 /**
- * The run record of the spisor-host version this process runs, or none when it runs from outside the cache, and when it is
- * to be stamped next, on runtime_clock_milliseconds.
+ * The run record of the spisor-host version this process runs, or none when it runs from outside the cache, and when it
+ * is to be stamped next, on runtime_clock_milliseconds.
  */
 typedef struct own_run {
     const host_context *context;

@@ -289,7 +289,7 @@ target_compile_definitions(runtime_install_test_hooks PRIVATE SPISOR_INSTALL_TES
 spisor_strict_warnings(runtime_install_test_hooks)
 set_target_properties(runtime_install_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/own_contracts.c
+set(runtime_standard_sources src/standard_refusal.c src/scope_host.c src/plugin_scope.c src/open_scopes.c src/own_contracts.c
     src/scope_config.c src/scope_secrets.c src/scope_paths.c src/scope_log.c src/log_queue.c src/log_writer.c
     src/standard_scope.c src/scope_http.c src/scope_routes.c src/scope_session.c src/session_teller.c src/http_access.c
     src/access_setting.c src/http_transfer.c)
@@ -339,7 +339,7 @@ set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TR
 
 function(runtime_standard_host_objects target)
     add_library(${target} OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
-        src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
+        src/host_run_leaving.c src/host_run_log.c src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
         src/standard_host.c)
     target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
     target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
