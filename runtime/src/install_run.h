@@ -34,6 +34,12 @@ typedef struct runtime_install_run {
     cJSON *held;
     /** hold's removal, prepared before it is written, so that an install memory ran out in leaves none. */
     runtime_file_removal *hold_removal;
+    /**
+     * Hands the report to who takes it, 0 when memory runs out, called before the set in use is written as finished, so
+     * that a finished install never answers that memory ran out; NULL for a finish that nobody takes a report of.
+     */
+    int (*take_report)(void *taker);
+    void *taker;
 } runtime_install_run;
 
 /**

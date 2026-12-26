@@ -54,6 +54,8 @@ typedef struct ecosystem {
     cJSON *unfinished;
     runtime_install_ecosystem_taker take;
     void *taken;
+    /** Whether the report was taken once. */
+    int is_taken;
 } ecosystem;
 
 static int is_foundation(const char *id) {
@@ -450,8 +452,10 @@ static int install_interface(ecosystem *install) {
     return done;
 }
 
-static int take_report(ecosystem *install) {
-    return install->take == NULL || install->take(install->run.report, install->taken) == SPISOR_OK;
+static int take_report(void *taker) {
+    ecosystem *install = taker;
+    install->is_taken = install->take == NULL || install->take(install->run.report, install->taken) == SPISOR_OK;
+    return install->is_taken;
 }
 
 /** Takes done out of what the set keeps, with the report taken first, and taken again when a refusal adds to it. */
@@ -464,11 +468,22 @@ static int settle_taken(ecosystem *install, const cJSON *done) {
              take_report(install)));
 }
 
+/** Whether the finish did or refused something after the report was taken with the parts that are no host's. */
+static int has_more_to_tell(const ecosystem *install, const runtime_finished *finished) {
+    const cJSON *rows;
+    cJSON_ArrayForEach(rows, finished->done) {
+        if (cJSON_GetArraySize(rows) > 0) {
+            return 1;
+        }
+    }
+    return !install->is_taken || finished->is_refused;
+}
+
 /** Does what stands in the set as unfinished, now that it is in use. */
 static int finish(ecosystem *install) {
     runtime_finished finished = {NULL, 0};
     int is_finished = runtime_finish_steps(&install->run, install->unfinished, RUNTIME_FINISH_EVERYTHING, &finished) &&
-                      settle_taken(install, finished.done);
+                      (!has_more_to_tell(install, &finished) || settle_taken(install, finished.done));
     cJSON_Delete(finished.done);
     return is_finished;
 }
@@ -561,6 +576,8 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     memset(&install, 0, sizeof install);
     install.take = take;
     install.taken = taken;
+    install.run.take_report = take_report;
+    install.run.taker = &install;
     if (!read_request(request, &install)) {
         *refusal = runtime_refusal("the call carries no usable sources, places, environment or choices", ECOSYSTEM_FIX);
         return NULL;
