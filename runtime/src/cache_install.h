@@ -38,6 +38,34 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
 /** {id, version, directory, fetched, cached}, owned by the installation. */
 const cJSON *runtime_cache_installation_answer(const runtime_cache_installation *installation);
 
+/** {<file>: <SHA-256>} and {<file>: <bytes>} of the files stored, owned by the installation. */
+const cJSON *runtime_cache_installation_hashes(const runtime_cache_installation *installation);
+const cJSON *runtime_cache_installation_sizes(const runtime_cache_installation *installation);
+
+/** A bundle whose files an installation stored, as it said them, its completion marker left out. */
+typedef struct runtime_cache_stored_version {
+    const char *directory;
+    const char *id;
+    const char *version;
+    const cJSON *hashes;
+    const cJSON *sizes;
+} runtime_cache_stored_version;
+
+/**
+ * Writes the completion marker of what was stored earlier, once every file of it is found to be as it was then: 1, or 0
+ * with *refusal set, or with it NULL when memory runs out.
+ */
+int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, cJSON **refusal);
+
+/**
+ * Removes the files of fetched, the names an installation's answer gives, from directory, and the folders this leaves
+ * empty.
+ *
+ * @implNote Does nothing once directory has a marker: what was fetched then only mended a version that something may run,
+ * or another install completed it.
+ */
+void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched);
+
 /** Writes the completion marker: 1, or 0 with *refusal set, or with it NULL when memory ran out. */
 int runtime_cache_mark_installation(const runtime_cache_installation *installation, cJSON **refusal);
 

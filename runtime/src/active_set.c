@@ -168,9 +168,13 @@ static const cJSON **sorted_members(const cJSON *hashes, size_t *count) {
 
 char *runtime_content_of(const char *directory, int *out_of_memory) {
     cJSON *hashes = runtime_cache_marked_hashes(directory, out_of_memory);
-    if (hashes == NULL) {
-        return NULL;
-    }
+    char *content = hashes == NULL ? NULL : runtime_content_of_hashes(hashes);
+    *out_of_memory = *out_of_memory || (hashes != NULL && content == NULL);
+    cJSON_Delete(hashes);
+    return content;
+}
+
+char *runtime_content_of_hashes(const cJSON *hashes) {
     size_t count = 0;
     const cJSON **members = sorted_members(hashes, &count);
     download_sha256 hash;
@@ -183,9 +187,7 @@ char *runtime_content_of(const char *directory, int *out_of_memory) {
     download_sha256_hex(&hash, hex);
     const char *parts[1] = {hex};
     char *content = members == NULL ? NULL : spisor_joined_text(parts, 1);
-    *out_of_memory = content == NULL;
     spisor_memory_release((void *)members);
-    cJSON_Delete(hashes);
     return content;
 }
 

@@ -70,6 +70,9 @@ const char *runtime_active_version(const cJSON *set, const char *id);
  */
 char *runtime_content_of(const char *directory, int *out_of_memory);
 
+/** runtime_content_of files not marked yet, hashes being {<file>: <SHA-256>}; NULL when memory runs out. */
+char *runtime_content_of_hashes(const cJSON *hashes);
+
 /** Has set hold the bundle id at version with the content installed; 0 when it is not installed or out of memory. */
 int runtime_put_active_bundle(cJSON *set, const char *cache, const char *id, const char *version, int *out_of_memory);
 
