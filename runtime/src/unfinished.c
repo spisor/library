@@ -13,8 +13,7 @@
 #define LOCK_FIX "check that the hosts directory under the state place can be written"
 #define CACHE_FIX "check that SPISOR_CACHE names a writable folder, then run spisor-host update"
 
-static const char *const HOST_ROWS[] = {RUNTIME_UNFINISHED_LOADERS, RUNTIME_UNFINISHED_BACKGROUND,
-                                        RUNTIME_UNFINISHED_NATIVE_HOSTS};
+static const char *const HOST_ROWS[] = {RUNTIME_UNFINISHED_LOADERS, RUNTIME_UNFINISHED_NATIVE_HOSTS};
 #define HOST_ROW_KINDS (sizeof HOST_ROWS / sizeof HOST_ROWS[0])
 
 static cJSON *member(const cJSON *object, const char *name) {

@@ -28,7 +28,7 @@ static int run_boot(host_world *world, program *run, const char *const *argument
 }
 
 static void install_boot_world(host_world *world, const char *label) {
-    install_launch_world(world, "boot-stub", label, 0);
+    install_launch_world(world, "boot-stub", label);
     char *stub = stub_of(world);
     CHECK(spisor_probe_file(stub) == SPISOR_FILE_PRESENT);
     spisor_memory_release(stub);
@@ -47,11 +47,11 @@ static void runs_the_version_the_hint_names_with_its_arguments_passed_through(vo
     world_start(&world, &launcher, stub, launch_arguments, NULL, 0);
     cJSON *started = await_application(&world, "booted");
     expect_json(cJSON_GetObjectItemCaseSensitive(started, "argv"), "[\"booted\",\"5\",\"with space\"]", "passed through");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "booted");
     CHECK(program_finish(&launcher, 30000) == 5);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     spisor_memory_release(stub);
     program_free(&launcher);
@@ -210,7 +210,7 @@ static void keeps_the_spisor_host_version_a_launch_runs_through_a_sweep_until_it
     char *stub = stub_of(&world);
     world_start(&world, &launcher, stub, arguments, NULL, 0);
     cJSON *started = await_application(&world, "long");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     update_twice_under_a_running_launch(&world);
     sweep(&world);
     CHECK(exists_in(world.base.cache, "bundles/spisor-host/1.0.0"));
@@ -219,8 +219,8 @@ static void keeps_the_spisor_host_version_a_launch_runs_through_a_sweep_until_it
     sweep(&world);
     CHECK(!exists_in(world.base.cache, "bundles/spisor-host/1.0.0"));
     CHECK(exists_in(world.base.cache, "bundles/spisor-host/2.0.0"));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     spisor_memory_release(stub);
     program_free(&launcher);
@@ -252,52 +252,6 @@ static int records_spisor_host(const void *context) {
     }
     processes->release_live_answer(processes->context, &answer);
     return recorded;
-}
-
-static int records_no_spisor_host(const void *context) {
-    return !records_spisor_host(context);
-}
-
-/** Holds the background host for this test's own pid, with no host process recorded yet, as a launcher would. */
-static void hold_for_this_test(const host_world *world) {
-    char text[256];
-    snprintf(text, sizeof text, "{\"pid\":null,\"aliveAt\":null,\"checkMilliseconds\":%d,\"holders\":[%d],\"holderStarts\":[0]}",
-             INTERVAL_MILLISECONDS, (int)fixture_process_id());
-    write_in(world->base.state, "processes/" BACKGROUND_ID ".json", text);
-}
-
-static cJSON *drop_this_test(const void *context, const char *path, runtime_holders_record *record, cJSON **refusal) {
-    (void)context;
-    (void)refusal;
-    runtime_keep_live_holders(record, (double)fixture_process_id());
-    return runtime_write_holders(path, record) == SPISOR_OK ? cJSON_CreateObject() : NULL;
-}
-
-/** Releases this test's hold as a launcher does: under the holders lock, keeping what the host recorded. */
-static void release_this_test(const host_world *world) {
-    cJSON *refusal = NULL;
-    cJSON *answer = runtime_processes_with_holders(world->base.state, BACKGROUND_ID, runtime_now_milliseconds(),
-                                                   drop_this_test, NULL, &refusal);
-    CHECK(answer != NULL && refusal == NULL);
-    cJSON_Delete(answer);
-    cJSON_Delete(refusal);
-}
-
-static void records_the_spisor_host_version_a_background_command_runs_while_its_layer_runs(void) {
-    host_world world;
-    install_boot_world(&world, "background-run");
-    hold_for_this_test(&world);
-    program background;
-    const char *arguments[] = {"spisor-host", "background", BACKGROUND_ID, NULL};
-    char *stub = stub_of(&world);
-    world_start(&world, &background, stub, arguments, NULL, 0);
-    CHECK(wait_until(records_spisor_host, &world, START_TIMEOUT));
-    release_this_test(&world);
-    CHECK(program_finish(&background, 30000) == 0);
-    CHECK(wait_until(records_no_spisor_host, &world, 5000));
-    spisor_memory_release(stub);
-    program_free(&background);
-    finish_world(&world);
 }
 
 /** The 8.3 name of path, or NULL when the volume keeps none or it equals path. */
@@ -332,11 +286,11 @@ static void identifies_the_running_version_when_the_cache_is_named_by_its_short_
     world_start(&world, &launcher, stub, arguments, NULL, 0);
     cJSON *started = await_application(&world, "short");
     CHECK(records_spisor_host(&world));
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "short");
     CHECK(program_finish(&launcher, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     spisor_memory_release(stub);
     program_free(&launcher);
@@ -360,11 +314,11 @@ static void gives_what_it_boots_no_console_window_when_it_has_no_console(void) {
     cJSON *started = await_application(&world, "windowless");
     const cJSON *window = cJSON_GetObjectItemCaseSensitive(started, "consoleWindow");
     CHECK(cJSON_IsFalse(window));
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "windowless");
     CHECK(program_finish(&launcher, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     spisor_memory_release(stub);
     program_free(&launcher);
@@ -402,11 +356,11 @@ static void shares_a_windowless_console_with_what_it_boots(void) {
         check_failures++;
     }
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(started, "consoleWindow")));
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "shared");
     CHECK(program_finish(&launcher, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     spisor_memory_release(stub);
     program_free(&launcher);
@@ -426,7 +380,6 @@ int main(void) {
     refuses_a_start_that_names_no_host();
     keeps_the_spisor_host_version_a_launch_runs_through_a_sweep_until_it_ends();
 #if defined(_WIN32)
-    records_the_spisor_host_version_a_background_command_runs_while_its_layer_runs();
     identifies_the_running_version_when_the_cache_is_named_by_its_short_name();
     gives_what_it_boots_no_console_window_when_it_has_no_console();
     shares_a_windowless_console_with_what_it_boots();

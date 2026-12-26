@@ -4,12 +4,10 @@
 #include "loader_start.h"
 
 /**
- * {host id: start} for every background host the loader's host.json names, then for each layer its plugins run in,
- * under that layer's identity; NULL with *refusal set when a background host or a layer of a loader with required
- * plugins cannot be started, before anything is. *layers is the layers, in the order hosts' layer_start answered them,
- * the front door's first, and starts holds them in that order after the background hosts.
+ * The start of each layer the loader's plugins run in, as host_session_layers answers them, none for a loader without
+ * plugins; NULL with *refusal set when a layer of a loader with required plugins cannot be started, before anything is.
  */
-cJSON *host_loader_starts(const host_context *context, const char *loader_id, const loader_start *loader,
-                          cJSON **layers, cJSON **refusal);
+cJSON *host_loader_layers(const host_context *context, const char *loader_id, const loader_start *loader,
+                          cJSON **refusal);
 
 #endif

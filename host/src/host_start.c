@@ -31,7 +31,7 @@ cJSON *host_start_of(const host_context *context, const char *id, const char *co
                                            host_text(recorded, "entry"), arguments};
     cJSON *start = arguments == NULL ? NULL : runtime_entry_start(&request, refusal);
     if (registration != NULL && !cJSON_IsObject(recorded)) {
-        const char *parts[3] = {"the background host ", id, " records no start, so it cannot be started"};
+        const char *parts[3] = {"the host ", id, " records no start, so it cannot be started"};
         *refusal = cli_refusal(parts, 3, HOST_REINSTALL_FIX);
     }
     cJSON_Delete(arguments);

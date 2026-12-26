@@ -18,7 +18,7 @@ static const char *VALID_STANDARD =
     " \"home\": {\"envOverride\": \"CLAUDE_CONFIG_DIR\", \"candidates\": [\"~/.claude\"]},"
     " \"packages\": {\"npm\": \"@anthropic-ai/claude-code\", \"winget\": {\"name\": \"Anthropic.ClaudeCode\","
     " \"source\": \"winget\"}}},"
-    " \"pathCommands\": {\"requested\": [\"claude\"], \"minimum\": 0}, \"background\": [\"spisor-host\"],"
+    " \"pathCommands\": {\"requested\": [\"claude\"], \"minimum\": 0}, \"background\": [],"
     " \"plugins\": [\"proxy\"]}";
 
 static cJSON *valid_standard(void) {
@@ -123,11 +123,14 @@ static void refuses_a_package_neither_a_name_nor_an_object_with_one_naming_its_m
     check_paths(standard, "/application/packages/brew,/application/packages/scoop", "bad packages");
 }
 
-static void refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_list(void) {
+static void refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_empty_list(void) {
     cJSON *standard = valid_standard();
     cJSON_ReplaceItemInObject(standard, "pathCommands", parsed("{\"requested\": [\"claude\"], \"minimum\": 2}"));
     cJSON_ReplaceItemInObject(standard, "background", cJSON_CreateString("spisor-host"));
     check_paths(standard, "/pathCommands/minimum,/background", "minimum and background");
+    standard = valid_standard();
+    cJSON_ReplaceItemInObject(standard, "background", parsed("[\"kept-host\"]"));
+    check_paths(standard, "/background", "a host kept running");
 }
 
 static void refuses_a_value_that_is_not_an_object(void) {
@@ -821,7 +824,7 @@ int main(void) {
     accepts_an_xdg_subdir_that_is_one_portable_name();
     refuses_each_xdg_subdir_that_is_no_portable_name();
     refuses_a_package_neither_a_name_nor_an_object_with_one_naming_its_method();
-    refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_list();
+    refuses_a_minimum_outside_zero_and_one_and_a_background_that_is_no_empty_list();
     refuses_a_value_that_is_not_an_object();
     accepts_a_package_object_with_options_and_with_extra_members();
     refuses_package_options_that_are_not_an_object_naming_the_method();

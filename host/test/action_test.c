@@ -8,6 +8,22 @@
 /** What layer_fixture writes as an action's result when it is given a path for one. */
 #define LAYER_FIXTURE_RESULT "{\"fixture\":\"result\"}"
 
+/** An installed bundle whose entry the layer fixture answers for, registered as a host that records its own start. */
+#define RECORDED_ID "typescript-host"
+/** A plugin such a host knows by itself and this cache has no manifest of. */
+#define RECORDED_PLUGIN "kept-apart"
+
+static void install_action_world(host_world *world, const char *label) {
+    install_launch_world(world, "action", label);
+    cJSON *registration = registration_in(world, LOADER_ID);
+    cJSON_DeleteItemFromObjectCaseSensitive(registration, "application");
+    cJSON_ReplaceItemInObjectCaseSensitive(registration, "id", cJSON_CreateString(RECORDED_ID));
+    cJSON_ReplaceItemInObjectCaseSensitive(registration, "changes", cJSON_CreateArray());
+    cJSON_AddItemToObject(registration, "start", parsed("{\"runtime\": \"javascript\", \"entry\": \"host.js\"}"));
+    CHECK(runtime_registry_store(world->base.state, registration) == RUNTIME_REGISTRY_OK);
+    cJSON_Delete(registration);
+}
+
 static int run_action(host_world *world, program *run, const char *const *arguments) {
     const char *command[16] = {"action"};
     size_t count = 1;
@@ -20,16 +36,16 @@ static int run_action(host_world *world, program *run, const char *const *argume
 
 static void runs_the_recorded_start_with_the_action_arguments_and_the_input_object(void) {
     host_world world;
-    install_launch_world(&world, "action", "arguments", 0);
+    install_action_world(&world, "arguments");
     program run;
-    const char *arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "name=value", "--input=count=2", NULL};
+    const char *arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "render", "--input", "name=value", "--input=count=2", NULL};
     CHECK(run_action(&world, &run, arguments) == 0);
     expect_contains(run.out, "action", "action keyword");
-    expect_contains(run.out, SESSION_PLUGIN, "plugin");
+    expect_contains(run.out, RECORDED_PLUGIN, "plugin");
     expect_contains(run.out, "render", "action name");
     expect_contains(run.out, "{\"name\":\"value\",\"count\":\"2\"}", "input object");
     char *starts = await_starts_holding(&world, "action");
-    expect_contains(starts, BACKGROUND_ID " action " SESSION_PLUGIN " render", "the recorded start ran with the arguments");
+    expect_contains(starts, RECORDED_ID " action " RECORDED_PLUGIN " render", "the recorded start ran with the arguments");
     spisor_memory_release(starts);
     program_free(&run);
     finish_world(&world);
@@ -37,9 +53,9 @@ static void runs_the_recorded_start_with_the_action_arguments_and_the_input_obje
 
 static void sends_an_empty_input_object_when_no_input_is_given(void) {
     host_world world;
-    install_launch_world(&world, "action", "empty", 0);
+    install_action_world(&world, "empty");
     program run;
-    const char *arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", NULL};
+    const char *arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "render", NULL};
     CHECK(run_action(&world, &run, arguments) == 0);
     expect_contains(run.out, "{}", "empty input object");
     program_free(&run);
@@ -48,9 +64,9 @@ static void sends_an_empty_input_object_when_no_input_is_given(void) {
 
 static void keeps_an_equals_sign_inside_an_input_value(void) {
     host_world world;
-    install_launch_world(&world, "action", "equals", 0);
+    install_action_world(&world, "equals");
     program run;
-    const char *arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "query=a=b", NULL};
+    const char *arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "render", "--input", "query=a=b", NULL};
     CHECK(run_action(&world, &run, arguments) == 0);
     expect_contains(run.out, "{\"query\":\"a=b\"}", "value after the first equals sign");
     program_free(&run);
@@ -59,9 +75,9 @@ static void keeps_an_equals_sign_inside_an_input_value(void) {
 
 static void answers_the_exit_code_of_the_action(void) {
     host_world world;
-    install_launch_world(&world, "action", "exit-code", 0);
+    install_action_world(&world, "exit-code");
     program run;
-    const char *arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "exit-5", NULL};
+    const char *arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "exit-5", NULL};
     CHECK(run_action(&world, &run, arguments) == 5);
     program_free(&run);
     finish_world(&world);
@@ -69,16 +85,16 @@ static void answers_the_exit_code_of_the_action(void) {
 
 static void is_misused_by_a_repeated_input_name_a_missing_name_or_missing_arguments(void) {
     host_world world;
-    install_launch_world(&world, "action", "misuse", 0);
+    install_action_world(&world, "misuse");
     program repeated;
-    const char *repeated_arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "a=1", "--input", "a=2", NULL};
+    const char *repeated_arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "render", "--input", "a=1", "--input", "a=2", NULL};
     CHECK(run_action(&world, &repeated, repeated_arguments) == 2);
     expect_contains(repeated.err, "a", "repeated name");
     program unnamed;
-    const char *unnamed_arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "novalue", NULL};
+    const char *unnamed_arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "render", "--input", "novalue", NULL};
     CHECK(run_action(&world, &unnamed, unnamed_arguments) == 2);
     program short_line;
-    const char *short_arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, NULL};
+    const char *short_arguments[] = {RECORDED_ID, RECORDED_PLUGIN, NULL};
     CHECK(run_action(&world, &short_line, short_arguments) == 2);
     program_free(&short_line);
     program_free(&unnamed);
@@ -88,11 +104,11 @@ static void is_misused_by_a_repeated_input_name_a_missing_name_or_missing_argume
 
 static void repeats_no_value_of_a_command_it_cannot_read(void) {
     host_world world;
-    install_launch_world(&world, "action", "unrepeated", 0);
+    install_action_world(&world, "unrepeated");
     const char *const lines[][7] = {
-        {"action", BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "sk-not-a-real-key", NULL},
-        {"action", BACKGROUND_ID, SESSION_PLUGIN, "render", "--key=sk-not-a-real-key", NULL},
-        {"acton", BACKGROUND_ID, SESSION_PLUGIN, "render", "--input", "key=sk-not-a-real-key", NULL},
+        {"action", RECORDED_ID, RECORDED_PLUGIN, "render", "--input", "sk-not-a-real-key", NULL},
+        {"action", RECORDED_ID, RECORDED_PLUGIN, "render", "--key=sk-not-a-real-key", NULL},
+        {"acton", RECORDED_ID, RECORDED_PLUGIN, "render", "--input", "key=sk-not-a-real-key", NULL},
     };
     for (size_t index = 0; index < sizeof lines / sizeof *lines; index++) {
         program run;
@@ -252,7 +268,7 @@ static void a_result_name_is_drawn_free_and_what_stands_at_one_is_kept(void) {
 
 static void refuses_a_host_that_is_not_registered(void) {
     host_world world;
-    install_launch_world(&world, "action", "unregistered", 0);
+    install_action_world(&world, "unregistered");
     program run;
     const char *arguments[] = {"absent-host", SESSION_PLUGIN, "render", NULL};
     CHECK(run_action(&world, &run, arguments) == 1);
@@ -264,15 +280,15 @@ static void refuses_a_host_that_is_not_registered(void) {
 
 static void refuses_a_host_registered_without_a_home(void) {
     host_world world;
-    install_launch_world(&world, "action", "homeless", 0);
-    cJSON *registration = registration_in(&world, BACKGROUND_ID);
+    install_action_world(&world, "homeless");
+    cJSON *registration = registration_in(&world, RECORDED_ID);
     cJSON_DeleteItemFromObjectCaseSensitive(registration, "home");
     CHECK(runtime_registry_store(world.base.state, registration) == RUNTIME_REGISTRY_OK);
     cJSON_Delete(registration);
     program run;
-    const char *arguments[] = {BACKGROUND_ID, SESSION_PLUGIN, "render", NULL};
+    const char *arguments[] = {RECORDED_ID, RECORDED_PLUGIN, "render", NULL};
     CHECK(run_action(&world, &run, arguments) == 1);
-    expect_contains(run.err, BACKGROUND_ID " is not registered in ", "the host named as not registered");
+    expect_contains(run.err, RECORDED_ID " is not registered in ", "the host named as not registered");
     expect_contains(run.err, "spisor-host-test" EXECUTABLE_ENDING " update", "with the reinstall fix");
     program_free(&run);
     finish_world(&world);
