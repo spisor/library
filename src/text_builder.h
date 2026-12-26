@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "spisor/allocation.h"
 #include "text_copy.h"
 
 /**
@@ -33,9 +34,6 @@ void spisor_text_cut(spisor_text *text, size_t length);
 char *spisor_text_finish(spisor_text *text);
 
 void spisor_text_discard(spisor_text *text);
-
-/** The parts written one after another, freed; NULL when memory runs out. */
-char *spisor_joined_text(const char *const *parts, size_t count);
 
 /** A copy of length bytes of bytes, NUL-terminated, freed. */
 char *spisor_copy_bytes(const char *bytes, size_t length);
