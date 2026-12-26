@@ -639,7 +639,7 @@ static cJSON *finish_as(const install_base *base, runtime_finish_scope scope, co
     cJSON *places = places_of(base);
     cJSON *environment = environment_saying(base, says);
     cJSON *refusal = NULL;
-    *finished = runtime_finish_install(places, environment, scope, &refusal);
+    *finished = runtime_finish_install(places, environment, scope, NULL, &refusal);
     cJSON_Delete(environment);
     cJSON_Delete(places);
     return refusal;
@@ -667,7 +667,8 @@ static void a_missing_application_is_done_until_the_next_install(void) {
     cJSON *report = install_hosts(&base, "[\"" QUILL "\"]", NULL, environment_saying(&base, MISSING));
     expect_json(value_at(report, "unavailable"), "[]", "it is no failure");
     const cJSON *row = cJSON_GetArrayItem(value_at(report, "loaders"), 0);
-    check_text(text_at(value_at(row, "missing"), "message"), "no Quill was found", "its own words");
+    expect_json(value_at(row, "entry"),
+                "{\"written\": false, \"message\": \"no Quill was found\", \"fix\": \"install it\"}", "its own words");
     cJSON_Delete(report);
     expect_unfinished(&base, "", "its row is out");
     CHECK(starts_of(&base) == 1);

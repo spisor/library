@@ -272,7 +272,7 @@ spisor_strict_warnings(runtime_ui)
 set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
     src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
-    src/install_required.c src/install_register_native.c src/host_plugins.c src/hosts_native.c
+    src/install_required.c src/install_register_native.c src/native_answer.c src/host_plugins.c src/hosts_native.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
     src/action_cancel.c src/process_run.c src/utf8_text.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 if(NOT WIN32)

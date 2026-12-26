@@ -15,6 +15,7 @@
 #include "process_environment.h"
 #include "config.h"
 #include "host_definition.h"
+#include "host_notes.h"
 #include "host_output.h"
 #include "install_finish.h"
 #include "registry.h"
@@ -45,7 +46,7 @@ double host_process_id(void) {
 #endif
 
 /**
- * Finishes an install that was stopped after its switch, telling on stderr what it could not do.
+ * Finishes an install that was stopped after its switch, telling on stderr what it could not do and what its hosts say.
  *
  * @implNote Never refuses the command: the commands and entries of the version before stand until theirs is replaced,
  * and the command may be the very install that mends it.
@@ -53,13 +54,16 @@ double host_process_id(void) {
 static void finish_install(const host_context *context) {
     cJSON *argument = host_places_argument(context);
     cJSON *refusal = NULL;
+    cJSON *hosts = NULL;
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(argument, "places");
     int is_finished = places == NULL || runtime_finish_install(places, context->environment, RUNTIME_FINISH_EVERYTHING,
-                                                               &refusal);
+                                                               &hosts, &refusal);
+    host_say_notes(hosts);
     if (!is_finished && refusal != NULL) {
         cli_write(1, "spisor could not finish the last install: ");
         cli_print_refusal(refusal);
     }
+    cJSON_Delete(hosts);
     cJSON_Delete(refusal);
     cJSON_Delete(argument);
 }
