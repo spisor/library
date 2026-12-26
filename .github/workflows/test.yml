@@ -1,97 +1,14 @@
 name: Test
-
-on: [push, pull_request, workflow_dispatch]
-
+on: [push]
 permissions:
   contents: read
-
 jobs:
-  test:
+  first:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["windows-latest","macos-15-intel"]'
-      cmake_configure: '-S . -B build'
+      runners: '["macos-latest"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON "-DCMAKE_C_FLAGS=-include $PWD/who_ends.h"'
       cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
-  # On a Mac every test under the sanitizer takes longer than a job may, so the ones that compute, failing each
-  # allocation in turn, are jobs of their own, those of a launch apart; sanitized_split_check holds the three to one
-  # pattern.
-  sanitized:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      timeout_minutes: 100
-      toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -E "out_of_memory_"'
-  sanitized_memory:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_[^l]"'
-  sanitized_launches:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      timeout_minutes: 100
-      toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN) -R "out_of_memory_l"'
-  release:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      timeout_minutes: 100
-      toolchains: 'cmake node gradle'
-      runners: '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]'
-      node_version: '24'
-      node_install: 'node --version'
-      node_build: ''
-      node_test: 'node --version'
-      java_version: '25'
-      gradle_root: 'siblings/java'
-      gradle_test: ''
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
-      cmake_build: '--build build --config Release'
-      cmake_test: >-
-        ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)
-        && ctest --test-dir build -C Release -V -R "_cost$"
-  parity:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      toolchains: cmake
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
-      cmake_build: '--build build --config Release --target parity_test'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -R "^parity_test$"'
-
-  neutral:
-    uses: intisy/workflows/.github/workflows/neutral-core.yml@8d541b061de56d8065952f8b975f619a4eec4ee1
-    with:
-      commit: 8d541b061de56d8065952f8b975f619a4eec4ee1
-
-  promote:
-    needs: [test, sanitized, sanitized_memory, sanitized_launches, release, parity, neutral]
-    uses: intisy/workflows/.github/workflows/promote.yml@main
-    with:
-      neutral: true
-    permissions:
-      contents: write
-      statuses: write
-
-  # A promotion is pushed with the job token and starts no workflow, so the README is rendered here.
-  readme:
-    needs: promote
-    if: ${{ github.event_name == 'push' && github.ref_name == vars.DEVELOPMENT_BRANCH }}
-    uses: intisy/workflows/.github/workflows/readme.yml@main
-    with:
-      neutral: true
-    permissions:
-      contents: write
-      statuses: write
+      cmake_test: 'bash repeat.sh'

@@ -128,6 +128,11 @@ static char **environment_list(const cJSON *environment) {
 }
 
 static int exit_code_of(int status) {
+#if defined(__APPLE__)
+    if (WIFSIGNALED(status)) {
+        who_note("child of cli ended", 0, WTERMSIG(status), __FILE__, __LINE__, status);
+    }
+#endif
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
 }
 
