@@ -9,6 +9,9 @@
 #include "runtime/places.h"
 #include "thread.h"
 
+/** The revision of runtime's `changes` the frame is built for. */
+#define CHANGES_REVISION 2
+
 /** Where the program lies: `<cache>/bundles/<id>/<version>/<platform>/`, the last being `folder`. */
 typedef struct program_place {
     char *folder;

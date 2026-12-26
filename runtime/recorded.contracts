@@ -669,7 +669,7 @@ enum runtime_registry_definition runtime_registry_start_runtime
   entry RUNTIME_REGISTRY_START_JAVASCRIPT 1
   entry RUNTIME_REGISTRY_START_JVM 2
   entry RUNTIME_REGISTRY_START_NATIVE 3
-contract changes 1
+contract changes 2
   answered-by runtime_changes_definition_of
 definition runtime_changes_definition 4
 operation runtime_changes_definition apply status
@@ -696,6 +696,10 @@ operation runtime_changes_definition settle status
 operation runtime_changes_definition release_settle_answer nothing
   parameter context context input none - - -
   parameter answer pointer answer struct runtime_changes_settle_answer - -
+operation runtime_changes_definition look status
+  parameter context context input none - - -
+  parameter argument pointer input struct runtime_changes_settle_argument - -
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
 struct runtime_changes_definition spisor_refusal sized 4
   member size u32 none - - -
   member detail text none - - -
@@ -3420,4 +3424,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3422
+end 3426
