@@ -196,10 +196,10 @@ runtime_pages_page *runtime_pages_open_page(const runtime_pages_handle *pages, r
 }
 
 /** Waits for run and drops what it came to, with what that holds. */
-static void drop_run(runtime_pages_run *run) {
+static void drop_run(const runtime_pages_handle *pages, runtime_pages_run *run) {
     runtime_pages_ended came_to;
     runtime_pages_run_end(run, &came_to);
-    runtime_pages_drop_offer(came_to.answer);
+    runtime_pages_drop_offer(&pages->place, came_to.answer);
     cJSON_Delete(came_to.refusal);
 }
 
@@ -212,7 +212,7 @@ static int leave_run(runtime_pages_handle *pages, runtime_pages_page *page) {
     runtime_pages_run_stop(page->run);
     left = spisor_memory_allocate(sizeof *left);
     if (left == NULL) {
-        drop_run(page->run);
+        drop_run(pages, page->run);
         page->run = NULL;
         return 0;
     }
@@ -226,9 +226,9 @@ static int leave_run(runtime_pages_handle *pages, runtime_pages_page *page) {
     return 1;
 }
 
-static void free_page(runtime_pages_page *page) {
+static void free_page(const runtime_pages_handle *pages, runtime_pages_page *page) {
     runtime_pages_free_action(page->action);
-    runtime_pages_drop_offer(page->offer);
+    runtime_pages_drop_offer(&pages->place, page->offer);
     runtime_pages_settings_free(page->settings);
     spisor_memory_release(page->plugin);
     spisor_memory_release(page->action_id);
@@ -253,7 +253,7 @@ runtime_pages_page *runtime_pages_page_of(runtime_pages_handle *pages, runtime_p
     }
     page->kind = kind;
     if (!copy_part(plugin, &page->plugin) || !copy_part(action, &page->action_id)) {
-        free_page(page);
+        free_page(pages, page);
         return NULL;
     }
     page->next = pages->pages;
@@ -276,7 +276,7 @@ static spisor_status leave_page(runtime_pages_handle *pages, runtime_pages_page 
     }
     *link = left->next;
     int is_left = leave_run(pages, left);
-    free_page(left);
+    free_page(pages, left);
     return is_left ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
@@ -341,7 +341,7 @@ static void drop_left_runs(runtime_pages_handle *pages) {
     while (pages->left_runs != NULL) {
         runtime_pages_left_run *left = pages->left_runs;
         pages->left_runs = left->next;
-        drop_run(left->run);
+        drop_run(pages, left->run);
         free_left_run(left);
     }
 }
@@ -551,6 +551,8 @@ static void close_pages(void *context, runtime_pages_handle *pages) {
     if (pages == NULL) {
         return;
     }
+    const runtime_lock_wait closing = runtime_wait_for_locks(NULL);
+    pages->place.closing = &closing;
     for (runtime_pages_page *page = pages->pages; page != NULL; page = page->next) {
         if (page->run != NULL) {
             runtime_pages_run_stop(page->run);
@@ -590,7 +592,7 @@ static spisor_status take_argument(runtime_pages_handle *pages, const runtime_pa
     if (pages->places == NULL) {
         return runtime_refuse_json(refusal, refused);
     }
-    pages->place = (runtime_pages_run_place){pages->environment, pages->places, pages->host_id, &pages->writer};
+    pages->place = (runtime_pages_run_place){pages->environment, pages->places, pages->host_id, &pages->writer, NULL};
     fill_program(pages);
     return SPISOR_OK;
 }

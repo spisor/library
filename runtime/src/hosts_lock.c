@@ -7,7 +7,7 @@
 #include "spisor/file.h"
 #include "spisor/path.h"
 
-static spisor_status lock_path(const char *state, char **path) {
+spisor_status runtime_hosts_lock_path(const char *state, char **path) {
     const char *directory_segments[2] = {state, "hosts"};
     char *directory = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, directory_segments, 2);
     *path = NULL;
@@ -27,10 +27,13 @@ static spisor_status lock_path(const char *state, char **path) {
 
 spisor_status runtime_hosts_lock(const char *state, spisor_lock **guard) {
     char *path;
-    spisor_status status = lock_path(state, &path);
+    spisor_status status = runtime_hosts_lock_path(state, &path);
     *guard = NULL;
     if (status == SPISOR_OK) {
         status = spisor_lock_file(path, guard);
+    }
+    if (status == SPISOR_OK) {
+        spisor_note_lock_holder(*guard);
     }
     spisor_memory_release(path);
     return status;

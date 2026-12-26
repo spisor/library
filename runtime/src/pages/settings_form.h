@@ -58,7 +58,8 @@ int runtime_pages_settings_are_edited(const runtime_pages_settings *settings);
 
 /**
  * Saves every changed field, each on its own: one that is refused keeps what was typed and says why, and the others are
- * saved all the same. OK, also when some were refused; OUT_OF_MEMORY.
+ * saved all the same, all of them waiting no longer than lock_wait.h says for whoever else writes. OK, also when some were
+ * refused; OUT_OF_MEMORY.
  */
 spisor_status runtime_pages_settings_save(runtime_pages_settings *settings, runtime_pages_saved *saved);
 

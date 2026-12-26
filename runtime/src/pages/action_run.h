@@ -1,6 +1,7 @@
 #ifndef RUNTIME_PAGES_ACTION_RUN_H
 #define RUNTIME_PAGES_ACTION_RUN_H
 
+#include "lock_wait.h"
 #include "pages/run.h"
 
 /** Where every run of these pages belongs, borrowed for as long as one of them runs. */
@@ -9,6 +10,8 @@ typedef struct runtime_pages_run_place {
     const cJSON *places;
     const char *host_id;
     const terminal_writer *writer;
+    /** How long closing the pages may still wait for locks, NULL while they are open; for the thread that closes them alone. */
+    const runtime_lock_wait *closing;
 } runtime_pages_run_place;
 
 /**

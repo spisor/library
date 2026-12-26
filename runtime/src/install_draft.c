@@ -461,5 +461,7 @@ runtime_switch runtime_switch_to_draft(runtime_install_run *run, const cJSON *un
 }
 
 runtime_switch runtime_extend_set(runtime_install_run *run) {
-    return switch_by(run, NULL, extend_locked);
+    char *problem = NULL;
+    return resolve_every_host(run, &problem) ? switch_in_lock(run, NULL, extend_locked)
+                                             : stayed_for(run, problem, STAYS_FIX);
 }

@@ -47,6 +47,7 @@ runtime_switch runtime_switch_to_draft(runtime_install_run *run, const cJSON *un
 
 /**
  * Adds what this run stored to the set in use, whose other items, set before it and unfinished work stay as they are.
+ * The caller holds the registry lock.
  */
 runtime_switch runtime_extend_set(runtime_install_run *run);
 

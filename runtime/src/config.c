@@ -1075,20 +1075,28 @@ static spisor_status store_locked(const runtime_config_request *request, const c
 
 /**
  * Locks the settings file of the layer written, in its own folder, so two writers of different keys never
- * lose one update, in *guard: SPISOR_REFUSED when the lock cannot be taken, SPISOR_OUT_OF_MEMORY when memory runs out.
+ * lose one update, in *guard, waiting as wait says: SPISOR_REFUSED when the lock cannot be taken, SPISOR_OUT_OF_MEMORY when
+ * memory runs out.
  *
  * @implNote Its own lock file, never the registry lock, so a caller holding that may still write settings;
  * only the read and the write of one file happen under it.
  */
-static spisor_status lock_layer(const config_target *target, spisor_lock **guard) {
+static spisor_status lock_layer(const config_target *target, const runtime_lock_wait *wait, spisor_lock **guard,
+                                spisor_refusal *refusal) {
     const char *segments[2] = {target->directory, ".settings.lock"};
+    char *path = NULL;
     *guard = NULL;
-    spisor_status made = spisor_make_directories(target->directory);
-    if (made != SPISOR_OK) {
-        return made;
+    spisor_status status = spisor_make_directories(target->directory);
+    if (status == SPISOR_OK) {
+        path = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
+        status = path == NULL ? SPISOR_OUT_OF_MEMORY : runtime_take_lock(path, wait, guard);
     }
-    char *path = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-    spisor_status status = path == NULL ? SPISOR_OUT_OF_MEMORY : spisor_lock_file(path, guard);
+    if (status == SPISOR_NONE) {
+        status = runtime_refuse_json(refusal, runtime_held_lock_refusal(path, "the settings folder"));
+    } else if (status == SPISOR_REFUSED) {
+        status = spisor_refuse_as(refusal, SPISOR_REFUSED, "the settings folder could not be locked for writing",
+                                  "check that the settings folder is writable, then try again");
+    }
     spisor_memory_release(path);
     return status;
 }
@@ -1101,19 +1109,17 @@ static spisor_status ask_condition(const runtime_config_condition *condition, sp
 static spisor_status store_after_previous(const runtime_config_request *request, const config_targets *targets,
                                           settings_layer layer, int in_store, cJSON **previous,
                                           spisor_refusal *refusal) {
-    spisor_lock *guard;
+    const runtime_config_terms free_terms = {NULL, NULL, 0};
+    const runtime_config_terms *terms = request->terms == NULL ? &free_terms : request->terms;
+    spisor_lock *guard = NULL;
     layer_files none;
     memset(&none, 0, sizeof none);
-    spisor_status locked = lock_layer(chosen_layer(layer, in_store, targets, &none).target, &guard);
-    if (locked == SPISOR_OUT_OF_MEMORY) {
-        return SPISOR_OUT_OF_MEMORY;
+    spisor_status status = terms->is_locked ? SPISOR_OK
+                                            : lock_layer(chosen_layer(layer, in_store, targets, &none).target,
+                                                         terms->wait, &guard, refusal);
+    if (status == SPISOR_OK && terms->condition != NULL) {
+        status = ask_condition(terms->condition, refusal);
     }
-    if (locked != SPISOR_OK) {
-        return spisor_refuse_as(refusal, SPISOR_REFUSED, "the settings folder could not be locked for writing",
-                                 "check that the settings folder is writable, then try again");
-    }
-    const runtime_config_condition *condition = request->condition;
-    spisor_status status = condition == NULL ? SPISOR_OK : ask_condition(condition, refusal);
     if (status == SPISOR_OK) {
         status = store_locked(request, targets, layer, in_store, previous, refusal);
     }
@@ -1226,6 +1232,7 @@ static spisor_status refuse_secret_value(const char *key, spisor_refusal *refusa
  * @implNote The previous value is never answered, so a secret cannot leave through the answer of a set.
  */
 static spisor_status set_secret_setting(const runtime_config_request *request, int *secret, spisor_refusal *refusal) {
+    const runtime_lock_wait *wait = request->terms == NULL ? NULL : request->terms->wait;
     runtime_secret_location location;
     spisor_status status;
     if (request->value == NULL) {
@@ -1235,9 +1242,9 @@ static spisor_status set_secret_setting(const runtime_config_request *request, i
         return refuse_secret_without_store(request->key, refusal);
     }
     if (cJSON_IsNull(request->value)) {
-        status = runtime_delete_secret(request->places, request->plugin, request->key, refusal);
+        status = runtime_delete_secret(request->places, request->plugin, request->key, wait, refusal);
     } else if (cJSON_IsString(request->value)) {
-        status = runtime_set_secret(request->places, request->plugin, request->key, request->value->valuestring,
+        status = runtime_set_secret(request->places, request->plugin, request->key, request->value->valuestring, wait,
                                     &location, refusal);
     } else {
         return refuse_secret_value(request->key, refusal);
@@ -1511,9 +1518,30 @@ int runtime_set_ecosystem_setting(const char *home, const char *portable, const 
 }
 
 int runtime_merge_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
-                                    uint32_t layer, const runtime_config_condition *condition, cJSON **refusal) {
+                                    uint32_t layer, const runtime_config_terms *terms, cJSON **refusal) {
     runtime_config_request request = runtime_config_request_of(home, portable);
     request.merges = 1;
-    request.condition = condition;
+    request.terms = terms;
     return set_ecosystem_setting(&request, key, value, layer, refusal);
+}
+
+int runtime_lock_settings(const char *home, const char *portable, uint32_t layer, const runtime_lock_wait *wait,
+                          spisor_lock **guard, cJSON **refusal) {
+    runtime_config_request request = runtime_config_request_of(home, portable);
+    spisor_refusal refused = SPISOR_INIT(spisor_refusal);
+    config_targets targets;
+    layer_files none;
+    memset(&none, 0, sizeof none);
+    *guard = NULL;
+    request.layer = layer;
+    spisor_status status = check_places(&request, &refused);
+    if (status == SPISOR_OK) {
+        status = locate_or_refuse(&request, &targets, &refused);
+    }
+    if (status == SPISOR_OK) {
+        status = lock_layer(chosen_layer(layer_of(&request), 0, &targets, &none).target, wait, guard, &refused);
+        free_targets(&targets);
+    }
+    *refusal = refusal_json(status, &refused);
+    return status == SPISOR_OK;
 }

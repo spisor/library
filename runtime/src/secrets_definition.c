@@ -57,7 +57,8 @@ static spisor_status set(void *context, const runtime_secrets_set_argument *argu
     if (!runtime_is_usable_secret_place(argument->places)) {
         return runtime_refuse_secret_place(refusal);
     }
-    status = runtime_set_secret(argument->places, argument->plugin, argument->name, argument->value, &location, refusal);
+    status = runtime_set_secret(argument->places, argument->plugin, argument->name, argument->value, NULL, &location,
+                                refusal);
     if (status == SPISOR_OK) {
         answer->location = (uint32_t)location;
     }
@@ -73,7 +74,7 @@ static spisor_status remove_entry(void *context, const runtime_secrets_entry_arg
     if (!runtime_is_usable_secret_place(argument->places)) {
         return runtime_refuse_secret_place(refusal);
     }
-    return runtime_delete_secret(argument->places, argument->plugin, argument->name, refusal);
+    return runtime_delete_secret(argument->places, argument->plugin, argument->name, NULL, refusal);
 }
 
 static spisor_status clear(void *context, const runtime_secrets_clear_argument *argument, spisor_refusal *refusal) {

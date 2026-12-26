@@ -33,6 +33,20 @@ static int replace_run(runtime_host_references *references, const cJSON *run) {
     return 1;
 }
 
+static int change_in_lock(const char *state, const char *host_id, const cJSON *versions, run_change change,
+                          cJSON **refusal) {
+    runtime_host_references references = runtime_read_host_references(state, host_id, refusal);
+    char *problem = NULL;
+    int recorded = references.run != NULL && references.next != NULL && change(&references, versions) &&
+                   runtime_record_host_references(state, host_id, &references, &problem);
+    runtime_free_host_references(&references);
+    if (!recorded && problem != NULL) {
+        *refusal = runtime_refusal(problem, STATE_FIX);
+    }
+    spisor_memory_release(problem);
+    return recorded;
+}
+
 static int change_under_lock(const char *state, const char *host_id, const cJSON *versions, run_change change,
                              cJSON **refusal) {
     spisor_lock *guard;
@@ -43,21 +57,18 @@ static int change_under_lock(const char *state, const char *host_id, const cJSON
                        : runtime_refusal("the registry lock under the state folder could not be taken", STATE_FIX);
         return 0;
     }
-    runtime_host_references references = runtime_read_host_references(state, host_id, refusal);
-    char *problem = NULL;
-    int recorded = references.run != NULL && references.next != NULL && change(&references, versions) &&
-                   runtime_record_host_references(state, host_id, &references, &problem);
-    runtime_free_host_references(&references);
+    int recorded = change_in_lock(state, host_id, versions, change, refusal);
     spisor_unlock(guard);
-    if (!recorded && problem != NULL) {
-        *refusal = runtime_refusal(problem, STATE_FIX);
-    }
-    spisor_memory_release(problem);
     return recorded;
 }
 
 int runtime_install_reference_versions(const char *state, const char *host_id, const cJSON *versions, cJSON **refusal) {
     return change_under_lock(state, host_id, versions, merge_versions, refusal);
+}
+
+int runtime_install_reference_versions_in_lock(const char *state, const char *host_id, const cJSON *versions,
+                                               cJSON **refusal) {
+    return change_in_lock(state, host_id, versions, merge_versions, refusal);
 }
 
 int runtime_install_replace_run(const char *state, const char *host_id, const cJSON *run, cJSON **refusal) {

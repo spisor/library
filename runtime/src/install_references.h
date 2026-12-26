@@ -14,6 +14,10 @@
  */
 int runtime_install_reference_versions(const char *state, const char *host_id, const cJSON *versions, cJSON **refusal);
 
+/** runtime_install_reference_versions for a caller that holds the registry lock. */
+int runtime_install_reference_versions_in_lock(const char *state, const char *host_id, const cJSON *versions,
+                                               cJSON **refusal);
+
 /**
  * Under the registry lock, replaces what host_id runs in its references with run, keeping next and
  * rollback. 1 on success, as above.

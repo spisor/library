@@ -1,0 +1,57 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "lock_wait.h"
+
+#include <stdio.h>
+
+#include "allocation.h"
+#include "monotonic_clock.h"
+#include "pause.h"
+#include "process_name.h"
+#include "refusal_json.h"
+#include "stopping.h"
+
+#define PAUSE_MILLISECONDS 20
+#define HELD_FIX "wait until it is done or close it, then try again"
+
+static double now_milliseconds(void) {
+#if defined(_WIN32)
+    return (double)GetTickCount64();
+#else
+    return spisor_monotonic_milliseconds();
+#endif
+}
+
+runtime_lock_wait runtime_wait_for_locks(download_cancel *stop) {
+    return (runtime_lock_wait){now_milliseconds() + RUNTIME_LOCK_LIMIT_MILLISECONDS, stop};
+}
+
+static spisor_status take_in_time(const char *path, const runtime_lock_wait *wait, spisor_lock **lock) {
+    spisor_status status = spisor_try_lock_file(path, lock);
+    while (status == SPISOR_NONE && now_milliseconds() < wait->until && !runtime_is_stopped(wait->stop)) {
+        runtime_pause_milliseconds(PAUSE_MILLISECONDS);
+        status = spisor_try_lock_file(path, lock);
+    }
+    return status;
+}
+
+spisor_status runtime_take_lock(const char *path, const runtime_lock_wait *wait, spisor_lock **lock) {
+    spisor_status status = wait == NULL ? spisor_lock_file(path, lock) : take_in_time(path, wait, lock);
+    if (status == SPISOR_OK) {
+        spisor_note_lock_holder(*lock);
+    }
+    return status;
+}
+
+cJSON *runtime_held_lock_refusal(const char *path, const char *what) {
+    uint32_t holder = spisor_lock_holder(path);
+    char *name = runtime_process_name(holder);
+    char process[32];
+    snprintf(process, sizeof process, " (process %lu)", (unsigned long)holder);
+    const char *parts[] = {what, " is locked by ", name == NULL ? "another program" : name, name == NULL ? "" : process};
+    cJSON *refusal = spisor_refusal_json(parts, 4, HELD_FIX);
+    spisor_memory_release(name);
+    return refusal;
+}

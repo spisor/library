@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "lock_wait.h"
 #include "runtime/secrets.h"
 #include "spisor/status.h"
 
@@ -15,14 +16,16 @@ spisor_status runtime_refuse_secret_place(spisor_refusal *refusal);
 
 /**
  * The secrets service's operations on a usable place, with the rules, statuses and refusals
- * include/runtime/secrets.h documents for them. A value get answers is freed.
+ * include/runtime/secrets.h documents for them. A value get answers is freed. `wait`, NULL for one without an end, is how long
+ * set and delete wait for the secrets file, refused with who holds it once it is over.
  */
 spisor_status runtime_get_secret(const runtime_secret_places *place, const char *plugin, const char *name, char **value,
                                  spisor_refusal *refusal);
 spisor_status runtime_set_secret(const runtime_secret_places *place, const char *plugin, const char *name,
-                                 const char *value, runtime_secret_location *location, spisor_refusal *refusal);
+                                 const char *value, const runtime_lock_wait *wait, runtime_secret_location *location,
+                                 spisor_refusal *refusal);
 spisor_status runtime_delete_secret(const runtime_secret_places *place, const char *plugin, const char *name,
-                                    spisor_refusal *refusal);
+                                    const runtime_lock_wait *wait, spisor_refusal *refusal);
 spisor_status runtime_clear_secrets(const runtime_secret_places *place, const char *plugin, spisor_refusal *refusal);
 /**
  * The names of the secrets plugin has stored, an array of texts freed, in *names, for whoever tells that one is stored and

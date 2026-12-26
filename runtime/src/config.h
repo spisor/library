@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "lock_wait.h"
 #include "runtime/settings.h"
 #include "secrets.h"
 #include "spisor/status.h"
@@ -57,7 +58,7 @@ char *runtime_ecosystem_settings_file_holding(const char *home, const char *port
  * defaults and the plugin's access store alone (`<portable>/access/<id>.json`, then `<config>/access/<id>.json`),
  * never from its settings files, and a set at or inside it writes the store of its layer (rev 349). `note`, NULL or a
  * place holding NULL, is where set answers what the user is told of the value written, freed, or NULL for nothing.
- * `condition`, NULL for none, is asked right before set writes a settings file.
+ * `terms`, NULL for none, is what set waits for and asks before it writes.
  */
 typedef struct runtime_config_condition {
     void *context;
@@ -65,7 +66,19 @@ typedef struct runtime_config_condition {
     int (*holds)(void *context, cJSON **refusal);
 } runtime_config_condition;
 
-/** @implNote `condition` is asked under the lock, so that waiting for it is over by the time its answer counts. */
+/**
+ * On what terms a set writes a settings file: if `condition` holds right before the write, waiting for its locks, a secret's
+ * too, as long as `wait` says, both NULL for none. `is_locked` 1 says that the caller holds the layer's lock,
+ * runtime_lock_settings.
+ *
+ * @implNote `condition` is asked under the lock, so that waiting for it is over by the time its answer counts.
+ */
+typedef struct runtime_config_terms {
+    const runtime_config_condition *condition;
+    const runtime_lock_wait *wait;
+    int is_locked;
+} runtime_config_terms;
+
 typedef struct runtime_config_request {
     const char *home;
     const char *portable;
@@ -81,7 +94,7 @@ typedef struct runtime_config_request {
     int merges;
     const cJSON *access;
     char **note;
-    const runtime_config_condition *condition;
+    const runtime_config_terms *terms;
 } runtime_config_request;
 
 /** A request for the settings of home over portable, every other field NULL or the default layer. */
@@ -170,10 +183,18 @@ int runtime_set_ecosystem_setting(const char *home, const char *portable, const 
                                   uint32_t layer, cJSON **refusal);
 
 /**
- * As runtime_set_ecosystem_setting, merging value into what the layer holds at key in the one write, if condition, NULL for
- * none, holds.
+ * As runtime_set_ecosystem_setting, merging value into what the layer holds at key in the one write, on terms, NULL for
+ * none.
  */
 int runtime_merge_ecosystem_setting(const char *home, const char *portable, const char *key, const cJSON *value,
-                                    uint32_t layer, const runtime_config_condition *condition, cJSON **refusal);
+                                    uint32_t layer, const runtime_config_terms *terms, cJSON **refusal);
+
+/**
+ * Takes the lock of the ecosystem's settings in layer, waiting as wait says, for writes that go together with other
+ * changes, in *guard: 1, or 0 with *refusal set as above, naming who holds it once the wait is over. Released with
+ * spisor_unlock. A caller that needs the registry lock too takes that one first.
+ */
+int runtime_lock_settings(const char *home, const char *portable, uint32_t layer, const runtime_lock_wait *wait,
+                          spisor_lock **guard, cJSON **refusal);
 
 #endif
