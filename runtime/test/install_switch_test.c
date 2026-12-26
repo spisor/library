@@ -474,7 +474,8 @@ static void stays_when_a_window_opened_while_it_stored(void) {
     cJSON_Delete(unfinished);
     const cJSON *row = value_at(run.report, "unavailable")->child;
     check_text(text_at(row, "message"), "an open window of Claude Code still runs what this install replaces", "why");
-    check_text(text_at(row, "fix"), "close every Claude Code window, wait a few seconds, then try again", "the fix");
+    const char *fix = text_at(row, "fix");
+    CHECK(fix != NULL && strstr(fix, "close every Claude Code window, wait a few seconds, then try again") == fix);
     char *after = text_in(base.cache, "hosts/spisor-host.json");
     check_text(after, record, "the record");
     expect_starter(&base, "1.0.0", "the starter beside the window");

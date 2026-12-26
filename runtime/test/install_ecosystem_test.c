@@ -22,6 +22,7 @@
 #include "hosts_call.h"
 #include "install_hooks.h"
 #include "install_support.h"
+#include "process_alive.h"
 #include "process_run.h"
 #include "registry.h"
 #include "tree_snapshot.h"
@@ -381,6 +382,29 @@ static void refuses_to_replace_what_an_open_window_runs(void) {
     spisor_memory_release(record);
     cJSON_Delete(expect_report(install_with(&base, "{}", NULL), "once it is closed"));
     expect_hint(&base, "spisor-host", NEW_HOST_HINT, "the new set boots");
+    finish_install_base(&base);
+}
+
+/** A window that hangs for good shows nothing to close, so the refusal names its process. */
+static void refuses_beside_a_window_that_hangs_and_names_its_process(void) {
+    install_base base;
+    char record[512];
+    char process[64];
+    double pid = (double)fixture_process_id();
+    start_install_base(&base, "ecosystem", "hanging-window");
+    install_and_list_newer(&base);
+    snprintf(record, sizeof record,
+             "{\"format\": 1, \"pid\": %.0f, \"started\": %.0f, \"aliveAt\": %.0f, \"checkMilliseconds\": 5000, "
+             "\"run\": {\"some-loader\": \"1.0.0\"}}",
+             pid, runtime_process_start(pid), runtime_now_milliseconds() - 60000);
+    write_in(base.state, "bundles/runs/some-loader/window.json", record);
+    catalog_answer answer = install_with(&base, "{}", NULL);
+    snprintf(process, sizeof process, "end process %.0f", pid);
+    const char *fix = text_at(answer.tree, "fix");
+    CHECK(fix != NULL && strstr(fix, process) != NULL);
+    expect_refused(answer, "an open window of some-loader still runs", "an install beside a window that hangs");
+    CHECK(!exists_in(base.cache, "bundles/spisor-host/1.1.0/host.json"));
+    CHECK(exists_in(base.state, "bundles/runs/some-loader/window.json"));
     finish_install_base(&base);
 }
 
@@ -1270,6 +1294,7 @@ int main(int argc, char **argv) {
     puts_the_source_installed_from_first_and_keeps_the_others();
     refuses_other_files_under_an_installed_version_having_changed_nothing();
     refuses_to_replace_what_an_open_window_runs();
+    refuses_beside_a_window_that_hangs_and_names_its_process();
     keeps_a_library_and_a_host_of_two_forms_out_of_use();
     keeps_a_newer_set_out_of_use_beside_a_library_listed_no_more();
     sweeps_what_was_kept_out_of_use_once_a_newer_version_is_in_use();

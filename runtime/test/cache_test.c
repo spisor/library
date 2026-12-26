@@ -22,6 +22,7 @@
 #include "links.h"
 #include "hosts_lock.h"
 #include "paths.h"
+#include "process_alive.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
 #include "json_of.h"
@@ -1544,6 +1545,37 @@ static void it_prunes_a_run_record_whose_process_stopped_stamping(void) {
     finish_cache();
 }
 
+/** Puts version of a in use, with the one before it still kept as the set before. */
+static void switch_to(const char *version, const char *before) {
+    char text[256];
+    snprintf(text, sizeof text,
+             "{\"items\":{\"a\":{\"version\":\"%s\",\"content\":\"0\"}},"
+             "\"previous\":{\"a\":{\"version\":\"%s\",\"content\":\"0\"}},\"hosts\":{}}",
+             version, before);
+    write_in(cache, "hosts/spisor-host.json", text);
+}
+
+static void it_keeps_what_a_window_that_slept_runs_through_two_switches(void) {
+    char window[512];
+    double pid = (double)current_process_id();
+    start_cache("sweep-slept-run");
+    installed_bundle("a", "1.0.0", 1);
+    installed_bundle("a", "2.0.0", 1);
+    installed_bundle("a", "3.0.0", 1);
+    snprintf(window, sizeof window,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,"
+             "\"run\":{\"a\":\"1.0.0\"}}\n",
+             pid, runtime_process_start(pid), now_milliseconds() - 60000.0);
+    write_in(state, "bundles/runs/fixture-loader/slept.json", window);
+    switch_to("2.0.0", "1.0.0");
+    expect_removed("[]", "one switch");
+    switch_to("3.0.0", "2.0.0");
+    expect_removed("[]", "two switches");
+    CHECK(run_record_present("fixture-loader", "slept.json"));
+    CHECK(bundle_present("a", "1.0.0"));
+    finish_cache();
+}
+
 static void it_keeps_what_a_live_start_s_run_record_names(void) {
     start_cache("sweep-live-run");
     installed_bundle("a", "1.0.0", 1);
@@ -1778,6 +1810,7 @@ int main(void) {
     it_keeps_what_a_boot_hint_names_for_the_next_start();
     it_prunes_a_run_record_whose_process_is_gone_and_its_versions_with_it();
     it_prunes_a_run_record_whose_process_stopped_stamping();
+    it_keeps_what_a_window_that_slept_runs_through_two_switches();
     it_keeps_what_a_live_start_s_run_record_names();
     it_sweeps_only_while_it_holds_the_registry_lock();
 
