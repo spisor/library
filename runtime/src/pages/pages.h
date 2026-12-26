@@ -74,8 +74,11 @@ typedef struct runtime_pages_page {
     runtime_pages_settings *settings;
     runtime_pages_action *action;
     runtime_pages_taking taking;
-    /** What the plugin wants to access, while it is asked. */
-    cJSON *access;
+    /** What the user is asked about before the plugin is on, offer.h's, and whether it is installed first. */
+    cJSON *offer;
+    int is_to_install;
+    /** What it waits for on the way to be on was asked to stop. */
+    int is_stopping;
     /** What the page waits for, NULL for nothing. */
     runtime_pages_run *run;
     /** The user said yes on it, so that its leaving is no no. */
@@ -85,9 +88,14 @@ typedef struct runtime_pages_page {
     uint32_t said_role;
 } runtime_pages_page;
 
-/** A run whose page was left, waited for once it is over. */
+/**
+ * A run whose page was left, waited for once it is over. `taking` says what it does for `plugin` to be on, NOTHING for an
+ * action's.
+ */
 typedef struct runtime_pages_left_run {
     struct runtime_pages_left_run *next;
+    char *plugin;
+    runtime_pages_taking taking;
     runtime_pages_run *run;
 } runtime_pages_left_run;
 
@@ -106,6 +114,9 @@ struct runtime_pages_handle {
     char *doubt;
     runtime_pages_page *pages;
     runtime_pages_left_run *left_runs;
+    /** What came of an install whose page was left, for the next page that is seen; NULL for nothing. */
+    char *news;
+    uint32_t news_role;
 };
 
 /** The words of a refusal and what to do, freed; NULL when memory runs out. */
@@ -136,7 +147,10 @@ runtime_pages_page *runtime_pages_page_of(runtime_pages_handle *pages, runtime_p
 runtime_pages_page *runtime_pages_open_page(const runtime_pages_handle *pages, runtime_pages_kind kind,
                                             const char *plugin, const char *action);
 
-/** The description of plugin, which the catalog may list under another name than its own, in the session, NULL when it is not on or cannot be drawn. */
+/**
+ * The description of plugin, which the catalog may list under another name than its own, in the session; NULL when it is not
+ * on or cannot be drawn.
+ */
 const cJSON *runtime_pages_description(const runtime_pages_handle *pages, const char *plugin);
 
 /** The member of the session's list `rows` with the id, NULL for none. */
@@ -164,8 +178,13 @@ spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_p
 
 /** The way of a plugin that is off or only on offer to be on: what it wants to access is asked first. */
 spisor_status runtime_pages_take(runtime_pages_handle *pages, runtime_pages_page *page);
+/** Whether what a left page started for plugin to be on still runs. */
+int runtime_pages_is_still_taking(const runtime_pages_handle *pages, const char *plugin);
 /** Takes in what page waited for, once it is over. */
 spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_pages_page *page);
+/** Takes in what left waited for, once it is over, as the handle's news. */
+spisor_status runtime_pages_settle_left(runtime_pages_handle *pages, const runtime_pages_left_run *left,
+                                        runtime_pages_ended *ended);
 spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime_pages_page *page);
 spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row);
 /** The question was left: without a yes the plugin stays as it is. */

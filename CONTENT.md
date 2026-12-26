@@ -931,11 +931,23 @@ given and a prefix to `open`, and passes every page whose name begins with the p
 - **An action runs as `processes.run_action` runs it**, on a thread of its own, and leaving its page stops it with all it
   started. Before one runs that asks for a confirmation, or that changes what the plugin may reach, the user is asked, the
   harmless answer first. A yes counts for one run, and for nothing the question did not name.
-- **What a plugin wants to access is asked before it is on**, the harmless answer first. For one that is switched off its
-  installed `plugin.json` says it. One that is only on offer is fetched into the cache first, since no catalog lists what a
-  plugin wants to access; there no host runs it until the user said yes. When it wants something else by then, nothing is
-  installed. `<prefix>plugin/<id>` opens for both, so a program can send its user there and has its own page told again after.
-- `close` stops an action that still runs and waits for it, and waits for an install, which is never broken off.
+- **What a plugin wants to access is asked before it is on**, the harmless answer first. The question names the version that
+  would run once the plugin is on, as a start resolves it: a newer one that lies in the cache already is the one asked about.
+  One that is only on offer is fetched into the cache first, since no catalog lists what a plugin wants to access, and the
+  record of an install keeps a sweep away from it until the question is answered.
+- **A yes is for that version and its files.** They are what is installed and switched on, told by `runtime_content_of`. When
+  the files changed, the settings pin another version, or another one would run by then, nothing is switched on and the user is
+  asked anew. A newer version that is only listed by then is not taken. An update that comes later and wants more access is not
+  asked about here.
+- **A version fetched for a question stays in the cache after a no**, whole, as one another host installed does. It runs for
+  no host that has the plugin off, but one that has it on takes it at its next start, as it takes any newest version installed.
+- **What still loads can be stopped**, by its row "Stop", by leaving the page and by `close`: nothing is switched on, and
+  nothing is left of a version that was not whole yet. Once an install has begun to put a version in use it is finished, for
+  that is short. Until it has ended its page offers no second one, and what came of it is told on whichever page is seen next.
+- A plugin's page goes by the name the catalog lists it under, and its settings by the id its manifest says.
+- `<prefix>plugin/<id>` opens for a plugin that is off or on offer too, so a program can send its user there and has its own
+  page told again after.
+- `close` stops every action and everything that still loads, and waits for each to end.
 
 ### The places
 
