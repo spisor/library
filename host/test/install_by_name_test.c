@@ -9,6 +9,8 @@
 #include "host_output.h"
 #include "fake_forge.h"
 #include "hooks.h"
+#include "http_fixture.h"
+#include "runtime/fetch.h"
 
 #if defined(_WIN32)
 #include <io.h>
@@ -613,7 +615,49 @@ static void a_version_one_home_offers_is_printed_as_a_note(void) {
     restore_forge();
 }
 
+static spisor_status fetch_into(const char *url, const char *destination) {
+    const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
+    runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
+    runtime_fetch_get_answer answer = SPISOR_INIT(runtime_fetch_get_answer);
+    argument.url = url;
+    argument.destination = destination;
+    spisor_status status = fetch->get(fetch->context, &argument, &answer, NULL);
+    fetch->release_answer(fetch->context, &answer);
+    return status;
+}
+
+/** @implNote The command names no file here, for a marketplace is read from no plain http url, which the server has. */
+static void an_install_says_that_a_server_which_fails_is_asked_again(void) {
+    const http_route routes[] = {
+        {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 1},
+        {"/file", 200, NULL, "whole", 5, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    const char *accepting_nothing[] = {"--accept", "git:0000000000000000000000000000000000000005"};
+    char url[128];
+    char expected[256];
+    http_fixture *server = http_fixture_start(routes, 2);
+    CHECK(server != NULL);
+    start_world("asked-again");
+    snprintf(url, sizeof url, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    snprintf(expected, sizeof expected, "%s answered HTTP 503; trying again in 1 second\n", url);
+    char *destination = runtime_joined(world.base.root, "fetched");
+    command_run run = run_install(accepting_nothing, 2);
+    CHECK(run.code == 2);
+    free_run(&run);
+    start_capture();
+    spisor_status status = fetch_into(url, destination);
+    stop_capture(&run.out, &run.err);
+    CHECK(status == SPISOR_OK);
+    expect_contains(run.err, expected, "what is waited for");
+    CHECK(run.out[0] == 0);
+    free_run(&run);
+    spisor_memory_release(destination);
+    spisor_memory_release(http_fixture_stop(server));
+    finish_world(&world);
+}
+
 static void run_against_the_forge(void) {
+    an_install_says_that_a_server_which_fails_is_asked_again();
     installs_by_name_and_prints_the_warnings();
     a_cache_naula_cannot_keep_records_in_is_printed_as_a_warning();
     an_ambiguous_name_lists_the_qualified_forms_and_installs_nothing();

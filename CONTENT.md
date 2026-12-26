@@ -1789,7 +1789,10 @@ and UTF-8 is checked with `naula_json_is_valid_utf8`, so a binary that links `sp
 `runtime` reaches hosts through `intisy/download`, pinned in `repo.json` at `siblings/download` like naula: `fetch.get`
 takes an https body with `download_fetch_into_file`, whose partial file and pinned hash are download's, into a
 staging file of the call's own beside the destination, and moves it into place only once the answer's texts are
-taken, so running out of memory writes nothing; it hashes through download's SHA-256. It keeps only what is its own:
+taken, so running out of memory writes nothing; it hashes through download's SHA-256. A server that fails for a moment
+is asked again (`runtime/src/fetch_repeat.h` says when, how often and how long), and `spisor-host install` and `update`
+say so on standard error while they wait. A name that does not resolve is not asked for again, for that is a computer
+without a network. `fetch.get` keeps only what is its own:
 the `file:` urls of `fetch.get`, copied into the same staging file under the same hash check, and hashing a whole
 file. download keeps its own
 allocator, so an out-of-memory test fails none of its allocations. naula's allocations go through this repository's
