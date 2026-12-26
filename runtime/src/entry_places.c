@@ -399,7 +399,9 @@ int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON
     }
     *step = STEPS[use_of(record)][wish][state];
     if (*step == FORGOTTEN && wish == NOT_WANTED && use_of(record) == MEMBER && gives_back_a_value(records, record)) {
-        *step = runtime_probe_entry(runtime_entry_place(record)) == RUNTIME_ENTRY_OTHER ? TAKEN_BACK : FORGOTTEN;
+        runtime_entry_kind found = runtime_probe_entry(runtime_entry_place(record));
+        out_of_memory = found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY;
+        *step = found == RUNTIME_ENTRY_OTHER ? TAKEN_BACK : FORGOTTEN;
     } else if (*step == FORGOTTEN && wish == NOT_WANTED) {
         *step = is_emptied(records, record, &out_of_memory) ? RUNTIME_ENTRY_EMPTIED : FORGOTTEN;
     } else if (*step == FORGOTTEN) {
