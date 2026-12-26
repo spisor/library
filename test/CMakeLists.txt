@@ -118,6 +118,14 @@ add_test(NAME allocation_check_refuses_a_plain_allocation
         -DALLOCATION_CHECK=${PROJECT_SOURCE_DIR}/cmake/allocation_check.cmake
         -P ${CMAKE_CURRENT_SOURCE_DIR}/allocation_check/allocation_check_test.cmake)
 
+add_test(NAME terminal_pages_text_is_what_its_header_says
+    COMMAND ${CMAKE_COMMAND} -DDESCRIBE=$<TARGET_FILE:weivel-describe>
+        -DTEXT=${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/terminal-pages.contracts
+        "-DHEADERS=${PROJECT_SOURCE_DIR}/include/spisor/status.h;${PROJECT_SOURCE_DIR}/include/terminal/pages.h"
+        "-DOPTIONS=--contract;terminal.pages.0;--definition;terminal_pages;--answered-by;terminal_pages_table;--status;spisor_status;--refusal;spisor_refusal"
+        -P ${PROJECT_SOURCE_DIR}/cmake/contract_text_check.cmake)
+
 set(spisor_layouts_prefix "^(spisor|runtime)_")
 add_executable(layouts layouts/layouts.c)
 target_link_libraries(layouts PRIVATE spisor_library naula)

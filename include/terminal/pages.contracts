@@ -1,0 +1,229 @@
+weivel-contracts 1
+contract terminal.pages.0 1
+  answered-by terminal_pages_table
+definition terminal_pages 5
+operation terminal_pages open status
+  parameter context context input none - - -
+  parameter options pointer input struct terminal_options - -
+  parameter program definition input none terminal_program - -
+  parameter terminal handle answer none terminal_opened - close
+  parameter writer definition answer none terminal_writer - -
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+operation terminal_pages run status
+  parameter context context input none - - -
+  parameter terminal handle input none terminal_opened - close
+  parameter ending pointer answer struct terminal_ending - -
+  parameter refusal pointer refusal struct spisor_refusal - release_refusal
+  blocks
+operation terminal_pages leave status
+  parameter context context input none - - -
+  parameter terminal handle input none terminal_opened - close
+  parameter code u32 input none - - -
+operation terminal_pages close nothing
+  parameter context context input none - - -
+  parameter terminal handle input none terminal_opened - close
+operation terminal_pages release_refusal nothing
+  parameter context context input none - - -
+  parameter refusal pointer refusal struct spisor_refusal - -
+struct terminal_pages spisor_refusal sized 4
+  member size u32 none - - -
+  member detail text none - - -
+  member fix text none - - -
+  member storage storage none - - -
+struct terminal_pages terminal_colour unsized 0
+  member role u32 none terminal_role - -
+  member scheme u32 none terminal_scheme - -
+  member colour u32 none - - -
+  member sixteen u32 none - - -
+struct terminal_pages terminal_options sized 6
+  member size u32 none - - -
+  member name text none - - -
+  member page text none - - -
+  member scheme u32 none terminal_scheme - -
+  member colours array struct terminal_colour colour_count -
+  member colour_count size none - - -
+struct terminal_pages terminal_ending sized 4
+  member size u32 none - - -
+  member reason u32 none terminal_reason - -
+  member code u32 none - - -
+  member signal u32 none - - -
+struct terminal_pages terminal_pages sized 2
+  member size u32 none - - -
+  member context context none - - -
+enum terminal_pages terminal_scheme
+  entry TERMINAL_SCHEME_SYSTEM 0
+  entry TERMINAL_SCHEME_LIGHT 1
+  entry TERMINAL_SCHEME_DARK 2
+enum terminal_pages terminal_role
+  entry TERMINAL_ROLE_TEXT 0
+  entry TERMINAL_ROLE_TEXT_MUTED 1
+  entry TERMINAL_ROLE_ACCENT_TEXT 2
+  entry TERMINAL_ROLE_SUCCESS_TEXT 3
+  entry TERMINAL_ROLE_WARNING_TEXT 4
+  entry TERMINAL_ROLE_DANGER_TEXT 5
+  entry TERMINAL_ROLE_BACKGROUND 6
+  entry TERMINAL_ROLE_SELECTION 7
+  entry TERMINAL_ROLE_BORDER 8
+enum terminal_pages terminal_reason
+  entry TERMINAL_REASON_LEFT 1
+  entry TERMINAL_REASON_ASKED 2
+  entry TERMINAL_REASON_SIGNAL 3
+definition terminal_program 5
+operation terminal_program tell status
+  parameter context context input none - - -
+  parameter page text input none - - -
+operation terminal_program chosen status
+  parameter context context input none - - -
+  parameter page text input none - - -
+  parameter row text input none - - -
+  parameter key text input none - - -
+operation terminal_program filled status
+  parameter context context input none - - -
+  parameter page text input none - - -
+  parameter field text input none - - -
+  parameter value text input none - - -
+operation terminal_program left status
+  parameter context context input none - - -
+  parameter page text input none - - -
+operation terminal_program draw status
+  parameter context context input none - - -
+  parameter page text input none - - -
+  parameter area text input none - - -
+  parameter columns u32 input none - - -
+  parameter lines u32 input none - - -
+struct terminal_program terminal_program sized 2
+  member size u32 none - - -
+  member context context none - - -
+definition terminal_writer 18
+operation terminal_writer changed status
+  parameter context context input none - - -
+operation terminal_writer go status
+  parameter context context input none - - -
+  parameter page text input none - - -
+operation terminal_writer back status
+  parameter context context input none - - -
+operation terminal_writer hand_over status
+  parameter context context input none - - -
+operation terminal_writer title status
+  parameter context context input none - - -
+  parameter title text input none - - -
+  parameter beside text input none - - -
+operation terminal_writer text status
+  parameter context context input none - - -
+  parameter text text input none - - -
+  parameter role u32 input none terminal_role - -
+operation terminal_writer heading status
+  parameter context context input none - - -
+  parameter heading text input none - - -
+operation terminal_writer column status
+  parameter context context input none - - -
+  parameter column pointer input struct terminal_column - -
+operation terminal_writer row status
+  parameter context context input none - - -
+  parameter row pointer input struct terminal_row - -
+operation terminal_writer bar status
+  parameter context context input none - - -
+  parameter bar pointer input struct terminal_bar - -
+operation terminal_writer field status
+  parameter context context input none - - -
+  parameter field pointer input struct terminal_field - -
+operation terminal_writer area status
+  parameter context context input none - - -
+  parameter area pointer input struct terminal_area - -
+operation terminal_writer put status
+  parameter context context input none - - -
+  parameter put pointer input struct terminal_put - -
+operation terminal_writer tab status
+  parameter context context input none - - -
+  parameter id text input none - - -
+  parameter label text input none - - -
+  parameter is_shown u32 input none - - -
+operation terminal_writer search status
+  parameter context context input none - - -
+  parameter label text input none - - -
+operation terminal_writer status status
+  parameter context context input none - - -
+  parameter status text input none - - -
+  parameter role u32 input none terminal_role - -
+operation terminal_writer key status
+  parameter context context input none - - -
+  parameter key text input none - - -
+  parameter label text input none - - -
+operation terminal_writer stand status
+  parameter context context input none - - -
+  parameter id text input none - - -
+struct terminal_writer terminal_column sized 5
+  member size u32 none - - -
+  member label text none - - -
+  member align u32 none terminal_align - -
+  member cut u32 none terminal_cut - -
+  member rank u32 none - - -
+struct terminal_writer terminal_cell unsized 0
+  member text text none - - -
+  member role u32 none terminal_role - -
+struct terminal_writer terminal_row sized 6
+  member size u32 none - - -
+  member id text none - - -
+  member label text none - - -
+  member cells array struct terminal_cell cell_count -
+  member cell_count size none - - -
+  member about text none - - -
+struct terminal_writer terminal_bar sized 6
+  member size u32 none - - -
+  member label text none - - -
+  member is_known u32 none - - -
+  member thousandths u32 none - - -
+  member role u32 none terminal_role - -
+  member detail text none - - -
+struct terminal_writer terminal_choice unsized 0
+  member value text none - - -
+  member label text none - - -
+struct terminal_writer terminal_field sized 10
+  member size u32 none - - -
+  member id text none - - -
+  member label text none - - -
+  member kind u32 none terminal_kind - -
+  member value text none - - -
+  member is_held u32 none - - -
+  member choices array struct terminal_choice choice_count -
+  member choice_count size none - - -
+  member help text none - - -
+  member problem text none - - -
+struct terminal_writer terminal_area sized 3
+  member size u32 none - - -
+  member id text none - - -
+  member lines u32 none - - -
+struct terminal_writer terminal_put sized 7
+  member size u32 none - - -
+  member column u32 none - - -
+  member line u32 none - - -
+  member text text none - - -
+  member role u32 none terminal_role - -
+  member background u32 none terminal_role - -
+  member is_bold u32 none - - -
+struct terminal_writer terminal_writer sized 2
+  member size u32 none - - -
+  member context context none - - -
+enum terminal_writer terminal_role
+  entry TERMINAL_ROLE_TEXT 0
+  entry TERMINAL_ROLE_TEXT_MUTED 1
+  entry TERMINAL_ROLE_ACCENT_TEXT 2
+  entry TERMINAL_ROLE_SUCCESS_TEXT 3
+  entry TERMINAL_ROLE_WARNING_TEXT 4
+  entry TERMINAL_ROLE_DANGER_TEXT 5
+  entry TERMINAL_ROLE_BACKGROUND 6
+  entry TERMINAL_ROLE_SELECTION 7
+  entry TERMINAL_ROLE_BORDER 8
+enum terminal_writer terminal_align
+  entry TERMINAL_ALIGN_START 0
+  entry TERMINAL_ALIGN_END 1
+enum terminal_writer terminal_cut
+  entry TERMINAL_CUT_END 0
+  entry TERMINAL_CUT_START 1
+enum terminal_writer terminal_kind
+  entry TERMINAL_KIND_TEXT 0
+  entry TERMINAL_KIND_SECRET 1
+  entry TERMINAL_KIND_NUMBER 2
+  entry TERMINAL_KIND_SWITCH 3
+  entry TERMINAL_KIND_CHOICE 4
+end 228
