@@ -15,6 +15,7 @@
 #include "catalog_hooks.h"
 #include "catalog_state.h"
 #include "check.h"
+#include "fetch_repeat.h"
 #include "http_fixture.h"
 #include "scratch_directory.h"
 #include "spisor/file.h"
@@ -454,6 +455,7 @@ static void it_refuses_an_unusable_argument(void) {
 
 int main(void) {
     download_allow_plain_http(1);
+    runtime_fetch_use_first_pause(1);
     it_makes_one_request_for_two_checks_inside_the_interval();
     it_keeps_the_index_its_etag_and_the_time_under_the_catalog_folder();
     it_asks_again_once_the_interval_has_passed_sending_the_etag();
