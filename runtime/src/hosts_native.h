@@ -9,8 +9,8 @@
  * call would. Its label, its closing words, its front door and the plugins it requires go into the record, those
  * plugins are referenced and enabled in its home, and its commands are requested, each of the names the user agreed to
  * give up taken over. Refused where those folders hold no such host, and with "start it again" once an install
- * replaced its version, which is asked at every write. Its row of an unfinished install stays until changes' settle
- * wrote its entry.
+ * replaced its version, which is asked at every write. Its row of an unfinished install, put there when no install
+ * did, stays until changes' settle wrote its entry.
  */
 cJSON *runtime_hosts_register_native(const runtime_hosts_registration_request *request, const char *portable,
                                      const char *cache, cJSON **refusal);

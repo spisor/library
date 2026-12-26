@@ -19,6 +19,7 @@
 #define ENTRY QUILL_ID "/spisor/entry.txt"
 #define NIB_ID "nib-loader"
 #define STOPPED 70
+#define KILLED 9
 #define WAIT_MILLISECONDS 30000
 
 static char *declaration_text(const char *path) {
@@ -674,6 +675,67 @@ static void a_sweep_takes_a_version_nothing_uses(void) {
     finish_world(&world);
 }
 
+/** Quill is not there at the install and is put there afterwards, so that the next start is the first to register. */
+static void start_world_quill_came_to_later(host_world *world, const char *label) {
+    start_program_world(world, label, QUILL_LOADER_HELD_PATH);
+    write_in(world->signals, "quill.missing", "");
+    expect_install(world, 0, "no Quill was found", "without the application");
+    char *missing = runtime_joined(world->signals, "quill.missing");
+    CHECK(remove(missing) == 0);
+    spisor_memory_release(missing);
+    write_in(world->signals, "open.release", "");
+}
+
+static void expect_open(host_world *world, const char *said, const char *label) {
+    program run;
+    start_program(world, &run, "1.0.0", "open");
+    expect_ended(&run, OPENED, said, label);
+}
+
+static void an_entry_refused_at_the_first_start_is_tried_at_every_later_one(void) {
+    host_world world;
+    program run;
+    start_world_quill_came_to_later(&world, "later-refused");
+    char *entry = runtime_joined(world.base.user, ENTRY);
+    char *aside = runtime_joined(world.base.user, "aside");
+    CHECK(spisor_make_directories(entry) == SPISOR_OK);
+    write_in(entry, "kept.txt", "the user's");
+    expect_open(&world, "the last install is not finished", "the first start");
+    expect_open(&world, "the last install is not finished", "the second start");
+    CHECK(rename(entry, aside) == 0);
+    expect_open(&world, NULL, "once it can be written");
+    expect_registered(&world, "1.0.0", "once it can be written");
+    start_program(&world, &run, "1.0.0", "open");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED && strstr(run.err, "not finished") == NULL);
+    program_free(&run);
+    spisor_memory_release(aside);
+    spisor_memory_release(entry);
+    finish_world(&world);
+}
+
+static void an_entry_the_first_start_was_killed_before_is_written_by_the_next(void) {
+    static const char *const STATUS[] = {"status", NULL};
+    host_world world;
+    program run;
+    for (int is_command_first = 0; is_command_first < 2; is_command_first++) {
+        start_world_quill_came_to_later(&world, is_command_first ? "later-command" : "later-killed");
+        signal_step(&world, QUILL_ID, "registered", "die");
+        start_program(&world, &run, "1.0.0", "open");
+        CHECK(program_finish(&run, WAIT_MILLISECONDS) == KILLED);
+        program_free(&run);
+        forget_step(&world, QUILL_ID, "registered");
+        CHECK(!exists_in(world.base.user, ENTRY));
+        if (is_command_first) {
+            CHECK(world_run(&world, &run, STATUS, NULL) == 0);
+            program_free(&run);
+        } else {
+            expect_open(&world, NULL, "the next start");
+        }
+        expect_registered(&world, "1.0.0", "after the next start");
+        finish_world(&world);
+    }
+}
+
 typedef struct program_case {
     const char *name;
     void (*prove)(void);
@@ -699,6 +761,8 @@ int main(int count, char **arguments) {
         CASE(one_killed_between_two_hosts_is_finished_by_either),
         CASE(a_layer_starts_while_a_plugin_is_added_beside_an_open_window),
         CASE(one_that_can_never_finish_goes_on_and_says_so),
+        CASE(an_entry_refused_at_the_first_start_is_tried_at_every_later_one),
+        CASE(an_entry_the_first_start_was_killed_before_is_written_by_the_next),
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
         CASE(a_sweep_takes_a_version_nothing_uses),
         CASE(what_an_install_did_not_come_to_is_done_at_the_next_start),
