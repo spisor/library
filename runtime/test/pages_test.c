@@ -97,7 +97,7 @@ static void shows_a_plugin_s_settings_and_actions(void) {
     book_expect(book, "title Orchard | 1.0.0\n");
     book_expect(book, "field How deep | 2\n");
     book_expect(book, "field mode | \n");
-    book_expect(book, "field Token |  | What is stored is never shown. Left empty, it stays as it is.\n");
+    book_expect(book, "field Token |  | Not set.\n");
     book_expect(book, "heading Rarely needed\nfield trace | ");
     book_expect(book, "heading Actions\nrow Greet\n");
     book_expect(book, "row Switch off\n");
@@ -153,7 +153,7 @@ static void never_shows_a_secret(void) {
     book_expect(book, "field Token | held | ");
     book_choose(book, "save");
     book_expect(book, "status Saved.\n");
-    book_expect(book, "field Token | held | Stored. Left empty, it stays as it is.\n");
+    book_expect(book, "field Token | held | Saved. Left empty, it stays as it is.\n");
     book_fill(book, "setting/token", "");
     book_choose(book, "save");
     book_expect(book, "status Nothing was changed.\n");
@@ -170,6 +170,12 @@ static void takes_a_secret_out_only_by_a_choice_of_its_own(void) {
     pages_world *world = open_world("pages-take-out");
     page_book *book = &world->book;
     open_plugin(world);
+    CHECK(!book_has_id(book, "take-out/token"));
+    book_fill(book, "setting/token", KEY);
+    book_choose(book, "save");
+    book_escape(book);
+    book_choose(book, "plugin/" PLUGIN);
+    book_expect(book, "field Token | held | Saved. ");
     book_choose(book, "take-out/token");
     book_expect(book, "It is taken out when you save.");
     book_expect(book, "row Keep the stored Token\n");
@@ -177,8 +183,20 @@ static void takes_a_secret_out_only_by_a_choice_of_its_own(void) {
     book_expect(book, "row Take the stored Token out\n");
     book_choose(book, "take-out/token");
     book_choose(book, "save");
-    book_expect(book, "Nothing is stored any more.");
+    book_expect(book, "field Token |  | Not set.\n");
     CHECK(!book_has_id(book, "take-out/token"));
+    close_world(world);
+}
+
+static void forgets_a_typed_secret_when_its_field_is_emptied(void) {
+    pages_world *world = open_world("pages-emptied");
+    page_book *book = &world->book;
+    open_plugin(world);
+    book_fill(book, "setting/token", KEY);
+    book_fill(book, "setting/token", "");
+    book_expect(book, "field Token |  | Not set.\n");
+    book_choose(book, "save");
+    book_expect(book, "status Nothing was changed.\n");
     close_world(world);
 }
 
@@ -572,6 +590,7 @@ int main(void) {
     says_that_a_plugin_s_settings_cannot_be_read();
     never_shows_a_secret();
     takes_a_secret_out_only_by_a_choice_of_its_own();
+    forgets_a_typed_secret_when_its_field_is_emptied();
     asks_before_a_plugin_is_switched_off_or_on();
     asks_what_a_plugin_on_offer_may_access_before_it_is_installed();
     installs_nothing_that_wants_more_than_was_agreed_to();

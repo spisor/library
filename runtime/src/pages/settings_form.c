@@ -6,6 +6,7 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "runtime/ui.h"
+#include "secrets.h"
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
 #include "text_append.h"
@@ -63,8 +64,8 @@ static runtime_config_request request_for(const runtime_pages_settings *settings
     return request;
 }
 
-static int says_unread(runtime_pages_settings *settings, const spisor_refusal *refusal) {
-    return runtime_append_text(&settings->unread, "%s; %s", refusal->detail, refusal->fix == NULL ? "" : refusal->fix);
+static int says_unread(char **unread, const spisor_refusal *refusal) {
+    return runtime_append_text(unread, "%s; %s", refusal->detail, refusal->fix == NULL ? "" : refusal->fix);
 }
 
 /** Fills field with what the settings hold, or sets why they cannot be read; 0 when memory runs out. */
@@ -83,7 +84,7 @@ static int read_field(runtime_pages_settings *settings, runtime_pages_field *fie
         text = runtime_pages_text_of(field->kind, value);
         read = text != NULL && runtime_pages_field_hold(field, text);
     } else if (status != SPISOR_OUT_OF_MEMORY) {
-        read = settings->unread != NULL || says_unread(settings, &refusal);
+        read = settings->unread != NULL || says_unread(&settings->unread, &refusal);
     }
     spisor_memory_release(text);
     cJSON_Delete(value);
@@ -100,10 +101,47 @@ static int read_fields(runtime_pages_settings *settings) {
     return 1;
 }
 
+static int is_among(const cJSON *names, const char *name) {
+    const cJSON *stored;
+    cJSON_ArrayForEach(stored, names) {
+        if (strcmp(stored->valuestring, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int has_secret(const runtime_pages_settings *settings) {
+    size_t index = 0;
+    while (index < settings->field_count && settings->fields[index].kind != RUNTIME_UI_FIELD_SECRET) {
+        index++;
+    }
+    return index < settings->field_count;
+}
+
+/** Tells of each secret whether it is stored, or sets why that cannot be read; 0 when memory runs out. */
+static int read_secrets(runtime_pages_settings *settings) {
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    cJSON *names = NULL;
+    if (!has_secret(settings)) {
+        return 1;
+    }
+    spisor_status status = runtime_stored_secret_names(&settings->secrets, settings->request.plugin, &names, &refusal);
+    for (size_t index = 0; status == SPISOR_OK && index < settings->field_count; index++) {
+        runtime_pages_field *field = &settings->fields[index];
+        field->secret = is_among(names, field->key) ? RUNTIME_PAGES_SECRET_STORED : RUNTIME_PAGES_SECRET_ABSENT;
+    }
+    int read = status == SPISOR_OK || (status != SPISOR_OUT_OF_MEMORY && says_unread(&settings->secrets_unread, &refusal));
+    spisor_refusal_release(&refusal);
+    cJSON_Delete(names);
+    return read;
+}
+
 runtime_pages_settings *runtime_pages_settings_read(const cJSON *session, const cJSON *description) {
     runtime_pages_settings *settings = spisor_memory_allocate_zeroed(1, sizeof *settings);
     if (settings == NULL ||
-        !(take_places(settings, session, description) && take_fields(settings) && read_fields(settings))) {
+        !(take_places(settings, session, description) && take_fields(settings) && read_fields(settings) &&
+          read_secrets(settings))) {
         runtime_pages_settings_free(settings);
         return NULL;
     }
@@ -119,6 +157,7 @@ void runtime_pages_settings_free(runtime_pages_settings *settings) {
     }
     spisor_memory_release(settings->fields);
     spisor_memory_release(settings->unread);
+    spisor_memory_release(settings->secrets_unread);
     spisor_memory_release(settings->told);
     spisor_memory_release(settings->home);
     spisor_memory_release(settings->portable);
@@ -138,7 +177,8 @@ runtime_pages_field *runtime_pages_settings_field(const runtime_pages_settings *
 
 int runtime_pages_settings_type(runtime_pages_field *field, const char *text) {
     if (field->kind == RUNTIME_UI_FIELD_SECRET && *text == '\0') {
-        return 1;
+        field->is_edited = field->takes_out;
+        return runtime_pages_field_hold(field, "");
     }
     if (!runtime_pages_field_hold(field, text)) {
         return 0;
@@ -205,7 +245,7 @@ static spisor_status write_field(runtime_pages_settings *settings, const runtime
 /** Shows field as it is stored now; 0 when memory runs out. */
 static int settle(runtime_pages_settings *settings, runtime_pages_field *field) {
     if (field->kind == RUNTIME_UI_FIELD_SECRET) {
-        field->secret = field->takes_out ? RUNTIME_PAGES_SECRET_GONE : RUNTIME_PAGES_SECRET_STORED;
+        field->secret = field->takes_out ? RUNTIME_PAGES_SECRET_ABSENT : RUNTIME_PAGES_SECRET_STORED;
         if (!runtime_pages_field_hold(field, "")) {
             return 0;
         }

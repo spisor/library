@@ -30,4 +30,6 @@ int fake_store_calls(void);
 
 int fake_store_set_calls(void);
 
+int fake_store_get_calls(void);
+
 #endif

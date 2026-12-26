@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "fake_secret_backend.h"
 #include "pages/settings_form.h"
 #include "pages_home.h"
 #include "runtime/ui.h"
@@ -63,7 +64,7 @@ static void shows_what_is_set_with_the_few_needed_last(void) {
     check_text(form->fields[0].label, "How deep", "its label");
     check_text(form->fields[0].text, "2", "its default");
     check_text(form->fields[5].key, "trace", "the last field");
-    CHECK(runtime_pages_settings_field(form, "token")->secret == RUNTIME_PAGES_SECRET_UNKNOWN);
+    CHECK(runtime_pages_settings_field(form, "token")->secret == RUNTIME_PAGES_SECRET_ABSENT);
     CHECK(!runtime_pages_settings_are_edited(form));
     runtime_pages_settings_free(form);
     pages_home_close(&home);
@@ -110,8 +111,75 @@ static void keeps_a_secret_left_empty_and_takes_one_out_only_when_told(void) {
     CHECK(save(form).saved == 0);
     check_text(stored_secret(form), SECRET, "the secret after the choice was taken back");
     CHECK(runtime_pages_settings_take_out(token));
-    CHECK(save(form).saved == 1 && token->secret == RUNTIME_PAGES_SECRET_GONE);
+    CHECK(save(form).saved == 1 && token->secret == RUNTIME_PAGES_SECRET_ABSENT);
     check_text(stored_secret(form), "", "the secret taken out");
+    runtime_pages_settings_free(form);
+    pages_home_close(&home);
+}
+
+/** The form of a home whose secrets lie in the store the fake stands in for. */
+static runtime_pages_settings *read_form_of_the_store(pages_home *home) {
+    cJSON *places = cJSON_GetObjectItemCaseSensitive(home->session, "places");
+    cJSON_ReplaceItemInObjectCaseSensitive(places, "forceFileStore", cJSON_CreateFalse());
+    return read_form(home);
+}
+
+static runtime_pages_secret state_of_token(const runtime_pages_settings *form) {
+    return runtime_pages_settings_field(form, "token")->secret;
+}
+
+static void tells_that_a_secret_is_stored_without_reading_it(void) {
+    pages_home home;
+    pages_home_open(&home, "pages-stored", MANIFESTS, 1);
+    fake_store_reset();
+    fake_store_seed("spisor/" PLUGIN "-two/token", SECRET);
+    runtime_pages_settings *form = read_form_of_the_store(&home);
+    CHECK(state_of_token(form) == RUNTIME_PAGES_SECRET_ABSENT);
+    runtime_pages_settings_free(form);
+    fake_store_seed("spisor/" PLUGIN "/token", SECRET);
+    int calls = fake_store_calls();
+    form = read_form_of_the_store(&home);
+    CHECK(state_of_token(form) == RUNTIME_PAGES_SECRET_STORED && form->secrets_unread == NULL);
+    CHECK(fake_store_calls() == calls + 1 && fake_store_get_calls() == 0);
+    check_text(held(form, "token"), "", "what the field holds of the stored secret");
+    runtime_pages_settings_free(form);
+    fake_store_reset();
+    pages_home_close(&home);
+}
+
+static void says_that_a_store_does_not_tell_what_it_holds(void) {
+    pages_home home;
+    pages_home_open(&home, "pages-store-fails", MANIFESTS, 1);
+    fake_store_reset();
+    fake_store_behave(FAKE_STORE_FAILS);
+    runtime_pages_settings *form = read_form_of_the_store(&home);
+    CHECK(state_of_token(form) == RUNTIME_PAGES_SECRET_UNKNOWN && form->unread == NULL);
+    CHECK(form->secrets_unread != NULL && strstr(form->secrets_unread, "credential store") != NULL);
+    runtime_pages_settings_free(form);
+    fake_store_behave(FAKE_STORE_UNAVAILABLE);
+    form = read_form_of_the_store(&home);
+    CHECK(state_of_token(form) == RUNTIME_PAGES_SECRET_ABSENT && form->secrets_unread == NULL);
+    runtime_pages_settings_free(form);
+    fake_store_reset();
+    pages_home_close(&home);
+}
+
+static void tells_that_the_file_holds_a_secret(void) {
+    pages_home home;
+    pages_home_open(&home, "pages-file-holds", MANIFESTS, 1);
+    runtime_pages_settings *form = read_form(&home);
+    type_in(form, "token", SECRET);
+    type_in(form, "token", "");
+    CHECK(save(form).saved == 0 && state_of_token(form) == RUNTIME_PAGES_SECRET_ABSENT);
+    type_in(form, "token", SECRET);
+    CHECK(save(form).saved == 1);
+    runtime_pages_settings_free(form);
+    form = read_form(&home);
+    CHECK(state_of_token(form) == RUNTIME_PAGES_SECRET_STORED);
+    type_in(form, "token", "another");
+    type_in(form, "token", "");
+    CHECK(save(form).saved == 0);
+    check_text(stored_secret(form), SECRET, "the secret after its field was typed in and emptied");
     runtime_pages_settings_free(form);
     pages_home_close(&home);
 }
@@ -175,6 +243,9 @@ int main(void) {
     shows_what_is_set_with_the_few_needed_last();
     saves_every_field_but_the_refused_ones();
     keeps_a_secret_left_empty_and_takes_one_out_only_when_told();
+    tells_that_a_secret_is_stored_without_reading_it();
+    says_that_a_store_does_not_tell_what_it_holds();
+    tells_that_the_file_holds_a_secret();
     says_that_a_settings_file_cannot_be_read();
     reads_back_what_it_shows();
     return check_summary("pages_settings_test");

@@ -18,6 +18,7 @@ static fake_store_behaviour current_behaviour = FAKE_STORE_ACCEPTS;
 static int successes_left = -1;
 static int calls = 0;
 static int set_calls = 0;
+static int get_calls = 0;
 
 static int index_of(const char *name) {
     for (int index = 0; index < entry_count; index++) {
@@ -72,6 +73,7 @@ void fake_store_reset(void) {
     successes_left = -1;
     calls = 0;
     set_calls = 0;
+    get_calls = 0;
 }
 
 void fake_store_behave(fake_store_behaviour behaviour) {
@@ -103,6 +105,10 @@ int fake_store_set_calls(void) {
     return set_calls;
 }
 
+int fake_store_get_calls(void) {
+    return get_calls;
+}
+
 int runtime_secret_store_available(void) {
     calls++;
     return current_behaviour != FAKE_STORE_UNAVAILABLE;
@@ -110,6 +116,7 @@ int runtime_secret_store_available(void) {
 
 runtime_secret_answer runtime_secret_store_get(const char *entry, char **value) {
     calls++;
+    get_calls++;
     *value = NULL;
     if (refusal() != RUNTIME_SECRET_DONE) {
         return refusal();
