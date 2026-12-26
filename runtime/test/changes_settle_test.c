@@ -91,8 +91,8 @@ static void expect_all_undone(const scratch *place, cJSON *entry) {
     add_file(entry, place->home, "blocked", "never written");
     changes_result refused = settle(place, entry);
     CHECK(refused.status == SPISOR_REFUSED);
-    CHECK(refused.detail[0] != 0 && strstr(refused.fix, "repair ") == refused.fix &&
-          strstr(refused.fix, "blocked, or move it away, then try again") != NULL);
+    CHECK(refused.detail[0] != 0 && strstr(refused.fix, "move ") == refused.fix &&
+          strstr(refused.fix, "blocked to another folder, then install again") != NULL);
     cJSON_Delete(refused.tree);
     char *after = tree_snapshot(place->directory, NULL);
     CHECK(check_text(after, before, "a refused entry leaves the tree as it was"));
