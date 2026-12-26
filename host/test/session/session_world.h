@@ -29,8 +29,10 @@ typedef int socket_handle;
 #define close_socket close
 #endif
 
+#include "cache_folders.h"
 #include "manifest_fixture.h"
 #include "quiet_send.h"
+#include "record_head.h"
 #include "runtime/session.h"
 
 #define CONSUMER "numbers-consumer"
@@ -270,6 +272,63 @@ static inline void expect_session_ended(const host_world *world, long front, lon
 static inline void end_world(host_world *world) {
     expect_session_ended(world, layer_pid(world, LOADER_ID), layer_pid(world, PROVIDER_IDENTITY));
     finish_world(world);
+}
+
+/** Has the process met under pid stand still or go on, failing the test when it is not proven to be that. */
+static inline void hold_still(long pid, int still) {
+    CHECK(hold_met_process(pid, still) == KNOWN_TOLD);
+}
+
+static inline int is_there(const host_world *world, const char *identity, const char *extension) {
+    char name[256];
+    snprintf(name, sizeof name, "processes/%s%s", identity, extension);
+    char *path = runtime_joined(world->base.state, name);
+    int there = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(path);
+    return there;
+}
+
+/**
+ * Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once.
+ *
+ * @implNote It does so under the lock of its holders. Stopped before it gave that up, it would have everybody wait until
+ * the lock is old.
+ */
+static inline int is_leaving_as(const host_world *world, const char *identity, long layer) {
+    double since = runtime_now_milliseconds();
+    int is_held = 1;
+    while (is_held && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        is_held = is_there(world, identity, RUNTIME_JSON_EXTENSION) ||
+                  is_there(world, identity, RUNTIME_HOLDERS_LOCK_EXTENSION);
+        runtime_pause_milliseconds(is_held ? 5 : 0);
+    }
+    return !is_held && is_met_running(layer);
+}
+
+/** Whether plugin wrote its file of kind beside the file activations of the world. */
+static inline int is_written_beside(const host_world *world, const char *activations, const char *plugin,
+                                    const char *kind) {
+    char name[256];
+    snprintf(name, sizeof name, "%s.%s.%s", activations, plugin, kind);
+    char *path = runtime_joined(world->base.root, name);
+    int is_written = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(path);
+    return is_written;
+}
+
+/** Whether plugin, told to take long to leave, wrote what it writes last. */
+static inline int has_saved_beside(const host_world *world, const char *activations, const char *plugin) {
+    return is_written_beside(world, activations, plugin, "left");
+}
+
+/** Waits until plugin, told to take long to leave, begins to; 0 when it does not. */
+static inline int begins_to_leave(const host_world *world, const char *activations, const char *plugin) {
+    double since = runtime_now_milliseconds();
+    while (!is_written_beside(world, activations, plugin, "leaving") &&
+           runtime_now_milliseconds() - since < END_MILLISECONDS) {
+        runtime_pause_milliseconds(5);
+    }
+    return is_written_beside(world, activations, plugin, "leaving");
 }
 
 /** Waits until the front door answers from a provider again, answering how long it took, or -1. */

@@ -218,11 +218,6 @@ static void expect_version(const host_world *world, const char *identity, const 
     spisor_memory_release(run);
 }
 
-/** Has the process met under pid stand still or go on, failing the test when it is not proven to be that. */
-static void hold_still(long pid, int still) {
-    CHECK(hold_met_process(pid, still) == KNOWN_TOLD);
-}
-
 /** A provider in a language the session has no layer of is installed: windows go on opening, and it comes in later. */
 static void a_layer_installed_while_a_window_is_open_waits_until_all_are_closed(void) {
     host_world world;
@@ -1109,43 +1104,12 @@ static int a_hanging_provider_goes_with_the_last_window(const char *label, leavi
     return hangs;
 }
 
-static int is_there(const host_world *world, const char *identity, const char *extension) {
-    char name[256];
-    snprintf(name, sizeof name, "processes/%s%s", identity, extension);
-    char *path = runtime_joined(world->base.state, name);
-    int there = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
-    spisor_memory_release(path);
-    return there;
-}
-
-/**
- * Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once.
- *
- * @implNote It does so under the lock of its holders. Stopped before it gave that up, it would have everybody wait until
- * the lock is old.
- */
-static int is_leaving_as(const host_world *world, const char *identity, long layer) {
-    double since = runtime_now_milliseconds();
-    int is_held = 1;
-    while (is_held && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
-        is_held = is_there(world, identity, RUNTIME_JSON_EXTENSION) ||
-                  is_there(world, identity, RUNTIME_HOLDERS_LOCK_EXTENSION);
-        runtime_pause_milliseconds(is_held ? 5 : 0);
-    }
-    return !is_held && is_met_running(layer);
-}
-
 static int is_met_leaving(const host_world *world, long provider) {
     return is_leaving_as(world, PROVIDER_IDENTITY, provider);
 }
 
 static int has_saved(const host_world *world, const char *plugin) {
-    char name[256];
-    snprintf(name, sizeof name, "activations.txt.%s.left", plugin);
-    char *left = runtime_joined(world->base.root, name);
-    int saved = spisor_probe_file(left) == SPISOR_FILE_PRESENT;
-    spisor_memory_release(left);
-    return saved;
+    return has_saved_beside(world, "activations.txt", plugin);
 }
 
 /** It ends its plugins in order, one of which saves what it holds last, and the window waits for that. */

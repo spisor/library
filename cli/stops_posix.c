@@ -43,10 +43,6 @@ void cli_outlive_readers(void) {
     sigaction(SIGPIPE, &action, NULL);
 }
 
-void cli_ask_to_stop(void) {
-    asked = SIGTERM;
-}
-
 int cli_stop_code(void) {
     return asked == 0 ? 0 : SIGNAL_EXIT_BASE + (int)asked;
 }
