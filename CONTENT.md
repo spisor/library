@@ -867,8 +867,8 @@ An action that `answers` items answers `{"items": [...], "provider"?, "models"?:
 "label"?, "state", "said"?, "until"?, "fix"?, "credential"?, "accounts"?}`: `state` is `ready`, `limited`, `paused`, `problem` or `unused`, `said` one
 sentence that claims no more than the plugin knows, `until` when a limit ends, in milliseconds since the Unix epoch, and
 `fix` what the user can do about it. `credential` says whether the plugin has what proves the user to the service: `key` or `login`
-for one that is there, `missing` for one that is needed and is not, `none` where none was given and none may be needed. It never holds the credential, nor
-claims that it works; left out, or another word, it is not known. `accounts` are the accounts behind an item, in the order they are used,
+for one that is there, `missing` for one that is needed and is not, `none` where none was given and perhaps none is needed. It never holds the credential, nor
+claims that it works; left out, or another word, it is not known. That of an item with `accounts` says whether any of them has one. `accounts` are the accounts behind an item, in the order they are used,
 each of the same members as an item but `accounts`; an item without any is one account itself. An account's `id` is the plugin's word
 for it: it stays the same while the account is there, is told apart within its item alone, and says nothing an interface reads. An
 interface passes over a member it does not know. `models` are the models it offers, `item` the one that serves such a model, and `provider` the name it offers them under, as
