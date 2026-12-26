@@ -136,7 +136,6 @@ function(spisor_add_host_proof)
     get_property(definitions GLOBAL PROPERTY SPISOR_HOST_PROOF_DEFINITIONS)
     get_property(runtime_objects GLOBAL PROPERTY SPISOR_HOST_PROOF_RUNTIME_OBJECTS)
     host_executable(${PROOF_NAME} ${PROOF_NAME} ${PROOF_SOURCES} ${spisor_library_SOURCE_DIR}/runtime/test/http_fixture.c
-        ${spisor_library_SOURCE_DIR}/runtime/test/process_image.c
         ${spisor_library_SOURCE_DIR}/runtime/test/known_process.c $<TARGET_OBJECTS:host_objects> ${runtime_objects})
     if(WIN32)
         target_link_libraries(${PROOF_NAME} PRIVATE Ws2_32)

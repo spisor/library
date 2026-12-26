@@ -215,7 +215,7 @@ static void a_test_knows_its_process_while_that_ends(void) {
     for (int round = 0; round < ENDING_ROUNDS; round++) {
         child_process brief = start_child(RUNTIME_BACKGROUND_FIXTURE_PATH, ends_at_once, 1, 0, NULL);
         meet_process(brief.pid);
-        while (is_met_running(brief.pid) && read_process_image(brief.pid, image, sizeof image)) {
+        while (is_met_running(brief.pid) && runtime_read_process_image(brief.pid, image, sizeof image)) {
         }
         CHECK(end_met_process(brief.pid) != KNOWN_NOT_PROVEN);
         finish_child(&brief);

@@ -198,7 +198,7 @@ set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/native_hos
     src/cache_store.c src/cache_sweep.c
     src/host_advice.c src/host_references.c src/install_holds.c src/node_json_file.c src/platform_key.c
     src/run_records.c src/run_stamper.c src/kept_file.c src/record_head.c src/run_result.c src/runnable.c
-    src/alive_stamp.c src/definition_host_target.c)
+    src/alive_stamp.c src/definition_host_target.c src/process_image.c)
 add_library(runtime_cache OBJECT ${runtime_cache_sources})
 target_link_libraries(runtime_cache PUBLIC runtime_objects)
 target_include_directories(runtime_cache PRIVATE ${PROJECT_SOURCE_DIR}/src)
