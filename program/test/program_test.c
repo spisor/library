@@ -807,6 +807,26 @@ static void start_world_quill_came_to_later(host_world *world, const char *label
     write_in(world->signals, "open.release", "");
 }
 
+static void a_name_another_program_holds_is_told_by_the_start_that_registers(void) {
+    host_world world;
+    program run;
+    start_world_quill_came_to_later(&world, "later-taken");
+    char *holder = runtime_joined(world.bin, "quill" EXECUTABLE_ENDING);
+    copy_file(FAKE_APPLICATION_PATH, holder);
+    start_program(&world, &run, "1.0.0", "open");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED);
+    expect_contains(run.err, "quill does not start Quill: ", "the name it could not take");
+    expect_contains(run.err, holder, "what holds the name");
+    expect_contains(run.err, "--take-command", "what to do about it");
+    program_free(&run);
+    expect_registered(&world, "1.0.0", "without its command");
+    start_program(&world, &run, "1.0.0", "open");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED && strstr(run.err, "does not start") == NULL);
+    program_free(&run);
+    spisor_memory_release(holder);
+    finish_world(&world);
+}
+
 static void an_entry_refused_at_the_first_start_is_tried_at_every_later_one(void) {
     host_world world;
     program run;
@@ -878,6 +898,7 @@ int main(int count, char **arguments) {
         CASE(one_killed_between_two_hosts_is_finished_by_either),
         CASE(a_layer_starts_while_a_plugin_is_added_beside_an_open_window),
         CASE(one_that_can_never_finish_goes_on_and_says_so),
+        CASE(a_name_another_program_holds_is_told_by_the_start_that_registers),
         CASE(an_entry_refused_at_the_first_start_is_tried_at_every_later_one),
         CASE(an_entry_the_first_start_was_killed_before_is_written_by_the_next),
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
