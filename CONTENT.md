@@ -157,9 +157,10 @@ header to one getter per definition struct it defines.
 
 `runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.9.0, each service a definition,
 and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
-the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header, or for a standard service
-from the standard's headers, so a language that cannot read a C header binds a definition from it. It names the function
-answering each definition, `runtime_<service>_definition_of`, or `runtime_standard_<name>_definition_of` for a standard
+the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header but `pages.h`, for `pages.0`
+from that one with `include/terminal`, or for a standard service from the standard's headers, so a language that cannot read
+a C header binds a definition from it. It names the function answering each definition, `runtime_<service>_definition_of`
+without the version an id may end in, or `runtime_standard_<name>_definition_of` for a standard
 service `weivel.<name>`, and holds the three contracts each scope makes for itself, `spisor.http`, `spisor.routes` and
 `spisor.session`. The build holds the finished library to its declaration and its text and stops at a difference.
 `runtime/recorded.contracts` is the committed record of the text: `runtime_contracts` fails when a contract changes
@@ -209,6 +210,7 @@ checks itself against this copy, and `terminal_pages_text_is_what_its_header_say
 | `detect` | `include/runtime/detect.h` | `on_path` |
 | `lists` | `include/runtime/lists.h` | `plugins`, `applications` |
 | `ui` | `include/runtime/ui.h` | `navigation`, `settings_view`, `plan`, `render`, `plugin_list`, `action`, `session` |
+| `pages.0` | `include/runtime/pages.h` | `open`, `close` |
 | `weivel.host` | `include/runtime/standard.h` | `start`, `started`, `tick`, `finished`, `stop` |
 | `weivel.scope` | `include/runtime/standard.h` | `open`, and the scope's `config`: `all`, `get`, `set`, `get_tree`, `settings_file`; `secrets`: `remove`, `get`, `set`; `paths`: `cache`, `config`, `plugin`; `log`: `write`; and the scope's further service `spisor.http` (`include/runtime/http.h`): `open`, `read`, `open_cancel`, `cancel`, `limited`, `travels_in_clear`, `clear_note`; and `spisor.session` (`include/runtime/session.h`): `providers_of` |
 
@@ -936,6 +938,26 @@ read: weivel/c, weivel/java and weivel/standard each pin a core their own tests 
 conformance kit, and a plugin pins the forebay-library its own tests load, none of which an install builds.
 `cmake/check_install_pins.cmake` is the check; any repository that assembles an install runs it over its own root:
 `forebay-library` does, and each loader does over the whole install it carries.
+
+### The pages
+
+`pages.0` answers the pages every program shows alike in its terminal: the plugins of one host, and one plugin with its
+settings and actions (`runtime/src/pages/`). It draws nothing itself. A program opens the terminal, hands the writer it was
+given and a prefix to `open`, and passes every page whose name begins with the prefix on to the table it is answered.
+`<prefix>plugins` and `<prefix>plugin/<id>` are for the program to open.
+
+- **A page says only what is known.** Settings that cannot be read are said to be so, with what to do, and never shown as
+  nothing chosen. A stored secret is never read to be shown, not even to tell whether there is one, since a keychain may ask
+  its user for that: the field says that what is stored is not shown. Left empty it stays; taking it out is a row of its own.
+- **Saving goes on past a field that is refused.** Each refused one is named and keeps what was typed.
+- **An action runs as `processes.run_action` runs it**, on a thread of its own, and leaving its page stops it with all it
+  started. Before one runs that asks for a confirmation, or that changes what the plugin may reach, the user is asked, the
+  harmless answer first. A yes counts for one run, and for nothing the question did not name.
+- **What a plugin wants to access is asked before it is on**, the harmless answer first. For one that is switched off its
+  installed `plugin.json` says it. One that is only on offer is fetched into the cache first, since no catalog lists what a
+  plugin wants to access; there no host runs it until the user said yes. When it wants something else by then, nothing is
+  installed. `<prefix>plugin/<id>` opens for both, so a program can send its user there and has its own page told again after.
+- `close` stops an action that still runs and waits for it, and waits for an install, which is never broken off.
 
 ### The places
 
