@@ -169,14 +169,14 @@ static char *interpreter_of(const char *batch, const host_npm_shim *shim, const 
     const char *parts[2] = {shim->interpreter, ".exe"};
     char *name = spisor_joined_text(parts, 2);
     char *path = name == NULL ? NULL : beside(batch, name);
-    int stands = path != NULL && spisor_probe_file(path) == SPISOR_FILE_PRESENT;
-    *out_of_memory = path == NULL;
+    spisor_file_presence found = path == NULL ? SPISOR_FILE_OUT_OF_MEMORY : spisor_probe_file(path);
+    *out_of_memory = found == SPISOR_FILE_OUT_OF_MEMORY;
     spisor_memory_release(name);
-    if (stands || *out_of_memory) {
+    if (found == SPISOR_FILE_PRESENT) {
         return path;
     }
     spisor_memory_release(path);
-    return found_on_path(shim->interpreter, environment, out_of_memory);
+    return *out_of_memory ? NULL : found_on_path(shim->interpreter, environment, out_of_memory);
 }
 
 static int add_texts(cJSON *array, const cJSON *texts) {
