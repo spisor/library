@@ -122,7 +122,10 @@ static void environment_of_base(const install_base *base, runtime_variable envir
     environment[3].value = "/bin/sh";
 }
 
-/** The detail of the last refusal an install answered, printed without allocating; empty for none. */
+/** Whether an install is told that its source is a recorded one, whose refusal names the settings file. */
+static uint32_t are_sources_recorded;
+
+/** The detail and the fix of the last refusal an install answered, printed without allocating; empty for none. */
 static char refused_detail[4096];
 
 /** Installs the ecosystem from the one local index named `index_name` in the catalog folder. */
@@ -142,6 +145,7 @@ static spisor_status install_from(const install_base *base, const char *index_na
     environment_of_base(base, environment);
     argument.sources = &source;
     argument.source_count = 1;
+    argument.are_sources_recorded = are_sources_recorded;
     argument.portable = base->portable;
     argument.state = base->state;
     argument.cache = base->cache;
@@ -158,7 +162,8 @@ static spisor_status install_from(const install_base *base, const char *index_na
     CHECK(hosts.offered_count == (status == SPISOR_OK ? asked->offered_count : 0));
     CHECK(status != SPISOR_OK || answer.unavailable_count == asked->unavailable_count);
     status = empty_unless_answered(status, &answer, sizeof answer);
-    snprintf(refused_detail, sizeof refused_detail, "%s", refusal.detail == NULL ? "" : refusal.detail);
+    snprintf(refused_detail, sizeof refused_detail, "%s%s", refusal.detail == NULL ? "" : refusal.detail,
+             refusal.fix == NULL ? "" : refusal.fix);
     install->release_ecosystem_answer(install->context, &answer);
     install->release_refusal(install->context, &refusal);
     return status;
@@ -447,12 +452,19 @@ static void every_refused_ecosystem_failure(void) {
                 check_failures++;
             }
         }
-        printf("install's ecosystem refused%s: %llu allocations, failures 1 to %llu checked\n",
-               allocation_failure_mode_name(failure_mode), (unsigned long long)allocations,
-               (unsigned long long)(attempt - 1));
+        printf("install's ecosystem refused%s%s: %llu allocations, failures 1 to %llu checked\n",
+               are_sources_recorded ? " for a recorded source" : "", allocation_failure_mode_name(failure_mode),
+               (unsigned long long)allocations, (unsigned long long)(attempt - 1));
         cJSON_Delete(clean);
         finish_install_base(&base);
     }
+}
+
+static void every_refusal_of_named_and_recorded_sources(void) {
+    every_refused_ecosystem_failure();
+    are_sources_recorded = 1;
+    every_refused_ecosystem_failure();
+    are_sources_recorded = 0;
 }
 
 /**
@@ -664,10 +676,14 @@ int main(int argc, char **argv) {
         every_finish_failure();
         return check_summary("out_of_memory_ecosystem_test");
     }
+    if (argc > 1 && strcmp(argv[1], "refused") == 0) {
+        every_refusal_of_named_and_recorded_sources();
+        return check_summary("out_of_memory_ecosystem_test");
+    }
     uint64_t first = argc > 1 ? strtoull(argv[1], NULL, 10) : 1;
     uint64_t last = argc > 2 ? strtoull(argv[2], NULL, 10) : 0;
     if (argc <= 1 && asked == &ECOSYSTEM_CASE) {
-        every_refused_ecosystem_failure();
+        every_refusal_of_named_and_recorded_sources();
     }
     every_ecosystem_failure(first == 0 ? 1 : first, last);
     if (asked == &NATIVE_CASE) {
