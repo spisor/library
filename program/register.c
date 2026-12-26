@@ -164,6 +164,23 @@ static int answer_install(spisor_program *program, cJSON *answer, cJSON **refusa
     return program->is_answered;
 }
 
+void spisor_program_refuse(spisor_program *program, cJSON *refusal) {
+    program_name_fix(program, refusal);
+    if (program->is_registering && !program->is_answered) {
+        program_write_refused(program->result, refusal);
+        program->is_answered = 1;
+    }
+}
+
+char *spisor_program_find_home(spisor_program *program, const spisor_program_home_place *places, size_t count,
+                               cJSON **refusal) {
+    char *home = spisor_program_home(program->environment, places, count, refusal);
+    if (home == NULL) {
+        spisor_program_refuse(program, *refusal);
+    }
+    return home;
+}
+
 int spisor_program_register(spisor_program *program, const spisor_program_registration *registration, cJSON **answer,
                             cJSON **refusal) {
     cJSON *made = cJSON_CreateObject();
@@ -173,10 +190,8 @@ int spisor_program_register(spisor_program *program, const spisor_program_regist
     int is_settled = is_registered && settle_entry(program, registration, made, refusal);
     program_reached("settled");
     int is_done = is_settled && answer_install(program, made, refusal);
-    program_name_fix(program, *refusal);
-    if (!is_done && program->is_registering && !program->is_answered) {
-        program_write_refused(program->result, *refusal);
-        program->is_answered = 1;
+    if (!is_done) {
+        spisor_program_refuse(program, *refusal);
     }
     if (!is_done || answer == NULL) {
         cJSON_Delete(made);
@@ -199,15 +214,40 @@ static int is_registered(const spisor_program *program, int *out_of_memory) {
     return is_current;
 }
 
-static int say_unfinished(spisor_program *program, const cJSON *refusal) {
-    const char *parts[4] = {"the last install is not finished: ", runtime_json_text(refusal, "message"), ". ",
-                            runtime_json_text(refusal, "fix")};
-    char *line = spisor_joined_text(parts, 4);
+static int say_parts(spisor_program *program, const char *const *parts, size_t count) {
+    char *line = spisor_joined_text(parts, count);
     if (line != NULL) {
         spisor_program_say(program, line);
     }
     spisor_memory_release(line);
     return line != NULL;
+}
+
+static int say_unfinished(spisor_program *program, const cJSON *refusal) {
+    const char *parts[4] = {"the last install is not finished: ", runtime_json_text(refusal, "message"), ". ",
+                            runtime_json_text(refusal, "fix")};
+    return say_parts(program, parts, 4);
+}
+
+/** Says of each file in left, as add_settled lists them, why it was left; 0 when memory runs out. */
+static int say_left(spisor_program *program, const cJSON *left) {
+    int is_said = 1;
+    const cJSON *row;
+    cJSON_ArrayForEach(row, left) {
+        const char *parts[5] = {runtime_json_text(row, "path"), ": ", runtime_json_text(row, "reason"), ". ",
+                                runtime_json_text(row, "fix")};
+        is_said = say_parts(program, parts, 5) && is_said;
+    }
+    return is_said;
+}
+
+static int register_and_say(spisor_program *program, const spisor_program_registration *registration, cJSON **refusal) {
+    cJSON *answer = NULL;
+    int is_registered = spisor_program_register(program, registration, &answer, refusal);
+    const cJSON *entry = cJSON_GetObjectItemCaseSensitive(answer, "entry");
+    int is_said = say_left(program, cJSON_GetObjectItemCaseSensitive(entry, "left"));
+    cJSON_Delete(answer);
+    return is_registered && is_said;
 }
 
 int spisor_program_finish_registration(spisor_program *program, const spisor_program_registration *registration,
@@ -221,7 +261,7 @@ int spisor_program_finish_registration(spisor_program *program, const spisor_pro
     if (out_of_memory) {
         return 0;
     }
-    if ((is_current && !is_left) || spisor_program_register(program, registration, NULL, refusal)) {
+    if ((is_current && !is_left) || register_and_say(program, registration, refusal)) {
         return 1;
     }
     if (*refusal == NULL || !is_registered(program, &out_of_memory) || !say_unfinished(program, *refusal)) {

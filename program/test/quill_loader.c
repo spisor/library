@@ -7,10 +7,14 @@
 #include <string.h>
 
 #include "cli/output.h"
+#include "cli/refusal.h"
+#include "program/cache_files.h"
+#include "program/environment.h"
 #include "program/program.h"
 #include "runtime/changes.h"
 #include "runtime/hosts.h"
 #include "runtime/src/pause.h"
+#include "spisor/allocation.h"
 
 #if defined(_WIN32)
 #include "cli/arguments.h"
@@ -20,7 +24,7 @@
  * @file
  * quill-loader <word>: `register` as an install starts it; `open` registers what is left, says so in the signals folder
  * and stays until it is released there; `pages` prints whether something draws; `action` runs one of a plugin's; `layers`
- * asks how its layers start. Files in the signals folder tell it what has become of Quill, and where to wait or end.
+ * asks how its layers start; `files` prints where the files lie an entry may name. Files in the signals folder tell it what has become of Quill, and where to wait or end.
  */
 
 #define OPENED_CODE 5
@@ -94,17 +98,15 @@ static int refuse(spisor_program *program, cJSON *refusal) {
     return cli_refuse(refusal);
 }
 
-static const char *user_home(void) {
-    const char *profile = getenv("USERPROFILE");
-    return profile != NULL ? profile : getenv("HOME");
-}
-
 /** spisor_program_register, or only what is left of it, for a home below the user's and an entry of one folder and a file in it. */
 static int register_quill(spisor_program *program, int is_open, cJSON **refusal) {
-    char home[2048];
+    const spisor_program_home_place places[2] = {{"QUILL_HOME", NULL, 0}, {NULL, own_id, 0}};
     char root[2100];
     char file[2200];
-    snprintf(home, sizeof home, "%s/%s", user_home(), own_id);
+    char *home = spisor_program_find_home(program, places, 2, refusal);
+    if (home == NULL) {
+        return 0;
+    }
     snprintf(root, sizeof root, "%s/spisor", home);
     snprintf(file, sizeof file, "%s/entry.txt", root);
     runtime_change folder = SPISOR_INIT(runtime_change);
@@ -116,8 +118,10 @@ static int register_quill(spisor_program *program, int is_open, cJSON **refusal)
     change.content = is_signalled("quill.changed") ? "another entry of Quill\n" : "the entry of Quill\n";
     runtime_settled_change changes[2] = {{&folder}, {&change}};
     spisor_program_registration registration = {home, 0, root, changes, 2};
-    return is_open ? spisor_program_finish_registration(program, &registration, refusal)
-                   : spisor_program_register(program, &registration, NULL, refusal);
+    int is_done = is_open ? spisor_program_finish_registration(program, &registration, refusal)
+                          : spisor_program_register(program, &registration, NULL, refusal);
+    spisor_memory_release(home);
+    return is_done;
 }
 
 /** Adds a line to a file of the signals folder, which counts how often a program was started to register. */
@@ -138,10 +142,15 @@ static int answer_install(spisor_program *program) {
         spisor_program_close(program);
         return 7;
     }
+    if (is_signalled("quill.refuses")) {
+        static const char *const FULL = "Quill has no room for a loader";
+        cJSON *refused = cli_refusal(&FULL, 1, "make room for Quill");
+        spisor_program_refuse(program, refused);
+        return refuse(program, refused);
+    }
     spisor_program_say(program, "Quill\x1b[2J was looked for");
     if (is_signalled("register.tells")) {
-        spisor_program_say(program, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
-                                        spisor_program_environment(program), "SPISOR_STATE")));
+        spisor_program_say(program, spisor_program_variable(spisor_program_environment(program), "SPISOR_STATE"));
     }
     int is_done = is_signalled("quill.missing")
                       ? spisor_program_report_missing(program, "no Quill was found", "install Quill", &refusal)
@@ -167,23 +176,6 @@ static int stay_open(spisor_program *program) {
     return OPENED_CODE;
 }
 
-#define PASSED_VARIABLES 6
-
-/** Of the environment what a layer's start is found by; how many variables there are. */
-static size_t passed_environment(runtime_variable variables[PASSED_VARIABLES]) {
-    static const char *const NAMES[PASSED_VARIABLES] = {"PATH",         "HOME",         "USERPROFILE",
-                                                        "SPISOR_HOME",  "SPISOR_STATE", "SPISOR_CACHE"};
-    size_t count = 0;
-    for (size_t index = 0; index < PASSED_VARIABLES; index++) {
-        const char *value = getenv(NAMES[index]);
-        if (value != NULL) {
-            variables[count].name = NAMES[index];
-            variables[count++].value = value;
-        }
-    }
-    return count;
-}
-
 /** Prints how many layers of the program's plugins start, as a layer that is started again by itself asks. */
 static int show_layers(spisor_program *program) {
     cJSON *refusal = NULL;
@@ -194,8 +186,8 @@ static int show_layers(spisor_program *program) {
     runtime_hosts_layer_start_argument argument = SPISOR_INIT(runtime_hosts_layer_start_argument);
     runtime_hosts_layer_start_answer answer = SPISOR_INIT(runtime_hosts_layer_start_answer);
     spisor_refusal why = SPISOR_INIT(spisor_refusal);
-    runtime_variable variables[PASSED_VARIABLES];
-    argument.environment_count = passed_environment(variables);
+    runtime_variable *variables =
+        spisor_program_variables(spisor_program_environment(program), &argument.environment_count);
     argument.environment = variables;
     argument.loader_id = own_id;
     argument.mode = RUNTIME_HOSTS_LAYER_SERVE;
@@ -207,8 +199,25 @@ static int show_layers(spisor_program *program) {
     }
     hosts->release_layer_start_answer(hosts->context, &answer);
     hosts->release_refusal(hosts->context, &why);
+    spisor_memory_release(variables);
     spisor_program_close(program);
     return status == SPISOR_OK ? 0 : 1;
+}
+
+static void print_freed(char *text) {
+    puts(text == NULL ? "out of memory" : text);
+    spisor_memory_release(text);
+}
+
+/** Prints what an entry may be told of the folders the program goes by. */
+static int show_files(spisor_program *program) {
+    const char *cache = spisor_program_cache(program);
+    puts(spisor_program_state(program));
+    print_freed(spisor_program_starter(cache));
+    print_freed(spisor_program_set_file(cache));
+    print_freed(spisor_program_mend_fix(cache));
+    spisor_program_close(program);
+    return 0;
 }
 
 static int show_pages(spisor_program *program) {
@@ -245,6 +254,9 @@ static int run(int count, char **arguments) {
     }
     if (count > 1 && strcmp(arguments[1], "layers") == 0) {
         return show_layers(program);
+    }
+    if (count > 1 && strcmp(arguments[1], "files") == 0) {
+        return show_files(program);
     }
     return count > 1 && strcmp(arguments[1], "pages") == 0 ? show_pages(program) : stay_open(program);
 }

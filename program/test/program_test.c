@@ -2,6 +2,7 @@
 #include "old_starter.h"
 
 #include "active_set.h"
+#include "boot_stub.h"
 #include "recorded_hints.h"
 #include "run_records.h"
 
@@ -17,10 +18,12 @@
     "\"commands\": [\"quill\"], \"frontDoor\": \"" QUILL_FRONT_DOOR "\", \"requires\": [\"" QUILL_PLUGIN "\"], "      \
     "\"libraries\": [\"runtime\"], \"pages\": \"" QUILL_PAGES "\", \"closing\": \"" CLOSING "\""
 #define ENTRY QUILL_ID "/spisor/entry.txt"
+#define QUILL_HOME_VARIABLE "QUILL_HOME"
 #define NIB_ID "nib-loader"
 #define STOPPED 70
 #define KILLED 9
 #define WAIT_MILLISECONDS 30000
+#define INSTALL_MILLISECONDS 120000
 
 static char *declaration_text(const char *path) {
     size_t length = 0;
@@ -64,19 +67,31 @@ static void start_program_world(host_world *world, const char *label, const char
     write_catalog(&world->base);
 }
 
-/** Expects an install with Quill's host to end with code, saying said when that is not NULL. */
-static void expect_install(host_world *world, int code, const char *said, const char *label) {
+/** expect_install under environment, which is freed. */
+static void expect_install_under(host_world *world, cJSON *environment, int code, const char *said, const char *label) {
     char *index = index_path_of(&world->base);
     const char *arguments[] = {"install", "--catalog", index, "--host", QUILL_ID, NULL};
+    char streams[32];
     program run;
-    int answered = world_run(world, &run, arguments, NULL);
+    snprintf(streams, sizeof streams, "run-%d", ++world->runs);
+    prepare_program(&run, world->streams, streams);
+    cJSON *list = strings_of(arguments);
+    program_start(&run, SPISOR_HOST_PATH, list, environment, world->base.root, 1);
+    int answered = program_finish(&run, INSTALL_MILLISECONDS);
     if (answered != code || (said != NULL && strstr(run.out, said) == NULL && strstr(run.err, said) == NULL)) {
         fprintf(stderr, "%s: install answered %d, expected %d and \"%s\":\n%s\n%s\n", label, answered, code,
                 said == NULL ? "" : said, run.out, run.err);
         check_failures++;
     }
     program_free(&run);
+    cJSON_Delete(list);
+    cJSON_Delete(environment);
     spisor_memory_release(index);
+}
+
+/** Expects an install with Quill's host to end with code, saying said when that is not NULL. */
+static void expect_install(host_world *world, int code, const char *said, const char *label) {
+    expect_install_under(world, world_environment(world), code, said, label);
 }
 
 static char *program_path(const host_world *world, const char *version) {
@@ -172,6 +187,22 @@ static void a_missing_application_is_done(void) {
     cJSON *registration = registration_in(&world, QUILL_ID);
     CHECK(registration == NULL);
     cJSON_Delete(registration);
+    finish_world(&world);
+}
+
+static void what_a_program_refuses_is_the_reason_of_the_install(void) {
+    static const char *const SAID[] = {
+        "\"message\": \"" QUILL_HOME_VARIABLE " is \\\"quill\\\", which is a relative path",
+        "\"fix\": \"set " QUILL_HOME_VARIABLE " to an absolute path, or unset it\""};
+    host_world world;
+    start_program_world(&world, "homeless", QUILL_LOADER_PATH);
+    for (size_t index = 0; index < sizeof SAID / sizeof *SAID; index++) {
+        cJSON *environment = world_environment(&world);
+        cJSON_AddStringToObject(environment, QUILL_HOME_VARIABLE, "quill");
+        expect_install_under(&world, environment, 1, SAID[index], "with a relative home");
+    }
+    write_in(world.signals, "quill.refuses", "");
+    expect_install(&world, 1, "\"fix\": \"make room for Quill\"", "what the program refuses itself");
     finish_world(&world);
 }
 
@@ -686,6 +717,72 @@ static void what_was_left_of_an_entry_is_told_by_whoever_finishes(void) {
     }
 }
 
+static void what_the_program_left_of_an_entry_is_told_by_it(void) {
+    host_world world;
+    program run;
+    start_updated_world(&world, "told-itself");
+    write_in(world.base.user, ENTRY, "what the user made of it");
+    write_in(world.signals, "quill.changed", "");
+    write_in(world.signals, "open.release", "");
+    stop_install_at(&world, "after the switch");
+    start_program(&world, &run, "1.1.0", "open");
+    expect_ended(&run, OPENED, "entry.txt.yours", "the start that finishes it");
+    start_program(&world, &run, "1.1.0", "open");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == OPENED && strstr(run.err, "entry.txt") == NULL);
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void an_entry_is_told_the_files_of_the_cache_it_runs(void) {
+    static const char *const FILES[] = {"hosts/spisor-host.json", "boot/" RUNTIME_BOOT_STUB_NAME};
+    host_world world;
+    program run;
+    start_program_world(&world, "files", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    start_program(&world, &run, "1.0.0", "files");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == 0);
+    for (size_t index = 0; index < sizeof FILES / sizeof *FILES; index++) {
+        char *path = runtime_joined(world.base.cache, FILES[index]);
+        expect_contains(run.out, path, FILES[index]);
+        CHECK(spisor_probe_file(path) == SPISOR_FILE_PRESENT);
+        spisor_memory_release(path);
+    }
+    expect_contains(run.out, world.base.state, "the state");
+    expect_contains(run.out, "close every window, then run ", "the fix");
+    expect_contains(run.out, "spisor-host", "what the fix runs");
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void expect_open(host_world *world, const char *said, const char *label) {
+    program run;
+    start_program(world, &run, "1.0.0", "open");
+    expect_ended(&run, OPENED, said, label);
+}
+
+static void a_loaders_test_stops_it_at_a_step(void) {
+    static const char *const STEPS[] = {"recorded", "read", "registered", "settled"};
+    host_world world;
+    program run;
+    for (size_t index = 0; index < sizeof STEPS / sizeof *STEPS; index++) {
+        start_program_world(&world, STEPS[index], QUILL_LOADER_STOPPED_PATH);
+        write_in(world.signals, "quill.missing", "");
+        expect_install(&world, 0, "no Quill was found", "without the application");
+        char *missing = runtime_joined(world.signals, "quill.missing");
+        CHECK(remove(missing) == 0);
+        world.stops_at = STEPS[index];
+        start_program(&world, &run, "1.0.0", "open");
+        expect_ended(&run, STOPPED, NULL, STEPS[index]);
+        CHECK(exists_in(world.base.user, ENTRY) == (strcmp(STEPS[index], "settled") == 0));
+        world.stops_at = NULL;
+        write_in(world.signals, "open.release", "");
+        expect_open(&world, NULL, STEPS[index]);
+        expect_registered(&world, "1.0.0", STEPS[index]);
+        spisor_memory_release(missing);
+        finish_world(&world);
+    }
+}
+
 static void a_sweep_takes_a_version_nothing_uses(void) {
     host_world world;
     start_updated_world(&world, "swept");
@@ -708,12 +805,6 @@ static void start_world_quill_came_to_later(host_world *world, const char *label
     CHECK(remove(missing) == 0);
     spisor_memory_release(missing);
     write_in(world->signals, "open.release", "");
-}
-
-static void expect_open(host_world *world, const char *said, const char *label) {
-    program run;
-    start_program(world, &run, "1.0.0", "open");
-    expect_ended(&run, OPENED, said, label);
 }
 
 static void an_entry_refused_at_the_first_start_is_tried_at_every_later_one(void) {
@@ -772,6 +863,7 @@ int main(int count, char **arguments) {
     static const program_case CASES[] = {
         CASE(an_install_has_it_register_itself_and_its_command_starts_it),
         CASE(a_missing_application_is_done),
+        CASE(what_a_program_refuses_is_the_reason_of_the_install),
         CASE(register_goes_by_the_folders_it_was_handed_alone),
         CASE(its_environment_names_the_folders_it_was_handed),
         CASE(it_is_recorded_before_anything_else),
@@ -789,6 +881,9 @@ int main(int count, char **arguments) {
         CASE(an_entry_refused_at_the_first_start_is_tried_at_every_later_one),
         CASE(an_entry_the_first_start_was_killed_before_is_written_by_the_next),
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
+        CASE(what_the_program_left_of_an_entry_is_told_by_it),
+        CASE(an_entry_is_told_the_files_of_the_cache_it_runs),
+        CASE(a_loaders_test_stops_it_at_a_step),
         CASE(a_sweep_takes_a_version_nothing_uses),
         CASE(what_an_install_did_not_come_to_is_done_at_the_next_start),
     };
