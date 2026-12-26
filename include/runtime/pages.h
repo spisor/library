@@ -10,6 +10,10 @@
  * Every page's name begins with the program's `prefix`. Behind it stands `plugins` for the page of all plugins, or
  * `plugin/<id>` for one of them; the program may open either, and every other name is the service's own. A page is passed
  * on by its whole name, so a program's own table hands each call on unchanged when the name begins with the prefix.
+ *
+ * A program that asks a yes or no question on a page of its own has it told here too, so that every one looks alike:
+ * `ask`, then whatever else the page is to say, then `offer_answers`, and in `chosen` `read_answer`. These three need no
+ * `open`.
  */
 
 #include <stddef.h>
@@ -41,8 +45,34 @@ typedef struct runtime_pages_open_argument {
     const char *host_id;
 } runtime_pages_open_argument;
 
+/** A paragraph below a question, `role` a terminal_role. */
+typedef struct runtime_pages_note {
+    const char *text;
+    uint32_t role;
+} runtime_pages_note;
+
 /**
- * The pages about plugins. A page that is drawn starts no program and fetches nothing: only what the user chose does, on a
+ * What a page asks: `title` its title, NULL for "Are you sure?", `question` what a yes would do, `role` the
+ * terminal_role it is said in, and `notes` what else to know before the answer. First shape ends at `note_count`.
+ */
+typedef struct runtime_pages_question {
+    uint32_t size;
+    const char *title;
+    const char *question;
+    uint32_t role;
+    const runtime_pages_note *notes;
+    size_t note_count;
+} runtime_pages_question;
+
+/** What a key pressed on a page that asks stands for. */
+typedef enum runtime_pages_answer {
+    RUNTIME_PAGES_ANSWER_NONE = 0,
+    RUNTIME_PAGES_ANSWER_NO = 1,
+    RUNTIME_PAGES_ANSWER_YES = 2
+} runtime_pages_answer;
+
+/**
+ * The pages about plugins, and the parts of a page that asks yes or no. A page that is drawn starts no program and fetches nothing: only what the user chose does, on a
  * thread of the service. A plugin is switched on or installed only after the user saw what it wants to access. First shape ends at `release_refusal`.
  *
  * @revision 1
@@ -68,6 +98,29 @@ typedef struct runtime_pages_definition {
      * thread that is inside a call of `program`.
      */
     void (*close)(void *context, runtime_pages_handle *pages);
+    /**
+     * Tells the title, the question and its notes. Called while the page is told, as `writer` demands.
+     *
+     * @return OK, or MALFORMED for a question or a note without a text or no writer, with nothing told.
+     */
+    spisor_status (*ask)(void *context, const terminal_writer *writer, const runtime_pages_question *question,
+                         spisor_refusal *refusal);
+    /**
+     * Tells the two rows that answer, the harmless one first, so that Enter pressed too early does nothing: "No, " with
+     * `no` and "Yes, " with `yes` behind it, each what is done then, such as "leave it" and "install it". Their ids are
+     * `no` and `yes`, which no other row of the page may have. Called while the page is told, after `ask`.
+     *
+     * @return OK, MALFORMED for a text or a writer that is missing, or OUT_OF_MEMORY, both with nothing told.
+     */
+    spisor_status (*offer_answers)(void *context, const terminal_writer *writer, const char *no, const char *yes,
+                                   spisor_refusal *refusal);
+    /**
+     * What `chosen` was told on a page that asks. Leaving the page is the caller's, with `back`, and Esc is no answer.
+     *
+     * @param answer a runtime_pages_answer: NONE for any other row or key.
+     * @return OK, or MALFORMED for a text or an answer that is missing.
+     */
+    spisor_status (*read_answer)(void *context, const char *row, const char *key, uint32_t *answer);
     void (*release_refusal)(void *context, spisor_refusal *refusal);
 } runtime_pages_definition;
 

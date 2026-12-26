@@ -24,6 +24,7 @@
 #define HEADER "include/runtime/pages.h"
 #define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_open_argument, host_id)
 #define WRITER_SHAPE SPISOR_SHAPE_THROUGH(terminal_writer, stand)
+#define QUESTION_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_question, note_count)
 #define PLUGINS_NAME "plugins"
 #define SLASH_CODE "%2F"
 #define PERCENT_CODE "%25"
@@ -560,8 +561,12 @@ static spisor_status draw(void *context, const char *name, const char *area, uin
 
 /* The definition. */
 
+static int has_whole_writer(const terminal_writer *writer) {
+    return writer != NULL && spisor_has_shape(writer->size, WRITER_SHAPE);
+}
+
 static spisor_status check_argument(const runtime_pages_open_argument *argument, spisor_refusal *refusal) {
-    if (argument->writer == NULL || !spisor_has_shape(argument->writer->size, WRITER_SHAPE)) {
+    if (!has_whole_writer(argument->writer)) {
         return runtime_refuse_member(refusal, "writer", HEADER);
     }
     if (argument->prefix == NULL) {
@@ -667,8 +672,65 @@ static spisor_status open_pages(void *context, const runtime_pages_open_argument
     return SPISOR_OK;
 }
 
+/* A page of the caller's own that asks. */
+
+static spisor_status check_question(const terminal_writer *writer, const runtime_pages_question *question,
+                                    spisor_refusal *refusal) {
+    if (!has_whole_writer(writer)) {
+        return runtime_refuse_member(refusal, "writer", HEADER);
+    }
+    if (question->question == NULL) {
+        return runtime_refuse_member(refusal, "question", HEADER);
+    }
+    if (question->note_count > 0 && question->notes == NULL) {
+        return runtime_refuse_member(refusal, "notes", HEADER);
+    }
+    for (size_t index = 0; index < question->note_count; index++) {
+        if (question->notes[index].text == NULL) {
+            return runtime_refuse_member(refusal, "text", HEADER);
+        }
+    }
+    return SPISOR_OK;
+}
+
+static spisor_status ask(void *context, const terminal_writer *writer, const runtime_pages_question *question,
+                         spisor_refusal *refusal) {
+    (void)context;
+    if (question == NULL || !spisor_has_shape(question->size, QUESTION_SHAPE)) {
+        return spisor_refuse_shape(refusal, "pages' ask");
+    }
+    spisor_status status = check_question(writer, question, refusal);
+    if (status == SPISOR_OK) {
+        runtime_pages_paint_question(writer, question);
+    }
+    return status;
+}
+
+static spisor_status offer_answers(void *context, const terminal_writer *writer, const char *no, const char *yes,
+                                   spisor_refusal *refusal) {
+    (void)context;
+    if (!has_whole_writer(writer)) {
+        return runtime_refuse_member(refusal, "writer", HEADER);
+    }
+    if (no == NULL || yes == NULL) {
+        return runtime_refuse_member(refusal, no == NULL ? "no" : "yes", HEADER);
+    }
+    return runtime_pages_paint_answers(writer, no, yes) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+}
+
+static spisor_status read_answer(void *context, const char *row, const char *key, uint32_t *answer) {
+    (void)context;
+    if (row == NULL || key == NULL || answer == NULL) {
+        return SPISOR_MALFORMED;
+    }
+    int is_enter = strcmp(key, RUNTIME_PAGES_ENTER) == 0;
+    *answer = (uint32_t)(is_enter ? runtime_pages_answer_of(row) : RUNTIME_PAGES_ANSWER_NONE);
+    return SPISOR_OK;
+}
+
 static const runtime_pages_definition definition = {
-    (uint32_t)sizeof(runtime_pages_definition), NULL, open_pages, close_pages, spisor_release_refusal,
+    (uint32_t)sizeof(runtime_pages_definition), NULL, open_pages, close_pages, ask, offer_answers, read_answer,
+    spisor_release_refusal,
 };
 
 const void *runtime_pages_definition_of(void) {

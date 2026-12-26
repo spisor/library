@@ -10,8 +10,6 @@
 #include "text_copy.h"
 #include "ui_session.h"
 
-#define NO_ID "no"
-#define YES_ID "yes"
 #define SETTING_TARGET "setting:"
 #define ANY_TARGET "any"
 #define RUNS_ANYWAY " is fetched and the settings have it on, so it runs from the next start."
@@ -333,7 +331,6 @@ static runtime_pages_page *asked_page(const runtime_pages_handle *pages, const r
 spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime_pages_page *page) {
     const terminal_writer *writer = &pages->writer;
     const runtime_pages_page *asked = asked_page(pages, page);
-    writer->title(writer->context, "Are you sure?", "");
     if (asked == NULL) {
         writer->back(writer->context);
         return SPISOR_OK;
@@ -341,29 +338,29 @@ spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime
     int installs = asked->is_to_install;
     const char *parts[] = {installs ? "Install " : "Switch ", runtime_pages_plugin_name(pages, page->plugin), " ",
                            runtime_json_text(asked->offer, "version"), installs ? " and switch it on?" : " on?"};
-    char *question = spisor_joined_text(parts, 5);
-    if (question == NULL) {
+    char *text = spisor_joined_text(parts, 5);
+    if (text == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    writer->text(writer->context, question, TERMINAL_ROLE_TEXT);
-    spisor_memory_release(question);
+    runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+    question.question = text;
+    runtime_pages_paint_question(writer, &question);
+    spisor_memory_release(text);
     if (!paint_all_access(writer, cJSON_GetObjectItemCaseSensitive(asked->offer, "access"))) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    writer->heading(writer->context, "");
-    runtime_pages_paint_choice(writer, NO_ID, "No, leave it", "leave it");
-    runtime_pages_paint_choice(writer, YES_ID, installs ? "Yes, install it" : "Yes, switch it on",
-                               installs ? "install it" : "switch it on");
-    return SPISOR_OK;
+    int is_told = runtime_pages_paint_answers(writer, "leave it", installs ? "install it" : "switch it on");
+    return is_told ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
 spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row) {
     runtime_pages_page *asked = asked_page(pages, page);
-    if (asked == NULL || (strcmp(row, NO_ID) != 0 && strcmp(row, YES_ID) != 0)) {
+    runtime_pages_answer answer = runtime_pages_answer_of(row);
+    if (asked == NULL || answer == RUNTIME_PAGES_ANSWER_NONE) {
         return SPISOR_OK;
     }
     pages->writer.back(pages->writer.context);
-    if (strcmp(row, NO_ID) == 0) {
+    if (answer == RUNTIME_PAGES_ANSWER_NO) {
         drop_question(pages, asked);
         return SPISOR_OK;
     }
