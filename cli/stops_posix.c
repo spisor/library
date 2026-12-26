@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include "opening_stop.h"
+#include "cli/stops.h"
 
 #include <signal.h>
 #include <string.h>
@@ -16,7 +16,7 @@ static void note_stop(int signal_number) {
     asked = signal_number;
 }
 
-void host_take_stops(void) {
+void cli_take_stops(void) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
         struct sigaction action;
         memset(&action, 0, sizeof action);
@@ -34,7 +34,7 @@ static void go_on(int signal_number) {
 }
 
 /** @implNote A handler, since a signal that is ignored stays so in every process started from here. */
-void host_outlive_readers(void) {
+void cli_outlive_readers(void) {
     struct sigaction action;
     memset(&action, 0, sizeof action);
     action.sa_handler = go_on;
@@ -43,15 +43,15 @@ void host_outlive_readers(void) {
     sigaction(SIGPIPE, &action, NULL);
 }
 
-void host_ask_to_stop(void) {
+void cli_ask_to_stop(void) {
     asked = SIGTERM;
 }
 
-int host_stop_code(void) {
+int cli_stop_code(void) {
     return asked == 0 ? 0 : SIGNAL_EXIT_BASE + (int)asked;
 }
 
-void host_give_stops_back(void) {
+void cli_give_stops_back(void) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
         sigaction(taken_signals[index], &previous[index], NULL);
     }

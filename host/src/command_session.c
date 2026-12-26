@@ -16,7 +16,7 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "loader_start.h"
-#include "opening_stop.h"
+#include "cli/stops.h"
 #include "hosts_session.h"
 #include "own_run.h"
 #include "pause.h"
@@ -47,7 +47,7 @@ static volatile int unneeded;
 
 static void end_the_session(void) {
     unneeded = 1;
-    host_ask_to_stop();
+    cli_ask_to_stop();
 }
 
 #if defined(_WIN32)
@@ -163,7 +163,7 @@ static void keep(launch_session *session, own_run *run, double application) {
     host_hold_for_application(session, application);
     host_start_watching(session);
     cli_write(0, READY_LINE);
-    while (host_stop_code() == 0) {
+    while (cli_stop_code() == 0) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (runtime_clock_milliseconds() >= look_due) {
             say_what_changed(session, &serving);
@@ -193,8 +193,8 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
                               .home = host_text(loader->registration, "home"), .holder = host_process_id()};
     awaited.id = application;
     awaited.started = runtime_process_start(application);
-    host_take_stops();
-    host_outlive_readers();
+    cli_take_stops();
+    cli_outlive_readers();
     if (!start_waiting(&awaited)) {
         return cli_refuse(NULL);
     }
@@ -203,9 +203,9 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
         keep(&session, run, application);
         host_close_session(&session);
     }
-    if (opened || host_stop_code() != 0) {
+    if (opened || cli_stop_code() != 0) {
         cJSON_Delete(refusal);
-        return unneeded ? 0 : host_stop_code();
+        return unneeded ? 0 : cli_stop_code();
     }
     return cli_refuse(refusal);
 }

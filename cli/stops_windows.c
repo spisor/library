@@ -1,4 +1,4 @@
-#include "opening_stop.h"
+#include "cli/stops.h"
 
 #include <windows.h>
 
@@ -9,7 +9,7 @@
 
 static volatile LONG asked = 0;
 
-/** @implNote Once this returns for a closed console Windows ends the process, so it leaves the launch time to finish. */
+/** @implNote Once this returns for a closed console Windows ends the process, so it leaves this program time to finish. */
 static BOOL WINAPI note_stop(DWORD event) {
     InterlockedExchange(&asked, 1);
     if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
@@ -18,21 +18,21 @@ static BOOL WINAPI note_stop(DWORD event) {
     return TRUE;
 }
 
-void host_take_stops(void) {
+void cli_take_stops(void) {
     SetConsoleCtrlHandler(note_stop, TRUE);
 }
 
-void host_outlive_readers(void) {
+void cli_outlive_readers(void) {
 }
 
-void host_ask_to_stop(void) {
+void cli_ask_to_stop(void) {
     InterlockedExchange(&asked, 1);
 }
 
-int host_stop_code(void) {
+int cli_stop_code(void) {
     return asked == 0 ? 0 : STOPPED_EXIT_CODE;
 }
 
-void host_give_stops_back(void) {
+void cli_give_stops_back(void) {
     SetConsoleCtrlHandler(note_stop, FALSE);
 }
