@@ -9,6 +9,7 @@
 #include "json_members.h"
 #include "spisor/file.h"
 #include "spisor/json_file.h"
+#include "text_builder.h"
 
 /** What a version has at a place, for good: nothing, a file it writes whole, members or lines in a file, a folder. */
 typedef enum place_use { NOTHING, WHOLE, MEMBER, LINE, FOLDER, PLACE_USES } place_use;
@@ -44,6 +45,19 @@ static const runtime_entry_step STEPS[PLACE_USES][PLACE_WISHES][PLACE_STATES] = 
                 [ANEW] = {STANDS, STANDS, FORGOTTEN},
                 [OF_ANOTHER_KIND] = {REFUSED, REFUSED, REFUSED}},
 };
+
+int runtime_is_within(const char *root, const char *path, int *out_of_memory) {
+    size_t length = strlen(root);
+    if (path == NULL || strlen(path) < length ||
+        (path[length] != 0 && path[length] != '/' && path[length] != '\\')) {
+        return 0;
+    }
+    char *beginning = spisor_copy_bytes(path, length);
+    int within = beginning != NULL && runtime_change_paths_equal(root, beginning);
+    *out_of_memory = beginning == NULL;
+    spisor_memory_release(beginning);
+    return within;
+}
 
 const char *runtime_entry_place(const cJSON *change) {
     const char *path = runtime_json_text(change, "path");
@@ -86,6 +100,22 @@ static int sets_the_same(const cJSON *record, const cJSON *change) {
     const cJSON *key = cJSON_GetObjectItemCaseSensitive(record, "key");
     return runtime_change_repeats(record, change) ||
            (key != NULL && cJSON_Compare(key, cJSON_GetObjectItemCaseSensitive(change, "key"), 1));
+}
+
+/** Whether the member one sets lies in the member the other sets, in the same file. */
+static int is_member_in_member(const cJSON *left, const cJSON *right) {
+    const cJSON *here = cJSON_GetObjectItemCaseSensitive(left, "key");
+    const cJSON *there = cJSON_GetObjectItemCaseSensitive(right, "key");
+    if (!cJSON_IsArray(here) || !cJSON_IsArray(there) || cJSON_GetArraySize(here) == cJSON_GetArraySize(there)) {
+        return 0;
+    }
+    const cJSON *own = here->child;
+    const cJSON *other = there->child;
+    while (own != NULL && other != NULL && cJSON_Compare(own, other, 1)) {
+        own = own->next;
+        other = other->next;
+    }
+    return own == NULL || other == NULL;
 }
 
 /** The bytes of the file at path as text, freed; NULL when it cannot be read, *out_of_memory set when for memory. */
@@ -263,12 +293,12 @@ static place_wish wish_for(const cJSON *record, const cJSON *changes, int *out_o
         if (!is_same_place(record, change)) {
             continue;
         }
-        if (use_of(record) != use_of(change)) {
+        if (use_of(record) != use_of(change) || is_member_in_member(record, change)) {
             return OF_ANOTHER_KIND;
         }
         if (!is_set_in(record) || sets_the_same(record, change)) {
             int is_as_before = runtime_change_repeats(record, change) &&
-                               !runtime_change_asks_new_content(record, change, out_of_memory);
+                               !runtime_change_asks_other_bytes(record, change, out_of_memory);
             return is_as_before ? AS_BEFORE : ANEW;
         }
     }
@@ -317,7 +347,18 @@ static int state_of(const cJSON *records, const cJSON *record, const cJSON *chan
     return !out_of_memory;
 }
 
-int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON *changes, runtime_entry_step *step) {
+/** The step the table gives for a member or line the user took out, or a file they deleted, when it is wanted again. */
+static runtime_entry_step step_for_gone(const cJSON *records, const cJSON *record, const cJSON *changes,
+                                        int *out_of_memory) {
+    if (use_of(record) == MEMBER && runtime_probe_entry(runtime_entry_place(record)) == RUNTIME_ENTRY_OTHER) {
+        return RUNTIME_ENTRY_SET_AGAIN;
+    }
+    return is_made_again(record, changes) && is_emptied(records, record, out_of_memory) ? RUNTIME_ENTRY_EMPTIED
+                                                                                        : FORGOTTEN;
+}
+
+int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON *changes, const char *root,
+                          runtime_entry_step *step) {
     int out_of_memory = 0;
     place_state state = AS_LEFT;
     *step = STANDS;
@@ -325,12 +366,20 @@ int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON
         return 1;
     }
     place_wish wish = wish_for(record, changes, &out_of_memory);
+    if (wish == NOT_WANTED && !out_of_memory &&
+        (root == NULL || !runtime_is_within(root, runtime_entry_place(record), &out_of_memory))) {
+        return !out_of_memory;
+    }
     if (out_of_memory || !state_of(records, record, changes, &state)) {
         return 0;
     }
     *step = STEPS[use_of(record)][wish][state];
-    if (*step == FORGOTTEN && is_made_again(record, changes) && is_emptied(records, record, &out_of_memory)) {
-        *step = RUNTIME_ENTRY_EMPTIED;
+    if (*step == FORGOTTEN && wish == NOT_WANTED && use_of(record) == MEMBER && gives_back_a_value(records, record)) {
+        *step = runtime_probe_entry(runtime_entry_place(record)) == RUNTIME_ENTRY_OTHER ? TAKEN_BACK : FORGOTTEN;
+    } else if (*step == FORGOTTEN && wish == NOT_WANTED) {
+        *step = is_emptied(records, record, &out_of_memory) ? RUNTIME_ENTRY_EMPTIED : FORGOTTEN;
+    } else if (*step == FORGOTTEN) {
+        *step = step_for_gone(records, record, changes, &out_of_memory);
     }
     return !out_of_memory;
 }
@@ -344,6 +393,9 @@ static const char *conflict_of(const cJSON *earlier, const cJSON *change) {
     }
     if (use_of(change) == WHOLE) {
         return "the entry writes one file twice";
+    }
+    if (is_member_in_member(earlier, change)) {
+        return "the entry sets a member of a file and one that lies in it";
     }
     return use_of(change) == MEMBER && sets_the_same(earlier, change) && !runtime_change_repeats(earlier, change)
                ? "the entry sets one member of a file to two values"
