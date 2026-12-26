@@ -20,9 +20,9 @@ int runtime_install_knows_hosts(const runtime_install_run *run, cJSON **refusal)
  * Stores every native host of the catalog that is in use or chosen, with the plugins, the libraries and the pages its
  * manifest names, and has it boot those libraries. A host whose manifest is wrong, or that names a plugin no catalog
  * lists, is reported, leaves the draft incomplete and is not in it, since a first install switches to what it could
- * store. Each other one with a build for this platform goes into the
- * report's offeredHosts, a row of its {id, label}. 0 only when memory runs out.
+ * store. One stored is noted in unfinished, since its program is still to register it. Each other one with a build for
+ * this platform goes into the report's offeredHosts, a row of its {id, label}. 0 only when memory runs out.
  */
-int runtime_install_store_native_hosts(runtime_install_run *run);
+int runtime_install_store_native_hosts(runtime_install_run *run, cJSON *unfinished);
 
 #endif

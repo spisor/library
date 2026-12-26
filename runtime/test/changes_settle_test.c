@@ -987,6 +987,8 @@ static void a_malformed_call_changes_nothing(void) {
     start_scratch(&place, "malformed");
     expect_malformed(&place, NULL, place.root, earlier_entry(&place));
     expect_malformed(&place, HOST, "entries/" HOST, earlier_entry(&place));
+    changes_result elsewhere = changes_settle_in_call(place.state, "cache", HOST, place.root, earlier_entry(&place));
+    CHECK(elsewhere.status == SPISOR_MALFORMED && !is_there(place.root, "commands"));
     cJSON *unusable = earlier_entry(&place);
     add_file(unusable, "", "relative.txt", "nowhere");
     cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(unusable, 4), "path"), "a.txt");

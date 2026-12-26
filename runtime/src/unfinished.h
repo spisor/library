@@ -1,0 +1,47 @@
+#ifndef RUNTIME_UNFINISHED_H
+#define RUNTIME_UNFINISHED_H
+
+#include "cJSON.h"
+
+/**
+ * @file
+ * What the set in use keeps as `unfinished`: the parts of the install that wrote it which are still to be done, so that
+ * whatever starts next does them, without the network:
+ *
+ *     {sources: [<source>], enable: [<plugin id>], ownHost: true, javascript?: <the runtime found>,
+ *      loaders: [{id, application}], background: [{id, start?}], nativeHosts: [{id}],
+ *      applications: [<the report's row>], approvedCommands?: [<name>]}
+ *
+ * `ownHost` is spisor-host's own registration and references. The last two are no parts but what the hosts register
+ * with, and stay until the last of them is out.
+ *
+ * @implNote Several finish at the same moment, so each takes out only what it did, under the registry lock and from the
+ * set as it is by then.
+ */
+
+#define RUNTIME_UNFINISHED "unfinished"
+#define RUNTIME_UNFINISHED_OWN_HOST "ownHost"
+#define RUNTIME_UNFINISHED_LOADERS "loaders"
+#define RUNTIME_UNFINISHED_BACKGROUND "background"
+#define RUNTIME_UNFINISHED_NATIVE_HOSTS "nativeHosts"
+
+/**
+ * Takes out of set what done, shaped as above, names, which was done for the versions `acted_on` holds. What was
+ * done for another version than set holds by now is put back in instead, since it may have replaced what somebody did
+ * for this one. 0 when memory runs out, set then to be discarded.
+ */
+int runtime_take_out_done(cJSON *set, const cJSON *acted_on, const cJSON *done);
+
+/** Whether set says that the host id is still to be registered. */
+int runtime_is_host_unfinished(const cJSON *set, const char *id);
+
+/**
+ * Takes the row of the native host id out of the set in use, when that holds id at version; 1 also with nothing to take
+ * out. 0 with *refusal set, or with it NULL when memory runs out. The caller holds runtime_hosts_lock.
+ */
+int runtime_finish_native_row_held(const char *cache, const char *id, const char *version, cJSON **refusal);
+
+/** The command names the user agreed to take over in the install still unfinished, borrowed from set; NULL for none. */
+const cJSON *runtime_unfinished_approvals(const cJSON *set);
+
+#endif
