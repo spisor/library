@@ -31,7 +31,7 @@ struct spisor_lock {
 
 /** @implNote Behind the first byte, the one the lock covers, which Windows lets nobody else read while it is held. */
 #define HOLDER_OFFSET 1
-#define HOLDER_CAPACITY 16
+#define HOLDER_CAPACITY 64
 
 #if defined(_WIN32)
 
@@ -199,14 +199,17 @@ void spisor_unlock(spisor_lock *lock) {
 
 #endif
 
-void spisor_note_lock_holder(spisor_lock *lock) {
+void spisor_note_lock_holder(spisor_lock *lock, double started) {
     char text[HOLDER_CAPACITY];
-    snprintf(text, sizeof text, "%lu\n", own_process_id());
+    snprintf(text, sizeof text, "%lu %.17g\n", own_process_id(), started);
     write_holder(lock, text);
 }
 
-uint32_t spisor_lock_holder(const char *path) {
+uint32_t spisor_lock_holder(const char *path, double *started) {
     char text[HOLDER_CAPACITY + 1];
+    char *end;
     text[read_holder(path, text, HOLDER_CAPACITY)] = 0;
-    return (uint32_t)strtoul(text, NULL, 10);
+    unsigned long holder = strtoul(text, &end, 10);
+    *started = strtod(end, NULL);
+    return (uint32_t)holder;
 }

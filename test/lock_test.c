@@ -128,18 +128,20 @@ static void a_try_answers_none_while_another_holds_the_lock(void) {
 static void tells_who_holds_it_until_it_is_released(void) {
     spisor_lock *held;
     CHECK(spisor_lock_file(LOCK_PATH, &held) == SPISOR_OK);
-    CHECK(spisor_lock_holder(LOCK_PATH) == 0);
-    spisor_note_lock_holder(held);
-    CHECK(spisor_lock_holder(LOCK_PATH) == (uint32_t)current_process_id());
+    double started = 1;
+    CHECK(spisor_lock_holder(LOCK_PATH, &started) == 0 && started == 0);
+    spisor_note_lock_holder(held, 1734567890123.0625);
+    CHECK(spisor_lock_holder(LOCK_PATH, &started) == (uint32_t)current_process_id());
+    CHECK(started == 1734567890123.0625);
     spisor_unlock(held);
-    CHECK(spisor_lock_holder(LOCK_PATH) == 0);
+    CHECK(spisor_lock_holder(LOCK_PATH, &started) == 0 && started == 0);
     FILE *file = fopen(LOCK_PATH, "rb");
     CHECK(file != NULL && fgetc(file) == EOF);
     if (file != NULL) {
         fclose(file);
     }
-    CHECK(spisor_lock_holder(SPISOR_SCRATCH_PATH "/no-such-folder/x.lock") == 0);
-    CHECK(spisor_lock_holder(NULL) == 0);
+    CHECK(spisor_lock_holder(SPISOR_SCRATCH_PATH "/no-such-folder/x.lock", &started) == 0);
+    CHECK(spisor_lock_holder(NULL, &started) == 0);
 }
 
 int main(int argc, char **argv) {

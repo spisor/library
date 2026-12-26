@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "paths.h"
+#include "process_alive.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
 
@@ -33,7 +34,7 @@ spisor_status runtime_hosts_lock(const char *state, spisor_lock **guard) {
         status = spisor_lock_file(path, guard);
     }
     if (status == SPISOR_OK) {
-        spisor_note_lock_holder(*guard);
+        spisor_note_lock_holder(*guard, runtime_process_start(runtime_own_process_id()));
     }
     spisor_memory_release(path);
     return status;

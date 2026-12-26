@@ -974,8 +974,9 @@ given and a prefix to `open`, and passes every page whose name begins with the p
 - **Nothing waits for another program without a limit.** An install takes the lock of the registry and that of the settings
   before it changes anything, and looks at what was agreed to under them, so it is in use and on, or neither. A lock that is
   not let go for five seconds refuses the install, the switch or the setting that needs it, and the page names the program
-  that holds it and its process, where that one noted itself in the lock's file, as every program built on this library does. A
-  stop ends the wait at once, and `close` waits those five seconds at most, for all it has to clear away together.
+  that holds it and its process, where that one noted itself in the lock's file with the time it started, as every program
+  built on this library does, and tells nobody to close the program they are in. A stop ends the wait at once, and `close`
+  waits those five seconds at most, for all it has to clear away together.
 - A plugin's page goes by the name the catalog lists it under, and its settings by the id its manifest says.
 - `<prefix>plugin/<id>` opens for a plugin that is off or on offer too, so a program can send its user there and has its own
   page told again after.
