@@ -63,8 +63,9 @@ typedef struct runtime_install_ecosystem_request {
  * reference first under a short lock, then stored unlocked, so a sweep running meanwhile keeps
  * it and two installs at once end with one consistent registry and cache.
  *
- * Hands the finished report to `take` before the running versions are recorded, and again when that record's
- * refusal adds to it; NULL with no refusal when `take` runs out of memory.
+ * Hands the report to `take` before the parts that are no host's are taken out of the set in use, and again once a
+ * host was registered or something was refused after that; NULL with no refusal when `take` runs out of memory. The
+ * first time the registry lock is held, so `take` never takes that lock: it would wait for itself for ever.
  */
 cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *request,
                                  runtime_install_ecosystem_taker take, void *taken, cJSON **refusal);
