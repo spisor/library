@@ -146,7 +146,7 @@ static void never_shows_a_secret(void) {
     page_book *book = &world->book;
     open_plugin(world);
     book_fill(book, "setting/token", KEY);
-    book_expect(book, "field Token | held | ");
+    book_expect(book, "field Token | held | It is saved when you save.\n");
     book_choose(book, "save");
     book_expect(book, "status Saved.\n");
     book_expect(book, "field Token | held | Saved. Left empty, it stays as it is.\n");

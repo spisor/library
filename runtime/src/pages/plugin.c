@@ -26,11 +26,15 @@
 #define SECRET_UNKNOWN_HELP "Whether it is saved could not be read. Left empty, it stays as it is."
 #define SECRET_STORED_HELP "Saved. Left empty, it stays as it is."
 #define SECRET_ABSENT_HELP "Not set."
+#define SECRET_TYPED_HELP "It is saved when you save."
 #define SECRET_LEAVES_HELP "It is taken out when you save."
 
 static const char *secret_help(const runtime_pages_field *field) {
     if (field->takes_out) {
         return SECRET_LEAVES_HELP;
+    }
+    if (field->is_edited) {
+        return SECRET_TYPED_HELP;
     }
     switch (field->secret) {
     case RUNTIME_PAGES_SECRET_STORED:
