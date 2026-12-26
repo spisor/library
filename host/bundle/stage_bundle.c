@@ -10,6 +10,7 @@
 #include "allocation.h"
 #include "library_form.h"
 #include "refusal_json.h"
+#include "shared_library.h"
 #include "catalog_patterns.h"
 #include "text_builder.h"
 #include "directory_tree.h"
@@ -30,17 +31,9 @@
 #include "cli/arguments.h"
 #include "windows_file.h"
 #define EXECUTABLE_ENDING ".exe"
-#define SHARED_LIBRARY_PREFIX ""
-#define SHARED_LIBRARY_ENDING ".dll"
 #else
 #include <sys/stat.h>
 #define EXECUTABLE_ENDING ""
-#define SHARED_LIBRARY_PREFIX "lib"
-#if defined(__APPLE__)
-#define SHARED_LIBRARY_ENDING ".dylib"
-#else
-#define SHARED_LIBRARY_ENDING ".so"
-#endif
 #endif
 
 #define USAGE                                                                                                         \

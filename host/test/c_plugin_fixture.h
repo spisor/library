@@ -4,18 +4,8 @@
 #include "host_fixture.h"
 #include "manifest_fixture.h"
 #include "process_image.h"
+#include "shared_library.h"
 #include "spisor/allocation.h"
-
-#if defined(_WIN32)
-#define SHARED_LIBRARY_PREFIX ""
-#define SHARED_LIBRARY_ENDING ".dll"
-#elif defined(__APPLE__)
-#define SHARED_LIBRARY_PREFIX "lib"
-#define SHARED_LIBRARY_ENDING ".dylib"
-#else
-#define SHARED_LIBRARY_PREFIX "lib"
-#define SHARED_LIBRARY_ENDING ".so"
-#endif
 
 /** The file names the c-host bundle carries beside weivel-host, which a second staging of the program carries too. */
 #define WEIVEL_HOST_FILE "weivel-host" EXECUTABLE_ENDING
