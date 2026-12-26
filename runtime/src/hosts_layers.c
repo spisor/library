@@ -9,6 +9,7 @@
 #include "catalog.h"
 #include "config.h"
 #include "front_door_choices.h"
+#include "text_copy.h"
 #include "install_run.h"
 #include "json_service.h"
 #include "node_json_file.h"
@@ -219,6 +220,39 @@ int runtime_read_loader_layers(const cJSON *places, const char *host_id, runtime
         return 0;
     }
     return 1;
+}
+
+/** settings with plugin enabled, whatever they said of it before; NULL when memory runs out. */
+static cJSON *settings_enabling(const cJSON *settings, const char *plugin) {
+    cJSON *enabling = cJSON_Duplicate(settings, 1);
+    cJSON *choices = cJSON_GetObjectItemCaseSensitive(enabling, "plugins");
+    choices = choices != NULL || enabling == NULL ? choices : cJSON_AddObjectToObject(enabling, "plugins");
+    cJSON *choice = cJSON_GetObjectItemCaseSensitive(choices, plugin);
+    choice = choice != NULL || choices == NULL ? choice : cJSON_AddObjectToObject(choices, plugin);
+    cJSON_DeleteItemFromObjectCaseSensitive(choice, "enabled");
+    if (choice == NULL || cJSON_AddTrueToObject(choice, "enabled") == NULL) {
+        cJSON_Delete(enabling);
+        return NULL;
+    }
+    return enabling;
+}
+
+int runtime_version_once_enabled(const cJSON *places, const runtime_loader_layers *layers, const char *plugin,
+                                 char **version, cJSON **refusal) {
+    cJSON *catalog = NULL;
+    cJSON *settings = settings_enabling(layers->settings, plugin);
+    *refusal = NULL;
+    *version = NULL;
+    cJSON *resolved = settings == NULL ? NULL
+                                       : runtime_updates_resolve_plugins(settings, NULL, runtime_json_text(places, "cache"),
+                                                                         &catalog, refusal);
+    const char *running = runtime_json_text(cJSON_GetObjectItemCaseSensitive(resolved, "run"), plugin);
+    *version = running == NULL ? NULL : spisor_copy_text(running);
+    int is_told = resolved != NULL && (running == NULL || *version != NULL);
+    cJSON_Delete(resolved);
+    cJSON_Delete(catalog);
+    cJSON_Delete(settings);
+    return is_told;
 }
 
 char *runtime_read_run_identity(const cJSON *places, const char *host_id, const char *language) {

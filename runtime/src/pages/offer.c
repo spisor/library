@@ -145,7 +145,7 @@ static cJSON *install(void *context, cJSON **refusal) {
         cJSON_Delete(plugins);
         return NULL;
     }
-    runtime_install_plugins_request request = {work->place->places, work->place->environment, work->place->host_id, plugins};
+    runtime_install_plugins_request request = {work->place->places, work->place->environment, work->place->host_id, plugins, NULL, NULL};
     cJSON *report = runtime_install_plugins(&request, refusal);
     cJSON_Delete(plugins);
     return report;

@@ -1356,7 +1356,7 @@ static spisor_status plugins(void *context, const runtime_install_plugins_argume
     }
     runtime_install_plugins_request request = {member_of(call, "places"), member_of(call, "environment"),
                                                argument->host == NULL ? RUNTIME_ECOSYSTEM_HOST_ID : argument->host,
-                                               member_of(call, "plugins")};
+                                               member_of(call, "plugins"), NULL, NULL};
     cJSON *answered = runtime_install_plugins(&request, &operation_refusal);
     return serve_over(call, answered, &operation_refusal, fill_plugins, answer, PLUGINS_ANSWER_SHAPE, refusal);
 }
