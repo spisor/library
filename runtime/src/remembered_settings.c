@@ -6,9 +6,13 @@
 #include "allocation.h"
 #include "definition_support.h"
 #include "merge.h"
+#include "spisor/definition.h"
 #include "spisor/value.h"
+#include "text_append.h"
 
 #define SETTLING_ATTEMPTS 4
+#define UNSETTLED_FORMAT \
+    "it is saved, but the note that it was set could not be brought up to date, so it may be said to be missing: %s; %s"
 
 static int is_remembered(const cJSON *declaration) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(declaration, "remembered"));
@@ -169,25 +173,41 @@ static spisor_status settle_layer(const runtime_config_request *request, const c
     return status;
 }
 
+/** Adds to what the user is told of a stored set that its notes are not what they should be, and why; 0 out of memory. */
+static int tell_unsettled(const runtime_config_request *request, const spisor_refusal *refusal) {
+    if (request->note == NULL) {
+        return 1;
+    }
+    return runtime_append_text(request->note, *request->note == NULL ? UNSETTLED_FORMAT : "; " UNSETTLED_FORMAT,
+                               refusal->detail == NULL ? "its file cannot be used" : refusal->detail,
+                               refusal->fix == NULL ? "set it again" : refusal->fix);
+}
+
 /**
  * Has the notes say what the settings hold after a stored set of `layer`. @return OK; OUT_OF_MEMORY.
  *
  * @implNote The set also answers a loss in the other layer, whose note would else be told for good. That of the portable layer
- * is told to other homes too, so it goes only once nothing is held here. A file that cannot be read or written by now is told
- * to nobody: the set is stored already, and the next set or launch settles the note.
+ * is told to other homes too, so it goes only once nothing is held here. A file that cannot be read or written by now refuses
+ * nothing, since the set is stored already and the next set or launch settles the note, but the user is told.
  */
 static spisor_status settle_note(const runtime_config_request *request, const char *setting, uint32_t layer) {
     int is_application = layer == RUNTIME_SETTINGS_LAYER_APPLICATION;
     int holds = 0;
-    spisor_status status = settle_layer(request, setting, layer, NULL);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status = settle_layer(request, setting, layer, &refusal);
     if (status == SPISOR_OK && is_application) {
-        status = read_holds(request, setting, &holds, NULL);
+        status = read_holds(request, setting, &holds, &refusal);
     }
     if (status == SPISOR_OK && !holds && request->portable != NULL) {
         status = settle_layer(request, setting,
-                              is_application ? RUNTIME_SETTINGS_LAYER_PORTABLE : RUNTIME_SETTINGS_LAYER_APPLICATION, NULL);
+                              is_application ? RUNTIME_SETTINGS_LAYER_PORTABLE : RUNTIME_SETTINGS_LAYER_APPLICATION,
+                              &refusal);
     }
-    return status == SPISOR_OUT_OF_MEMORY ? status : SPISOR_OK;
+    if (status != SPISOR_OK && status != SPISOR_OUT_OF_MEMORY) {
+        status = tell_unsettled(request, &refusal) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    }
+    spisor_refusal_release(&refusal);
+    return status;
 }
 
 static char *clause_of(const spisor_refusal *doubt) {
