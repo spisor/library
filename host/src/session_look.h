@@ -43,14 +43,14 @@ char *host_absence_text(const launch_session *session, layer_absence absence, co
                         const char *why);
 
 /**
- * Writes the parts to stderr as one line, what in them could move the cursor or break the line made visible, as they can
- * hold a plugin's own words, and keeps it: one from before the application runs for its launch note
- * (launch_note.h), and those since for host_tell_again, as it may draw over both.
+ * Says the parts to the session's caller as one line, what in them could move the cursor or break the line made visible,
+ * as they can hold a plugin's own words, and keeps it: one from before the application runs for its launch note
+ * (launch_note.h), with its line end, and those since for host_tell_again, as it may draw over both.
  */
 void host_tell(const launch_session *session, const char *const *parts, size_t count);
 
-/** Writes parts, joined, to stderr as host_tell does, but keeps them for no later: what is over once it was read. */
-void host_tell_for_now(const char *const *parts, size_t count);
+/** Says parts as host_tell does, but keeps them for no later: what is over once it was read. */
+void host_tell_for_now(const launch_session *session, const char *const *parts, size_t count);
 
 /**
  * Tells for now that layer, whose last record is record, is waited for while it leaves, and, unless the session is kept
@@ -58,17 +58,17 @@ void host_tell_for_now(const char *const *parts, size_t count);
  */
 void host_tell_of_leaving(const launch_session *session, const cJSON *layer, const cJSON *record, const char *way_out);
 
-/** Writes to stderr once more, in order, what host_tell kept, when that is a terminal the application drew on. */
+/** Says once more, in order, what host_tell kept while the application ran, for a session whose is_told_again is set. */
 void host_tell_again(const launch_session *session);
 
-/** Writes to stderr what the user was not yet told of the layers wire says stay away from the session. */
+/** Says what the user was not yet told of the layers wire says stay away from the session. */
 void host_say_what_is_away(launch_session *session, const cJSON *wire);
 
-/** Writes to stderr, for a window that opens, of each layer wire has started again why it is not there and when it is. */
+/** Says, for a window that opens, of each layer wire has started again why it is not there and when it is. */
 void host_say_what_is_paused(launch_session *session, const cJSON *wire);
 
 /**
- * Writes to stderr which of the plugins host_say_what_is_paused said are missing the session has since, that they are
+ * Says which of the plugins host_say_what_is_paused said are missing the session has since, that they are
  * ready and only wait for the front door to be left alone, or that they could not join and when that is tried again.
  */
 void host_say_what_is_back(launch_session *session, const cJSON *wire);

@@ -1,0 +1,33 @@
+#ifndef HOST_SESSION_CALLER_H
+#define HOST_SESSION_CALLER_H
+
+#include <stddef.h>
+
+#include "cJSON.h"
+
+/** @file Whom a session is opened for: it writes nothing itself and keeps no flag of its own, but asks and tells its caller. */
+
+/** What a wait is for: that the session opens and is held, or that a layer nobody holds ends its plugins. */
+typedef enum host_wait { HOST_WAIT_OPENING, HOST_WAIT_LEAVING } host_wait;
+
+/**
+ * say gets each line the user is to read, without a line end and with nothing in it a terminal acts on; asks_to_stop is
+ * whether such a wait is to be given up now, asked by each at least every 100 ms, and only reads. Both are called on the
+ * thread that opens or closes the session and on that of its watch.
+ */
+typedef struct host_caller {
+    void *context;
+    void (*say)(void *context, const char *line);
+    int (*asks_to_stop)(void *context, host_wait wait);
+} host_caller;
+
+/** Says parts as one line; nothing to a caller that is NULL. */
+void host_say(const host_caller *caller, const char *const *parts, size_t count);
+
+/** Says parts and the refusal's message as one line, then its fix as the user can run it as another. */
+void host_say_refusal(const host_caller *caller, const char *const *parts, size_t count, const cJSON *refusal);
+
+/** Whether the caller asks for such a wait to end; never one that is NULL. */
+int host_asks_to_stop(const host_caller *caller, host_wait wait);
+
+#endif

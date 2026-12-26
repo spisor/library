@@ -2,7 +2,6 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#include "cli/output.h"
 #include "record_head.h"
 #include "session_forming.h"
 
@@ -17,7 +16,6 @@
 #include "holders.h"
 #include "host_output.h"
 #include "json_members.h"
-#include "opening_stop.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "processes.h"
@@ -57,7 +55,7 @@ int host_is_stopping(launch_session *session) {
     spisor_mutex_lock(&session->lock);
     int stopping = session->stopping;
     spisor_mutex_unlock(&session->lock);
-    return stopping || host_asks_to_stop(HOST_WAIT_OPENING);
+    return stopping || host_asks_to_stop(session->caller, HOST_WAIT_OPENING);
 }
 
 static double pid_of(const launch_session *session, const cJSON *layer) {
@@ -126,7 +124,7 @@ static void tell_of_other_launch(const launch_session *session, double milliseco
     snprintf(seconds, sizeof seconds, "%.0f", ceil(milliseconds / 1000));
     const char *parts[5] = {"spisor: waiting for another launch of ", session->loader_id,
                             " to start its plugins, up to ", seconds, " seconds; Ctrl+C ends this start"};
-    host_tell_for_now(parts, 5);
+    host_tell_for_now(session, parts, 5);
 }
 
 /**
@@ -941,14 +939,11 @@ static cJSON *environment_in(const cJSON *record) {
     return runtime_processes_is_environment(environment) ? cJSON_Duplicate(environment, 1) : cJSON_CreateObject();
 }
 
-static void write_warnings(const cJSON *record) {
+static void say_warnings(const launch_session *session, const cJSON *record) {
     const cJSON *warning;
     cJSON_ArrayForEach(warning, member(record, "warnings")) {
-        char *shown = cJSON_IsString(warning) ? cli_printable(warning->valuestring) : NULL;
-        cli_write(1, "spisor: ");
-        cli_write(1, shown == NULL ? "" : shown);
-        cli_write(1, "\n");
-        spisor_memory_release(shown);
+        const char *parts[2] = {"spisor: ", cJSON_IsString(warning) ? warning->valuestring : ""};
+        host_say(session->caller, parts, 2);
     }
 }
 
@@ -972,7 +967,7 @@ static cJSON *read_published(launch_session *session, int warns) {
             session->asks_entry = cJSON_IsTrue(member(record, "asksEntry"));
         }
         if (warns) {
-            write_warnings(record);
+            say_warnings(session, record);
         }
         cJSON_Delete(record);
         if (out_of_memory || environment == NULL) {
