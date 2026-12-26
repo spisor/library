@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "host_front_door.h"
 #include "allocation.h"
 
@@ -10,10 +14,15 @@
 #include "json_service.h"
 #include "loopback_port.h"
 #include "node_json_file.h"
+#include "pause.h"
 #include "plugin_scope.h"
 #include "registry.h"
 #include "sendable_text.h"
 #include "json_members.h"
+#include "thread.h"
+
+/** How long a taken port is waited for: a run that ends itself takes its records with it a moment before its process. */
+#define PORT_LET_GO_MILLISECONDS 2000.0
 
 #define SETTING_TARGET "setting:"
 #define LOOPBACK_URL "http://127.0.0.1:"
@@ -367,13 +376,24 @@ static char *moved_notice(const cJSON *manifest, const char *plugin, int taken, 
     return spisor_joined_text(parts, 7);
 }
 
+/** Whether port is taken for good, and not by a run that is ending. */
+static int is_port_kept(int port) {
+    double until = runtime_clock_milliseconds() + PORT_LET_GO_MILLISECONDS;
+    int is_free = runtime_is_port_free(port);
+    while (!is_free && runtime_clock_milliseconds() < until) {
+        runtime_pause_milliseconds(50);
+        is_free = runtime_is_port_free(port);
+    }
+    return !is_free;
+}
+
 /** Moves the port that key of the plugin at path holds to a free one when it is taken; 0 when memory runs out. */
 static int settle_port(const char *plugin, const char *path, const char *key, const cJSON *manifest, char **notice) {
     spisor_refusal refused = SPISOR_INIT(spisor_refusal);
     cJSON *value = NULL;
     spisor_status status = setting_of(path, key, &value, &refused);
     int taken = status == SPISOR_OK && is_port(value) ? (int)value->valuedouble : 0;
-    int port = taken == 0 || runtime_is_port_free(taken) ? 0 : runtime_free_port_after(taken);
+    int port = taken == 0 || !is_port_kept(taken) ? 0 : runtime_free_port_after(taken);
     cJSON_Delete(value);
     spisor_refusal_release(&refused);
     status = status == SPISOR_OK && port != 0 ? write_port(path, key, port) : status;

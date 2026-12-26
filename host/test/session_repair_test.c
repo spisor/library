@@ -1217,12 +1217,17 @@ static void a_launch_that_waits_for_another_says_so_and_is_let_go(void) {
     end_world(&world);
 }
 
-/** Has nobody hold identity's layer while its window is open, as when it lost another it cannot do without. */
+/**
+ * Has nobody hold identity's layer while its window is open, as when it lost another it cannot do without. Under the
+ * lock, as a beat of the layer that has just read its holders would otherwise write them back.
+ */
 static void let_go_of(const host_world *world, const char *identity) {
     char name[256];
     snprintf(name, sizeof name, "processes/%s.json", identity);
     char *holders = runtime_joined(world->base.state, name);
+    runtime_holders_guard *guard = lock_holders_of(world, identity);
     CHECK(runtime_remove_file_entry(holders) == RUNTIME_ENTRY_DONE);
+    runtime_unlock_holders(guard);
     spisor_memory_release(holders);
 }
 
