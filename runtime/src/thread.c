@@ -8,6 +8,7 @@
 #include "thread.h"
 
 #if !defined(_WIN32)
+#include <signal.h>
 #include <time.h>
 #endif
 
@@ -52,6 +53,10 @@ int runtime_thread_start(runtime_thread *thread, void (*run)(void *argument), vo
     thread->argument = argument;
     thread->handle = CreateThread(NULL, 0, run_thread, thread, 0, NULL);
     return thread->handle != NULL;
+}
+
+int runtime_thread_start_beside_signals(runtime_thread *thread, void (*run)(void *argument), void *argument) {
+    return runtime_thread_start(thread, run, argument);
 }
 
 void runtime_thread_join(runtime_thread *thread) {
@@ -132,6 +137,17 @@ int runtime_thread_start(runtime_thread *thread, void (*run)(void *argument), vo
     thread->run = run;
     thread->argument = argument;
     return pthread_create(&thread->handle, NULL, run_thread, thread) == 0;
+}
+
+/** @implNote Held back before the thread exists, which then never takes one, and given back to the caller afterwards. */
+int runtime_thread_start_beside_signals(runtime_thread *thread, void (*run)(void *argument), void *argument) {
+    sigset_t every;
+    sigset_t before;
+    sigfillset(&every);
+    pthread_sigmask(SIG_BLOCK, &every, &before);
+    int is_started = runtime_thread_start(thread, run, argument);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    return is_started;
 }
 
 void runtime_thread_join(runtime_thread *thread) {
