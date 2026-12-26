@@ -568,6 +568,36 @@ static void hang_provider(const host_world *world, const char *tag, const char *
     spisor_memory_release(path);
 }
 
+/** When the one keeper last said in its run record that it runs, 0 without one. */
+static double keeper_stamp(const host_world *world) {
+    spisor_directory_listing listing;
+    char *folder = runtime_joined(world->base.state, "bundles/runs/spisor-host");
+    double stamp = 0;
+    memset(&listing, 0, sizeof listing);
+    if (spisor_list_directory(folder, &listing) == SPISOR_OK && listing.count == 1) {
+        cJSON *record = json_in(folder, listing.entries[0].name);
+        stamp = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "aliveAt"));
+        cJSON_Delete(record);
+    }
+    spisor_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+    return stamp;
+}
+
+/**
+ * The keeper goes on saying that it runs while it waits, or an install could take the version it runs.
+ *
+ * @implNote It says so once more as it begins to close, so only what it says well after that is said while it waits.
+ */
+static void expect_stamped_while_waiting(const host_world *world) {
+    double since = runtime_now_milliseconds();
+    double waited = since + CLOSING_MILLISECONDS;
+    while (!(keeper_stamp(world) > waited) && runtime_now_milliseconds() - since < HANGING_OPEN_MILLISECONDS / 2) {
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(keeper_stamp(world) > waited);
+}
+
 /** A provider that hangs holds a server up for 10 seconds, is ended after 60, and serves once it then starts well. */
 static void a_server_opens_without_a_provider_that_hangs(const char *kind) {
     host_world world;
@@ -577,6 +607,8 @@ static void a_server_opens_without_a_provider_that_hangs(const char *kind) {
     hang_provider(&world, "one", kind, 1);
     double since = runtime_now_milliseconds();
     start_server(&world, &only, "one");
+    expect_stamped_while_waiting(&world);
+    CHECK(count_starts(&only, "runs") == 0);
     while (count_starts(&only, "runs") == 0 && runtime_now_milliseconds() - since < 2 * HANGING_OPEN_MILLISECONDS) {
         runtime_pause_milliseconds(20);
     }
@@ -708,36 +740,6 @@ static long end_server_while_its_provider_leaves(host_world *world, const char *
     leave_unheld(world, PROVIDER_IDENTITY);
     CHECK(begins_to_leave(world, "one", PROVIDER));
     return provider;
-}
-
-/** When the one keeper last said in its run record that it runs, 0 without one. */
-static double keeper_stamp(const host_world *world) {
-    spisor_directory_listing listing;
-    char *folder = runtime_joined(world->base.state, "bundles/runs/spisor-host");
-    double stamp = 0;
-    memset(&listing, 0, sizeof listing);
-    if (spisor_list_directory(folder, &listing) == SPISOR_OK && listing.count == 1) {
-        cJSON *record = json_in(folder, listing.entries[0].name);
-        stamp = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "aliveAt"));
-        cJSON_Delete(record);
-    }
-    spisor_free_directory_listing(&listing);
-    spisor_memory_release(folder);
-    return stamp;
-}
-
-/**
- * The keeper goes on saying that it runs while it waits, or an install could take the version it runs.
- *
- * @implNote It says so once more as it begins to close, so only what it says well after that is said while it waits.
- */
-static void expect_stamped_while_waiting(const host_world *world) {
-    double since = runtime_now_milliseconds();
-    double waited = since + CLOSING_MILLISECONDS;
-    while (!(keeper_stamp(world) > waited) && runtime_now_milliseconds() - since < HANGING_OPEN_MILLISECONDS / 2) {
-        runtime_pause_milliseconds(20);
-    }
-    CHECK(keeper_stamp(world) > waited);
 }
 
 static void a_server_that_ends_while_its_provider_leaves_gives_it_its_time(const char *label, const char *milliseconds,
