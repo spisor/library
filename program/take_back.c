@@ -106,7 +106,7 @@ static void take_back(spisor_program *program, const char *label, spisor_text *s
     }
     spisor_text_add(said, is_taken_back ? "; what was registered of " : "; ");
     spisor_text_add(said, label);
-    spisor_text_add(said, is_taken_back ? " is taken back" : " stays registered, since that could not be taken back");
+    spisor_text_add(said, is_taken_back ? " is taken back" : " could not be taken back completely");
     if (refusal != NULL) {
         spisor_text_add(said, ": ");
         spisor_text_add(said, runtime_json_text(refusal, "message"));
@@ -120,16 +120,30 @@ static void take_back(spisor_program *program, const char *label, spisor_text *s
     cJSON_Delete(refusal);
 }
 
+/** Whether a registration of the program is there that nobody can read. */
+static int is_unreadable(const spisor_program *program) {
+    cJSON *registration = NULL;
+    runtime_registry_answer loaded = runtime_registry_load(program->state, program->place.id, &registration);
+    cJSON_Delete(registration);
+    return loaded == RUNTIME_REGISTRY_UNREADABLE || loaded == RUNTIME_REGISTRY_INVALID;
+}
+
 void program_settle_refused(spisor_program *program, int was_registered, cJSON *refusal) {
     const char *message = runtime_json_text(refusal, "message");
     const char *label = runtime_json_text(program->manifest, "label");
-    if (message == NULL || label == NULL || program_is_registered(program, program->place.version) != 1) {
+    int is_unread = message != NULL && label != NULL && is_unreadable(program);
+    if (message == NULL || label == NULL ||
+        (!is_unread && program_is_registered(program, program->place.version) != 1)) {
         return;
     }
     spisor_text said;
     spisor_text_start(&said);
     spisor_text_add(&said, message);
-    if (was_registered == 0 && runs_alone(program)) {
+    if (is_unread) {
+        spisor_text_add(&said, "; what was registered of ");
+        spisor_text_add(&said, label);
+        spisor_text_add(&said, " stays, since its registration cannot be read");
+    } else if (was_registered == 0 && runs_alone(program)) {
         take_back(program, label, &said);
     } else {
         spisor_text_add(&said, "; ");

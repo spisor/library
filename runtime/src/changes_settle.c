@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "directory_tree.h"
 #include "entry_places.h"
 #include "json_members.h"
 #include "json_service.h"
@@ -10,29 +11,65 @@
 
 #define ANOTHER_KIND_FIX "take another path for it in the entry, or remove the host first and install it again"
 #define LEFT_FIX "fix the cause and write the entry again, which puts these right too"
+#define PATH_FIX "make sure your PATH, or the profile file named here, can be changed, then try again"
+#define UNNAMED_FIX "make sure what is named here can be read and written, then try again"
 
-/** What to do about the file or folder of change, as it is recorded, that reason names; NULL when it names none. */
-static char *fix_naming_the_place(const char *reason, const cJSON *change) {
-    static const char *const PLACES[][3] = {{"path", "repair ", ", or move it away, then try again"},
-                                            {"file", "repair ", ", or move it away, then try again"},
-                                            {"source", "restore ", ", then try again"}};
-    for (size_t index = 0; index < sizeof PLACES / sizeof *PLACES; index++) {
-        const char *place = runtime_json_text(change, PLACES[index][0]);
-        if (place != NULL && strstr(reason, place) != NULL) {
-            const char *parts[3] = {PLACES[index][1], place, PLACES[index][2]};
-            return spisor_joined_text(parts, 3);
+/** The member of change whose path ends reason, as each reason about a path does; NULL when none does. */
+static const char *member_named_in(const char *reason, const cJSON *change) {
+    static const char *const MEMBERS[] = {"path", "file", "source", "aside"};
+    size_t length = strlen(reason);
+    for (size_t index = 0; index < sizeof MEMBERS / sizeof *MEMBERS; index++) {
+        const char *place = runtime_json_text(change, MEMBERS[index]);
+        size_t end = place == NULL ? 0 : strlen(place);
+        if (end > 0 && end <= length && strcmp(reason + length - end, place) == 0) {
+            return MEMBERS[index];
         }
     }
     return NULL;
 }
 
-/** Why change could not be made, the fix naming what is to be repaired; NULL when memory runs out. */
-static cJSON *refusal_of(const runtime_changes_outcome *outcome, const cJSON *change) {
-    cJSON *normal = outcome->answer == RUNTIME_CHANGES_OUT_OF_MEMORY ? NULL : runtime_change_normalized(change);
-    char *fix = fix_naming_the_place(outcome->reason, normal);
-    cJSON *refusal = fix == NULL ? runtime_changes_refusal(outcome) : runtime_refusal(outcome->reason, fix);
+/** What to do about a file that is as it should be, but cannot be read or written now. */
+static char *fix_for_failed(const char *place, int is_read) {
+    const char *parts[3] = {"make sure ", place, is_read ? " can be read, then try again"
+                                                         : " can be written, then try again"};
+    return spisor_joined_text(parts, 3);
+}
+
+/** What to do about what stands at place, or about nothing standing there. */
+static char *fix_for_refused(const char *place, int is_read) {
+    runtime_entry_kind found = runtime_probe_entry(place);
+    int is_wanted = is_read || found == RUNTIME_ENTRY_MISSING;
+    const char *parts[3] = {is_wanted ? "restore " : "repair ", place,
+                            is_wanted ? ", then try again" : ", or move it away, then try again"};
+    return found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY ? NULL : spisor_joined_text(parts, 3);
+}
+
+/** What to do about a change that could not be made; NULL when memory runs out. */
+static char *fix_of(const runtime_changes_outcome *outcome, const cJSON *change) {
+    const char *member = member_named_in(outcome->reason, change);
+    const char *kind = runtime_json_text(change, "kind");
+    if (member == NULL) {
+        const char *advice = strcmp(kind, "path-entry") == 0 ? PATH_FIX : UNNAMED_FIX;
+        return spisor_joined_text(&advice, 1);
+    }
+    int is_read = strcmp(member, "source") == 0;
+    const char *place = runtime_json_text(change, member);
+    return outcome->answer == RUNTIME_CHANGES_FAILED ? fix_for_failed(place, is_read) : fix_for_refused(place, is_read);
+}
+
+/** Why change, as it is recorded, could not be made, and what to do about it; NULL when memory runs out. */
+static cJSON *refusal_of_recorded(const runtime_changes_outcome *outcome, const cJSON *change) {
+    char *fix = fix_of(outcome, change);
+    cJSON *refusal = fix == NULL ? NULL : runtime_refusal(outcome->reason, fix);
     spisor_memory_release(fix);
-    cJSON_Delete(normal);
+    return refusal;
+}
+
+/** refusal_of_recorded for change, which runtime_change_defect accepted, as every one that comes to be settled. */
+static cJSON *refusal_of(const runtime_changes_outcome *outcome, const cJSON *change) {
+    cJSON *recorded = outcome->answer == RUNTIME_CHANGES_OUT_OF_MEMORY ? NULL : runtime_change_normalized(change);
+    cJSON *refusal = recorded == NULL ? NULL : refusal_of_recorded(outcome, recorded);
+    cJSON_Delete(recorded);
     return refusal;
 }
 
