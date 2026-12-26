@@ -37,12 +37,14 @@ static void expect_explained(const char *script, const char *who) {
     char expected[160];
     char layer[128];
     char *told = told_of(script, &pid);
-    snprintf(expected, sizeof expected, "program %ld, started by %ld ", pid, (long)getpid());
+    char starter[64];
+    snprintf(expected, sizeof expected, "program %ld, noticed ", pid);
+    snprintf(starter, sizeof starter, " ms after %ld started it, ", (long)getpid());
     snprintf(layer, sizeof layer, "front.json: process %ld lives holder 2000000000 is gone\n", (long)getpid());
-    int is_explained = strncmp(told, expected, strlen(expected)) == 0 && strstr(told, " ms ago, ") != NULL &&
+    int is_explained = strncmp(told, expected, strlen(expected)) == 0 && strstr(told, starter) != NULL &&
                        strstr(told, who) != NULL && strstr(told, layer) != NULL;
 #if defined(__APPLE__)
-    is_explained = is_explained && strstr(told, "the system said in the last 30 seconds:\n") != NULL;
+    is_explained = is_explained && strstr(told, "the system said in the last ") != NULL;
 #endif
     if (!is_explained) {
         fprintf(stderr, "%s: \"%s\"\n", script, told);

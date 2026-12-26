@@ -116,6 +116,7 @@ static inline int run_in_a_session(host_world *world, program *run, const char *
         int status = 0;
         if (waitpid(child, &status, WNOHANG) == child) {
             code = status_code(status);
+            tell_ended_by_signal(&(ended_program){(long)child, started, world->base.state, status});
         }
     }
     if (child > 0 && code < 0) {

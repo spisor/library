@@ -23,10 +23,15 @@
 /** What a shell and a launch answer for a program a signal ended, beyond the signal. */
 #define SIGNAL_ANSWER 128
 #define LAST_ANSWERED_SIGNAL 64
+/** How long before a program's start the system's words may matter, and the longest span they are asked of. */
+#define SYSTEM_WORDS_MARGIN 5
+#define SYSTEM_WORDS_SPAN 300
+/** A minute at most, by an alarm that outlives the exec: a mac has no timeout command. */
 #define SYSTEM_WORDS_COMMAND                                                                                          \
-    "/usr/bin/log show --style compact --last 30s --predicate '(process == \"kernel\" OR process == \"amfid\") AND "  \
-    "(eventMessage CONTAINS[c] \"kill\" OR eventMessage CONTAINS[c] \"memorystatus\" OR eventMessage CONTAINS[c] "    \
-    "\"signature\" OR eventMessage CONTAINS[c] \"exec\")' 2>&1 | tail -n 80"
+    "/usr/bin/perl -e 'alarm 60; exec @ARGV' /usr/bin/log show --style compact --last %ds --predicate '(process == "   \
+    "\"kernel\" OR process == \"amfid\") AND (eventMessage CONTAINS[c] \"kill\" OR eventMessage CONTAINS[c] "          \
+    "\"memorystatus\" OR eventMessage CONTAINS[c] \"signature\" OR eventMessage CONTAINS[c] \"exec\")' 2>&1 | "       \
+    "tail -n 80"
 
 /** A program a test started, as it ended: the state folder of its world is NULL for one of none. */
 typedef struct ended_program {
@@ -85,11 +90,17 @@ static inline void tell_world(FILE *to, const char *state) {
     runtime_free_directory_listing(&listing);
 }
 
-static inline void tell_system_words(FILE *to) {
+/** The system's words since shortly before a program of that age started. */
+static inline void tell_system_words(FILE *to, double age) {
 #if defined(__APPLE__)
     char line[1024];
-    FILE *words = popen(SYSTEM_WORDS_COMMAND, "r");
-    fprintf(to, "  the system said in the last 30 seconds:\n");
+    char command[1024];
+    double span = age / 1000 + SYSTEM_WORDS_MARGIN;
+    int seconds = span < SYSTEM_WORDS_SPAN ? (int)span + 1 : SYSTEM_WORDS_SPAN;
+    snprintf(command, sizeof command, SYSTEM_WORDS_COMMAND, seconds);
+    fprintf(to, "  the system said in the last %d seconds:\n", seconds);
+    fflush(to);
+    FILE *words = popen(command, "r");
     while (words != NULL && fgets(line, sizeof line, words) != NULL) {
         fprintf(to, "    %s", line);
     }
@@ -98,6 +109,7 @@ static inline void tell_system_words(FILE *to) {
     }
 #else
     (void)to;
+    (void)age;
 #endif
 }
 
@@ -109,12 +121,12 @@ static inline void tell_ended_by_signal(const ended_program *ended) {
         return;
     }
     double age = runtime_now_milliseconds() - ended->started;
-    fprintf(to, "program %ld, started by %ld %.0f ms ago, %s signal %d\n", ended->pid, (long)getpid(), age,
+    fprintf(to, "program %ld, noticed %.0f ms after %ld started it, %s signal %d\n", ended->pid, age, (long)getpid(),
             WIFSIGNALED(ended->status) ? "was itself ended by" : "answered that what it ran was ended by", number);
     if (ended->state != NULL) {
         tell_world(to, ended->state);
     }
-    tell_system_words(to);
+    tell_system_words(to, age);
     fflush(to);
 }
 
