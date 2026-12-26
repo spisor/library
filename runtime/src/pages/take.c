@@ -20,14 +20,66 @@ static int is_installed(const runtime_pages_handle *pages, const char *plugin) {
     return runtime_pages_row_of(pages, "detected", plugin) != NULL;
 }
 
+/* What was fetched for a question. */
+
+static const char *stored_at(const cJSON *offer) {
+    return runtime_json_text(cJSON_GetObjectItemCaseSensitive(offer, "stored"), "directory");
+}
+
+static void take_back(runtime_pages_handle *pages, cJSON *offer) {
+    int was_held = 0;
+    const runtime_lock_wait at_once = runtime_wait_for_no_lock(&was_held);
+    int is_closing = pages->closing != NULL;
+    if (runtime_pages_take_back(offer, is_closing ? pages->closing : &at_once) || is_closing) {
+        runtime_pages_free_offer(offer);
+        return;
+    }
+    char *plugin = spisor_copy_text(runtime_json_text(cJSON_GetObjectItemCaseSensitive(offer, "stored"), "plugin"));
+    runtime_pages_run *run = plugin == NULL ? NULL : runtime_pages_take_back_run(&pages->place, offer);
+    if (plugin == NULL) {
+        runtime_pages_free_offer(offer);
+    }
+    if (run == NULL) {
+        spisor_memory_release(plugin);
+        return;
+    }
+    runtime_pages_keep_run(pages, run, plugin, RUNTIME_PAGES_TAKING_BACK, NULL);
+}
+
+void runtime_pages_drop_offer(runtime_pages_handle *pages, cJSON *offer) {
+    const char *directory = stored_at(offer);
+    for (int index = cJSON_GetArraySize(pages->owed) - 1; directory != NULL && index >= 0; index--) {
+        if (strcmp(stored_at(cJSON_GetArrayItem(pages->owed, index)), directory) == 0) {
+            take_back(pages, cJSON_DetachItemFromArray(pages->owed, index));
+        }
+    }
+    take_back(pages, offer);
+}
+
+void runtime_pages_take_back_owed(runtime_pages_handle *pages) {
+    while (cJSON_GetArraySize(pages->owed) > 0) {
+        take_back(pages, cJSON_DetachItemFromArray(pages->owed, 0));
+    }
+}
+
+void runtime_pages_end_run(runtime_pages_handle *pages, runtime_pages_run *run, runtime_pages_ended *ended) {
+    runtime_pages_run_end(run, ended);
+    cJSON *owed = cJSON_DetachItemFromObjectCaseSensitive(ended->answer != NULL ? ended->answer : ended->refusal, "owed");
+    if (owed != NULL && !cJSON_AddItemToArray(pages->owed, owed)) {
+        cJSON_Delete(owed);
+    }
+}
+
+/* The question's page. */
+
 /** Drops what the page asked about, its plugin staying as it is. */
-static void drop_question(const runtime_pages_handle *pages, runtime_pages_page *page) {
-    runtime_pages_drop_offer(&pages->place, page->offer);
+static void drop_question(runtime_pages_handle *pages, runtime_pages_page *page) {
+    runtime_pages_drop_offer(pages, page->offer);
     page->offer = NULL;
     page->taking = RUNTIME_PAGES_TAKING_NOTHING;
 }
 
-static spisor_status ask(const runtime_pages_handle *pages, runtime_pages_page *page, cJSON *offer, int is_to_install) {
+static spisor_status ask(runtime_pages_handle *pages, runtime_pages_page *page, cJSON *offer, int is_to_install) {
     drop_question(pages, page);
     page->offer = offer;
     page->is_to_install = is_to_install;
@@ -35,34 +87,18 @@ static spisor_status ask(const runtime_pages_handle *pages, runtime_pages_page *
     return runtime_pages_go(pages, RUNTIME_PAGES_TAKE, page->plugin, NULL);
 }
 
-/** What a yes to a plugin that is installed stands on, as a runtime_config_condition reads it. */
-typedef struct switch_agreement {
-    const runtime_pages_handle *pages;
-    const runtime_pages_page *asked;
-} switch_agreement;
-
-static int is_what_would_run(void *context, cJSON **refusal) {
-    const switch_agreement *agreement = context;
-    const runtime_pages_page *asked = agreement->asked;
-    cJSON *offer = NULL;
-    int is_agreed = runtime_pages_installed_offer(&agreement->pages->place, asked->plugin, &offer, refusal) &&
-                    runtime_pages_is_agreed(offer, asked->offer, asked->plugin, refusal);
-    runtime_pages_drop_offer(&agreement->pages->place, offer);
-    return is_agreed;
-}
-
 /** Switches the plugin of asked on, unless by now something else of it would run than was agreed to. */
 static spisor_status switch_agreed_on(runtime_pages_handle *pages, runtime_pages_page *asked) {
-    switch_agreement agreement = {pages, asked};
-    const runtime_config_condition condition = {&agreement, is_what_would_run};
-    spisor_status status = runtime_pages_switch_plugin(pages, asked, 1, &condition);
-    drop_question(pages, asked);
+    cJSON *agreed = asked->offer;
+    asked->offer = NULL;
+    asked->taking = RUNTIME_PAGES_TAKING_NOTHING;
+    spisor_status status = runtime_pages_switch_plugin(pages, asked, 1, agreed);
+    runtime_pages_drop_offer(pages, agreed);
     return status;
 }
 
-/** Has page wait for run, or say that it could not be started. */
-static spisor_status wait_for(const runtime_pages_handle *pages, runtime_pages_page *page, runtime_pages_run *run,
-                              runtime_pages_taking taking) {
+spisor_status runtime_pages_wait_for(runtime_pages_handle *pages, runtime_pages_page *page, runtime_pages_run *run,
+                                     runtime_pages_taking taking) {
     if (run == NULL) {
         drop_question(pages, page);
         return runtime_pages_say_refusal(page, NULL);
@@ -96,7 +132,8 @@ spisor_status runtime_pages_take(runtime_pages_handle *pages, runtime_pages_page
     if (offer != NULL) {
         return ask(pages, page, offer, 0);
     }
-    return wait_for(pages, page, runtime_pages_look_run(&pages->place, page->plugin), RUNTIME_PAGES_TAKING_LOOK);
+    return runtime_pages_wait_for(pages, page, runtime_pages_look_run(&pages->place, page->plugin),
+                                  RUNTIME_PAGES_TAKING_LOOK);
 }
 
 static const cJSON *first_missing(const cJSON *report) {
@@ -163,36 +200,59 @@ static char *news_of(const char *name, const runtime_pages_ended *ended, uint32_
     if (missing == NULL && ended->answer != NULL) {
         return spisor_joined_text(installed, 2);
     }
-    char *reason = missing == NULL ? spisor_copy_text("not enough memory was free") : words_of_failure(missing);
+    char *reason = missing == NULL ? spisor_copy_text(RUNTIME_PAGES_NO_ROOM) : words_of_failure(missing);
     const char *failed[] = {name, " could not be installed: ", reason};
     char *news = reason == NULL ? NULL : spisor_joined_text(failed, 3);
     spisor_memory_release(reason);
     return news;
 }
 
+/** Whether the user hears of what left came to: of what they said yes to, unless they stopped it and nothing came of it. */
+static int is_told(const runtime_pages_left_run *left, const runtime_pages_ended *ended) {
+    return runtime_pages_is_written(left->taking) ||
+           (left->taking == RUNTIME_PAGES_TAKING_INSTALL &&
+            (!was_stopped(ended->answer) || runtime_json_text(ended->answer, "runs") != NULL));
+}
+
+static char *news_of_left(const runtime_pages_handle *pages, const runtime_pages_left_run *left,
+                          const runtime_pages_ended *ended, uint32_t *role) {
+    const char *name = runtime_pages_plugin_name(pages, left->plugin);
+    if (left->taking == RUNTIME_PAGES_TAKING_SAVE) {
+        return runtime_pages_news_of_save(name, left->settings, ended, role);
+    }
+    return runtime_pages_is_written(left->taking) ? runtime_pages_news_of_switch(name, left->taking, ended, role)
+                                                  : news_of(name, ended, role);
+}
+
 spisor_status runtime_pages_settle_left(runtime_pages_handle *pages, const runtime_pages_left_run *left,
                                         runtime_pages_ended *ended) {
-    int is_told = left->taking == RUNTIME_PAGES_TAKING_INSTALL &&
-                  (!was_stopped(ended->answer) || runtime_json_text(ended->answer, "runs") != NULL);
+    int has_news = is_told(left, ended);
     uint32_t role = 0;
-    char *news = is_told ? news_of(runtime_pages_plugin_name(pages, left->plugin), ended, &role) : NULL;
-    runtime_pages_drop_offer(&pages->place, ended->answer);
+    char *news = has_news ? news_of_left(pages, left, ended, &role) : NULL;
+    runtime_pages_drop_offer(pages, ended->answer);
     cJSON_Delete(ended->refusal);
-    if (is_told) {
+    if (has_news) {
         spisor_memory_release(pages->news);
         pages->news = news;
         pages->news_role = role;
     }
-    return is_told && news == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    return has_news && news == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
 spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_pages_page *page) {
     runtime_pages_taking taking = page->taking;
     runtime_pages_ended ended;
     spisor_status status;
-    runtime_pages_run_end(page->run, &ended);
+    runtime_pages_end_run(pages, page->run, &ended);
     page->run = NULL;
     drop_question(pages, page);
+    if (runtime_pages_is_written(taking)) {
+        status = taking == RUNTIME_PAGES_TAKING_SAVE ? runtime_pages_settle_save(page, &ended)
+                                                     : runtime_pages_settle_switch(page, taking, &ended);
+        cJSON_Delete(ended.answer);
+        cJSON_Delete(ended.refusal);
+        return status;
+    }
     if (ended.answer == NULL) {
         status = say_failed(page, ended.refusal);
         cJSON_Delete(ended.refusal);
@@ -201,7 +261,7 @@ spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_p
     int is_look = taking == RUNTIME_PAGES_TAKING_LOOK;
     if (was_stopped(ended.answer) || (is_look && page->is_stopping)) {
         status = say_stopped(pages, page, ended.answer);
-        runtime_pages_drop_offer(&pages->place, ended.answer);
+        runtime_pages_drop_offer(pages, ended.answer);
         return status;
     }
     if (is_look) {
@@ -312,11 +372,11 @@ spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const ru
     }
     cJSON *agreed = asked->offer;
     asked->offer = NULL;
-    return wait_for(pages, asked, runtime_pages_install_run(&pages->place, page->plugin, agreed),
-                    RUNTIME_PAGES_TAKING_INSTALL);
+    return runtime_pages_wait_for(pages, asked, runtime_pages_install_run(&pages->place, page->plugin, agreed),
+                                  RUNTIME_PAGES_TAKING_INSTALL);
 }
 
-void runtime_pages_left_take(const runtime_pages_handle *pages, const runtime_pages_page *page) {
+void runtime_pages_left_take(runtime_pages_handle *pages, const runtime_pages_page *page) {
     runtime_pages_page *asked = asked_page(pages, page);
     if (asked != NULL) {
         drop_question(pages, asked);

@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "runtime/pages.h"
 
 #include <string.h>
@@ -9,6 +13,7 @@
 #include "pages/pages.h"
 #include "pages/offer.h"
 #include "pages/paint.h"
+#include "pause.h"
 #include "places.h"
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
@@ -23,6 +28,7 @@
 #define SLASH_CODE "%2F"
 #define PERCENT_CODE "%25"
 #define CODE_LENGTH 3
+#define CLOSING_PAUSE_MILLISECONDS 20
 #define NO_ROOM "It could not be started or its answer read: memory or threads ran out. Close other programs and try again."
 
 /** What a page's name begins with below the prefix, by its runtime_pages_kind; the page of all plugins is the word alone. */
@@ -197,39 +203,57 @@ runtime_pages_page *runtime_pages_open_page(const runtime_pages_handle *pages, r
 }
 
 /** Waits for run and drops what it came to, with what that holds. */
-static void drop_run(const runtime_pages_handle *pages, runtime_pages_run *run) {
+static void drop_run(runtime_pages_handle *pages, runtime_pages_run *run) {
     runtime_pages_ended came_to;
-    runtime_pages_run_end(run, &came_to);
-    runtime_pages_drop_offer(&pages->place, came_to.answer);
+    runtime_pages_end_run(pages, run, &came_to);
+    runtime_pages_drop_offer(pages, came_to.answer);
     cJSON_Delete(came_to.refusal);
 }
 
-/** Has what page waits for stopped where it can be, and waited for later, since the page is gone; 0 when memory runs out. */
-static int leave_run(runtime_pages_handle *pages, runtime_pages_page *page) {
-    runtime_pages_left_run *left;
-    if (page->run == NULL) {
-        return 1;
-    }
-    runtime_pages_run_stop(page->run);
-    left = spisor_memory_allocate(sizeof *left);
+static void free_left_run(runtime_pages_left_run *left) {
+    runtime_pages_settings_free(left->settings);
+    spisor_memory_release(left->plugin);
+    spisor_memory_release(left);
+}
+
+int runtime_pages_keep_run(runtime_pages_handle *pages, runtime_pages_run *run, char *plugin, runtime_pages_taking taking,
+                           runtime_pages_settings *settings) {
+    runtime_pages_left_run *left = spisor_memory_allocate(sizeof *left);
     if (left == NULL) {
-        drop_run(pages, page->run);
-        page->run = NULL;
+        drop_run(pages, run);
+        runtime_pages_settings_free(settings);
+        spisor_memory_release(plugin);
         return 0;
     }
-    left->run = page->run;
-    left->taking = page->taking;
-    left->plugin = page->plugin;
-    page->plugin = NULL;
-    left->next = pages->left_runs;
+    *left = (runtime_pages_left_run){pages->left_runs, plugin, taking, settings, run};
     pages->left_runs = left;
-    page->run = NULL;
     return 1;
 }
 
-static void free_page(const runtime_pages_handle *pages, runtime_pages_page *page) {
+int runtime_pages_is_written(runtime_pages_taking taking) {
+    return taking == RUNTIME_PAGES_TAKING_SWITCH_ON || taking == RUNTIME_PAGES_TAKING_SWITCH_OFF ||
+           taking == RUNTIME_PAGES_TAKING_SAVE;
+}
+
+/** Has what page waits for go on without it, stopped where that may be; 0 when memory runs out. */
+static int leave_run(runtime_pages_handle *pages, runtime_pages_page *page) {
+    int is_saving = page->taking == RUNTIME_PAGES_TAKING_SAVE;
+    if (page->run == NULL) {
+        return 1;
+    }
+    if (!runtime_pages_is_written(page->taking)) {
+        runtime_pages_run_stop(page->run);
+    }
+    int is_kept = runtime_pages_keep_run(pages, page->run, page->plugin, page->taking, is_saving ? page->settings : NULL);
+    page->run = NULL;
+    page->plugin = NULL;
+    page->settings = is_saving ? NULL : page->settings;
+    return is_kept;
+}
+
+static void free_page(runtime_pages_handle *pages, runtime_pages_page *page) {
     runtime_pages_free_action(page->action);
-    runtime_pages_drop_offer(&pages->place, page->offer);
+    runtime_pages_drop_offer(pages, page->offer);
     runtime_pages_settings_free(page->settings);
     spisor_memory_release(page->plugin);
     spisor_memory_release(page->action_id);
@@ -332,11 +356,6 @@ static int read_name(const runtime_pages_handle *pages, const char *name, named_
     return 1;
 }
 
-static void free_left_run(runtime_pages_left_run *left) {
-    spisor_memory_release(left->plugin);
-    spisor_memory_release(left);
-}
-
 /** Waits for every left run and drops what it came to. */
 static void drop_left_runs(runtime_pages_handle *pages) {
     while (pages->left_runs != NULL) {
@@ -359,7 +378,7 @@ static spisor_status end_left_runs(runtime_pages_handle *pages, int *ended) {
             continue;
         }
         *link = left->next;
-        runtime_pages_run_end(left->run, &came_to);
+        runtime_pages_end_run(pages, left->run, &came_to);
         status = runtime_pages_settle_left(pages, left, &came_to);
         free_left_run(left);
         *ended = 1;
@@ -367,9 +386,10 @@ static spisor_status end_left_runs(runtime_pages_handle *pages, int *ended) {
     return status;
 }
 
-/** Has the page read its settings anew, unless that would drop what the user typed. */
+/** Has the page read its settings anew, unless that would drop what the user typed or a run is at them. */
 static void forget_settings(runtime_pages_page *page) {
-    if (page->settings != NULL && !runtime_pages_settings_are_edited(page->settings)) {
+    if (page->settings != NULL && page->taking != RUNTIME_PAGES_TAKING_SAVE &&
+        !runtime_pages_settings_are_edited(page->settings)) {
         runtime_pages_settings_free(page->settings);
         page->settings = NULL;
     }
@@ -383,7 +403,11 @@ static spisor_status read_anew(runtime_pages_handle *pages) {
     return runtime_pages_read_session(pages);
 }
 
-/** Takes in every run that ended and reads anew where one did. */
+/**
+ * Takes in every run that ended and reads anew where one did.
+ *
+ * @implNote A save that ended reads nothing anew, as one that did not have to wait: the page still tells what was saved.
+ */
 static spisor_status settle_runs(runtime_pages_handle *pages) {
     int ended = 0;
     runtime_pages_page *page;
@@ -395,12 +419,13 @@ static spisor_status settle_runs(runtime_pages_handle *pages) {
         if (page->run == NULL || !runtime_pages_run_is_over(page->run)) {
             continue;
         }
+        int is_save = page->taking == RUNTIME_PAGES_TAKING_SAVE;
         spisor_status status = page->kind == RUNTIME_PAGES_ACTION ? runtime_pages_settle_action(page)
                                                                   : runtime_pages_settle_taking(pages, page);
         if (status != SPISOR_OK) {
             return status;
         }
-        ended = 1;
+        ended = ended || !is_save;
     }
     return ended ? read_anew(pages) : SPISOR_OK;
 }
@@ -422,7 +447,7 @@ static spisor_status tell_page(runtime_pages_handle *pages, runtime_pages_page *
     }
 }
 
-/** Has page say what came of an install whose page was left. */
+/** Has page say what came of a run whose page was left. */
 static void hand_news(runtime_pages_handle *pages, runtime_pages_page *page) {
     if (pages->news != NULL) {
         runtime_pages_say(page, pages->news, pages->news_role);
@@ -548,22 +573,43 @@ static spisor_status check_argument(const runtime_pages_open_argument *argument,
     return runtime_check_host_id(refusal, argument->host_id, HEADER);
 }
 
+static int is_writing(const runtime_pages_handle *pages) {
+    const runtime_pages_left_run *left = pages->left_runs;
+    while (left != NULL && (!runtime_pages_is_written(left->taking) || runtime_pages_run_is_over(left->run))) {
+        left = left->next;
+    }
+    return left != NULL;
+}
+
+/** Gives what is written to the settings until closing is over, and stops it then. */
+static void finish_writing(runtime_pages_handle *pages) {
+    while (is_writing(pages) && runtime_may_wait(pages->closing)) {
+        runtime_pause_milliseconds(CLOSING_PAUSE_MILLISECONDS);
+    }
+    for (runtime_pages_left_run *left = pages->left_runs; left != NULL; left = left->next) {
+        runtime_pages_run_stop(left->run);
+    }
+}
+
 static void close_pages(void *context, runtime_pages_handle *pages) {
     (void)context;
     if (pages == NULL) {
         return;
     }
     const runtime_lock_wait closing = runtime_wait_for_locks(NULL);
-    pages->place.closing = &closing;
+    pages->closing = &closing;
     for (runtime_pages_page *page = pages->pages; page != NULL; page = page->next) {
-        if (page->run != NULL) {
+        if (page->run != NULL && !runtime_pages_is_written(page->taking)) {
             runtime_pages_run_stop(page->run);
         }
     }
     while (pages->pages != NULL) {
         leave_page(pages, pages->pages);
     }
+    finish_writing(pages);
     drop_left_runs(pages);
+    runtime_pages_take_back_owed(pages);
+    cJSON_Delete(pages->owed);
     forget_session(pages);
     spisor_memory_release(pages->news);
     cJSON_Delete(pages->environment);
@@ -586,7 +632,8 @@ static spisor_status take_argument(runtime_pages_handle *pages, const runtime_pa
     memcpy(&pages->writer, argument->writer, writer_size);
     pages->prefix = spisor_copy_text(argument->prefix);
     pages->host_id = spisor_copy_text(argument->host_id);
-    if (pages->prefix == NULL || pages->host_id == NULL ||
+    pages->owed = cJSON_CreateArray();
+    if (pages->prefix == NULL || pages->host_id == NULL || pages->owed == NULL ||
         runtime_environment_json(argument->environment, argument->environment_count, &pages->environment) != SPISOR_OK) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -594,7 +641,7 @@ static spisor_status take_argument(runtime_pages_handle *pages, const runtime_pa
     if (pages->places == NULL) {
         return runtime_refuse_json(refusal, refused);
     }
-    pages->place = (runtime_pages_run_place){pages->environment, pages->places, pages->host_id, &pages->writer, NULL};
+    pages->place = (runtime_pages_run_place){pages->environment, pages->places, pages->host_id, &pages->writer};
     fill_program(pages);
     return SPISOR_OK;
 }

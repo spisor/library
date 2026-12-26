@@ -540,6 +540,86 @@ static void closing_waits_once_for_all_it_takes_back(void) {
     finish_pages_world();
 }
 
+static spisor_lock *hold_the_markers(void) {
+    spisor_lock *held = NULL;
+    char *path = runtime_joined(cache, ".markers.lock");
+    CHECK(spisor_lock_file(path, &held) == SPISOR_OK);
+    spisor_memory_release(path);
+    return held;
+}
+
+static void say_no(page_book *book) {
+    choose_at_once(book, "no");
+}
+
+static void leave_the_question(page_book *book) {
+    double started = runtime_now_milliseconds();
+    book_escape(book);
+    expect_within(started, ANSWERED_WITHIN_MILLISECONDS, "leaving the question");
+}
+
+static void a_no_holds_nobody_up(const char *label, void (*refuse)(page_book *book)) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, label);
+    spisor_lock *held = hold_the_markers();
+    refuse(book);
+    book_expect(book, "status What was begun before is coming to its end...\n");
+    CHECK(exists_in(cache, "bundles/" OFFERED "/1.2.0/plugin.json"));
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "row Install and switch on\n");
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
+    close_world(&world);
+}
+
+/** Has the user say no while the cache is held for good, so that what was fetched stays. */
+static void say_no_in_vain(pages_world *world, const char *label) {
+    ask_about_the_offered(world, label);
+    spisor_lock *held = hold_the_markers();
+    say_no(&world->book);
+    book_wait(&world->book);
+    book_expect(&world->book, "row Install and switch on\n");
+    CHECK(exists_in(cache, "bundles/" OFFERED "/1.2.0/plugin.json"));
+    spisor_unlock(held);
+}
+
+static void a_second_no_takes_back_what_the_first_could_not(void) {
+    static pages_world world;
+    say_no_in_vain(&world, "take-second-no");
+    book_choose(&world.book, "install");
+    book_wait(&world.book);
+    say_no(&world.book);
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
+    close_world(&world);
+}
+
+static void closing_takes_back_what_a_no_could_not(void) {
+    static pages_world world;
+    say_no_in_vain(&world, "take-close-owed");
+    close_pages_of(&world);
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
+    finish_pages_world();
+}
+
+/** What a yes that came to nothing left unmarked, since the cache was held then, goes with the next no. */
+static void what_a_refused_install_could_not_take_back_goes_later(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-refused-owed");
+    spisor_lock *held = hold_the_markers();
+    book_choose(book, "yes");
+    book_wait(book);
+    book_expect(book, "the cache is locked by another program");
+    CHECK(exists_in(cache, "bundles/" OFFERED "/1.2.0/plugin.json"));
+    spisor_unlock(held);
+    book_choose(book, "install");
+    book_wait(book);
+    say_no(book);
+    CHECK(!is_there_a_folder(cache, "bundles/" OFFERED));
+    close_world(&world);
+}
+
 static void leaving_the_page_ends_the_wait_for_a_lock(void) {
     static pages_world world;
     page_book *book = &world.book;
@@ -688,8 +768,10 @@ static void switches_on_once_the_settings_are_let_go(const char *label, int is_o
     hold.is_overtaken = is_overtaken;
     hold.held = hold_the_settings();
     CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
-    book_choose(book, "yes");
+    choose_at_once(book, "yes");
+    book_expect(book, "status Switching it on...\n");
     runtime_thread_join(&hold.thread);
+    book_wait(book);
     book_expect(book, says);
     CHECK(is_enabled(DETECTED) == !is_overtaken);
     close_world(&world);
@@ -702,12 +784,92 @@ static void switches_nothing_on_while_the_settings_are_held(void) {
     book_choose(book, "switch-on");
     spisor_lock *held = hold_the_settings();
     double started = runtime_now_milliseconds();
-    book_choose(book, "yes");
+    choose_at_once(book, "yes");
+    book_wait(book);
     expect_within(started, GIVEN_UP_WITHIN_MILLISECONDS, "giving up");
     book_expect(book, "is locked by another program");
     book_expect(book, "row Switch on\n");
     CHECK(!is_enabled(DETECTED));
     spisor_unlock(held);
+    close_world(&world);
+}
+
+/** The world where a yes to switching on waits for the settings, which the test holds. */
+static spisor_lock *have_a_switch_wait(pages_world *world, const char *label) {
+    open_a_plugin_that_is_off(world, label, "1.1.0");
+    book_choose(&world->book, "switch-on");
+    spisor_lock *held = hold_the_settings();
+    choose_at_once(&world->book, "yes");
+    return held;
+}
+
+static void a_switch_that_waits_is_stopped_on_its_page(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = have_a_switch_wait(&world, "take-on-stopped");
+    double started = runtime_now_milliseconds();
+    book_choose(book, "stop");
+    book_wait(book);
+    expect_within(started, STOPPED_WITHIN_MILLISECONDS, "stopping");
+    book_expect(book, "status Stopped. It stays as it was.\n");
+    book_expect(book, "row Switch on\n");
+    spisor_unlock(held);
+    CHECK(!is_enabled(DETECTED));
+    close_world(&world);
+}
+
+static void a_switch_goes_on_when_its_page_is_left(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = have_a_switch_wait(&world, "take-on-left");
+    book_escape(book);
+    book_open(book, PLUGINS_PAGE);
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status idle is on.\n");
+    CHECK(is_enabled(DETECTED));
+    close_world(&world);
+}
+
+static void a_switch_whose_page_was_left_says_why_it_failed(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    spisor_lock *held = have_a_switch_wait(&world, "take-on-left-held");
+    book_escape(book);
+    book_open(book, PLUGINS_PAGE);
+    book_wait(book);
+    book_expect(book, "status idle could not be switched on: the settings folder is locked by another program");
+    spisor_unlock(held);
+    close_world(&world);
+}
+
+static void closing_gives_a_switch_its_time(void) {
+    static pages_world world;
+    short_hold hold;
+    hold.is_overtaken = 0;
+    hold.held = have_a_switch_wait(&world, "take-on-close");
+    CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
+    close_pages_of(&world);
+    runtime_thread_join(&hold.thread);
+    CHECK(is_enabled(DETECTED));
+    finish_pages_world();
+}
+
+static void switches_off_beside_the_page(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    open_a_plugin_that_is_off(&world, "take-off-held", "1.1.0");
+    book_choose(book, "switch-on");
+    book_choose(book, "yes");
+    book_expect(book, "status It is on.\n");
+    book_choose(book, "switch-off");
+    spisor_lock *held = hold_the_settings();
+    choose_at_once(book, "yes");
+    book_expect(book, "status Switching it off...\n");
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status It is off.\n");
+    CHECK(!is_enabled(DETECTED));
     close_world(&world);
 }
 
@@ -858,6 +1020,11 @@ int main(int count, char **arguments) {
     closing_does_not_wait_for_a_lock("take-close-settings", hold_the_settings);
     closing_does_not_wait_for_a_lock("take-close-registry", hold_the_registry);
     closing_waits_once_for_all_it_takes_back();
+    a_no_holds_nobody_up("take-no-held", say_no);
+    a_no_holds_nobody_up("take-escape-held", leave_the_question);
+    a_second_no_takes_back_what_the_first_could_not();
+    closing_takes_back_what_a_no_could_not();
+    what_a_refused_install_could_not_take_back_goes_later();
     leaving_the_page_ends_the_wait_for_a_lock();
     gives_up_on_a_lock_that_is_not_let_go();
     switches_nothing_on_when_a_newer_version_came_during_the_wait();
@@ -867,6 +1034,11 @@ int main(int count, char **arguments) {
     switches_on_once_the_settings_are_let_go("take-on-waited", 0, "status It is on.\n");
     switches_on_once_the_settings_are_let_go("take-on-overtaken", 1, "status another version of idle would run by now");
     switches_nothing_on_while_the_settings_are_held();
+    a_switch_that_waits_is_stopped_on_its_page();
+    a_switch_goes_on_when_its_page_is_left();
+    a_switch_whose_page_was_left_says_why_it_failed();
+    closing_gives_a_switch_its_time();
+    switches_off_beside_the_page();
     a_begun_switch_over_is_finished_and_not_begun_twice();
     a_failure_is_told_on_whichever_page_is_seen();
     closing_finishes_a_begun_switch_over();

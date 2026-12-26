@@ -10,8 +10,6 @@ typedef struct runtime_pages_run_place {
     const cJSON *places;
     const char *host_id;
     const terminal_writer *writer;
-    /** How long closing the pages may still wait for locks, NULL while they are open; for the thread that closes them alone. */
-    const runtime_lock_wait *closing;
 } runtime_pages_run_place;
 
 /**

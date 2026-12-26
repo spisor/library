@@ -975,16 +975,28 @@ given and a prefix to `open`, and passes every page whose name begins with the p
   is finished, for that is short. Until it has ended its page offers no second one, and what came of it is told on whichever
   page is seen next. When the settings have the plugin on and the agreed version was whole before the stop, it runs from the
   next start, and the page says so.
-- **Nothing waits for another program without a limit.** An install takes the lock of the registry and that of the settings
-  before it changes anything, and looks at what was agreed to under them, so it is in use and on, or neither. A lock that is
-  not let go for five seconds refuses the install, the switch or the setting that needs it, and the page names the program
-  that holds it and its process, where that one noted itself in the lock's file with the time it started, as every program
-  built on this library does, and tells nobody to close the program they are in. A stop ends the wait at once, and `close`
-  waits those five seconds at most, for all it has to clear away together.
+- **Nothing waits for another program without a limit, and no page waits at all.** What a page writes, a switch, a save or the
+  taking back of what was fetched, it tries at once. Where another program holds the lock a run goes on trying beside the
+  page, which says so. Leaving the page does not stop a switch or a save, since the user said to do it; what came of it is told
+  on whichever page is seen next.
+- **A lock is waited for five seconds.** One that is not let go by then refuses the install, the switch, the action or the
+  setting that needs it, each field of a save having the time for itself. The page names the program that holds it and its
+  process, where that one noted itself in the lock's file with the time it started, as every program built on this library
+  does; a note whose process is not running any more is no name. Where the program itself holds it, it says so, and tells
+  nobody to close it. A stop ends the wait at once.
+- **An install takes the lock of the registry and that of the settings before it changes anything**, and looks at what was
+  agreed to under them, so no lock leaves it half done. Settings that then cannot be written leave the plugin in use but not
+  on, and the page says why.
+- **What is taken back has five seconds of its own**, which no stop ends. The files of a no that another program kept in the
+  cache go with the next no to that version or with `close`, else with a sweep. The right an action was given for its run, which
+  could not be taken out of the settings after it, is told with the setting it stands in.
+- **`close` waits five seconds at most** for all it still writes and takes back together. A save or a switch that waits longer
+  is given up.
 - A plugin's page goes by the name the catalog lists it under, and its settings by the id its manifest says.
 - `<prefix>plugin/<id>` opens for a plugin that is off or on offer too, so a program can send its user there and has its own
   page told again after.
-- `close` stops every action and everything that still loads, and waits for each to end.
+- `close` stops every action and everything that still loads, and waits for each to end. An action that was stopped has the
+  five seconds to take back what it was given.
 
 ### The places
 

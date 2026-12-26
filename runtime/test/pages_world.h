@@ -23,6 +23,8 @@
 #define AGREE_PAGE(action) PREFIX "agree/" PLUGIN "/" action
 #define KEY "sesame-open-now"
 #define PATIENCE_MILLISECONDS 20000.0
+/** Far below the five seconds a lock is waited for, so that a page that took longer waited for one. */
+#define ANSWERED_WITHIN_MILLISECONDS 2500.0
 
 #define PAGES_SETTINGS                                                                             \
     "\"config\":{\"defaults\":{\"depth\":2}},\"settings\":{"                                       \
@@ -54,6 +56,13 @@
     "\"remove-place\":{" CHILD_CALL ",\"item\":\"name\",\"confirm\":\"Remove it?\",\"tone\":\"danger\","  \
     "\"inputs\":{\"name\":{\"type\":\"text\"}},"                                                  \
     "\"setting\":{\"key\":\"places\",\"remove\":{\"id\":\"name\"}}}}"
+
+/** Chooses row, expecting that the page answers without waiting for anybody. */
+static inline void choose_at_once(page_book *book, const char *row) {
+    double started = runtime_now_milliseconds();
+    book_choose(book, row);
+    CHECK(runtime_now_milliseconds() - started < ANSWERED_WITHIN_MILLISECONDS);
+}
 
 typedef struct pages_world {
     page_book book;

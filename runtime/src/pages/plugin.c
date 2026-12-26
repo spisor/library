@@ -175,19 +175,38 @@ static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runti
     return SPISOR_OK;
 }
 
+/** Whether page has settings that no run is at. */
+static int has_free_settings(const runtime_pages_page *page) {
+    return page->settings != NULL && page->taking != RUNTIME_PAGES_TAKING_SAVE;
+}
+
+static const char *doing(runtime_pages_taking taking) {
+    switch (taking) {
+    case RUNTIME_PAGES_TAKING_INSTALL:
+        return "Installing...";
+    case RUNTIME_PAGES_TAKING_SWITCH_ON:
+        return "Switching it on...";
+    case RUNTIME_PAGES_TAKING_SWITCH_OFF:
+        return "Switching it off...";
+    case RUNTIME_PAGES_TAKING_SAVE:
+        return "Saving...";
+    default:
+        return "Fetching it to see what it wants to access...";
+    }
+}
+
 static void tell_loading(const terminal_writer *writer, const runtime_pages_page *page) {
-    int installs = page->taking == RUNTIME_PAGES_TAKING_INSTALL;
-    const char *status = page->is_stopping ? "Stopping..."
-                         : installs        ? "Installing..."
-                                           : "Fetching it to see what it wants to access...";
-    writer->status(writer->context, status, TERMINAL_ROLE_ACCENT_TEXT);
-    runtime_pages_paint_text(writer, installs ? "Leaving this page stops it, unless it is all but done."
-                                              : "Leaving this page stops it.",
-                             TERMINAL_ROLE_TEXT_MUTED);
+    const char *leaving = runtime_pages_is_written(page->taking)
+                              ? "Another program is writing the settings. Leaving this page does not stop it."
+                          : page->taking == RUNTIME_PAGES_TAKING_INSTALL
+                              ? "Leaving this page stops it, unless it is all but done."
+                              : "Leaving this page stops it.";
+    writer->status(writer->context, page->is_stopping ? "Stopping..." : doing(page->taking), TERMINAL_ROLE_ACCENT_TEXT);
+    runtime_pages_paint_text(writer, leaving, TERMINAL_ROLE_TEXT_MUTED);
     runtime_pages_paint_choice(writer, STOP_ID, "Stop", "stop");
 }
 
-/** Tells a plugin that is about to be on; 0 for one that is not. */
+/** Tells a plugin that something is done with; 0 for one that is only shown. */
 static int tell_taking(const runtime_pages_handle *pages, const runtime_pages_page *page) {
     const terminal_writer *writer = &pages->writer;
     if (page->taking == RUNTIME_PAGES_TAKING_NOTHING && runtime_pages_is_still_taking(pages, page->plugin)) {
@@ -229,58 +248,132 @@ static int add_refused_names(char **said, const runtime_pages_settings *settings
     return runtime_append_text(said, "%s", ". Everything else is saved.");
 }
 
-static spisor_status save(runtime_pages_page *page) {
-    runtime_pages_saved saved;
+/** What a save came to, freed, *role with it; NULL when memory runs out. */
+static char *words_of_save(const runtime_pages_settings *settings, const runtime_pages_saved *saved, uint32_t *role) {
     char *said = NULL;
-    spisor_status status = runtime_pages_settings_save(page->settings, &saved);
-    if (status != SPISOR_OK) {
-        return status;
+    *role = saved->refused == 0 ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT;
+    if (saved->refused == 0) {
+        return spisor_copy_text(saved->saved == 0 ? "Nothing was changed." : "Saved.");
     }
-    if (saved.refused == 0) {
-        said = spisor_copy_text(saved.saved == 0 ? "Nothing was changed." : "Saved.");
-    } else if (!add_refused_names(&said, page->settings)) {
+    if (!add_refused_names(&said, settings)) {
         spisor_memory_release(said);
-        said = NULL;
+        return NULL;
     }
-    uint32_t role = saved.refused == 0 ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT;
+    return said;
+}
+
+static spisor_status say_saved(runtime_pages_page *page, const runtime_pages_saved *saved) {
+    uint32_t role = 0;
+    char *said = words_of_save(page->settings, saved, &role);
     return runtime_pages_say(page, said, role) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
-/** {<plugin>: {enabled}}, what the settings' plugins are merged with. */
-static cJSON *choice_of(const char *plugin, int is_on) {
-    cJSON *choices = cJSON_CreateObject();
-    cJSON *choice = cJSON_AddObjectToObject(choices, plugin);
-    if (choice == NULL || cJSON_AddBoolToObject(choice, "enabled", is_on) == NULL) {
-        cJSON_Delete(choices);
-        return NULL;
+static spisor_status save(runtime_pages_handle *pages, runtime_pages_page *page) {
+    runtime_pages_saved saved;
+    int was_held = 0;
+    spisor_status status = runtime_pages_settings_save(page->settings, &was_held, &saved);
+    if (status == SPISOR_OK && was_held) {
+        return runtime_pages_wait_for(pages, page, runtime_pages_save_run(&pages->place, page->settings),
+                                      RUNTIME_PAGES_TAKING_SAVE);
     }
-    return choices;
+    return status == SPISOR_OK ? say_saved(page, &saved) : status;
 }
 
-/** @implNote Merged below `plugins` and not set at a dotted key, since a plugin's id may hold a dot. */
+static size_t count_in(const cJSON *answer, const char *name) {
+    return (size_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(answer, name));
+}
+
+static runtime_pages_saved saved_of(const cJSON *answer) {
+    runtime_pages_saved saved = {count_in(answer, "saved"), count_in(answer, "refused")};
+    return saved;
+}
+
+spisor_status runtime_pages_settle_save(runtime_pages_page *page, const runtime_pages_ended *ended) {
+    if (ended->answer == NULL) {
+        return runtime_pages_say_refusal(page, NULL);
+    }
+    const runtime_pages_saved saved = saved_of(ended->answer);
+    return say_saved(page, &saved);
+}
+
+char *runtime_pages_news_of_save(const char *name, const runtime_pages_settings *settings,
+                                 const runtime_pages_ended *ended, uint32_t *role) {
+    const char *whole[] = {"The settings of ", name, " are saved."};
+    *role = TERMINAL_ROLE_DANGER_TEXT;
+    if (ended->answer == NULL) {
+        const char *failed[] = {"The settings of ", name, " are not all saved: " RUNTIME_PAGES_NO_ROOM};
+        return spisor_joined_text(failed, 3);
+    }
+    const runtime_pages_saved saved = saved_of(ended->answer);
+    char *words = words_of_save(settings, &saved, role);
+    const char *parts[] = {"The settings of ", name, ": ", words};
+    char *news = words == NULL ? NULL : saved.refused == 0 ? spisor_joined_text(whole, 3) : spisor_joined_text(parts, 4);
+    spisor_memory_release(words);
+    return news;
+}
+
+/** Says that the plugin of page is on or off now, for which it reads its settings anew. */
+static spisor_status say_switched(runtime_pages_page *page, int is_on) {
+    runtime_pages_settings_free(page->settings);
+    page->settings = NULL;
+    return runtime_pages_say(page, spisor_copy_text(is_on ? "It is on." : "It is off."), TERMINAL_ROLE_SUCCESS_TEXT)
+               ? SPISOR_OK
+               : SPISOR_OUT_OF_MEMORY;
+}
+
 spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on,
-                                          const runtime_config_condition *condition) {
-    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
-    const runtime_config_terms terms = {condition, &wait, 0};
-    cJSON *choices = choice_of(page->plugin, is_on);
+                                          const cJSON *agreed) {
+    const runtime_pages_switching switching = {runtime_json_text(pages->session, "home"), page->plugin, is_on, agreed};
+    int was_held = 0;
+    const runtime_lock_wait at_once = runtime_wait_for_no_lock(&was_held);
     cJSON *refusal = NULL;
-    if (choices == NULL) {
-        return SPISOR_OUT_OF_MEMORY;
+    spisor_status status;
+    if (runtime_pages_switch_over(&pages->place, &switching, &at_once, &refusal)) {
+        status = say_switched(page, is_on);
+        return status == SPISOR_OK ? runtime_pages_read_session(pages) : status;
     }
-    int is_switched = runtime_merge_ecosystem_setting(runtime_json_text(pages->session, "home"),
-                                                      runtime_json_text(pages->places, "portable"), "plugins", choices,
-                                                      RUNTIME_SETTINGS_LAYER_APPLICATION, &terms, &refusal);
-    cJSON_Delete(choices);
-    char *said = is_switched ? spisor_copy_text(is_on ? "It is on." : "It is off.") : runtime_pages_words_of(refusal);
+    if (was_held) {
+        status = runtime_pages_wait_for(pages, page, runtime_pages_switch_run(&pages->place, &switching),
+                                        is_on ? RUNTIME_PAGES_TAKING_SWITCH_ON : RUNTIME_PAGES_TAKING_SWITCH_OFF);
+    } else {
+        status = refusal == NULL ? SPISOR_OUT_OF_MEMORY : runtime_pages_say_refusal(page, refusal);
+    }
     cJSON_Delete(refusal);
-    if (!runtime_pages_say(page, said, is_switched ? TERMINAL_ROLE_SUCCESS_TEXT : TERMINAL_ROLE_DANGER_TEXT)) {
-        return SPISOR_OUT_OF_MEMORY;
+    return status;
+}
+
+static int was_stopped(const runtime_pages_ended *ended) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ended->answer, "cancelled"));
+}
+
+spisor_status runtime_pages_settle_switch(runtime_pages_page *page, runtime_pages_taking taking,
+                                          const runtime_pages_ended *ended) {
+    if (ended->answer == NULL) {
+        return runtime_pages_say_refusal(page, ended->refusal);
     }
-    if (is_switched) {
-        runtime_pages_settings_free(page->settings);
-        page->settings = NULL;
+    if (!was_stopped(ended)) {
+        return say_switched(page, taking == RUNTIME_PAGES_TAKING_SWITCH_ON);
     }
-    return is_switched ? runtime_pages_read_session(pages) : SPISOR_OK;
+    return runtime_pages_say(page, spisor_copy_text("Stopped. It stays as it was."), TERMINAL_ROLE_WARNING_TEXT)
+               ? SPISOR_OK
+               : SPISOR_OUT_OF_MEMORY;
+}
+
+char *runtime_pages_news_of_switch(const char *name, runtime_pages_taking taking, const runtime_pages_ended *ended,
+                                   uint32_t *role) {
+    const char *state = taking == RUNTIME_PAGES_TAKING_SWITCH_ON ? "on" : "off";
+    const char *switched[] = {name, " is ", state, "."};
+    const char *stopped[] = {name, " was not switched ", state, ": it was stopped."};
+    if (ended->answer != NULL) {
+        *role = was_stopped(ended) ? TERMINAL_ROLE_WARNING_TEXT : TERMINAL_ROLE_SUCCESS_TEXT;
+        return spisor_joined_text(was_stopped(ended) ? stopped : switched, 4);
+    }
+    char *reason = ended->refusal == NULL ? spisor_copy_text(RUNTIME_PAGES_NO_ROOM) : runtime_pages_words_of(ended->refusal);
+    const char *failed[] = {name, " could not be switched ", state, ": ", reason};
+    char *news = reason == NULL ? NULL : spisor_joined_text(failed, 5);
+    *role = TERMINAL_ROLE_DANGER_TEXT;
+    spisor_memory_release(reason);
+    return news;
 }
 
 spisor_status runtime_pages_chosen_on_plugin(runtime_pages_handle *pages, runtime_pages_page *page, const char *row) {
@@ -294,7 +387,7 @@ spisor_status runtime_pages_chosen_on_plugin(runtime_pages_handle *pages, runtim
         return SPISOR_OK;
     }
     if (strcmp(row, SAVE_ID) == 0 && page->settings != NULL) {
-        return save(page);
+        return save(pages, page);
     }
     if (key != NULL && page->settings != NULL) {
         runtime_pages_field *field = runtime_pages_settings_field(page->settings, key);
@@ -312,7 +405,7 @@ spisor_status runtime_pages_chosen_on_plugin(runtime_pages_handle *pages, runtim
 spisor_status runtime_pages_filled_on_plugin(runtime_pages_page *page, const char *field, const char *value) {
     const char *key = runtime_pages_id_after(field, FIELD_ID);
     runtime_pages_field *filled =
-        key == NULL || page->settings == NULL ? NULL : runtime_pages_settings_field(page->settings, key);
+        key == NULL || !has_free_settings(page) ? NULL : runtime_pages_settings_field(page->settings, key);
     spisor_memory_release(page->said);
     page->said = NULL;
     return filled == NULL || runtime_pages_settings_type(filled, value) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
@@ -329,7 +422,7 @@ spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runti
     writer->text(writer->context, question, TERMINAL_ROLE_TEXT);
     writer->text(writer->context, "What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED);
     const runtime_pages_page *below = runtime_pages_open_page(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
-    if (below != NULL && below->settings != NULL && runtime_pages_settings_are_edited(below->settings)) {
+    if (below != NULL && has_free_settings(below) && runtime_pages_settings_are_edited(below->settings)) {
         writer->text(writer->context, "What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT);
     }
     runtime_pages_paint_choice(writer, NO_ID, "No, leave it on", "leave it on");
@@ -348,5 +441,10 @@ spisor_status runtime_pages_chosen_on_switch(runtime_pages_handle *pages, const 
         return SPISOR_OK;
     }
     runtime_pages_page *below = runtime_pages_page_of(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
-    return below == NULL ? SPISOR_OUT_OF_MEMORY : runtime_pages_switch_plugin(pages, below, 0, NULL);
+    if (below == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    return below->run != NULL || runtime_pages_is_still_taking(pages, page->plugin)
+               ? SPISOR_OK
+               : runtime_pages_switch_plugin(pages, below, 0, NULL);
 }

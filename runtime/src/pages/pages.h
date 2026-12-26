@@ -6,6 +6,7 @@
 #include "pages/action_form.h"
 #include "pages/action_run.h"
 #include "pages/settings_form.h"
+#include "pages/settings_run.h"
 #include "runtime/pages.h"
 #include "spisor/status.h"
 
@@ -38,14 +39,20 @@ typedef enum runtime_pages_stage {
     RUNTIME_PAGES_DONE
 } runtime_pages_stage;
 
-/** How far a plugin that is off or only on offer is on its way to be on. */
+/** What a plugin's page is about: how far a plugin is on its way to be on, or what is written to the settings. */
 typedef enum runtime_pages_taking {
     RUNTIME_PAGES_TAKING_NOTHING = 0,
     /** It is fetched, to tell what it wants to access. */
     RUNTIME_PAGES_TAKING_LOOK,
     /** The question of the page above it is open. */
     RUNTIME_PAGES_TAKING_ASK,
-    RUNTIME_PAGES_TAKING_INSTALL
+    RUNTIME_PAGES_TAKING_INSTALL,
+    /** What was fetched for a question answered with no is taken back, which no page waits for. */
+    RUNTIME_PAGES_TAKING_BACK,
+    RUNTIME_PAGES_TAKING_SWITCH_ON,
+    RUNTIME_PAGES_TAKING_SWITCH_OFF,
+    /** The settings of the page are saved, and are its run's until that ended. */
+    RUNTIME_PAGES_TAKING_SAVE
 } runtime_pages_taking;
 
 /**
@@ -90,13 +97,14 @@ typedef struct runtime_pages_page {
 } runtime_pages_page;
 
 /**
- * A run whose page was left, waited for once it is over. `taking` says what it does for `plugin` to be on, NOTHING for an
- * action's.
+ * A run no page waits for, taken in once it is over. `taking` says what it does for `plugin`, NOTHING for an action's.
+ * `settings` are those one of SAVE writes, NULL for any other.
  */
 typedef struct runtime_pages_left_run {
     struct runtime_pages_left_run *next;
     char *plugin;
     runtime_pages_taking taking;
+    runtime_pages_settings *settings;
     runtime_pages_run *run;
 } runtime_pages_left_run;
 
@@ -115,10 +123,16 @@ struct runtime_pages_handle {
     char *doubt;
     runtime_pages_page *pages;
     runtime_pages_left_run *left_runs;
-    /** What came of an install whose page was left, for the next page that is seen; NULL for nothing. */
+    /** The offers whose files could not be taken back, since another program held the cache. */
+    cJSON *owed;
+    /** How long closing the pages may still wait for locks, NULL while they are open. */
+    const runtime_lock_wait *closing;
+    /** What came of a run whose page was left, for the next page that is seen; NULL for nothing. */
     char *news;
     uint32_t news_role;
 };
+
+#define RUNTIME_PAGES_NO_ROOM "not enough memory was free"
 
 /** The words of a refusal and what to do, freed; NULL when memory runs out. */
 char *runtime_pages_words_of(const cJSON *refusal);
@@ -174,9 +188,47 @@ spisor_status runtime_pages_filled_on_plugin(runtime_pages_page *page, const cha
 spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runtime_pages_page *page);
 spisor_status runtime_pages_chosen_on_switch(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row);
 
-/** Switches the plugin of page on or off for this host if condition, NULL for none, holds, and says what came of it. */
+/**
+ * Switches the plugin of page on or off for this host and says what came of it, or has the page wait while another program
+ * holds the settings. `agreed` as in runtime_pages_switching.
+ */
 spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on,
-                                          const runtime_config_condition *condition);
+                                          const cJSON *agreed);
+/** Takes in what a switch or a save of page came to. */
+spisor_status runtime_pages_settle_switch(runtime_pages_page *page, runtime_pages_taking taking,
+                                          const runtime_pages_ended *ended);
+spisor_status runtime_pages_settle_save(runtime_pages_page *page, const runtime_pages_ended *ended);
+/** What is told of a switch or a save whose page was left, *role with it; NULL when memory runs out. */
+char *runtime_pages_news_of_switch(const char *name, runtime_pages_taking taking, const runtime_pages_ended *ended,
+                                   uint32_t *role);
+char *runtime_pages_news_of_save(const char *name, const runtime_pages_settings *settings,
+                                 const runtime_pages_ended *ended, uint32_t *role);
+
+/* Runs. */
+
+/** Whether what taking names is written to the settings, which goes on when its page is left: the user said to do it. */
+int runtime_pages_is_written(runtime_pages_taking taking);
+
+/** Has page wait for run, or say that it could not be started. */
+spisor_status runtime_pages_wait_for(runtime_pages_handle *pages, runtime_pages_page *page, runtime_pages_run *run,
+                                     runtime_pages_taking taking);
+
+/** Takes over a run no page waits for, with its plugin, freed, and settings; 0, having waited for it, when memory runs out. */
+int runtime_pages_keep_run(runtime_pages_handle *pages, runtime_pages_run *run, char *plugin, runtime_pages_taking taking,
+                           runtime_pages_settings *settings);
+
+/** runtime_pages_run_end, keeping what the run could not take back as owed. */
+void runtime_pages_end_run(runtime_pages_handle *pages, runtime_pages_run *run, runtime_pages_ended *ended);
+
+/**
+ * Frees the offer, or what a run answered instead of one, and takes back what was fetched for it and is not marked, with what
+ * is owed of the same version. Where another program holds the cache a run does that, or, when the pages are closed, this
+ * waits. NULL does nothing.
+ */
+void runtime_pages_drop_offer(runtime_pages_handle *pages, cJSON *offer);
+
+/** Takes back what is owed, waiting as closing says; what cannot be taken back is a sweep's. */
+void runtime_pages_take_back_owed(runtime_pages_handle *pages);
 
 /** The way of a plugin that is off or only on offer to be on: what it wants to access is asked first. */
 spisor_status runtime_pages_take(runtime_pages_handle *pages, runtime_pages_page *page);
@@ -190,7 +242,7 @@ spisor_status runtime_pages_settle_left(runtime_pages_handle *pages, const runti
 spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime_pages_page *page);
 spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row);
 /** The question was left: without a yes the plugin stays as it is. */
-void runtime_pages_left_take(const runtime_pages_handle *pages, const runtime_pages_page *page);
+void runtime_pages_left_take(runtime_pages_handle *pages, const runtime_pages_page *page);
 
 /** The page of one action, and the question before it runs. */
 spisor_status runtime_pages_choose_action(runtime_pages_handle *pages, const char *plugin, const char *action);

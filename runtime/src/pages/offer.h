@@ -8,7 +8,7 @@
  * What the user is asked about before a plugin is on, an offer: {version, content, access, hold?, stored?}, the version
  * that would run, what tells its files from any other, active_set.h's, and what its manifest says it wants to access. One
  * fetched for the question has `hold`, the record that keeps a sweep away from it, and `stored`, what cache_install.h stored
- * of it, which nothing runs before it is marked. Freed with runtime_pages_drop_offer.
+ * of it, which nothing runs before it is marked. Freed with runtime_pages_free_offer.
  */
 
 /**
@@ -22,10 +22,23 @@ int runtime_pages_installed_offer(const runtime_pages_run_place *place, const ch
 int runtime_pages_is_agreed(const cJSON *offer, const cJSON *agreed, const char *plugin, cJSON **refusal);
 
 /**
- * Frees the offer, or what a run answered instead of one, lets a sweep have what it held and removes what was fetched for it
- * and is not marked. NULL does nothing. For the thread of the pages alone.
+ * Frees the offer, or what a run answered instead of one, and lets a sweep have what it held, whether that was taken back or
+ * not. NULL does nothing.
  */
-void runtime_pages_drop_offer(const runtime_pages_run_place *place, cJSON *offer);
+void runtime_pages_free_offer(cJSON *offer);
+
+/**
+ * Removes what was fetched for the offer, NULL for none, and is not marked; 0 when it could not, since another held the cache
+ * until wait was over.
+ */
+int runtime_pages_take_back(const cJSON *offer, const runtime_lock_wait *wait);
+
+/**
+ * Starts runtime_pages_take_back for the offer, which it takes over, waiting as lock_wait.h says whatever is stopped. A run
+ * that takes back an offer in vain, one of these or an install that came to nothing, has it as `owed` in what it answers or is
+ * refused with. NULL as below, a sweep having what was fetched.
+ */
+runtime_pages_run *runtime_pages_take_back_run(const runtime_pages_run_place *place, cJSON *offer);
 
 /**
  * Starts fetching the version of plugin an install would take into the cache, to answer its offer. NULL when memory or

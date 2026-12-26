@@ -40,7 +40,8 @@ static const char *held(const runtime_pages_settings *form, const char *key) {
 
 static runtime_pages_saved save(runtime_pages_settings *form) {
     runtime_pages_saved saved = {0, 0};
-    CHECK(runtime_pages_settings_save(form, &saved) == SPISOR_OK);
+    int was_held = 0;
+    CHECK(runtime_pages_settings_save(form, &was_held, &saved) == SPISOR_OK && !was_held);
     return saved;
 }
 

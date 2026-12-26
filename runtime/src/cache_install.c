@@ -305,13 +305,18 @@ static void take_back_unmarked(const char *cache, const char *directory, const c
     }
 }
 
-void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched,
-                             const runtime_lock_wait *wait) {
+int runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched,
+                            const runtime_lock_wait *wait) {
     spisor_lock *guard = NULL;
-    if (cJSON_GetArraySize(fetched) > 0 && lock_markers(cache, wait, &guard, NULL) == SPISOR_OK) {
-        take_back_unmarked(cache, directory, fetched);
+    if (cJSON_GetArraySize(fetched) == 0 || runtime_cache_has_marker(directory) == RUNTIME_CACHE_PRESENT) {
+        return 1;
     }
+    if (lock_markers(cache, wait, &guard, NULL) != SPISOR_OK) {
+        return 0;
+    }
+    take_back_unmarked(cache, directory, fetched);
     spisor_unlock(guard);
+    return 1;
 }
 
 /** Removes what a stopped install fetched, and the folder made for the file the stop fell on. */

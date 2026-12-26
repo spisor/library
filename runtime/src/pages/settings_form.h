@@ -58,9 +58,16 @@ int runtime_pages_settings_are_edited(const runtime_pages_settings *settings);
 
 /**
  * Saves every changed field, each on its own: one that is refused keeps what was typed and says why, and the others are
- * saved all the same, all of them waiting no longer than lock_wait.h says for whoever else writes. OK, also when some were
- * refused; OUT_OF_MEMORY.
+ * saved all the same. Waits for nobody: a field whose file another program holds stays changed and is counted in neither, with
+ * *was_held set, for runtime_pages_settings_save_waiting. OK, also when some were refused; OUT_OF_MEMORY.
  */
-spisor_status runtime_pages_settings_save(runtime_pages_settings *settings, runtime_pages_saved *saved);
+spisor_status runtime_pages_settings_save(runtime_pages_settings *settings, int *was_held, runtime_pages_saved *saved);
+
+/**
+ * Saves as above what is still changed, waiting for whoever else writes as long for each field as lock_wait.h says, or until
+ * stop; a field whose file is not let go by then is refused.
+ */
+spisor_status runtime_pages_settings_save_waiting(runtime_pages_settings *settings, download_cancel *stop,
+                                                  runtime_pages_saved *saved);
 
 #endif
