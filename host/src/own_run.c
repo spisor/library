@@ -15,6 +15,7 @@
 #include "paths.h"
 #include "runtime/processes.h"
 #include "path_separator.h"
+#include "thread.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -124,11 +125,16 @@ static char *recorded(const own_run *run, const char *version) {
     return copy;
 }
 
+static void put_off_stamp(own_run *run) {
+    run->stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
+}
+
 void host_start_own_run(own_run *run, const host_context *context) {
     run->context = context;
     run->record = NULL;
     run->version = own_version(context);
     run->record = run->version == NULL ? NULL : recorded(run, run->version);
+    put_off_stamp(run);
     if (run->version != NULL && run->record == NULL) {
         report(run->version, " could not be recorded as running");
     }
@@ -153,6 +159,13 @@ int host_is_own_run_current(const own_run *run, cJSON **refusal) {
 void host_stamp_own_run(own_run *run) {
     if (run->record != NULL) {
         spisor_memory_release(recorded(run, run->version));
+        put_off_stamp(run);
+    }
+}
+
+void host_stamp_own_run_when_due(own_run *run) {
+    if (runtime_clock_milliseconds() >= run->stamp_due) {
+        host_stamp_own_run(run);
     }
 }
 
