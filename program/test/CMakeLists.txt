@@ -14,7 +14,7 @@ quill_loader(quill_loader_held spisor_program_test_hooks)
 target_compile_definitions(quill_loader_held PRIVATE QUILL_IS_HELD)
 quill_loader(quill_loader_stopped spisor_program_test_hooks)
 
-foreach(name environment_test answer_test)
+foreach(name environment_test answer_test running_process_test)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE spisor_program spisor_allocator_counting)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/src
