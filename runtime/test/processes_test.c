@@ -1361,6 +1361,39 @@ static void it_prunes_a_run_whose_process_stopped_stamping(void) {
     finish_case();
 }
 
+static void write_run_started(const char *name, double pid, double started, double alive_at, const char *run) {
+    char rest[256];
+    char text[256];
+    snprintf(rest, sizeof rest, "bundles/runs/fixture-loader/%s", name);
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"pid\":%.0f,\"started\":%.0f,\"aliveAt\":%.0f,\"checkMilliseconds\":5000,\"run\":%s}\n", pid,
+             started, alive_at, run);
+    write_text(rest, text);
+}
+
+/** A machine that slept, or a window that hangs, stamps nothing for a while and still runs what it ran. */
+static void it_keeps_a_run_whose_process_lives_however_old_its_stamp_is(void) {
+    fresh_state("runs-slept");
+    write_run_started("slept.json", self_pid(), runtime_process_start(self_pid()), runtime_now_milliseconds() - 60000,
+                      "{\"a\":\"1.0.0\"}");
+    expect_runs("[{\"a\":\"1.0.0\"}]");
+    CHECK(present("bundles/runs/fixture-loader/slept.json"));
+    finish_case();
+}
+
+static void it_prunes_a_freshly_stamped_run_whose_process_is_gone_or_another(void) {
+    fresh_state("runs-given-out-again");
+    child_process dead = exited_child();
+    double start = runtime_process_start(self_pid());
+    write_run_started("dead.json", (double)dead.pid, start, runtime_now_milliseconds(), "{\"a\":\"1.0.0\"}");
+    write_run_started("another.json", self_pid(), start - 1000000, runtime_now_milliseconds(), "{\"a\":\"2.0.0\"}");
+    expect_runs("[]");
+    CHECK(!present("bundles/runs/fixture-loader/dead.json"));
+    CHECK(!present("bundles/runs/fixture-loader/another.json"));
+    release_child(&dead);
+    finish_case();
+}
+
 static catalog_answer remove_runs(const char *record) {
     cJSON *argument = host_argument("fixture-loader");
     if (record != NULL) {
@@ -1697,6 +1730,8 @@ int main(void) {
     it_refuses_to_stamp_a_record_that_is_no_run_record_of_the_host();
     it_answers_live_runs_and_prunes_one_whose_process_is_gone();
     it_prunes_a_run_whose_process_stopped_stamping();
+    it_keeps_a_run_whose_process_lives_however_old_its_stamp_is();
+    it_prunes_a_freshly_stamped_run_whose_process_is_gone_or_another();
     it_removes_one_run_record_or_every_run_of_the_host();
     return check_summary("processes_test");
 }

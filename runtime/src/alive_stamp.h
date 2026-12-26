@@ -9,7 +9,8 @@
  * default interval, RUNTIME_DEFAULT_CHECK_MILLISECONDS.
  *
  * @implNote The stamp is what tells a running process from an unrelated one given its pid after it died,
- * which a pid alone cannot. A background host's holders record and a start's run record are judged alike.
+ * which a pid alone cannot. A record that also says when its process started tells it better, and by that alone a start's
+ * run record is judged.
  */
 int runtime_is_stamp_fresh(double pid, double alive_at, double check_milliseconds, double now);
 

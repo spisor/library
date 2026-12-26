@@ -314,8 +314,8 @@ typedef struct runtime_processes_definition {
     spisor_status (*record_run)(void *context, const runtime_processes_record_argument *argument,
                                 runtime_processes_record_answer *answer, spisor_refusal *refusal);
     /**
-     * What every live start runs, deleting each run record whose process is gone, which stopped being stamped, or
-     * which is not the shape of one, as the cache sweep does.
+     * What every live start runs, deleting each run record whose process is gone, which stopped being stamped without
+     * saying when its process started, or which is not the shape of one, as the cache sweep does.
      *
      * @return OK; MALFORMED; OUT_OF_MEMORY, having deleted only records that were not live.
      */

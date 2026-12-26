@@ -1,5 +1,6 @@
 #include "install_gate.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "active_set.h"
@@ -136,6 +137,31 @@ static cJSON *running_refusal(const char *state, const cJSON *running) {
     return refusal;
 }
 
+/** processes as the user reads them, `12, 34`; freed, NULL when memory runs out. */
+static char *process_list(const cJSON *processes) {
+    spisor_text text;
+    spisor_text_start(&text);
+    const cJSON *process;
+    cJSON_ArrayForEach(process, processes) {
+        char number[32];
+        snprintf(number, sizeof number, "%s%.0f", process == processes->child ? "" : ", ", process->valuedouble);
+        spisor_text_add(&text, number);
+    }
+    return spisor_text_finish(&text);
+}
+
+/** refusal, freed, its fix naming the processes too, for a window that hangs shows nothing to close; NULL out of memory. */
+static cJSON *naming_processes(cJSON *refusal, const cJSON *processes) {
+    char *list = process_list(processes);
+    const char *parts[3] = {runtime_json_text(refusal, "fix"), "; when there is none to close, end process ", list};
+    char *fix = refusal == NULL || list == NULL ? NULL : spisor_joined_text(parts, 3);
+    cJSON *named = fix == NULL ? NULL : runtime_refusal(runtime_json_text(refusal, "message"), fix);
+    spisor_memory_release(fix);
+    spisor_memory_release(list);
+    cJSON_Delete(refusal);
+    return named;
+}
+
 int runtime_is_quiet_for(const runtime_install_run *run, const cJSON *set, cJSON **refusal) {
     *refusal = NULL;
     cJSON *versions = runtime_versions_in_use(set, run->state);
@@ -144,9 +170,11 @@ int runtime_is_quiet_for(const runtime_install_run *run, const cJSON *set, cJSON
     if (versions == NULL || !replacing) {
         return versions != NULL;
     }
-    cJSON *running = runtime_running_hosts(run->state, runtime_now_milliseconds());
+    cJSON *processes = NULL;
+    cJSON *running = runtime_running_hosts(run->state, runtime_now_milliseconds(), &processes);
     int is_quiet = running != NULL && cJSON_GetArraySize(running) == 0;
-    *refusal = running == NULL || is_quiet ? NULL : running_refusal(run->state, running);
+    *refusal = running == NULL || is_quiet ? NULL : naming_processes(running_refusal(run->state, running), processes);
+    cJSON_Delete(processes);
     cJSON_Delete(running);
     return is_quiet;
 }
