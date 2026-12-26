@@ -1068,6 +1068,73 @@ static void fixed_arguments_reach_the_target_exactly_through_the_shim(void) {
 }
 
 #ifdef _WIN32
+#define AWAY_MILLISECONDS 300
+
+typedef struct absence {
+    wchar_t path[1400];
+    wchar_t away[1408];
+} absence;
+
+static DWORD WINAPI bring_back_after_a_moment(LPVOID given) {
+    absence *gone = given;
+    Sleep(AWAY_MILLISECONDS);
+    return MoveFileExW(gone->away, gone->path, 0) != 0;
+}
+
+/** Takes the file at path away and has a thread, which answers 1, bring it back a moment later. */
+static HANDLE take_away_for_a_moment(const char *path, absence *gone) {
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, gone->path, 1400);
+    swprintf(gone->away, 1408, L"%ls.away", gone->path);
+    CHECK(MoveFileExW(gone->path, gone->away, 0) != 0);
+    return CreateThread(NULL, 0, bring_back_after_a_moment, gone, 0, NULL);
+}
+
+static void expect_brought_back(HANDLE thread) {
+    DWORD is_back = 0;
+    WaitForSingleObject(thread, INFINITE);
+    GetExitCodeThread(thread, &is_back);
+    CloseHandle(thread);
+    CHECK(is_back == 1);
+}
+
+/** A replace may take the program or the .shim file away for a moment, and a scanner may hold either. */
+static void a_command_waits_a_moment_for_a_file_that_is_being_replaced(void) {
+    scratch place;
+    fresh_scratch(&place, "replaced");
+    register_host(&place, "alpha", 1);
+    char target[1400];
+    char shim[1400];
+    absence gone;
+    place_probe(&place, "probe", target, sizeof target);
+    char *assigned = request_target(&place, "alpha", "cc", target);
+    CHECK(check_text(assigned, "cc", "the request"));
+    spisor_memory_release(assigned);
+    HANDLE thread = take_away_for_a_moment(target, &gone);
+    CHECK(shim_passes_through(&place, "cc", "5"));
+    expect_brought_back(thread);
+    snprintf(shim, sizeof shim, "%s/cc.shim", place.shims);
+    thread = take_away_for_a_moment(shim, &gone);
+    CHECK(shim_passes_through(&place, "cc", "6"));
+    expect_brought_back(thread);
+    CHECK(reverse_host(&place, "alpha"));
+}
+
+static void a_command_whose_program_is_gone_says_so_in_the_end(void) {
+    scratch place;
+    fresh_scratch(&place, "gone");
+    register_host(&place, "alpha", 1);
+    char target[1400];
+    char program[1400];
+    place_probe(&place, "probe", target, sizeof target);
+    char *assigned = request_target(&place, "alpha", "cc", target);
+    CHECK(check_text(assigned, "cc", "the request"));
+    spisor_memory_release(assigned);
+    CHECK(remove(target) == 0);
+    shim_file(&place, "cc", program, sizeof program);
+    CHECK(run_program(program, caller_arguments, CALLER_ARGUMENT_COUNT) == 127);
+    CHECK(reverse_host(&place, "alpha"));
+}
+
 static void a_shim_file_without_the_format_line_is_refused_by_the_launcher(void) {
     scratch place;
     fresh_scratch(&place, "old-shim");
@@ -1500,6 +1567,8 @@ int main(void) {
     fixed_arguments_reach_the_target_exactly_through_the_shim();
 #ifdef _WIN32
     a_shim_file_without_the_format_line_is_refused_by_the_launcher();
+    a_command_waits_a_moment_for_a_file_that_is_being_replaced();
+    a_command_whose_program_is_gone_says_so_in_the_end();
 #endif
     a_defective_argument_is_refused_and_changes_nothing();
     a_rerequest_rewrites_the_held_command_and_reversal_restores_the_machine();

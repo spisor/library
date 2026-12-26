@@ -15,6 +15,8 @@
 
 #define LAUNCH_FAILED 127
 #define FIRST_ARGUMENT_LINE 2
+#define REPLACED_ATTEMPTS 40
+#define REPLACED_PAUSE_MILLISECONDS 25
 
 typedef struct shim_lines {
     wchar_t **items;
@@ -78,8 +80,33 @@ static wchar_t *shim_path_of(const wchar_t *own) {
     return path;
 }
 
+/**
+ * Waits a moment after attempt failed with the last error, when that is one a file gives while an install replaces it or
+ * a scanner holds it; 0 when it is another or a second is over.
+ */
+static int waits_for_replacement(int attempt) {
+    DWORD error = GetLastError();
+    if (attempt >= REPLACED_ATTEMPTS ||
+        (error != ERROR_FILE_NOT_FOUND && error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION)) {
+        return 0;
+    }
+    Sleep(REPLACED_PAUSE_MILLISECONDS);
+    return 1;
+}
+
+/** @implNote Shares all access, since a reader that does not keeps an install from replacing the file. */
+static HANDLE open_shim(const wchar_t *path) {
+    HANDLE file;
+    int attempt = 0;
+    do {
+        file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    } while (file == INVALID_HANDLE_VALUE && waits_for_replacement(++attempt));
+    return file;
+}
+
 static char *read_bytes(const wchar_t *path, DWORD *length) {
-    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE file = open_shim(path);
     if (file == INVALID_HANDLE_VALUE) {
         return NULL;
     }
@@ -203,6 +230,15 @@ static wchar_t *child_command_line(const shim_lines *lines, const wchar_t *calle
     return line;
 }
 
+static BOOL start_program(wchar_t *line, STARTUPINFOW *startup, PROCESS_INFORMATION *process) {
+    BOOL created;
+    int attempt = 0;
+    do {
+        created = CreateProcessW(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, startup, process);
+    } while (!created && waits_for_replacement(++attempt));
+    return created;
+}
+
 static BOOL WINAPI outlive_interrupt(DWORD event) {
     (void)event;
     return TRUE;
@@ -226,7 +262,7 @@ static int run(wchar_t *line) {
     SetConsoleCtrlHandler(outlive_interrupt, TRUE);
     DWORD mode = GetThreadErrorMode();
     SetThreadErrorMode(mode | SEM_FAILCRITICALERRORS, NULL);
-    BOOL created = CreateProcessW(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
+    BOOL created = start_program(line, &startup, &process);
     SetThreadErrorMode(mode, NULL);
     if (!created) {
         complain("spisor: the program this command runs could not be started\n");
