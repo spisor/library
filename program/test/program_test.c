@@ -432,6 +432,21 @@ static void the_library_that_draws_is_the_one_the_user_chose(void) {
     finish_world(&world);
 }
 
+#if !defined(_WIN32)
+/** A signal another thread took would end no wait of the program's, such as the one for a child. */
+static void a_signal_is_left_to_the_program(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "signals", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    start_program(&world, &run, "1.0.0", "signals");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == 0);
+    expect_contains(run.out, "left to the program", "who takes a signal");
+    program_free(&run);
+    finish_world(&world);
+}
+#endif
+
 static void what_an_install_did_not_come_to_is_done_at_the_next_start(void) {
     host_world world;
     program run;
@@ -1181,6 +1196,9 @@ int main(int count, char **arguments) {
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
         CASE(what_the_program_left_of_an_entry_is_told_by_it),
         CASE(an_entry_is_told_the_files_of_the_cache_it_runs),
+#if !defined(_WIN32)
+        CASE(a_signal_is_left_to_the_program),
+#endif
         CASE(a_loaders_test_stops_it_at_a_step),
         CASE(a_sweep_takes_a_version_nothing_uses),
         CASE(what_an_install_did_not_come_to_is_done_at_the_next_start),
