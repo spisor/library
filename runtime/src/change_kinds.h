@@ -97,14 +97,28 @@ void runtime_change_digest(const uint8_t *bytes, size_t length, char digest[RUNT
 cJSON *runtime_change_record_with(const cJSON *change, const char *const *members, size_t count);
 
 /**
- * Whether change asks the file record holds for content other than it was last written with, by the
- * "digest" the record keeps; a record with no digest counts as asking. 0 with *out_of_memory set when memory ran out.
+ * Whether change asks the file record holds for content, or on POSIX for a right to run it, other than it was last
+ * written with, by the "digest" and "executable" the record keeps; one with no digest, or with "writing", the digest of
+ * what a rewrite that never came to its end was writing, counts as asking. 0 with *out_of_memory set when memory ran
+ * out.
  *
  * @implNote A source that is there but cannot be read now, held by another process, counts as asking
  * nothing new: the file stands as it was last written. A source that is gone counts as asking, so the
  * rewrite reports it in the request's answer.
  */
 int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, int *out_of_memory);
+
+/**
+ * Whether the file at the record's path holds what the host wrote: the bytes of its "digest", or of its "writing".
+ * 0 for a file that cannot be read, and with *out_of_memory set when memory ran out.
+ */
+int runtime_change_is_as_written(const cJSON *record, int *out_of_memory);
+
+/** Has record say that the bytes digest names are being written to its file; 0 when memory runs out. */
+int runtime_change_note_writing(cJSON *record, const char *digest);
+
+/** runtime_change_note_writing with what change asks for; the answer as runtime_change_rewrite's. */
+runtime_change_step runtime_change_begin_rewrite(const cJSON *change, cJSON *record, runtime_change_note *note);
 
 /**
  * Writes change's content over the host's own file at record's path, creating it again when it is
@@ -135,6 +149,12 @@ runtime_change_step runtime_change_prepare(const cJSON *change, const cJSON *hol
 
 /** Performs change on the disk; record is the stored record, which may be refined with what was found. */
 runtime_change_step runtime_change_perform(const cJSON *change, cJSON *record, runtime_change_note *note);
+
+/**
+ * Whether the member or line the record put into its file is no longer there, whatever a member now is; 0 for a file
+ * that is gone or cannot be read as one of its kind, and with *out_of_memory set when memory ran out.
+ */
+int runtime_change_is_taken_out(const cJSON *record, int *out_of_memory);
 
 /** Whether a record left pending by an interrupted apply has its effect on the disk. */
 runtime_change_presence runtime_change_is_on_disk(const cJSON *record);

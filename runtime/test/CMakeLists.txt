@@ -97,6 +97,10 @@ endif()
 runtime_test(changes_settle_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
     $<TARGET_OBJECTS:runtime_secret_store>)
 
+runtime_test_with_allocator(changes_invented_test spisor_allocator_counting
+    $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
+set_tests_properties(changes_invented_test PROPERTIES TIMEOUT 1800)
+
 runtime_test(path_entry_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
 
 add_executable(command_probe command_probe.c)
