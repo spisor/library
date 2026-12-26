@@ -84,7 +84,7 @@ static int boot(int count, char **arguments) {
         refusal = cli_refusal(parts, 2,
                                   "check that the cache SPISOR_CACHE names is writable, then run the command again");
     } else if (passed != NULL) {
-        refusal = cli_replace_process(host_text(resolved, "executable"), passed, NULL);
+        refusal = cli_replace_process(host_text(resolved, "executable"), passed);
     }
     cJSON_Delete(passed);
     cJSON_Delete(resolved);

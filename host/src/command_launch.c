@@ -26,12 +26,6 @@
 #include "launch_session.h"
 #include "cli/stops.h"
 
-/** What the launch keeps while the application runs: its session, and its own run, which it stamps. */
-typedef struct launch_watch {
-    launch_session *session;
-    own_run *run;
-} launch_watch;
-
 /** The application's binary on the PATH, refused naming how to put it there. */
 static char *application_binary(const host_context *context, const cJSON *standard, cJSON **refusal) {
     const cJSON *application = cJSON_GetObjectItemCaseSensitive(standard, "application");
@@ -57,14 +51,9 @@ static char *application_binary(const host_context *context, const cJSON *standa
 }
 
 static void hold_for_application(double pid, void *context) {
-    launch_watch *watched = context;
-    host_hold_for_application(watched->session, pid);
-    host_start_watching(watched->session);
-}
-
-static void stamp_run(void *context) {
-    launch_watch *watched = context;
-    host_stamp_own_run(watched->run);
+    launch_session *session = context;
+    host_hold_for_application(session, pid);
+    host_start_watching(session);
 }
 
 static cJSON *application_arguments(int count, char **arguments) {
@@ -78,24 +67,21 @@ static cJSON *application_arguments(int count, char **arguments) {
     return list;
 }
 
-static int run_application(launch_session *session, own_run *run, const char *binary, const cJSON *arguments,
+static int run_application(launch_session *session, const char *binary, const cJSON *arguments,
                            const cJSON *environment) {
     cJSON *refusal = NULL;
-    launch_watch watched = {session, run};
-    cli_child_watch watch = {hold_for_application, run->record != NULL ? stamp_run : NULL,
-                              HOST_OWN_RUN_INTERVAL_MILLISECONDS, &watched};
+    cli_child_watch watch = {hold_for_application, session};
     int exit_code = 1;
     int ran = host_run_application(binary, arguments, environment, &watch, &exit_code, &refusal);
     return ran ? exit_code : cli_refuse_printably(refusal);
 }
 
-static int run_held(own_run *run, const char *loader_id, const loader_start *loader,
+static int run_held(const host_context *context, const char *loader_id, const loader_start *loader,
                     const cJSON *layers, const char *binary, const cJSON *arguments) {
-    const host_context *context = run->context;
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
-                              .own_run = run, .caller = &host_command_caller,
+                              .caller = &host_command_caller,
                               .is_told_again = cli_error_is_terminal()};
     cli_take_stops();
     int opened = host_open_session(&session, &refusal);
@@ -113,7 +99,7 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     }
     launch_models models = {{NULL, NULL, NULL, NULL}, NULL, NULL, NULL, 1, 0};
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
-    int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, run, binary, arguments,
+    int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, binary, arguments,
                                                                                       environment);
     cli_take_stops();
     host_learn_sizes(&session, loader, &models);
@@ -124,8 +110,7 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     return code;
 }
 
-static int launch_recorded(own_run *run, const char *loader_id, int count, char **arguments) {
-    const host_context *context = run->context;
+static int launch_recorded(const host_context *context, const char *loader_id, int count, char **arguments) {
     loader_start loader;
     cJSON *refusal = NULL;
     char *binary = host_start_loader(context, &host_command_caller, loader_id, &loader, &refusal) ? application_binary(context,
@@ -137,7 +122,7 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
                                                                     loader.standard, &refusal);
     cJSON *layers = required ? host_loader_layers(context, &host_command_caller, loader_id, &loader, &refusal) : NULL;
     cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
-    int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(run, loader_id, &loader, layers, binary,
+    int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(context, loader_id, &loader, layers, binary,
                                                                           passed);
     cJSON_Delete(passed);
     cJSON_Delete(layers);
@@ -154,7 +139,7 @@ int host_launch(const host_context *context, const char *loader_id, int count, c
     own_run run = {0};
     cJSON *refusal = NULL;
     host_start_own_run(&run, context, &host_command_caller, RUNTIME_ECOSYSTEM_HOST_ID);
-    int code = host_is_own_run_current(&run, &refusal) ? launch_recorded(&run, loader_id, count, arguments)
+    int code = host_is_own_run_current(&run, &refusal) ? launch_recorded(context, loader_id, count, arguments)
                                                        : cli_refuse_printably(refusal);
     host_finish_own_run(&run);
     return code;

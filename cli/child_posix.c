@@ -12,7 +12,6 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "cli/child.h"
@@ -20,7 +19,6 @@
 #include "argument_vector.h"
 #include "cli/refusal.h"
 #include "cli/terminal_state.h"
-#include "monotonic_clock.h"
 
 extern char **environ;
 
@@ -111,19 +109,14 @@ static int exit_code_of(int status) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
 }
 
-static void pause_briefly(void) {
-    struct timespec pause = {0, 50 * 1000000L};
-    nanosleep(&pause, NULL);
-}
-
 /**
- * Looks once whether child ended or stopped, answering as waitpid does, and when neither and waits is set, awaits a
+ * Looks once whether child ended or stopped, answering as waitpid does, and when neither, awaits a
  * signal, a child's end and stop among them though the caller holds that back.
  *
  * @implNote Once reaped, child's id is any process's, so a SIGTERM is passed on to it only while it is not: held back
  * from before the look until running_child is cleared.
  */
-static pid_t reap(pid_t child, int waits, int *status) {
+static pid_t reap(pid_t child, int *status) {
     sigset_t held;
     sigset_t before;
     sigemptyset(&held);
@@ -134,7 +127,7 @@ static pid_t reap(pid_t child, int waits, int *status) {
     pid_t waited = waitpid(child, status, WNOHANG | WUNTRACED);
     int is_gone = waited > 0 ? !WIFSTOPPED(*status) : waited < 0 && errno != EINTR;
     was_continued = waited == 0 ? 0 : was_continued;
-    if (waited == 0 && waits) {
+    if (waited == 0) {
         sigset_t awaited = before;
         sigdelset(&awaited, SIGCHLD);
         sigdelset(&awaited, SIGCONT);
@@ -166,13 +159,11 @@ static void stop_with(pid_t child) {
     }
 }
 
-/** Waits for child, ticking watch every interval while it runs; its exit code, *was_killed 1 when a signal ended it. */
-static int wait_for(pid_t child, const cli_child_watch *watch, int *was_killed) {
-    int ticking = watch != NULL && watch->tick != NULL;
-    double ticked = spisor_monotonic_milliseconds();
+/** Waits for child; its exit code, *was_killed 1 when a signal ended it. */
+static int wait_for(pid_t child, int *was_killed) {
     int status = 0;
     for (;;) {
-        pid_t waited = reap(child, !ticking, &status);
+        pid_t waited = reap(child, &status);
         if (waited == child && WIFSTOPPED(status)) {
             stop_with(child);
         } else if (waited == child) {
@@ -181,13 +172,6 @@ static int wait_for(pid_t child, const cli_child_watch *watch, int *was_killed) 
         }
         if (waited < 0 && errno != EINTR) {
             return 1;
-        }
-        if (ticking && spisor_monotonic_milliseconds() - ticked >= watch->interval_milliseconds) {
-            watch->tick(watch->context);
-            ticked = spisor_monotonic_milliseconds();
-        }
-        if (ticking) {
-            pause_briefly();
         }
     }
 }
@@ -242,7 +226,7 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
         if (watch != NULL && watch->started != NULL) {
             watch->started((double)child, watch->context);
         }
-        *exit_code = wait_for(child, watch, &was_killed);
+        *exit_code = wait_for(child, &was_killed);
     }
     if (was_killed) {
         cli_restore_terminal(terminal);
@@ -256,8 +240,7 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
     return ran;
 }
 
-cJSON *cli_replace_process(const char *executable, const cJSON *arguments, const cli_child_watch *watch) {
-    (void)watch;
+cJSON *cli_replace_process(const char *executable, const cJSON *arguments) {
     char **list = spisor_argument_vector(executable, arguments);
     if (list == NULL) {
         return NULL;

@@ -136,7 +136,7 @@ static void terminate_through(double pid, void *other) {
 static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(void) {
     pthread_t other;
     int told[2];
-    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    cli_child_watch watch = {terminate_through, &other};
     CHECK(pipe(told) == 0);
     CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
     is_collected = 0;
@@ -153,7 +153,7 @@ static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(voi
 static void a_terminate_another_thread_takes_reaches_the_child(void) {
     pthread_t other;
     int told[2];
-    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    cli_child_watch watch = {terminate_through, &other};
     CHECK(pipe(told) == 0);
     CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
     is_collected = 0;
