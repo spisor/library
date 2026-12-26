@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "abandoned_writes.h"
 #include "change_kinds.h"
 #include "directory_tree.h"
 #include "entry_places.h"
@@ -21,7 +22,10 @@
 #define REGISTRATION_SUFFIX ".json"
 #define REGISTRATION_SUFFIX_LENGTH 5
 #define NO_SEQUENCE (-1.0)
-/** Shorter than any digest, so it takes the place of one without allocating. */
+#define ASIDE_ENDING ".yours"
+#define MOST_ASIDE 99
+#define LONGEST_ASIDE 4096
+/** Shorter than any digest and none, so it takes the place of one without allocating. */
 #define NO_DIGEST "unknown"
 
 typedef enum undo_kind {
@@ -47,14 +51,24 @@ typedef struct prepared_undo {
     runtime_path_entry_undo path;
 } prepared_undo;
 
+/** What a call does, in the order it is undone in. */
+typedef enum kept_part {
+    /** Made or set anew, with a record of its own. */
+    PART_MADE,
+    /** A file the host recorded before, written anew. */
+    PART_REWRITTEN,
+    /** What the user made of such a file, kept beside it. */
+    PART_SET_ASIDE
+} kept_part;
+
 /**
- * A change a journal keeps: its undo, whether another record held its target, so it changed nothing shared, whether it
- * rewrote a file the host recorded before, and whether it is undone by now.
+ * A change a journal keeps: its undo, whether another record held its target, so it changed nothing shared, what part
+ * of the call it is, and whether it is undone by now.
  */
 struct runtime_changes_kept {
     prepared_undo undo;
     int held;
-    int is_rewrite;
+    kept_part part;
     int is_undone;
 };
 
@@ -104,6 +118,56 @@ static void mark_applied(cJSON *entry) {
     cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(entry, "state"), "applied");
 }
 
+void runtime_changes_mark_pending(cJSON *entry, int is_pending_now) {
+    cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(entry, "state"), is_pending_now ? "pending" : "applied");
+}
+
+int runtime_changes_hand_over_created(cJSON *registration, const cJSON *entry) {
+    const char *file = runtime_json_text(entry, "file");
+    cJSON *heir;
+    if (file == NULL || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "created"))) {
+        return 1;
+    }
+    cJSON_ArrayForEach(heir, changes_of(registration)) {
+        const char *other = runtime_json_text(heir, "file");
+        if (heir != entry && other != NULL && is_unreversed(heir) && runtime_change_paths_equal(file, other)) {
+            cJSON *after = cJSON_GetObjectItemCaseSensitive(heir, "after");
+            if (cJSON_IsString(after)) {
+                cJSON_SetValuestring(after, NO_DIGEST);
+            }
+            return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(heir, "created")) ||
+                   cJSON_AddTrueToObject(heir, "created") != NULL;
+        }
+    }
+    return 1;
+}
+
+/** Has a file record whose file holds other bytes than it says count as half written; 0 when memory runs out. */
+static int distrust_half_written(cJSON *entry) {
+    int out_of_memory = 0;
+    const char *digest = runtime_json_text(entry, "digest");
+    return digest == NULL || runtime_change_is_as_written(entry, &out_of_memory) ||
+           (!out_of_memory && runtime_change_note_writing(entry, digest));
+}
+
+/** Settles entry, a pending one, by what is on the disk; 0 when memory runs out. */
+static int settle_one_pending(cJSON *registration, cJSON *entry) {
+    runtime_change_presence presence = runtime_change_is_on_disk(entry);
+    if (presence == RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY) {
+        return 0;
+    }
+    if (presence == RUNTIME_CHANGE_PRESENT) {
+        mark_applied(entry);
+        return distrust_half_written(entry);
+    }
+    if (presence != RUNTIME_CHANGE_ABSENT) {
+        return 1;
+    }
+    int is_handed_over = runtime_changes_hand_over_created(registration, entry);
+    cJSON_Delete(cJSON_DetachItemViaPointer(changes_of(registration), entry));
+    return is_handed_over;
+}
+
 int runtime_changes_settle_pending(cJSON *registration, int *out_of_memory) {
     cJSON *changes = changes_of(registration);
     int changed = 0;
@@ -112,13 +176,7 @@ int runtime_changes_settle_pending(cJSON *registration, int *out_of_memory) {
     while (entry != NULL && !*out_of_memory) {
         cJSON *next = entry->next;
         if (is_pending(entry)) {
-            runtime_change_presence presence = runtime_change_is_on_disk(entry);
-            *out_of_memory = presence == RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY;
-            if (presence == RUNTIME_CHANGE_PRESENT) {
-                mark_applied(entry);
-            } else if (presence == RUNTIME_CHANGE_ABSENT) {
-                cJSON_Delete(cJSON_DetachItemViaPointer(changes, entry));
-            }
+            *out_of_memory = !settle_one_pending(registration, entry);
             changed = !*out_of_memory;
         }
         entry = next;
@@ -468,7 +526,7 @@ static void keep_undo(runtime_changes_journal *journal, const cJSON *entry, prep
     if (journal == NULL) {
         return;
     }
-    runtime_changes_kept kept = {*undo, held, 0, 0};
+    runtime_changes_kept kept = {*undo, held, PART_MADE, 0};
     journal->kept[journal->count] = kept;
     journal->sequences[journal->count] = cJSON_GetObjectItemCaseSensitive(entry, "sequence")->valuedouble;
     journal->count++;
@@ -565,20 +623,31 @@ static long sequence_of(const cJSON *entry) {
     return (long)cJSON_GetObjectItemCaseSensitive(entry, "sequence")->valuedouble;
 }
 
+/** Whether both set the same member of the same file, to whatever value. */
+static int sets_same_member(const cJSON *entry, const cJSON *change) {
+    const cJSON *key = cJSON_GetObjectItemCaseSensitive(change, "key");
+    const char *file = runtime_json_text(entry, "file");
+    return key != NULL && file != NULL && cJSON_Compare(key, cJSON_GetObjectItemCaseSensitive(entry, "key"), 1) &&
+           runtime_change_paths_equal(file, runtime_json_text(change, "file"));
+}
+
 /**
- * This host's own unreversed record of what change asks for, or NULL.
+ * This host's own unreversed record of what change asks for, or NULL. Of the records that set one member only the
+ * newest says what the host set there last, so a value set before that one is asked for anew.
  *
  * @implNote A host re-applies its changes on every start, so a repeat must answer the record it
  * already has; recording it again as held would grow the registration without bound.
  */
 static cJSON *own_record_of(cJSON *registration, const cJSON *change) {
+    cJSON *own = NULL;
     cJSON *entry;
     cJSON_ArrayForEach(entry, changes_of(registration)) {
-        if (is_unreversed(entry) && runtime_change_repeats(entry, change)) {
-            return entry;
+        int is_newer = is_unreversed(entry) && (own == NULL || sets_same_member(entry, change));
+        if (is_newer && (runtime_change_repeats(entry, change) || sets_same_member(entry, change))) {
+            own = runtime_change_repeats(entry, change) ? entry : NULL;
         }
     }
-    return NULL;
+    return own;
 }
 
 static void conclude_held_already(apply_session *session, const cJSON *own) {
@@ -832,37 +901,54 @@ static void apply_with_children(apply_session *session, const cJSON *children) {
     discard_prepared(&prepared);
 }
 
-/** Keeps the undo of a rewrite, whose record is no change of the call's and so is never reversed with it. */
-static void keep_rewrite(runtime_changes_journal *journal, const cJSON *own, prepared_undo *undo) {
+/** Keeps the undo of what has no record of the call's own, and so is never reversed by one. */
+static void keep_unrecorded(runtime_changes_journal *journal, const cJSON *own, prepared_undo *undo, kept_part part) {
     keep_undo(journal, own, undo, 0);
     if (journal != NULL) {
         journal->sequences[journal->count - 1] = NO_SEQUENCE;
-        journal->kept[journal->count - 1].is_rewrite = 1;
+        journal->kept[journal->count - 1].part = part;
     }
 }
 
-/** Rewrites the file own records and stores its new digest, or puts back what undo holds: whether both were done. */
-static int rewritten_prepared(apply_session *session, cJSON *own, const prepared_undo *undo) {
+/** Rewrites the file own records, noting before what is written and after that it was: whether all of it was done. */
+static int rewritten(apply_session *session, cJSON *own) {
     runtime_change_note note = {""};
-    runtime_change_step step = runtime_change_rewrite(session->change, own, &note);
+    runtime_change_step step = runtime_change_begin_rewrite(session->change, own, &note);
+    if (step == RUNTIME_CHANGE_DONE && !stored(session)) {
+        return 0;
+    }
+    if (step == RUNTIME_CHANGE_DONE) {
+        step = runtime_change_rewrite(session->change, own, &note);
+    }
     if (step != RUNTIME_CHANGE_DONE) {
         conclude_step(session, step, note.detail);
         return 0;
     }
-    if (!stored(session)) {
-        if (!is_undone_as_prepared(undo)) {
-            journal_left_a_change(session->journal);
-        }
+    return stored(session);
+}
+
+/** Rewrites as rewritten, putting the registration as it was and then the file back when it cannot. */
+static int rewritten_or_put_back(apply_session *session, cJSON *own, const prepared_undo *undo) {
+    runtime_registry_snapshot before;
+    runtime_registry_answer taken = runtime_registry_take_snapshot(session->state, session->host, &before);
+    if (taken == RUNTIME_REGISTRY_OUT_OF_MEMORY) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
         return 0;
     }
-    conclude_held_already(session, own);
-    return 1;
+    int is_rewritten = rewritten(session, own);
+    if (is_rewritten) {
+        conclude_held_already(session, own);
+    } else if (!is_undone_as_prepared(undo) || !runtime_registry_put_back(&before)) {
+        journal_left_a_change(session->journal);
+    }
+    runtime_registry_release_snapshot(&before);
+    return is_rewritten;
 }
 
 /**
- * @implNote The file is written before its new digest is stored, so a crash in between leaves the old
- * digest, and the next apply with the same content writes the same bytes again. A file that cannot be read could not
- * be given back, so a call that may be taken back leaves it.
+ * @implNote What is written is noted in the record before, so a stop in between leaves both contents known as the
+ * host's, and the next apply writes the file whatever it asks for. A file that cannot be read could not be given back,
+ * so a call that may be taken back leaves it.
  */
 static void rewrite_own_file(apply_session *session, cJSON *own) {
     prepared_undo undo;
@@ -875,8 +961,8 @@ static void rewrite_own_file(apply_session *session, cJSON *own) {
         snprintf(reason, sizeof reason, "the host's file cannot be read, so it was not rewritten: %s",
                  runtime_json_text(own, "path"));
         conclude(session, RUNTIME_CHANGES_FAILED, reason);
-    } else if (rewritten_prepared(session, own, &undo)) {
-        keep_rewrite(session->journal, own, &undo);
+    } else if (rewritten_or_put_back(session, own, &undo)) {
+        keep_unrecorded(session->journal, own, &undo, PART_REWRITTEN);
     }
     release_undo(&undo);
 }
@@ -962,10 +1048,32 @@ static int began_journal(apply_session *session) {
     return 1;
 }
 
+/** Settles what an interrupted call left pending, storing it: whether that was done, the session else concluded. */
+static int settled_pending(apply_session *session) {
+    int out_of_memory = 0;
+    int is_changed = runtime_changes_settle_pending(session->registration, &out_of_memory);
+    if (out_of_memory) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    }
+    return !out_of_memory && (!is_changed || stored(session));
+}
+
+/** Deletes what stopped writes of the files changes are about left beside them; 0 having concluded the session. */
+static int removed_abandoned(apply_session *session, const cJSON *changes) {
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changes) {
+        const char *place = runtime_entry_place(change);
+        if (place != NULL && !runtime_remove_abandoned_writes(place)) {
+            conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static runtime_changes_outcome apply_locked(const char *state, const char *host, const cJSON *change,
                                             runtime_changes_journal *journal) {
     apply_session session = {state, host, change, NULL, journal, {RUNTIME_CHANGES_FAILED, 0, ""}};
-    int out_of_memory = 0;
     runtime_registry_answer loaded = runtime_registry_load(state, host, &session.registration);
     if (loaded != RUNTIME_REGISTRY_OK) {
         return refusal_of_load(loaded, host);
@@ -976,13 +1084,8 @@ static runtime_changes_outcome apply_locked(const char *state, const char *host,
     }
     if (!ensure_changes_list(session.registration)) {
         conclude(&session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
-    } else {
-        int settled = runtime_changes_settle_pending(session.registration, &out_of_memory);
-        if (out_of_memory) {
-            conclude(&session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
-        } else if (!settled || stored(&session)) {
-            prepare_and_apply(&session);
-        }
+    } else if (settled_pending(&session)) {
+        prepare_and_apply(&session);
     }
     cJSON_Delete(session.registration);
     return session.outcome;
@@ -1019,27 +1122,29 @@ runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const
     return apply_normalized(state, host, change, journal);
 }
 
-/** Undoes, newest first, the kept changes that are none of a rewrite up to the first that fails, or every rewrite. */
-static int undo_kept(runtime_changes_journal *journal, int are_rewrites) {
+/** Undoes, newest first, what journal keeps of one part, up to the first that fails: whether none did. */
+static int undo_kept(runtime_changes_journal *journal, kept_part part) {
     int undone = 1;
-    for (size_t left = journal->count; left > 0 && (undone || are_rewrites); left--) {
+    for (size_t left = journal->count; left > 0 && undone; left--) {
         runtime_changes_kept *kept = &journal->kept[left - 1];
-        if (kept->is_rewrite == are_rewrites && !kept->is_undone) {
+        if (kept->part == part && !kept->is_undone) {
             kept->is_undone = kept->held || is_undone_as_prepared(&kept->undo);
-            undone = undone && kept->is_undone;
+            undone = kept->is_undone;
         }
     }
     return undone;
 }
 
+/** @implNote What the user made of a file goes from beside it last, so it is there still when the file is not back. */
 runtime_changes_undoing runtime_changes_undo_journal(runtime_changes_journal *journal) {
     if (!journal->begun) {
         return RUNTIME_CHANGES_UNDONE;
     }
-    if (!undo_kept(journal, 0) || !journal->whole || !runtime_registry_put_back(&journal->registration)) {
+    if (!undo_kept(journal, PART_MADE) || !journal->whole || !runtime_registry_put_back(&journal->registration)) {
         return RUNTIME_CHANGES_STILL_RECORDED;
     }
-    return undo_kept(journal, 1) ? RUNTIME_CHANGES_UNDONE : RUNTIME_CHANGES_REWRITTEN_ANEW;
+    return undo_kept(journal, PART_REWRITTEN) && undo_kept(journal, PART_SET_ASIDE) ? RUNTIME_CHANGES_UNDONE
+                                                                                    : RUNTIME_CHANGES_REWRITTEN_ANEW;
 }
 
 /** Whether the change numbered sequence is no longer in force by what registration says. */
@@ -1060,25 +1165,44 @@ static const char *path_of_kept(const runtime_changes_kept *kept) {
     return path == NULL ? "an entry on the user's PATH" : path;
 }
 
-/** Has the record of the file at path match no content, so that the next apply writes it whatever it asks for. */
-static void forget_digest(cJSON *registration, const char *path) {
+/** The digest of what the file at path holds now, NO_DIGEST for one that cannot be read; 0 when memory runs out. */
+static int digest_now(const char *path, char digest[RUNTIME_CHANGE_DIGEST_SIZE]) {
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
+    snprintf(digest, RUNTIME_CHANGE_DIGEST_SIZE, "%s", NO_DIGEST);
+    if (bytes != NULL) {
+        runtime_change_digest(bytes, length, digest);
+    }
+    spisor_memory_release(bytes);
+    return outcome != SPISOR_READ_OUT_OF_MEMORY;
+}
+
+/** Has the record of the file at path say that what it holds now was being written; 0 when memory runs out. */
+static int note_unfinished(cJSON *registration, const char *path) {
+    char digest[RUNTIME_CHANGE_DIGEST_SIZE];
     cJSON *entry;
+    if (!digest_now(path, digest)) {
+        return 0;
+    }
     cJSON_ArrayForEach(entry, changes_of(registration)) {
-        cJSON *digest = cJSON_GetObjectItemCaseSensitive(entry, "digest");
         const char *recorded = runtime_json_text(entry, "path");
-        if (cJSON_IsString(digest) && recorded != NULL && is_unreversed(entry) &&
+        if (runtime_json_text(entry, "digest") != NULL && recorded != NULL && is_unreversed(entry) &&
             runtime_change_paths_equal(recorded, path)) {
-            cJSON_SetValuestring(digest, NO_DIGEST);
+            return runtime_change_note_writing(entry, digest);
         }
     }
+    return 1;
 }
 
 int runtime_changes_distrust_rewritten(const char *state, const char *host, const runtime_changes_journal *journal) {
     cJSON *registration = NULL;
     runtime_registry_answer answer = runtime_registry_load(state, host, &registration);
     for (size_t index = 0; answer == RUNTIME_REGISTRY_OK && index < journal->count; index++) {
-        if (journal->kept[index].is_rewrite && !journal->kept[index].is_undone) {
-            forget_digest(registration, path_of_kept(&journal->kept[index]));
+        const runtime_changes_kept *kept = &journal->kept[index];
+        if (kept->part == PART_REWRITTEN && !kept->is_undone &&
+            !note_unfinished(registration, path_of_kept(kept))) {
+            answer = RUNTIME_REGISTRY_OUT_OF_MEMORY;
         }
     }
     answer = answer == RUNTIME_REGISTRY_OK ? runtime_registry_store(state, registration) : answer;
@@ -1088,7 +1212,7 @@ int runtime_changes_distrust_rewritten(const char *state, const char *host, cons
 
 int runtime_changes_has_rewritten(const runtime_changes_journal *journal) {
     for (size_t index = 0; index < journal->count; index++) {
-        if (journal->kept[index].is_rewrite) {
+        if (journal->kept[index].part != PART_MADE) {
             return 1;
         }
     }
@@ -1101,7 +1225,7 @@ cJSON *runtime_changes_left_by(const char *state, const char *host, const runtim
     int complete = paths != NULL && runtime_registry_load(state, host, &registration) != RUNTIME_REGISTRY_OUT_OF_MEMORY;
     for (size_t index = 0; complete && index < journal->count; index++) {
         const runtime_changes_kept *kept = &journal->kept[index];
-        if (!kept->is_undone && (kept->is_rewrite || !is_reversed_in(registration, journal->sequences[index]))) {
+        if (!kept->is_undone && (kept->part != PART_MADE || !is_reversed_in(registration, journal->sequences[index]))) {
             cJSON *path = cJSON_CreateString(path_of_kept(kept));
             complete = path != NULL && cJSON_AddItemToArray(paths, path);
         }
@@ -1114,24 +1238,108 @@ cJSON *runtime_changes_left_by(const char *state, const char *host, const runtim
     return paths;
 }
 
-/** Deletes the file at path, keeping in journal what gives it back; 0 having concluded the session when it cannot. */
-static int took_away(apply_session *session, const cJSON *record, const char *path) {
+/** Whether the file at path holds bytes; 0 also with *out_of_memory set. */
+static int holds_bytes(const char *path, const uint8_t *bytes, size_t length, int *out_of_memory) {
+    size_t found = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *held = spisor_read_file_reporting(path, &found, &outcome);
+    int is_same = held != NULL && found == length && memcmp(held, bytes, length) == 0;
+    *out_of_memory = outcome == SPISOR_READ_OUT_OF_MEMORY;
+    spisor_memory_release(held);
+    return is_same;
+}
+
+/** Creates a file of bytes at path with the rights of the one record made, keeping its removal in journal. */
+static runtime_entry_outcome create_aside(apply_session *session, const cJSON *record, const char *path,
+                                          const uint8_t *bytes, size_t length) {
     prepared_undo undo;
     memset(&undo, 0, sizeof undo);
-    spisor_status prepared = prepare_file_undo(path, UNDO_BY_RESTORING_FILE, &undo);
-    int is_ready = prepared == SPISOR_OK && journal_has_room(session->journal, 1);
-    runtime_entry_outcome removed = is_ready ? runtime_remove_file_entry(path) : RUNTIME_ENTRY_FAILED;
-    if (removed == RUNTIME_ENTRY_DONE) {
-        keep_rewrite(session->journal, record, &undo);
-    } else if (prepared == SPISOR_REFUSED || (is_ready && removed != RUNTIME_ENTRY_OUT_OF_MEMORY)) {
-        char reason[1024];
-        snprintf(reason, sizeof reason, "the file of the version before could not be deleted: %s", path);
-        conclude(session, RUNTIME_CHANGES_FAILED, reason);
-    } else {
-        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    undo.kind = UNDO_BY_REMOVING_FILE;
+    int is_ready = spisor_prepare_path(path, &undo.removal) == SPISOR_OK && journal_has_room(session->journal, 1);
+    runtime_entry_outcome created = is_ready
+                                        ? runtime_create_file_like(path, bytes, length, runtime_entry_place(record))
+                                        : RUNTIME_ENTRY_OUT_OF_MEMORY;
+    if (created == RUNTIME_ENTRY_DONE) {
+        keep_unrecorded(session->journal, record, &undo, PART_SET_ASIDE);
     }
     release_undo(&undo);
-    return removed == RUNTIME_ENTRY_DONE;
+    return created;
+}
+
+/** The path of the number-th file kept beside the one record made, counted from 1: whether it fits. */
+static int aside_path(const cJSON *record, int number, char aside[LONGEST_ASIDE]) {
+    char ending[16] = "";
+    if (number > 1) {
+        snprintf(ending, sizeof ending, "-%d", number);
+    }
+    int length = snprintf(aside, LONGEST_ASIDE, "%s" ASIDE_ENDING "%s", runtime_entry_place(record), ending);
+    return length > 0 && length < LONGEST_ASIDE;
+}
+
+/** Keeps bytes beside the file record made, in a file that holds them already or a new one. */
+static runtime_entry_outcome keep_aside(apply_session *session, const cJSON *record, const uint8_t *bytes,
+                                        size_t length) {
+    char aside[LONGEST_ASIDE];
+    runtime_entry_outcome kept = RUNTIME_ENTRY_EXISTS;
+    for (int number = 1; number <= MOST_ASIDE && kept == RUNTIME_ENTRY_EXISTS; number++) {
+        int out_of_memory = 0;
+        if (!aside_path(record, number, aside)) {
+            return RUNTIME_ENTRY_FAILED;
+        }
+        if (holds_bytes(aside, bytes, length, &out_of_memory)) {
+            return RUNTIME_ENTRY_DONE;
+        }
+        kept = out_of_memory ? RUNTIME_ENTRY_OUT_OF_MEMORY : create_aside(session, record, aside, bytes, length);
+    }
+    return kept;
+}
+
+/** Adds what is kept beside the file record made to asides; 0 when memory runs out. */
+static int name_asides(const cJSON *record, cJSON *asides) {
+    char aside[LONGEST_ASIDE];
+    for (int number = 1; number <= MOST_ASIDE && aside_path(record, number, aside); number++) {
+        runtime_entry_kind found = runtime_probe_entry(aside);
+        if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+            return 0;
+        }
+        if (found != RUNTIME_ENTRY_OTHER) {
+            return 1;
+        }
+        cJSON *named = cJSON_CreateString(aside);
+        if (named == NULL || !cJSON_AddItemToArray(asides, named)) {
+            cJSON_Delete(named);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Concludes that what the user made of the file record made could not be kept: 0. */
+static int conclude_not_kept(apply_session *session, const cJSON *record, runtime_entry_outcome kept) {
+    char reason[1024];
+    if (kept == RUNTIME_ENTRY_OUT_OF_MEMORY) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+        return 0;
+    }
+    snprintf(reason, sizeof reason, "you changed this file, and your version could not be kept beside it: %s",
+             runtime_entry_place(record));
+    conclude(session, RUNTIME_CHANGES_FAILED, reason);
+    return 0;
+}
+
+/** Keeps what the user made of the file record made; 0 having concluded the session. */
+static int set_aside(apply_session *session, const cJSON *record) {
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = spisor_read_file_reporting(runtime_entry_place(record), &length, &outcome);
+    runtime_entry_outcome kept = RUNTIME_ENTRY_FAILED;
+    if (bytes != NULL) {
+        kept = keep_aside(session, record, bytes, length);
+    } else if (outcome == SPISOR_READ_OUT_OF_MEMORY) {
+        kept = RUNTIME_ENTRY_OUT_OF_MEMORY;
+    }
+    spisor_memory_release(bytes);
+    return kept == RUNTIME_ENTRY_DONE || conclude_not_kept(session, record, kept);
 }
 
 /** What the next entry makes of each record in force, in their order; NULL when memory runs out. */
@@ -1149,43 +1357,111 @@ static runtime_entry_step *decided_steps(const cJSON *registration, const cJSON 
     return steps;
 }
 
-/**
- * Has the record hold only what the new entry goes on from: what is forgotten or replaced leaves it, a replaced file
- * the disk too. The sweep does the rest once the new entry stands.
- */
-static void go_on_from_the_last(apply_session *session, const cJSON *changes) {
-    runtime_entry_step *steps = decided_steps(session->registration, changes);
-    cJSON *record = changes_of(session->registration) == NULL ? NULL : changes_of(session->registration)->child;
-    int is_changed = 0;
-    if (steps == NULL) {
-        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
-    }
-    for (size_t index = 0; steps != NULL && record != NULL; index++) {
-        cJSON *next = record->next;
-        if (steps[index] == RUNTIME_ENTRY_REPLACED && !took_away(session, record, runtime_entry_place(record))) {
-            break;
+/** Concludes the session as refused when the new entry wants another kind of thing at the place of a record. */
+static int is_of_one_kind(apply_session *session, const runtime_entry_step *steps) {
+    char reason[1024];
+    size_t index = 0;
+    const cJSON *record;
+    cJSON_ArrayForEach(record, changes_of(session->registration)) {
+        if (steps[index++] == RUNTIME_ENTRY_REFUSED) {
+            snprintf(reason, sizeof reason,
+                     "a path stays of one kind, a file written whole, members or lines set in one, or a folder, and "
+                     "the version before had another kind here: %s", runtime_entry_place(record));
+            conclude(session, RUNTIME_CHANGES_REFUSED, reason);
+            return 0;
         }
-        if (steps[index] == RUNTIME_ENTRY_REPLACED || steps[index] == RUNTIME_ENTRY_FORGOTTEN) {
-            cJSON_Delete(cJSON_DetachItemViaPointer(changes_of(session->registration), record));
-            is_changed = 1;
+    }
+    return 1;
+}
+
+/** Whether record is of a file written whole, in force and so having what the user made of it named each time. */
+static int may_have_asides(const cJSON *record) {
+    return is_unreversed(record) && runtime_json_text(record, "digest") != NULL;
+}
+
+/** Deletes the emptied file record was set in, for journal to give back; 0 having concluded the session. */
+static int took_emptied_away(apply_session *session, const cJSON *record) {
+    const char *path = runtime_entry_place(record);
+    prepared_undo undo;
+    memset(&undo, 0, sizeof undo);
+    spisor_status prepared = prepare_file_undo(path, UNDO_BY_RESTORING_FILE, &undo);
+    int is_ready = prepared == SPISOR_OK && journal_has_room(session->journal, 1);
+    runtime_entry_outcome removed = is_ready ? runtime_remove_file_entry(path) : RUNTIME_ENTRY_OUT_OF_MEMORY;
+    if (removed == RUNTIME_ENTRY_DONE) {
+        keep_unrecorded(session->journal, record, &undo, PART_REWRITTEN);
+    } else if (removed == RUNTIME_ENTRY_OUT_OF_MEMORY && prepared != SPISOR_REFUSED) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else {
+        char reason[1024];
+        snprintf(reason, sizeof reason, "the emptied file could not be deleted: %s", path);
+        conclude(session, RUNTIME_CHANGES_FAILED, reason);
+    }
+    release_undo(&undo);
+    return removed == RUNTIME_ENTRY_DONE;
+}
+
+/** Drops record, whose change is no longer on the disk; 0 when memory runs out. */
+static int forget(cJSON *registration, cJSON *record) {
+    if (!remove_set_aside(record) || !runtime_changes_hand_over_created(registration, record)) {
+        return 0;
+    }
+    cJSON_Delete(cJSON_DetachItemViaPointer(changes_of(registration), record));
+    return 1;
+}
+
+/** Does step for record, naming what is kept beside its file; 0 having concluded the session. */
+static int go_one_on(apply_session *session, cJSON *record, runtime_entry_step step, cJSON *asides) {
+    if ((step == RUNTIME_ENTRY_SET_ASIDE && !set_aside(session, record)) ||
+        (step == RUNTIME_ENTRY_EMPTIED && !took_emptied_away(session, record))) {
+        return 0;
+    }
+    int is_forgotten = step == RUNTIME_ENTRY_FORGOTTEN || step == RUNTIME_ENTRY_EMPTIED;
+    if ((may_have_asides(record) && !name_asides(record, asides)) ||
+        (is_forgotten && !forget(session->registration, record))) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+        return 0;
+    }
+    return 1;
+}
+
+/** Does steps, one for each record, and stores what is left of them. */
+static void go_on_by(apply_session *session, const runtime_entry_step *steps, cJSON *asides) {
+    cJSON *changes = changes_of(session->registration);
+    cJSON *record = changes == NULL ? NULL : changes->child;
+    int before = cJSON_GetArraySize(changes);
+    for (size_t index = 0; record != NULL; index++) {
+        cJSON *next = record->next;
+        if (!go_one_on(session, record, steps[index], asides)) {
+            return;
         }
         record = next;
     }
-    if (is_changed && session->outcome.answer == RUNTIME_CHANGES_UNNEEDED) {
+    if (cJSON_GetArraySize(changes) < before) {
         stored(session);
+    }
+}
+
+/** @implNote The sweep does the rest of the table, once the new entry stands. */
+static void go_on_from_the_last(apply_session *session, const cJSON *changes, cJSON *asides) {
+    runtime_entry_step *steps = decided_steps(session->registration, changes);
+    if (steps == NULL) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else if (is_of_one_kind(session, steps)) {
+        go_on_by(session, steps, asides);
     }
     spisor_memory_release(steps);
 }
 
 runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
-                                              runtime_changes_journal *journal) {
+                                              runtime_changes_journal *journal, cJSON *asides) {
     apply_session session = {state, host, NULL, NULL, journal, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
     runtime_registry_answer loaded = runtime_registry_load(state, host, &session.registration);
     if (loaded != RUNTIME_REGISTRY_OK) {
         return refusal_of_load(loaded, host);
     }
-    if (began_journal(&session)) {
-        go_on_from_the_last(&session, changes);
+    if (began_journal(&session) && removed_abandoned(&session, changes_of(session.registration)) &&
+        removed_abandoned(&session, changes) && settled_pending(&session)) {
+        go_on_from_the_last(&session, changes, asides);
     }
     cJSON_Delete(session.registration);
     return session.outcome;

@@ -190,8 +190,10 @@ typedef struct runtime_changes_definition {
      * no record names, what lies behind a link and what is held open is left, named in the answer, stays recorded, and
      * is looked at again by the next settle. The same entry again records nothing. A file, a folder or a JSON file of
      * the entry that is gone is made anew, so a deleted entry comes back whole; one that is there is not compared with
-     * what the host wrote, so what the user changed in it stays until the entry asks for other content. CONTENT.md has
-     * the whole table, "An entry from one version to the next".
+     * what the host wrote, so what the user changed in it stays until the entry asks for other content; it is then kept
+     * beside the file as `<name>.yours` and named in the answer too. A path stays what it is, a file written whole,
+     * members of one, lines in one, or a folder: an entry that wants another kind there than the last had is refused.
+     * CONTENT.md has the whole table, "An entry from one version to the next".
      *
      * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, or a change
      * without the fields its kind needs, or two that want different things at one path, nothing then changed; REFUSED

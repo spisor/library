@@ -16,6 +16,8 @@ typedef struct runtime_changes_settling {
     const cJSON *changes;
     runtime_changes_journal journal;
     cJSON *sequences;
+    /** Where what the user made of files that were written anew is kept, an array of paths. */
+    cJSON *asides;
     runtime_entry_leftovers leftovers;
 } runtime_changes_settling;
 
