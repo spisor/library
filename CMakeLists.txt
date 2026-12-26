@@ -11,6 +11,7 @@ if(MSVC)
     add_link_options(/Brepro)
 endif()
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/header_tracking.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sanitizers.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/weivel.cmake)
 spisor_add_weivel_standard()
