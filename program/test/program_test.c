@@ -975,6 +975,97 @@ static void a_refused_install_takes_nothing_from_a_program_that_runs(void) {
     finish_world(&world);
 }
 
+/** Gives Quill's registration a change of a kind nobody here knows, or takes it away again. */
+static void set_unknown_change(const host_world *world, int is_there) {
+    static const char *const RECORD = "hosts/" QUILL_ID ".json";
+    char *recorded = text_in(world->base.state, RECORD);
+    cJSON *registration = cJSON_Parse(recorded);
+    cJSON *changes = cJSON_GetObjectItemCaseSensitive(registration, "changes");
+    if (is_there) {
+        cJSON *change = cJSON_CreateObject();
+        cJSON_AddNumberToObject(change, "sequence", 99);
+        cJSON_AddStringToObject(change, "kind", "feather");
+        cJSON_AddFalseToObject(change, "reversed");
+        CHECK(cJSON_InsertItemInArray(changes, 0, change));
+    } else {
+        cJSON_DeleteItemFromArray(changes, 0);
+    }
+    char *text = cJSON_Print(registration);
+    write_in(world->base.state, RECORD, text);
+    cJSON_free(text);
+    spisor_memory_release(recorded);
+    cJSON_Delete(registration);
+}
+
+static void one_that_is_not_taken_back_completely_is_said_so(void) {
+    host_world world;
+    program adding;
+    start_program_world(&world, "stuck", QUILL_LOADER_HELD_PATH);
+    write_in(world.signals, "quill.settings", "");
+    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
+    signal_step(&world, QUILL_ID, "settled", "hold");
+    start_install(&world, &adding, NULL, NULL);
+    expect_signal(&world, QUILL_ID ".settled.held");
+    set_unknown_change(&world, 1);
+    signal_step(&world, QUILL_ID, "settled", "go");
+    CHECK(program_finish(&adding, INSTALL_MILLISECONDS) == 1);
+    expect_contains(adding.out, "; Quill could not be taken back completely: ", "that not all is undone, and why");
+    expect_contains(adding.out, SETTINGS_FIX, "the fix still names the file");
+    program_free(&adding);
+    expect_registered_alone(&world, "1.0.0", "what could not be taken back");
+    forget_step(&world, QUILL_ID, "settled");
+    set_unknown_change(&world, 0);
+    write_in(world.base.user, SETTINGS, "{}");
+    expect_install(&world, 0, NULL, "once the file is repaired");
+    expect_registered(&world, "1.0.0", "once the file is repaired");
+    finish_world(&world);
+}
+
+static void a_registration_nobody_can_read_is_said_to_stay(void) {
+    host_world world;
+    program adding;
+    start_program_world(&world, "unread-one", QUILL_LOADER_HELD_PATH);
+    signal_step(&world, QUILL_ID, "registered", "hold");
+    start_install(&world, &adding, NULL, NULL);
+    expect_signal(&world, QUILL_ID ".registered.held");
+    write_in(world.base.state, "hosts/" QUILL_ID ".json", "{\"id\": ");
+    signal_step(&world, QUILL_ID, "registered", "go");
+    CHECK(program_finish(&adding, INSTALL_MILLISECONDS) == 1);
+    expect_contains(adding.out, "; what was registered of Quill stays, since its registration cannot be read",
+                    "that it stays, and why");
+    program_free(&adding);
+    finish_world(&world);
+}
+
+static void set_writable(const char *path, int is_writable) {
+#if defined(_WIN32)
+    CHECK(SetFileAttributesA(path, is_writable ? FILE_ATTRIBUTE_NORMAL : FILE_ATTRIBUTE_READONLY));
+#else
+    char folder[4096];
+    snprintf(folder, sizeof folder, "%s", path);
+    *strrchr(folder, '/') = '\0';
+    CHECK(chmod(folder, is_writable ? 0755 : 0555) == 0);
+#endif
+}
+
+static void a_file_that_is_only_held_from_writing_is_never_to_be_moved_away(void) {
+    host_world world;
+    start_program_world(&world, "held", QUILL_LOADER_PATH);
+    write_in(world.signals, "quill.settings", "");
+    write_in(world.base.user, SETTINGS, "{}");
+    char *settings = runtime_joined(world.base.user, SETTINGS);
+    char *root = runtime_joined(world.base.user, QUILL_ID "/spisor");
+    CHECK(spisor_make_directories(root) == SPISOR_OK);
+    set_writable(settings, 0);
+    expect_install(&world, 1, "settings.json can be written, then try again", "the fix leaves the file where it is");
+    set_writable(settings, 1);
+    expect_settings(&world, "{}");
+    expect_install(&world, 0, NULL, "once it can be written");
+    spisor_memory_release(root);
+    spisor_memory_release(settings);
+    finish_world(&world);
+}
+
 typedef struct program_case {
     const char *name;
     void (*prove)(void);
@@ -1009,6 +1100,9 @@ int main(int count, char **arguments) {
         CASE(an_update_that_is_refused_says_what_stays),
         CASE(a_name_taken_over_is_given_back_with_a_refused_install),
         CASE(a_refused_install_takes_nothing_from_a_program_that_runs),
+        CASE(one_that_is_not_taken_back_completely_is_said_so),
+        CASE(a_registration_nobody_can_read_is_said_to_stay),
+        CASE(a_file_that_is_only_held_from_writing_is_never_to_be_moved_away),
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
         CASE(what_the_program_left_of_an_entry_is_told_by_it),
         CASE(an_entry_is_told_the_files_of_the_cache_it_runs),

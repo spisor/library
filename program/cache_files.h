@@ -12,7 +12,9 @@ char *spisor_program_starter(const char *cache);
 
 /**
  * The file that says which versions are in use, for an entry that runs without the starter; it is replaced at once, so
- * a reader sees one set or the next.
+ * a reader sees one set or the next. A reader may rely on this much of it, whatever else it holds: it is one JSON
+ * object, whose `items` has a member for everything in use, named by its id, with its `version` as text. No file means
+ * that nothing is installed.
  */
 char *spisor_program_set_file(const char *cache);
 
