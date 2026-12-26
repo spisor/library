@@ -23,11 +23,11 @@ set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.
     src/value.c src/value_block.c src/json_value.c src/entry_order.c src/json_allocation.c src/definition.c
     src/model_map.c src/setting_shape.c src/refusal_json.c src/text_builder.c
     src/executable_path.c src/directory_listing.c src/environment_names.c src/followed_entry.c src/on_path.c
-    src/process_environment.c src/utf8_text.c)
+    src/process_environment.c src/utf8_text.c src/argument_vector.c src/process_stop.c src/quiet_text.c)
 if(WIN32)
-    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_process.c)
+    list(APPEND spisor_library_sources src/command_line_windows.c src/windows_process.c src/quiet_process_windows.c)
 else()
-    list(APPEND spisor_library_sources src/group_watcher.c)
+    list(APPEND spisor_library_sources src/group_watcher.c src/quiet_process_posix.c)
 endif()
 add_library(spisor_library STATIC ${spisor_library_sources})
 target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>

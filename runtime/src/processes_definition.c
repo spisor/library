@@ -637,15 +637,13 @@ static spisor_status request_cancel(void *context, runtime_processes_cancel *can
     if (cancel == NULL) {
         return runtime_refuse_member(refusal, "cancel", HEADER);
     }
-    runtime_cancel_request(cancel);
+    spisor_process_stop_request(&cancel->stop);
     return SPISOR_OK;
 }
 
 static void release_cancel(void *context, runtime_processes_cancel *cancel) {
     (void)context;
-    if (cancel != NULL) {
-        runtime_cancel_free(cancel);
-    }
+    runtime_cancel_free(cancel);
 }
 
 static void release_hold_answer(void *context, runtime_processes_hold_answer *answer) {
