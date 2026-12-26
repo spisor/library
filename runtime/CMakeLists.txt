@@ -337,13 +337,20 @@ target_compile_definitions(runtime_standard_test_hooks PRIVATE RUNTIME_BUILDING 
 set_target_properties(runtime_standard_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE
     SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING)
 
-add_library(runtime_standard_host OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
-    src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
-    src/standard_host.c)
-target_link_libraries(runtime_standard_host PUBLIC runtime_objects weivel_standard)
-target_include_directories(runtime_standard_host PRIVATE ${PROJECT_SOURCE_DIR}/src)
-set_target_properties(runtime_standard_host PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
-spisor_strict_warnings(runtime_standard_host)
+function(runtime_standard_host_objects target)
+    add_library(${target} OBJECT src/crossing_check.c src/host_run.c src/host_run_progress.c
+        src/host_run_session.c src/host_front_door.c src/loopback_port.c src/session_standing.c src/session_view.c
+        src/standard_host.c)
+    target_link_libraries(${target} PUBLIC runtime_objects weivel_standard)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    spisor_strict_warnings(${target})
+endfunction()
+runtime_standard_host_objects(runtime_standard_host)
+runtime_standard_host_objects(runtime_standard_host_test_hooks)
+target_compile_definitions(runtime_standard_host_test_hooks PRIVATE RUNTIME_BUILDING RUNTIME_HOST_RUN_TEST_HOOKS)
+set_target_properties(runtime_standard_host_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE
+    SPISOR_BUILD_DEFINITIONS RUNTIME_BUILDING)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

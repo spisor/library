@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "catalog_time.h"
 #include "spisor/status.h"
 #include "thread.h"
 
@@ -28,17 +29,19 @@ typedef struct runtime_host_timers {
 } runtime_host_timers;
 
 /**
- * An update check made beside a run's ticks, on a thread of its own, for a run that crosses into other layers: whether
- * one was started and not yet joined, and under the lock whether it `finished`, and how, and whether the run is
+ * An update check made beside a run's ticks, on a thread of its own: whether one was started and not yet joined, when it
+ * was due, as `now` and as the text `at`, and under the lock whether it `finished`, and how, and whether the run is
  * `ending`, which it then does not outlast.
  *
  * @implNote A check waits on the network and reads every installed file, and a tick that waited for it would leave the
- * run blind to a layer it lost and in the way of the one that takes its place.
+ * run blind to a layer it lost, in the way of the one that takes its place, and without a word that it lives, for which
+ * the loader's windows end it.
  */
 typedef struct runtime_update_check {
     runtime_thread thread;
     int started;
     int64_t now;
+    char at[RUNTIME_CATALOG_TIME_SIZE];
     spisor_mutex lock;
     int finished;
     int ending;
@@ -59,7 +62,7 @@ typedef struct runtime_update_check {
  * no plugin and connects to no layer, though it waits for each and is replaced as a front door is; and `run_id`, the
  * identity hosts.start answered, under which the run publishes its ready record and prunes its holders; and for an
  * ACTION run `result_path`, the file its action's result is written to, NULL for none; and for a run that crosses into
- * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without, and
+ * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without; and
  * `update_check`, the check beside its ticks; and `notice`, what its start tells the user, NULL for nothing; and
  * `unstarted`, why the plugin of an ACTION run did not start, NULL for one that did.
  */

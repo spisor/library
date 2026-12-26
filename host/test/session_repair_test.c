@@ -1431,6 +1431,28 @@ static void a_front_door_that_checks_for_updates_ends_at_once(void) {
     end_world(&world);
 }
 
+/** Nor is one taken for hung while it checks, that has no other layer: its windows ended it for that, again and again. */
+static void a_front_door_that_checks_for_updates_goes_on_serving(void) {
+    host_world world;
+    window only;
+    install_session_world_requiring(&world, "serves-checking", WITH_OWN);
+    install_slow_to_read(&world, LOADER_ID, "1.0.0", 3 * UNHEARD_MILLISECONDS);
+    open_reachable(&world, &only, "one");
+    long front = layer_pid(&world, LOADER_ID);
+    double since = runtime_now_milliseconds();
+    while (runtime_now_milliseconds() - since < UNHEARD_MILLISECONDS && is_reachable()) {
+        runtime_pause_milliseconds(50);
+    }
+    printf("serves-checking: answered for %.0f ms\n", runtime_now_milliseconds() - since);
+    CHECK(is_reachable());
+    CHECK(layer_pid(&world, LOADER_ID) == front);
+    since = runtime_now_milliseconds();
+    close_window(&world, &only);
+    CHECK(gone_within(front, START_TIMEOUT));
+    CHECK(runtime_now_milliseconds() - since < ENDS_CHECKING_MILLISECONDS);
+    end_world(&world);
+}
+
 /** Only a layer that is leaving is waited for: one that serves is left to notice that nobody holds it. */
 static void an_ordinary_close_waits_for_nobody(void) {
     host_world world;
@@ -3512,6 +3534,7 @@ int main(int count, char **arguments) {
     }
     if (is_in_part(only, "hung", "checking")) {
         a_front_door_that_checks_for_updates_ends_at_once();
+        a_front_door_that_checks_for_updates_goes_on_serving();
     }
     if (only != NULL && strcmp(only, "leaving") == 0) {
         a_provider_that_leaves_an_open_window_saves_its_state();

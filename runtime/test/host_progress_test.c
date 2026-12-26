@@ -11,6 +11,7 @@
 #include "standard_input.h"
 #include "config.h"
 #include "front_door_models.h"
+#include "host_run_hooks.h"
 #include "loopback_port.h"
 #include "session_entry.h"
 #include "session_list.h"
@@ -1387,6 +1388,7 @@ static void an_action_runs_on_when_another_plugin_was_not_activated(void) {
 
 static void a_tick_acts_on_each_timer_when_it_is_due(void) {
     started_run run = serving("timers");
+    runtime_host_run_await_checks(1);
     publish_plugin("1.1.0");
     expect_tick(NOW, NOW + TURN, "the first tick");
     CHECK(holders_alive_at() == (double)NOW);
@@ -1403,6 +1405,7 @@ static void a_tick_acts_on_each_timer_when_it_is_due(void) {
     CHECK(is_installed("1.2.0"));
     release_run(&run);
     stop_expecting(0, "a serve run that ticked");
+    runtime_host_run_await_checks(0);
     finish_base();
 }
 

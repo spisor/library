@@ -405,27 +405,22 @@ static int is_check_over(void *context) {
 }
 
 /**
- * One updates.check at `now`, its problems the versions the run could not locate; a refused check changes nothing but
- * the loader's log, which it and each version it refused are written to.
+ * The updates.check that is due, its problems the versions the run could not locate; a refused check changes nothing
+ * but the loader's log, which it and each version it refused are written to.
  */
-static spisor_status check_updates(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
-    char at[RUNTIME_CATALOG_TIME_SIZE];
+static spisor_status check_updates(runtime_host_run *run) {
     const cJSON *places = member(run->started, "places");
     runtime_work_end end = {is_check_over, &run->update_check};
     runtime_updates_check_request request = {{state_of(run), runtime_json_text(places, "cache"), run->host_id,
                                               runtime_platform_key()},
-                                             at, member(run->started, "settings"), NULL,
+                                             run->update_check.at, member(run->started, "settings"), NULL,
                                              member(run->located, "problems"), &end};
     cJSON *failure = NULL;
     cJSON *checked;
     spisor_status status;
-    if (!runtime_catalog_format_time((double)now, at)) {
-        return spisor_refuse_as(refusal, SPISOR_REFUSED, "host's tick was given a now outside the years 0 to 9999",
-                                "pass the milliseconds since the Unix epoch the program's clock reads");
-    }
     checked = runtime_updates_check(&request, &failure);
     status = checked == NULL && failure == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-    log_check(run, now, checked, failure);
+    log_check(run, run->update_check.now, checked, failure);
     cJSON_Delete(failure);
     cJSON_Delete(checked);
     return status;
@@ -433,11 +428,18 @@ static spisor_status check_updates(runtime_host_run *run, int64_t now, spisor_re
 
 static void check_beside(void *argument) {
     runtime_host_run *run = argument;
-    spisor_status status = check_updates(run, run->update_check.now, NULL);
+    spisor_status status = check_updates(run);
     spisor_mutex_lock(&run->update_check.lock);
     run->update_check.finished = 1;
     run->update_check.status = status;
     spisor_mutex_unlock(&run->update_check.lock);
+}
+
+static spisor_status join_check(runtime_update_check *check) {
+    runtime_thread_join(&check->thread);
+    check->started = 0;
+    check->finished = 0;
+    return check->status;
 }
 
 /** Joins a check beside the ticks once it finished, answering how it ended; OK while one runs, or none does. */
@@ -446,32 +448,41 @@ static spisor_status finish_check_beside(runtime_host_run *run) {
     spisor_mutex_lock(&check->lock);
     int finished = check->finished;
     spisor_mutex_unlock(&check->lock);
-    if (!check->started || !finished) {
-        return SPISOR_OK;
-    }
-    runtime_thread_join(&check->thread);
-    check->started = 0;
-    check->finished = 0;
-    return check->status;
+    return check->started && finished ? join_check(check) : SPISOR_OK;
 }
 
+#if defined(RUNTIME_HOST_RUN_TEST_HOOKS)
+#include "host_run_hooks.h"
+
+static int are_checks_awaited;
+
+void runtime_host_run_await_checks(int awaited) {
+    are_checks_awaited = awaited;
+}
+#define ARE_CHECKS_AWAITED are_checks_awaited
+#else
+#define ARE_CHECKS_AWAITED 0
+#endif
+
 /**
- * Checks for updates: beside the ticks for a run that crosses into other layers, in the tick for any other. A run
- * inside an application leaves them to the anchor, since its stop would wait for the check, and the application with it.
+ * Checks for updates beside the ticks, unless the check before still runs or no thread can be started. A run inside an
+ * application leaves them to the anchor, as they are the loader's and not its own.
  */
 static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
-    if (run->in_process) {
+    runtime_update_check *check = &run->update_check;
+    if (run->in_process || check->started) {
         return SPISOR_OK;
     }
-    if (runtime_run_crossings(run) == NULL) {
-        return check_updates(run, now, refusal);
+    if (!runtime_catalog_format_time((double)now, check->at)) {
+        return spisor_refuse_as(refusal, SPISOR_REFUSED, "host's tick was given a now outside the years 0 to 9999",
+                                "pass the milliseconds since the Unix epoch the program's clock reads");
     }
-    if (!run->update_check.started) {
-        run->update_check.now = now;
-        run->update_check.started = runtime_thread_start(&run->update_check.thread, check_beside, run);
-        return run->update_check.started ? SPISOR_OK : check_updates(run, now, refusal);
+    check->now = now;
+    check->started = runtime_thread_start(&check->thread, check_beside, run);
+    if (!check->started) {
+        return check_updates(run);
     }
-    return SPISOR_OK;
+    return ARE_CHECKS_AWAITED ? join_check(check) : SPISOR_OK;
 }
 
 static spisor_status refuse_untickable(const runtime_host_run *run, spisor_refusal *refusal) {

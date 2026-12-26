@@ -286,7 +286,10 @@ set(runtime_standard_host_test_objects $<TARGET_OBJECTS:runtime_standard_host> $
     $<TARGET_OBJECTS:runtime_ui> ${runtime_install_plain_http_test_objects})
 runtime_test(standard_host_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(standard_host_test PRIVATE weivel_standard runtime_testing_objects)
-runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS ${runtime_standard_host_test_objects})
+set(runtime_awaited_check_test_objects ${runtime_standard_host_test_objects})
+list(TRANSFORM runtime_awaited_check_test_objects REPLACE "runtime_standard_host>$" "runtime_standard_host_test_hooks>")
+runtime_test_with_allocator(out_of_memory_host_test spisor_allocator_counting TEST_HOOKS
+    ${runtime_awaited_check_test_objects})
 target_link_libraries(out_of_memory_host_test PRIVATE weivel_standard runtime_testing_objects)
 add_test(NAME out_of_memory_host_crossing_test COMMAND out_of_memory_host_test crossing)
 add_test(NAME out_of_memory_host_secret_test COMMAND out_of_memory_host_test secret)
@@ -296,7 +299,7 @@ runtime_test(session_standing_test TEST_HOOKS ${runtime_standard_host_test_objec
 target_link_libraries(session_standing_test PRIVATE weivel_standard runtime_testing_objects)
 runtime_test(session_list_test TEST_HOOKS ${runtime_standard_host_test_objects})
 target_link_libraries(session_list_test PRIVATE weivel_standard runtime_testing_objects)
-runtime_test(host_progress_test TEST_HOOKS ${runtime_standard_host_test_objects})
+runtime_test(host_progress_test TEST_HOOKS ${runtime_awaited_check_test_objects})
 target_link_libraries(host_progress_test PRIVATE weivel_standard runtime_testing_objects)
 target_compile_definitions(host_progress_test PRIVATE
     RUNTIME_BACKGROUND_FIXTURE_PATH="$<TARGET_FILE:background_fixture>")
