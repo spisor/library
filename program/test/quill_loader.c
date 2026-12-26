@@ -1,3 +1,7 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,15 +10,10 @@
 #include "program/program.h"
 #include "runtime/changes.h"
 #include "runtime/hosts.h"
+#include "runtime/src/pause.h"
 
 #if defined(_WIN32)
-#include <windows.h>
-
 #include "cli/arguments.h"
-#define pause_milliseconds(count) Sleep(count)
-#else
-#include <unistd.h>
-#define pause_milliseconds(count) usleep((count) * 1000)
 #endif
 
 /**
@@ -53,7 +52,7 @@ static void give_signal(const char *name) {
 
 static void wait_for(const char *name) {
     for (int waited = 0; !is_signalled(name) && waited < LONGEST_WAIT_MILLISECONDS; waited += 20) {
-        pause_milliseconds(20);
+        runtime_pause_milliseconds(20);
     }
 }
 

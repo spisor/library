@@ -9,11 +9,14 @@ foreach(group objects cache catalog catalog_refresh fetch install processes secr
     list(APPEND program_runtime_objects $<TARGET_OBJECTS:runtime_${group}>)
 endforeach()
 
+get_property(program_system_libraries GLOBAL PROPERTY SPISOR_RUNTIME_EXECUTABLE_LIBRARIES)
+
 function(add_program_library target)
     add_library(${target} STATIC ${program_sources} ${program_runtime_objects})
     target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}
         PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/runtime/src)
-    target_link_libraries(${target} PUBLIC spisor_cli spisor_library weivel_c_standard)
+    target_link_libraries(${target} PUBLIC spisor_cli spisor_library weivel_c_standard
+        ${program_system_libraries})
     if(WIN32)
         target_link_libraries(${target} PUBLIC Bcrypt)
     endif()
