@@ -1,6 +1,7 @@
 #include "host_fixture.h"
 #include "recorded_hints.h"
 #include "tree_snapshot.h"
+#include "text_copy.h"
 
 #include "cli/output.h"
 
@@ -360,17 +361,49 @@ static void install_two_releases(host_world *world, const char *label) {
     expect_loader_in_use(world, "1.1.0");
 }
 
-/** Runs an update that cannot read the newest release, which says so, exits 1 and leaves the loader at 1.1.0. */
-static void expect_update_stays(host_world *world, const char *said) {
+/** Runs an update that cannot read its catalog, which says so, exits 1 and leaves the loader at version; its words. */
+static char *expect_update_stays_at(host_world *world, const char *version, const char *said) {
     program run;
     const char *arguments[] = {"update", NULL};
     CHECK(run_command(world, &run, arguments) == 1);
     char *told = spisor_memory_allocate(strlen(run.out) + strlen(run.err) + 1);
     strcat(strcpy(told, run.out), run.err);
-    expect_contains(told, said, "what is wrong with the newest release");
-    expect_loader_in_use(world, "1.1.0");
-    spisor_memory_release(told);
+    expect_contains(told, said, "what is wrong with the catalog");
+    expect_loader_in_use(world, version);
     program_free(&run);
+    return told;
+}
+
+static char *expect_update_stays(host_world *world, const char *said) {
+    return expect_update_stays_at(world, "1.1.0", said);
+}
+
+/** Follows told to the settings file it names, which has to hold the source at index it says to take out. */
+static void expect_named_in_settings(const char *told, const char *index) {
+    static const char BEFORE[] = " out of catalog.sources in ";
+    cJSON *source = cJSON_CreateObject();
+    cJSON_AddStringToObject(source, "kind", "local");
+    cJSON_AddStringToObject(source, "path", index);
+    char *entry = cJSON_PrintUnformatted(source);
+    expect_contains(told, entry, "what to take out");
+    const char *named = strstr(told, BEFORE);
+    const char *end = named == NULL ? NULL : strstr(named, ", then run ");
+    CHECK(end != NULL);
+    if (end != NULL) {
+        char *file = spisor_copy_text(named + strlen(BEFORE));
+        file[end - named - strlen(BEFORE)] = 0;
+        cJSON *settings = read_json_file(file);
+        const cJSON *listed;
+        int is_listed = 0;
+        cJSON_ArrayForEach(listed, value_at(settings, "catalog/sources")) {
+            is_listed = is_listed || cJSON_Compare(listed, source, 1);
+        }
+        CHECK(is_listed);
+        cJSON_Delete(settings);
+        spisor_memory_release(file);
+    }
+    cJSON_free(entry);
+    cJSON_Delete(source);
 }
 
 static void an_update_does_not_go_back_when_the_newest_index_is_cut(void) {
@@ -378,7 +411,9 @@ static void an_update_does_not_go_back_when_the_newest_index_is_cut(void) {
     install_two_releases(&world, "newest-cut");
     char *index = index_path_of(&world.base);
     write_file(index, "{");
-    expect_update_stays(&world, "served an index the host refuses");
+    char *told = expect_update_stays(&world, "served an index the host refuses");
+    expect_contains(told, ", so what it listed last still stands", "what an update goes by instead");
+    spisor_memory_release(told);
     spisor_memory_release(index);
     finish_world(&world);
 }
@@ -389,19 +424,38 @@ static void an_update_does_not_go_back_when_the_newest_index_cannot_be_read(void
     char *index = index_path_of(&world.base);
     CHECK(runtime_remove_file_entry(index) == RUNTIME_ENTRY_DONE);
     write_in(index, "inside", "");
-    expect_update_stays(&world, "the file could not be read");
+    spisor_memory_release(
+        expect_update_stays(&world, "the file could not be read, so what it listed last still stands"));
     spisor_memory_release(index);
     finish_world(&world);
+}
+
+/** Deletes the folder world installed from last and every index kept, then expects an update to name what to take out. */
+static void expect_way_out_named(host_world *world, const char *version, const char *said) {
+    char *kept = runtime_joined(world->base.cache, "catalog");
+    char *index = index_path_of(&world->base);
+    CHECK(runtime_remove_tree(kept) == SPISOR_OK);
+    delete_catalog_of(world);
+    char *told = expect_update_stays_at(world, version, said);
+    expect_named_in_settings(told, index);
+    spisor_memory_release(told);
+    spisor_memory_release(index);
+    spisor_memory_release(kept);
 }
 
 static void an_update_switches_nothing_while_a_recorded_source_yields_nothing(void) {
     host_world world;
     install_two_releases(&world, "newest-never-kept");
-    char *kept = runtime_joined(world.base.cache, "catalog");
-    CHECK(runtime_remove_tree(kept) == SPISOR_OK);
-    delete_catalog_of(&world);
-    expect_update_stays(&world, "a recorded catalog source yields no catalog, so nothing is switched: ");
-    spisor_memory_release(kept);
+    expect_way_out_named(&world, "1.1.0",
+                         "a recorded catalog source yields no catalog, so nothing is switched: ");
+    finish_world(&world);
+}
+
+static void an_update_names_the_way_out_when_the_only_recorded_source_yields_nothing(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "only-never-kept", 0);
+    CHECK(world_install(&world, NULL, world.bin) == 0);
+    expect_way_out_named(&world, "1.0.0", "no catalog source yields a catalog, so nothing can be installed: ");
     finish_world(&world);
 }
 
@@ -481,6 +535,7 @@ int main(void) {
     an_update_does_not_go_back_when_the_newest_index_is_cut();
     an_update_does_not_go_back_when_the_newest_index_cannot_be_read();
     an_update_switches_nothing_while_a_recorded_source_yields_nothing();
+    an_update_names_the_way_out_when_the_only_recorded_source_yields_nothing();
     an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder();
     an_install_from_a_folder_that_is_gone_writes_nothing();
     expect_user_path_unchanged(&guard);
