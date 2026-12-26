@@ -25,13 +25,6 @@
 #define RUNTIME_UNFINISHED_BACKGROUND "background"
 #define RUNTIME_UNFINISHED_NATIVE_HOSTS "nativeHosts"
 
-/**
- * Whether set still keeps part, a member of the unfinished of `acted_on` that is no host's, as it stood there, and for
- * the same versions. Asked under the registry lock before the part is done, so that nobody who was held brings back
- * what a newer install replaced.
- */
-int runtime_is_part_left(const cJSON *set, const cJSON *acted_on, const cJSON *part);
-
 /** Takes part out of set, once done; what is then left holding nothing goes with it. */
 void runtime_take_out_part(cJSON *set, const char *part);
 
