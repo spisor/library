@@ -36,21 +36,6 @@ static int is_same_version(const cJSON *left, const cJSON *right, const char *id
     return here == NULL || (there != NULL && strcmp(here, there) == 0);
 }
 
-static int has_same_versions(const cJSON *set, const cJSON *acted_on) {
-    const cJSON *item;
-    cJSON_ArrayForEach(item, member(set, "items")) {
-        if (!is_same_version(set, acted_on, item->string)) {
-            return 0;
-        }
-    }
-    cJSON_ArrayForEach(item, member(acted_on, "items")) {
-        if (runtime_active_version(set, item->string) == NULL) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static int put_back_row(cJSON *unfinished, const char *kind, const cJSON *row) {
     cJSON *rows = member(unfinished, kind);
     rows = rows != NULL ? rows : cJSON_AddArrayToObject(unfinished, kind);
@@ -103,11 +88,6 @@ static void drop_emptied(cJSON *set) {
     if (unfinished != NULL && unfinished->child == NULL) {
         cJSON_DeleteItemFromObjectCaseSensitive(set, RUNTIME_UNFINISHED);
     }
-}
-
-int runtime_is_part_left(const cJSON *set, const cJSON *acted_on, const cJSON *part) {
-    return part != NULL && cJSON_Compare(member(member(set, RUNTIME_UNFINISHED), part->string), part, 1) &&
-           has_same_versions(set, acted_on);
 }
 
 void runtime_take_out_part(cJSON *set, const char *part) {

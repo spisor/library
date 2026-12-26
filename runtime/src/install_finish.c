@@ -33,8 +33,16 @@ typedef struct finishing {
     runtime_install_settings settings;
     const cJSON *unfinished;
     runtime_finished *finished;
+    /** The set in use as read under the registry lock, which the shared parts are done from. */
+    cJSON *set;
+    /** Whether the shared part at hand was done. */
     int is_part_done;
 } finishing;
+
+/** What the set in use keeps by now of the shared part name; NULL when nothing is left of it. */
+static cJSON *kept(const finishing *finish, const char *name) {
+    return member(member(finish->set, RUNTIME_UNFINISHED), name);
+}
 
 /** Notes that the part at hand is done; 1. */
 static int part_done(finishing *finish) {
@@ -50,14 +58,14 @@ static int refuse(finishing *finish, const char *id, cJSON *refusal) {
 
 static int record_sources(finishing *finish) {
     cJSON *refusal = NULL;
-    return runtime_install_record_sources(&finish->settings, member(finish->unfinished, "sources"), &refusal)
+    return runtime_install_record_sources(&finish->settings, kept(finish, "sources"), &refusal)
                ? part_done(finish)
                : refuse(finish, "catalog", refusal);
 }
 
 /** @implNote One write enables every plugin, so a reader finds all of them enabled or none. */
 static int enable_plugins(finishing *finish) {
-    const cJSON *enabling = member(finish->unfinished, "enable");
+    const cJSON *enabling = kept(finish, "enable");
     cJSON *refusal = NULL;
     if (cJSON_GetArraySize(enabling) > 0 &&
         !runtime_install_enable_plugins(&finish->settings, enabling, "portable", &refusal)) {
@@ -72,7 +80,7 @@ static int enable_plugins(finishing *finish) {
 }
 
 static int use_javascript(finishing *finish) {
-    const cJSON *found = member(finish->unfinished, "javascript");
+    const cJSON *found = kept(finish, "javascript");
     cJSON *refusal = NULL;
     return runtime_use_javascript(finish->run->cache, found, &refusal)
                ? part_done(finish)
@@ -91,8 +99,8 @@ static int names(const cJSON *rows, const char *id) {
 
 /** Whether the item is in spisor-host's own references: no host that records its own, by a row left or as a program. */
 static int is_own_reference(const finishing *finish, const cJSON *item, int *out_of_memory) {
-    return !names(member(finish->unfinished, RUNTIME_UNFINISHED_LOADERS), item->string) &&
-           !names(member(finish->unfinished, RUNTIME_UNFINISHED_BACKGROUND), item->string) &&
+    return !names(kept(finish, RUNTIME_UNFINISHED_LOADERS), item->string) &&
+           !names(kept(finish, RUNTIME_UNFINISHED_BACKGROUND), item->string) &&
            !runtime_is_native_host_installed(finish->run->cache, item->string, runtime_json_text(item, "version"),
                                              out_of_memory);
 }
@@ -101,7 +109,7 @@ static int is_own_reference(const finishing *finish, const cJSON *item, int *out
 static cJSON *versions_of(const finishing *finish) {
     cJSON *versions = cJSON_CreateObject();
     const cJSON *item;
-    cJSON_ArrayForEach(item, member(finish->run->draft, "items")) {
+    cJSON_ArrayForEach(item, member(finish->set, "items")) {
         int out_of_memory = 0;
         int is_own = versions != NULL && is_own_reference(finish, item, &out_of_memory);
         if (out_of_memory || (is_own && !runtime_install_copy_into(versions, item->string, member(item, "version")))) {
@@ -114,7 +122,7 @@ static cJSON *versions_of(const finishing *finish) {
 
 static int register_ecosystem_host(finishing *finish) {
     runtime_install_run *run = finish->run;
-    const char *version = runtime_active_version(run->draft, RUNTIME_ECOSYSTEM_HOST_ID);
+    const char *version = runtime_active_version(finish->set, RUNTIME_ECOSYSTEM_HOST_ID);
     cJSON *versions = versions_of(finish);
     cJSON *refusal = NULL;
     int registered = versions != NULL &&
@@ -137,19 +145,16 @@ static const shared_part SHARED_PARTS[] = {{"sources", record_sources},
                                            {"javascript", use_javascript},
                                            {RUNTIME_UNFINISHED_OWN_HOST, register_ecosystem_host}};
 
-/** Does each shared part that set, the one in use, still keeps, and takes it out; 0 when memory runs out. */
-static int finish_kept_parts(finishing *finish, cJSON *set, int *is_changed) {
+/** Does each shared part the set in use still keeps, and takes it out; 0 when memory runs out. */
+static int finish_kept_parts(finishing *finish, int *is_changed) {
     for (size_t index = 0; index < sizeof SHARED_PARTS / sizeof SHARED_PARTS[0]; index++) {
         const shared_part *part = &SHARED_PARTS[index];
-        if (!runtime_is_part_left(set, finish->run->draft, member(finish->unfinished, part->name))) {
-            continue;
-        }
         finish->is_part_done = 0;
-        if (!part->finish(finish)) {
+        if (kept(finish, part->name) != NULL && !part->finish(finish)) {
             return 0;
         }
         if (finish->is_part_done) {
-            runtime_take_out_part(set, part->name);
+            runtime_take_out_part(finish->set, part->name);
             *is_changed = 1;
         }
     }
@@ -160,20 +165,21 @@ static int finish_shared_held(finishing *finish) {
     int out_of_memory = 0;
     int is_changed = 0;
     char *problem = NULL;
-    cJSON *set = runtime_read_active_set(finish->run->cache, &out_of_memory);
-    int finished = !out_of_memory && finish_kept_parts(finish, set, &is_changed);
-    if (finished && is_changed && !runtime_replace_active_set(finish->run->cache, set, &problem)) {
+    finish->set = runtime_read_active_set(finish->run->cache, &out_of_memory);
+    int finished = !out_of_memory && finish_kept_parts(finish, &is_changed);
+    if (finished && is_changed && !runtime_replace_active_set(finish->run->cache, finish->set, &problem)) {
         finished = problem != NULL &&
                    refuse(finish, RUNTIME_ECOSYSTEM_HOST_ID, runtime_refusal(problem, STATE_FIX));
     }
     spisor_memory_release(problem);
-    cJSON_Delete(set);
+    cJSON_Delete(finish->set);
+    finish->set = NULL;
     return finished;
 }
 
 /**
- * Does the shared parts under one hold of the registry lock, under which an install switches too, so that none is done
- * for a set that is no longer in use.
+ * Does the shared parts under one hold of the registry lock, under which an install switches too, from what the set in
+ * use keeps then: whoever was held does neither what an update replaced nor less than what a plugin added since needs.
  */
 static int finish_shared(finishing *finish) {
     spisor_lock *guard = NULL;
@@ -211,7 +217,7 @@ static int finish_each(finishing *finish, const char *name, finish_row step) {
 int runtime_finish_steps(runtime_install_run *run, const cJSON *unfinished, runtime_finish_scope scope,
                          runtime_finished *finished) {
     char *home = runtime_install_own_home(run->state, RUNTIME_ECOSYSTEM_HOST_ID);
-    finishing finish = {run, {home, run->portable, run->state}, unfinished, finished, 0};
+    finishing finish = {run, {home, run->portable, run->state}, unfinished, finished, NULL, 0};
     finished->done = cJSON_CreateObject();
     finished->is_refused = 0;
     int is_finished = home != NULL && finished->done != NULL && finish_shared(&finish) &&

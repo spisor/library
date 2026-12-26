@@ -43,11 +43,12 @@ typedef struct runtime_hosts_command {
 
 /**
  * The host `registration` names to register in the `state` place, its provenance the one its first start records, and
- * its `command_count` commands to request in the user's `environment`, whose HOME, or USERPROFILE on Windows, is where
- * the shims' PATH entry goes. `requires_command` of the registration decides whether a refused command refuses the
- * whole start. `portable` and `cache` are the other two folders of the install that asked a native host's program to
- * register itself, as it handed them over; both NULL for a host no install stored. They are never looked for in the
- * environment. First shape ends at `cache`.
+ * its `command_count` commands to request in the user's `environment`, whose HOME, or USERPROFILE on Windows, is
+ * where the shims' PATH entry goes. `requires_command` of the registration decides whether a refused command refuses
+ * the whole start. `portable` and `cache` are the other two folders of the install that asked a native host's program
+ * to register itself, as it handed them over; both NULL for a host no install stored, which a program that lies in a
+ * native host's bundle is not: it is refused without them. They are never looked for in the environment. First shape
+ * ends at `cache`.
  */
 typedef struct runtime_hosts_register_argument {
     uint32_t size;

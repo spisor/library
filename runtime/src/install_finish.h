@@ -29,8 +29,8 @@ typedef struct runtime_finished {
 } runtime_finished;
 
 /**
- * Does what of unfinished lies in scope for run->draft, the set in use, reporting what was refused. The parts that are
- * no host's are done under the registry lock, only as long as the set in use still keeps them, and taken out of it at
+ * Does what of unfinished lies in scope for run->draft, the set in use, reporting what was refused. The parts that
+ * are no host's are done under the registry lock, from what the set in use keeps by then, and taken out of it at
  * once. 0 when memory runs out, *finished then holding nothing; its `done` is freed otherwise by the caller.
  */
 int runtime_finish_steps(runtime_install_run *run, const cJSON *unfinished, runtime_finish_scope scope,

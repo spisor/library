@@ -4,12 +4,14 @@
 
 #include "allocation.h"
 #include "catalog_patterns.h"
+#include "executable_path.h"
 #include "host_path.h"
 #include "json_members.h"
 #include "json_service.h"
 #include "library_form.h"
 #include "node_json_file.h"
 #include "refusal_json.h"
+#include "spisor/path.h"
 
 #define STAGING_FIX "stage the host with stage-bundle native-host, which writes that member"
 #define INSTALL_FIX "install it again from a catalog that lists the host it names"
@@ -240,6 +242,26 @@ int runtime_is_native_host_installed(const char *cache, const char *id, const ch
     cJSON_Delete(manifest);
     spisor_memory_release(file);
     return is_native;
+}
+
+/** The host.json of the bundle this executable lies in at <bundle>/<platform>/<program>, freed. */
+static cJSON *own_manifest(int *out_of_memory) {
+    char *executable = spisor_own_executable();
+    const char *segments[4] = {executable, "..", "..", "host.json"};
+    char *file = executable == NULL ? NULL : spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 4);
+    *out_of_memory = executable != NULL && file == NULL;
+    cJSON *manifest = file == NULL ? NULL : runtime_read_node_json(file, out_of_memory);
+    spisor_memory_release(file);
+    spisor_memory_release(executable);
+    return manifest;
+}
+
+int runtime_runs_native_host(const char *id, int *out_of_memory) {
+    cJSON *manifest = own_manifest(out_of_memory);
+    const char *own_id = runtime_json_text(manifest, "id");
+    int runs = own_id != NULL && strcmp(own_id, id) == 0 && runtime_describes_native_host(manifest);
+    cJSON_Delete(manifest);
+    return runs;
 }
 
 cJSON *runtime_native_host(const char *cache, const char *id, const char *version, cJSON **refusal) {
