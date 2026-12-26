@@ -561,6 +561,18 @@ static void a_server_killed_while_it_opens_leaves_no_process(void) {
     finish_world(&world);
 }
 
+#include <time.h>
+static void part(const char *name) {
+    struct timespec now;
+    const char *path = "/tmp/parts/now";
+    FILE *file = fopen(path, "ab");
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (file != NULL) {
+        fprintf(file, "%.1f %s\n", (double)now.tv_sec * 1000 + (double)now.tv_nsec / 1e6, name);
+        fclose(file);
+    }
+}
+
 /** The longest a server left a request unanswered until its second run answered one, or milliseconds were over. */
 static double longest_silence(const server *opened, double milliseconds) {
     double since = runtime_now_milliseconds();
@@ -574,6 +586,7 @@ static double longest_silence(const server *opened, double milliseconds) {
             double now = runtime_now_milliseconds();
             longest = now - answered > longest ? now - answered : longest;
             answered = now;
+            part("answer");
             is_second = runs > 1;
         }
         runtime_pause_milliseconds(20);

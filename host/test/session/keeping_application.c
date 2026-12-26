@@ -187,6 +187,18 @@ static void keep_twice(application *self) {
     note(self, kept ? "was kept twice" : "has no second keeper");
 }
 
+#include <time.h>
+static void part(const char *name) {
+    struct timespec now;
+    const char *path = "/tmp/parts/now";
+    FILE *file = fopen(path, "ab");
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (file != NULL) {
+        fprintf(file, "%.1f %s\n", (double)now.tv_sec * 1000 + (double)now.tv_nsec / 1e6, name);
+        fclose(file);
+    }
+}
+
 /** One run of the host program, awaited beside the control files. */
 typedef struct host_run {
     weivel_c_running_program *program;
@@ -217,11 +229,13 @@ static int serve_once(application *self) {
     options.core_library = self->core;
     options.log.write = log_line;
     self->starts++;
+    part("start");
     if (weivel_c_program_start(&options, &run.program) != WEIVEL_C_STATUS_OK ||
         !runtime_thread_start(&waiter, await_end, &run)) {
         note(self, "never ran");
         return 0;
     }
+    part("started");
     note(self, run.ended ? "ended at once" : "runs");
     while (!run.ended) {
         goes_on = !is_told(self, "end", 0);
@@ -230,12 +244,14 @@ static int serve_once(application *self) {
         }
         int is_outdated = self->changes != changes && !is_told(self, "answering", 0);
         if (!goes_on || is_outdated || is_told(self, "stop", 1)) {
+            part("stop");
             weivel_c_running_program_stop(run.program);
             break;
         }
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
     runtime_thread_join(&waiter);
+    part("ended");
     weivel_c_running_program_free(run.program);
     snprintf(text, sizeof text, "ended %u", (unsigned)run.exit_code);
     note(self, text);
