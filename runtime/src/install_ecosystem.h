@@ -15,7 +15,8 @@ typedef spisor_status (*runtime_install_ecosystem_taker)(const cJSON *report, vo
  * environment, an object of variable names to values; choices, an object of application to method; defaults and
  * requested, arrays of plugin ids, or NULL; platform, a platform key, or NULL for this build's; approved_commands, an
  * array of the command names the user approved taking over, or NULL; hosts, an array of the ids of the native hosts the
- * user chose, or NULL.
+ * user chose, or NULL; are_sources_recorded, whether the sources are those recorded by an earlier install rather than
+ * named by the user in this one.
  */
 typedef struct runtime_install_ecosystem_request {
     const cJSON *sources;
@@ -27,13 +28,16 @@ typedef struct runtime_install_ecosystem_request {
     const char *platform;
     const cJSON *approved_commands;
     const cJSON *hosts;
+    int are_sources_recorded;
 } runtime_install_ecosystem_request;
 
 /**
  * install's ecosystem: installs the ecosystem from catalog sources and answers the report
  * { installed, cached, unavailable, enabled, applications, loaders, missing, javascript?, offeredHosts? }.
  *
- * Every source is checked now. Each catalog application is settled into applications: installed or
+ * Every source is checked now. A recorded one that cannot be used counts by what it listed last, and one that never
+ * listed anything refuses the install before anything is written, since an older release beside it would win. A local one
+ * the user names counts only as it stands, and the install is refused so when none yields a catalog. Each catalog application is settled into applications: installed or
  * detected as it is found, installed through the method choices names (or skipped for "skip"), missing
  * with its offered methods and the exact --application flag, listed again in missing as
  * { application, methods } for the caller to ask about and call again with choices, or unavailable

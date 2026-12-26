@@ -1169,6 +1169,12 @@ static int has_approved_commands(const runtime_install_ecosystem_argument *argum
                             SPISOR_SHAPE_THROUGH(runtime_install_ecosystem_argument, approved_command_count));
 }
 
+static int are_sources_recorded(const runtime_install_ecosystem_argument *argument) {
+    return spisor_has_shape(argument->size,
+                            SPISOR_SHAPE_THROUGH(runtime_install_ecosystem_argument, are_sources_recorded)) &&
+           argument->are_sources_recorded != 0;
+}
+
 static spisor_status check_ecosystem(const runtime_install_ecosystem_argument *argument, const char *const *names,
                                      const char *const *places, spisor_refusal *refusal) {
     spisor_status status = check_places(names, places, 3, refusal);
@@ -1208,7 +1214,8 @@ static int add_ecosystem_members(cJSON *call, const runtime_install_ecosystem_ar
            add_texts(call, "defaults", argument->defaults, argument->default_count) &&
            add_texts(call, "requested", argument->requested, argument->requested_count) &&
            (!has_approved_commands(argument) ||
-            add_texts(call, "approvedCommands", argument->approved_commands, argument->approved_command_count));
+            add_texts(call, "approvedCommands", argument->approved_commands, argument->approved_command_count)) &&
+           cJSON_AddBoolToObject(call, "areSourcesRecorded", are_sources_recorded(argument)) != NULL;
 }
 
 /** The ecosystem's call, its environment read first so a malformed one is refused before the call is built. */
@@ -1246,7 +1253,9 @@ static spisor_status serve_ecosystem(cJSON *call, const char *platform, ecosyste
                                                  cJSON_GetObjectItemCaseSensitive(call, "requested"),
                                                  platform,
                                                  cJSON_GetObjectItemCaseSensitive(call, "approvedCommands"),
-                                                 cJSON_GetObjectItemCaseSensitive(call, "hosts")};
+                                                 cJSON_GetObjectItemCaseSensitive(call, "hosts"),
+                                                 cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(call,
+                                                                                              "areSourcesRecorded"))};
     cJSON *answered = runtime_install_ecosystem(&request, fill_ecosystem, filling, &operation_refusal);
     spisor_status status = SPISOR_OK;
     cJSON_Delete(call);

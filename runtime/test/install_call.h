@@ -539,6 +539,7 @@ static inline spisor_status install_ecosystem_call(const runtime_install_definit
     argument.requested = install_texts_of(held, cJSON_GetObjectItemCaseSensitive(request, "requested"),
                                           &argument.requested_count);
     argument.platform = runtime_json_text(request, "platform");
+    argument.are_sources_recorded = (uint32_t)cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "recorded"));
     status = install->ecosystem(install->context, &argument, &answer, refusal);
     if (status == SPISOR_OK) {
         *tree = install_report_rows_json(&answer);
