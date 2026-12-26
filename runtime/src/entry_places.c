@@ -350,8 +350,14 @@ static int state_of(const cJSON *records, const cJSON *record, const cJSON *chan
 /** The step the table gives for a member or line the user took out, or a file they deleted, when it is wanted again. */
 static runtime_entry_step step_for_gone(const cJSON *records, const cJSON *record, const cJSON *changes,
                                         int *out_of_memory) {
-    if (use_of(record) == MEMBER && runtime_probe_entry(runtime_entry_place(record)) == RUNTIME_ENTRY_OTHER) {
+    runtime_entry_kind found =
+        use_of(record) == MEMBER ? runtime_probe_entry(runtime_entry_place(record)) : RUNTIME_ENTRY_MISSING;
+    if (found == RUNTIME_ENTRY_OTHER) {
         return RUNTIME_ENTRY_SET_AGAIN;
+    }
+    if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
+        *out_of_memory = 1;
+        return FORGOTTEN;
     }
     return is_made_again(record, changes) && is_emptied(records, record, out_of_memory) ? RUNTIME_ENTRY_EMPTIED
                                                                                         : FORGOTTEN;
