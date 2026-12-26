@@ -184,10 +184,11 @@ static parameter_rule answer_rule_of(uint32_t kind) {
     return RULE_UNREADABLE;
 }
 
-/** An input passed NULL, with any count of it 0: a handle, a text, texts, bytes, an array, or a value node. */
+/** An input passed NULL, with any count of it 0: a handle, a definition, a text, texts, bytes, an array, or a value node. */
 static int is_null_input(const weivel_standard_described_parameter *parameter) {
     switch (parameter->kind) {
     case WEIVEL_STANDARD_DESCRIBED_HANDLE:
+    case WEIVEL_STANDARD_DESCRIBED_DEFINITION:
     case WEIVEL_STANDARD_DESCRIBED_TEXT:
     case WEIVEL_STANDARD_DESCRIBED_TEXTS:
     case WEIVEL_STANDARD_DESCRIBED_BYTES:
@@ -298,9 +299,11 @@ static int takes_refusal(const weivel_standard_described_operation *operation) {
     return rule_of(&operation->parameters[operation->parameter_count - 1]) == RULE_REFUSAL;
 }
 
-static int takes_handle_input(const weivel_standard_described_operation *operation) {
+/** Whether it takes an input this check could pass nothing valid as: a handle or a definition. */
+static int takes_opaque_input(const weivel_standard_described_operation *operation) {
     for (size_t index = 1; index < operation->parameter_count; index++) {
-        if (operation->parameters[index].kind == WEIVEL_STANDARD_DESCRIBED_HANDLE &&
+        uint32_t kind = operation->parameters[index].kind;
+        if ((kind == WEIVEL_STANDARD_DESCRIBED_HANDLE || kind == WEIVEL_STANDARD_DESCRIBED_DEFINITION) &&
             operation->parameters[index].role == WEIVEL_STANDARD_DESCRIBED_INPUT) {
             return 1;
         }
@@ -340,8 +343,8 @@ static int is_callable(const definition_view *view, const weivel_standard_descri
         report(view, operation, "takes a refusal that names no detail or no release", NULL, tally);
         return 0;
     }
-    if (!takes_refusal(operation) && takes_handle_input(operation)) {
-        report(view, operation, "takes no refusal and a handle input, which has no valid value to pass", NULL, tally);
+    if (!takes_refusal(operation) && takes_opaque_input(operation)) {
+        report(view, operation, "takes no refusal and a handle or definition input, which has no valid value to pass", NULL, tally);
         return 0;
     }
     return 1;
