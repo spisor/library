@@ -7,10 +7,13 @@
 
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -20,6 +23,25 @@
 #define LONGEST_WAIT_SECONDS 60
 
 static int ends_after_a_look = 0;
+static atomic_int is_collected = 0;
+static atomic_int signals_after_collection = 0;
+static int waits_for_collection = 0;
+
+static void pause_briefly(void) {
+    struct timespec moment = {0, 10 * 1000000L};
+    nanosleep(&moment, NULL);
+}
+
+/** Gives the thread that is to take the signal of a child's end the time for it, which this one holds back. */
+static void await_taking(void) {
+    sigset_t pending;
+    int is_pending = 1;
+    for (int turn = 0; is_pending && turn < 50; turn++) {
+        pause_briefly();
+        sigpending(&pending);
+        is_pending = sigismember(&pending, SIGCHLD);
+    }
+}
 
 /**
  * Stands in for the system's waitpid: a child found running ends before the look at it returns, so its SIGCHLD comes in
@@ -31,8 +53,33 @@ pid_t waitpid(pid_t child, int *status, int options) {
     if (waited == 0 && ends_after_a_look) {
         while (waitid(P_PID, (id_t)child, &ended, WEXITED | WNOWAIT) != 0) {
         }
+        await_taking();
+    }
+    if (waited == child) {
+        is_collected = 1;
     }
     return waited;
+}
+
+/** The system's own kill. @implNote macOS calls syscall deprecated and offers nothing in its place. */
+static int send_signal(pid_t process, int signal_number) {
+#if defined(__APPLE__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return syscall(SYS_kill, process, signal_number, 1);
+#pragma clang diagnostic pop
+#else
+    return (int)syscall(SYS_kill, process, signal_number);
+#endif
+}
+
+/** Stands in for the system's kill: a signal waits until the child was collected, where another thread can do that. */
+int kill(pid_t process, int signal_number) {
+    for (int turn = 0; waits_for_collection && !is_collected && turn < 100; turn++) {
+        pause_briefly();
+    }
+    signals_after_collection += is_collected;
+    return is_collected ? 0 : send_signal(process, signal_number);
 }
 
 static void say_nobody_woke_the_wait(int signal_number) {
@@ -42,17 +89,21 @@ static void say_nobody_woke_the_wait(int signal_number) {
     _exit(1);
 }
 
-static int run_ending_child(void) {
+static int run_child(const char *script, const cli_child_watch *watch) {
     cJSON *arguments = cJSON_CreateArray();
     cJSON *refusal = NULL;
     int exit_code = -1;
     cJSON_AddItemToArray(arguments, cJSON_CreateString("-c"));
-    cJSON_AddItemToArray(arguments, cJSON_CreateString("sleep 0.2; exit 7"));
-    CHECK(cli_run_child("/bin/sh", arguments, NULL, NULL, NULL, &exit_code, &refusal));
+    cJSON_AddItemToArray(arguments, cJSON_CreateString(script));
+    CHECK(cli_run_child("/bin/sh", arguments, NULL, NULL, watch, &exit_code, &refusal));
     CHECK(refusal == NULL);
     cJSON_Delete(refusal);
     cJSON_Delete(arguments);
     return exit_code;
+}
+
+static int run_ending_child(void) {
+    return run_child("sleep 0.2; exit 7", NULL);
 }
 
 static void *stand_by(void *told) {
@@ -76,6 +127,42 @@ static void a_child_s_end_is_seen_though_another_thread_takes_its_signal(void) {
     close(told[0]);
 }
 
+static void terminate_through(double pid, void *other) {
+    (void)pid;
+    CHECK(pthread_kill(*(pthread_t *)other, SIGTERM) == 0);
+}
+
+/** Its id may be anybody's by then. The child ends by itself meanwhile, or by the signal that is passed on in time. */
+static void a_terminate_another_thread_takes_never_goes_to_a_collected_child(void) {
+    pthread_t other;
+    int told[2];
+    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    CHECK(pipe(told) == 0);
+    CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
+    is_collected = 0;
+    waits_for_collection = 1;
+    int exit_code = run_child("exec sleep 0.3", &watch);
+    CHECK(exit_code == 0 || exit_code == 128 + SIGTERM);
+    close(told[1]);
+    pthread_join(other, NULL);
+    waits_for_collection = 0;
+    CHECK(signals_after_collection == 0);
+    close(told[0]);
+}
+
+static void a_terminate_another_thread_takes_reaches_the_child(void) {
+    pthread_t other;
+    int told[2];
+    cli_child_watch watch = {terminate_through, NULL, 0, &other};
+    CHECK(pipe(told) == 0);
+    CHECK(pthread_create(&other, NULL, stand_by, &told[0]) == 0);
+    is_collected = 0;
+    CHECK(run_child("exec sleep 30", &watch) == 128 + SIGTERM);
+    close(told[1]);
+    pthread_join(other, NULL);
+    close(told[0]);
+}
+
 static void a_child_s_end_is_seen_though_its_caller_holds_the_signal_back(void) {
     sigset_t held;
     sigset_t before;
@@ -88,15 +175,25 @@ static void a_child_s_end_is_seen_though_its_caller_holds_the_signal_back(void) 
     CHECK(sigismember(&after, SIGCHLD) == 1);
 }
 
+static int is_asked(const char *only, const char *name) {
+    return only == NULL || strcmp(only, name) == 0;
+}
+
 int main(int count, char **arguments) {
-    const char *only = count > 1 ? arguments[1] : "";
+    const char *only = count > 1 ? arguments[1] : NULL;
     signal(SIGALRM, say_nobody_woke_the_wait);
     alarm(LONGEST_WAIT_SECONDS);
-    if (strcmp(only, "held") != 0) {
+    if (is_asked(only, "taken")) {
         a_child_s_end_is_seen_though_another_thread_takes_its_signal();
     }
-    if (strcmp(only, "taken") != 0) {
+    if (is_asked(only, "held")) {
         a_child_s_end_is_seen_though_its_caller_holds_the_signal_back();
+    }
+    if (is_asked(only, "collected")) {
+        a_terminate_another_thread_takes_never_goes_to_a_collected_child();
+    }
+    if (is_asked(only, "terminate")) {
+        a_terminate_another_thread_takes_reaches_the_child();
     }
     return check_summary("cli_child_test");
 }

@@ -29,8 +29,25 @@ static volatile sig_atomic_t terminate_pending = 0;
 /** The thread that waits for the child, set before any handler here can run. */
 static pthread_t waiting;
 
+/**
+ * Whether the handler that asks runs on the waiting thread, which is handed the signal otherwise.
+ *
+ * @implNote The system gives a signal to any thread that takes it, and while the waiting one looks at the child it
+ * holds them back. A child's end kept by another thread would wake nobody, and the wait would last for ever; a SIGTERM
+ * passed on by another one could be lost while the child starts, or go to whoever has the child's id by then.
+ */
+static int is_on_waiting_thread(int signal_number) {
+    int is_on_it = pthread_equal(pthread_self(), waiting);
+    if (!is_on_it) {
+        pthread_kill(waiting, signal_number);
+    }
+    return is_on_it;
+}
+
 static void pass_terminate_on(int signal_number) {
-    (void)signal_number;
+    if (!is_on_waiting_thread(signal_number)) {
+        return;
+    }
     if (running_child > 0) {
         kill((pid_t)running_child, SIGTERM);
     } else {
@@ -38,18 +55,12 @@ static void pass_terminate_on(int signal_number) {
     }
 }
 
-static void hold_on(int signal_number) {
-    (void)signal_number;
+static void wake_the_wait(int signal_number) {
+    (void)is_on_waiting_thread(signal_number);
 }
 
-/**
- * @implNote The system gives a child's end to any thread that takes it, and while the waiting one looks it holds the
- * signal back. Kept by another thread, that would wake nobody, and the wait would last for ever.
- */
-static void wake_the_wait(int signal_number) {
-    if (!pthread_equal(pthread_self(), waiting)) {
-        pthread_kill(waiting, signal_number);
-    }
+static void hold_on(int signal_number) {
+    (void)signal_number;
 }
 
 /** @implNote SIGCHLD is among them only so that a child's end wakes the wait for it. */
