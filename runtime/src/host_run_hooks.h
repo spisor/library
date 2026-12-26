@@ -22,4 +22,10 @@ void runtime_host_run_refuse_check_threads(int refused);
  */
 void runtime_host_run_leaves_within(double milliseconds, void (*end)(void));
 
+/**
+ * Calls hold, NULL for none, before the line of a run that did not leave is written, as a folder that does not answer
+ * would hold that.
+ */
+void runtime_host_run_holds_last_line(void (*hold)(void));
+
 #endif

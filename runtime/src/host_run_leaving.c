@@ -26,6 +26,9 @@
 
 #include <weivel/host.h>
 
+/** What the last line and taking the records away may take before the process ends without them. */
+#define CLEARING_MILLISECONDS 1000.0
+
 /** Ends this process where it stands. @implNote No exit handler runs, as one would wait for the thread that hangs. */
 static void end_this_process(void) {
 #if defined(_WIN32)
@@ -40,6 +43,17 @@ static void end_this_process(void) {
 
 static double leaving_milliseconds = RUNTIME_LEAVING_MILLISECONDS;
 static void (*end_process)(void) = end_this_process;
+static void (*hold_last_line)(void);
+
+void runtime_host_run_holds_last_line(void (*hold)(void)) {
+    hold_last_line = hold;
+}
+
+static void await_last_line(void) {
+    if (hold_last_line != NULL) {
+        hold_last_line();
+    }
+}
 
 void runtime_host_run_leaves_within(double milliseconds, void (*end)(void)) {
     leaving_milliseconds = milliseconds;
@@ -47,19 +61,24 @@ void runtime_host_run_leaves_within(double milliseconds, void (*end)(void)) {
 }
 #define LEAVING_MILLISECONDS leaving_milliseconds
 #define END_PROCESS end_process
+#define AWAIT_LAST_LINE() await_last_line()
 #else
 #define LEAVING_MILLISECONDS RUNTIME_LEAVING_MILLISECONDS
 #define END_PROCESS end_this_process
+#define AWAIT_LAST_LINE() ((void)0)
 #endif
 
-/** @implNote Not on stderr, which may be a pipe nobody reads any more and would hold this thread up too. */
+/** @implNote Not on stderr, which may be a pipe nobody reads any more. */
 static void log_unleft(const runtime_host_run *run) {
     runtime_log_console unshown = {NULL, NULL};
     char *plugin = runtime_last_open_plugin();
     const char *parts[4] = {run->run_id, " did not end within 10 seconds, so its process is ended: ",
                             plugin == NULL ? "its plugins" : plugin, plugin == NULL ? " left, but it did not"
                                                                                     : " has not left"};
-    runtime_write_run_warning(run, (int64_t)runtime_now_milliseconds(), parts, 4, &unshown);
+    AWAIT_LAST_LINE();
+    if (run->leaving.log_start[0] != '\0') {
+        runtime_write_run_warning(run, run->leaving.log_start, (int64_t)runtime_now_milliseconds(), parts, 4, &unshown);
+    }
     runtime_release_storage(unshown.storage);
     spisor_memory_release(plugin);
 }
@@ -74,20 +93,61 @@ static void take_records_away(const runtime_host_run *run) {
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
 }
 
-/** @implNote The lock is held to the end, so that a run that leaves at this very moment is not freed meanwhile. */
+/**
+ * Clears up after a run whose time is up; does nothing for one that left.
+ *
+ * @implNote On a thread of its own, as a folder on a drive that is gone would hold it, and with it the end. The records go
+ * last, since whoever finds none takes the process for gone; those that stay are told from a living run's by its id.
+ */
+static void clear_once_time_is_up(void *argument) {
+    runtime_host_run *run = argument;
+    runtime_leaving_time *leaving = &run->leaving;
+    spisor_mutex_lock(&leaving->lock);
+    while (!leaving->is_over && !leaving->is_up) {
+        runtime_condition_wait(&leaving->changed, &leaving->lock);
+    }
+    int is_up = leaving->is_up;
+    spisor_mutex_unlock(&leaving->lock);
+    if (is_up) {
+        log_unleft(run);
+        take_records_away(run);
+        spisor_mutex_lock(&leaving->lock);
+        leaving->is_cleared = 1;
+        runtime_condition_wake_all(&leaving->changed);
+        spisor_mutex_unlock(&leaving->lock);
+    }
+}
+
+/** Waits, under the lock, until *is_reached or milliseconds passed; 1 for the first. */
+static int is_reached_within(runtime_leaving_time *leaving, const int *is_reached, double milliseconds) {
+    double until = runtime_clock_milliseconds() + milliseconds;
+    while (!*is_reached && runtime_clock_milliseconds() < until) {
+        runtime_condition_wait_for(&leaving->changed, &leaving->lock, until - runtime_clock_milliseconds());
+    }
+    return *is_reached;
+}
+
+/** @implNote A run that leaves at this very moment is not freed meanwhile, as that joins this thread first. */
 static void end_once_time_is_up(void *argument) {
     runtime_host_run *run = argument;
     runtime_leaving_time *leaving = &run->leaving;
-    double until = runtime_clock_milliseconds() + LEAVING_MILLISECONDS;
     spisor_mutex_lock(&leaving->lock);
-    while (!leaving->is_over && runtime_clock_milliseconds() < until) {
-        runtime_condition_wait_for(&leaving->changed, &leaving->lock, until - runtime_clock_milliseconds());
+    int has_left = is_reached_within(leaving, &leaving->is_over, LEAVING_MILLISECONDS);
+    if (!has_left) {
+        leaving->is_up = 1;
+        runtime_condition_wake_all(&leaving->changed);
+        (void)is_reached_within(leaving, &leaving->is_cleared, CLEARING_MILLISECONDS);
     }
-    if (!leaving->is_over) {
-        log_unleft(run);
-        take_records_away(run);
+    spisor_mutex_unlock(&leaving->lock);
+    if (!has_left) {
         END_PROCESS();
     }
+}
+
+static void tell_that_it_is_over(runtime_leaving_time *leaving) {
+    spisor_mutex_lock(&leaving->lock);
+    leaving->is_over = 1;
+    runtime_condition_wake_all(&leaving->changed);
     spisor_mutex_unlock(&leaving->lock);
 }
 
@@ -97,9 +157,19 @@ void runtime_run_begins_to_leave(runtime_host_run *run) {
         return;
     }
     leaving->lock = (spisor_mutex)SPISOR_MUTEX_INIT;
+    if (!runtime_read_log_start(leaving->log_start)) {
+        leaving->log_start[0] = '\0';
+    }
     runtime_condition_init(&leaving->changed);
+    if (!runtime_thread_start(&leaving->clears, clear_once_time_is_up, run)) {
+        runtime_condition_destroy(&leaving->changed);
+        return;
+    }
     leaving->is_running = runtime_thread_start(&leaving->thread, end_once_time_is_up, run);
     if (!leaving->is_running) {
+        tell_that_it_is_over(leaving);
+        runtime_thread_join(&leaving->clears);
+        leaving->is_over = 0;
         runtime_condition_destroy(&leaving->changed);
     }
 }
@@ -109,11 +179,9 @@ void runtime_run_has_left(runtime_host_run *run) {
     if (!leaving->is_running) {
         return;
     }
-    spisor_mutex_lock(&leaving->lock);
-    leaving->is_over = 1;
-    runtime_condition_wake_all(&leaving->changed);
-    spisor_mutex_unlock(&leaving->lock);
+    tell_that_it_is_over(leaving);
     runtime_thread_join(&leaving->thread);
+    runtime_thread_join(&leaving->clears);
     runtime_condition_destroy(&leaving->changed);
     leaving->is_running = 0;
 }

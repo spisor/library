@@ -7,9 +7,6 @@
  */
 
 #include "session/session_world.h"
-#include "holders.h"
-#include "holders_lock.h"
-#include "record_head.h"
 #include "refusal_json.h"
 
 #define ONE_LAYER "[\"" CONSUMER "\", \"" OWN_PROVIDER "\"]"
@@ -27,17 +24,6 @@ static const char *const IDENTITIES[MOST_LAYERS] = {LOADER_ID, PROVIDER_IDENTITY
 
 static void record_name(char *name, size_t capacity, const char *identity, int is_ready) {
     snprintf(name, capacity, "processes/%s%s.json", identity, is_ready ? ".ready" : "");
-}
-
-/** The lock of identity's holders, which the layer takes too for every beat it reads and writes back. */
-static runtime_holders_guard *lock_holders_of(const host_world *world, const char *identity) {
-    char *problem = NULL;
-    runtime_holders_guard *guard = NULL;
-    char *lock = runtime_holders_path(world->base.state, identity, RUNTIME_HOLDERS_LOCK_EXTENSION, &problem);
-    CHECK(lock != NULL && runtime_lock_holders(lock, runtime_now_milliseconds(), &guard) == SPISOR_OK);
-    spisor_memory_release(lock);
-    spisor_memory_release(problem);
-    return guard;
 }
 
 /** Writes the record of identity as a newer version would: the head as it stands and nothing this version knows. */

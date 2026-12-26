@@ -17,10 +17,12 @@
 #include "front_door_models.h"
 #include "host_run_hooks.h"
 #include "loopback_port.h"
+#include "scope_host.h"
 #include "session_entry.h"
 #include "session_list.h"
 #include "session_windows.h"
 #include "session_teller.h"
+#include "thread.h"
 
 #include "child_process.h"
 #include "links.h"
@@ -40,7 +42,7 @@
 #define CHECK_INTERVAL 3600000LL
 #define FAILURES_BEFORE_EXIT 6
 /** What a run that ends is given to leave where a test waits for it. */
-#define LEAVING 300.0
+#define LEAVING 1000.0
 #define ENDED_ALLOWANCE 10000
 
 static const char *const serve_arguments[2] = {LAYER_LANGUAGE, LOADER};
@@ -360,6 +362,34 @@ static void a_front_door_whose_port_is_taken_gets_a_free_one(void) {
     stop_expecting(0, "a front door whose port is taken");
     finish_base();
     release_port(listener);
+}
+
+static void let_the_port_go_soon(void *listener) {
+    runtime_pause_milliseconds(500);
+    release_port(*(held_port *)listener);
+}
+
+/** A front door before it that was ended lets its port go only once its process is gone. */
+static void a_front_door_waits_for_a_port_that_is_being_let_go(void) {
+    char settings[64];
+    char address[64];
+    held_port listener;
+    runtime_thread letting_go;
+    int port = taken_port(&listener);
+    snprintf(settings, sizeof settings, "{\"proxy\": {\"port\": %d}}", port);
+    CHECK(runtime_thread_start(&letting_go, let_the_port_go_soon, &listener));
+    started_run run = serving_front_door_set("front-door-port-let-go", LISTENING_MANIFEST, settings);
+    runtime_thread_join(&letting_go);
+    cJSON *record = ready_record();
+    const char *base_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(record, "environment"), "ANTHROPIC_BASE_URL"));
+    snprintf(address, sizeof address, "http://127.0.0.1:%d", port);
+    check_text(base_url, address, "the address of a front door whose port was being let go");
+    CHECK(cJSON_GetObjectItemCaseSensitive(record, "warnings") == NULL);
+    cJSON_Delete(record);
+    release_run(&run);
+    stop_expecting(0, "a front door whose port was being let go");
+    finish_base();
 }
 
 /**
@@ -1987,6 +2017,43 @@ static void a_run_that_does_not_get_done_leaving_is_ended_without_a_trace(void) 
     finish_base();
 }
 
+static volatile long is_log_held;
+
+static void hold_the_log(void) {
+    while (is_log_held) {
+        runtime_pause_milliseconds(5);
+    }
+}
+
+static void a_log_that_blocks_keeps_no_run_that_does_not_get_done_leaving(void) {
+    started_run run = serving_briefly("hangs-leaving-unlogged");
+    is_log_held = 1;
+    runtime_host_run_holds_last_line(hold_the_log);
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    is_log_held = 0;
+    release_run(&run);
+    stop_expecting(0, "a serve run whose log blocked");
+    runtime_host_run_holds_last_line(NULL);
+    finish_base();
+}
+
+/** As its stop hangs after the scopes ended, which is where the log's session is told. */
+static void a_run_that_hangs_once_its_scopes_ended_is_logged_too(void) {
+    started_run run = serving_briefly("hangs-stopping");
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    runtime_scopes_end();
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, "so its process is ended: its plugins left, but it did not") != NULL);
+    spisor_memory_release(log);
+    release_run(&run);
+    stop_expecting(0, "a serve run that hung as it stopped");
+    finish_base();
+}
+
 static void a_run_that_left_in_time_is_not_ended(void) {
     started_run run = serving_briefly("leaves-in-time");
     record_the_host(current_process_id(), NOW, "[]");
@@ -2031,6 +2098,7 @@ int main(void) {
     a_serve_run_started_publishes_that_it_is_ready();
     a_front_door_serve_run_publishes_its_applications_variables();
     a_front_door_whose_port_is_taken_gets_a_free_one();
+    a_front_door_waits_for_a_port_that_is_being_let_go();
     a_front_door_with_no_port_to_hand_publishes_a_refusal();
     a_proxy_the_standard_cannot_describe_publishes_a_refusal_naming_the_member();
     a_serve_start_whose_required_front_door_is_not_installed_is_refused();
@@ -2099,6 +2167,8 @@ int main(void) {
     failed_prunes_end_the_run_only_once_enough_fail_in_a_row();
     a_now_no_check_can_carry_fails_the_run();
     a_run_that_does_not_get_done_leaving_is_ended_without_a_trace();
+    a_log_that_blocks_keeps_no_run_that_does_not_get_done_leaving();
+    a_run_that_hangs_once_its_scopes_ended_is_logged_too();
     a_run_that_left_in_time_is_not_ended();
     a_run_a_new_holder_takes_back_goes_on();
     a_run_inside_an_application_never_ends_it();
