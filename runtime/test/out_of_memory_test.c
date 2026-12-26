@@ -1937,6 +1937,15 @@ static spisor_status check_a_catalog(void) {
     return status;
 }
 
+/** A local index that was deleted after a check, which leaves what the check kept. */
+static void a_gone_local_index(void) {
+    char index[1300];
+    a_local_index();
+    CHECK(check_a_catalog() == SPISOR_OK);
+    under_base(index, sizeof index, "index.json");
+    CHECK(runtime_remove_file_entry(index) == RUNTIME_ENTRY_DONE);
+}
+
 #define REMOTE_ORIGIN "https://catalog.test"
 #define REMOTE_INDEX_URL REMOTE_ORIGIN "/index.json"
 
@@ -2070,6 +2079,7 @@ static void every_cache_and_catalog_operation(void) {
                           a_remote_shaped_index, kept_nothing_beside_catalog_state);
     runtime_catalog_redirect_requests(NULL, NULL);
     every_checked_failure("catalog's current", read_the_current_catalog, a_local_index, NULL);
+    every_checked_failure("catalog's current of a gone index", read_the_current_catalog, a_gone_local_index, NULL);
     every_checked_failure("catalog's resolve", resolve_versions, NULL, NULL);
 }
 

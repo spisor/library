@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "active_set.h"
 #include "cli/refusal.h"
 #include "cli/output.h"
@@ -12,8 +14,10 @@
 #include "host_definition.h"
 #include "host_notes.h"
 #include "host_output.h"
+#include "host_service.h"
 #include "install_hosts.h"
 #include "install_run.h"
+#include "runtime/install.h"
 
 #define UPDATE_FIX "see each one's fix under unavailable and refused above, then update again"
 
@@ -70,8 +74,43 @@ static cJSON *run_updates(const host_context *context, cJSON **refusal) {
                : NULL;
 }
 
+static int is_gone_catalog(const cJSON *row) {
+    const char *id = host_text(row, "id");
+    return id != NULL && strcmp(id, RUNTIME_INSTALL_GONE_CATALOG) == 0;
+}
+
+/** Whether the answer holds a row under name that something is wrong with, which a catalog that is gone is not. */
 static int is_refusing(const cJSON *answer, const char *name) {
-    return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(answer, name)) > 0;
+    const cJSON *row;
+    cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(answer, name)) {
+        if (!is_gone_catalog(row)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void say_note(const char *message, const char *fix) {
+    char *shown_message = cli_printable(message);
+    char *shown_fix = host_shown_fix(fix);
+    if (shown_message != NULL && shown_fix != NULL) {
+        cli_write(1, "note: ");
+        cli_write(1, shown_message);
+        cli_write(1, "\nfix: ");
+        cli_write(1, shown_fix);
+        cli_write(1, "\n");
+    }
+    spisor_memory_release(shown_fix);
+    spisor_memory_release(shown_message);
+}
+
+static void say_gone_catalogs(const cJSON *report) {
+    const cJSON *row;
+    cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(report, "unavailable")) {
+        if (is_gone_catalog(row)) {
+            say_note(host_text(row, "message"), host_text(row, "fix"));
+        }
+    }
 }
 
 /** Switches to the set the catalog lists, then runs updates.run; prints {install?, checks, applications, refused}. */
@@ -92,6 +131,7 @@ static int update_everything(const host_context *context) {
         cJSON_AddItemToObject(summary, "install", report);
     }
     host_print_json(summary);
+    say_gone_catalogs(report);
     cJSON_Delete(summary);
     if (!refused) {
         return CLI_EXIT_DONE;

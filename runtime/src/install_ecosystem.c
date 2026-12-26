@@ -31,8 +31,10 @@
 #include "platform_key.h"
 #include "plugin_choices.h"
 #include "json_members.h"
+#include "runtime/install.h"
 
 #define CATALOG_FIX "check the catalog path or url, then install again"
+#define GONE_CATALOG_FIX "run spisor-host install --catalog=<index of a release that is there>, which is asked from then on"
 #define ECOSYSTEM_FIX                                                                                           \
     "send {\"sources\": [{\"kind\": \"local\", \"path\"} | {\"kind\": \"https\", \"url\"}], \"places\": "         \
     "{\"portable\", \"state\", \"cache\"}, \"environment\": {<name>: <value>}, \"choices\"?: {<application>: "  \
@@ -101,11 +103,14 @@ static int check_source(ecosystem *install, const cJSON *source, const char *now
     runtime_catalog_check_request request = {source, install->run.cache, now, 0, install->run.stop,
                                              install->run.servers};
     cJSON *checked = runtime_catalog_check(&request, &refusal);
+    int is_gone = cJSON_HasObjectItem(checked, RUNTIME_CATALOG_GONE);
     const char *kind = runtime_json_text(checked, "kind");
     int recorded = checked == NULL ? runtime_install_report_refusal(install->run.report, "catalog", refusal)
                    : kind != NULL && strcmp(kind, "failed") == 0
-                       ? runtime_install_report_unavailable(install->run.report, "catalog",
-                                                            runtime_json_text(checked, "detail"), CATALOG_FIX)
+                       ? runtime_install_report_unavailable(install->run.report,
+                                                            is_gone ? RUNTIME_INSTALL_GONE_CATALOG : "catalog",
+                                                            runtime_json_text(checked, "detail"),
+                                                            is_gone ? GONE_CATALOG_FIX : CATALOG_FIX)
                        : 1;
     cJSON_Delete(checked);
     return recorded;

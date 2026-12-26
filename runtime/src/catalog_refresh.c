@@ -181,9 +181,33 @@ static uint8_t *read_index(const char *path, size_t *length, int *out_of_memory)
     return bytes;
 }
 
+/** Whether a local index is gone, with its folder or alone, while the cache keeps what it last listed. */
+static int stands_as_kept(const check_order *order, int *out_of_memory) {
+    spisor_file_presence presence = order->source.local && order->previous.index != NULL
+                                        ? spisor_probe_file(order->location)
+                                        : SPISOR_FILE_PRESENT;
+    *out_of_memory = presence == SPISOR_FILE_OUT_OF_MEMORY;
+    return presence == SPISOR_FILE_MISSING;
+}
+
+static cJSON *answer_gone(const check_order *order) {
+    cJSON *result = answer_failed(order->location, " is gone", ", so what it listed last still stands");
+    if (result != NULL && cJSON_AddTrueToObject(result, RUNTIME_CATALOG_GONE) == NULL) {
+        cJSON_Delete(result);
+        result = NULL;
+    }
+    return result;
+}
+
 static cJSON *check_local(const check_order *order) {
     size_t length = 0;
     int out_of_memory;
+    if (stands_as_kept(order, &out_of_memory)) {
+        return answer_gone(order);
+    }
+    if (out_of_memory) {
+        return NULL;
+    }
     uint8_t *bytes = read_index(order->location, &length, &out_of_memory);
     if (bytes == NULL) {
         return out_of_memory ? NULL : answer_failed(order->location, " could not be checked: ", "the file could not be read");
@@ -384,14 +408,22 @@ cJSON *runtime_catalog_check(const runtime_catalog_check_request *request, cJSON
     return answer;
 }
 
-/** The source's index as it stands: a local one on disk, an https one as last kept; NULL when there is none. */
-static char *current_index(const check_order *order, size_t *length, int *out_of_memory) {
-    if (order->source.local) {
+/**
+ * The source's index as it stands, freed by the caller: a local one on disk, an https one and a local one that is gone
+ * as last kept; NULL when there is none.
+ */
+static char *current_index(check_order *order, size_t *length, int *out_of_memory) {
+    int is_gone = stands_as_kept(order, out_of_memory);
+    if (*out_of_memory) {
+        return NULL;
+    }
+    if (order->source.local && !is_gone) {
         return (char *)read_index(order->location, length, out_of_memory);
     }
-    *out_of_memory = 0;
-    *length = order->previous.index == NULL ? 0 : strlen(order->previous.index);
-    return order->previous.index;
+    char *kept = order->previous.index;
+    order->previous.index = NULL;
+    *length = kept == NULL ? 0 : strlen(kept);
+    return kept;
 }
 
 /**
@@ -416,9 +448,7 @@ static spisor_status current_catalog(const runtime_catalog_location *source, con
         if (index != NULL) {
             runtime_catalog_free_refusal(&refusal);
         }
-        if (source->local) {
-            spisor_memory_release(index);
-        }
+        spisor_memory_release(index);
     }
     free_order(&order);
     return out_of_memory ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
