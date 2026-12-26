@@ -35,6 +35,8 @@
 #define OLDER_NODE "20.0.0"
 #define NEWER_NODE "22.0.0"
 #define SAYS "FIXTURE_SAYS"
+#define FOLDERLESS "folderless"
+#define FOLDERLESS_ENTRY "folderless entry"
 #if defined(_WIN32)
 #define EXECUTABLE_ENDING ".exe"
 #define PROGRAM_ENDING ".cmd"
@@ -176,8 +178,19 @@ static void write_refused(const char *result, cJSON *refusal) {
     cJSON_Delete(answer);
 }
 
-/** Registers the host this program lies in the bundle of and writes the answer to result; its exit code. */
-static int register_bundle(const install_base *base, const char *program, const char *result) {
+static cJSON *refusal_of(const changes_result *refused) {
+    cJSON *refusal = cJSON_CreateObject();
+    cJSON_AddStringToObject(refusal, "message", refused->detail);
+    cJSON_AddStringToObject(refusal, "fix", refused->fix);
+    return refusal;
+}
+
+/**
+ * Registers the host this program lies in the bundle of with the folders of base and its entry with those of
+ * entry_base, and writes the answer to result; its exit code.
+ */
+static int register_bundle(const install_base *base, const install_base *entry_base, const char *program,
+                           const char *result) {
     char id[128] = "";
     char version[128] = "";
     const char *bundle = strstr(program, "bundles");
@@ -187,7 +200,13 @@ static int register_bundle(const install_base *base, const char *program, const 
         write_refused(result, registered.tree);
         return 1;
     }
-    int is_whole = write_own_entry(base, id, version) == SPISOR_OK;
+    changes_result settled = settle_own_entry(entry_base, id, version);
+    cJSON_Delete(settled.tree);
+    if (settled.status != SPISOR_OK) {
+        cJSON_Delete(registered.tree);
+        write_refused(result, refusal_of(&settled));
+        return 1;
+    }
     char *home = runtime_joined(base->user, id);
     cJSON_DeleteItemFromObjectCaseSensitive(registered.tree, "provenance");
     cJSON_AddStringToObject(registered.tree, "home", home);
@@ -196,7 +215,7 @@ static int register_bundle(const install_base *base, const char *program, const 
     cJSON_free(text);
     spisor_memory_release(home);
     cJSON_Delete(registered.tree);
-    return !is_whole;
+    return 0;
 }
 
 static int answer_with(const install_base *base, const char *program, const char *result) {
@@ -207,13 +226,13 @@ static int answer_with(const install_base *base, const char *program, const char
     }
     note_start(base);
     if (says == NULL) {
-        return register_bundle(base, program, result);
+        return register_bundle(base, base, program, result);
     }
-    if (strcmp(says, "folderless") == 0) {
+    if (strcmp(says, FOLDERLESS) == 0 || strcmp(says, FOLDERLESS_ENTRY) == 0) {
         install_base forgetful = *base;
         forgetful.portable = NULL;
         forgetful.cache = NULL;
-        return register_bundle(&forgetful, program, result);
+        return register_bundle(strcmp(says, FOLDERLESS) == 0 ? &forgetful : base, &forgetful, program, result);
     }
     if (strcmp(says, "nothing") == 0) {
         return 0;
@@ -838,17 +857,22 @@ static void folders_that_are_missing_or_do_not_fit_are_refused(void) {
     finish_install_base(&base);
 }
 
-/** A native host's own program that forgets the folders is told so, and never registered as a host of no install. */
-static void a_program_that_leaves_the_folders_out_is_refused(void) {
+/** A native host's own program that forgets the folders, at its registration or only at its entry, is told so. */
+static void a_program_that_leaves_the_folders_out_is_refused(const char *says) {
     install_base base;
     quills_program = own_program;
     start_world(&base, "folderless");
-    cJSON *report = install_hosts(&base, "[\"" QUILL "\"]", NULL, environment_saying(&base, "folderless"));
+    cJSON *report = install_hosts(&base, "[\"" QUILL "\"]", NULL, environment_saying(&base, says));
     const char *message = text_at(cJSON_GetArrayItem(value_at(report, "unavailable"), 0), "message");
     CHECK(message != NULL && strstr(message, "folders") != NULL);
     cJSON_Delete(report);
-    CHECK(registration_of(&base, QUILL) == NULL);
-    expect_unfinished(&base, "applications nativeHosts", "its registration is still to be done");
+    cJSON *registration = registration_of(&base, QUILL);
+    CHECK((registration != NULL) == (strcmp(says, FOLDERLESS_ENTRY) == 0));
+    cJSON_Delete(registration);
+    char *entry = runtime_joined(base.state, "entries/" QUILL);
+    CHECK(spisor_probe_file(entry) == SPISOR_FILE_MISSING);
+    spisor_memory_release(entry);
+    expect_unfinished(&base, "applications nativeHosts", says);
     finish_install_base(&base);
     quills_program = REGISTER_PROBE_PATH;
 }
@@ -1044,7 +1068,8 @@ int main(int count, char **arguments) {
     a_program_an_update_overtook_leaves_the_newer_version_alone();
     an_update_between_two_writes_of_a_registration_stops_the_next();
     folders_that_are_missing_or_do_not_fit_are_refused();
-    a_program_that_leaves_the_folders_out_is_refused();
+    a_program_that_leaves_the_folders_out_is_refused(FOLDERLESS);
+    a_program_that_leaves_the_folders_out_is_refused(FOLDERLESS_ENTRY);
     a_plugin_added_meanwhile_leaves_no_shared_part_undone();
     for (int is_done = 0; is_done < 2; is_done++) {
         a_finisher_an_update_overtook_brings_back_neither_node_nor_catalog_order(A_COMMAND, is_done);
