@@ -268,6 +268,13 @@ target_include_directories(runtime_ui PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_ui PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_ui)
 
+set(runtime_pages_sources src/pages/field.c src/pages/settings_form.c)
+add_library(runtime_pages OBJECT ${runtime_pages_sources})
+target_link_libraries(runtime_pages PUBLIC runtime_objects)
+target_include_directories(runtime_pages PRIVATE ${PROJECT_SOURCE_DIR}/src)
+set_target_properties(runtime_pages PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+spisor_strict_warnings(runtime_pages)
+
 set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
     src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
@@ -357,7 +364,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(runtime_shipped_object_libraries runtime_objects runtime_change_reversal runtime_commands runtime_path_entry runtime_secret_store
     runtime_fetch runtime_identity runtime_install_by_id runtime_marketplace_build
     runtime_marketplace_reading runtime_catalog runtime_catalog_refresh runtime_cache runtime_updates runtime_processes
-    runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_install runtime_text runtime_standard
+    runtime_hosts runtime_hosts_definition runtime_processes_definition runtime_ui runtime_pages runtime_install runtime_text runtime_standard
     runtime_standard_host)
 set(runtime_shipped_objects "")
 foreach(library IN LISTS runtime_shipped_object_libraries)
