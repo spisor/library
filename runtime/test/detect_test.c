@@ -47,12 +47,12 @@ static char *search_of(const path_scratch *place, char separator) {
     return search;
 }
 
-/** What runtime_find_on_path answers for binary, the environment freed. */
+/** What spisor_find_on_path answers for binary, the environment freed. */
 static char *found(int windows, const char *binary, cJSON *environment) {
     char *answer = NULL;
-    runtime_on_path_status status = runtime_find_on_path(windows, binary, environment, &answer);
-    CHECK((status == RUNTIME_ON_PATH_FOUND) == (answer != NULL));
-    CHECK(status != RUNTIME_ON_PATH_OUT_OF_MEMORY);
+    spisor_on_path_status status = spisor_find_on_path(windows, binary, environment, &answer);
+    CHECK((status == SPISOR_ON_PATH_FOUND) == (answer != NULL));
+    CHECK(status != SPISOR_ON_PATH_OUT_OF_MEMORY);
     cJSON_Delete(environment);
     return answer;
 }

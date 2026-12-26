@@ -18,6 +18,7 @@
 #include "change_kinds.h"
 #include "changes_settle.h"
 #include "child_process.h"
+#include "directory_listing.h"
 #include "entry_places.h"
 #include "hosts_lock.h"
 #include "json_members.h"
@@ -134,8 +135,8 @@ static void complain(world *in, const char *format, ...) {
 }
 
 static void collect(const char *folder, const char *left_out, found_tree *tree) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(folder, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(folder, &listing) != SPISOR_OK) {
         return;
     }
     for (size_t index = 0; index < listing.count && tree->count < MOST_FILES; index++) {
@@ -152,7 +153,7 @@ static void collect(const char *folder, const char *left_out, found_tree *tree) 
             collect(below_it, left_out, tree);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static found_tree *tree_of(const world *in) {

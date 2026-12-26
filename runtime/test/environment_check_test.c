@@ -260,7 +260,7 @@ static void it_keeps_names_that_differ_in_case(void) {
     check_resolves_alike(both, both, 3);
     CHECK(setenv("SpisorEnvironmentCase", "lower", 1) == 0 && setenv("SPISORENVIRONMENTCASE", "upper", 1) == 0);
     spisor_memory_fail_at(0);
-    cJSON *environment = runtime_process_environment();
+    cJSON *environment = spisor_process_environment();
     CHECK(environment != NULL);
     CHECK(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SpisorEnvironmentCase")) != NULL &&
           strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(environment, "SpisorEnvironmentCase")),

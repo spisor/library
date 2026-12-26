@@ -11,6 +11,7 @@
 #include "allocation.h"
 #include "cache_locate.h"
 #include "refusal_json.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "host_references.h"
@@ -207,9 +208,9 @@ static int is_ended_list(const char *name, const char *host_id) {
 }
 
 void runtime_forget_ended_lists(const char *state, const char *host_id) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *folder = list_folder(state);
-    if (folder != NULL && runtime_list_directory(folder, &listing) == SPISOR_OK) {
+    if (folder != NULL && spisor_list_directory(folder, &listing) == SPISOR_OK) {
         for (size_t index = 0; index < listing.count; index++) {
             char *path = is_ended_list(listing.entries[index].name, host_id) ? runtime_joined(folder, listing.entries[index].name)
                                                                              : NULL;
@@ -219,7 +220,7 @@ void runtime_forget_ended_lists(const char *state, const char *host_id) {
             spisor_memory_release(path);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
 }
 

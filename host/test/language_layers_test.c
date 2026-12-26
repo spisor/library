@@ -1,4 +1,5 @@
 #include "c_plugin_fixture.h"
+#include "directory_listing.h"
 #include "old_starter.h"
 
 #define FRONT_DOOR_PLUGIN "compiled-one"
@@ -111,13 +112,13 @@ static int has_run_record_of(const host_world *world, long pid) {
     char *folder = runtime_joined(world->base.state, "bundles/runs/" LOADER_ID);
     char start[32];
     snprintf(start, sizeof start, "%ld.", pid);
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     int found = 0;
-    if (runtime_list_directory(folder, &listing) == SPISOR_OK) {
+    if (spisor_list_directory(folder, &listing) == SPISOR_OK) {
         for (size_t index = 0; index < listing.count; index++) {
             found |= strncmp(listing.entries[index].name, start, strlen(start)) == 0;
         }
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(folder);
     return found;
@@ -175,8 +176,8 @@ static int file_holds(const char *path, const char *part) {
 
 /** No file below folder, at any depth, holds the secret. */
 static void expect_no_secret_below(const char *folder) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(folder, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(folder, &listing) != SPISOR_OK) {
         return;
     }
     for (size_t index = 0; index < listing.count; index++) {
@@ -189,7 +190,7 @@ static void expect_no_secret_below(const char *folder) {
         }
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 /** The secret reaches the plugin the real C host runs, and no command line, refusal or stream but the action's own answer. */

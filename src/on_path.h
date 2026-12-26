@@ -1,13 +1,13 @@
-#ifndef RUNTIME_ON_PATH_H
-#define RUNTIME_ON_PATH_H
+#ifndef SPISOR_ON_PATH_H
+#define SPISOR_ON_PATH_H
 
 #include "cJSON.h"
 
-typedef enum runtime_on_path_status {
-    RUNTIME_ON_PATH_FOUND,
-    RUNTIME_ON_PATH_ABSENT,
-    RUNTIME_ON_PATH_OUT_OF_MEMORY
-} runtime_on_path_status;
+typedef enum spisor_on_path_status {
+    SPISOR_ON_PATH_FOUND,
+    SPISOR_ON_PATH_ABSENT,
+    SPISOR_ON_PATH_OUT_OF_MEMORY
+} spisor_on_path_status;
 
 /**
  * Finds the executable the bare command name binary resolves to on the PATH of environment, `*found` freed
@@ -20,7 +20,7 @@ typedef enum runtime_on_path_status {
  * The bare name comes last on Windows, so an extensionless npm shell script never wins over the .cmd
  * beside it that Windows can run.
  */
-runtime_on_path_status runtime_find_on_path(int windows, const char *binary, const cJSON *environment,
+spisor_on_path_status spisor_find_on_path(int windows, const char *binary, const cJSON *environment,
                                             char **found);
 
 #endif

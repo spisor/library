@@ -281,7 +281,7 @@ static spisor_status plan_run(runtime_host_run *run, weivel_standard_host_plan *
 static spisor_status start_run(const char *const *arguments, size_t count, weivel_standard_host_plan *plan,
                                spisor_refusal *refusal) {
     cJSON *json_refusal = NULL;
-    cJSON *environment = runtime_process_environment();
+    cJSON *environment = spisor_process_environment();
     runtime_host_run *run =
         environment == NULL ? NULL : runtime_host_run_start(arguments, count, environment, &json_refusal);
     spisor_status status = run == NULL ? runtime_refuse_json(refusal, json_refusal) : plan_run(run, plan, refusal);

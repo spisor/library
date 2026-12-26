@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "host_references.h"
@@ -54,7 +55,7 @@ static int is_open(const char *name, double *pid) {
 }
 
 /** Removes from folder what was noted of closed, 0 for none, and of each that ended; whether any other runs. */
-static int sweep(const char *folder, const runtime_directory_listing *listing, double closed, int *out_of_memory) {
+static int sweep(const char *folder, const spisor_directory_listing *listing, double closed, int *out_of_memory) {
     int open = 0;
     for (size_t index = 0; index < listing->count; index++) {
         double pid = 0;
@@ -73,20 +74,20 @@ static int sweep(const char *folder, const runtime_directory_listing *listing, d
 }
 
 /** @implNote Only Windows refuses to list what is no folder, so what stands there is looked at first. */
-static spisor_status list_windows(const char *folder, runtime_directory_listing *listing) {
+static spisor_status list_windows(const char *folder, spisor_directory_listing *listing) {
     runtime_entry_kind kind = runtime_probe_followed(folder);
     return kind == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY                             ? SPISOR_OUT_OF_MEMORY
-           : kind == RUNTIME_ENTRY_DIRECTORY || kind == RUNTIME_ENTRY_MISSING ? runtime_list_directory(folder, listing)
+           : kind == RUNTIME_ENTRY_DIRECTORY || kind == RUNTIME_ENTRY_MISSING ? spisor_list_directory(folder, listing)
                                                                                : SPISOR_REFUSED;
 }
 
 static runtime_noted_windows look_past(const runtime_session_place *place, double closed) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *folder = runtime_session_windows_folder(place);
     spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : list_windows(folder, &listing);
     int out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
     int open = listed == SPISOR_OK && sweep(folder, &listing, closed, &out_of_memory);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
     return out_of_memory              ? RUNTIME_WINDOWS_OUT_OF_MEMORY
            : listed == SPISOR_REFUSED ? RUNTIME_WINDOWS_UNREADABLE

@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "allocation.h"
 
@@ -12,7 +13,6 @@
 #include "paths.h"
 #include "spisor/file.h"
 #include "spisor/path.h"
-#include "text_copy.h"
 #include "host_path.h"
 #include "write_all.h"
 
@@ -21,155 +21,17 @@
 
 #include "wide_path.h"
 #include "windows_file.h"
+#include "windows_attributes.h"
 #else
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
-typedef struct entry_buffer {
-    runtime_directory_entry *entries;
-    size_t count;
-    size_t capacity;
-} entry_buffer;
-
-static int is_dot_entry(const char *name) {
-    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
-}
-
-static int grow(entry_buffer *buffer) {
-    if (buffer->count < buffer->capacity) {
-        return 1;
-    }
-    size_t capacity = buffer->capacity == 0 ? 16 : buffer->capacity * 2;
-    runtime_directory_entry *grown = spisor_memory_reallocate(buffer->entries, capacity * sizeof(*grown));
-    if (grown == NULL) {
-        return 0;
-    }
-    buffer->entries = grown;
-    buffer->capacity = capacity;
-    return 1;
-}
-
-static int append(entry_buffer *buffer, const char *name, int is_directory, int is_file) {
-    if (!grow(buffer)) {
-        return 0;
-    }
-    char *owned = spisor_copy_text(name);
-    if (owned == NULL) {
-        return 0;
-    }
-    buffer->entries[buffer->count].name = owned;
-    buffer->entries[buffer->count].is_directory = is_directory;
-    buffer->entries[buffer->count].is_file = is_file;
-    buffer->count++;
-    return 1;
-}
-
-static int compare_entries(const void *left, const void *right) {
-    return strcmp(((const runtime_directory_entry *)left)->name, ((const runtime_directory_entry *)right)->name);
-}
-
-void runtime_free_directory_listing(runtime_directory_listing *listing) {
-    for (size_t index = 0; index < listing->count; index++) {
-        spisor_memory_release(listing->entries[index].name);
-    }
-    spisor_memory_release(listing->entries);
-    listing->entries = NULL;
-    listing->count = 0;
-}
-
-static spisor_status finish_listing(entry_buffer *buffer, spisor_status status, runtime_directory_listing *listing) {
-    if (status != SPISOR_OK) {
-        runtime_directory_listing partial = {buffer->entries, buffer->count};
-        runtime_free_directory_listing(&partial);
-        return status;
-    }
-    if (buffer->count > 1) {
-        qsort(buffer->entries, buffer->count, sizeof(*buffer->entries), compare_entries);
-    }
-    listing->entries = buffer->entries;
-    listing->count = buffer->count;
-    return SPISOR_OK;
-}
-
 static spisor_status remove_children(const char *path);
 
 #if defined(_WIN32)
-
-static char *to_utf8(const wchar_t *wide) {
-    int length = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
-    if (length <= 0) {
-        return NULL;
-    }
-    char *narrow = spisor_memory_allocate((size_t)length);
-    if (narrow != NULL && WideCharToMultiByte(CP_UTF8, 0, wide, -1, narrow, length, NULL, NULL) <= 0) {
-        spisor_memory_release(narrow);
-        return NULL;
-    }
-    return narrow;
-}
-
-static int is_reparse_point(DWORD attributes) {
-    return (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-}
-
-static int is_real_directory(DWORD attributes) {
-    return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && !is_reparse_point(attributes);
-}
-
-static int is_real_file(DWORD attributes) {
-    return (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && !is_reparse_point(attributes);
-}
-
-static spisor_status read_found_entries(HANDLE handle, WIN32_FIND_DATAW *found, entry_buffer *buffer) {
-    spisor_status status = SPISOR_OK;
-    do {
-        char *name = to_utf8(found->cFileName);
-        DWORD attributes = found->dwFileAttributes;
-        if (name == NULL ||
-            (!is_dot_entry(name) && !append(buffer, name, is_real_directory(attributes), is_real_file(attributes)))) {
-            status = SPISOR_OUT_OF_MEMORY;
-        }
-        spisor_memory_release(name);
-    } while (status == SPISOR_OK && FindNextFileW(handle, found));
-    return status == SPISOR_OK && GetLastError() != ERROR_NO_MORE_FILES ? SPISOR_REFUSED : status;
-}
-
-static spisor_status wide_pattern_of(const char *path, wchar_t **wide_pattern) {
-    *wide_pattern = NULL;
-    if (!spisor_is_convertible_path(path)) {
-        return SPISOR_REFUSED;
-    }
-    char *pattern = runtime_joined(path, "*");
-    *wide_pattern = pattern == NULL ? NULL : spisor_wide_path(pattern);
-    spisor_memory_release(pattern);
-    return *wide_pattern == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-}
-
-spisor_status runtime_list_directory(const char *path, runtime_directory_listing *listing) {
-    memset(listing, 0, sizeof(*listing));
-    wchar_t *wide_pattern;
-    spisor_status status = wide_pattern_of(path, &wide_pattern);
-    if (status != SPISOR_OK) {
-        return status;
-    }
-    entry_buffer buffer = {NULL, 0, 0};
-    WIN32_FIND_DATAW found;
-    HANDLE handle = FindFirstFileW(wide_pattern, &found);
-    DWORD reason = handle == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
-    spisor_memory_release(wide_pattern);
-    if (handle == INVALID_HANDLE_VALUE) {
-        return spisor_is_memory_windows_error(reason)                                ? SPISOR_OUT_OF_MEMORY
-               : reason == ERROR_FILE_NOT_FOUND || reason == ERROR_PATH_NOT_FOUND ? SPISOR_OK
-                                                                                  : SPISOR_REFUSED;
-    }
-    status = read_found_entries(handle, &found, &buffer);
-    FindClose(handle);
-    return finish_listing(&buffer, status, listing);
-}
 
 /** The UTF-16 form of path, freed; NULL with *out_of_memory set to 1 when memory, not the path, was the cause. */
 static wchar_t *wide_of(const char *path, int *out_of_memory) {
@@ -210,7 +72,7 @@ static spisor_status remove_tree_at(const char *path, const wchar_t *wide) {
         return presence == SPISOR_FILE_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY
                                                      : removed_if(presence != SPISOR_FILE_PRESENT);
     }
-    if (is_reparse_point(attributes)) {
+    if (spisor_is_reparse_point(attributes)) {
         return removed_if(delete_link_at(wide, (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0));
     }
     if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
@@ -246,7 +108,7 @@ static runtime_entry_kind kind_of(DWORD attributes, DWORD error) {
     if (attributes == INVALID_FILE_ATTRIBUTES) {
         return kind_unseen(error);
     }
-    return is_real_directory(attributes) ? RUNTIME_ENTRY_DIRECTORY : RUNTIME_ENTRY_OTHER;
+    return spisor_is_real_directory(attributes) ? RUNTIME_ENTRY_DIRECTORY : RUNTIME_ENTRY_OTHER;
 }
 
 runtime_entry_kind runtime_probe_entry(const char *path) {
@@ -292,7 +154,7 @@ int runtime_is_real_file(const char *path) {
     wchar_t *wide = wide_of(path, &out_of_memory);
     DWORD attributes = wide == NULL ? INVALID_FILE_ATTRIBUTES : spisor_windows_attributes(wide);
     spisor_memory_release(wide);
-    return attributes != INVALID_FILE_ATTRIBUTES && is_real_file(attributes);
+    return attributes != INVALID_FILE_ATTRIBUTES && spisor_is_real_file(attributes);
 }
 
 static runtime_entry_outcome unconverted(int out_of_memory) {
@@ -379,7 +241,7 @@ runtime_entry_outcome runtime_create_directory(const char *path) {
     int created = CreateDirectoryW(wide, NULL) != 0;
     DWORD attributes = GetFileAttributesW(wide);
     spisor_memory_release(wide);
-    int is_directory = attributes != INVALID_FILE_ATTRIBUTES && is_real_directory(attributes);
+    int is_directory = attributes != INVALID_FILE_ATTRIBUTES && spisor_is_real_directory(attributes);
     return created || is_directory ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
 }
 
@@ -388,11 +250,11 @@ static runtime_entry_outcome remove_file_entry_at(const wchar_t *wide) {
     if (attributes == INVALID_FILE_ATTRIBUTES) {
         return is_missing_error(GetLastError()) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
     }
-    if (is_reparse_point(attributes)) {
+    if (spisor_is_reparse_point(attributes)) {
         return delete_link_at(wide, (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) ? RUNTIME_ENTRY_DONE
                                                                                    : RUNTIME_ENTRY_FAILED;
     }
-    if (is_real_directory(attributes)) {
+    if (spisor_is_real_directory(attributes)) {
         return RUNTIME_ENTRY_KEPT;
     }
     return delete_file_at(wide) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
@@ -442,7 +304,7 @@ static runtime_entry_outcome remove_empty_directory_at(const wchar_t *wide) {
     if (attributes == INVALID_FILE_ATTRIBUTES) {
         return is_missing_error(GetLastError()) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
     }
-    if (!is_real_directory(attributes)) {
+    if (!spisor_is_real_directory(attributes)) {
         return RUNTIME_ENTRY_KEPT;
     }
     if (RemoveDirectoryW(wide)) {
@@ -463,32 +325,6 @@ runtime_entry_outcome runtime_remove_empty_directory(const char *path) {
 }
 
 #else
-
-static int append_directory_entry(entry_buffer *buffer, const char *parent, const char *name) {
-    char *full = runtime_joined(parent, name);
-    struct stat status;
-    int stood = full != NULL && lstat(full, &status) == 0;
-    spisor_memory_release(full);
-    return full != NULL && append(buffer, name, stood && S_ISDIR(status.st_mode), stood && S_ISREG(status.st_mode));
-}
-
-spisor_status runtime_list_directory(const char *path, runtime_directory_listing *listing) {
-    memset(listing, 0, sizeof(*listing));
-    DIR *handle = opendir(path);
-    if (handle == NULL) {
-        return spisor_is_memory_errno(errno)             ? SPISOR_OUT_OF_MEMORY
-               : errno == ENOENT || errno == ENOTDIR ? SPISOR_OK
-                                                     : SPISOR_REFUSED;
-    }
-    entry_buffer buffer = {NULL, 0, 0};
-    int complete = 1;
-    struct dirent *entry;
-    while (complete && (entry = readdir(handle)) != NULL) {
-        complete = is_dot_entry(entry->d_name) || append_directory_entry(&buffer, path, entry->d_name);
-    }
-    closedir(handle);
-    return finish_listing(&buffer, complete ? SPISOR_OK : SPISOR_OUT_OF_MEMORY, listing);
-}
 
 spisor_status runtime_remove_tree(const char *path) {
     struct stat status;
@@ -627,13 +463,13 @@ runtime_entry_outcome runtime_remove_empty_directory(const char *path) {
 #endif
 
 static spisor_status remove_children(const char *path) {
-    runtime_directory_listing listing;
-    spisor_status removed = runtime_list_directory(path, &listing);
+    spisor_directory_listing listing;
+    spisor_status removed = spisor_list_directory(path, &listing);
     for (size_t index = 0; removed == SPISOR_OK && index < listing.count; index++) {
         char *child = runtime_joined(path, listing.entries[index].name);
         removed = child == NULL ? SPISOR_OUT_OF_MEMORY : runtime_remove_tree(child);
         spisor_memory_release(child);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return removed;
 }

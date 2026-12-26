@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "answer_storage.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "operations.h"
@@ -75,7 +76,7 @@ static spisor_status add_file(found_entries *found, const char *path) {
 
 static spisor_status add_folder_tree(found_entries *found, const char *folder);
 
-static spisor_status add_listed(found_entries *found, const char *folder, const runtime_directory_entry *listed) {
+static spisor_status add_listed(found_entries *found, const char *folder, const spisor_directory_entry *listed) {
     spisor_status status;
     char *path;
     if (is_written_by_every_live_run(listed->name) || (!listed->is_directory && !listed->is_file)) {
@@ -97,15 +98,15 @@ static spisor_status add_listed(found_entries *found, const char *folder, const 
 
 /** Everything below `folder`; a folder that cannot be listed holds nothing the snapshot can see. */
 static spisor_status add_folder_tree(found_entries *found, const char *folder) {
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status status = runtime_list_directory(folder, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status status = spisor_list_directory(folder, &listing);
     if (status == SPISOR_REFUSED) {
         return SPISOR_OK;
     }
     for (size_t index = 0; status == SPISOR_OK && index < listing.count; index++) {
         status = add_listed(found, folder, &listing.entries[index]);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return status;
 }
 

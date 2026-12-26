@@ -99,7 +99,7 @@ static int answer_output(const run_output *collected, char **output) {
         return 1;
     }
     if (collected->keep_last) {
-        *output = runtime_utf8_text(collected->bytes, collected->length, collected->cut);
+        *output = spisor_utf8_text(collected->bytes, collected->length, collected->cut);
         return *output != NULL;
     }
     *output = spisor_memory_allocate(collected->length + 1);
@@ -670,8 +670,8 @@ static int open_output_pipe(int ends[2]) {
  * Starts the watcher that ends the group of child, which leads one, with this process: 0, or the errno once the group
  * is stopped and its child reaped, since a run whose children could outlive this process is not started.
  */
-static int watch_group(pid_t child, runtime_group_watcher *watcher) {
-    if (runtime_group_watcher_start(child, watcher)) {
+static int watch_group(pid_t child, spisor_group_watcher *watcher) {
+    if (spisor_group_watcher_start(child, watcher)) {
         return 0;
     }
     int error = errno != 0 ? errno : EAGAIN;
@@ -704,7 +704,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
     if (ends[1] >= 0) {
         close(ends[1]);
     }
-    runtime_group_watcher watcher = {0, -1, 0};
+    spisor_group_watcher watcher = {0, -1, 0};
     if (error == 0 && files->cancel != NULL) {
         error = watch_group(child, &watcher);
     }
@@ -712,7 +712,7 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
         runtime_cancel_attach(files->cancel, child);
     }
     int exited = error == 0 && await_exit(child, ends[0], deadline, exit_code, &collected, files);
-    runtime_group_watcher_release(&watcher);
+    spisor_group_watcher_release(&watcher);
     if (ends[0] >= 0) {
         close(ends[0]);
     }

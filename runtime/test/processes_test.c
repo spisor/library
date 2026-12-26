@@ -11,6 +11,7 @@
 #include "spisor/allocation.h"
 #include "check.h"
 #include "child_process.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "file_times.h"
 #include "holders.h"
@@ -516,9 +517,9 @@ static void it_waits_for_a_fresh_lock_a_live_process_holds(void) {
 
 static void expect_empty_folder(const char *rest) {
     char *folder = joined(state, rest);
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK && listing.count == 0);
-    runtime_free_directory_listing(&listing);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(folder, &listing) == SPISOR_OK && listing.count == 0);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
 }
 

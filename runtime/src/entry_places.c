@@ -4,6 +4,7 @@
 
 #include "allocation.h"
 #include "change_kinds.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "json_members.h"
@@ -266,8 +267,8 @@ static place_use recorded_use(const cJSON *records, const char *path) {
  * @implNote A file the host wrote whole is looked at for itself, so one the user changed is named and not its folder.
  */
 static int holds_unrecorded(const cJSON *records, const char *path, int *out_of_memory) {
-    runtime_directory_listing listing;
-    spisor_status listed = runtime_list_directory(path, &listing);
+    spisor_directory_listing listing;
+    spisor_status listed = spisor_list_directory(path, &listing);
     *out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
     if (listed != SPISOR_OK) {
         return 0;
@@ -283,7 +284,7 @@ static int holds_unrecorded(const cJSON *records, const char *path, int *out_of_
                    (use == NOTHING || (is_only_set_in && holds_more_than_set(records, held, out_of_memory)));
         spisor_memory_release(held);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return is_found;
 }
 

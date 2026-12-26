@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "allocation.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "host_path.h"
 #include "path_separator.h"
 #include "text_builder.h"
@@ -48,16 +48,16 @@ int runtime_name_kept_beside(const char *path, cJSON *paths) {
         length--;
     }
     char *folder = spisor_copy_bytes(path, length > 1 ? length - 1 : length);
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(folder, &listing);
     int complete = listed != SPISOR_OUT_OF_MEMORY;
     for (size_t index = 0; listed == SPISOR_OK && complete && index < listing.count; index++) {
-        const runtime_directory_entry *entry = &listing.entries[index];
+        const spisor_directory_entry *entry = &listing.entries[index];
         complete = entry->is_directory || !is_kept_beside(path + length, entry->name) ||
                    add_kept(folder, entry->name, paths);
     }
     if (listed == SPISOR_OK) {
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(folder);
     return complete;

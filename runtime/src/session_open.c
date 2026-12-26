@@ -8,7 +8,7 @@
 
 #include "allocation.h"
 #include "cache_folders.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "host_path.h"
 #include "session_layers.h"
 #include "session_windows.h"
@@ -45,9 +45,9 @@ static char *layer_of(const char *name, const char *host_id, int *out_of_memory)
 }
 
 static int is_any_layer_held(const runtime_session_place *place, double holder, int *out_of_memory) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *folder = runtime_joined(place->state, "processes");
-    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
+    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(folder, &listing);
     int held = 0;
     *out_of_memory = listed == SPISOR_OUT_OF_MEMORY;
     for (size_t index = 0; listed == SPISOR_OK && !held && !*out_of_memory && index < listing.count; index++) {
@@ -57,7 +57,7 @@ static int is_any_layer_held(const runtime_session_place *place, double holder, 
         held = others > 0;
         spisor_memory_release(identity);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
     return held;
 }

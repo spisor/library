@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "directory_listing.h"
 #include "spisor/allocation.h"
 
 #include <fcntl.h>
@@ -199,14 +200,14 @@ static void expect_nothing_installed(const char *folder) {
 }
 
 static int count_fetch_folders(void) {
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     int count = 0;
-    if (runtime_list_directory(world.base.cache, &listing) == SPISOR_OK) {
+    if (spisor_list_directory(world.base.cache, &listing) == SPISOR_OK) {
         for (size_t index = 0; index < listing.count; index++) {
             count += strncmp(listing.entries[index].name, "marketplace-fetch-", 18) == 0;
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return count;
 }
 

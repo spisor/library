@@ -1246,7 +1246,7 @@ A library reads every JSON file it keeps (a registry file, say) through naula's
   iteration over the tree sees what JavaScript sees.
 - **Environment names are case-sensitive, except on Windows**, where they match ordinally ignoring
   case, as Windows compares them: every check, read and block C makes of an environment matches names
-  through `runtime_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
+  through `spisor_environment_names_match`, so `Path` beside `PATH` is one variable given twice there
   and refused, and two variables elsewhere.
 
 ## The one command
