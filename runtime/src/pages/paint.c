@@ -31,11 +31,16 @@ void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, c
     runtime_pages_paint_row(writer, &row);
 }
 
+const runtime_pages_note *runtime_pages_note_at(const runtime_pages_question *question, size_t index) {
+    return (const runtime_pages_note *)(const void *)((const char *)question->notes + index * question->notes->size);
+}
+
 void runtime_pages_paint_question(const terminal_writer *writer, const runtime_pages_question *question) {
     writer->title(writer->context, question->title == NULL ? ARE_YOU_SURE : question->title, "");
     writer->text(writer->context, question->question, question->role);
     for (size_t index = 0; index < question->note_count; index++) {
-        writer->text(writer->context, question->notes[index].text, question->notes[index].role);
+        const runtime_pages_note *note = runtime_pages_note_at(question, index);
+        writer->text(writer->context, note->text, note->role);
     }
 }
 

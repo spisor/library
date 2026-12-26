@@ -966,9 +966,17 @@ given and a prefix to `open`, and passes every page whose name begins with the p
   on, and the page says why.
 - **What is taken back has five seconds of its own**, which no stop ends. The files of a no that another program kept in the
   cache go with the next no to that version or with `close`, else with a sweep. The right an action was given for its run, which
-  could not be taken out of the settings after it, is told with the setting it stands in.
+  could not be taken out of the settings after it, is told with the setting it stands in, on whichever page is seen next when
+  the action's own was left.
+- **What came of left pages is told together**, a line for each, below what the page seen says itself. While that page waits for
+  something of its own, it is told once that ended.
 - **`close` waits five seconds at most** for all it still writes and takes back together. A save or a switch that waits longer
   is given up.
+- **What no page told when the pages are closed is told by the next ones of that host**: a save or a switch that was given up, a
+  right an action could not take back, an install that failed or runs all the same. It is kept in
+  `<state>/hosts/<id>/untold/`, a file for each closing (`runtime/src/pages/untold.h`), without a secret and without anything
+  the user typed. The first page any program shows of the host tells it, and then it is gone. What went as the user said is not
+  kept, and where that folder cannot be written it is lost.
 - **Every yes or no looks alike**, on a program's own pages too: `ask` tells the question, `offer_answers` the two rows, the
   harmless one first, and `read_answer` says what a key on them means. The program keeps its page and says what it likes
   between the two.

@@ -50,6 +50,8 @@
     "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\"}}},"                 \
     "\"hang-place\":{" CHILD_CALL ",\"inputs\":{\"name\":{\"type\":\"text\"},\"url\":{\"type\":\"text\"}}," \
     "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\"}}},"                 \
+    "\"late-garbage-place\":{" CHILD_CALL ",\"inputs\":{\"name\":{\"type\":\"text\"},\"url\":{\"type\":\"text\"}}," \
+    "\"setting\":{\"key\":\"places\",\"add\":{\"id\":\"name\",\"url\":\"url\"}}},"                 \
     "\"ask-twice\":{" CHILD_CALL ",\"confirm\":\"Ask them?\",\"inputs\":{\"tags\":{\"type\":\"list\",\"asked\":true}}},"  \
     "\"forget\":{" CHILD_CALL ",\"label\":\"Forget all\",\"confirm\":\"Forget everything?\",\"tone\":\"danger\"}," \
     "\"fail-with-reason\":{" CHILD_CALL ",\"confirm\":\"Remove it?\",\"inputs\":{\"name\":{\"type\":\"text\"}}}," \
@@ -133,6 +135,35 @@ static inline void close_pages_of(pages_world *world) {
     world->book.is_closed = 1;
     spisor_mutex_unlock(&world->book.lock);
     pages_service()->close(NULL, world->pages);
+}
+
+/** Whether page, the first one seen after the pages of host_id are opened anew, says the text; NULL for no status at all. */
+static inline void expect_told_anew(pages_world *world, const char *text) {
+    open_pages_of(world, LOADER);
+    book_open(&world->book, PLUGINS_PAGE);
+    if (text == NULL) {
+        book_expect_not(&world->book, "status ");
+    } else {
+        book_expect(&world->book, text);
+    }
+}
+
+/** What stands in the files that keep what no page told yet, "" for none, in fixed storage. */
+static inline const char *kept_untold(void) {
+    static char kept[8192];
+    char *folder = runtime_joined(state, "hosts/" LOADER "/untold");
+    runtime_directory_listing listing;
+    kept[0] = '\0';
+    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    for (size_t index = 0; index < listing.count; index++) {
+        const char *name = listing.entries[index].name;
+        char *text = strstr(name, ".json") == NULL ? NULL : text_in(folder, name);
+        book_add(kept, sizeof kept, text == NULL ? "" : text);
+        spisor_memory_release(text);
+    }
+    runtime_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+    return kept;
 }
 
 static inline int is_scratch_removed(const void *tree) {

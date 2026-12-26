@@ -5,6 +5,7 @@
 #include "json_members.h"
 #include "pages/offer.h"
 #include "pages/paint.h"
+#include "pages/untold.h"
 #include "spisor/allocation.h"
 #include "text_builder.h"
 #include "text_copy.h"
@@ -205,16 +206,36 @@ static char *news_of(const char *name, const runtime_pages_ended *ended, uint32_
     return news;
 }
 
-/** Whether the user hears of what left came to: of what they said yes to, unless they stopped it and nothing came of it. */
+/** What of its change an action could not take back, NULL for nothing. */
+static const char *kept_of(const runtime_pages_ended *ended) {
+    return runtime_json_text(ended->answer != NULL ? ended->answer : ended->refusal, "kept");
+}
+
+/**
+ * Whether the user hears of what left came to: of what they said yes to, unless they stopped it and nothing came of it, and
+ * of an action only what it left behind.
+ */
 static int is_told(const runtime_pages_left_run *left, const runtime_pages_ended *ended) {
+    if (left->taking == RUNTIME_PAGES_TAKING_NOTHING) {
+        return kept_of(ended) != NULL;
+    }
     return runtime_pages_is_written(left->taking) ||
            (left->taking == RUNTIME_PAGES_TAKING_INSTALL &&
             (!was_stopped(ended->answer) || runtime_json_text(ended->answer, "runs") != NULL));
 }
 
+static char *news_of_action(const char *name, const runtime_pages_ended *ended, uint32_t *role) {
+    const char *parts[] = {"An action of ", name, " has ended, but ", kept_of(ended)};
+    *role = TERMINAL_ROLE_DANGER_TEXT;
+    return spisor_joined_text(parts, 4);
+}
+
 static char *news_of_left(const runtime_pages_handle *pages, const runtime_pages_left_run *left,
                           const runtime_pages_ended *ended, uint32_t *role) {
     const char *name = runtime_pages_plugin_name(pages, left->plugin);
+    if (left->taking == RUNTIME_PAGES_TAKING_NOTHING) {
+        return news_of_action(name, ended, role);
+    }
     if (left->taking == RUNTIME_PAGES_TAKING_SAVE) {
         return runtime_pages_news_of_save(name, left->settings, ended, role);
     }
@@ -229,12 +250,7 @@ spisor_status runtime_pages_settle_left(runtime_pages_handle *pages, const runti
     char *news = has_news ? news_of_left(pages, left, ended, &role) : NULL;
     runtime_pages_drop_offer(pages, ended->answer);
     cJSON_Delete(ended->refusal);
-    if (has_news) {
-        spisor_memory_release(pages->news);
-        pages->news = news;
-        pages->news_role = role;
-    }
-    return has_news && news == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    return !has_news || runtime_pages_add_news(pages->news, news, role) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
 spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_pages_page *page) {
@@ -332,7 +348,7 @@ spisor_status runtime_pages_tell_take(runtime_pages_handle *pages, const runtime
     const terminal_writer *writer = &pages->writer;
     const runtime_pages_page *asked = asked_page(pages, page);
     if (asked == NULL) {
-        writer->back(writer->context);
+        runtime_pages_go_back(pages);
         return SPISOR_OK;
     }
     int installs = asked->is_to_install;

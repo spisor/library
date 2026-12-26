@@ -26,6 +26,9 @@ void runtime_pages_paint_row(const terminal_writer *writer, const runtime_pages_
 /** A row to choose that needs no more than its label and what Enter does there. */
 void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label, const char *enter);
 
+/** The note at index, found by the size the notes state, which may be a later version's. */
+const runtime_pages_note *runtime_pages_note_at(const runtime_pages_question *question, size_t index);
+
 /** Tells what a question says, its title first. */
 void runtime_pages_paint_question(const terminal_writer *writer, const runtime_pages_question *question);
 

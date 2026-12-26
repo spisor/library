@@ -324,17 +324,17 @@ static int make_change(const runtime_child_action_request *request, runtime_acti
     return is_made;
 }
 
-/** answer, naming in `kept` what could not be taken back; NULL, having freed it, when memory runs out. */
-static cJSON *answer_with_kept(cJSON *answer, const cJSON *kept) {
+/** told, an answer or a refusal, naming in `kept` what could not be taken back; NULL, told freed, when memory runs out. */
+static cJSON *with_kept(cJSON *told, const cJSON *kept) {
     const char *parts[] = {runtime_json_text(kept, "message"), "; ", runtime_json_text(kept, "fix")};
-    char *text = kept == NULL ? NULL : spisor_joined_text(parts, 3);
-    int is_told = text != NULL && cJSON_AddStringToObject(answer, "kept", text) != NULL;
+    char *text = told == NULL || kept == NULL ? NULL : spisor_joined_text(parts, 3);
+    int is_told = text != NULL && cJSON_AddStringToObject(told, "kept", text) != NULL;
     spisor_memory_release(text);
     if (!is_told) {
-        cJSON_Delete(answer);
+        cJSON_Delete(told);
         return NULL;
     }
-    return answer;
+    return told;
 }
 
 /** The refusal of a run whose change could not be taken back either, refusal freed; NULL when memory runs out. */
@@ -344,7 +344,7 @@ static cJSON *refusal_with_kept(cJSON *refusal, const cJSON *kept) {
                            runtime_json_text(kept, "message")};
     cJSON *both = kept == NULL ? NULL : spisor_refusal_json(parts, 3, runtime_json_text(kept, "fix"));
     cJSON_Delete(refusal);
-    return both;
+    return with_kept(both, kept);
 }
 
 /** run_given once the setting the action declares was changed, a change it added taken back unless the run is done. */
@@ -365,7 +365,7 @@ static cJSON *run_changing(const runtime_child_action_request *request, const cJ
         return answer;
     }
     if (answer != NULL) {
-        answer = answer_with_kept(answer, kept);
+        answer = with_kept(answer, kept);
     } else {
         *refusal = refusal_with_kept(*refusal, kept);
     }
