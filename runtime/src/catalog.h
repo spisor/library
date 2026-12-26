@@ -8,6 +8,7 @@
 
 /** The format of a catalog index, its `format` member, as catalog.schema.json pins it. */
 #define RUNTIME_CATALOG_FORMAT 2
+#define RUNTIME_CATALOG_GONE "gone"
 
 /**
  * @file
@@ -47,7 +48,8 @@ typedef struct runtime_catalog_check_request {
 /**
  * catalog's check: {kind: skipped | unchanged | changed, catalog | failed, detail}, asking an https source at most
  * once per interval, conditionally on the etag kept under cache/catalog, and reading a local source from disk every
- * time; or NULL with *refusal set, or with it NULL when memory runs out.
+ * time; or NULL with *refusal set, or with it NULL when memory runs out. A local source that is gone while the cache keeps
+ * what it listed last answers failed with RUNTIME_CATALOG_GONE set, and runtime_catalog_current goes by what is kept.
  *
  * @implNote A failed check never moves checkedAt, so the next start asks again.
  */
