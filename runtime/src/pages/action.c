@@ -85,7 +85,7 @@ static int waits_for_a_yes(const runtime_pages_action *action) {
            (reach != NULL && (action->approved == NULL || strcmp(reach, action->approved) != 0));
 }
 
-/** Forgets what the user said yes to, which was for that run alone. */
+/** Forgets what the user said yes to, which was for that run and the questions it asks on the way alone. */
 static void forget_yes(runtime_pages_action *action) {
     spisor_memory_release(action->approved);
     action->approved = NULL;
@@ -188,12 +188,13 @@ static spisor_status say_done(runtime_pages_page *page) {
                : SPISOR_OUT_OF_MEMORY;
 }
 
-/** Shows what the action answered: its next question, or that it is done. */
-static spisor_status take_answer(runtime_pages_page *page, cJSON *answer) {
+/** Shows what the action answered: its next question, *asks_on then set, or that it is done. */
+static spisor_status take_answer(runtime_pages_page *page, cJSON *answer, int *asks_on) {
     const cJSON *result = member(answer, "result");
     const cJSON *question = runtime_pages_question_of(result);
     if (question != NULL) {
         spisor_status status = runtime_pages_form_ask(&page->action->form, question);
+        *asks_on = status == SPISOR_OK;
         return status == SPISOR_REFUSED ? say_failure(page, UNGIVABLE) : status;
     }
     page->action->result = cJSON_DetachItemFromObjectCaseSensitive(answer, "result");
@@ -204,6 +205,7 @@ spisor_status runtime_pages_settle_action(runtime_pages_page *page) {
     runtime_pages_action *action = page->action;
     runtime_pages_ended ended;
     spisor_status status;
+    int asks_on = 0;
     runtime_pages_run_end(page->run, &ended);
     page->run = NULL;
     action->stage = RUNTIME_PAGES_FILLING;
@@ -215,9 +217,9 @@ spisor_status runtime_pages_settle_action(runtime_pages_page *page) {
     } else if (runtime_json_text(ended.answer, "failure") != NULL) {
         status = say_failure(page, runtime_json_text(ended.answer, "failure"));
     } else {
-        status = take_answer(page, ended.answer);
+        status = take_answer(page, ended.answer, &asks_on);
     }
-    if (action->form.asked == NULL) {
+    if (!asks_on) {
         forget_yes(action);
     }
     cJSON_Delete(ended.answer);

@@ -9,6 +9,9 @@
 #include "spisor/definition.h"
 #include "text_copy.h"
 
+#define FIRST_PRINT_SIZE 4096u
+#define LAST_PRINT_SIZE (64u * 1024u * 1024u)
+
 typedef struct action_work {
     const runtime_pages_run_place *place;
     char *plugin;
@@ -51,14 +54,25 @@ static void drop_secret_text(char *text) {
     }
 }
 
+/**
+ * input as text, for drop_secret_text; NULL when memory runs out.
+ *
+ * @implNote Printed into buffers of its own, each overwritten, since the one cJSON grows for itself is copied and given up
+ * with what the user typed still in it.
+ */
 static char *printed(const cJSON *input) {
-    char *text = cJSON_PrintUnformatted(input);
-    char *copy = text == NULL ? NULL : spisor_copy_text(text);
-    if (text != NULL) {
-        spisor_overwrite(text, strlen(text));
-        cJSON_free(text);
+    for (size_t size = FIRST_PRINT_SIZE; size <= LAST_PRINT_SIZE; size *= 2) {
+        char *text = spisor_memory_allocate(size);
+        if (text == NULL) {
+            return NULL;
+        }
+        if (cJSON_PrintPreallocated((cJSON *)input, text, (int)size, 0)) {
+            return text;
+        }
+        spisor_overwrite(text, size);
+        spisor_memory_release(text);
     }
-    return copy;
+    return NULL;
 }
 
 static void release(void *context) {
