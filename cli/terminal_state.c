@@ -8,8 +8,13 @@
 
 #include "allocation.h"
 
-/** Leaves the second screen, shows the cursor, and ends the marking of what is pasted. */
-#define LEAVE_DRAWING "\033[?2004l\033[?1049l\033[?25h"
+/** Has the mouse, the focus and what is pasted not told any more, and the keys of the arrows and the pad told as text. */
+#define LEAVE_TELLING "\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1004l\033[?2004l\033[?1l\033>"
+/** Ends the two protocols that tell each key in full, the first of which each screen keeps for itself. */
+#define LEAVE_KEY_PROTOCOLS "\033[<99u\033[>4;0m"
+/** Leaves the second screen, shows the cursor and ends its colours. */
+#define LEAVE_SCREEN "\033[?1049l\033[?25h\033[0m"
+#define LEAVE_DRAWING LEAVE_TELLING LEAVE_KEY_PROTOCOLS LEAVE_SCREEN LEAVE_KEY_PROTOCOLS
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -22,6 +27,10 @@ struct cli_terminal_state {
 static int read_state(cli_terminal_state *state) {
     return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &state->input) &&
            GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &state->output);
+}
+
+static int is_in_front(void) {
+    return 1;
 }
 
 static int is_same(const cli_terminal_state *left, const cli_terminal_state *right) {
@@ -52,6 +61,12 @@ static int read_state(cli_terminal_state *state) {
     return isatty(STDOUT_FILENO) && tcgetattr(STDIN_FILENO, &state->settings) == 0;
 }
 
+/** Whether this process has the terminal, or shares one that no shell gives to one job at a time. */
+static int is_in_front(void) {
+    pid_t front = tcgetpgrp(STDIN_FILENO);
+    return front == -1 || front == getpgrp();
+}
+
 /** What drawing turns off; the system changes others itself, as a Mac sets PENDIN. */
 #define DRAWN_FLAGS ((tcflag_t)(ECHO | ICANON | ISIG | IEXTEN))
 
@@ -80,8 +95,12 @@ cli_terminal_state *cli_keep_terminal(void) {
 void cli_restore_terminal(cli_terminal_state *kept) {
     cli_terminal_state now;
     memset(&now, 0, sizeof now);
-    if (kept != NULL && read_state(&now) && !is_same(kept, &now)) {
+    if (kept != NULL && is_in_front() && read_state(&now) && !is_same(kept, &now)) {
         put_back(kept);
     }
+    spisor_memory_release(kept);
+}
+
+void cli_leave_terminal(cli_terminal_state *kept) {
     spisor_memory_release(kept);
 }
