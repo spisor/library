@@ -96,9 +96,9 @@ static spisor_status give(runtime_command_operation operation, const runtime_com
     }
     status = call_of(argument->environment, argument->environment_count, argument->arguments,
                      argument->argument_count, 1, &call, refusal);
-    commanded = (runtime_command_request){argument->state, argument->host, NULL, argument->home, argument->name,
-                                        argument->target, NULL, NULL, NULL,
-                                        takes_over(argument)};
+    commanded = (runtime_command_request){.state = argument->state, .host = argument->host, .home = argument->home,
+                                          .name = argument->name, .target = argument->target,
+                                          .take_over = takes_over(argument)};
     return status == SPISOR_OK ? serve_named(operation, &commanded, call, answer, refusal) : status;
 }
 
@@ -128,8 +128,8 @@ static spisor_status rename_command(void *context, const runtime_commands_rename
         return runtime_refuse_environment(refusal);
     }
     status = call_of(argument->environment, argument->environment_count, NULL, 0, 0, &call, refusal);
-    commanded = (runtime_command_request){argument->state, argument->host, NULL, NULL, NULL,
-                                        NULL, NULL, argument->from, argument->to, 0};
+    commanded = (runtime_command_request){.state = argument->state, .host = argument->host, .from = argument->from,
+                                          .to = argument->to};
     return status == SPISOR_OK ? serve_named(RUNTIME_COMMAND_RENAME, &commanded, call, answer, refusal) : status;
 }
 
@@ -141,8 +141,8 @@ static spisor_status remove_command(void *context, const runtime_commands_delete
     if (argument == NULL || !spisor_has_shape(argument->size, DELETE_SHAPE)) {
         return spisor_refuse_shape(refusal, "commands' remove");
     }
-    commanded = (runtime_command_request){argument->state, argument->host, NULL, NULL, argument->name,
-                                        NULL, NULL, NULL, NULL, 0};
+    commanded = (runtime_command_request){
+        .state = argument->state, .host = argument->host, .name = argument->name};
     return runtime_commands_serve(RUNTIME_COMMAND_DELETE, &commanded, name, refusal);
 }
 

@@ -89,24 +89,34 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     runtime_test(secret_linux_test $<TARGET_OBJECTS:runtime_secret_store_test_hooks>)
 endif()
 
-runtime_test(changes_test $<TARGET_OBJECTS:runtime_change_reversal_test_hooks> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(changes_test $<TARGET_OBJECTS:runtime_change_reversal_test_hooks> $<TARGET_OBJECTS:runtime_commands>
+    $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_secret_store>
+    $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>)
 if(NOT WIN32)
     target_link_libraries(changes_test PRIVATE Threads::Threads)
 endif()
 
 runtime_test(changes_settle_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
-    $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_cache>
+    $<TARGET_OBJECTS:runtime_secret_store>
+    $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>)
 
 runtime_test_with_allocator(changes_invented_test spisor_allocator_counting
-    $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
+    $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
+    $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_secret_store>
+    $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>)
 set_tests_properties(changes_invented_test PROPERTIES TIMEOUT 1800)
 
-runtime_test(path_entry_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(path_entry_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
+    $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_secret_store>
+    $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>)
 
 add_executable(command_probe command_probe.c)
 spisor_strict_warnings(command_probe)
 
-runtime_test(commands_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(commands_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
+    $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_secret_store>
+    $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>)
 target_compile_definitions(commands_test PRIVATE RUNTIME_PROBE_PATH="$<TARGET_FILE:command_probe>")
 add_dependencies(commands_test command_probe)
 if(WIN32)
@@ -120,7 +130,9 @@ if(WIN32)
     add_custom_target(commands_test_launcher DEPENDS ${commands_test_directory}/runtime-launcher.exe)
     add_dependencies(commands_test commands_test_launcher)
 endif()
-runtime_test(lifecycle_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands> $<TARGET_OBJECTS:runtime_secret_store>)
+runtime_test(lifecycle_test $<TARGET_OBJECTS:runtime_change_reversal> $<TARGET_OBJECTS:runtime_commands>
+    $<TARGET_OBJECTS:runtime_cache> $<TARGET_OBJECTS:runtime_secret_store>
+    $<TARGET_OBJECTS:runtime_catalog> $<TARGET_OBJECTS:runtime_catalog_refresh> $<TARGET_OBJECTS:runtime_fetch>)
 if(WIN32)
     add_dependencies(lifecycle_test runtime_launcher)
 endif()
@@ -318,13 +330,16 @@ if(WIN32)
     target_link_libraries(host_tick_threads_test PRIVATE Ws2_32)
 endif()
 foreach(name install_test install_warnings_test install_methods_test install_entries_test install_applications_test
-        install_switch_test hosts_test)
+        install_switch_test install_finish_test hosts_test)
     runtime_test(${name} ${runtime_install_test_objects})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     if(WIN32)
         add_dependencies(${name} runtime_launcher)
     endif()
 endforeach()
+if(WIN32)
+    target_compile_definitions(install_finish_test PRIVATE RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
+endif()
 # They acquire a Node pinned at a file url, which install takes only while a test lets the transport take plain http.
 foreach(name cache_locate_test cache_id_key_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_test_objects})
@@ -388,10 +403,19 @@ if(WIN32)
     add_dependencies(out_of_memory_test runtime_launcher)
 endif()
 
+add_executable(register_probe register_probe.c)
+spisor_strict_warnings(register_probe)
+if(WIN32)
+    target_compile_definitions(register_probe PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 runtime_test_with_allocator(out_of_memory_ecosystem_test spisor_allocator_counting ${runtime_install_test_objects})
+target_compile_definitions(out_of_memory_ecosystem_test PRIVATE REGISTER_PROBE_PATH="$<TARGET_FILE:register_probe>")
+add_dependencies(out_of_memory_ecosystem_test register_probe)
+add_test(NAME out_of_memory_finish_test COMMAND out_of_memory_ecosystem_test finish)
 target_include_directories(out_of_memory_ecosystem_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 add_test(NAME out_of_memory_native_host_test COMMAND out_of_memory_ecosystem_test native)
-set_tests_properties(out_of_memory_ecosystem_test out_of_memory_native_host_test PROPERTIES TIMEOUT 3000)
+set_tests_properties(out_of_memory_ecosystem_test out_of_memory_native_host_test out_of_memory_finish_test
+    PROPERTIES TIMEOUT 3000)
 if(WIN32)
     add_dependencies(out_of_memory_ecosystem_test runtime_launcher)
 endif()

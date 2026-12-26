@@ -133,7 +133,7 @@ the library's text to its declaration first.
 `declaration_test` holds every
 header to one getter per definition struct it defines.
 
-`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.8.0, each service a definition,
+`runtime/library.json` declares the library in the weivel standard's format, `runtime` 0.9.0, each service a definition,
 and names `runtime_contracts`, the exported function answering the text of its contracts. The build writes that text with
 the standard's `weivel-describe`, from `spisor/status.h` and every `include/runtime` header, or for a standard service
 from the standard's headers, so a language that cannot read a C header binds a definition from it. It names the function
@@ -1274,10 +1274,24 @@ there, never the newest on disk. An install works in three parts:
    stays as it was, and the report names the part.
 3. It does what is left: the catalog put first in `catalog.sources`, since an earlier source wins an item and the next
    update would else go back to an older one; the plugins enabled; the hosts registered with their commands and entries.
-   The record keeps what is left as `unfinished` until it is done, so whatever starts next, a command or an
-   application's own entry, finishes an install that was stopped, without the network (`runtime/src/install_finish.h`).
-   The commands and entries of the version before stand until theirs are replaced, and `spisor-host update` tries again
-   what was refused.
+   The record keeps what is left as `unfinished` until it is done, so whatever starts next finishes an install that was
+   stopped, without the network (`runtime/src/install_finish.h`). The commands and entries of the version before stand
+   until theirs are replaced, and `spisor-host update` tries again what was refused.
+
+Who does which part of `unfinished` (`runtime/src/unfinished.h`), so that nobody starts a program for somebody else:
+
+| who | does |
+|---|---|
+| a command of `spisor-host` | everything; for each native host left it starts that host's `register` |
+| a native host's own program | its own registration and entry, no other host's |
+| a layer that starts | the shared parts: sources, plugins switched on, Node, `spisor-host`'s own record; it registers no native host |
+
+Several may finish at the same moment. Each takes out only what it did, under the registry lock and from the record as
+it is by then, and what it did for another version than the one now in use is put back to be done again. A native
+host's row goes out once its entry stands, by the `settle` that wrote it, and not before. The names the user agreed to
+give up stay in the record until the last host is registered. A layer compares its host's registered version with the
+one in use whatever finishing came to, and is refused with "the last update is not finished" when they differ.
+`spisor-host`'s own references name no native host, which records its own.
 
 **`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
 (`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
@@ -1383,7 +1397,9 @@ writes one `host.json` (`runtime/src/native_host.h`), here that of an invented o
   "frontDoor": "quill-proxy",
   "requires": ["quill-notes"],
   "libraries": ["runtime", "quill-library"],
-  "pages": "quill-pages"
+  "pages": "quill-pages",
+  "closing": "close every Quill window",
+  "servesInside": false
 }
 ```
 
@@ -1405,7 +1421,19 @@ which of its libraries draw, so any of them is taken at its word, and one it lis
 `pages`. A plugin or a library that no catalog lists, or a `host.json` that is wrong, leaves the set in use as it is,
 and a first install goes without that host.
 
-Nothing registers a native host yet: its commands are not put on the PATH and its plugins are not switched on.
+**A native host registers itself**, since only its own program knows the application. An install, or a command that
+finishes one, starts `<program> register --result <file>` (`runtime/src/install_register_native.h`). The program calls
+`hosts.register_host` with no commands, then `changes.settle` for its entry with the `cache` of its places, writes
+`{home, commands, refusedCommands, entry}` to the file and ends with 0. Where the application is not there it writes
+`{missing: {message, fix}}`, which counts as done until the next install; what it refuses it writes as `{refused:
+{message, fix}}` and ends with something else. One that crashes, writes nothing or takes longer than two minutes is
+named by its label, the set in use stays, and the next command starts it again.
+
+`register_host` takes what the program need not know from the `host.json` of the version in use: the label, `closing`,
+the words an install shows while its windows are open, `frontDoor`, `requires` and `servesInside`, whether the host
+runs inside its application. It asks for the commands, each of which starts the program with `open`, references and
+enables the plugins, and takes over the names the user agreed to give up. A program of a version that is not in use is
+refused with "start it again".
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into

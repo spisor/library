@@ -297,26 +297,6 @@ static inline void copy_file(const char *source, const char *path) {
     spisor_memory_release(bytes);
 }
 
-/** A FileRef to catalog/files/<id>/<version>/<name> holding a copy of the file at source. */
-static inline cJSON *served_copy(install_base *base, const char *id, const char *version, const char *name, const char *source) {
-    char rest[512];
-    snprintf(rest, sizeof rest, "files/%s/%s/%s", id, version, name);
-    char *path = runtime_joined(base->catalog, rest);
-    copy_file(source, path);
-    char *url = NULL;
-    runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
-    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
-    uint64_t size = 0;
-    CHECK(runtime_sha256_file_sized(path, sha256, &size) == SPISOR_OK);
-    cJSON *reference = cJSON_CreateObject();
-    cJSON_AddStringToObject(reference, "url", url);
-    cJSON_AddStringToObject(reference, "sha256", sha256);
-    cJSON_AddNumberToObject(reference, "size", (double)size);
-    spisor_memory_release(url);
-    spisor_memory_release(path);
-    return reference;
-}
-
 /** One test's world: its places, a bin folder for the fake application, the signals it reports through. */
 typedef struct host_world {
     install_base base;

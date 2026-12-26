@@ -54,6 +54,8 @@ typedef struct runtime_command_request {
     const char *from;
     const char *to;
     int take_over;
+    /** On Windows the launcher the shim is a copy of, NULL for the one beside runtime. */
+    const char *launcher;
 } runtime_command_request;
 
 /**

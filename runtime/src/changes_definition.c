@@ -9,6 +9,7 @@
 #include "changes_definition.h"
 #include "hosts_lock.h"
 #include "registry.h"
+#include "unfinished.h"
 #include "json_service.h"
 #include "spisor/json_value.h"
 #include "paths.h"
@@ -17,7 +18,7 @@
 #define CHANGE_SHAPE SPISOR_SHAPE_THROUGH(runtime_change, shell)
 #define APPLY_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_apply_argument, change)
 #define REVERSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_reverse_argument, host)
-#define SETTLE_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_settle_argument, change_count)
+#define SETTLE_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_settle_argument, cache)
 #define SETTLE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_settle_answer, storage)
 #define APPLY_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_apply_answer, sequence)
 #define REVERSE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_reverse_answer, storage)
@@ -322,6 +323,20 @@ static spisor_status fill_settled(const runtime_changes_settling *settling, runt
     return SPISOR_OK;
 }
 
+/** Whether the host is noted as registered for good, or needs no such note; 0 with *refusal set or out of memory. */
+static int is_registration_finished(const runtime_changes_settle_argument *argument, cJSON **refusal) {
+    cJSON *registration = NULL;
+    if (argument->cache == NULL) {
+        return 1;
+    }
+    runtime_registry_answer loaded = runtime_registry_load(argument->state, argument->host, &registration);
+    const char *version = runtime_json_text(registration, "version");
+    int finished = loaded == RUNTIME_REGISTRY_OK && version != NULL &&
+                   runtime_finish_native_row_held(argument->cache, argument->host, version, refusal);
+    cJSON_Delete(registration);
+    return finished;
+}
+
 static spisor_status settle_held(const runtime_changes_settle_argument *argument, const cJSON *entry,
                                  runtime_changes_settle_answer *answer, spisor_refusal *refusal) {
     runtime_changes_settling settling = {
@@ -332,6 +347,8 @@ static spisor_status settle_held(const runtime_changes_settle_argument *argument
         status = runtime_refuse_json(refusal, reason);
     } else if (!runtime_changes_settle_sweep(&settling)) {
         status = SPISOR_OUT_OF_MEMORY;
+    } else if (!is_registration_finished(argument, &reason)) {
+        status = runtime_refuse_json(refusal, reason);
     } else {
         status = fill_settled(&settling, answer);
     }
@@ -366,6 +383,9 @@ static spisor_status settle(void *context, const runtime_changes_settle_argument
     }
     if (!runtime_is_usable_home(argument->state)) {
         return runtime_refuse_place(refusal, "state");
+    }
+    if (argument->cache != NULL && !runtime_is_usable_home(argument->cache)) {
+        return runtime_refuse_place(refusal, "cache");
     }
     if (argument->root != NULL && !runtime_is_usable_home(argument->root)) {
         return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the root of the entry is not an absolute directory",

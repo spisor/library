@@ -13,11 +13,10 @@
 #include "identity.h"
 #include "node_json_file.h"
 #include "registry.h"
+#include "runnable.h"
 #include "spisor/file.h"
 #include "host_path.h"
 
-#define WINDOWS_PLATFORM_PREFIX "win32-"
-#define WINDOWS_EXECUTABLE_EXTENSION ".exe"
 
 static cJSON *refused(const char *const *parts, size_t count) {
     return spisor_refusal_json(parts, count, RUNTIME_REINSTALL_FIX);
@@ -79,13 +78,6 @@ static int is_verified(const char *host_id, const char *directory, cJSON **refus
     return intact;
 }
 
-/** The executable's file key inside its version directory: <platform>/<host id>, with .exe on Windows. */
-static char *executable_key(const char *host_id, const char *platform) {
-    int windows = strncmp(platform, WINDOWS_PLATFORM_PREFIX, strlen(WINDOWS_PLATFORM_PREFIX)) == 0;
-    const char *parts[4] = {platform, "/", host_id, windows ? WINDOWS_EXECUTABLE_EXTENSION : ""};
-    return spisor_joined_text(parts, 4);
-}
-
 static int marker_lists(const char *directory, const char *key, int *out_of_memory) {
     const char *segments[2] = {directory, RUNTIME_INSTALL_MARKER};
     char *path = runtime_joined_segments(segments, 2);
@@ -98,7 +90,7 @@ static int marker_lists(const char *directory, const char *key, int *out_of_memo
 }
 
 static char *executable_in(const char *directory, const char *host_id, const char *platform, cJSON **refusal) {
-    char *key = executable_key(host_id, platform);
+    char *key = runtime_executable_key(host_id, platform);
     char *executable = key == NULL ? NULL : runtime_cache_resolve(directory, (const char *const *)&key, 1);
     int out_of_memory = 0;
     int listed = executable != NULL && marker_lists(directory, key, &out_of_memory);

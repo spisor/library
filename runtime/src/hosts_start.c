@@ -21,6 +21,7 @@
 #include "hosts_session.h"
 #include "install_finish.h"
 #include "json_service.h"
+#include "native_host.h"
 #include "node_json_file.h"
 #include "paths.h"
 #include "places.h"
@@ -124,8 +125,12 @@ static cJSON *running_of(const runtime_hosts_start_request *start, const char *h
 }
 
 /**
- * Whether the host is registered at the version in use although unfinished says that an install could not be finished:
- * 0 with *refusal saying why it is not, and with it NULL when memory runs out.
+ * Whether the host may start as it is registered: 0 with *refusal saying that it is at another version than the one in
+ * use, with what unfinished says was refused of the install unless that is NULL, and with *refusal NULL when memory
+ * runs out.
+ *
+ * @implNote A native host registers itself, so nothing refused here says that it has not done so yet and it is always
+ * asked. A loader that is data was registered by the finish just before, unless that was refused.
  */
 static int is_registered_as_installed(const start_context *context, const cJSON *registration,
                                       const cJSON *unfinished, cJSON **refusal) {
@@ -133,11 +138,14 @@ static int is_registered_as_installed(const start_context *context, const cJSON 
     cJSON *set = runtime_read_active_set(context->cache, &out_of_memory);
     const char *active = runtime_active_version(set, context->argument.host_id);
     const char *registered = runtime_json_text(registration, "version");
-    int same = active == NULL || registered == NULL || strcmp(active, registered) == 0;
+    int same = active == NULL || registered == NULL || strcmp(active, registered) == 0 ||
+               (unfinished == NULL && !out_of_memory &&
+                !runtime_is_native_host_installed(context->cache, context->argument.host_id, active, &out_of_memory));
     if (!same) {
-        const char *parts[4] = {"the last update of ", context->argument.host_id, " is not finished: ",
-                                runtime_json_text(unfinished, "message")};
-        *refusal = spisor_refusal_json(parts, 4, RUNTIME_MEND_FIX);
+        const char *parts[5] = {"the last update of ", context->argument.host_id, " is not finished",
+                                unfinished == NULL ? "" : ": ",
+                                unfinished == NULL ? "" : runtime_json_text(unfinished, "message")};
+        *refusal = spisor_refusal_json(parts, 5, RUNTIME_MEND_FIX);
     }
     cJSON_Delete(set);
     return same && !out_of_memory;
@@ -149,12 +157,13 @@ static cJSON *finished_registration(const start_context *context, cJSON **refusa
     if (!runtime_is_set_usable(context->cache, refusal)) {
         return NULL;
     }
-    if (!runtime_finish_install(context->places, context->argument.environment, &unfinished) && unfinished == NULL) {
+    if (!runtime_finish_install(context->places, context->argument.environment, RUNTIME_FINISH_SHARED_STEPS,
+                                &unfinished) &&
+        unfinished == NULL) {
         return NULL;
     }
     cJSON *registration = runtime_usable_registration(context->state, context->argument.host_id, refusal);
-    if (registration != NULL && unfinished != NULL && !is_registered_as_installed(context, registration, unfinished,
-                                                                                  refusal)) {
+    if (registration != NULL && !is_registered_as_installed(context, registration, unfinished, refusal)) {
         cJSON_Delete(registration);
         registration = NULL;
     }

@@ -317,6 +317,48 @@ static void a_registration_without_a_version_is_refused(void) {
     finish_base();
 }
 
+static void expect_refused_with(catalog_answer started, const char *message_part, const char *fix, const char *label) {
+    const char *message = text_at(started.tree, "message");
+    if (started.status != SPISOR_REFUSED || message == NULL || strstr(message, message_part) == NULL) {
+        fprintf(stderr, "%s: expected a refusal naming \"%s\", got status %d and \"%s\"\n", label, message_part,
+                (int)started.status, message == NULL ? "(none)" : message);
+        check_failures++;
+    }
+    expect_fix(started, fix, label);
+}
+
+/** Has the set keep rows, the hosts an install stopped after its switch has still to register. */
+static void leave_unregistered(const char *rows_json) {
+    cJSON *set = recorded_set(cache);
+    cJSON *unfinished = cJSON_AddObjectToObject(set, "unfinished");
+    cJSON_AddItemToObject(unfinished, "nativeHosts", parsed(rows_json));
+    write_recorded_set(cache, set);
+    cJSON_Delete(set);
+}
+
+/** Only the version the host is registered at says whether its layers may start, whatever finishing answered. */
+static void a_layer_of_a_native_host_starts_only_once_that_is_registered_at_the_version_in_use(void) {
+    start_world("start-registered-before");
+    register_test_host("1.0.0");
+    use(TEST_HOST, "1.1.0");
+    write_in(cache, "bundles/" TEST_HOST "/1.1.0/host.json", "{\"label\": \"Quill\"}");
+    enable_plugin_a();
+    catalog_answer refused = start_host(1);
+    expect_refused_with(refused, "the last update of " TEST_HOST " is not finished",
+                        "close every window, then run spisor-host update", "nothing left but registered before");
+    cJSON_Delete(refused.tree);
+    leave_unregistered("[{\"id\": \"" TEST_HOST "\"}]");
+    refused = start_host(1);
+    expect_refused_with(refused, "the last update of " TEST_HOST " is not finished",
+                        "close every window, then run spisor-host update", "its row is left");
+    cJSON_Delete(refused.tree);
+    register_test_host("1.1.0");
+    catalog_answer started = start_host(1);
+    expect_success(started, "registered, its row still left");
+    cJSON_Delete(started.tree);
+    finish_base();
+}
+
 static void the_settings_come_from_the_registrations_home(void) {
     start_world("start-settings");
     register_test_host("1.0.0");
@@ -671,16 +713,6 @@ static void each_layer_plans_only_the_plugins_of_its_language(void) {
     cJSON_Delete(javascript.tree);
     cJSON_Delete(native.tree);
     finish_base();
-}
-
-static void expect_refused_with(catalog_answer started, const char *message_part, const char *fix, const char *label) {
-    const char *message = text_at(started.tree, "message");
-    if (started.status != SPISOR_REFUSED || message == NULL || strstr(message, message_part) == NULL) {
-        fprintf(stderr, "%s: expected a refusal naming \"%s\", got status %d and \"%s\"\n", label, message_part,
-                (int)started.status, message == NULL ? "(none)" : message);
-        check_failures++;
-    }
-    expect_fix(started, fix, label);
 }
 
 static void a_start_no_language_can_hold_the_front_door_of_is_refused(void) {
@@ -1964,6 +1996,7 @@ int main(void) {
     the_running_map_names_the_host_the_layer_and_every_library();
     an_unregistered_host_is_refused_with_the_reinstall_fix();
     a_registration_without_a_version_is_refused();
+    a_layer_of_a_native_host_starts_only_once_that_is_registered_at_the_version_in_use();
     the_settings_come_from_the_registrations_home();
     no_color_counts_only_when_set_and_not_empty();
     the_timers_are_the_runtimes_own();

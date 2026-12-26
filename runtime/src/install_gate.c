@@ -63,53 +63,76 @@ static int is_replacing(const runtime_install_run *run, const cJSON *versions) {
     return 0;
 }
 
-/** What the user knows host id by, its application's label, else the id itself; freed, NULL when memory runs out. */
-static char *label_of(const char *state, const char *id) {
+/** A running host as the user knows it: its label, and what they have to do about it, both freed. */
+typedef struct known_host {
+    char *label;
+    char *closing;
+} known_host;
+
+static void forget(known_host *known) {
+    spisor_memory_release(known->closing);
+    spisor_memory_release(known->label);
+}
+
+/** Reads how host id is known, by its own record, else its application's label, else its id; 0 out of memory. */
+static int know(const char *state, const char *id, known_host *known) {
     cJSON *registration = NULL;
     cJSON *refusal = NULL;
     int out_of_memory = !runtime_registry_get(state, id, &registration, &refusal) && refusal == NULL;
-    const char *label = runtime_json_text(member(registration, "application"), "label");
-    char *copy = out_of_memory ? NULL : spisor_copy_text(label != NULL ? label : id);
+    const char *own = runtime_json_text(registration, "label");
+    const char *applications = runtime_json_text(member(registration, "application"), "label");
+    const char *label = own != NULL ? own : applications != NULL ? applications : id;
+    const char *closing = runtime_json_text(registration, "closing");
+    const char *parts[3] = {"close every ", label, " window"};
+    known->label = out_of_memory ? NULL : spisor_copy_text(label);
+    known->closing = out_of_memory ? NULL : closing != NULL ? spisor_copy_text(closing) : spisor_joined_text(parts, 3);
     cJSON_Delete(refusal);
     cJSON_Delete(registration);
-    return copy;
+    return known->label != NULL && known->closing != NULL;
 }
 
-/** The applications among running as the user knows them, joined by "and"; empty when only spisor-host runs. */
-static char *applications_of(const char *state, const cJSON *running) {
-    char *names = spisor_copy_text("");
+/** text, freed, with more after it, an "and" between two; NULL when memory runs out. */
+static char *with_another(char *text, const char *more) {
+    const char *parts[3] = {text, text == NULL || text[0] == 0 ? "" : " and ", more};
+    char *longer = text == NULL || more == NULL ? NULL : spisor_joined_text(parts, 3);
+    spisor_memory_release(text);
+    return longer;
+}
+
+/** The hosts among running but spisor-host as the user knows them, each joined; its label empty for none. */
+static known_host known_hosts_of(const char *state, const cJSON *running) {
+    known_host all = {spisor_copy_text(""), spisor_copy_text("")};
     const cJSON *host;
     cJSON_ArrayForEach(host, running) {
-        if (names == NULL || strcmp(host->valuestring, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
+        known_host known = {NULL, NULL};
+        if (strcmp(host->valuestring, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
             continue;
         }
-        char *label = label_of(state, host->valuestring);
-        const char *parts[3] = {names, names[0] == 0 ? "" : " and ", label};
-        char *longer = label == NULL ? NULL : spisor_joined_text(parts, 3);
-        spisor_memory_release(label);
-        spisor_memory_release(names);
-        names = longer;
+        int is_known = know(state, host->valuestring, &known);
+        all.label = with_another(all.label, is_known ? known.label : NULL);
+        all.closing = with_another(all.closing, is_known ? known.closing : NULL);
+        forget(&known);
     }
-    return names;
+    return all;
 }
 
-static cJSON *window_refusal(const char *applications) {
-    const char *parts[3] = {"an open window of ", applications, " still runs what this install replaces"};
-    const char *fix_parts[3] = {"close every ", applications, " window, wait a few seconds, then try again"};
-    char *fix = spisor_joined_text(fix_parts, 3);
+static cJSON *window_refusal(const known_host *known) {
+    const char *parts[3] = {"an open window of ", known->label, " still runs what this install replaces"};
+    const char *fix_parts[2] = {known->closing, ", wait a few seconds, then try again"};
+    char *fix = spisor_joined_text(fix_parts, 2);
     cJSON *refusal = fix == NULL ? NULL : spisor_refusal_json(parts, 3, fix);
     spisor_memory_release(fix);
     return refusal;
 }
 
 static cJSON *running_refusal(const char *state, const cJSON *running) {
-    char *applications = applications_of(state, running);
-    cJSON *refusal = applications == NULL ? NULL
-                     : applications[0] != 0
-                         ? window_refusal(applications)
+    known_host known = known_hosts_of(state, running);
+    cJSON *refusal = known.label == NULL || known.closing == NULL ? NULL
+                     : known.label[0] != 0
+                         ? window_refusal(&known)
                          : runtime_refusal("a spisor-host command still runs what this install replaces",
                                            "wait until it has finished, or close the window it opened, then try again");
-    spisor_memory_release(applications);
+    forget(&known);
     return refusal;
 }
 

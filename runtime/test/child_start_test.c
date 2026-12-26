@@ -532,7 +532,7 @@ static void an_environment_value_that_is_no_text_is_refused(void) {
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
-    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL, NULL};
+    runtime_reported_run reported = {RUNTIME_ACTION_FIXTURE_PATH, NULL, environment, NULL, NULL, 0};
     CHECK(!runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem));
     CHECK(problem != NULL && strstr(problem, "no text") != NULL && errors == NULL && !cancelled);
     CHECK(!exists_in(scratch, "report.json"));

@@ -226,7 +226,7 @@ static cJSON *finish(const install_base *base, int *finished) {
     cJSON *places = places_of(base);
     cJSON *environment = environment_of(base);
     cJSON *refusal = NULL;
-    *finished = runtime_finish_install(places, environment, &refusal);
+    *finished = runtime_finish_install(places, environment, RUNTIME_FINISH_EVERYTHING, &refusal);
     cJSON_Delete(environment);
     cJSON_Delete(places);
     return refusal;
@@ -242,7 +242,8 @@ static void whatever_starts_next_finishes_an_install_stopped_after_its_switch(vo
     cJSON_Delete(install(&base, "the set that was stopped"));
     write_in(base.state, "hosts/" LOADER ".json", old_loader);
     write_in(base.state, "hosts/spisor-host.json", old_host);
-    cJSON *unfinished = parsed("{\"enable\": [\"" DOOR "\"], \"applications\": [], \"background\": []}");
+    cJSON *unfinished = parsed("{\"ownHost\": true, \"enable\": [\"" DOOR "\"], \"applications\": [], "
+                               "\"background\": []}");
     cJSON *loader = cJSON_AddObjectToObject(unfinished, "row");
     cJSON_AddStringToObject(loader, "id", LOADER);
     loader = cJSON_DetachItemFromObjectCaseSensitive(unfinished, "row");

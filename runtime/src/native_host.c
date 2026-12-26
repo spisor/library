@@ -103,6 +103,9 @@ static const manifest_member REQUIRED_MEMBERS[] = {
 };
 
 static const manifest_member OPTIONAL_MEMBERS[] = {
+    {"closing", runtime_json_is_nonempty_text, "is no text",
+     "write what the user has to do before an install may replace the host"},
+    {"servesInside", cJSON_IsTrue, "is not true", "write true, or leave it out"},
     {"commands", are_command_names, "is no list of names a file has everywhere",
      "list each once, a letter or digit followed by letters, digits, \".\", \"_\" or \"-\", at most 64 characters"},
     {"frontDoor", is_plugin_id, "is no plugin", "write the id of one plugin, or leave it out"},
@@ -226,6 +229,17 @@ static cJSON *read_object(const char *file, cJSON **refusal) {
     *refusal = out_of_memory ? NULL : spisor_refusal_json(parts, 2, INSTALL_FIX);
     cJSON_Delete(manifest);
     return NULL;
+}
+
+int runtime_is_native_host_installed(const char *cache, const char *id, const char *version, int *out_of_memory) {
+    const char *segments[5] = {cache, "bundles", id, version, "host.json"};
+    char *file = version == NULL ? NULL : runtime_joined_segments(segments, 5);
+    *out_of_memory = version != NULL && file == NULL;
+    cJSON *manifest = file == NULL ? NULL : runtime_read_node_json(file, out_of_memory);
+    int is_native = runtime_describes_native_host(manifest);
+    cJSON_Delete(manifest);
+    spisor_memory_release(file);
+    return is_native;
 }
 
 cJSON *runtime_native_host(const char *cache, const char *id, const char *version, cJSON **refusal) {

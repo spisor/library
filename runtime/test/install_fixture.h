@@ -34,6 +34,7 @@
 #include "download/sha256.h"
 #include "paths.h"
 #include "platform_key.h"
+#include "runnable.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
 #include "spisor/file.h"
@@ -346,6 +347,45 @@ static inline void list_native_manifest(install_base *base, const char *id, cons
     list_file(base, item, id, version, "host.json", manifest, 1);
     cJSON *listed = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
     cJSON_AddNumberToObject(listed, RUNTIME_LIBRARY_FORM_MEMBER, RUNTIME_LIBRARY_FORM);
+}
+
+/** A file reference to a copy of source, served as key of id's version. */
+static inline cJSON *served_copy(const install_base *base, const char *id, const char *version, const char *key,
+                                 const char *source) {
+    char rest[512];
+    size_t length = 0;
+    uint64_t size = 0;
+    char sha256[DOWNLOAD_SHA256_HEX_SIZE];
+    char *url = NULL;
+    uint8_t *bytes = spisor_read_file_reporting(source, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    snprintf(rest, sizeof rest, "files/%s/%s/%s", id, version, key);
+    write_in(base->catalog, rest, "");
+    char *path = runtime_joined(base->catalog, rest);
+    CHECK(bytes != NULL && spisor_replace_file(path, bytes, length) == SPISOR_OK);
+    CHECK(runtime_sha256_file_sized(path, sha256, &size) == SPISOR_OK);
+    runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, path, &url);
+    cJSON *reference = cJSON_CreateObject();
+    cJSON_AddStringToObject(reference, "url", url);
+    cJSON_AddStringToObject(reference, "sha256", sha256);
+    cJSON_AddNumberToObject(reference, "size", (double)size);
+    spisor_memory_release(url);
+    spisor_memory_release(path);
+    spisor_memory_release(bytes);
+    return reference;
+}
+
+/** list_native_manifest with a program for this platform, a copy of the file at source. */
+static inline void list_native_program(install_base *base, const char *id, const char *version, const char *label,
+                                       const char *source, const char *members) {
+    char *key = runtime_executable_key(id, runtime_platform_key());
+    list_native_manifest(base, id, version, label, members);
+    cJSON *versions = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(base->items, id), "versions");
+    cJSON *platforms = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(versions, version),
+                                                        "platforms");
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(platforms, runtime_platform_key()), "files");
+    cJSON_AddItemToObject(files, key, served_copy(base, id, version, key, source));
+    spisor_memory_release(key);
 }
 
 /** A loader host for application, its host.json the loader standard asking for commands, background hosts and required plugins. */

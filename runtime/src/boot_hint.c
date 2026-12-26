@@ -357,6 +357,7 @@ int runtime_forget_boot_hint(const char *cache, const char *host_id, char **prob
     cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "items"), host_id);
     forget_unfinished(set, "loaders", host_id);
     forget_unfinished(set, "background", host_id);
+    forget_unfinished(set, "nativeHosts", host_id);
     if (strcmp(host_id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(set, "host");
     }

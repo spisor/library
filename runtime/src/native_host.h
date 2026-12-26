@@ -7,12 +7,14 @@
  * @file
  * The manifest of a native host, a program of its own that an install stores and starts. Its author writes
  *
- *     {id, version, label, commands?: [<name>], frontDoor?: <plugin>, requires?: [<plugin>], libraries?: [<library>],
- *      pages?: <library>}
+ *     {id, version, label, closing?, commands?: [<name>], frontDoor?: <plugin>, servesInside?: true,
+ *      requires?: [<plugin>], libraries?: [<library>], pages?: <library>}
  *
- * and `stage-bundle native-host` adds kind, libraryForm, runtime and entry. `label` is what the user knows the host by.
- * `frontDoor` is the one plugin holding the front door, `requires` the others the host cannot run without, `libraries`
- * what is stored with it, and `pages` the library that draws, which a host also runs without.
+ * and `stage-bundle native-host` adds kind, libraryForm, runtime and entry. `label` is what the user knows the host by,
+ * and `closing` what they have to do before an install may replace it, such as "close every Quill window". `frontDoor`
+ * is the one plugin holding the front door, and `servesInside` says that it runs inside the application itself.
+ * `requires` lists the other plugins the host cannot run without, `libraries` what is stored with it, and `pages` is
+ * the library that draws, which a host also runs without.
  */
 
 /** Whether manifest, a host.json, names what only a native host's does. */
@@ -23,6 +25,12 @@ int runtime_describes_native_host(const cJSON *manifest);
  * naming the first member that is wrong, or with it NULL when memory runs out.
  */
 int runtime_is_native_host(const char *file, const cJSON *manifest, cJSON **refusal);
+
+/**
+ * Whether the bundle id at version in cache is a native host's, by what its host.json names; 0 with *out_of_memory set
+ * when memory runs out.
+ */
+int runtime_is_native_host_installed(const char *cache, const char *id, const char *version, int *out_of_memory);
 
 /**
  * The host.json of the native host id installed at version in cache, checked; NULL with *refusal set, or with it NULL

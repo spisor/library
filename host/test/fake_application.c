@@ -187,12 +187,27 @@ static int exit_code_of(int count, char **arguments) {
     return code;
 }
 
+/** Answers an install that has a native host register itself: the application it is for is not there. */
+static int answer_registration(const char *result) {
+    static const char *const MISSING =
+        "{\"missing\": {\"message\": \"no Quill was found\", \"fix\": \"install Quill\"}}";
+    FILE *file = open_for_writing(result);
+    if (file == NULL) {
+        return 65;
+    }
+    fputs(MISSING, file);
+    return fclose(file) == 0 ? 0 : 66;
+}
+
 /**
  * fake-application <tag> <exit code> [arguments...]: records its pid, parent and arguments as <tag>.started
  * in the signals folder, waits for <tag>.release and exits with the code; with no tag it records itself as BARE_TAG and
- * exits at once.
+ * exits at once. As the program of a native host asked to register it says that its application is missing.
  */
 static int run(int count, char **arguments) {
+    if (count == 4 && strcmp(arguments[1], "register") == 0) {
+        return answer_registration(arguments[3]);
+    }
     const char *tag = count > 1 ? arguments[1] : "";
     int code = exit_code_of(count, arguments);
     char *signals = environment_value(SIGNALS_VARIABLE);

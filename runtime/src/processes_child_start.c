@@ -237,7 +237,7 @@ static cJSON *run_layer(const cJSON *layer, const char *result, const cJSON *sec
     char *problem = NULL;
     runtime_reported_run reported = {runtime_json_text(layer, "executable"),
                                      cJSON_GetObjectItemCaseSensitive(layer, "arguments"),
-                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe};
+                                     cJSON_GetObjectItemCaseSensitive(layer, "environment"), cancel, pipe, 0};
     int ran = runtime_run_reporting_errors(&reported, &exit_code, &errors, &cancelled, &problem);
     int failed = ran && exit_code != 0 && !cancelled;
     char *text = failed ? NULL : runtime_take_result(result, ran && !cancelled ? 0 : 1, &out_of_memory);

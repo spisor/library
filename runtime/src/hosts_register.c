@@ -60,7 +60,9 @@ static cJSON *registration_of(const runtime_hosts_registration_request *request,
                    copy_member(registration, identity, "version") && copy_member(registration, identity, "home") &&
                    copy_member(registration, identity, "application") &&
                    copy_value(registration, "provenance", request->provenance) &&
-                   copy_member(registration, identity, "requiresCommand") && copy_member(registration, identity, "start");
+                   copy_member(registration, identity, "requiresCommand") &&
+                   copy_member(registration, identity, "start") &&
+                   runtime_registry_copy_host_facts(registration, identity);
     if (!complete) {
         cJSON_Delete(registration);
         return NULL;
@@ -94,7 +96,8 @@ static runtime_command_request command_request(const runtime_hosts_registration_
                                        cJSON_GetObjectItemCaseSensitive(command, "arguments"),
                                        NULL,
                                        NULL,
-                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(command, "takeOver"))};
+                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(command, "takeOver")),
+                                       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "launcher"))};
     return request;
 }
 

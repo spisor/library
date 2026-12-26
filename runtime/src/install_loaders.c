@@ -5,9 +5,9 @@
 #include "boot_stub.h"
 #include "allocation.h"
 #include "refusal_json.h"
-#include "config.h"
 #include "text_builder.h"
 #include "commands.h"
+#include "host_plugins.h"
 #include "hosts.h"
 #include "hosts_layers.h"
 #include "install_entries.h"
@@ -20,10 +20,10 @@
 #include "install_report.h"
 #include "install_run.h"
 #include "install_settings.h"
-#include "required_plugins.h"
 #include "install_support.h"
 #include "json_service.h"
 #include "loader.h"
+#include "overtaken_commands.h"
 #include "node_json_file.h"
 #include "paths.h"
 #include "registry.h"
@@ -244,50 +244,9 @@ static cJSON *entry_of(const runtime_install_run *run, const catalog_loader *loa
     return refusal;
 }
 
-/** Adds name to refused, saying that `file` answers it first; 0 when memory runs out. */
-static int say_who_answers(cJSON *refused, const char *name, const char *file) {
-    const char *parts[4] = {"the name ", name, " starts ", file};
-    char *detail = spisor_joined_text(parts, 4);
-    cJSON *entry = detail == NULL ? NULL : cJSON_CreateObject();
-    int said = entry != NULL && cJSON_AddStringToObject(entry, "name", name) != NULL &&
-               cJSON_AddStringToObject(entry, "detail", detail) != NULL &&
-               cJSON_AddStringToObject(entry, "fix", RUNTIME_TAKE_COMMAND_FIX) != NULL &&
-               cJSON_AddItemToArray(refused, entry);
-    spisor_memory_release(detail);
-    if (!said) {
-        cJSON_Delete(entry);
-    }
-    return said;
-}
-
-/**
- * Tells the names the loader has from those another program answers first, such as one that wrote its file again after it
- * was moved aside: those leave registered's commands for its refusedCommands. 0 when memory runs out.
- */
-static int leave_out_overtaken(const runtime_install_run *run, cJSON *registered) {
-    cJSON *commands = cJSON_GetObjectItemCaseSensitive(registered, "commands");
-    char *shims = runtime_joined(runtime_json_text(run->places, "state"), "bin");
-    int told = shims != NULL;
-    cJSON *name = commands == NULL ? NULL : commands->child;
-    while (told && name != NULL) {
-        cJSON *next = name->next;
-        cJSON *files = runtime_command_files_ahead(run->environment, shims, name->valuestring);
-        told = files != NULL;
-        if (told && files->child != NULL) {
-            told = say_who_answers(cJSON_GetObjectItemCaseSensitive(registered, "refusedCommands"), name->valuestring,
-                                   files->child->valuestring);
-            cJSON_Delete(cJSON_DetachItemViaPointer(commands, name));
-        }
-        cJSON_Delete(files);
-        name = next;
-    }
-    spisor_memory_release(shims);
-    return told;
-}
-
 static cJSON *loader_row(const runtime_install_run *run, const catalog_loader *loader, cJSON *registered) {
     cJSON *row = cJSON_CreateObject();
-    int built = row != NULL && leave_out_overtaken(run, registered) &&
+    int built = row != NULL && runtime_leave_out_overtaken(run->environment, run->state, registered) &&
                 cJSON_AddStringToObject(row, "id", loader->id) != NULL &&
                 runtime_install_copy_into(row, "application", cJSON_GetObjectItemCaseSensitive(loader->application, "id")) &&
                 cJSON_AddStringToObject(row, "home", loader->home) != NULL &&
@@ -328,88 +287,17 @@ static int report_loader_refusal(runtime_install_run *run, const char *id, cJSON
     return refusal == NULL ? 0 : runtime_install_report_refusal(run->report, id, refusal);
 }
 
-static int is_mentioned_enabled(const cJSON *values, const char *id) {
-    const cJSON *plugin = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(values, "plugins"), id);
-    return cJSON_HasObjectItem(plugin, "enabled");
-}
-
-/** Reports the plugin the user turned off as unavailable, with the fix a launch gives; 0 only when memory runs out. */
-static int report_disabled_plugin(runtime_install_run *run, const catalog_loader *loader, const char *id) {
-    char *key = runtime_plugin_enabled_key(id);
-    char *file = key == NULL ? NULL : runtime_ecosystem_settings_file_holding(loader->home, run->portable, key);
-    spisor_memory_release(key);
-    const char *message_parts[5] = {"the plugin ", id, " that ", loader->id, " requires is disabled"};
-    const char *fix_parts[4] = {"set plugins.", id, ".enabled to true in ", file};
-    char *message = file == NULL ? NULL : spisor_joined_text(message_parts, 5);
-    char *fix = message == NULL ? NULL : spisor_joined_text(fix_parts, 4);
-    int reported = fix != NULL && runtime_install_report_unavailable(run->report, id, message, fix);
-    spisor_memory_release(fix);
-    spisor_memory_release(message);
-    spisor_memory_release(file);
-    return reported;
-}
-
-/**
- * Enables plugin id in the loader's home when no layer of its settings mentions its enabled, so a plugin the
- * user turned off stays off and is reported instead; 0 only when memory runs out.
- */
-static int enable_required_plugin(runtime_install_run *run, const catalog_loader *loader, const char *id) {
-    runtime_install_settings settings = {loader->home, run->portable, run->state};
-    cJSON *refusal = NULL;
-    cJSON *values = runtime_install_settings_values(&settings, 1, 1, &refusal);
-    int done;
-    if (values == NULL) {
-        done = refusal != NULL && runtime_install_report_refusal(run->report, id, refusal);
-        refusal = NULL;
-    } else if (is_mentioned_enabled(values, id)) {
-        done = runtime_plugin_enabled(values, id) || report_disabled_plugin(run, loader, id);
-    } else if (runtime_install_enable_plugin(&settings, id, "application", &refusal)) {
-        done = runtime_install_add_text(cJSON_GetObjectItemCaseSensitive(run->report, "enabled"), id);
-    } else {
-        done = refusal != NULL && runtime_install_report_refusal(run->report, id, refusal);
-        refusal = NULL;
-    }
-    cJSON_Delete(refusal);
-    cJSON_Delete(values);
-    return done;
-}
-
-/** The plugins of the loader's standard that the set holds, with the loader itself, as an object of id to version. */
-static cJSON *versions_of(const runtime_install_run *run, const catalog_loader *loader) {
-    cJSON *versions = cJSON_CreateObject();
-    int built = versions != NULL && cJSON_AddStringToObject(versions, loader->id, loader->version) != NULL;
-    const cJSON *id;
-    cJSON_ArrayForEach(id, cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins")) {
-        const char *version = runtime_active_version(run->draft, id->valuestring);
-        built = built && (version == NULL || cJSON_AddStringToObject(versions, id->valuestring, version) != NULL);
-    }
-    if (!built) {
-        cJSON_Delete(versions);
-        return NULL;
-    }
-    return versions;
-}
-
-/** Enables each plugin the loader's standard requires and the set holds, and references them for the loader. */
-static int settle_plugins(runtime_install_run *run, const catalog_loader *loader) {
-    cJSON *versions = versions_of(run, loader);
-    cJSON *refusal = NULL;
-    int settled = versions != NULL &&
-                  (runtime_install_reference_versions(run->state, loader->id, versions, &refusal) ||
-                   (refusal != NULL && runtime_install_report_refusal(run->report, loader->id, refusal)));
-    const cJSON *version;
-    cJSON_ArrayForEach(version, versions) {
-        settled = settled && (strcmp(version->string, loader->id) == 0 ||
-                              enable_required_plugin(run, loader, version->string));
-    }
-    cJSON_Delete(versions);
-    return settled;
-}
-
 /** Registers the loader, whose standard and home are read; 0 only when memory runs out. */
 static int register_loader(runtime_install_run *run, const catalog_loader *loader, int *done) {
     cJSON *refusal = NULL;
-    if (!settle_plugins(run, loader)) {
+    runtime_plugged_host host = {loader->id, loader->version, loader->home,
+                                 cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins")};
+    if (!runtime_settle_host_plugins(run, &host, &refusal) &&
+        !report_loader_refusal(run, loader->id, refusal, NULL)) {
+        return 0;
+    }
+    refusal = NULL;
+    if (!runtime_report_disabled_plugins(run, &host)) {
         return 0;
     }
     cJSON *registered = register_loader_host(run, loader, &refusal);

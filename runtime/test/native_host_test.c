@@ -16,7 +16,8 @@ static const char WHOLE[] =
     "{\"kind\": \"host\", \"id\": \"quill-loader\", \"version\": \"2.0.0\", \"libraryForm\": 1,"
     " \"runtime\": \"native\", \"entry\": \"fixture-os/quill-loader\", \"label\": \"Quill\","
     " \"commands\": [\"quill\", \"Quill_2.x\"], \"frontDoor\": \"quill-proxy\", \"requires\": [\"quill-notes\"],"
-    " \"libraries\": [\"runtime\", \"quill-library\"], \"pages\": \"quill-pages\"}";
+    " \"libraries\": [\"runtime\", \"quill-library\"], \"pages\": \"quill-pages\","
+    " \"closing\": \"close every Quill window\", \"servesInside\": true}";
 
 static char cache[1024];
 
@@ -111,6 +112,8 @@ static void a_member_of_another_shape_is_refused(void) {
     expect_refused_with("requires", "[\"Quill Notes\"]", "requires", "ids of plugins");
     expect_refused_with("libraries", "[\"runtime\", \"runtime\"]", "libraries", "each once");
     expect_refused_with("pages", "7", "pages", "the name of one library");
+    expect_refused_with("closing", "\"\"", "closing", "what the user has to do");
+    expect_refused_with("servesInside", "false", "servesInside", "write true");
 }
 
 static void what_was_not_staged_as_a_program_is_refused(void) {

@@ -415,6 +415,15 @@ static int add_copy(cJSON *target, const cJSON *source, const char *member) {
     return copy != NULL;
 }
 
+int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source) {
+    static const char *const FACTS[] = {"label", "closing", "frontDoor", "requires", "servesInside"};
+    int copied = 1;
+    for (size_t index = 0; index < sizeof FACTS / sizeof FACTS[0]; index++) {
+        copied = copied && add_copy(target, source, FACTS[index]);
+    }
+    return copied;
+}
+
 static int add_stored_list(cJSON *target, const cJSON *stored, const char *member) {
     cJSON *list = cJSON_GetObjectItemCaseSensitive(stored, member) != NULL
                       ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(stored, member), 1)
@@ -448,6 +457,7 @@ static cJSON *merged_registration(const cJSON *given, const cJSON *stored, int k
                    add_copy(merged, given, "version") && add_copy(merged, given, "home") &&
                    add_copy(merged, given, "application") && add_copy(merged, provenance, "provenance") &&
                    add_copy(merged, given, "requiresCommand") && add_copy(merged, given, "start") &&
+                   runtime_registry_copy_host_facts(merged, given) &&
                    add_stored_list(merged, stored, "commands") &&
                    add_stored_list(merged, stored, "changes") && add_copy(merged, stored, "nextSequence");
     if (!complete) {

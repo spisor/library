@@ -80,6 +80,13 @@ int runtime_registry_forget(const char *state, const char *cache, const char *id
 /** runtime_registry_forget for a caller that already holds runtime_hosts_lock, which is not taken again. */
 int runtime_registry_forget_locked(const char *state, const char *cache, const char *id, cJSON **refusal);
 
+/**
+ * Copies from source, a host.json or a registration, to target what a registration says of its host.json, so that who
+ * needs it reads no bundle: {label, closing?, frontDoor?, requires?, servesInside?}, as native_host.h says. 0 when
+ * memory runs out.
+ */
+int runtime_registry_copy_host_facts(cJSON *target, const cJSON *source);
+
 /** Why a registration cannot be registered, or NULL when it can. */
 const char *runtime_registration_defect(const cJSON *registration);
 
