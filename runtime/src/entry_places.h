@@ -19,6 +19,8 @@ typedef enum runtime_entry_step {
     RUNTIME_ENTRY_TAKEN_BACK,
     /** The new entry wants nothing there, but the user made it theirs, so it stays and is named. */
     RUNTIME_ENTRY_LEFT,
+    /** The new entry asks for something else in the file, but a link of the user's is in its place: named, no more. */
+    RUNTIME_ENTRY_LINKED,
     /** The new entry wants another kind of thing there than the host has there, which nothing ever changes. */
     RUNTIME_ENTRY_REFUSED
 } runtime_entry_step;

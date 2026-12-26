@@ -461,6 +461,10 @@ static runtime_entry_outcome write_asked(const cJSON *change, const cJSON *recor
                                          int is_other_content) {
     const char *path = runtime_json_text(change, "path");
     if (!is_other_content) {
+        int out_of_memory = 0;
+        if (spisor_is_link(path, &out_of_memory) || out_of_memory) {
+            return out_of_memory ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_KEPT;
+        }
         return runtime_set_executable(path, is_executable(change)) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
     }
     int is_missing = runtime_probe_entry(path) == RUNTIME_ENTRY_MISSING;

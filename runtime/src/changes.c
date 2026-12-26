@@ -26,6 +26,10 @@
 #define NO_SEQUENCE (-1.0)
 /** The member of a record whose previous value nobody was told of yet. */
 #define UNTOLD "untold"
+#define REPLACED_FIX "set yours in that file again if you want it to stand; it stays until a version sets another"
+#define LINKED_REASON                                                                                                \
+    "a link of yours stands in the place of this file, so neither it nor what it points to was changed for this version"
+#define LINKED_FIX "delete the link and install again to get the file, or keep yours"
 /** The member of a pending record that is on its way out, not in. */
 #define REVERSING "reversing"
 #define LONGEST_ASIDE 4096
@@ -1008,9 +1012,19 @@ static int remove_set_aside(const cJSON *own) {
     return !is_file || spisor_remove_set_aside(path->valuestring) >= 0;
 }
 
+/** Whether own is a file a link stands in the place of, in a call that names it instead of changing anything there. */
+static int is_left_to_a_link(const apply_session *session, const cJSON *own, int *out_of_memory) {
+    return session->journal != NULL && runtime_json_text(own, "digest") != NULL &&
+           spisor_is_link(runtime_entry_place(own), out_of_memory);
+}
+
 /** Answers a change the host already holds, rewriting its file first when it asks for other content. */
 static void apply_held_already(apply_session *session, cJSON *own) {
     int out_of_memory = !remove_set_aside(own);
+    if (!out_of_memory && is_left_to_a_link(session, own, &out_of_memory)) {
+        conclude_held_already(session, own);
+        return;
+    }
     int is_new_content = !out_of_memory && runtime_change_asks_new_content(own, session->change, &out_of_memory);
     if (out_of_memory) {
         conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
@@ -1406,6 +1420,18 @@ static int may_have_asides(const cJSON *record) {
     return is_unreversed(record) && runtime_json_text(record, "digest") != NULL;
 }
 
+/** Adds {path, reason, fix} about the file of record to told; 0 when memory runs out. */
+static int tell(const cJSON *record, const char *reason, const char *fix, cJSON *told) {
+    cJSON *item = cJSON_CreateObject();
+    if (item == NULL || !runtime_json_add_text(item, "path", runtime_entry_place(record)) ||
+        !runtime_json_add_text(item, "reason", reason) || !runtime_json_add_text(item, "fix", fix) ||
+        !cJSON_AddItemToArray(told, item)) {
+        cJSON_Delete(item);
+        return 0;
+    }
+    return 1;
+}
+
 /** Deletes the emptied file record was set in, for journal to give back; 0 having concluded the session. */
 static int took_emptied_away(apply_session *session, const cJSON *record) {
     const char *path = runtime_entry_place(record);
@@ -1465,14 +1491,16 @@ static int set_again(apply_session *session, const cJSON *record) {
 }
 
 /** Does step for record, naming what is kept beside its file; 0 having concluded the session. */
-static int go_one_on(apply_session *session, cJSON *record, runtime_entry_step step, cJSON *asides) {
+static int go_one_on(apply_session *session, cJSON *record, runtime_entry_step step,
+                     runtime_changes_named *named) {
     if ((step == RUNTIME_ENTRY_SET_ASIDE && !set_aside(session, record)) ||
         (step == RUNTIME_ENTRY_SET_AGAIN && is_newest_of_member(record) && !set_again(session, record)) ||
         (step == RUNTIME_ENTRY_EMPTIED && !took_emptied_away(session, record))) {
         return 0;
     }
     int is_forgotten = step == RUNTIME_ENTRY_FORGOTTEN || step == RUNTIME_ENTRY_EMPTIED;
-    if ((may_have_asides(record) && !runtime_name_kept_beside(runtime_entry_place(record), asides)) ||
+    if ((may_have_asides(record) && !runtime_name_kept_beside(runtime_entry_place(record), named->asides)) ||
+        (step == RUNTIME_ENTRY_LINKED && !tell(record, LINKED_REASON, LINKED_FIX, named->told)) ||
         (is_forgotten && !forget(session->registration, record))) {
         conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
         return 0;
@@ -1481,13 +1509,13 @@ static int go_one_on(apply_session *session, cJSON *record, runtime_entry_step s
 }
 
 /** Does steps, one for each record, and stores what is left of them. */
-static void go_on_by(apply_session *session, const runtime_entry_step *steps, cJSON *asides) {
+static void go_on_by(apply_session *session, const runtime_entry_step *steps, runtime_changes_named *named) {
     cJSON *changes = changes_of(session->registration);
     cJSON *record = changes == NULL ? NULL : changes->child;
     int before = cJSON_GetArraySize(changes);
     for (size_t index = 0; record != NULL; index++) {
         cJSON *next = record->next;
-        if (!go_one_on(session, record, steps[index], asides)) {
+        if (!go_one_on(session, record, steps[index], named)) {
             return;
         }
         record = next;
@@ -1498,18 +1526,20 @@ static void go_on_by(apply_session *session, const runtime_entry_step *steps, cJ
 }
 
 /** @implNote The sweep does the rest of the table, once the new entry stands. */
-static void go_on_from_the_last(apply_session *session, const cJSON *changes, const char *root, cJSON *asides) {
+static void go_on_from_the_last(apply_session *session, const cJSON *changes, const char *root,
+                                runtime_changes_named *named) {
     runtime_entry_step *steps = decided_steps(session->registration, changes, root);
     if (steps == NULL) {
         conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
     } else if (is_of_one_kind(session, steps)) {
-        go_on_by(session, steps, asides);
+        go_on_by(session, steps, named);
     }
     spisor_memory_release(steps);
 }
 
 runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
-                                              const char *root, runtime_changes_journal *journal, cJSON *asides) {
+                                              const char *root, runtime_changes_journal *journal,
+                                              runtime_changes_named *named) {
     char *normal_root = root == NULL ? NULL : runtime_change_normal_path(root);
     if (root != NULL && normal_root == NULL) {
         return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
@@ -1522,42 +1552,37 @@ runtime_changes_outcome runtime_changes_begin(const char *state, const char *hos
     }
     if (began_journal(&session) && removed_abandoned(&session, changes_of(session.registration)) &&
         removed_abandoned(&session, changes) && settled_pending(&session)) {
-        go_on_from_the_last(&session, changes, normal_root, asides);
+        go_on_from_the_last(&session, changes, normal_root, named);
     }
     spisor_memory_release(normal_root);
     cJSON_Delete(session.registration);
     return session.outcome;
 }
 
-/** Adds {path, reason} of record, which replaced a value, to replaced; 0 when memory runs out. */
-static int name_replaced(const cJSON *record, cJSON *replaced) {
+static int tell_of_replaced(const cJSON *record, cJSON *told) {
     char key[256];
     char reason[512];
     runtime_json_key_name(record, key, sizeof key);
     snprintf(reason, sizeof reason,
              "%s had another value here, which this version replaced; it is kept and comes back when the host is "
              "removed", key);
-    cJSON *item = cJSON_CreateObject();
-    if (item == NULL || !runtime_json_add_text(item, "path", runtime_entry_place(record)) ||
-        !runtime_json_add_text(item, "reason", reason) || !cJSON_AddItemToArray(replaced, item)) {
-        cJSON_Delete(item);
-        return 0;
-    }
-    return 1;
+    return tell(record, reason, REPLACED_FIX, told);
 }
 
-int runtime_changes_tell_replaced(const char *state, const char *host, cJSON *replaced) {
+int runtime_changes_tell_replaced(const char *state, const char *host, cJSON *told) {
+    int is_changed = 0;
     cJSON *registration = NULL;
     runtime_registry_answer answer = runtime_registry_load(state, host, &registration);
     int complete = answer != RUNTIME_REGISTRY_OUT_OF_MEMORY;
     cJSON *record;
     cJSON_ArrayForEach(record, changes_of(registration)) {
         if (complete && cJSON_HasObjectItem(record, UNTOLD)) {
-            complete = !is_unreversed(record) || name_replaced(record, replaced);
+            complete = !is_unreversed(record) || tell_of_replaced(record, told);
+            is_changed = 1;
             cJSON_DeleteItemFromObjectCaseSensitive(record, UNTOLD);
         }
     }
-    if (complete && cJSON_GetArraySize(replaced) > 0) {
+    if (complete && is_changed) {
         complete = runtime_registry_store(state, registration) != RUNTIME_REGISTRY_OUT_OF_MEMORY;
     }
     cJSON_Delete(registration);

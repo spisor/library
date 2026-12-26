@@ -21,16 +21,22 @@
 #include "entry_places.h"
 #include "hosts_lock.h"
 #include "json_members.h"
+#include "links.h"
 #include "registry.h"
 #include "settle_scratch.h"
 #include "text_builder.h"
 #include "text_copy.h"
 #include "tree_snapshot.h"
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #define FIRST_SEED 20261226u
 #define RUNS 200
 #define STEPS 7
 #define MOST_FILES 128
+#define LINKED "linked-"
 #define MOST_ALLOCATIONS 1500
 /** Fewer than what is allocated between a change of the disk and its record, so one stop falls in between. */
 #define STOPS_APART 11
@@ -54,6 +60,7 @@ static const pool_place POOL[] = {
 };
 #define POOL_SIZE (sizeof POOL / sizeof *POOL)
 #define SUB_FOLDER 1
+#define SUB_COMMAND 2
 
 typedef struct found_file {
     char path[1024];
@@ -82,6 +89,7 @@ typedef struct world {
 static int settles_done;
 static int settles_refused;
 static int settles_stopped;
+static int links_made;
 
 static unsigned below(world *in, unsigned limit) {
     in->random ^= in->random << 13;
@@ -304,6 +312,27 @@ static void user_deletes(world *in, const pool_place *place) {
     CHECK(runtime_remove_tree(path) == SPISOR_OK);
 }
 
+/** Puts a link to a file of their own in the place of a whole file, on a system that lets them. */
+static void user_links(world *in, const pool_place *place) {
+    char path[2048];
+    char theirs[2048];
+    char word[16];
+    path_of(in, place, path);
+    snprintf(theirs, sizeof theirs, "%s/" LINKED "%d.txt", in->place.home, in->next_word);
+    if (place->kind != WHOLE_FILE || runtime_probe_entry(path) != RUNTIME_ENTRY_OTHER) {
+        return;
+    }
+    user_writes(in, theirs, new_word(in, word));
+#if !defined(_WIN32)
+    CHECK(chmod(theirs, 0640) == 0);
+#endif
+    user_deletes(in, place);
+    if (create_link(path, theirs) == 1) {
+        tell(in, "  user links %s to it", path);
+        links_made++;
+    }
+}
+
 static void user_acts(world *in) {
     unsigned actions = below(in, 4);
     for (unsigned action = 0; action < actions; action++) {
@@ -317,6 +346,8 @@ static void user_acts(world *in) {
             user_deletes(in, place);
         } else if (chance < 9) {
             user_takes_out(in, place);
+        } else if (chance == 9) {
+            user_links(in, &POOL[below(in, 2) * SUB_COMMAND]);
         } else if (is_there(in->place.root, "")) {
             user_edits(in, place);
         }
@@ -448,6 +479,21 @@ static int is_users_value(const found_file *file, const cJSON *record) {
     return is_users;
 }
 
+/** Whether a record in force keeps a value the user gave the member of record, which then is the one to come back. */
+static int is_a_newer_value_kept(const cJSON *records, const cJSON *record) {
+    const cJSON *other;
+    cJSON_ArrayForEach(other, records) {
+        const char *previous = runtime_json_text(other, "previous");
+        if (is_in_force(other) && previous != NULL && strncmp(previous, USER, strlen(USER)) == 0 &&
+            runtime_change_paths_equal(runtime_entry_place(other), runtime_entry_place(record)) &&
+            cJSON_Compare(cJSON_GetObjectItemCaseSensitive(other, "key"),
+                          cJSON_GetObjectItemCaseSensitive(record, "key"), 1)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * The first rule for what only the record held before: it is there still, or back in the file, or the user set another
  * value or deleted the file it was for; and what a stopped settle could not name is named now.
@@ -465,6 +511,7 @@ static void expect_replaced_values_kept(world *in, const cJSON *records_before, 
         int is_in_record = is_to_be_given_back(records_of(registration), path, previous);
         int is_there_still = is_in_record || holds(file_at(after, path), previous) ||
                              strstr(in->given_up, previous) != NULL ||
+                             is_a_newer_value_kept(records_of(registration), record) ||
                              is_users_value(file_at(after, path), record);
         int is_owed = is_in_record && cJSON_HasObjectItem(record, "untold");
         if (!is_there_still || (is_owed && !names_path(left, path))) {
@@ -496,6 +543,31 @@ static int has_member(const found_file *file, const cJSON *change) {
                                      strcmp(value, runtime_json_text(change, "value")) == 0));
     cJSON_Delete(json);
     return is_right;
+}
+
+/** Whether a link of the user's stands at path. */
+static int is_users_link(const char *path) {
+    int out_of_memory = 0;
+    return spisor_is_link(path, &out_of_memory);
+}
+
+/** A file behind a link of the user's keeps its rights and every byte whatever is asked of the one in its place. */
+static void expect_linked_files_alone(world *in, const found_tree *tree) {
+    for (size_t index = 0; index < tree->count; index++) {
+        const found_file *file = &tree->files[index];
+        if (strstr(file->path, LINKED) == NULL) {
+            continue;
+        }
+#if !defined(_WIN32)
+        struct stat status;
+        if (stat(file->path, &status) != 0 || (status.st_mode & 07777) != 0640) {
+            complain(in, "the rights of %s, which a link points to, were changed", file->path);
+        }
+#endif
+        if (!holds(file, USER) || holds(file, HOST_WORD)) {
+            complain(in, "%s, which a link points to, was changed: %s", file->path, file->text);
+        }
+    }
 }
 
 static int is_whole_as_recorded(const found_file *file, const cJSON *record) {
@@ -634,7 +706,8 @@ static int is_done_as_asked(const cJSON *change, const cJSON *records, const fou
     cJSON_ArrayForEach(record, records) {
         int out_of_memory = 0;
         if (is_in_force(record) && runtime_change_repeats(record, change)) {
-            return !runtime_change_asks_new_content(record, change, &out_of_memory);
+            return is_users_link(runtime_entry_place(record)) ||
+                   !runtime_change_asks_new_content(record, change, &out_of_memory);
         }
     }
     return 0;
@@ -712,6 +785,7 @@ static void settle_here(world *in, const cJSON *entry) {
     changes_result settled = settle(&in->place, cJSON_Duplicate(entry, 1));
     found_tree *after = tree_of(in);
     tell(in, "  answered %d %s", (int)settled.status, settled.detail);
+    expect_linked_files_alone(in, after);
     if (settled.status == SPISOR_OK) {
         settles_done++;
         expect_user_text_kept(in, before, after, settled.tree);
@@ -892,7 +966,8 @@ int main(int count, char **arguments) {
     if (count == 1) {
         a_setting_stopped_on_its_way_back_is_set_again(arguments[0]);
     }
-    printf("%d settles done, %d refused, %d stopped\n", settles_done, settles_refused, settles_stopped);
+    printf("%d settles done, %d refused, %d stopped, %d links\n", settles_done, settles_refused, settles_stopped,
+           links_made);
     CHECK(count > 1 || (settles_done > settles_refused && settles_stopped > 100));
     return check_summary("changes_invented_test");
 }
