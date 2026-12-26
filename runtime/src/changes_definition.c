@@ -353,6 +353,13 @@ static int finish_registration(const runtime_changes_settle_argument *argument, 
     return argument->cache == NULL || runtime_finish_native_row_held(argument->cache, argument->host, refusal);
 }
 
+static spisor_status look_held(const runtime_changes_settle_argument *argument, const cJSON *entry,
+                               spisor_refusal *refusal) {
+    cJSON *reason = NULL;
+    int is_free = runtime_changes_settle_look(argument->state, argument->host, argument->root, entry, &reason);
+    return is_free ? SPISOR_OK : runtime_refuse_json(refusal, reason);
+}
+
 static spisor_status settle_held(const runtime_changes_settle_argument *argument, const cJSON *entry,
                                  runtime_changes_settle_answer *answer, spisor_refusal *refusal) {
     runtime_changes_settling settling = {
@@ -372,6 +379,7 @@ static spisor_status settle_held(const runtime_changes_settle_argument *argument
     return status;
 }
 
+/** Settles entry, or only looks what stands in its way when answer is NULL. */
 static spisor_status settle_locked(const runtime_changes_settle_argument *argument, const cJSON *entry,
                                    runtime_changes_settle_answer *answer, spisor_refusal *refusal) {
     spisor_lock *guard = NULL;
@@ -383,20 +391,21 @@ static spisor_status settle_locked(const runtime_changes_settle_argument *argume
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the registry lock under the state place could not be taken",
                                 "check that the hosts directory under the state place can be written");
     }
-    spisor_status status = settle_held(argument, entry, answer, refusal);
+    spisor_status status = answer == NULL ? look_held(argument, entry, refusal)
+                                          : settle_held(argument, entry, answer, refusal);
     spisor_unlock(guard);
     return status;
 }
 
-static spisor_status settle(void *context, const runtime_changes_settle_argument *argument,
-                            runtime_changes_settle_answer *answer, spisor_refusal *refusal) {
+static int has_settle_shape(const runtime_changes_settle_argument *argument) {
+    return argument != NULL && spisor_has_shape(argument->size, SETTLE_SHAPE) &&
+           (argument->changes != NULL || argument->change_count == 0);
+}
+
+/** Checks what argument says, then settles or looks as settle_locked. */
+static spisor_status settle_checked(const runtime_changes_settle_argument *argument,
+                                    runtime_changes_settle_answer *answer, spisor_refusal *refusal) {
     cJSON *entry = NULL;
-    (void)context;
-    if (argument == NULL || !spisor_has_shape(argument->size, SETTLE_SHAPE) ||
-        (argument->changes == NULL && argument->change_count > 0) ||
-        !SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, SETTLE_ANSWER_SHAPE, answer->left_count)) {
-        return spisor_refuse_shape(refusal, "changes' settle");
-    }
     if (!runtime_is_usable_home(argument->state)) {
         return runtime_refuse_place(refusal, "state");
     }
@@ -422,6 +431,20 @@ static spisor_status settle(void *context, const runtime_changes_settle_argument
     return status;
 }
 
+static spisor_status settle(void *context, const runtime_changes_settle_argument *argument,
+                            runtime_changes_settle_answer *answer, spisor_refusal *refusal) {
+    (void)context;
+    return has_settle_shape(argument) && SPISOR_IS_EMPTY_COUNTED_ANSWER(answer, SETTLE_ANSWER_SHAPE, answer->left_count)
+               ? settle_checked(argument, answer, refusal)
+               : spisor_refuse_shape(refusal, "changes' settle");
+}
+
+static spisor_status look(void *context, const runtime_changes_settle_argument *argument, spisor_refusal *refusal) {
+    (void)context;
+    return has_settle_shape(argument) ? settle_checked(argument, NULL, refusal)
+                                      : spisor_refuse_shape(refusal, "changes' look");
+}
+
 static void release_settle_answer(void *context, runtime_changes_settle_answer *answer) {
     (void)context;
     runtime_release_stored_answer(answer, SETTLE_ANSWER_SHAPE);
@@ -429,7 +452,7 @@ static void release_settle_answer(void *context, runtime_changes_settle_answer *
 
 static const runtime_changes_definition definition = {
     sizeof(runtime_changes_definition), NULL, apply, reverse, release_reverse_answer, spisor_release_refusal,
-    settle, release_settle_answer,
+    settle, release_settle_answer, look,
 };
 
 RUNTIME_DEFINITION_API const void *runtime_changes_definition_of(void) {

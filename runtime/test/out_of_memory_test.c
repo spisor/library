@@ -770,8 +770,8 @@ static void an_entry_over_a_broken_file(void) {
     write_text(folder, SET_FILE, "{\"theme\": ");
 }
 
-/** Settles an entry whose one change is refused, OK standing for a refusal whose fix names the file to repair. */
-static spisor_status settle_over_a_broken_file(void) {
+/** Settles an entry whose one change is refused, or looks at it; OK for a refusal whose fix names the file to repair. */
+static spisor_status refused_over_a_broken_file(int is_look) {
     const runtime_changes_definition *changes = runtime_changes_definition_of();
     static const char *const KEY[1] = {"theme"};
     char settings[1300];
@@ -792,12 +792,60 @@ static spisor_status settle_over_a_broken_file(void) {
     argument.host = ENTRY_HOST;
     argument.changes = &settled;
     argument.change_count = 1;
-    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    spisor_status status = is_look ? changes->look(changes->context, &argument, &refusal)
+                                   : changes->settle(changes->context, &argument, &answer, &refusal);
     int is_named = status == SPISOR_REFUSED && refusal.fix != NULL && strstr(refusal.fix, SET_FILE) != NULL;
     status = empty_unless_answered(status, &answer, sizeof answer);
     changes->release_settle_answer(changes->context, &answer);
     changes->release_refusal(changes->context, &refusal);
     return is_named ? SPISOR_OK : status;
+}
+
+static spisor_status settle_over_a_broken_file(void) {
+    return refused_over_a_broken_file(0);
+}
+
+static spisor_status look_over_a_broken_file(void) {
+    return refused_over_a_broken_file(1);
+}
+
+/** Looks at two members of a file only the first of them makes, and at a folder. */
+static spisor_status look_at_an_entry(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    static const char *const FIRST[1] = {"theme"};
+    static const char *const SECOND[1] = {"editor"};
+    char settings[1300];
+    char root[1300];
+    spisor_value set = {.kind = SPISOR_VALUE_BOOLEAN, .boolean = 1};
+    runtime_change folder = SPISOR_INIT(runtime_change);
+    runtime_change making = SPISOR_INIT(runtime_change);
+    runtime_change made = SPISOR_INIT(runtime_change);
+    const runtime_settled_change looked[3] = {{&folder}, {&making}, {&made}};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "looked");
+    entry_path(settings, sizeof settings, "looked.json");
+    folder.kind = RUNTIME_CHANGE_KIND_DIRECTORY;
+    folder.path = root;
+    making.kind = made.kind = RUNTIME_CHANGE_KIND_JSON_KEY;
+    making.file = made.file = settings;
+    making.key = FIRST;
+    made.key = SECOND;
+    making.key_count = made.key_count = 1;
+    making.value = made.value = &set;
+    making.create = 1;
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    argument.changes = looked;
+    argument.change_count = 3;
+    spisor_status status = changes->look(changes->context, &argument, &refusal);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static int looked_and_wrote_nothing(void) {
+    return entry_file_is("looked.json", NULL);
 }
 
 static int left_the_broken_file(void) {
@@ -1444,6 +1492,9 @@ static void every_service_but_commands(void) {
     every_failure_after_preparing("changes' settle", settle_an_entry, an_earlier_entry, settled_whole_or_not_at_all);
     every_failure_after_preparing("changes' settle over a broken file", settle_over_a_broken_file,
                                   an_entry_over_a_broken_file, left_the_broken_file);
+    every_failure_after_preparing("changes' look over a broken file", look_over_a_broken_file,
+                                  an_entry_over_a_broken_file, left_the_broken_file);
+    every_failure_answers_out_of_memory("changes' look", look_at_an_entry, looked_and_wrote_nothing);
     every_failure_after_preparing("changes' settle of a changed entry", settle_a_changed_entry, a_changed_entry,
                                   kept_what_the_user_wrote);
     every_failure_after_preparing("changes' settle of nothing", settle_nothing, an_entry_over_a_value,

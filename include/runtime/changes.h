@@ -157,7 +157,7 @@ typedef struct runtime_changes_settle_answer {
 
 /**
  * The changes service. The answer arguments are required and the refusal may be NULL for none. First shape ends at
- * `release_refusal`; `settle` and its release are there when the size reaches them.
+ * `release_refusal`; `settle`, its release and `look` are there when the size reaches them.
  *
  * @revision 1
  */
@@ -218,6 +218,15 @@ typedef struct runtime_changes_definition {
     spisor_status (*settle)(void *context, const runtime_changes_settle_argument *argument,
                             runtime_changes_settle_answer *answer, spisor_refusal *refusal);
     void (*release_settle_answer)(void *context, runtime_changes_settle_answer *answer);
+    /**
+     * Whether `settle` with the same argument could make its changes as the disk stands now, for a host to ask before
+     * it registers. It changes nothing, asks for no registration, and does not compare `version`. What only shows in
+     * writing is not found: a file that cannot be written, a full disk, and whatever changes before `settle` is called.
+     *
+     * @return OK when nothing stands in the way; REFUSED with the reason and the fix `settle` would refuse with;
+     * MALFORMED as `settle`; OUT_OF_MEMORY.
+     */
+    spisor_status (*look)(void *context, const runtime_changes_settle_argument *argument, spisor_refusal *refusal);
 } runtime_changes_definition;
 
 /** The static runtime_changes_definition, living until the library is unloaded. */
