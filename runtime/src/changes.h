@@ -20,6 +20,8 @@ typedef struct runtime_changes_outcome {
     runtime_changes_answer answer;
     long sequence;
     char reason[1024];
+    /** What to do about the reason where that is no matter of the change's own places, static text; else NULL. */
+    const char *fix;
 } runtime_changes_outcome;
 
 /**
@@ -218,10 +220,11 @@ runtime_changes_outcome runtime_changes_look_at_kinds(const char *state, const c
 runtime_changes_outcome runtime_changes_look_at(const char *state, const char *host, const cJSON *change);
 
 /**
- * The {message, fix} refusal a REFUSED or FAILED outcome of runtime_changes_apply answers; NULL for any other outcome,
- * or when memory runs out.
+ * The {message, fix} refusal a REFUSED or FAILED outcome of applying change answers, whose fix says what to do about
+ * the place that is in the way; NULL for any other outcome, or when memory runs out. change is one
+ * runtime_change_defect accepted, or NULL when the outcome is about no single one. Defined in changes_refusal.c.
  */
-cJSON *runtime_changes_refusal(const runtime_changes_outcome *outcome);
+cJSON *runtime_changes_refusal(const runtime_changes_outcome *outcome, const cJSON *change);
 
 /**
  * Reverses, newest first, every unreversed change `host` recorded in `state`: { reversed, drifted }, or NULL with
