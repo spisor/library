@@ -1,0 +1,357 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <stdio.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <time.h>
+#endif
+
+#include "allocation.h"
+#include "allocation_failure.h"
+#include "cJSON.h"
+#include "check.h"
+#include "cli/quiet_run.h"
+#include "spisor/file.h"
+#include "spisor/json_allocation.h"
+
+/** @file What a quiet run of graft (graft.c) says, and what is left of it when it is stopped, times out or ends. */
+
+#define PATIENT_MILLISECONDS 60000
+#define MOST_BYTES 100000
+/** A little more than graft waits before it marks that it outlived. */
+#define OUTLIVED_MILLISECONDS 8000
+
+static void pause_milliseconds(unsigned milliseconds) {
+#if defined(_WIN32)
+    Sleep(milliseconds);
+#else
+    struct timespec pause = {milliseconds / 1000, (long)(milliseconds % 1000) * 1000000L};
+    nanosleep(&pause, NULL);
+#endif
+}
+
+/** A run of graft with the NULL-ended words, its arguments freed by finish. */
+static cli_quiet_run run_of(const char *const *words) {
+    cJSON *arguments = cJSON_CreateArray();
+    for (; *words != NULL; words++) {
+        cJSON_AddItemToArray(arguments, cJSON_CreateString(*words));
+    }
+    cli_quiet_run run = {.executable = GRAFT_PATH,
+                         .arguments = arguments,
+                         .timeout_milliseconds = PATIENT_MILLISECONDS,
+                         .most_bytes = MOST_BYTES};
+    return run;
+}
+
+static void finish(cli_quiet_run *run, cli_quiet_answer *answer) {
+    cJSON_Delete((cJSON *)run->arguments);
+    cli_free_quiet_answer(answer);
+}
+
+/** Runs run, expected to answer, showing the refusal of one that did not. */
+static cli_quiet_answer answer_of(const cli_quiet_run *run) {
+    cli_quiet_answer answer;
+    cJSON *refusal = NULL;
+    if (!cli_run_quietly(run, &answer, &refusal)) {
+        char *shown = cJSON_PrintUnformatted(refusal);
+        fprintf(stderr, "no answer: %s\n", shown == NULL ? "out of memory" : shown);
+        cJSON_free(shown);
+        check_failures++;
+    }
+    cJSON_Delete(refusal);
+    return answer;
+}
+
+/** Runs run, expected to give no answer, its refusal holding said. */
+static void expect_refusal(const cli_quiet_run *run, const char *said) {
+    cli_quiet_answer answer;
+    cJSON *refusal = NULL;
+    CHECK(!cli_run_quietly(run, &answer, &refusal));
+    CHECK(answer.output == NULL && answer.errors == NULL);
+    const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message"));
+    if (message == NULL || strstr(message, said) == NULL || strstr(message, run->executable) == NULL) {
+        fprintf(stderr, "refused with \"%s\", expected \"%s\"\n", message == NULL ? "(nothing)" : message, said);
+        check_failures++;
+    }
+    cJSON_Delete(refusal);
+}
+
+static void answers_both_streams_and_the_exit_code(void) {
+    cli_quiet_run run = run_of((const char *const[]){"say", "a pear\n\xC3\xA9", "too ripe", "3", NULL});
+    cli_quiet_answer answer = answer_of(&run);
+    CHECK(answer.exit_code == 3);
+    check_text(answer.output, "a pear\n\xC3\xA9", "output");
+    check_text(answer.errors, "too ripe", "errors");
+    CHECK(!answer.is_output_cut && !answer.is_errors_cut);
+    finish(&run, &answer);
+}
+
+static void has_a_standard_input_that_is_at_its_end(void) {
+    cli_quiet_run run = run_of((const char *const[]){"count-input", NULL});
+    cli_quiet_answer answer = answer_of(&run);
+    check_text(answer.output, "0", "bytes of standard input");
+    finish(&run, &answer);
+}
+
+static void cuts_what_is_too_long_and_says_so(void) {
+    cli_quiet_run run = run_of((const char *const[]){"flood", "200000", NULL});
+    cli_quiet_answer answer = answer_of(&run);
+    CHECK(answer.output != NULL && strlen(answer.output) == MOST_BYTES && answer.is_output_cut);
+    CHECK(answer.errors != NULL && strlen(answer.errors) == CLI_QUIET_ERRORS_BYTES && answer.is_errors_cut);
+    finish(&run, &answer);
+
+    run = run_of((const char *const[]){"flood", "4096", NULL});
+    run.most_bytes = 4096;
+    answer = answer_of(&run);
+    CHECK(answer.output != NULL && strlen(answer.output) == 4096 && !answer.is_output_cut && !answer.is_errors_cut);
+    finish(&run, &answer);
+
+    run = run_of((const char *const[]){"say", "\xC3\xA9\xC3\xA9", "", "0", NULL});
+    run.most_bytes = 3;
+    answer = answer_of(&run);
+    check_text(answer.output, "\xC3\xA9", "whole characters");
+    CHECK(answer.is_output_cut);
+    finish(&run, &answer);
+}
+
+static void runs_in_the_folder_it_is_given(void) {
+    cli_quiet_run run = run_of((const char *const[]){"name-folder", NULL});
+    CHECK(spisor_make_directories(SCRATCH_PATH "/an orchard") == SPISOR_OK);
+    run.directory = SCRATCH_PATH "/an orchard";
+    cli_quiet_answer answer = answer_of(&run);
+    CHECK(answer.output != NULL && strstr(answer.output, "an orchard") != NULL);
+    cli_free_quiet_answer(&answer);
+    run.directory = SCRATCH_PATH "/no orchard";
+    expect_refusal(&run, "there is no folder " SCRATCH_PATH "/no orchard");
+    finish(&run, &answer);
+}
+
+static void runs_under_the_environment_it_is_given(void) {
+#if defined(_WIN32)
+    cli_quiet_run run = {.executable = SCRATCH_PATH "/tell.cmd"};
+    static const char batch[] = "@\"" GRAFT_PATH "\" say %FRUIT%-%1 \"\" 0\r\n";
+    CHECK(spisor_replace_file(run.executable, (const uint8_t *)batch, sizeof batch - 1) == SPISOR_OK);
+    cJSON *arguments = cJSON_CreateStringArray((const char *const[]){"tree"}, 1);
+    const char *said = "pear-tree";
+#else
+    cli_quiet_run run = {.executable = "/bin/sh"};
+    cJSON *arguments = cJSON_CreateStringArray((const char *const[]){"-c", "printf %s-tree $FRUIT"}, 2);
+    const char *said = "pear-tree";
+#endif
+    cJSON *environment = cJSON_CreateObject();
+    cJSON_AddStringToObject(environment, "FRUIT", "pear");
+    run.arguments = arguments;
+    run.environment = environment;
+    run.timeout_milliseconds = PATIENT_MILLISECONDS;
+    run.most_bytes = MOST_BYTES;
+    cli_quiet_answer answer = answer_of(&run);
+    check_text(answer.output, said, "a variable");
+    finish(&run, &answer);
+    cJSON_Delete(environment);
+}
+
+static void refuses_a_program_that_is_not_there(void) {
+    cli_quiet_run run = {.executable = SCRATCH_PATH "/no-tree.exe", .most_bytes = 1};
+    expect_refusal(&run, "could not be started");
+}
+
+/** The folder name below the scratch folder, emptied of the marks of a run before. */
+static char *fresh_folder(const char *name) {
+    static char paths[4][4096];
+    static int next = 0;
+    static const char *const marks[] = {"started", "outlived"};
+    char *folder = paths[next++];
+    char mark[8192];
+    snprintf(folder, sizeof paths[0], "%s/%s", SCRATCH_PATH, name);
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    for (int index = 0; index < 2; index++) {
+        snprintf(mark, sizeof mark, "%s/%s", folder, marks[index]);
+        remove(mark);
+    }
+    return folder;
+}
+
+static int is_marked(const char *folder, const char *name) {
+    char mark[8192];
+    snprintf(mark, sizeof mark, "%s/%s", folder, name);
+    return spisor_probe_file(mark) == SPISOR_FILE_PRESENT;
+}
+
+/** The time is up after graft started another, which has marked that by then. */
+static const char *times_out(void) {
+    char *folder = fresh_folder("timed-out");
+    cli_quiet_run run = run_of((const char *const[]){"stay", folder, NULL});
+    cli_quiet_answer none = {0};
+    run.timeout_milliseconds = 3000;
+    expect_refusal(&run, "took longer than 3000 ms");
+    CHECK(is_marked(folder, "started"));
+    finish(&run, &none);
+    return folder;
+}
+
+typedef struct stop_request {
+    cli_quiet_stop *stop;
+    const char *folder;
+} stop_request;
+
+/** Stops the run once what it started has marked that. */
+static void stop_once_started(const stop_request *request) {
+    for (int waited = 0; !is_marked(request->folder, "started") && waited < PATIENT_MILLISECONDS; waited += 20) {
+        pause_milliseconds(20);
+    }
+    cli_request_quiet_stop(request->stop);
+}
+
+#if defined(_WIN32)
+typedef HANDLE test_thread;
+
+static DWORD WINAPI stop_run(LPVOID request) {
+    stop_once_started(request);
+    return 0;
+}
+
+static test_thread start_thread(stop_request *request) {
+    return CreateThread(NULL, 0, stop_run, request, 0, NULL);
+}
+
+static void join_thread(test_thread thread) {
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+}
+#else
+typedef pthread_t test_thread;
+
+static void *stop_run(void *request) {
+    stop_once_started(request);
+    return NULL;
+}
+
+static test_thread start_thread(stop_request *request) {
+    pthread_t thread;
+    CHECK(pthread_create(&thread, NULL, stop_run, request) == 0);
+    return thread;
+}
+
+static void join_thread(test_thread thread) {
+    pthread_join(thread, NULL);
+}
+#endif
+
+static const char *is_stopped_from_another_thread(void) {
+    char *folder = fresh_folder("stopped");
+    cli_quiet_run run = run_of((const char *const[]){"stay", folder, NULL});
+    cli_quiet_answer none = {0};
+    stop_request request = {cli_open_quiet_stop(), folder};
+    run.stop = request.stop;
+    test_thread thread = start_thread(&request);
+    expect_refusal(&run, "it was stopped");
+    join_thread(thread);
+    CHECK(is_marked(folder, "started"));
+    expect_refusal(&run, "it was stopped");
+    cli_free_quiet_stop(request.stop);
+    finish(&run, &none);
+    return folder;
+}
+
+static const char *leaves_what_it_started_when_it_ends(void) {
+    char *folder = fresh_folder("left");
+    cli_quiet_run run = run_of((const char *const[]){"leave", folder, NULL});
+    cli_quiet_answer answer = answer_of(&run);
+    CHECK(answer.exit_code == 0);
+    finish(&run, &answer);
+    return folder;
+}
+
+static void ends_all_it_started_unless_it_ends_itself(void) {
+    const char *timed_out = times_out();
+    const char *stopped = is_stopped_from_another_thread();
+    const char *left = leaves_what_it_started_when_it_ends();
+    pause_milliseconds(OUTLIVED_MILLISECONDS);
+    CHECK(!is_marked(timed_out, "outlived"));
+    CHECK(!is_marked(stopped, "outlived"));
+    CHECK(is_marked(left, "outlived"));
+}
+
+#if defined(_WIN32)
+#define SHIM_HEAD                                                                                                      \
+    "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"
+
+static void opens_no_window(void) {
+    cli_quiet_run run = run_of((const char *const[]){"window", NULL});
+    cli_quiet_answer answer = answer_of(&run);
+    check_text(answer.output, "none", "window");
+    finish(&run, &answer);
+}
+
+/** An argument the command shell would act on comes through whole, since no shell stands between. */
+static void starts_the_program_behind_an_npm_shim(void) {
+    static const char shim[] = SHIM_HEAD "\"%dp0%\\graft.exe\"   %*\r\n";
+    cli_quiet_run run = run_of((const char *const[]){"say", "a\nb & \"c\" %PATH%", "", "4", NULL});
+    CHECK(CopyFileA(GRAFT_PATH, SCRATCH_PATH "/graft.exe", FALSE));
+    CHECK(spisor_replace_file(SCRATCH_PATH "/graft.cmd", (const uint8_t *)shim, sizeof shim - 1) == SPISOR_OK);
+    run.executable = SCRATCH_PATH "/graft.cmd";
+    cli_quiet_answer answer = answer_of(&run);
+    check_text(answer.output, "a\nb & \"c\" %PATH%", "through a shim");
+    CHECK(answer.exit_code == 4);
+    finish(&run, &answer);
+}
+
+static void refuses_what_another_batch_file_would_cut(void) {
+    cli_quiet_run run = run_of((const char *const[]){"a\nb", NULL});
+    run.executable = SCRATCH_PATH "/tell.cmd";
+    cli_quiet_answer none = {0};
+    expect_refusal(&run, "is a batch file");
+    finish(&run, &none);
+}
+#endif
+
+/** Fails each allocation in turn: the run answers, or says that memory ran out and leaves nothing. */
+static void answers_or_says_that_memory_ran_out(allocation_failure_mode mode) {
+    cli_quiet_run run = run_of((const char *const[]){"say", "a pear", "ripe", "0", NULL});
+    int has_failed = 1;
+    for (uint64_t attempt = 1; has_failed && check_failures == 0; attempt++) {
+        cli_quiet_answer answer;
+        cJSON *refusal = NULL;
+        int64_t blocks = spisor_memory_live_blocks();
+        fail_allocation(mode, attempt);
+        int answered = cli_run_quietly(&run, &answer, &refusal);
+        has_failed = spisor_memory_failed();
+        spisor_memory_fail_at(0);
+        if (has_failed ? answered || refusal != NULL : !answered) {
+            fprintf(stderr, "failing allocation %llu%s: answered %d\n", (unsigned long long)attempt,
+                    allocation_failure_mode_name(mode), answered);
+            check_failures++;
+        }
+        cJSON_Delete(refusal);
+        cli_free_quiet_answer(&answer);
+        CHECK(spisor_memory_live_blocks() == blocks);
+    }
+    cJSON_Delete((cJSON *)run.arguments);
+}
+
+int main(void) {
+    spisor_json_use_library_allocator();
+    int64_t blocks = spisor_memory_live_blocks();
+    CHECK(spisor_make_directories(SCRATCH_PATH) == SPISOR_OK);
+    answers_both_streams_and_the_exit_code();
+    has_a_standard_input_that_is_at_its_end();
+    cuts_what_is_too_long_and_says_so();
+    runs_in_the_folder_it_is_given();
+    runs_under_the_environment_it_is_given();
+    refuses_a_program_that_is_not_there();
+    in_every_failure_mode(answers_or_says_that_memory_ran_out);
+#if defined(_WIN32)
+    opens_no_window();
+    starts_the_program_behind_an_npm_shim();
+    refuses_what_another_batch_file_would_cut();
+#endif
+    ends_all_it_started_unless_it_ends_itself();
+    CHECK(spisor_memory_live_blocks() == blocks);
+    return check_summary("cli_quiet_run_test");
+}
