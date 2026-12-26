@@ -164,14 +164,15 @@ static int settle_entry(spisor_program *program, const spisor_program_registrati
 
 /** Adds what was said meanwhile, for an install that shows no more of this program than its answer. */
 static int add_said(spisor_program *program, cJSON *answer) {
-    spisor_mutex_lock(&program->saying);
-    cJSON *said = cJSON_GetArraySize(program->said) == 0 ? NULL : cJSON_AddArrayToObject(answer, "said");
-    int added = said != NULL || cJSON_GetArraySize(program->said) == 0;
+    cJSON *lines = program_said_lines(&program->said);
+    int is_silent = lines != NULL && lines->child == NULL;
+    cJSON *said = lines == NULL || is_silent ? NULL : cJSON_AddArrayToObject(answer, "said");
+    int added = said != NULL || is_silent;
     const cJSON *line;
-    cJSON_ArrayForEach(line, program->said) {
+    cJSON_ArrayForEach(line, lines) {
         added = added && add_row(said, "message", line->valuestring, "message", NULL, NULL);
     }
-    spisor_mutex_unlock(&program->saying);
+    cJSON_Delete(lines);
     return added;
 }
 
