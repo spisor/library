@@ -90,6 +90,17 @@ int runtime_read_loader_layers_by(const cJSON *places, const char *host_id, cons
 cJSON *runtime_unready_settings(const char *state, const char *home, const char *portable, int *out_of_memory);
 
 /**
+ * The version of plugin a start of the loader would run once its settings enable it, as runtime_read_loader_layers
+ * resolves its plugins, freed, in *version, NULL there while none of it that could run is installed; 1, or 0 with *refusal
+ * set, or with it NULL when memory runs out.
+ *
+ * @implNote Resolved and not read off what is installed: a plugin that is off is no candidate, so the catalog's latest that
+ * another host left in the cache counts for it only from the moment it is on.
+ */
+int runtime_version_once_enabled(const cJSON *places, const runtime_loader_layers *layers, const char *plugin,
+                                 char **version, cJSON **refusal);
+
+/**
  * Sets layers' front door: the language of the first plugin its standard requires, else the one language the catalog
  * lists its plugins in, NULL when it lists them in none. 1, or 0 with *refusal set when that first plugin is listed in
  * no language, *refusal then the layers' unread when that may be why, or none is required and the plugins are written
