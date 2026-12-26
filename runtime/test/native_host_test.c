@@ -5,6 +5,8 @@
 #include "catalog_call.h"
 #include "check.h"
 #include "native_host.h"
+#include "spisor/allocation.h"
+#include "spisor/file.h"
 #include "service_scratch.h"
 #include "json_members.h"
 
@@ -105,6 +107,46 @@ static void a_host_without_libraries_is_whole(void) {
     cJSON_Delete(refusal);
 }
 
+/** The host.json CONTENT.md shows, freed: the first block of JSON after the words that introduce it. */
+static char *documented_example(void) {
+    static const char FENCE[] = "```json";
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    char *document = (char *)spisor_read_file_reporting(RUNTIME_CONTENT_PATH, &length, &outcome);
+    char *said = document == NULL ? NULL : strstr(document, "**A native host is a program of its own");
+    char *start = said == NULL ? NULL : strstr(said, FENCE);
+    char *end = start == NULL ? NULL : strstr(start + sizeof FENCE, "```");
+    CHECK(end != NULL);
+    char *example = end == NULL ? NULL : spisor_memory_allocate_zeroed((size_t)(end - start), 1);
+    if (example != NULL) {
+        memcpy(example, start + strlen(FENCE), (size_t)(end - start) - strlen(FENCE));
+    }
+    spisor_memory_release(document);
+    return example;
+}
+
+/** Whoever copies the example, and has stage-bundle add what it adds, has a native host. */
+static void the_example_the_documentation_shows_is_taken(void) {
+    char *example = documented_example();
+    cJSON *manifest = parsed(example);
+    cJSON_AddStringToObject(manifest, "kind", "host");
+    cJSON_AddNumberToObject(manifest, "libraryForm", 1);
+    cJSON_AddStringToObject(manifest, "runtime", "native");
+    cJSON_AddStringToObject(manifest, "entry", "fixture-os/quill-loader");
+    char *text = cJSON_PrintUnformatted(manifest);
+    cJSON *refusal = NULL;
+    cJSON *taken = read_installed(text, &refusal);
+    if (taken == NULL) {
+        fprintf(stderr, "the example of CONTENT.md is refused: %s\n", runtime_json_text(refusal, "message"));
+        check_failures++;
+    }
+    cJSON_Delete(refusal);
+    cJSON_Delete(taken);
+    cJSON_free(text);
+    cJSON_Delete(manifest);
+    spisor_memory_release(example);
+}
+
 static void a_member_of_another_shape_is_refused(void) {
     expect_refused_with("label", NULL, "label", "what the user knows");
     expect_refused_with("label", "\"\"", "label", "what the user knows");
@@ -113,7 +155,7 @@ static void a_member_of_another_shape_is_refused(void) {
     expect_refused_with("libraries", "[\"runtime\", \"runtime\"]", "libraries", "each once");
     expect_refused_with("pages", "7", "pages", "the name of one library");
     expect_refused_with("closing", "\"\"", "closing", "what the user has to do");
-    expect_refused_with("servesInside", "false", "servesInside", "write true");
+    expect_refused_with("servesInside", "\"no\"", "servesInside", "write true or false");
 }
 
 static void what_was_not_staged_as_a_program_is_refused(void) {
@@ -162,6 +204,7 @@ int main(void) {
     a_front_door_named_again_in_requires_is_refused();
     pages_named_again_in_libraries_are_refused();
     a_host_without_libraries_is_whole();
+    the_example_the_documentation_shows_is_taken();
     a_member_of_another_shape_is_refused();
     what_was_not_staged_as_a_program_is_refused();
     a_bundle_of_another_host_or_version_is_refused();

@@ -2,6 +2,7 @@
 
 #include "answer_storage.h"
 #include "change_kinds.h"
+#include "active_set.h"
 #include "changes.h"
 #include "changes_settle.h"
 #include "definition_support.h"
@@ -18,7 +19,7 @@
 #define CHANGE_SHAPE SPISOR_SHAPE_THROUGH(runtime_change, shell)
 #define APPLY_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_apply_argument, change)
 #define REVERSE_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_reverse_argument, host)
-#define SETTLE_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_settle_argument, cache)
+#define SETTLE_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_settle_argument, version)
 #define SETTLE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_settle_answer, storage)
 #define APPLY_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_apply_answer, sequence)
 #define REVERSE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_changes_reverse_answer, storage)
@@ -323,18 +324,31 @@ static spisor_status fill_settled(const runtime_changes_settling *settling, runt
     return SPISOR_OK;
 }
 
-/** Whether the host is noted as registered for good, or needs no such note; 0 with *refusal set or out of memory. */
-static int is_registration_finished(const runtime_changes_settle_argument *argument, cJSON **refusal) {
+static cJSON *unregistered(void) {
+    return runtime_refusal("the host is not registered at the version that writes its entry",
+                           "register it first, then write its entry");
+}
+
+/** Whether the host is registered at the version that calls; 0 with *refusal set, or NULL when memory runs out. */
+static int is_registered(const runtime_changes_settle_argument *argument, cJSON **refusal) {
     cJSON *registration = NULL;
-    if (argument->cache == NULL) {
-        return 1;
-    }
     runtime_registry_answer loaded = runtime_registry_load(argument->state, argument->host, &registration);
     const char *version = runtime_json_text(registration, "version");
-    int finished = loaded == RUNTIME_REGISTRY_OK && version != NULL &&
-                   runtime_finish_native_row_held(argument->cache, argument->host, version, refusal);
+    int is_current = version != NULL && strcmp(version, argument->version) == 0;
+    *refusal = is_current || loaded == RUNTIME_REGISTRY_OUT_OF_MEMORY ? NULL : unregistered();
     cJSON_Delete(registration);
-    return finished;
+    return is_current;
+}
+
+/** Whether nobody replaced the version that calls, so that it writes over nothing newer than itself. */
+static int may_write(const runtime_changes_settle_argument *argument, cJSON **refusal) {
+    return argument->cache == NULL ||
+           (runtime_is_version_in_use(argument->cache, argument->host, argument->version, refusal) &&
+            is_registered(argument, refusal));
+}
+
+static int finish_registration(const runtime_changes_settle_argument *argument, cJSON **refusal) {
+    return argument->cache == NULL || runtime_finish_native_row_held(argument->cache, argument->host, refusal);
 }
 
 static spisor_status settle_held(const runtime_changes_settle_argument *argument, const cJSON *entry,
@@ -343,11 +357,11 @@ static spisor_status settle_held(const runtime_changes_settle_argument *argument
         .state = argument->state, .host = argument->host, .root = argument->root, .changes = entry};
     cJSON *reason = NULL;
     spisor_status status;
-    if (!runtime_changes_settle_start(&settling, &reason)) {
+    if (!may_write(argument, &reason) || !runtime_changes_settle_start(&settling, &reason)) {
         status = runtime_refuse_json(refusal, reason);
     } else if (!runtime_changes_settle_sweep(&settling)) {
         status = SPISOR_OUT_OF_MEMORY;
-    } else if (!is_registration_finished(argument, &reason)) {
+    } else if (!finish_registration(argument, &reason)) {
         status = runtime_refuse_json(refusal, reason);
     } else {
         status = fill_settled(&settling, answer);
@@ -386,6 +400,10 @@ static spisor_status settle(void *context, const runtime_changes_settle_argument
     }
     if (argument->cache != NULL && !runtime_is_usable_home(argument->cache)) {
         return runtime_refuse_place(refusal, "cache");
+    }
+    if (argument->cache != NULL && argument->version == NULL) {
+        return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the call names a cache and no version of the host",
+                                "send the version of the host that is calling, as its host.json has it");
     }
     if (argument->root != NULL && !runtime_is_usable_home(argument->root)) {
         return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the root of the entry is not an absolute directory",

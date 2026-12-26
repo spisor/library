@@ -2,6 +2,7 @@
 #define RUNTIME_HOSTS_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 
 /**
  * @file
@@ -15,6 +16,10 @@ typedef struct runtime_hosts_registration_request {
     const cJSON *identity;
     const cJSON *provenance;
     const cJSON *environment;
+    /** What has to hold at each of its writes, or NULL. */
+    const runtime_lock_condition *condition;
+    /** Whether the caller holds runtime_hosts_lock; the identity then asks for no commands. */
+    int is_lock_held;
 } runtime_hosts_registration_request;
 
 /**

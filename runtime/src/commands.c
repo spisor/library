@@ -1291,6 +1291,11 @@ static spisor_status run_locked(command_call *call, command_step step, spisor_re
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "the registry lock could not be taken; nothing was changed",
                                  "check that the hosts directory under the state place can be written");
     }
+    cJSON *unmet = NULL;
+    if (!runtime_is_condition_met(call->request->condition, &unmet)) {
+        spisor_unlock(guard);
+        return runtime_refuse_json(refusal, unmet);
+    }
     int done = step(call);
     if (!done) {
         reverse_own_changes(call);

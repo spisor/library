@@ -501,7 +501,7 @@ static cJSON *register_locked(const registry_request *request, const cJSON *give
 }
 
 static cJSON *register_with(const registry_request *request, const cJSON *given, int keep_stored_provenance,
-                            cJSON **refusal) {
+                            const runtime_lock_condition *condition, cJSON **refusal) {
     const char *defect = registration_defect(given);
     if (defect != NULL) {
         return refuse_registration(defect, refusal);
@@ -511,7 +511,9 @@ static cJSON *register_with(const registry_request *request, const cJSON *given,
     if (locked != SPISOR_OK) {
         return locked == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unlocked(request->state, refusal);
     }
-    cJSON *answer = register_locked(request, given, keep_stored_provenance, refusal);
+    cJSON *answer = runtime_is_condition_met(condition, refusal)
+                        ? register_locked(request, given, keep_stored_provenance, refusal)
+                        : NULL;
     spisor_unlock(guard);
     return answer;
 }
@@ -761,12 +763,27 @@ static int open_request(const char *state, const char *cache, int needs_cache, r
 
 cJSON *runtime_registry_register(const char *state, const cJSON *registration, cJSON **refusal) {
     registry_request request;
-    return open_request(state, NULL, 0, &request, refusal) ? register_with(&request, registration, 0, refusal) : NULL;
+    return open_request(state, NULL, 0, &request, refusal)
+               ? register_with(&request, registration, 0, NULL, refusal)
+               : NULL;
 }
 
-cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration, cJSON **refusal) {
+cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration,
+                                                  const runtime_lock_condition *condition, cJSON **refusal) {
     registry_request request;
-    return open_request(state, NULL, 0, &request, refusal) ? register_with(&request, registration, 1, refusal) : NULL;
+    return open_request(state, NULL, 0, &request, refusal)
+               ? register_with(&request, registration, 1, condition, refusal)
+               : NULL;
+}
+
+cJSON *runtime_registry_register_first_provenance_held(const char *state, const cJSON *registration,
+                                                       cJSON **refusal) {
+    registry_request request;
+    const char *defect = runtime_registration_defect(registration);
+    if (!open_request(state, NULL, 0, &request, refusal)) {
+        return NULL;
+    }
+    return defect != NULL ? refuse_registration(defect, refusal) : register_locked(&request, registration, 1, refusal);
 }
 
 int runtime_registry_get(const char *state, const char *id, cJSON **registration, cJSON **refusal) {

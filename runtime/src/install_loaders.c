@@ -180,8 +180,10 @@ static cJSON *identity_of(const runtime_install_run *run, const catalog_loader *
 static cJSON *register_loader_host(const runtime_install_run *run, const catalog_loader *loader, cJSON **refusal) {
     cJSON *provenance = runtime_install_catalog_provenance(run->cache, loader->id, loader->version, refusal);
     cJSON *identity = provenance == NULL ? NULL : identity_of(run, loader, refusal);
-    runtime_hosts_registration_request request = {runtime_json_text(run->places, "state"), identity, provenance,
-                                                  run->environment};
+    runtime_hosts_registration_request request = {.state = runtime_json_text(run->places, "state"),
+                                                  .identity = identity,
+                                                  .provenance = provenance,
+                                                  .environment = run->environment};
     cJSON *registered = identity == NULL ? NULL : runtime_hosts_register(&request, refusal);
     cJSON_Delete(identity);
     cJSON_Delete(provenance);
@@ -292,7 +294,7 @@ static int register_loader(runtime_install_run *run, const catalog_loader *loade
     cJSON *refusal = NULL;
     runtime_plugged_host host = {loader->id, loader->version, loader->home,
                                  cJSON_GetObjectItemCaseSensitive(loader->standard, "plugins")};
-    if (!runtime_settle_host_plugins(run, &host, &refusal) &&
+    if (!runtime_settle_host_plugins(run, &host, NULL, &refusal) &&
         !report_loader_refusal(run, loader->id, refusal, NULL)) {
         return 0;
     }
@@ -437,8 +439,8 @@ int runtime_install_finish_background(runtime_install_run *run, const cJSON *row
     *done = version == NULL ||
             (versions != NULL && cJSON_AddStringToObject(versions, id, version) != NULL &&
              runtime_install_register_own_host(run->places, id, version, cJSON_GetObjectItemCaseSensitive(row, "start"),
-                                               &refusal) &&
-             runtime_install_reference_versions(run->state, id, versions, &refusal));
+                                               0, &refusal) &&
+             runtime_install_reference_versions(run->state, id, versions, NULL, &refusal));
     cJSON_Delete(versions);
     return *done || (refusal != NULL && runtime_install_report_refusal(run->report, id, refusal));
 }
