@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "download/cancel.h"
 #include "runtime/processes.h"
 #include "secret_pipe.h"
 
@@ -14,20 +15,19 @@
  * Runs the absolute executable with arguments, an array of strings or NULL, under the caller's
  * environment with its standard input and error on the null device, and waits for it to exit: 1 with
  * *exit_code set, 0 with *problem set (freed) when it could not be started, or did not exit
- * within timeout_milliseconds and was terminated, and 0 with *problem NULL when memory ran out. With
- * output not NULL its standard output, up to
- * RUNTIME_RUN_OUTPUT_LIMIT bytes, is answered there (freed); without, it goes to the null
- * device too.
+ * within timeout_milliseconds or before stop, NULL for none, was stopped, and was terminated, and 0 with
+ * *problem NULL when memory ran out. With output not NULL its standard output, up to
+ * RUNTIME_RUN_OUTPUT_LIMIT bytes, is answered there (freed); without, it goes to the null device too.
  */
-int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
-                        char **output, char **problem);
+int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, download_cancel *stop,
+                        int *exit_code, char **output, char **problem);
 
 /**
  * runtime_run_to_exit with the file input as the run's standard input and its standard output written
  * to the file output, created or emptied first; no output is answered.
  */
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
-                              const char *input, const char *output, int *exit_code, char **problem);
+                              download_cancel *stop, const char *input, const char *output, int *exit_code, char **problem);
 
 /**
  * One run whose standard error is taken: the absolute `executable` with `arguments`, an array of strings, under

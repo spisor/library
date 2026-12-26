@@ -26,7 +26,8 @@ typedef int spisor_stream;
  * `environment`, an object of strings, replaces this process's, and `directory` the folder it runs in, each NULL for this
  * process's own. Its standard input is `input`, NULL for none, or the file at `input_path`; its standard output is kept
  * in `output` or written to the file at `output_path`, created or emptied first, and its standard error kept in `errors`.
- * After `most_milliseconds` it is stopped, 0 for however long it takes. `stop`, NULL for none, stops it from any thread.
+ * After `most_milliseconds` it is stopped, 0 for however long it takes, and as soon as `is_given_up`, NULL for never and
+ * asked with `given_up_by` again and again while it runs, says so. `stop`, NULL for none, stops it from any thread.
  *
  * With `is_grouped`, or a stop, a stop reaches every process the child started, and so does the end of this process, a
  * hard kill included. What is left of them when the child ends by itself is ended too, or with `leaves_rest` let go.
@@ -47,6 +48,8 @@ typedef struct spisor_quiet_run {
     spisor_quiet_text *output;
     spisor_quiet_text *errors;
     unsigned most_milliseconds;
+    int (*is_given_up)(void *given_up_by);
+    void *given_up_by;
     spisor_process_stop *stop;
     int is_grouped;
     int leaves_rest;
@@ -60,6 +63,7 @@ typedef enum spisor_quiet_outcome {
     SPISOR_QUIET_ENDED,
     /** The stop ended the child, `exit_code` then the stop's. */
     SPISOR_QUIET_STOPPED,
+    /** Its time was up, or it was given up. */
     SPISOR_QUIET_TIMED_OUT,
     /** The child ran, and the system would not say how it ended. */
     SPISOR_QUIET_LOST,

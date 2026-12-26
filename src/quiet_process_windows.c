@@ -277,6 +277,10 @@ static void drain(kept_stream *kept, size_t *taken) {
     }
 }
 
+static int is_given_up(const spisor_quiet_run *asked) {
+    return asked->is_given_up != NULL && asked->is_given_up(asked->given_up_by);
+}
+
 /**
  * Waits until process ended or its time is up, what it writes taken meanwhile: whether it ended.
  *
@@ -303,7 +307,7 @@ static int await_end(windows_run *run, HANDLE process) {
             take_job_back(run);
             has_ended = 1;
             ended_at = GetTickCount64();
-        } else if (now >= deadline) {
+        } else if (now >= deadline || is_given_up(run->asked)) {
             return 0;
         }
     }

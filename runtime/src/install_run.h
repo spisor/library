@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include "directory_tree.h"
+#include "download/cancel.h"
 
 /** One install: what it was given, the catalog it read, the set it prepares and the report it is filling. */
 typedef struct runtime_install_run {
@@ -40,6 +41,8 @@ typedef struct runtime_install_run {
      */
     int (*take_report)(void *taker);
     void *taker;
+    /** Ends what the run is fetching or unpacking, NULL for a run nobody stops. */
+    download_cancel *stop;
 } runtime_install_run;
 
 /**

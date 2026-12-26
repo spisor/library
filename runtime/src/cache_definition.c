@@ -123,7 +123,7 @@ static spisor_status install(void *context, const runtime_cache_install_argument
         return status;
     }
     runtime_cache_install_request request = {argument->cache, argument->id, item, argument->version,
-                                             argument->platform};
+                                             argument->platform, NULL};
     status = serve_install(&request, answer, refusal);
     cJSON_Delete(item);
     return status;

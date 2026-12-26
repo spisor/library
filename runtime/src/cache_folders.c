@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cache_place.h"
 #include "directory_listing.h"
+#include "directory_tree.h"
 #include "paths.h"
 #include "spisor/path.h"
 #include "host_path.h"
@@ -16,6 +18,20 @@ static cJSON *listed_or_dropped(cJSON *names, spisor_status listed) {
         return NULL;
     }
     return names;
+}
+
+void runtime_cache_remove_empty_folders(const char *cache, const char *directory) {
+    static const char *const above[] = {".."};
+    char *root = runtime_cache_resolve(cache, NULL, 0);
+    char *folder = runtime_cache_resolve(directory, NULL, 0);
+    while (root != NULL && folder != NULL && runtime_cache_is_strictly_inside(root, folder) &&
+           runtime_remove_empty_directory(folder) == RUNTIME_ENTRY_DONE) {
+        char *parent = runtime_cache_resolve(folder, above, 1);
+        spisor_memory_release(folder);
+        folder = parent;
+    }
+    spisor_memory_release(folder);
+    spisor_memory_release(root);
 }
 
 cJSON *runtime_cache_folder_names(const char *const *segments, size_t count) {

@@ -5,6 +5,7 @@
 #include "action_cancel.h"
 #include "allocation.h"
 #include "quiet_process.h"
+#include "stopping.h"
 #include "text_builder.h"
 #include "utf8_text.h"
 
@@ -39,13 +40,19 @@ static int has_ended(const char *executable, const spisor_quiet_end *end, char *
     return 0;
 }
 
-int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
-                        char **output, char **problem) {
+static int is_stopped(void *stop) {
+    return runtime_is_stopped(stop);
+}
+
+int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, download_cancel *stop,
+                        int *exit_code, char **output, char **problem) {
     spisor_quiet_text kept = {.most_bytes = RUNTIME_RUN_OUTPUT_LIMIT};
     spisor_quiet_run run = {.executable = executable,
                             .arguments = arguments,
                             .output = output == NULL ? NULL : &kept,
-                            .most_milliseconds = timeout_milliseconds};
+                            .most_milliseconds = timeout_milliseconds,
+                            .is_given_up = is_stopped,
+                            .given_up_by = stop};
     spisor_quiet_end end = spisor_run_quietly(&run);
     if (!has_ended(executable, &end, problem)) {
         spisor_memory_release(kept.bytes);
@@ -59,12 +66,14 @@ int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned
 }
 
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
-                              const char *input, const char *output, int *exit_code, char **problem) {
+                              download_cancel *stop, const char *input, const char *output, int *exit_code, char **problem) {
     spisor_quiet_run run = {.executable = executable,
                             .arguments = arguments,
                             .input_path = input,
                             .output_path = output,
-                            .most_milliseconds = timeout_milliseconds};
+                            .most_milliseconds = timeout_milliseconds,
+                            .is_given_up = is_stopped,
+                            .given_up_by = stop};
     spisor_quiet_end end = spisor_run_quietly(&run);
     if (!has_ended(executable, &end, problem)) {
         return 0;

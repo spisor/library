@@ -70,7 +70,8 @@ static const char *used_version(const runtime_install_run *run, const cJSON *ite
     const char *pin = runtime_json_text(target, "pin");
     return pin != NULL && member(member(item, "versions"), pin) == NULL
                ? pin
-               : runtime_install_item(run->catalog, target, "host", run->cache, run->platform, report, out_of_memory);
+               : runtime_install_item(run->catalog, target, "host", run->cache, run->platform, run->stop, report,
+                                      out_of_memory);
 }
 
 /** item as one candidate, held to its pin, in an array of its own; NULL when memory runs out. */
