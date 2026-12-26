@@ -19,6 +19,9 @@ int runtime_process_is_alive(double pid);
  */
 double runtime_process_start(double pid);
 
+/** The id of this very process. */
+double runtime_own_process_id(void);
+
 /** Whether pid still runs as the process that started at `started`; never for a start that is not known. */
 int runtime_is_process(double pid, double started);
 

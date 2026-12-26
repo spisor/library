@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <sys/types.h>
+#include <unistd.h>
 #endif
 #if defined(__linux__)
 #include <fcntl.h>
@@ -24,7 +25,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/syscall.h>
-#include <unistd.h>
 #elif defined(__APPLE__)
 #include <libproc.h>
 #endif
@@ -221,6 +221,14 @@ int runtime_process_is_alive(double pid) {
 }
 
 #endif
+
+double runtime_own_process_id(void) {
+#if defined(_WIN32)
+    return (double)GetCurrentProcessId();
+#else
+    return (double)getpid();
+#endif
+}
 
 double runtime_process_start(double pid) {
     return is_process_id(pid) && pid <= LARGEST_USABLE_ID ? process_start(pid) : 0;
