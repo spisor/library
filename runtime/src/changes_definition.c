@@ -135,8 +135,9 @@ static spisor_status usable_change(const runtime_change *change, cJSON **json, s
     return status;
 }
 
-static spisor_status status_of_outcome(const runtime_changes_outcome *outcome, runtime_changes_apply_answer *answer,
-                                       spisor_refusal *refusal) {
+/** What applying change came to, as the operation answers it. */
+static spisor_status status_of_outcome(const runtime_changes_outcome *outcome, const cJSON *change,
+                                       runtime_changes_apply_answer *answer, spisor_refusal *refusal) {
     switch (outcome->answer) {
     case RUNTIME_CHANGES_RECORDED:
     case RUNTIME_CHANGES_UNNEEDED:
@@ -144,10 +145,8 @@ static spisor_status status_of_outcome(const runtime_changes_outcome *outcome, r
         answer->sequence = outcome->sequence > 0 ? (uint64_t)outcome->sequence : 0;
         return SPISOR_OK;
     case RUNTIME_CHANGES_REFUSED:
-        return spisor_refuse_as(refusal, SPISOR_REFUSED, outcome->reason, "nothing was changed or recorded");
     case RUNTIME_CHANGES_FAILED:
-        return spisor_refuse_as(refusal, SPISOR_REFUSED, outcome->reason,
-                                 "nothing was recorded; fix the cause and apply the change again");
+        return runtime_refuse_json(refusal, runtime_changes_refusal(outcome, change));
     default:
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -174,8 +173,9 @@ static spisor_status apply(void *context, const runtime_changes_apply_argument *
         return status;
     }
     outcome = runtime_changes_apply(argument->state, argument->host, change);
+    status = status_of_outcome(&outcome, change, answer, refusal);
     cJSON_Delete(change);
-    return status_of_outcome(&outcome, answer, refusal);
+    return status;
 }
 
 spisor_status runtime_fill_drifted(void **storage, const cJSON *drifted, const runtime_change_drift **out,
