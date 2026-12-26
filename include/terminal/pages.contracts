@@ -161,6 +161,9 @@ struct terminal_writer terminal_column sized 5
 struct terminal_writer terminal_cell unsized 0
   member text text none - - -
   member role u32 none terminal_role - -
+struct terminal_writer terminal_key unsized 0
+  member key text none - - -
+  member label text none - - -
 struct terminal_writer terminal_row sized 6
   member size u32 none - - -
   member id text none - - -
@@ -168,6 +171,8 @@ struct terminal_writer terminal_row sized 6
   member cells array struct terminal_cell cell_count -
   member cell_count size none - - -
   member about text none - - -
+  member keys array struct terminal_key key_count -
+  member key_count size none - - -
 struct terminal_writer terminal_bar sized 6
   member size u32 none - - -
   member label text none - - -
@@ -226,4 +231,4 @@ enum terminal_writer terminal_kind
   entry TERMINAL_KIND_NUMBER 2
   entry TERMINAL_KIND_SWITCH 3
   entry TERMINAL_KIND_CHOICE 4
-end 228
+end 233

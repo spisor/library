@@ -124,6 +124,11 @@ typedef struct terminal_cell {
     uint32_t role;
 } terminal_cell;
 
+typedef struct terminal_key {
+    const char *key;
+    const char *label;
+} terminal_key;
+
 /** First shape ends at `about`. */
 typedef struct terminal_row {
     uint32_t size;
@@ -132,6 +137,8 @@ typedef struct terminal_row {
     const terminal_cell *cells;
     size_t cell_count;
     const char *about;
+    const terminal_key *keys;
+    size_t key_count;
 } terminal_row;
 
 /** First shape ends at `detail`. */
