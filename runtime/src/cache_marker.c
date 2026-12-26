@@ -278,7 +278,8 @@ static file_verdict changed_verdict(const char *directory, const char *key, cons
     return verdict_of(damaged(spisor_joined_text(parts, 8), key));
 }
 
-static file_verdict check_file(const char *directory, const char *resolved_directory, const cJSON *recorded) {
+static file_verdict check_file(const char *directory, const char *resolved_directory, const cJSON *recorded,
+                               const runtime_work_end *until) {
     const char *key = recorded->string;
     char *path = runtime_cache_resolve(resolved_directory, &key, 1);
     file_verdict verdict = {NULL, path == NULL};
@@ -287,10 +288,13 @@ static file_verdict check_file(const char *directory, const char *resolved_direc
         return verdict;
     }
     spisor_status hashed = SPISOR_REFUSED;
+    uint64_t size = 0;
     if (runtime_cache_is_marker_key(key) || !runtime_cache_is_strictly_inside(resolved_directory, path)) {
         verdict = outside_verdict(directory, key);
-    } else if ((hashed = spisor_sha256_file(path, actual)) == SPISOR_OUT_OF_MEMORY) {
+    } else if ((hashed = runtime_sha256_file_until(path, until, actual, &size)) == SPISOR_OUT_OF_MEMORY) {
         verdict.out_of_memory = 1;
+    } else if (hashed == SPISOR_NONE) {
+        verdict = verdict_of(kind_only("unread"));
     } else if (hashed != SPISOR_OK) {
         verdict = missing_verdict(directory, key);
     } else if (strcmp(actual, recorded->valuestring) != 0) {
@@ -300,7 +304,7 @@ static file_verdict check_file(const char *directory, const char *resolved_direc
     return verdict;
 }
 
-static cJSON *check_recorded(const char *directory, const cJSON *hashes) {
+static cJSON *check_recorded(const char *directory, const cJSON *hashes, const runtime_work_end *until) {
     const char *none = NULL;
     char *resolved_directory = runtime_cache_resolve(directory, &none, 0);
     size_t count = 0;
@@ -309,7 +313,7 @@ static cJSON *check_recorded(const char *directory, const cJSON *hashes) {
     if (resolved_directory != NULL && (members != NULL || count == 0)) {
         file_verdict verdict = {NULL, 0};
         for (size_t index = 0; index < count && verdict.damaged == NULL && !verdict.out_of_memory; index++) {
-            verdict = check_file(directory, resolved_directory, members[index]);
+            verdict = check_file(directory, resolved_directory, members[index], until);
         }
         answer = verdict.out_of_memory ? NULL : verdict.damaged != NULL ? verdict.damaged : kind_only("intact");
     }
@@ -318,7 +322,7 @@ static cJSON *check_recorded(const char *directory, const cJSON *hashes) {
     return answer;
 }
 
-cJSON *runtime_cache_check_version(const char *directory) {
+cJSON *runtime_cache_check_version_until(const char *directory, const runtime_work_end *until) {
     char *path = marker_path(directory);
     spisor_file_presence presence = path == NULL ? SPISOR_FILE_OUT_OF_MEMORY : spisor_probe_file(path);
     if (presence != SPISOR_FILE_PRESENT) {
@@ -334,11 +338,15 @@ cJSON *runtime_cache_check_version(const char *directory) {
         const char *parts[3] = {"the completion marker ", path, " is not readable"};
         answer = damaged(spisor_joined_text(parts, 3), NULL);
     } else {
-        answer = check_recorded(directory, hashes);
+        answer = check_recorded(directory, hashes, until);
     }
     cJSON_Delete(hashes);
     spisor_memory_release(path);
     return answer;
+}
+
+cJSON *runtime_cache_check_version(const char *directory) {
+    return runtime_cache_check_version_until(directory, NULL);
 }
 
 /** The size of the file at path in bytes in *size: SPISOR_REFUSED when it cannot be opened or measured. */

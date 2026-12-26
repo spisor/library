@@ -396,17 +396,26 @@ static void log_check(const runtime_host_run *run, int64_t now, const cJSON *che
     }
 }
 
+static int is_check_over(void *context) {
+    runtime_update_check *check = context;
+    spisor_mutex_lock(&check->lock);
+    int over = check->ending;
+    spisor_mutex_unlock(&check->lock);
+    return over;
+}
+
 /**
  * One updates.check at `now`, its problems the versions the run could not locate; a refused check changes nothing but
  * the loader's log, which it and each version it refused are written to.
  */
-static spisor_status check_updates(const runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
+static spisor_status check_updates(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
     char at[RUNTIME_CATALOG_TIME_SIZE];
     const cJSON *places = member(run->started, "places");
+    runtime_work_end end = {is_check_over, &run->update_check};
     runtime_updates_check_request request = {{state_of(run), runtime_json_text(places, "cache"), run->host_id,
                                               runtime_platform_key()},
                                              at, member(run->started, "settings"), NULL,
-                                             member(run->located, "problems")};
+                                             member(run->located, "problems"), &end};
     cJSON *failure = NULL;
     cJSON *checked;
     spisor_status status;

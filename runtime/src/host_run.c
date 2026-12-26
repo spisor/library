@@ -487,6 +487,17 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
     return run;
 }
 
+/** @implNote The check reads every installed file, and a run waiting for that would outlast its last window by it. */
+static void end_update_check(runtime_update_check *check) {
+    if (!check->started) {
+        return;
+    }
+    spisor_mutex_lock(&check->lock);
+    check->ending = 1;
+    spisor_mutex_unlock(&check->lock);
+    runtime_thread_join(&check->thread);
+}
+
 void runtime_host_run_end(runtime_host_run *run) {
     if (run == NULL) {
         return;
@@ -495,9 +506,7 @@ void runtime_host_run_end(runtime_host_run *run) {
         runtime_withdraw_ready(runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state"),
                                run->run_id, (double)current_process_id());
     }
-    if (run->update_check.started) {
-        runtime_thread_join(&run->update_check.thread);
-    }
+    end_update_check(&run->update_check);
     runtime_session_view_close();
     runtime_scopes_end();
     runtime_forget_held_secrets();

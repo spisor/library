@@ -7,6 +7,7 @@
  */
 
 #include "session/session_world.h"
+#include "cache_marker.h"
 #include "process_alive.h"
 #include "session_list.h"
 #include "spisor/lock.h"
@@ -63,6 +64,14 @@
 /** What a window says after a second of waiting for a layer that leaves. */
 #define STILL_ENDING "waiting for " PROVIDER " of " LOADER_ID " to end"
 #define SAID_WITHIN 5000
+#define BIG_FILE "big.bin"
+#define BIG_FILE_SIZE (512L * 1024 * 1024)
+/** Of the zeros it holds, so that it is no damage to repair. */
+#define BIG_FILE_HASH "9acca8e8c22201155389f65abbf6bc9723edc7384ead80503839f49dcc56d767"
+/** Long enough for a front door to begin its check for updates. */
+#define CHECKING_MILLISECONDS 1500
+/** Well below what reading the big file takes, and above how often a front door looks for its holders. */
+#define ENDS_CHECKING_MILLISECONDS 4000
 /** Longer than a layer that leaves is given. */
 #define LONG_AWAY "12000"
 /** The 10 seconds a layer that leaves is given, for two that hang at once, and what closing takes beside them. */
@@ -1326,6 +1335,47 @@ static void two_layers_that_hang_while_they_leave_go_together(void) {
     stop_telling(&world, CONSUMER, "crash");
     stop_telling(&world, PROVIDER, "leave");
     stop_telling(&world, THIRD_PROVIDER, "leave");
+    end_world(&world);
+}
+
+/** Has the installed version of id hold one more file that takes long to read through. */
+static void install_big_file(const host_world *world, const char *id, const char *version) {
+    char name[256];
+    snprintf(name, sizeof name, "bundles/%s/%s", id, version);
+    char *directory = runtime_joined(world->base.cache, name);
+    char *path = runtime_joined(directory, BIG_FILE);
+    char *marker = runtime_joined(directory, RUNTIME_INSTALL_MARKER);
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL && fseek(file, BIG_FILE_SIZE - 1, SEEK_SET) == 0 && fputc(0, file) == 0);
+    CHECK(file != NULL && fclose(file) == 0);
+    cJSON *recorded = json_in(directory, RUNTIME_INSTALL_MARKER);
+    cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(recorded, "files"), BIG_FILE, BIG_FILE_HASH);
+    cJSON_AddNumberToObject(cJSON_GetObjectItemCaseSensitive(recorded, "sizes"), BIG_FILE, BIG_FILE_SIZE);
+    char *text = cJSON_Print(recorded);
+    write_file(marker, text);
+    cJSON_free(text);
+    cJSON_Delete(recorded);
+    spisor_memory_release(marker);
+    spisor_memory_release(path);
+    spisor_memory_release(directory);
+}
+
+/** Its check for updates reads every installed file, which nobody waits for then: it slowed the windows after it. */
+static void a_front_door_that_checks_for_updates_ends_at_once(void) {
+    host_world world;
+    window only;
+    install_session_world(&world, "ends-checking");
+    install_big_file(&world, LOADER_ID, "1.0.0");
+    open_window(&world, &only, "one");
+    long front = layer_pid(&world, LOADER_ID);
+    runtime_pause_milliseconds(CHECKING_MILLISECONDS);
+    CHECK(is_met_running(front));
+    double since = runtime_now_milliseconds();
+    close_window(&world, &only);
+    CHECK(gone_within(front, START_TIMEOUT));
+    double took = runtime_now_milliseconds() - since;
+    printf("ends-checking: the front door was gone after %.0f ms\n", took);
+    CHECK(took < ENDS_CHECKING_MILLISECONDS);
     end_world(&world);
 }
 
@@ -3407,6 +3457,9 @@ int main(int count, char **arguments) {
         a_window_opened_while_a_provider_leaves_lets_it_save_its_state();
         a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state();
         an_ordinary_close_waits_for_nobody();
+    }
+    if (is_in_part(only, "hung", "checking")) {
+        a_front_door_that_checks_for_updates_ends_at_once();
     }
     if (only != NULL && strcmp(only, "leaving") == 0) {
         a_provider_that_leaves_an_open_window_saves_its_state();

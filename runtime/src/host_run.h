@@ -29,7 +29,8 @@ typedef struct runtime_host_timers {
 
 /**
  * An update check made beside a run's ticks, on a thread of its own, for a run that crosses into other layers: whether
- * one was started and not yet joined, and under the lock whether it `finished`, and how.
+ * one was started and not yet joined, and under the lock whether it `finished`, and how, and whether the run is
+ * `ending`, which it then does not outlast.
  *
  * @implNote A check waits on the network and reads every installed file, and a tick that waited for it would leave the
  * run blind to a layer it lost and in the way of the one that takes its place.
@@ -40,6 +41,7 @@ typedef struct runtime_update_check {
     int64_t now;
     spisor_mutex lock;
     int finished;
+    int ending;
     spisor_status status;
 } runtime_update_check;
 

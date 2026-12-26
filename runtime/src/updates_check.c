@@ -64,6 +64,9 @@ static int check_sources(const runtime_updates_check_request *request, const cJS
     double interval_hours = interval_hours_of(settings_of(request));
     int added = 1;
     for (const cJSON *source = sources->child; added && source != NULL; source = source->next) {
+        if (runtime_is_work_over(request->end)) {
+            return 0;
+        }
         cJSON *check = runtime_updates_check_source(source, request->target.cache, now, interval_hours, refusal);
         added = check != NULL && cJSON_AddItemToArray(checked, check);
         if (!added) {
@@ -105,31 +108,31 @@ static int add_targets(cJSON *targets, const cJSON *listed, const cJSON *held) {
     return added;
 }
 
-/** What a version check found on disk, memory running out told apart from a version that is sound. */
+/** What a version check found on disk, one not read to its end, by its end or as memory ran out, told apart. */
 typedef enum disk_state {
     DISK_SOUND,
     DISK_DAMAGED,
-    DISK_OUT_OF_MEMORY
+    DISK_UNREAD
 } disk_state;
 
-/** What check, which it frees, found: NULL is memory running out. */
+/** What check, which it frees, found; NULL is memory running out. */
 static disk_state disk_state_of(cJSON *check) {
-    const cJSON *kind = cJSON_GetObjectItemCaseSensitive(check, "kind");
-    disk_state state = check == NULL ? DISK_OUT_OF_MEMORY
-                       : cJSON_IsString(kind) && strcmp(kind->valuestring, "damaged") == 0 ? DISK_DAMAGED
-                                                                                            : DISK_SOUND;
+    const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(check, "kind"));
+    disk_state state = kind == NULL || strcmp(kind, "unread") == 0 ? DISK_UNREAD
+                       : strcmp(kind, "damaged") == 0              ? DISK_DAMAGED
+                                                                   : DISK_SOUND;
     cJSON_Delete(check);
     return state;
 }
 
 /** Whether the installed version has a file whose size or hash differs from the marker; an absent one has not. */
-static disk_state damage_on_disk(const char *cache, const char *id, const char *version) {
+static disk_state damage_on_disk(const char *cache, const char *id, const char *version, const runtime_work_end *end) {
     const char *segments[4] = {cache, "bundles", id, version};
     char *directory = runtime_joined_segments(segments, 4);
-    disk_state state = directory == NULL ? DISK_OUT_OF_MEMORY
+    disk_state state = directory == NULL ? DISK_UNREAD
                                          : disk_state_of(runtime_cache_check_version_sizes(directory));
     if (state == DISK_SOUND) {
-        state = disk_state_of(runtime_cache_check_version(directory));
+        state = disk_state_of(runtime_cache_check_version_until(directory, end));
     }
     spisor_memory_release(directory);
     return state;
@@ -142,12 +145,12 @@ static disk_state damage_on_disk(const char *cache, const char *id, const char *
  * check finds them itself; a marker from before sizes were recorded is repaired this way. A start keeps its
  * size-only check to stay fast, so this hourly scan is what finds damage that kept every size.
  */
-static int add_unstartable_targets(cJSON *targets, const char *cache, const cJSON *run) {
+static int add_unstartable_targets(cJSON *targets, const char *cache, const cJSON *run, const runtime_work_end *end) {
     int added = 1;
     for (const cJSON *entry = run == NULL ? NULL : run->child; added && entry != NULL; entry = entry->next) {
         disk_state state =
-            cJSON_IsString(entry) ? damage_on_disk(cache, entry->string, entry->valuestring) : DISK_SOUND;
-        added = state != DISK_OUT_OF_MEMORY &&
+            cJSON_IsString(entry) ? damage_on_disk(cache, entry->string, entry->valuestring, end) : DISK_SOUND;
+        added = state != DISK_UNREAD &&
                 (state != DISK_DAMAGED || add_target(targets, entry->string, entry->valuestring, NULL));
     }
     return added;
@@ -177,7 +180,7 @@ static int plan_targets(const runtime_updates_check_request *request, check_plan
     recorded.rolled_back_from = NULL;
     int planned = recorded.run != NULL && fetch != NULL && plan->targets != NULL &&
                   add_targets(plan->targets, request->problems, NULL) &&
-                  add_unstartable_targets(plan->targets, request->target.cache, recorded.run) &&
+                  add_unstartable_targets(plan->targets, request->target.cache, recorded.run, request->end) &&
                   add_targets(plan->targets, fetch, plan->rolled_back_from);
     cJSON_Delete(fetch);
     runtime_free_host_references(&recorded);
@@ -313,7 +316,7 @@ static int install_targets(const runtime_updates_check_request *request, const c
                            check_progress *progress) {
     int installed = 1;
     for (const cJSON *target = plan->targets->child; installed && target != NULL; target = target->next) {
-        installed = install_one(request, plan, target, progress);
+        installed = !runtime_is_work_over(request->end) && install_one(request, plan, target, progress);
     }
     return installed;
 }
