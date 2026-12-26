@@ -19,7 +19,9 @@ typedef struct runtime_hosts_registration_request {
 
 /**
  * hosts' register: answering { provenance, commands, refusedCommands }, what every start of a host does. identity is
- * { id, version, home?, application?, requiresCommand, commands: [{ name, target, arguments }], start? },
+ * { id, version, home?, application?, requiresCommand, commands: [{ name, target, arguments, takeOver?,
+ * launcher? }], start? },
+ * with what runtime_registry_copy_host_facts copies,
  * start being { runtime, entry }, how a launcher starts the host from its bundle. The host is registered
  * keeping the provenance of its first start, then each command is requested; commands answers the
  * names it holds, and refusedCommands { name, detail, fix } the requests refused for a host that does

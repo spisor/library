@@ -9,6 +9,7 @@
 #include "changes_definition.h"
 #include "definition_support.h"
 #include "hosts.h"
+#include "hosts_native.h"
 #include "hosts_layer_start.h"
 #include "hosts_start.h"
 #include "install_definition.h"
@@ -186,7 +187,7 @@ static spisor_status register_host(void *context, const runtime_hosts_register_a
     runtime_hosts_registration_request request = {argument->state, cJSON_GetObjectItemCaseSensitive(call, "identity"),
                                                   cJSON_GetObjectItemCaseSensitive(call, "provenance"),
                                                   cJSON_GetObjectItemCaseSensitive(call, "environment")};
-    answered = runtime_hosts_register(&request, &operation_refusal);
+    answered = runtime_hosts_register_in_use(&request, &operation_refusal);
     cJSON_Delete(call);
     return runtime_serve_answered(answered, operation_refusal, runtime_fill_register_answer, answer,
                                   REGISTER_ANSWER_SHAPE, refusal);

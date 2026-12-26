@@ -54,7 +54,9 @@ static void finish_install(const host_context *context) {
     cJSON *argument = host_places_argument(context);
     cJSON *refusal = NULL;
     const cJSON *places = cJSON_GetObjectItemCaseSensitive(argument, "places");
-    if (places != NULL && !runtime_finish_install(places, context->environment, &refusal) && refusal != NULL) {
+    int is_finished = places == NULL || runtime_finish_install(places, context->environment, RUNTIME_FINISH_EVERYTHING,
+                                                               &refusal);
+    if (!is_finished && refusal != NULL) {
         cli_write(1, "spisor could not finish the last install: ");
         cli_print_refusal(refusal);
     }

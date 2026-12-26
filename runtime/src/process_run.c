@@ -433,8 +433,8 @@ int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *
         return 0;
     }
     int prepared = prepare_reporting_errors(&run, reported);
-    int ran = run_prepared(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,
-                           &run, prepared);
+    int ran = run_prepared(reported->executable, reported->arguments, reported->most_milliseconds, exit_code, errors,
+                           problem, &run, prepared);
     *cancelled = run.cancelled;
     return ran;
 }
@@ -782,8 +782,8 @@ int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *
     run_files files = {NULL, NULL, 2, variables, reported->cancel, 0, 0, reported->secrets};
     int ran = 0;
     if (variables != NULL) {
-        ran = run_with(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,
-                       &files);
+        ran = run_with(reported->executable, reported->arguments, reported->most_milliseconds, exit_code, errors,
+                       problem, &files);
     }
     *cancelled = files.cancelled;
     free_variables(variables);
