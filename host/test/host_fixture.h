@@ -221,7 +221,7 @@ static inline int program_wait(program *run, unsigned milliseconds) {
         int status = 0;
         pid_t waited = run->child.pid <= 0 ? -1 : waitpid((pid_t)run->child.pid, &status, WNOHANG);
         if (waited == (pid_t)run->child.pid) {
-#if defined(__APPLE__)
+#if defined(WHO_ENDS_H) && defined(__APPLE__)
             who_note(WIFSIGNALED(status) ? "PROGRAM WAS KILLED" : "program answered", (int)run->child.pid,
                      WIFSIGNALED(status) ? WTERMSIG(status) : 0, __FILE__, __LINE__, status);
 #endif

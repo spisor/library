@@ -12,7 +12,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static inline void who_note(const char *what, int target, int signal_number, const char *file, int line, int result) {
+__attribute__((unused)) static void who_note(const char *what, int target, int signal_number, const char *file, int line, int result) {
     char path[PROC_PIDPATHINFO_MAXSIZE] = "";
     char text[PROC_PIDPATHINFO_MAXSIZE + 600];
     struct timeval now;
@@ -32,7 +32,7 @@ static inline void who_note(const char *what, int target, int signal_number, con
     errno = kept;
 }
 
-static inline int who_kill(pid_t target, int signal_number, const char *file, int line) {
+__attribute__((unused)) static int who_kill(pid_t target, int signal_number, const char *file, int line) {
     if (signal_number != 0) {
         who_note("kill", (int)target, signal_number, file, line, 0);
     }

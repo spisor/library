@@ -8,7 +8,7 @@ jobs:
     with:
       timeout_minutes: 100
       toolchains: cmake
-      runners: '["macos-latest"]'
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON "-DCMAKE_C_FLAGS=-include $PWD/who_ends.h"'
+      runners: '["macos-latest","macos-15"]'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPISOR_SANITIZE=ON "-DCMAKE_C_FLAGS=-I$PWD"'
       cmake_build: '--build build --config Debug'
       cmake_test: 'bash repeat.sh'

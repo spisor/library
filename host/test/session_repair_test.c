@@ -1,3 +1,4 @@
+#include "who_ends.h"
 /**
  * @file
  * What a session of two layers does while its windows stay open: a layer that crashes for ever, one nobody has to have,

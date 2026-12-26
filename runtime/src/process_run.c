@@ -1,3 +1,4 @@
+#include "who_ends.h"
 #if defined(__linux__)
 #define _GNU_SOURCE
 #elif defined(__APPLE__)
