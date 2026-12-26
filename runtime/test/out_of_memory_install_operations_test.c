@@ -464,7 +464,7 @@ static void pack_staged_archive(void) {
     char *tar = system_tar();
     int exit_code = -1;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(tar, arguments, 120000, &exit_code, NULL, &problem) && exit_code == 0);
+    CHECK(runtime_run_to_exit(tar, arguments, 120000, NULL, &exit_code, NULL, &problem) && exit_code == 0);
     CHECK(spisor_sha256_file(archive, staged_archive_sha256) == SPISOR_OK);
     runtime_catalog_file_url_of_path(RUNTIME_HOST_IS_WINDOWS, archive, &staged_archive_url);
     spisor_memory_release(problem);

@@ -13,6 +13,8 @@
 #include "boot_hint.h"
 #include "install_run.h"
 #include "boot_resolve.h"
+#include "cache_folders.h"
+#include "fetch_stoppable.h"
 #include "refusal_json.h"
 #include "catalog_semver.h"
 #include "text_builder.h"
@@ -30,6 +32,7 @@
 #include "platform_key.h"
 #include "process_run.h"
 #include "sha256_file.h"
+#include "stopping.h"
 #include "spisor/file.h"
 #include "spisor/json_write.h"
 #include "spisor/path.h"
@@ -107,6 +110,7 @@ typedef struct acquisition {
     runtime_layout final;
     runtime_layout staged;
     int out_of_memory;
+    download_cancel *stop;
 } acquisition;
 
 #ifdef SPISOR_INSTALL_TEST_HOOKS
@@ -283,7 +287,7 @@ static int fetched_archive(acquisition *runtime, cJSON **refusal) {
     argument.destination = runtime->staged.archive;
     argument.sha256 = runtime->build.sha256;
     argument.timeout_seconds = DOWNLOAD_SECONDS;
-    spisor_status status = fetch->get(fetch->context, &argument, &answer, &fetch_refusal);
+    spisor_status status = runtime_fetch_stoppable(&argument, runtime->stop, &answer, &fetch_refusal);
     *refusal = NULL;
     if (status == SPISOR_OUT_OF_MEMORY) {
         ran_out(runtime);
@@ -402,7 +406,7 @@ static cJSON *unpack(acquisition *runtime) {
     char *problem = NULL;
     spisor_status folder = arguments == NULL ? SPISOR_OUT_OF_MEMORY : make_executable_folder(runtime);
     int ran = folder == SPISOR_OK && runtime_run_between_files(tar, arguments, TAR_MILLISECONDS,
-                                                               runtime->staged.archive, runtime->staged.executable,
+                                                               runtime->stop, runtime->staged.archive, runtime->staged.executable,
                                                                &exit_code, &problem);
     cJSON_Delete(arguments);
     spisor_memory_release(tar);
@@ -561,10 +565,12 @@ static cJSON *unpinned_refusal(const node_pin *pin, const char *message, const c
     return refusal;
 }
 
-static cJSON *acquire_pinned(const node_pin *pin, const char *cache, const char *platform, cJSON **refusal) {
+static cJSON *acquire_pinned(const node_pin *pin, const char *cache, const char *platform, download_cancel *stop,
+                             cJSON **refusal) {
     acquisition runtime;
     memset(&runtime, 0, sizeof runtime);
     runtime.version = pin->pinned;
+    runtime.stop = stop;
     if (!build_for(pin, platform, &runtime.build)) {
         *refusal = unpinned_refusal(pin, " has no pinned build for ", platform);
         return NULL;
@@ -590,6 +596,9 @@ static cJSON *acquire_pinned(const node_pin *pin, const char *cache, const char 
             *refusal = publish(&runtime);
         }
         runtime_remove_tree(runtime.staged.directory);
+        if (runtime_is_stopped(stop)) {
+            runtime_cache_remove_empty_folders(cache, runtime.final.directory);
+        }
         int acquired = *refusal == NULL && !runtime.out_of_memory;
         answer = acquired ? answer_of(runtime.version, runtime.final.executable, !unpacked, "acquired") : NULL;
     }
@@ -613,14 +622,14 @@ static char *trimmed(const char *text) {
  * The version the node at executable reports, run once with a bounded wait; NULL when it reports none, or, with
  * *out_of_memory set, when memory ran out.
  */
-static char *reported_version(const char *executable, int *out_of_memory) {
+static char *reported_version(const char *executable, download_cancel *stop, int *out_of_memory) {
     cJSON *arguments = cJSON_CreateArray();
     char *output = NULL;
     char *problem = NULL;
     int exit_code = -1;
     int built = arguments != NULL && runtime_install_add_text(arguments, "-p") &&
                 runtime_install_add_text(arguments, "process.versions.node");
-    int ran = built && runtime_run_to_exit(executable, arguments, VERSION_MILLISECONDS, &exit_code, &output, &problem);
+    int ran = built && runtime_run_to_exit(executable, arguments, VERSION_MILLISECONDS, stop, &exit_code, &output, &problem);
     char *version = ran && exit_code == 0 ? trimmed(output) : NULL;
     *out_of_memory = !built || (!ran && problem == NULL) || (ran && exit_code == 0 && version == NULL);
     spisor_memory_release(problem);
@@ -637,13 +646,13 @@ static char *reported_version(const char *executable, int *out_of_memory) {
  *
  * @implNote Found by detect's PATH rules and run once, only here at install, never by detection.
  */
-static cJSON *runtime_on_path(const cJSON *environment, const char *minimum, int *out_of_memory) {
+static cJSON *runtime_on_path(const cJSON *environment, const char *minimum, download_cancel *stop, int *out_of_memory) {
     char *executable = NULL;
     runtime_on_path_status found = environment == NULL ? RUNTIME_ON_PATH_ABSENT
                                                        : runtime_find_on_path(RUNTIME_HOST_IS_WINDOWS, RUNTIME_NAME,
                                                                               environment, &executable);
     *out_of_memory = found == RUNTIME_ON_PATH_OUT_OF_MEMORY;
-    char *version = executable == NULL ? NULL : reported_version(executable, out_of_memory);
+    char *version = executable == NULL ? NULL : reported_version(executable, stop, out_of_memory);
     int compatible = version != NULL && runtime_catalog_compare_versions(version, minimum) >= 0;
     cJSON *answer = compatible ? answer_of(version, executable, 0, "path") : NULL;
     *out_of_memory = *out_of_memory || (compatible && answer == NULL);
@@ -795,7 +804,7 @@ static cJSON *read_pin(const cJSON *set, const char *cache, node_pin *pin, int *
 }
 
 cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *platform, const cJSON *environment,
-                               cJSON **refusal) {
+                               download_cancel *stop, cJSON **refusal) {
     int this_machine = strcmp(platform, runtime_platform_key()) == 0;
     int out_of_memory = 0;
     node_pin pin;
@@ -804,13 +813,13 @@ cJSON *runtime_find_javascript(const cJSON *set, const char *cache, const char *
         cJSON_Delete(pin.manifest);
         return NULL;
     }
-    cJSON *answer = this_machine ? runtime_on_path(environment, pin.minimum, &out_of_memory) : NULL;
+    cJSON *answer = this_machine ? runtime_on_path(environment, pin.minimum, stop, &out_of_memory) : NULL;
     if (out_of_memory) {
         cJSON_Delete(pin.manifest);
         return NULL;
     }
     if (answer == NULL) {
-        answer = acquire_pinned(&pin, cache, platform, refusal);
+        answer = acquire_pinned(&pin, cache, platform, stop, refusal);
     }
     cJSON_Delete(pin.manifest);
     return answer;
@@ -835,7 +844,7 @@ int runtime_use_javascript(const char *cache, const cJSON *found, cJSON **refusa
 static cJSON *acquire_javascript(const char *cache, const char *platform, const cJSON *environment, cJSON **refusal) {
     int out_of_memory = 0;
     cJSON *set = runtime_read_active_set(cache, &out_of_memory);
-    cJSON *found = out_of_memory ? NULL : runtime_find_javascript(set, cache, platform, environment, refusal);
+    cJSON *found = out_of_memory ? NULL : runtime_find_javascript(set, cache, platform, environment, NULL, refusal);
     cJSON_Delete(set);
     if (found != NULL && !runtime_use_javascript(cache, found, refusal)) {
         cJSON_Delete(found);

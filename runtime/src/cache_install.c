@@ -4,14 +4,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cache_folders.h"
 #include "cache_marker.h"
+#include "cache_place.h"
 #include "cache_plan.h"
 #include "refusal_json.h"
 #include "cache_store.h"
 #include "install_run.h"
+#include "prepared_undo.h"
 #include "spisor/file.h"
+#include "stopping.h"
 
 #define UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
+
+#define GONE_FIX "install it again"
 
 #define OTHER_FILES_FIX                                                                                                \
     "nothing was changed: install from the catalog it came from, or from one that gives the changed files a version "  \
@@ -41,9 +47,9 @@ static cJSON *file_refusal(const char *key, const char *id, const char *version,
 }
 
 static int store_one(const runtime_cache_placement *placement, const char *id, const char *version,
-                     install_record *record, cJSON **refusal) {
+                     download_cancel *stop, install_record *record, cJSON **refusal) {
     cJSON *stored = NULL;
-    runtime_cache_stored outcome = runtime_cache_store_file(placement->reference, placement->destination, &stored);
+    runtime_cache_stored outcome = runtime_cache_store_file(placement->reference, placement->destination, stop, &stored);
     if (outcome == RUNTIME_CACHE_REFUSED) {
         *refusal = file_refusal(placement->key, id, version, stored);
         return 0;
@@ -58,14 +64,33 @@ static int store_one(const runtime_cache_placement *placement, const char *id, c
            cJSON_AddNumberToObject(record->sizes, placement->key, size->valuedouble) != NULL;
 }
 
+/** Whether every file of plan still stands; 0 with *refusal set, or with it NULL when memory runs out. */
+static int is_whole(const runtime_cache_plan *plan, const char *id, const char *version, cJSON **refusal) {
+    for (size_t index = 0; index < plan->count; index++) {
+        spisor_file_presence presence = spisor_probe_file(plan->placements[index].destination);
+        if (presence == SPISOR_FILE_PRESENT) {
+            continue;
+        }
+        const char *parts[7] = {"file ", plan->placements[index].key, " of ", id, "@", version,
+                                " was taken away while the others were stored"};
+        *refusal = presence == SPISOR_FILE_OUT_OF_MEMORY ? NULL : spisor_refusal_json(parts, 7, GONE_FIX);
+        return 0;
+    }
+    return 1;
+}
+
 /**
  * @implNote Written only after every file is stored and verified, so a refusal midway leaves no runnable
  * version. The version directory is made here only for a version of no files: storing a file made it
  * already, so a directory gone by now was swept away under the install, and remaking it would write a
- * marker naming files that are no longer there.
+ * marker naming files that are no longer there. Each file is looked for once more, since another install of the same
+ * version takes its own away when it is stopped, which this one may have found stored.
  */
 static int mark_complete(const runtime_cache_plan *plan, const char *id, const char *version,
                          const install_record *record, cJSON **refusal) {
+    if (!is_whole(plan, id, version, refusal)) {
+        return 0;
+    }
     spisor_status status = plan->count > 0 ? SPISOR_OK : spisor_make_directories(plan->directory);
     if (status == SPISOR_OK && strcmp(id, RUNTIME_ECOSYSTEM_HOST_ID) == 0) {
         status = runtime_cache_write_booted_marker(plan->directory, record->hashes, record->sizes);
@@ -157,13 +182,53 @@ int runtime_cache_is_as_installed(const char *cache, const char *id, const cJSON
     return same;
 }
 
-static int store_planned(runtime_cache_installation *installation, cJSON **refusal) {
+/** Removes the file at destination, then the folders this leaves empty. */
+static void take_file_back(const char *cache, const char *destination) {
+    static const char *const above[] = {".."};
+    char *folder = runtime_cache_resolve(destination, above, 1);
+    spisor_remove_file_in_place(destination);
+    if (folder != NULL) {
+        runtime_cache_remove_empty_folders(cache, folder);
+    }
+    spisor_memory_release(folder);
+}
+
+static int has_text(const cJSON *texts, const char *text) {
+    const cJSON *item;
+    cJSON_ArrayForEach(item, texts) {
+        if (strcmp(item->valuestring, text) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Removes what a stopped install fetched of a version nothing completed before.
+ *
+ * @implNote A version with a marker keeps them: they only mended it, and something may run it. A file that was not reached
+ * is asked for too, since the folder of the one the stop fell on is there without it.
+ */
+static void take_back(const char *cache, const runtime_cache_installation *installation) {
+    const runtime_cache_plan *plan = &installation->plan;
+    if (runtime_cache_has_marker(plan->directory) != RUNTIME_CACHE_NOT_PRESENT) {
+        return;
+    }
+    for (size_t index = 0; index < plan->count; index++) {
+        const runtime_cache_placement *placement = &plan->placements[index];
+        if (!has_text(installation->record.cached, placement->key)) {
+            take_file_back(cache, placement->destination);
+        }
+    }
+}
+
+static int store_planned(runtime_cache_installation *installation, download_cancel *stop, cJSON **refusal) {
     install_record *record = &installation->record;
     *record = (install_record){cJSON_CreateArray(), cJSON_CreateArray(), cJSON_CreateObject(), cJSON_CreateObject()};
     int stored = record->fetched != NULL && record->cached != NULL && record->hashes != NULL && record->sizes != NULL;
     for (size_t index = 0; stored && index < installation->plan.count; index++) {
-        stored = store_one(&installation->plan.placements[index], installation->id, installation->version, record,
-                           refusal);
+        stored = store_one(&installation->plan.placements[index], installation->id, installation->version, stop,
+                           record, refusal);
     }
     installation->answer =
         stored ? answer_of(&installation->plan, installation->id, installation->version, record) : NULL;
@@ -171,7 +236,8 @@ static int store_planned(runtime_cache_installation *installation, cJSON **refus
 }
 
 runtime_cache_installation *runtime_cache_store_version(const char *cache, const char *id, const cJSON *item,
-                                                        const char *version, const char *platform, cJSON **refusal) {
+                                                        const char *version, const char *platform,
+                                                        download_cancel *stop, cJSON **refusal) {
     runtime_cache_installation *installation = spisor_memory_allocate_zeroed(1, sizeof *installation);
     if (installation == NULL) {
         return NULL;
@@ -182,7 +248,12 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
         spisor_memory_release(installation);
         return NULL;
     }
-    if (!is_plan_as_installed(&installation->plan, id, version, refusal) || !store_planned(installation, refusal)) {
+    int is_stored = is_plan_as_installed(&installation->plan, id, version, refusal) &&
+                    store_planned(installation, stop, refusal);
+    if (!is_stored && runtime_is_stopped(stop)) {
+        take_back(cache, installation);
+    }
+    if (!is_stored) {
         runtime_cache_free_installation(installation);
         return NULL;
     }
@@ -208,7 +279,7 @@ cJSON *runtime_cache_finish_installation(runtime_cache_installation *installatio
 }
 
 cJSON *runtime_cache_install_version(const char *cache, const char *id, const cJSON *item, const char *version,
-                                     const char *platform, cJSON **refusal) {
-    return runtime_cache_finish_installation(runtime_cache_store_version(cache, id, item, version, platform, refusal),
-                                             refusal);
+                                     const char *platform, download_cancel *stop, cJSON **refusal) {
+    return runtime_cache_finish_installation(
+        runtime_cache_store_version(cache, id, item, version, platform, stop, refusal), refusal);
 }

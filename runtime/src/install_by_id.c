@@ -365,7 +365,7 @@ static cJSON *install_release(const install_request *request, const offered_rele
                               const naula_resolution *resolution, cJSON **refusal) {
     const runtime_install_by_id_request *install = request->install;
     cJSON *installed = runtime_cache_install_version(install->cache, install->id, offer->index.item, offer->version,
-                                                     runtime_platform_key(), refusal);
+                                                     runtime_platform_key(), NULL, refusal);
     cJSON *answer = installed == NULL ? NULL : installed_answer(request, offer, resolution);
     if (answer != NULL &&
         (take_answer(request, answer) != SPISOR_OK || !deploy(request, &offer->home, installed, refusal))) {

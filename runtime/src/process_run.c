@@ -17,6 +17,7 @@
 
 #include "action_cancel.h"
 #include "refusal_json.h"
+#include "stopping.h"
 #include "pause.h"
 #include "utf8_text.h"
 #include "monotonic_clock.h"
@@ -143,6 +144,7 @@ typedef struct windows_run {
     HANDLE job;
     int stopped;
     int cancelled;
+    download_cancel *stop;
 } windows_run;
 
 static int open_output_pipe(windows_run *run) {
@@ -323,7 +325,7 @@ static int await_exit(windows_run *run, HANDLE process, unsigned timeout_millise
         if (exited && (!open || now - exited_at >= RUN_OUTPUT_GRACE_MILLISECONDS || now >= deadline)) {
             break;
         }
-        if (!exited && now >= deadline) {
+        if (!exited && (now >= deadline || runtime_is_stopped(run->stop))) {
             TerminateProcess(process, 1);
             WaitForSingleObject(process, 5000);
             return 0;
@@ -403,21 +405,23 @@ static int run_prepared(const char *executable, const cJSON *arguments, unsigned
     return exited && answer_output(&collected, output);
 }
 
-int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
-                        char **output, char **problem) {
+int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, download_cancel *stop,
+                        int *exit_code, char **output, char **problem) {
     windows_run run;
     int64_t code = *exit_code;
     int prepared = prepare(&run, output != NULL, NULL);
+    run.stop = stop;
     int ran = run_prepared(executable, arguments, timeout_milliseconds, &code, output, problem, &run, prepared);
     *exit_code = (int)code;
     return ran;
 }
 
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
-                              const char *input, const char *output, int *exit_code, char **problem) {
+                              download_cancel *stop, const char *input, const char *output, int *exit_code, char **problem) {
     windows_run run;
     int64_t code = *exit_code;
     int prepared = prepare_between_files(&run, input, output);
+    run.stop = stop;
     int ran = run_prepared(executable, arguments, timeout_milliseconds, &code, NULL, problem, &run, prepared);
     *exit_code = (int)code;
     return ran;
@@ -463,6 +467,7 @@ typedef struct run_files {
     int stopped;
     int cancelled;
     const runtime_secret_pipe *secrets;
+    download_cancel *stop;
 } run_files;
 
 /** Adds the action of standard input: the secrets' pipe, else the file, else the null device. */
@@ -626,7 +631,7 @@ static int await_exit(pid_t child, int descriptor, double deadline, int64_t *exi
         if (exited_at == 0 && waited < 0) {
             return 0;
         }
-        if (exited_at == 0 && now > deadline) {
+        if (exited_at == 0 && (now > deadline || runtime_is_stopped(files->stop))) {
             stop(child, files);
             return 0;
         }
@@ -724,9 +729,9 @@ static int run_with(const char *executable, const cJSON *arguments, unsigned tim
     return exited && answer_output(&collected, output);
 }
 
-int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, int *exit_code,
-                        char **output, char **problem) {
-    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0, 0, NULL};
+int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds, download_cancel *stop,
+                        int *exit_code, char **output, char **problem) {
+    run_files silenced = {NULL, NULL, 1, NULL, NULL, 0, 0, NULL, stop};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, output, problem, &silenced);
     *exit_code = (int)code;
@@ -734,8 +739,8 @@ int runtime_run_to_exit(const char *executable, const cJSON *arguments, unsigned
 }
 
 int runtime_run_between_files(const char *executable, const cJSON *arguments, unsigned timeout_milliseconds,
-                              const char *input, const char *output, int *exit_code, char **problem) {
-    run_files files = {input, output, 1, NULL, NULL, 0, 0, NULL};
+                              download_cancel *stop, const char *input, const char *output, int *exit_code, char **problem) {
+    run_files files = {input, output, 1, NULL, NULL, 0, 0, NULL, stop};
     int64_t code = *exit_code;
     int ran = run_with(executable, arguments, timeout_milliseconds, &code, NULL, problem, &files);
     *exit_code = (int)code;
@@ -779,7 +784,7 @@ int runtime_run_reporting_errors(const runtime_reported_run *reported, int64_t *
         return 0;
     }
     char **variables = variables_of(reported->environment);
-    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0, 0, reported->secrets};
+    run_files files = {NULL, NULL, 2, variables, reported->cancel, 0, 0, reported->secrets, NULL};
     int ran = 0;
     if (variables != NULL) {
         ran = run_with(reported->executable, reported->arguments, UNBOUNDED_MILLISECONDS, exit_code, errors, problem,

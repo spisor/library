@@ -40,8 +40,8 @@ static int add_commands_of(const runtime_install_run *run, const char *id, known
     cJSON *report = runtime_install_new_report();
     cJSON *target = report == NULL ? NULL : runtime_install_target(id);
     const char *version = target == NULL ? NULL
-                                         : runtime_install_item(run->catalog, target, "host", run->cache, run->platform, report,
-                                                                &out_of_memory);
+                                         : runtime_install_item(run->catalog, target, "host", run->cache, run->platform,
+                                                                run->stop, report, &out_of_memory);
     cJSON *standard = version == NULL ? NULL : runtime_loader_standard(run->cache, id, version, &out_of_memory);
     known->is_whole = known->is_whole && standard != NULL;
     int added = target != NULL && !out_of_memory && add_names(known, standard);

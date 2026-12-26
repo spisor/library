@@ -14,6 +14,10 @@
 #include "http_fixture.h"
 #include "download/sha256.h"
 #include "fetch_file.h"
+#include "fetch_stoppable.h"
+#include "file_times.h"
+#include "pause.h"
+#include "thread.h"
 #include "runtime/fetch.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
@@ -313,6 +317,38 @@ static void a_destination_held_open_with_the_same_bytes_is_accepted(void) {
 }
 #endif
 
+static void stop_after_a_while(void *stop) {
+    runtime_pause_milliseconds(300);
+    download_cancel_stop(stop);
+}
+
+/** Fetches from a server that holds back what it owes for ten seconds, stopped from another thread meanwhile. */
+static void expect_stopped_at_once(http_fixture *server, const char *label) {
+    char url[256];
+    snprintf(url, sizeof url, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
+    answer result = {SPISOR_OK, SPISOR_INIT(runtime_fetch_get_answer), SPISOR_INIT(spisor_refusal)};
+    download_cancel *stop = download_cancel_create();
+    runtime_thread stopper;
+    argument.url = url;
+    argument.destination = destination;
+    double started = runtime_now_milliseconds();
+    CHECK(stop != NULL && runtime_thread_start(&stopper, stop_after_a_while, stop));
+    result.status = runtime_fetch_stoppable(&argument, stop, &result.answer, &result.refusal);
+    CHECK(runtime_now_milliseconds() - started < 2000);
+    runtime_thread_join(&stopper);
+    download_cancel_release(stop);
+    expect_refused(result, "was stopped", label);
+    expect_nothing_stored(label);
+    spisor_memory_release(http_fixture_stop(server));
+}
+
+static void a_stop_ends_a_fetch_a_server_holds_up(void) {
+    const http_route route = {"/file", 200, NULL, body, BODY_LENGTH, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    expect_stopped_at_once(http_fixture_start_holding_head(&route, 1), "stopped before the head");
+    expect_stopped_at_once(http_fixture_start_holding_body(&route, 1), "stopped in the body");
+}
+
 typedef struct concurrent_fetch {
     answer result;
 } concurrent_fetch;
@@ -610,6 +646,7 @@ int main(void) {
     download_allow_plain_http(1);
     run_against_the_server();
     a_redirect_loop_is_refused();
+    a_stop_ends_a_fetch_a_server_holds_up();
     a_file_url_is_copied_through_the_same_verification();
     something_planted_at_the_staging_name_is_never_written_through();
     a_file_url_that_cannot_be_read_is_refused();

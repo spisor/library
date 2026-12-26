@@ -91,7 +91,7 @@ static void pack_archive_as(runtime_fixture *fixture, const char *executable_con
     char *tar = system_tar();
     int exit_code = -1;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(tar, arguments, 120000, &exit_code, NULL, &problem) && exit_code == 0);
+    CHECK(runtime_run_to_exit(tar, arguments, 120000, NULL, &exit_code, NULL, &problem) && exit_code == 0);
     CHECK(spisor_sha256_file(fixture->archive, fixture->archive_sha256) == SPISOR_OK);
     spisor_memory_release(problem);
     spisor_memory_release(tar);
@@ -537,7 +537,7 @@ static void stops_a_run_that_does_not_exit_in_time_and_refuses_it(void) {
     int exit_code = -1;
     char *output = NULL;
     char *problem = NULL;
-    CHECK(!runtime_run_to_exit(program, arguments, 500, &exit_code, &output, &problem));
+    CHECK(!runtime_run_to_exit(program, arguments, 500, NULL, &exit_code, &output, &problem));
     CHECK(runtime_now_milliseconds() - started < 10000);
     CHECK(problem != NULL && strstr(problem, "in time") != NULL);
     spisor_memory_release(problem);
@@ -597,7 +597,7 @@ static void returns_when_the_child_exits_though_a_grandchild_holds_its_output(vo
     int exit_code = -1;
     char *output = NULL;
     char *problem = NULL;
-    CHECK(runtime_run_to_exit(program, arguments, 20000, &exit_code, &output, &problem));
+    CHECK(runtime_run_to_exit(program, arguments, 20000, NULL, &exit_code, &output, &problem));
     CHECK(runtime_now_milliseconds() - started < 5000);
     if (exit_code != 0 || problem != NULL) {
         fprintf(stderr, "grandchild run: exit %d, %s\n", exit_code, problem == NULL ? "(no problem)" : problem);

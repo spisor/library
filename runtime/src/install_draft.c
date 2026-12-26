@@ -137,7 +137,8 @@ static const char *installed_version(runtime_install_run *run, const cJSON *targ
     const char *id = runtime_json_text(target, "id");
     const char *pin = unlisted_pin(run, target, kind);
     if (pin == NULL) {
-        return runtime_install_item(run->catalog, target, kind, run->cache, run->platform, run->report, out_of_memory);
+        return runtime_install_item(run->catalog, target, kind, run->cache, run->platform, run->stop, run->report,
+                                    out_of_memory);
     }
     if (runtime_cache_take_over(run->cache, id, pin, out_of_memory) &&
         runtime_put_active_item(run->draft, run->cache, id, pin, run->platform, out_of_memory)) {
