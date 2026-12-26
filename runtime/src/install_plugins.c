@@ -204,7 +204,7 @@ static int settle(plugins_install *install) {
     refusal = NULL;
     cJSON *plugins = settled ? stored_plugins(install) : NULL;
     settled = plugins != NULL &&
-              (runtime_install_reference_versions(run->state, install->host_id, plugins, &refusal) ||
+              (runtime_install_reference_versions(run->state, install->host_id, plugins, NULL, &refusal) ||
                (refusal != NULL && runtime_install_report_refusal(run->report, install->host_id, refusal)));
     cJSON_Delete(plugins);
     return settled && enable_installed(install);

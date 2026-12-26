@@ -22,15 +22,16 @@ typedef enum runtime_finish_scope {
     RUNTIME_FINISH_SHARED_STEPS
 } runtime_finish_scope;
 
-/** What one finish did, shaped as unfinished.h says, and whether anything of its scope was refused. */
+/** The hosts' rows one finish did, as runtime_take_out_done takes them, and whether anything in scope was refused. */
 typedef struct runtime_finished {
     cJSON *done;
     int is_refused;
 } runtime_finished;
 
 /**
- * Does what of unfinished lies in scope for run->draft, the set in use, reporting what was refused. 0 when memory runs
- * out, *finished then holding nothing; its `done` is freed otherwise by the caller.
+ * Does what of unfinished lies in scope for run->draft, the set in use, reporting what was refused. The parts that are
+ * no host's are done under the registry lock, only as long as the set in use still keeps them, and taken out of it at
+ * once. 0 when memory runs out, *finished then holding nothing; its `done` is freed otherwise by the caller.
  */
 int runtime_finish_steps(runtime_install_run *run, const cJSON *unfinished, runtime_finish_scope scope,
                          runtime_finished *finished);

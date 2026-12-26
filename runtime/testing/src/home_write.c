@@ -160,7 +160,10 @@ static spisor_status register_host(const runtime_testing_prepared_home *home, sp
     cJSON *identity = identity_of(home);
     cJSON *operation_refusal = NULL;
     cJSON *provenance = environment == NULL ? NULL : provenance_of(home, environment, &operation_refusal);
-    runtime_hosts_registration_request request = {home->layout.state, identity, provenance, environment};
+    runtime_hosts_registration_request request = {.state = home->layout.state,
+                                                  .identity = identity,
+                                                  .provenance = provenance,
+                                                  .environment = environment};
     cJSON *registered = identity == NULL || provenance == NULL ? NULL : runtime_hosts_register(&request,
                                                                                                &operation_refusal);
     spisor_status status = registered != NULL ? SPISOR_OK : runtime_refuse_json(refusal, operation_refusal);

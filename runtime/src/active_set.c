@@ -19,6 +19,8 @@
 #include "spisor/file.h"
 #include "spisor/json_write.h"
 
+#define NOT_INSTALLED_FIX "hand over the portable, state and cache folders of the install that holds it"
+
 static const cJSON *item_of(const cJSON *set, const char *id) {
     return cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(set, "items"), id);
 }
@@ -146,6 +148,23 @@ int runtime_replace_active_set(const char *cache, const cJSON *set, char **probl
 
 const char *runtime_active_version(const cJSON *set, const char *id) {
     return runtime_json_text(item_of(set, id), "version");
+}
+
+int runtime_is_version_in_use(const char *cache, const char *id, const char *version, cJSON **refusal) {
+    int out_of_memory = 0;
+    *refusal = NULL;
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
+    const char *active = runtime_active_version(set, id);
+    int is_in_use = active != NULL && strcmp(active, version) == 0;
+    const char *parts[4] = {"no install in ", cache, " holds ", id};
+    if (!out_of_memory && active == NULL) {
+        *refusal = spisor_refusal_json(parts, 4, NOT_INSTALLED_FIX);
+    } else if (!out_of_memory && !is_in_use) {
+        *refusal = runtime_refusal("an update replaced the installed versions while this start began",
+                                   "start it again");
+    }
+    cJSON_Delete(set);
+    return is_in_use;
 }
 
 static int by_name(const void *left, const void *right) {

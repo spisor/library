@@ -35,3 +35,8 @@ spisor_status runtime_hosts_lock(const char *state, spisor_lock **guard) {
     spisor_memory_release(path);
     return status;
 }
+
+int runtime_is_condition_met(const runtime_lock_condition *condition, cJSON **refusal) {
+    *refusal = NULL;
+    return condition == NULL || condition->is_met(condition->context, refusal);
+}
