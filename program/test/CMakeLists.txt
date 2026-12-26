@@ -23,7 +23,12 @@ spisor_strict_warnings(environment_test)
 add_test(NAME environment_test COMMAND environment_test)
 set_tests_properties(environment_test PROPERTIES TIMEOUT 120)
 
-spisor_add_host_proof(NAME program_test SOURCES program_test.c)
+# In parts, since every case installs a whole world: under the sanitizers one install takes 20 seconds.
+spisor_add_host_proof(NAME program_test TEST_NAME program_test_1 SOURCES program_test.c ARGUMENTS 1/8)
+foreach(part RANGE 2 8)
+    add_test(NAME program_test_${part} COMMAND program_test ${part}/8)
+    set_tests_properties(program_test_${part} PROPERTIES TIMEOUT 1200)
+endforeach()
 target_compile_definitions(program_test PRIVATE QUILL_LOADER_PATH="$<TARGET_FILE:quill_loader>"
     QUILL_LOADER_HELD_PATH="$<TARGET_FILE:quill_loader_held>"
     QUILL_LOADER_STOPPED_PATH="$<TARGET_FILE:quill_loader_stopped>" WEIVEL_CORE_PATH="$<TARGET_FILE:weivel_core_shared>"
@@ -32,4 +37,4 @@ target_compile_definitions(program_test PRIVATE QUILL_LOADER_PATH="$<TARGET_FILE
     PAGES_PATH="$<TARGET_FILE:runtime_testing>" PAGES_NAME="$<TARGET_FILE_NAME:runtime_testing>"
     PAGES_DECLARATION_PATH="${PROJECT_SOURCE_DIR}/runtime/testing/library.json")
 add_dependencies(program_test quill_loader quill_loader_held quill_loader_stopped weivel_core_shared runtime runtime_testing)
-set_tests_properties(program_test PROPERTIES TIMEOUT 900)
+set_tests_properties(program_test_1 PROPERTIES TIMEOUT 1200)
