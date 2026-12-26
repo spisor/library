@@ -28,7 +28,7 @@
  */
 
 #define OPENED_CODE 5
-#define LONGEST_WAIT_MILLISECONDS 60000
+#define LONGEST_WAIT_MILLISECONDS 240000
 
 static void signal_path(char *path, size_t size, const char *name) {
     const char *signals = getenv("FAKE_APPLICATION_SIGNALS");

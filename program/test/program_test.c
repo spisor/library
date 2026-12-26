@@ -5,6 +5,7 @@
 #include "boot_stub.h"
 #include "recorded_hints.h"
 #include "run_records.h"
+#include "runnable.h"
 
 /**
  * @file
@@ -24,8 +25,8 @@
 #define NIB_ID "nib-loader"
 #define STOPPED 70
 #define KILLED 9
-#define WAIT_MILLISECONDS 30000
-#define INSTALL_MILLISECONDS 120000
+/** Long enough for a program that finishes an install, which takes 20 seconds under the sanitizers. */
+#define WAIT_MILLISECONDS 120000
 
 static char *declaration_text(const char *path) {
     size_t length = 0;
@@ -56,11 +57,22 @@ static void make_home(const host_world *world, const char *id) {
     spisor_memory_release(home);
 }
 
+/** Lists the host of the language every plugin here is in, with a program that runs. */
+static void list_layer_program(install_base *base) {
+    static const char *const HOST = "{\"entry\": \"program" EXECUTABLE_ENDING "\", \"runtime\": \"native\"}";
+    list_language_host(base, "fixture-one", "native", "1.0.0", HOST);
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(listed_version(base, "fixture-one-host", "1.0.0"), "files");
+    cJSON_AddItemToObject(files, "program" EXECUTABLE_ENDING,
+                          served_copy(base, "fixture-one-host", "1.0.0", "program" EXECUTABLE_ENDING,
+                                      LAYER_FIXTURE_PATH));
+}
+
 static void start_program_world(host_world *world, const char *label, const char *program) {
     start_world_at(world, "program", label);
     expect_scratch_places(world);
     make_home(world, QUILL_ID);
     list_native_world(&world->base);
+    list_layer_program(&world->base);
     list_built_library(&world->base, "runtime", "1.0.0", RUNTIME_DECLARATION_PATH, RUNTIME_PATH, RUNTIME_BINARY_NAME);
     list_built_library(&world->base, QUILL_PAGES, "1.0.0", PAGES_DECLARATION_PATH, PAGES_PATH, PAGES_NAME);
     list_plugin(&world->base, QUILL_FRONT_DOOR, "1.0.0", "fixture-one");
@@ -79,7 +91,7 @@ static void expect_install_under(host_world *world, cJSON *environment, int code
     prepare_program(&run, world->streams, streams);
     cJSON *list = strings_of(arguments);
     program_start(&run, SPISOR_HOST_PATH, list, environment, world->base.root, 1);
-    int answered = program_finish(&run, INSTALL_MILLISECONDS);
+    int answered = program_finish(&run, WAIT_MILLISECONDS);
     if (answered != code || (said != NULL && strstr(run.out, said) == NULL && strstr(run.err, said) == NULL)) {
         fprintf(stderr, "%s: install answered %d, expected %d and \"%s\":\n%s\n%s\n", label, answered, code,
                 said == NULL ? "" : said, run.out, run.err);
@@ -104,9 +116,11 @@ static char *program_path(const host_world *world, const char *version) {
     return path;
 }
 
+/** Starts version as the starter does, which makes it runnable first where the install was stopped before that. */
 static void start_program(host_world *world, program *run, const char *version, const char *word) {
     const char *arguments[] = {word, NULL};
     char *path = program_path(world, version);
+    runtime_make_runnable(path);
     world_start(world, run, path, arguments, NULL, 1);
     spisor_memory_release(path);
 }
@@ -393,8 +407,7 @@ static void one_killed_hard_leaves_nothing_that_counts(void) {
     expect_signal(&world, "open.opened");
     CHECK(count_live_runs(&world) == 1);
     kill_child(&run.child);
-    program_finish(&run, WAIT_MILLISECONDS);
-    program_free(&run);
+    release_child(&run.child);
     CHECK(count_live_runs(&world) == 0);
     finish_world(&world);
 }
@@ -432,21 +445,15 @@ static void what_an_install_did_not_come_to_is_done_at_the_next_start(void) {
     finish_world(&world);
 }
 
-/** Lists QUILL_PLUGIN with two actions, and its language's host as one that runs them. */
+/** Lists QUILL_PLUGIN with actions. */
 static void list_acting_plugin(install_base *base) {
     static const char *const MANIFEST =
         "{\"id\": \"" QUILL_PLUGIN "\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", \"actions\": {"
         "\"render\": {\"label\": \"Render\", \"inputs\": {\"name\": {\"label\": \"Name\", \"type\": \"text\"}}}, "
         "\"sign-in\": {\"label\": \"Sign in\", \"inputs\": {\"key\": {\"label\": \"Key\", \"type\": \"secret\"}}}, "
         "\"exit-5\": {\"label\": \"Fail\"}}}";
-    static const char *const HOST = "{\"entry\": \"program" EXECUTABLE_ENDING "\", \"runtime\": \"native\"}";
     list_file(base, catalog_item(base, QUILL_PLUGIN, "plugin", "fixture-one", "1.0.0"), QUILL_PLUGIN, "1.0.0",
               "plugin.json", MANIFEST, 0);
-    list_language_host(base, "fixture-one", "native", "1.0.0", HOST);
-    cJSON *files = cJSON_GetObjectItemCaseSensitive(listed_version(base, "fixture-one-host", "1.0.0"), "files");
-    cJSON_AddItemToObject(files, "program" EXECUTABLE_ENDING,
-                          served_copy(base, "fixture-one-host", "1.0.0", "program" EXECUTABLE_ENDING,
-                                      LAYER_FIXTURE_PATH));
     write_catalog(base);
 }
 
@@ -537,8 +544,7 @@ static void kill_install_at(host_world *world, const char *id, const char *step)
     start_install(world, &run, "--host", QUILL_ID);
     expect_signal(world, held);
     kill_child(&run.child);
-    program_finish(&run, WAIT_MILLISECONDS);
-    program_free(&run);
+    release_child(&run.child);
     signal_step(world, id, step, "die");
     signal_step(world, id, step, "go");
     expect_no_live_run(world, step);
@@ -927,7 +933,7 @@ static void break_settings_after_the_look(host_world *world, program *adding, co
 }
 
 static void expect_refused(program *adding, const char *said, const char *label) {
-    CHECK(program_finish(adding, INSTALL_MILLISECONDS) == 1);
+    CHECK(program_finish(adding, WAIT_MILLISECONDS) == 1);
     expect_contains(adding->out, SETTINGS_FIX, label);
     expect_contains(adding->out, said, label);
     program_free(adding);
@@ -1050,7 +1056,7 @@ static void one_that_is_not_taken_back_completely_is_said_so(void) {
     expect_signal(&world, QUILL_ID ".settled.held");
     set_unknown_change(&world, 1);
     signal_step(&world, QUILL_ID, "settled", "go");
-    CHECK(program_finish(&adding, INSTALL_MILLISECONDS) == 1);
+    CHECK(program_finish(&adding, WAIT_MILLISECONDS) == 1);
     expect_contains(adding.out, "; Quill could not be taken back completely: ", "that not all is undone, and why");
     expect_contains(adding.out, SETTINGS_FIX, "the fix still names the file");
     program_free(&adding);
@@ -1072,41 +1078,30 @@ static void a_registration_nobody_can_read_is_said_to_stay(void) {
     expect_signal(&world, QUILL_ID ".registered.held");
     write_in(world.base.state, "hosts/" QUILL_ID ".json", "{\"id\": ");
     signal_step(&world, QUILL_ID, "registered", "go");
-    CHECK(program_finish(&adding, INSTALL_MILLISECONDS) == 1);
+    CHECK(program_finish(&adding, WAIT_MILLISECONDS) == 1);
     expect_contains(adding.out, "; what was registered of Quill stays, since its registration cannot be read",
                     "that it stays, and why");
     program_free(&adding);
     finish_world(&world);
 }
 
-static void set_writable(const char *path, int is_writable) {
 #if defined(_WIN32)
-    CHECK(SetFileAttributesA(path, is_writable ? FILE_ATTRIBUTE_NORMAL : FILE_ATTRIBUTE_READONLY));
-#else
-    char folder[4096];
-    snprintf(folder, sizeof folder, "%s", path);
-    *strrchr(folder, '/') = '\0';
-    CHECK(chmod(folder, is_writable ? 0755 : 0555) == 0);
-#endif
-}
-
+/** Only on Windows, since elsewhere replacing a file asks for no right to the file itself. */
 static void a_file_that_is_only_held_from_writing_is_never_to_be_moved_away(void) {
     host_world world;
     start_program_world(&world, "held", QUILL_LOADER_PATH);
     write_in(world.signals, "quill.settings", "");
     write_in(world.base.user, SETTINGS, "{}");
     char *settings = runtime_joined(world.base.user, SETTINGS);
-    char *root = runtime_joined(world.base.user, QUILL_ID "/spisor");
-    CHECK(spisor_make_directories(root) == SPISOR_OK);
-    set_writable(settings, 0);
+    CHECK(SetFileAttributesA(settings, FILE_ATTRIBUTE_READONLY));
     expect_install(&world, 1, "settings.json can be written, then try again", "the fix leaves the file where it is");
-    set_writable(settings, 1);
+    CHECK(SetFileAttributesA(settings, FILE_ATTRIBUTE_NORMAL));
     expect_settings(&world, "{}");
     expect_install(&world, 0, NULL, "once it can be written");
-    spisor_memory_release(root);
     spisor_memory_release(settings);
     finish_world(&world);
 }
+#endif
 
 typedef struct program_case {
     const char *name;
@@ -1116,6 +1111,14 @@ typedef struct program_case {
 #define CASE(name) {#name, name}
 
 /** Proves every case, or the one the first argument names. */
+/** Whether asked is the name of the case at index, or a part of all cases that holds it, as "2/4". */
+static int is_asked_for(const char *asked, const char *name, size_t index) {
+    unsigned part = 0;
+    unsigned parts = 0;
+    return strcmp(asked, name) == 0 ||
+           (sscanf(asked, "%u/%u", &part, &parts) == 2 && parts > 0 && index % parts + 1 == part);
+}
+
 int main(int count, char **arguments) {
     static const program_case CASES[] = {
         CASE(an_install_has_it_register_itself_and_its_command_starts_it),
@@ -1145,7 +1148,9 @@ int main(int count, char **arguments) {
         CASE(a_refused_install_takes_nothing_from_a_program_that_runs),
         CASE(one_that_is_not_taken_back_completely_is_said_so),
         CASE(a_registration_nobody_can_read_is_said_to_stay),
+#if defined(_WIN32)
         CASE(a_file_that_is_only_held_from_writing_is_never_to_be_moved_away),
+#endif
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
         CASE(what_the_program_left_of_an_entry_is_told_by_it),
         CASE(an_entry_is_told_the_files_of_the_cache_it_runs),
@@ -1154,7 +1159,7 @@ int main(int count, char **arguments) {
         CASE(what_an_install_did_not_come_to_is_done_at_the_next_start),
     };
     for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
-        if (count < 2 || strcmp(arguments[1], CASES[index].name) == 0) {
+        if (count < 2 || is_asked_for(arguments[1], CASES[index].name, index)) {
             CASES[index].prove();
         }
     }
