@@ -25,10 +25,6 @@ void cli_take_stops(void) {
 void cli_outlive_readers(void) {
 }
 
-void cli_ask_to_stop(void) {
-    InterlockedExchange(&asked, 1);
-}
-
 int cli_stop_code(void) {
     return asked == 0 ? 0 : STOPPED_EXIT_CODE;
 }
