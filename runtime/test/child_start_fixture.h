@@ -212,12 +212,12 @@ static size_t results_left(void) {
     return count;
 }
 
-static const runtime_processes_definition *processes(void) {
+static inline const runtime_processes_definition *processes(void) {
     return (const runtime_processes_definition *)runtime_processes_definition_of();
 }
 
 /** A run_action argument for plugin-stub's `action` with an empty input, in the world's places and environment. */
-static runtime_processes_run_action_argument action_argument(const char *action) {
+static inline runtime_processes_run_action_argument action_argument(const char *action) {
     runtime_processes_run_action_argument argument = SPISOR_INIT(runtime_processes_run_action_argument);
     argument.cache = places_cache;
     argument.state = places_state;
