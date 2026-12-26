@@ -12,6 +12,7 @@
 #include "cache_store.h"
 #include "install_run.h"
 #include "prepared_undo.h"
+#include "sha256_file.h"
 #include "spisor/file.h"
 #include "stopping.h"
 
@@ -79,6 +80,17 @@ static int is_whole(const runtime_cache_plan *plan, const char *id, const char *
     return 1;
 }
 
+/** Whether status says that the marker was written; 0 with *refusal set, or with it NULL when memory runs out. */
+static int is_marked(spisor_status status, const char *directory, const char *id, const char *version,
+                     cJSON **refusal) {
+    if (status == SPISOR_REFUSED) {
+        const char *parts[7] = {"file " RUNTIME_INSTALL_MARKER " of ", id, "@", version, ": the completion marker in ",
+                                directory, " could not be written"};
+        *refusal = spisor_refusal_json(parts, 7, UNWRITABLE_FIX);
+    }
+    return status == SPISOR_OK;
+}
+
 /**
  * @implNote Written only after every file is stored and verified, so a refusal midway leaves no runnable
  * version. The version directory is made here only for a version of no files: storing a file made it
@@ -98,13 +110,42 @@ static int mark_complete(const runtime_cache_plan *plan, const char *id, const c
     if (status == SPISOR_OK) {
         status = runtime_cache_write_marker(plan->directory, record->hashes, record->sizes);
     }
-    if (status != SPISOR_REFUSED) {
-        return status == SPISOR_OK;
+    return is_marked(status, plan->directory, id, version, refusal);
+}
+
+/** Whether the file key in directory has the hash and size recorded; SPISOR_REFUSED when not, or SPISOR_OUT_OF_MEMORY. */
+static spisor_status is_as_recorded(const char *directory, const cJSON *hash, const cJSON *sizes) {
+    const char *name = hash->string;
+    const cJSON *recorded = cJSON_GetObjectItemCaseSensitive(sizes, name);
+    char actual[DOWNLOAD_SHA256_HEX_SIZE];
+    uint64_t size = 0;
+    char *file = runtime_cache_resolve(directory, &name, 1);
+    spisor_status status = file == NULL ? SPISOR_OUT_OF_MEMORY : runtime_sha256_file_sized(file, actual, &size);
+    spisor_memory_release(file);
+    if (status != SPISOR_OK) {
+        return status;
     }
-    const char *parts[7] = {"file " RUNTIME_INSTALL_MARKER " of ", id, "@", version, ": the completion marker in ",
-                            plan->directory, " could not be written"};
-    *refusal = spisor_refusal_json(parts, 7, UNWRITABLE_FIX);
-    return 0;
+    return strcmp(actual, hash->valuestring) == 0 && cJSON_IsNumber(recorded) && (double)size == recorded->valuedouble
+               ? SPISOR_OK
+               : SPISOR_REFUSED;
+}
+
+int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, cJSON **refusal) {
+    const cJSON *hash;
+    *refusal = NULL;
+    cJSON_ArrayForEach(hash, stored->hashes) {
+        spisor_status status = is_as_recorded(stored->directory, hash, stored->sizes);
+        const char *parts[6] = {"file ", hash->string, " of ", stored->id, "@", stored->version};
+        if (status != SPISOR_OK) {
+            char *file = status == SPISOR_REFUSED ? spisor_joined_text(parts, 6) : NULL;
+            const char *said[2] = {file, " is gone or changed since it was fetched"};
+            *refusal = file == NULL ? NULL : spisor_refusal_json(said, 2, GONE_FIX);
+            spisor_memory_release(file);
+            return 0;
+        }
+    }
+    return is_marked(runtime_cache_write_marker(stored->directory, stored->hashes, stored->sizes), stored->directory,
+                     stored->id, stored->version, refusal);
 }
 
 static cJSON *answer_of(const runtime_cache_plan *plan, const char *id, const char *version, install_record *record) {
@@ -182,43 +223,38 @@ int runtime_cache_is_as_installed(const char *cache, const char *id, const cJSON
     return same;
 }
 
-/** Removes the file at destination, then the folders this leaves empty. */
-static void take_file_back(const char *cache, const char *destination) {
+/** Removes the folder file stands in, and those above it, as far as they are empty. */
+static void drop_empty_folders_of(const char *cache, const char *file) {
     static const char *const above[] = {".."};
-    char *folder = runtime_cache_resolve(destination, above, 1);
-    spisor_remove_file_in_place(destination);
+    char *folder = runtime_cache_resolve(file, above, 1);
     if (folder != NULL) {
         runtime_cache_remove_empty_folders(cache, folder);
     }
     spisor_memory_release(folder);
 }
 
-static int has_text(const cJSON *texts, const char *text) {
-    const cJSON *item;
-    cJSON_ArrayForEach(item, texts) {
-        if (strcmp(item->valuestring, text) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/**
- * Removes what a stopped install fetched of a version nothing completed before.
- *
- * @implNote A version with a marker keeps them: they only mended it, and something may run it. A file that was not reached
- * is asked for too, since the folder of the one the stop fell on is there without it.
- */
-static void take_back(const char *cache, const runtime_cache_installation *installation) {
-    const runtime_cache_plan *plan = &installation->plan;
-    if (runtime_cache_has_marker(plan->directory) != RUNTIME_CACHE_NOT_PRESENT) {
+void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched) {
+    const cJSON *key;
+    if (runtime_cache_has_marker(directory) != RUNTIME_CACHE_NOT_PRESENT) {
         return;
     }
-    for (size_t index = 0; index < plan->count; index++) {
-        const runtime_cache_placement *placement = &plan->placements[index];
-        if (!has_text(installation->record.cached, placement->key)) {
-            take_file_back(cache, placement->destination);
+    cJSON_ArrayForEach(key, fetched) {
+        const char *name = key->valuestring;
+        char *file = runtime_cache_resolve(directory, &name, 1);
+        if (file != NULL) {
+            spisor_remove_file_in_place(file);
+            drop_empty_folders_of(cache, file);
         }
+        spisor_memory_release(file);
+    }
+}
+
+/** Removes what a stopped install fetched, and the folder made for the file the stop fell on. */
+static void take_back_stopped(const char *cache, const runtime_cache_installation *installation) {
+    const runtime_cache_plan *plan = &installation->plan;
+    runtime_cache_take_back(cache, plan->directory, installation->record.fetched);
+    for (size_t index = 0; index < plan->count; index++) {
+        drop_empty_folders_of(cache, plan->placements[index].destination);
     }
 }
 
@@ -251,7 +287,7 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
     int is_stored = is_plan_as_installed(&installation->plan, id, version, refusal) &&
                     store_planned(installation, stop, refusal);
     if (!is_stored && runtime_is_stopped(stop)) {
-        take_back(cache, installation);
+        take_back_stopped(cache, installation);
     }
     if (!is_stored) {
         runtime_cache_free_installation(installation);
@@ -262,6 +298,14 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
 
 const cJSON *runtime_cache_installation_answer(const runtime_cache_installation *installation) {
     return installation->answer;
+}
+
+const cJSON *runtime_cache_installation_hashes(const runtime_cache_installation *installation) {
+    return installation->record.hashes;
+}
+
+const cJSON *runtime_cache_installation_sizes(const runtime_cache_installation *installation) {
+    return installation->record.sizes;
 }
 
 int runtime_cache_mark_installation(const runtime_cache_installation *installation, cJSON **refusal) {
