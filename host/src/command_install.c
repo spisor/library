@@ -20,8 +20,10 @@
 #include "install_warning_report.h"
 #include "taken_commands.h"
 #include "cli/terminal_question.h"
+#include "spisor/file.h"
 
 #define CHOICE_REFUSAL_PREFIX "the choice"
+#define ABSENT_INDEX_FIX "check the path --catalog names, then install again"
 #define UNAVAILABLE_FIX "see each item's fix under unavailable above, then install again"
 
 static int is_url_scheme_character(char character) {
@@ -66,6 +68,21 @@ static cJSON *sources_of(const char *catalog, int *misused) {
         return NULL;
     }
     return sources;
+}
+
+/**
+ * Whether the local index sources names is to be refused before anything is written, *refusal then the refusal, NULL
+ * when memory runs out.
+ *
+ * @implNote The install itself goes on from what a gone index listed last, which is right for a recorded source and
+ * wrong for one the user names.
+ */
+static int is_absent_index(const cJSON *sources, cJSON **refusal) {
+    const char *path = host_text(cJSON_GetArrayItem(sources, 0), "path");
+    spisor_file_presence presence = path == NULL ? SPISOR_FILE_PRESENT : spisor_probe_file(path);
+    const char *parts[2] = {path, " is not there, so nothing was installed"};
+    *refusal = presence == SPISOR_FILE_MISSING ? cli_refusal(parts, 2, ABSENT_INDEX_FIX) : NULL;
+    return presence == SPISOR_FILE_MISSING || presence == SPISOR_FILE_OUT_OF_MEMORY;
 }
 
 /** The --application id=method flags as {id: method}; NULL with *problem set when one is not that shape or repeats. */
@@ -240,6 +257,7 @@ static int installs_from_catalog(const cli_option *options) {
     const char *catalog = cli_last_value(&options[OPTION_CATALOG]);
     char *problem = NULL;
     int misused = 0;
+    cJSON *absent_index = NULL;
     cJSON *sources = catalog == NULL ? NULL : sources_of(catalog, &misused);
     asked_install asked = {sources, options[OPTION_PLUGIN].values,
                            sources == NULL ? NULL : choices_of(options[OPTION_APPLICATION].values, &problem),
@@ -247,6 +265,8 @@ static int installs_from_catalog(const cli_option *options) {
     int code = CLI_EXIT_DONE;
     if (catalog == NULL) {
         code = cli_misuse("--catalog <path or url> is required");
+    } else if (is_absent_index(sources, &absent_index)) {
+        code = cli_refuse(absent_index);
     } else if (misused) {
         const char *parts[3] = {"--catalog ", catalog, " is neither an https url nor a local path"};
         problem = spisor_joined_text(parts, 3);
