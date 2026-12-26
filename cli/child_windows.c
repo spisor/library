@@ -84,13 +84,9 @@ static cJSON *start_refusal(const char *executable, DWORD error) {
     return cli_start_refusal(executable, reason);
 }
 
-/** Waits for process to exit, ticking watch meanwhile; 1 with its exit code, 0 with *error when the wait failed. */
-static int wait_for(HANDLE process, const cli_child_watch *watch, int *exit_code, DWORD *error) {
-    DWORD interval = watch != NULL && watch->tick != NULL ? watch->interval_milliseconds : INFINITE;
-    DWORD waited = WAIT_TIMEOUT;
-    while ((waited = WaitForSingleObject(process, interval)) == WAIT_TIMEOUT) {
-        watch->tick(watch->context);
-    }
+/** Waits for process to exit; 1 with its exit code, 0 with *error when the wait failed. */
+static int wait_for(HANDLE process, int *exit_code, DWORD *error) {
+    DWORD waited = WaitForSingleObject(process, INFINITE);
     DWORD code = 0;
     if (waited != WAIT_OBJECT_0 || !GetExitCodeProcess(process, &code)) {
         *error = waited == WAIT_OBJECT_0 ? GetLastError() : waited;
@@ -133,7 +129,7 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
         }
         DWORD wait_error = ERROR_SUCCESS;
         *exit_code = 0;
-        if (!wait_for(information.hProcess, watch, exit_code, &wait_error)) {
+        if (!wait_for(information.hProcess, exit_code, &wait_error)) {
             *refusal = wait_refusal(executable, wait_error);
             created = 0;
         }
@@ -170,10 +166,10 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
     return run_child(executable, arguments, environment, input, watch, console_flags(), exit_code, refusal);
 }
 
-cJSON *cli_replace_process(const char *executable, const cJSON *arguments, const cli_child_watch *watch) {
+cJSON *cli_replace_process(const char *executable, const cJSON *arguments) {
     cJSON *refusal = NULL;
     int code = 1;
-    if (run_child(executable, arguments, NULL, NULL, watch, console_flags(), &code, &refusal)) {
+    if (run_child(executable, arguments, NULL, NULL, NULL, console_flags(), &code, &refusal)) {
         exit(code);
     }
     return refusal;

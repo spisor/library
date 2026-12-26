@@ -83,65 +83,6 @@ spisor_lock *host_lock_session(launch_session *session, double deadline, cJSON *
     return NULL;
 }
 
-static host_context context;
-
-/** A run whose record was just stamped and then taken away, so a file at it says that it was stamped again. */
-static void start_run(own_run *run) {
-    const runtime_processes_definition *processes = runtime_processes_definition_of();
-    runtime_item_version ran = {"spisor-host", "1.0.0"};
-    runtime_processes_record_argument argument = SPISOR_INIT(runtime_processes_record_argument);
-    runtime_processes_record_answer answer = SPISOR_INIT(runtime_processes_record_answer);
-    static char record[1024];
-    static char version[] = "1.0.0";
-    context.state = SCRATCH_PATH;
-    argument.state = context.state;
-    argument.host_id = "spisor-host";
-    argument.run = &ran;
-    argument.run_count = 1;
-    CHECK(processes->record_run(processes->context, &argument, &answer, NULL) == SPISOR_OK);
-    snprintf(record, sizeof record, "%s", answer.record);
-    processes->release_record_answer(processes->context, &answer);
-    *run = (own_run){&context, NULL, "spisor-host", version, record, 0};
-    host_stamp_own_run(run);
-    CHECK(remove(record) == 0);
-}
-
-static int is_stamped_when_due(own_run *run) {
-    host_stamp_own_run_when_due(run);
-    int is_stamped = spisor_probe_file(run->record) == SPISOR_FILE_PRESENT;
-    (void)remove(run->record);
-    return is_stamped;
-}
-
-static void a_run_is_stamped_every_interval(void) {
-    own_run run;
-    start_run(&run);
-    pass(HOST_OWN_RUN_INTERVAL_MILLISECONDS - 1);
-    CHECK(!is_stamped_when_due(&run));
-    pass(1);
-    CHECK(is_stamped_when_due(&run));
-    pass(MOMENT_MILLISECONDS);
-    CHECK(!is_stamped_when_due(&run));
-}
-
-static void a_run_is_stamped_as_soon_as_the_machine_wakes(void) {
-    own_run run;
-    start_run(&run);
-    pass(MOMENT_MILLISECONDS);
-    sleep_for(NIGHT_MILLISECONDS);
-    CHECK(is_stamped_when_due(&run));
-}
-
-static void a_run_is_stamped_as_soon_as_the_clock_was_set_back(void) {
-    own_run run;
-    start_run(&run);
-    pass(MOMENT_MILLISECONDS);
-    wall -= NIGHT_MILLISECONDS;
-    CHECK(is_stamped_when_due(&run));
-    pass(MOMENT_MILLISECONDS);
-    CHECK(!is_stamped_when_due(&run));
-}
-
 static runtime_layer_look starting_since(double since) {
     return (runtime_layer_look){LAYER_STARTING, 4711, NULL, 12, since, 0, 0};
 }
