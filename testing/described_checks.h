@@ -8,13 +8,13 @@
  *
  * Each check calls only an operation that answers a status and takes a size-prefixed struct other than its refusal,
  * once per change it makes to that struct among otherwise empty parameters: every size-prefixed struct its full
- * `size` and zero beyond it, a scalar, text, handle or definition answer a zeroed slot, a handle, text, texts, bytes,
- * array, value or unsized struct input NULL with its count 0, a scalar input its default, and an empty refusal. Each
+ * `size` and zero beyond it, a scalar, text, handle or definition answer a zeroed slot, a handle, definition, text, texts,
+ * bytes, array, value or unsized struct input NULL with its count 0, a scalar input its default, and an empty refusal. Each
  * call must answer MALFORMED with a refusal whose `detail` names what was changed, and leave every answer byte as it
  * was. An operation taking no refusal has no detail to name the change in, so every other input it takes is passed a
  * valid value instead of NULL, a text "x", one byte 'x', one text "x" and one zeroed element of an array or behind a
  * pointer, a value node an empty RECORD, its count 1, and it must answer MALFORMED with every answer untouched; one
- * also taking a handle input is a failure, since a handle has no valid value to pass.
+ * also taking a handle or definition input is a failure, since neither has a valid value to pass.
  *
  * A scalar input's default is the first value its enum lists that is not 0, as the standard keeps 0 for none, or 0
  * when the enum lists no other; any other scalar is passed 0, as a count of nothing, no flag or zero.

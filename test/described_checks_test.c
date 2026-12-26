@@ -495,6 +495,11 @@ static const weivel_standard_described_parameter use_handle_parameters[] = {
     CONTEXT_PARAMETER, HANDLE_PARAMETER(INPUT), ANSWER_PARAMETER("probe_answer", "release_answer"),
     REFUSAL_PARAMETER};
 
+static const weivel_standard_described_parameter use_definition_parameters[] = {
+    CONTEXT_PARAMETER,
+    PARAMETER("handle", WEIVEL_STANDARD_DESCRIBED_DEFINITION, WEIVEL_STANDARD_DESCRIBED_INPUT, "probe_other", NULL),
+    ANSWER_PARAMETER("probe_answer", "release_answer"), REFUSAL_PARAMETER};
+
 static const weivel_standard_described_parameter open_parameters[] = {
     CONTEXT_PARAMETER,
     PARAMETER("argument", WEIVEL_STANDARD_DESCRIBED_POINTER, WEIVEL_STANDARD_DESCRIBED_INPUT, "probe_argument", NULL),
@@ -616,6 +621,10 @@ static const weivel_standard_described_operation nested_operations[] = {
 static const weivel_standard_described_operation handle_input_operations[] = {
     STATUS_OPERATION(use_handle), RELEASE_OPERATION(release_answer), RELEASE_OPERATION(release_handle),
     RELEASE_OPERATION(release_refusal)};
+
+static const weivel_standard_described_operation definition_input_operations[] = {
+    OPERATION(use_handle, WEIVEL_STANDARD_DESCRIBED_STATUS, use_definition_parameters),
+    RELEASE_OPERATION(release_answer), RELEASE_OPERATION(release_refusal)};
 
 static const weivel_standard_described_operation handle_answer_operations[] = {
     STATUS_OPERATION(open), RELEASE_OPERATION(release_handle), RELEASE_OPERATION(release_refusal)};
@@ -743,6 +752,15 @@ static void a_handle_input_is_passed_null(void) {
     handle_seen = &the_handle;
     tally = run(&description, spisor_check_short_shapes, PROBE_KEEPS_THE_RULES);
     CHECK(passes_the_standards_check(&description));
+    CHECK(tally.calls == 1 && tally.failures == 0);
+    CHECK(handle_calls == 1 && handle_seen == NULL);
+}
+
+static void a_definition_input_is_passed_null(void) {
+    weivel_standard_description description = SCENARIO(definition_input_operations);
+    handle_calls = 0;
+    handle_seen = &the_handle;
+    spisor_check_tally tally = run(&description, spisor_check_short_shapes, PROBE_KEEPS_THE_RULES);
     CHECK(tally.calls == 1 && tally.failures == 0);
     CHECK(handle_calls == 1 && handle_seen == NULL);
 }
@@ -897,6 +915,7 @@ int main(void) {
     a_count_inside_a_struct_held_by_value_is_checked();
     a_struct_held_by_value_has_its_own_size_set_in_full();
     a_handle_input_is_passed_null();
+    a_definition_input_is_passed_null();
     a_handle_answer_written_while_refusing_fails();
     a_struct_whose_first_shape_is_its_size_alone_is_shortened();
     an_operation_taking_more_parameters_than_a_call_passes_is_a_failure();
