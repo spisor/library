@@ -125,6 +125,8 @@ function(spisor_add_host_proof)
         ${spisor_library_SOURCE_DIR}/runtime/test/known_process.c $<TARGET_OBJECTS:host_objects> ${runtime_objects})
     if(WIN32)
         target_link_libraries(${PROOF_NAME} PRIVATE Ws2_32)
+    else()
+        target_sources(${PROOF_NAME} PRIVATE ${spisor_library_SOURCE_DIR}/host/test/spawned_program.c)
     endif()
     target_include_directories(${PROOF_NAME} PRIVATE ${spisor_library_SOURCE_DIR}/host/test
         ${spisor_library_SOURCE_DIR}/test ${spisor_library_SOURCE_DIR}/runtime/test ${download_SOURCE_DIR}/src)

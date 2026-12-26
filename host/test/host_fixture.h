@@ -27,6 +27,7 @@
 #include <sys/wait.h>
 
 #include "ended_by_signal.h"
+#include "spawned_program.h"
 #define EXECUTABLE_ENDING ""
 #endif
 
@@ -197,28 +198,18 @@ static inline void program_start(program *run, const char *executable, const cJS
         variables[index] = spisor_memory_allocate(strlen(entry->string) + strlen(entry->valuestring) + 2);
         sprintf(variables[index++], "%s=%s", entry->string, entry->valuestring);
     }
-    pid_t pid = fork();
-    if (pid == 0) {
-        setsid();
-        int input = open(run->in_path[0] == 0 ? "/dev/null" : run->in_path, O_RDONLY);
-        int output = open(run->out_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        int error = open(run->err_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        dup2(input, 0);
-        dup2(output, 1);
-        dup2(error, 2);
-        if (chdir(directory) != 0) {
-            _exit(126);
-        }
-        execve(executable, values, variables);
-        _exit(127);
+    const spawned_program spawned = {values, variables, directory, run->in_path[0] == 0 ? "/dev/null" : run->in_path,
+                                     run->out_path, run->err_path};
+    run->child.pid = spawn_program(&spawned);
+    run->started = runtime_now_milliseconds();
+    if (run->child.pid == 0) {
+        fprintf(stderr, "could not start %s: %s\n", executable, strerror(errno));
     }
     for (index = 0; index < variables_count; index++) {
         spisor_memory_release(variables[index]);
     }
     spisor_memory_release(variables);
     spisor_memory_release(values);
-    run->child.pid = pid > 0 ? (long)pid : 0;
-    run->started = runtime_now_milliseconds();
 }
 
 static inline int program_wait(program *run, unsigned milliseconds) {
@@ -256,7 +247,9 @@ static inline char *read_text_file(const char *path) {
 /** Waits for run to exit, killing it after milliseconds, and reads what it wrote; its exit code, -1 when killed. */
 static inline int program_finish(program *run, unsigned milliseconds) {
     if (!program_wait(run, milliseconds)) {
-        fprintf(stderr, "a program did not exit within %u ms and was killed\n", milliseconds);
+        if (run->child.pid != 0) {
+            fprintf(stderr, "a program did not exit within %u ms and was killed\n", milliseconds);
+        }
         kill_child(&run->child);
         run->exit_code = -1;
     }
