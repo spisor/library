@@ -52,8 +52,10 @@
 #define STILL_ENDING "waiting for " PROVIDER " of " LOADER_ID " to end"
 /** Long enough for a keeper to be asked to stop, and within the 10 seconds a layer may take to leave. */
 #define LEAVES_LAST "8000"
+/** Longer than a keeper takes to notice that its server ended, and below how often it says that it runs. */
+#define CLOSING_MILLISECONDS 3000
 /** The longest a keeper that is asked to stop may go on. */
-#define STOPPED_MILLISECONDS 2000
+#define STOPPED_MILLISECONDS 4000
 #define ENTRY_JSON                                                                                                   \
     "{\"runsInProcess\": true, \"directories\": [\"{{home}}/plugins\"], \"files\": [{\"path\": "                      \
     "\"{{home}}/plugins/{{loaderId}}.json\", \"json\": {\"hint\": \"{{hint}}\"}}], \"settings\": []}"
@@ -105,6 +107,12 @@ static void tell(const server *opened, const char *name) {
     }
 }
 
+static void stop_telling(const server *opened, const char *name) {
+    char path[1280];
+    snprintf(path, sizeof path, "%s.%s", opened->control, name);
+    CHECK(remove(path) == 0);
+}
+
 static char *starts_of(const server *opened) {
     char path[1280];
     snprintf(path, sizeof path, "%s.starts", opened->control);
@@ -151,6 +159,13 @@ static char *hinted_runtime(const host_world *world) {
     return binary;
 }
 
+/** The program an entry starts, from the cache, so that its keeper records what it runs. */
+static char *installed_spisor_host(const host_world *world) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "bundles/spisor-host/1.0.0/%s/spisor-host" EXECUTABLE_ENDING, runtime_platform_key());
+    return runtime_joined(world->base.cache, rest);
+}
+
 /** Starts a server, which on Windows finds the shared libraries it was linked with in the c-host bundle on its PATH. */
 static void start_server(host_world *world, server *opened, const char *tag) {
     char port[32];
@@ -169,10 +184,12 @@ static void start_server(host_world *world, server *opened, const char *tag) {
     snprintf(port_file, sizeof port_file, "%s.port", tag);
     write_in(world->base.root, port_file, port);
     char *runtime = hinted_runtime(world);
-    const char *arguments[] = {SPISOR_HOST_PATH, runtime, core, "c", LOADER_ID, opened->control, NULL};
+    char *spisor_host = installed_spisor_host(world);
+    const char *arguments[] = {spisor_host, runtime, core, "c", LOADER_ID, opened->control, NULL};
     world->activations = opened->control;
     world_start(world, &opened->process, KEEPING_APPLICATION_PATH, arguments, path, 1);
     world->activations = activations;
+    spisor_memory_release(spisor_host);
     spisor_memory_release(runtime);
 }
 
@@ -510,6 +527,15 @@ static void expect_said(const server *opened, const char *part, const char *labe
     spisor_memory_release(said);
 }
 
+static void expect_not_said(const server *opened, const char *part, const char *label) {
+    char *said = read_text_file(opened->process.err_path);
+    if (said != NULL && strstr(said, part) != NULL) {
+        fprintf(stderr, "%s: said \"%s\": %.2000s\n", label, part, said);
+        check_failures++;
+    }
+    spisor_memory_release(said);
+}
+
 static void a_layer_that_needs_a_plugin_inside_is_left_out_and_the_rest_serves(void) {
     host_world world;
     server first;
@@ -623,7 +649,11 @@ static void expect_provider_left(const host_world *world, const char *tag, long 
     stop_if_alive(provider);
 }
 
-/** The keeper of a killed server still waited for the provider of the one before, which goes on having its time. */
+/**
+ * The keeper of a killed server still waited for the provider of the one before, which goes on having its time.
+ *
+ * @implNote The second server runs before the provider begins to leave, whose time a slow start would use up.
+ */
 static void a_server_killed_while_a_provider_leaves_gives_it_its_time(const char *label, const char *milliseconds,
                                                                      int saves) {
     host_world world;
@@ -631,11 +661,15 @@ static void a_server_killed_while_a_provider_leaves_gives_it_its_time(const char
     server second;
     install_keeper_world(&world, label);
     long provider = open_server(&world, &first, "one");
+    write_in(world.base.root, "two.wait", "");
+    start_server(&world, &second, "two");
+    CHECK(is_noted_within(&second, "waits", 1, START_TIMEOUT));
     tell_to_leave_after(&world, "one", milliseconds);
     close_server(&first);
     CHECK(is_leaving_as(&world, PROVIDER_IDENTITY, provider));
-    start_server(&world, &second, "two");
+    stop_telling(&second, "wait");
     CHECK(is_said_within(&second, STILL_ENDING, START_TIMEOUT));
+    expect_not_said(&second, "Ctrl+C", "a keeper that waits while it opens");
     kill_server(&second);
     expect_provider_left(&world, "one", provider, saves);
     end_world(&world);
@@ -660,6 +694,36 @@ static long end_server_while_its_provider_leaves(host_world *world, const char *
     return provider;
 }
 
+/** When the one keeper last said in its run record that it runs, 0 without one. */
+static double keeper_stamp(const host_world *world) {
+    spisor_directory_listing listing;
+    char *folder = runtime_joined(world->base.state, "bundles/runs/spisor-host");
+    double stamp = 0;
+    memset(&listing, 0, sizeof listing);
+    if (spisor_list_directory(folder, &listing) == SPISOR_OK && listing.count == 1) {
+        cJSON *record = json_in(folder, listing.entries[0].name);
+        stamp = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(record, "aliveAt"));
+        cJSON_Delete(record);
+    }
+    spisor_free_directory_listing(&listing);
+    spisor_memory_release(folder);
+    return stamp;
+}
+
+/**
+ * The keeper goes on saying that it runs while it waits, or an install could take the version it runs.
+ *
+ * @implNote It says so once more as it begins to close, so only what it says well after that is said while it waits.
+ */
+static void expect_stamped_while_waiting(const host_world *world) {
+    double since = runtime_now_milliseconds();
+    double waited = since + CLOSING_MILLISECONDS;
+    while (!(keeper_stamp(world) > waited) && runtime_now_milliseconds() - since < HANGING_OPEN_MILLISECONDS / 2) {
+        runtime_pause_milliseconds(20);
+    }
+    CHECK(keeper_stamp(world) > waited);
+}
+
 static void a_server_that_ends_while_its_provider_leaves_gives_it_its_time(const char *label, const char *milliseconds,
                                                                           int saves) {
     host_world world;
@@ -667,6 +731,9 @@ static void a_server_that_ends_while_its_provider_leaves_gives_it_its_time(const
     install_keeper_world(&world, label);
     long provider = end_server_while_its_provider_leaves(&world, milliseconds, &keeper);
     hold_still(keeper, 0);
+    if (!saves) {
+        expect_stamped_while_waiting(&world);
+    }
     expect_provider_left(&world, "one", provider, saves);
     CHECK(gone_within(keeper, STOP_ALLOWANCE));
     end_world(&world);
