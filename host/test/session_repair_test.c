@@ -7,8 +7,11 @@
  */
 
 #include "session/session_world.h"
+#include "cache_folders.h"
 #include "cache_marker.h"
 #include "process_alive.h"
+#include "sha256_file.h"
+#include "record_head.h"
 #include "session_list.h"
 #include "spisor/lock.h"
 
@@ -64,13 +67,13 @@
 /** What a window says after a second of waiting for a layer that leaves. */
 #define STILL_ENDING "waiting for " PROVIDER " of " LOADER_ID " to end"
 #define SAID_WITHIN 5000
-#define BIG_FILE "big.bin"
-#define BIG_FILE_SIZE (512L * 1024 * 1024)
-/** Of the zeros it holds, so that it is no damage to repair. */
-#define BIG_FILE_HASH "9acca8e8c22201155389f65abbf6bc9723edc7384ead80503839f49dcc56d767"
+#define READ_FILE "read.bin"
+#define READ_FILE_SIZE (16L * 1024 * 1024)
+/** Not what the file has: the check would only find that once it had read it. */
+#define READ_FILE_HASH "0000000000000000000000000000000000000000000000000000000000000000"
 /** Long enough for a front door to begin its check for updates. */
 #define CHECKING_MILLISECONDS 1500
-/** Well below what reading the big file takes, and above how often a front door looks for its holders. */
+/** Above how often a front door looks for its holders. */
 #define ENDS_CHECKING_MILLISECONDS 4000
 /** Longer than a layer that leaves is given. */
 #define LONG_AWAY "12000"
@@ -1052,18 +1055,30 @@ static int a_hanging_provider_goes_with_the_last_window(const char *label, leavi
     return hangs;
 }
 
-/** Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once. */
-static int is_leaving_as(const host_world *world, const char *identity, long layer) {
+static int is_there(const host_world *world, const char *identity, const char *extension) {
     char name[256];
-    snprintf(name, sizeof name, "processes/%s.json", identity);
-    char *holders = runtime_joined(world->base.state, name);
+    snprintf(name, sizeof name, "processes/%s%s", identity, extension);
+    char *path = runtime_joined(world->base.state, name);
+    int there = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(path);
+    return there;
+}
+
+/**
+ * Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once.
+ *
+ * @implNote It does so under the lock of its holders. Stopped before it gave that up, it would have everybody wait until
+ * the lock is old.
+ */
+static int is_leaving_as(const host_world *world, const char *identity, long layer) {
     double since = runtime_now_milliseconds();
-    while (spisor_probe_file(holders) == SPISOR_FILE_PRESENT && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
-        runtime_pause_milliseconds(5);
+    int is_held = 1;
+    while (is_held && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        is_held = is_there(world, identity, RUNTIME_JSON_EXTENSION) ||
+                  is_there(world, identity, RUNTIME_HOLDERS_LOCK_EXTENSION);
+        runtime_pause_milliseconds(is_held ? 5 : 0);
     }
-    int is_leaving = spisor_probe_file(holders) == SPISOR_FILE_MISSING && is_met_running(layer);
-    spisor_memory_release(holders);
-    return is_leaving;
+    return !is_held && is_met_running(layer);
 }
 
 static int is_met_leaving(const host_world *world, long provider) {
@@ -1338,19 +1353,39 @@ static void two_layers_that_hang_while_they_leave_go_together(void) {
     end_world(&world);
 }
 
-/** Has the installed version of id hold one more file that takes long to read through. */
-static void install_big_file(const host_world *world, const char *id, const char *version) {
+/** Writes a file at path and answers how many milliseconds this machine takes to read it through. */
+static double write_read_file(const char *path) {
+    char hash[DOWNLOAD_SHA256_HEX_SIZE];
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL && fseek(file, READ_FILE_SIZE - 1, SEEK_SET) == 0 && fputc(0, file) == 0);
+    CHECK(file != NULL && fclose(file) == 0);
+    double since = runtime_now_milliseconds();
+    CHECK(spisor_sha256_file(path, hash) == SPISOR_OK);
+    return fmax(runtime_now_milliseconds() - since, 1);
+}
+
+/** Lists in recorded, a marker, the same file under as many names as it takes to read for milliseconds. */
+static void list_for(cJSON *recorded, double each, double milliseconds) {
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(recorded, "files");
+    cJSON *sizes = cJSON_GetObjectItemCaseSensitive(recorded, "sizes");
+    char name[4096] = READ_FILE;
+    for (double listed = 0; listed < milliseconds && strlen(name) + 3 < sizeof name; listed += each) {
+        cJSON_AddStringToObject(files, name, READ_FILE_HASH);
+        cJSON_AddNumberToObject(sizes, name, READ_FILE_SIZE);
+        memmove(name + 2, name, strlen(name) + 1);
+        memcpy(name, "./", 2);
+    }
+}
+
+/** Has the installed version of id take milliseconds to read through, whatever the machine. */
+static void install_slow_to_read(const host_world *world, const char *id, const char *version, double milliseconds) {
     char name[256];
     snprintf(name, sizeof name, "bundles/%s/%s", id, version);
     char *directory = runtime_joined(world->base.cache, name);
-    char *path = runtime_joined(directory, BIG_FILE);
+    char *path = runtime_joined(directory, READ_FILE);
     char *marker = runtime_joined(directory, RUNTIME_INSTALL_MARKER);
-    FILE *file = fopen(path, "wb");
-    CHECK(file != NULL && fseek(file, BIG_FILE_SIZE - 1, SEEK_SET) == 0 && fputc(0, file) == 0);
-    CHECK(file != NULL && fclose(file) == 0);
     cJSON *recorded = json_in(directory, RUNTIME_INSTALL_MARKER);
-    cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(recorded, "files"), BIG_FILE, BIG_FILE_HASH);
-    cJSON_AddNumberToObject(cJSON_GetObjectItemCaseSensitive(recorded, "sizes"), BIG_FILE, BIG_FILE_SIZE);
+    list_for(recorded, write_read_file(path), milliseconds);
     char *text = cJSON_Print(recorded);
     write_file(marker, text);
     cJSON_free(text);
@@ -1365,7 +1400,7 @@ static void a_front_door_that_checks_for_updates_ends_at_once(void) {
     host_world world;
     window only;
     install_session_world(&world, "ends-checking");
-    install_big_file(&world, LOADER_ID, "1.0.0");
+    install_slow_to_read(&world, LOADER_ID, "1.0.0", 3 * (CHECKING_MILLISECONDS + ENDS_CHECKING_MILLISECONDS));
     open_window(&world, &only, "one");
     long front = layer_pid(&world, LOADER_ID);
     runtime_pause_milliseconds(CHECKING_MILLISECONDS);
