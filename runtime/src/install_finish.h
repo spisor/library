@@ -45,9 +45,10 @@ int runtime_settle_done(const runtime_install_run *run, const cJSON *done, cJSON
 /**
  * Puts a missing starter back and finishes in scope the install the set in use keeps unfinished, asked by everything
  * that starts: 1 when nothing in scope was refused; 0 with *refusal the first thing refused, which the next start tries
- * again, or with it NULL when memory runs out.
+ * again, or with it NULL when memory runs out. *hosts, unless NULL, is the report's rows of the hosts it registered,
+ * freed by the caller, or NULL for none.
  */
 int runtime_finish_install(const cJSON *places, const cJSON *environment, runtime_finish_scope scope,
-                           cJSON **refusal);
+                           cJSON **hosts, cJSON **refusal);
 
 #endif

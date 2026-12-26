@@ -524,7 +524,7 @@ static spisor_status status_of(int is_done, cJSON *refusal) {
 
 static spisor_status finish_everything(const finish_request *request) {
     cJSON *refusal = NULL;
-    int is_done = runtime_finish_install(request->places, request->environment, RUNTIME_FINISH_EVERYTHING, &refusal);
+    int is_done = runtime_finish_install(request->places, request->environment, RUNTIME_FINISH_EVERYTHING, NULL, &refusal);
     return status_of(is_done, refusal);
 }
 
