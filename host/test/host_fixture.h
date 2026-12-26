@@ -25,6 +25,8 @@
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+
+#include "ended_by_signal.h"
 #define EXECUTABLE_ENDING ""
 #endif
 
@@ -45,6 +47,9 @@ typedef struct program {
     char err_path[1200];
     /** The file its standard input reads, the null device when empty. */
     char in_path[1200];
+    /** The state folder of its world, NULL for one of none. */
+    const char *state;
+    double started;
     int exit_code;
     char *out;
     char *err;
@@ -213,6 +218,7 @@ static inline void program_start(program *run, const char *executable, const cJS
     spisor_memory_release(variables);
     spisor_memory_release(values);
     run->child.pid = pid > 0 ? (long)pid : 0;
+    run->started = runtime_now_milliseconds();
 }
 
 static inline int program_wait(program *run, unsigned milliseconds) {
@@ -221,6 +227,7 @@ static inline int program_wait(program *run, unsigned milliseconds) {
         int status = 0;
         pid_t waited = run->child.pid <= 0 ? -1 : waitpid((pid_t)run->child.pid, &status, WNOHANG);
         if (waited == (pid_t)run->child.pid) {
+            tell_ended_by_signal(&(ended_program){run->child.pid, run->started, run->state, status});
             run->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
             run->child.pid = 0;
             return 1;
@@ -471,6 +478,7 @@ static inline void world_start_in(host_world *world, program *run, const char *e
     char label[32];
     snprintf(label, sizeof label, "run-%d", ++world->runs);
     prepare_program(run, world->streams, label);
+    run->state = world->base.state;
     cJSON *list = strings_of(arguments);
     cJSON *environment = world_environment_with_path(world, path == NULL ? world->bin : path);
     program_start(run, executable, list, environment, directory, detached);
@@ -489,6 +497,7 @@ static inline int world_run_reading(host_world *world, program *run, const char 
     char label[32];
     snprintf(label, sizeof label, "run-%d", ++world->runs);
     prepare_program(run, world->streams, label);
+    run->state = world->base.state;
     snprintf(run->in_path, sizeof run->in_path, "%s", input);
     cJSON *list = strings_of(arguments);
     cJSON *environment = world_environment_with_path(world, world->bin);

@@ -126,6 +126,9 @@ foreach(part shapes_0 shapes_1 shapes_2 endings stuck hung leaving last_moment l
     set_tests_properties(host_session_${part}_test PROPERTIES TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()
 
+if(NOT WIN32)
+    host_test(ended_by_signal_test)
+endif()
 host_test(c_plugin_http_test)
 host_test(contract_refusal_test)
 
