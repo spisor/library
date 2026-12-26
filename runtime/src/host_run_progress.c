@@ -455,18 +455,32 @@ static spisor_status finish_check_beside(runtime_host_run *run) {
 #include "host_run_hooks.h"
 
 static int are_checks_awaited;
+static int has_no_thread_for_checks;
 
 void runtime_host_run_await_checks(int awaited) {
     are_checks_awaited = awaited;
 }
+
+void runtime_host_run_refuse_check_threads(int refused) {
+    has_no_thread_for_checks = refused;
+}
 #define ARE_CHECKS_AWAITED are_checks_awaited
+#define HAS_THREAD_FOR_CHECKS (!has_no_thread_for_checks)
 #else
 #define ARE_CHECKS_AWAITED 0
+#define HAS_THREAD_FOR_CHECKS 1
 #endif
 
+/** @implNote Not made in the tick instead, which would then say for as long as it takes nothing of the run being alive. */
+static void log_skipped_check(const runtime_host_run *run, int64_t now) {
+    const char *parts[3] = {"spisor could not check for updates of ", run->host_id,
+                            ": no thread could be started for it, so it is left to the next check"};
+    log_warning(run, now, parts, 3);
+}
+
 /**
- * Checks for updates beside the ticks, unless the check before still runs or no thread can be started. A run inside an
- * application leaves them to the anchor, as they are the loader's and not its own.
+ * Checks for updates beside the ticks, unless the check before still runs. A run inside an application leaves them to
+ * the anchor, as they are the loader's and not its own.
  */
 static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_refusal *refusal) {
     runtime_update_check *check = &run->update_check;
@@ -478,11 +492,11 @@ static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_r
                                 "pass the milliseconds since the Unix epoch the program's clock reads");
     }
     check->now = now;
-    check->started = runtime_thread_start(&check->thread, check_beside, run);
+    check->started = HAS_THREAD_FOR_CHECKS && runtime_thread_start(&check->thread, check_beside, run);
     if (!check->started) {
-        return check_updates(run);
+        log_skipped_check(run, now);
     }
-    return ARE_CHECKS_AWAITED ? join_check(check) : SPISOR_OK;
+    return check->started && ARE_CHECKS_AWAITED ? join_check(check) : SPISOR_OK;
 }
 
 static spisor_status refuse_untickable(const runtime_host_run *run, spisor_refusal *refusal) {

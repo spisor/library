@@ -498,11 +498,12 @@ static void end_update_check(runtime_update_check *check) {
     runtime_thread_join(&check->thread);
 }
 
+/** @implNote The record goes before the check is waited for: a launch waits for a run that leaves until it is gone. */
 void runtime_host_run_end(runtime_host_run *run) {
     if (run == NULL) {
         return;
     }
-    if (runtime_run_crossings(run) != NULL) {
+    if (run->mode == WEIVEL_STANDARD_HOST_SERVE && !run->in_process) {
         runtime_withdraw_ready(runtime_json_text(cJSON_GetObjectItemCaseSensitive(run->started, "places"), "state"),
                                run->run_id, (double)current_process_id());
     }

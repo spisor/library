@@ -1386,6 +1386,24 @@ static void an_action_runs_on_when_another_plugin_was_not_activated(void) {
     finish_base();
 }
 
+/** The loader's one log file of the day NOW falls on, or NULL when there is none. */
+static char *loader_log_of_now(void) {
+    runtime_directory_listing listing = {NULL, 0};
+    char *directory = runtime_joined(application_home, "logs/2023-11-14");
+    char *path = NULL;
+    char *text = NULL;
+    size_t length = 0;
+    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
+    path = listing.count == 1 ? runtime_joined(directory, listing.entries[0].name) : NULL;
+    if (path != NULL) {
+        text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    }
+    spisor_memory_release(path);
+    spisor_memory_release(directory);
+    runtime_free_directory_listing(&listing);
+    return text;
+}
+
 static void a_tick_acts_on_each_timer_when_it_is_due(void) {
     started_run run = serving("timers");
     runtime_host_run_await_checks(1);
@@ -1405,6 +1423,26 @@ static void a_tick_acts_on_each_timer_when_it_is_due(void) {
     CHECK(is_installed("1.2.0"));
     release_run(&run);
     stop_expecting(0, "a serve run that ticked");
+    runtime_host_run_await_checks(0);
+    finish_base();
+}
+
+static void a_check_no_thread_starts_for_is_left_to_the_next(void) {
+    started_run run = serving("no-thread");
+    runtime_host_run_await_checks(1);
+    runtime_host_run_refuse_check_threads(1);
+    publish_plugin("1.1.0");
+    expect_tick(NOW, NOW + TURN, "a tick whose check has no thread");
+    CHECK(holders_alive_at() == (double)NOW);
+    CHECK(!is_installed("1.1.0"));
+    char *log = loader_log_of_now();
+    CHECK(log != NULL && strstr(log, "[WARN] spisor could not check for updates of " LOADER ": no thread") != NULL);
+    spisor_memory_release(log);
+    runtime_host_run_refuse_check_threads(0);
+    expect_tick(NOW + CHECK_INTERVAL, NOW + CHECK_INTERVAL + TURN, "the next check");
+    CHECK(is_installed("1.1.0"));
+    release_run(&run);
+    stop_expecting(0, "a serve run whose first check had no thread");
     runtime_host_run_await_checks(0);
     finish_base();
 }
@@ -1467,24 +1505,6 @@ static void break_the_prune(int broken) {
         hold_the_loader();
     }
     spisor_memory_release(folder);
-}
-
-/** The loader's one log file of the day NOW falls on, or NULL when there is none. */
-static char *loader_log_of_now(void) {
-    runtime_directory_listing listing = {NULL, 0};
-    char *directory = runtime_joined(application_home, "logs/2023-11-14");
-    char *path = NULL;
-    char *text = NULL;
-    size_t length = 0;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
-    path = listing.count == 1 ? runtime_joined(directory, listing.entries[0].name) : NULL;
-    if (path != NULL) {
-        text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-    }
-    spisor_memory_release(path);
-    spisor_memory_release(directory);
-    runtime_free_directory_listing(&listing);
-    return text;
 }
 
 static void failed_prunes_end_the_run_only_once_enough_fail_in_a_row(void) {
@@ -1963,6 +1983,7 @@ int main(void) {
     an_action_writes_no_result_through_a_dangling_link_at_its_path();
     finished_is_refused_in_a_serve_run_and_before_started();
     a_tick_acts_on_each_timer_when_it_is_due();
+    a_check_no_thread_starts_for_is_left_to_the_next();
     a_late_tick_runs_each_timer_once();
     a_tick_at_the_epoch_reads_no_clock();
     a_tick_far_behind_the_clock_keeps_its_run_alive_through_its_check();

@@ -22,6 +22,7 @@
 #define current_process_id() _getpid()
 #else
 #include <signal.h>
+#include <sys/select.h>
 #include <unistd.h>
 #define current_process_id() getpid()
 #endif
@@ -55,6 +56,8 @@
 #define HUNG_ALLOWANCE 15000
 /** Longer than the stamp of a layer that was ready with a hurried runtime holds. */
 #define UNHEARD_MILLISECONDS 9000
+/** Longer than windows take to end a front door they do not hear, from when it was ready. */
+#define SERVES_CHECKING_MILLISECONDS (UNHEARD_MILLISECONDS + 6000)
 /** A launch has it once for each layer, so it is long enough to start a front door anew on a busy machine. */
 #define SHORT_WAIT "3000"
 #define SHORT_WAIT_MILLISECONDS 3000
@@ -522,10 +525,10 @@ static void ends_are_counted_while_the_front_door_starts(void) {
     for (int index = 0; index < opened; index++) {
         CHECK(has_application(&world, &others[index], runtime_now_milliseconds()));
     }
+    CHECK(is_reachable_within(REPAIR_MILLISECONDS));
     starts = starts_of(&world, PROVIDER);
     printf("a provider ending while its front door starts: %u starts, %d windows\n", (unsigned)starts, opened);
     CHECK(starts <= MOST_STARTS);
-    CHECK(is_reachable_within(REPAIR_MILLISECONDS));
     for (int index = 0; index < opened; index++) {
         close_window(&world, &others[index]);
     }
@@ -1440,7 +1443,7 @@ static void a_front_door_that_checks_for_updates_goes_on_serving(void) {
     open_reachable(&world, &only, "one");
     long front = layer_pid(&world, LOADER_ID);
     double since = runtime_now_milliseconds();
-    while (runtime_now_milliseconds() - since < UNHEARD_MILLISECONDS && is_reachable()) {
+    while (runtime_now_milliseconds() - since < SERVES_CHECKING_MILLISECONDS && is_reachable()) {
         runtime_pause_milliseconds(50);
     }
     printf("serves-checking: answered for %.0f ms\n", runtime_now_milliseconds() - since);
@@ -1450,6 +1453,90 @@ static void a_front_door_that_checks_for_updates_goes_on_serving(void) {
     close_window(&world, &only);
     CHECK(gone_within(front, START_TIMEOUT));
     CHECK(runtime_now_milliseconds() - since < ENDS_CHECKING_MILLISECONDS);
+    end_world(&world);
+}
+
+/** A server that never says a word to whoever connects; its address into url, for a source of a catalog. */
+static socket_handle start_silent_server(char *url, size_t capacity) {
+    struct sockaddr_in address = loopback(free_port());
+    socket_handle server = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(bind(server, (struct sockaddr *)&address, sizeof address) == 0 && listen(server, 16) == 0);
+    snprintf(url, capacity, "https://127.0.0.1:%u/index.json", (unsigned)ntohs(address.sin_port));
+    return server;
+}
+
+/** The settings of spisor-host, which name the catalog sources of every loader. */
+static char *ecosystem_settings_path(const host_world *world) {
+    cJSON *registration = json_in(world->base.state, "hosts/spisor-host.json");
+    const char *home = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(registration, "home"));
+    CHECK(home != NULL);
+    char *path = runtime_joined(home == NULL ? "" : home, "config/settings.json");
+    cJSON_Delete(registration);
+    return path;
+}
+
+/** Has the loader's own settings name the server at url beside the source every loader has, for its check to ask. */
+static void add_source(const host_world *world, const char *url) {
+    char *path = ecosystem_settings_path(world);
+    char *shared = read_text_file(path);
+    cJSON *ecosystem = cJSON_Parse(shared);
+    cJSON *catalog = cJSON_DetachItemFromObjectCaseSensitive(ecosystem, "catalog");
+    cJSON *source = cJSON_CreateObject();
+    cJSON_AddStringToObject(source, "kind", "https");
+    cJSON_AddStringToObject(source, "url", url);
+    CHECK(cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(catalog, "sources"), source));
+    cJSON *settings = json_in(world->base.user, LOADER_SETTINGS);
+    CHECK(cJSON_AddItemToObject(settings, "catalog", catalog));
+    char *text = cJSON_Print(settings);
+    write_in(world->base.user, LOADER_SETTINGS, text);
+    cJSON_free(text);
+    cJSON_Delete(settings);
+    cJSON_Delete(ecosystem);
+    spisor_memory_release(shared);
+    spisor_memory_release(path);
+}
+
+/** Whoever connects to server first, NO_SOCKET when nobody does within milliseconds. */
+static socket_handle connected_within(socket_handle server, long milliseconds) {
+    fd_set reading;
+    struct timeval wait = {milliseconds / 1000, 0};
+    FD_ZERO(&reading);
+    FD_SET(server, &reading);
+    return select((int)server + 1, &reading, NULL, NULL, &wait) > 0 ? accept(server, NULL, NULL) : NO_SOCKET;
+}
+
+static int is_front_door_unheld(const host_world *world) {
+    return layer_pid(world, LOADER_ID) == 0;
+}
+
+/** The last window closed while the check waits for a server, and one opened before the front door that ends is gone. */
+static void a_front_door_that_waits_for_a_server_is_in_nobodys_way(void) {
+    host_world world;
+    window windows[2];
+    char url[64];
+    install_session_world_requiring(&world, "hangs-checking", WITH_OWN);
+    socket_handle server = start_silent_server(url, sizeof url);
+    add_source(&world, url);
+    open_reachable(&world, &windows[0], "one");
+    long front = layer_pid(&world, LOADER_ID);
+    socket_handle asked = connected_within(server, START_TIMEOUT);
+    CHECK(asked != NO_SOCKET);
+    close_window(&world, &windows[0]);
+    CHECK(awaits(is_front_door_unheld, &world, REPAIR_MILLISECONDS));
+    CHECK(is_met_running(front));
+    double since = runtime_now_milliseconds();
+    open_reachable(&world, &windows[1], "two");
+    double took = runtime_now_milliseconds() - since;
+    printf("hangs-checking: the next window opened after %.0f ms\n", took);
+    CHECK(took < ORDINARY_CLOSE_MILLISECONDS);
+    CHECK(is_met_running(front));
+    if (asked != NO_SOCKET) {
+        close_socket(asked);
+    }
+    close_socket(server);
+    CHECK(gone_within(front, START_TIMEOUT));
+    CHECK(is_reachable());
+    close_window(&world, &windows[1]);
     end_world(&world);
 }
 
@@ -2835,16 +2922,6 @@ static void write_again(const char *path, const char *text) {
     write_file(path, text);
 }
 
-/** The settings of spisor-host, which name the catalog sources of every loader. */
-static char *ecosystem_settings_path(const host_world *world) {
-    cJSON *registration = json_in(world->base.state, "hosts/spisor-host.json");
-    const char *home = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(registration, "home"));
-    CHECK(home != NULL);
-    char *path = runtime_joined(home == NULL ? "" : home, "config/settings.json");
-    cJSON_Delete(registration);
-    return path;
-}
-
 /**
  * Half written settings, as somebody saves them with a mistake, start no layer. That is no end of it: the window says
  * once which file it is, and the layer serves soon after the file is whole.
@@ -3535,6 +3612,9 @@ int main(int count, char **arguments) {
     if (is_in_part(only, "hung", "checking")) {
         a_front_door_that_checks_for_updates_ends_at_once();
         a_front_door_that_checks_for_updates_goes_on_serving();
+    }
+    if (is_in_part(only, "hung", "checking-late")) {
+        a_front_door_that_waits_for_a_server_is_in_nobodys_way();
     }
     if (only != NULL && strcmp(only, "leaving") == 0) {
         a_provider_that_leaves_an_open_window_saves_its_state();

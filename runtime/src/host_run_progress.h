@@ -51,10 +51,10 @@ spisor_status runtime_host_run_started(runtime_host_run *run, const weivel_stand
  * warning to the loader's own log at `now`, under the loader's id.
  *
  * An updates.check goes on beside the ticks after the one that began it, and is ended with the run; when memory ran out
- * in it, the next tick says so.
+ * in it, the next tick says so. One no thread could be started for is left to the next that is due, and logged.
  *
  * @return OK; REFUSED for an ACTION run, which never ticks, a run whose started has not answered OK, and a now outside
- * the years 0 to 9999 when a check is due; REFUSED with the run ended and its exit code 0 when the prune answers that
+ * the years 0 to 9999 when a check begins; REFUSED with the run ended and its exit code 0 when the prune answers that
  * no holder is alive or another process runs the loader, or after `pruneFailuresBeforeExit` failed turns in a row;
  * OUT_OF_MEMORY.
  *
