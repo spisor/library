@@ -60,7 +60,7 @@ static void fill(pages_run *run, const char *field, const char *value) {
 
 static void choose(pages_run *run, const char *row) {
     if (run->status == SPISOR_OK) {
-        run->status = run->book.program->chosen(run->book.program->context, run->book.open[0], row, NULL);
+        run->status = run->book.program->chosen(run->book.program->context, run->book.open[0], row, "enter");
     }
 }
 

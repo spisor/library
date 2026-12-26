@@ -165,7 +165,7 @@ const char *runtime_pages_plugin_name(const runtime_pages_handle *pages, const c
 
 /** The page of all plugins. */
 spisor_status runtime_pages_tell_plugins(runtime_pages_handle *pages);
-spisor_status runtime_pages_chosen_on_plugins(runtime_pages_handle *pages, const char *row);
+spisor_status runtime_pages_chosen_on_plugins(runtime_pages_handle *pages, const char *row, const char *key);
 
 /** The page of one plugin, and the question before it is switched off. */
 spisor_status runtime_pages_tell_plugin(runtime_pages_handle *pages, runtime_pages_page *page);

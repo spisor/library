@@ -297,6 +297,74 @@ static void switches_on_only_the_version_that_was_shown(void) {
     close_world(&world);
 }
 
+/* The keys of the rows. */
+
+static void a_row_says_what_its_keys_do_and_each_asks_first(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("take-keys");
+    offer_a_plugin("1.2.0", OFFERED_ACCESS);
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_expect_keys(book, "plugin/" PLUGIN, "enter open, f switch off");
+    book_expect_keys(book, "plugin/" OFFERED, "enter open, i install");
+    book_press(book, "plugin/" OFFERED, "i");
+    check_text(book_page(book), PREFIX "plugin/" OFFERED, "the page that installs");
+    book_expect_keys(book, "stop", "enter stop");
+    book_wait(book);
+    book_expect(book, "text Install fresh 1.2.0 and switch it on?\n");
+    book_expect_keys(book, "no", "enter leave it");
+    book_expect_keys(book, "yes", "enter install it");
+    book_choose(book, "no");
+    book_escape(book);
+    CHECK(!is_enabled(OFFERED));
+    book_press(book, "plugin/" PLUGIN, "f");
+    book_expect(book, "title Switch off\n");
+    book_expect_keys(book, "no", "enter leave it on");
+    book_expect_keys(book, "yes", "enter switch it off");
+    book_choose(book, "yes");
+    check_text(book_page(book), PLUGIN_PAGE, "the page after switching off");
+    book_expect(book, "status It is off.\n");
+    book_expect_keys(book, "switch-on", "enter switch on");
+    book_escape(book);
+    book_expect_keys(book, "plugin/" PLUGIN, "enter open, o switch on");
+    book_press(book, "plugin/" PLUGIN, "o");
+    book_expect(book, " on?\n");
+    book_expect_keys(book, "yes", "enter switch it on");
+    book_choose(book, "yes");
+    book_expect(book, "status It is on.\n");
+    close_world(&world);
+}
+
+/** @implNote The cursor goes on to the next row when its own goes, so a key may come to a row that does not name it. */
+static void a_key_the_row_does_not_name_does_nothing(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("take-other-keys");
+    offer_a_plugin("1.2.0", OFFERED_ACCESS);
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_press(book, "plugin/" PLUGIN, "o");
+    book_press(book, "plugin/" PLUGIN, "i");
+    book_press(book, "plugin/" PLUGIN, "x");
+    book_press(book, "plugin/" OFFERED, "f");
+    book_press(book, "plugin/" OFFERED, "o");
+    CHECK(book->program->chosen(book->program->context, PLUGINS_PAGE, "", "f") == SPISOR_OK);
+    book_tell(book);
+    check_text(book_page(book), PLUGINS_PAGE, "the page after keys that say nothing");
+    book_choose(book, "plugin/" PLUGIN);
+    book_fill(book, "setting/mode", "far");
+    book_press(book, "save", "f");
+    book_expect(book, "status Not saved yet: choose Save.\n");
+    book_press(book, "switch-off", "o");
+    check_text(book_page(book), PLUGIN_PAGE, "the page after a key of another row");
+    book_choose(book, "switch-off");
+    book_press(book, "yes", "f");
+    book_expect(book, "title Switch off\n");
+    CHECK(is_enabled(PLUGIN));
+    close_world(&world);
+}
+
 /* Stopping. */
 
 static void stall_the_download(int is_stalled) {
@@ -742,6 +810,8 @@ int main(void) {
     installs_the_shown_version_though_it_is_listed_no_more();
     asks_about_the_version_that_runs_once_it_is_on();
     switches_on_only_the_version_that_was_shown();
+    a_row_says_what_its_keys_do_and_each_asks_first();
+    a_key_the_row_does_not_name_does_nothing();
     a_loading_plugin_is_stopped_on_its_page();
     leaving_the_page_stops_what_still_loads();
     closing_stops_what_still_loads();
