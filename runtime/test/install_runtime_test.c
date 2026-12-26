@@ -1,4 +1,5 @@
 #include "install_fixture.h"
+#include "directory_listing.h"
 #include "spisor/allocation.h"
 #include "install_call.h"
 #include "recorded_hints.h"
@@ -213,8 +214,8 @@ static void keeps_only_the_executable_and_the_archive_s_hash_in_place_of_the_arc
     snprintf(expected, sizeof expected, "%s\n%s\n", fixture.archive_sha256, executable_sha256);
     char *marker = text_in(directory, ".unpacked");
     check_text(marker, expected, "unpacked marker");
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(directory, &listing) == SPISOR_OK);
     size_t visible = 0;
     for (size_t index = 0; index < listing.count; index++) {
         if (listing.entries[index].name[0] != '.') {
@@ -223,7 +224,7 @@ static void keeps_only_the_executable_and_the_archive_s_hash_in_place_of_the_arc
         }
     }
     CHECK(visible == 1);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(marker);
     spisor_memory_release(executable);
     spisor_memory_release(directory);
@@ -307,8 +308,8 @@ static void refuses_a_pinned_archive_that_is_not_served_over_https(void) {
 
 /** Whether directory holds exactly one entry, named name, printing what it holds when not. */
 static int holds_only(const char *directory, const char *name) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(directory, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(directory, &listing) != SPISOR_OK) {
         fprintf(stderr, "%s cannot be listed\n", directory);
         return 0;
     }
@@ -316,7 +317,7 @@ static int holds_only(const char *directory, const char *name) {
     for (size_t index = 0; !only && index < listing.count; index++) {
         fprintf(stderr, "%s holds %s, where only %s belongs\n", directory, listing.entries[index].name, name);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return only;
 }
 

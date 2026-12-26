@@ -95,7 +95,7 @@ static void reap(pid_t pid) {
     }
 }
 
-int runtime_group_watcher_start(pid_t group, runtime_group_watcher *watcher) {
+int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher) {
     watcher->pid = 0;
     watcher->pipe = -1;
     int ends[2];
@@ -127,7 +127,7 @@ int runtime_group_watcher_start(pid_t group, runtime_group_watcher *watcher) {
     return 1;
 }
 
-void runtime_group_watcher_release(runtime_group_watcher *watcher) {
+void spisor_group_watcher_release(spisor_group_watcher *watcher) {
     if (watcher->pid <= 0) {
         return;
     }

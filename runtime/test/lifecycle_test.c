@@ -27,6 +27,7 @@
 #include "check.h"
 #include "commands_call.h"
 #include "commands.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "host_provenance.h"
 #include "registry.h"
@@ -287,10 +288,10 @@ static void remove_both_hosts(const scratch *place) {
 static int registry_holds_only_its_lock(const scratch *place) {
     char hosts[1200];
     snprintf(hosts, sizeof hosts, "%s/hosts", place->state);
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(hosts, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(hosts, &listing) == SPISOR_OK);
     int only_lock = listing.count == 0 || (listing.count == 1 && strcmp(listing.entries[0].name, ".lock") == 0);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return only_lock;
 }
 

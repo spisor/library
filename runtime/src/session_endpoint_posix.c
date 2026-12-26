@@ -14,7 +14,7 @@
 #include "host_path.h"
 #include "spisor/file.h"
 #include "text_copy.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define SOCKET_NAME_LENGTH 16
 #define SOCKET_SUFFIX ".sock"
@@ -80,7 +80,7 @@ static char *socket_in(const char *folder, const char *name) {
 /** The folder of the system's temporary one that is the user's; the fallback where TMPDIR itself is too long. */
 static char *temporary_folder(const cJSON *environment, size_t longest) {
     char own[64];
-    const char *named = runtime_environment_variable(environment, "TMPDIR", 0);
+    const char *named = spisor_environment_variable(environment, "TMPDIR", 0);
     snprintf(own, sizeof own, "spisor-%lu", (unsigned long)geteuid());
     int fits = named != NULL && named[0] == '/' &&
                strlen(named) + strlen(own) + SOCKET_NAME_LENGTH + sizeof "//" SOCKET_SUFFIX <= longest;
@@ -89,7 +89,7 @@ static char *temporary_folder(const cJSON *environment, size_t longest) {
 
 /** The short folder a socket too long for the state folder goes in, not yet made; NULL when memory runs out. */
 static char *short_folder(const cJSON *environment, size_t longest) {
-    const char *named = runtime_environment_variable(environment, "XDG_RUNTIME_DIR", 0);
+    const char *named = spisor_environment_variable(environment, "XDG_RUNTIME_DIR", 0);
     return named != NULL && named[0] == '/' && is_private_folder(named) ? runtime_joined(named, "spisor")
                                                                        : temporary_folder(environment, longest);
 }

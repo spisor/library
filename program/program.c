@@ -164,7 +164,7 @@ static int read_set(spisor_program *program, cJSON **refusal) {
 
 static int open_program(spisor_program *program, int count, char **arguments, cJSON **refusal) {
     program->is_registering = count > 0 && strcmp(arguments[0], REGISTER_WORD) == 0;
-    program->environment = runtime_process_environment();
+    program->environment = spisor_process_environment();
     if (program->environment == NULL ||
         !(program->is_registering ? read_handed(program, count - 1, arguments + 1, refusal)
                                   : read_places(program, refusal)) ||

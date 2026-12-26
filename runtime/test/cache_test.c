@@ -15,6 +15,7 @@
 #include "catalog_path.h"
 #include "catalog_url.h"
 #include "check.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "file_age.h"
 #include "links.h"
@@ -239,13 +240,13 @@ static void expect_absent_in_cache(const char *rest, const char *label) {
 /** The names directly inside cache/rest, as a JSON array text, for comparing listings. */
 static char *listing_of(const char *rest) {
     char *path = in_cache(rest);
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     cJSON *names = cJSON_CreateArray();
-    if (runtime_list_directory(path, &listing) == SPISOR_OK) {
+    if (spisor_list_directory(path, &listing) == SPISOR_OK) {
         for (size_t index = 0; index < listing.count; index++) {
             cJSON_AddItemToArray(names, cJSON_CreateString(listing.entries[index].name));
         }
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(path);
     char *text = cJSON_PrintUnformatted(names);
@@ -952,8 +953,8 @@ static double now_milliseconds(void) {
 
 /** Dates path and everything under it hours into the past. */
 static void age_tree(const char *path, double milliseconds) {
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(path, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(path, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         char *child = runtime_joined(path, listing.entries[index].name);
         if (listing.entries[index].is_directory) {
@@ -963,7 +964,7 @@ static void age_tree(const char *path, double milliseconds) {
         }
         spisor_memory_release(child);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     set_modified(path, milliseconds);
 }
 

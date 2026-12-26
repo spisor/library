@@ -8,11 +8,12 @@
 #include "paths.h"
 #include "cJSON.h"
 #include "spisor/path.h"
+#include "environment_names.h"
 #include "user_home.h"
 #include "text_copy.h"
 
 static const char *usable_override(const cJSON *environment, const char *name, int windows) {
-    const char *value = runtime_environment_variable(environment, name, windows);
+    const char *value = spisor_environment_variable(environment, name, windows);
     if (value == NULL || value[0] == '\0') {
         return NULL;
     }

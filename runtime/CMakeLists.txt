@@ -6,7 +6,7 @@ set(runtime_objects_sources src/segment.c src/paths.c src/merge.c src/config.c s
     src/definition_support.c src/answer_storage.c src/paths_definition.c src/places_definition.c
     src/secrets_definition.c src/config_conversion.c src/setting_value.c src/config_definition.c src/settings_definition.c
     src/log_definition.c src/registry_definition.c src/catalog_time.c src/file_times.c src/thread.c src/atomic.c
-    src/process_environment.c src/action_declaration.c src/action_inputs.c src/held_secrets.c src/secret_pipe.c src/scope_manifest.c src/random_value.c
+    src/action_declaration.c src/action_inputs.c src/held_secrets.c src/secret_pipe.c src/scope_manifest.c src/random_value.c
     src/network_entry.c src/url_fault.c src/access_note.c src/text_append.c src/kept_format.c)
 if(WIN32)
     set(runtime_random_libraries Bcrypt)
@@ -235,10 +235,10 @@ target_include_directories(runtime_processes PRIVATE ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(runtime_processes PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 spisor_strict_warnings(runtime_processes)
 
-set(runtime_hosts_sources src/application_home.c src/application_provenance.c src/followed_entry.c
+set(runtime_hosts_sources src/application_home.c src/application_provenance.c
     src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c
     src/overtaken_commands.c
-    src/loader_definition.c src/loader_standard.c src/loader_application_facts.c src/entry_template.c src/on_path.c
+    src/loader_definition.c src/loader_standard.c src/loader_application_facts.c src/entry_template.c src/detect_definition.c
     src/lists_definition.c)
 add_library(runtime_hosts OBJECT ${runtime_hosts_sources})
 target_link_libraries(runtime_hosts PUBLIC runtime_objects)
@@ -274,10 +274,7 @@ set(runtime_install_sources src/boot_place.c src/install_application.c src/insta
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
     src/install_required.c src/install_register_native.c src/native_answer.c src/host_plugins.c src/hosts_native.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
-    src/action_cancel.c src/process_run.c src/utf8_text.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
-if(NOT WIN32)
-    list(APPEND runtime_install_sources src/group_watcher.c)
-endif()
+    src/action_cancel.c src/process_run.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 add_library(runtime_install OBJECT ${runtime_install_sources})
 target_link_libraries(runtime_install PUBLIC runtime_objects)
 target_include_directories(runtime_install PRIVATE ${PROJECT_SOURCE_DIR}/src)

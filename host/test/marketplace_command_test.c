@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "directory_listing.h"
 #include "cli/output.h"
 #include "spisor/allocation.h"
 
@@ -34,10 +35,10 @@ static int run_command(const char *list_path, const char *out_path) {
 }
 
 static int count_files_in(const char *directory) {
-    runtime_directory_listing listing;
-    int listed = runtime_list_directory(directory, &listing) == SPISOR_OK;
+    spisor_directory_listing listing;
+    int listed = spisor_list_directory(directory, &listing) == SPISOR_OK;
     int count = listed ? (int)listing.count : -1;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return count;
 }
 

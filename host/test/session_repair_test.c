@@ -9,6 +9,7 @@
 #include "session/session_world.h"
 #include "cache_folders.h"
 #include "cache_marker.h"
+#include "directory_listing.h"
 #include "process_alive.h"
 #include "sha256_file.h"
 #include "record_head.h"
@@ -170,16 +171,16 @@ static void open_reachable(host_world *world, window *opened, const char *tag) {
 
 /** Expects no socket nor its lock left in the session's wire folder, once none of its layers runs. */
 static void expect_no_socket_left(const host_world *world) {
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     char *folder = runtime_joined(world->base.state, "wire");
-    CHECK(runtime_list_directory(folder, &listing) != SPISOR_OUT_OF_MEMORY);
+    CHECK(spisor_list_directory(folder, &listing) != SPISOR_OUT_OF_MEMORY);
     for (size_t index = 0; index < listing.count; index++) {
         if (strstr(listing.entries[index].name, ".sock") != NULL) {
             fprintf(stderr, "%s was left behind\n", listing.entries[index].name);
             check_failures++;
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
 }
 
@@ -776,9 +777,9 @@ static void show_state_file(const host_world *world, const char *name) {
 
 /** Shows what every layer noted of itself and who holds it. */
 static void show_process_files(const host_world *world) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *folder = runtime_joined(world->base.state, "processes");
-    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    CHECK(spisor_list_directory(folder, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         char name[512];
         snprintf(name, sizeof name, "processes/%s", listing.entries[index].name);
@@ -786,7 +787,7 @@ static void show_process_files(const host_world *world) {
             show_state_file(world, name);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
 }
 

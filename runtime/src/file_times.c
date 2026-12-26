@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "paths.h"
 #include "spisor/path.h"
 
@@ -79,8 +79,8 @@ static int own_change(const char *path, double *milliseconds, int *is_directory,
 #endif
 
 static int newest_child_change(const char *path, double *newest) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(path, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(path, &listing) != SPISOR_OK) {
         return 0;
     }
     int read = 1;
@@ -94,7 +94,7 @@ static int newest_child_change(const char *path, double *newest) {
         }
         spisor_memory_release(child);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return read;
 }
 

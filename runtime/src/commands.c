@@ -17,6 +17,7 @@
 
 #include "changes.h"
 #include "definition_support.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "file_stream.h"
 #include "hosts_lock.h"
@@ -31,7 +32,7 @@
 #include "json_members.h"
 #include "host_path.h"
 #include "text_copy.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define COMMAND_NAME_LIMIT 64
 #define ASIDE_SUFFIX ".before-spisor"
@@ -367,7 +368,7 @@ static cJSON *shim_change(const char *path, size_t index, const runtime_command_
 static const char *environment_value(const cJSON *environment, const char *name) {
     const cJSON *entry;
     cJSON_ArrayForEach(entry, environment) {
-        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name) && cJSON_IsString(entry)) {
+        if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name) && cJSON_IsString(entry)) {
             return entry->valuestring;
         }
     }
@@ -604,7 +605,7 @@ static cJSON *entry_for_requested(const cJSON *registration, const char *request
     return deleted;
 }
 
-static int is_registration_file(const runtime_directory_entry *entry) {
+static int is_registration_file(const spisor_directory_entry *entry) {
     size_t length = strlen(entry->name);
     return !entry->is_directory && length > REGISTRATION_SUFFIX_LENGTH &&
            strcmp(entry->name + length - REGISTRATION_SUFFIX_LENGTH, REGISTRATION_SUFFIX) == 0;
@@ -641,11 +642,11 @@ static name_hold registration_holds(const char *state, const char *file_name, co
  */
 static name_hold is_held_by_a_command(const char *state, const char *name) {
     char *directory = runtime_joined(state, "hosts");
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     if (directory == NULL) {
         return NAME_HOLD_OUT_OF_MEMORY;
     }
-    spisor_status listed = runtime_list_directory(directory, &listing);
+    spisor_status listed = spisor_list_directory(directory, &listing);
     if (listed != SPISOR_OK) {
         spisor_memory_release(directory);
         return listed == SPISOR_OUT_OF_MEMORY ? NAME_HOLD_OUT_OF_MEMORY : NAME_FREE;
@@ -657,7 +658,7 @@ static name_hold is_held_by_a_command(const char *state, const char *name) {
             hold = registration_holds(state, listing.entries[index].name, name);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return hold;
 }
 
@@ -806,8 +807,8 @@ static int place_recorded_in_state(command_call *call, char **place) {
         return copy_place(call, own, place);
     }
     char *directory = runtime_joined(call->state, "hosts");
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(directory, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(directory, &listing);
     spisor_memory_release(directory);
     int copied = listed != SPISOR_OUT_OF_MEMORY;
     for (size_t index = 0; listed == SPISOR_OK && index < listing.count && copied && *place == NULL; index++) {
@@ -816,7 +817,7 @@ static int place_recorded_in_state(command_call *call, char **place) {
         }
     }
     if (listed == SPISOR_OK) {
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     return copied || out_of_memory(call);
 }

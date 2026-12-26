@@ -46,9 +46,9 @@ static int add_platform(cJSON *provenance) {
 
 static int add_location(cJSON *provenance, const runtime_hosts_provenance_request *request) {
     char *found = NULL;
-    runtime_on_path_status searched =
-        runtime_find_on_path(RUNTIME_HOST_IS_WINDOWS, request->binary, request->environment, &found);
-    int added = searched != RUNTIME_ON_PATH_OUT_OF_MEMORY &&
+    spisor_on_path_status searched =
+        spisor_find_on_path(RUNTIME_HOST_IS_WINDOWS, request->binary, request->environment, &found);
+    int added = searched != SPISOR_ON_PATH_OUT_OF_MEMORY &&
                 cJSON_AddStringToObject(provenance, "location", found == NULL ? request->home : found) != NULL;
     spisor_memory_release(found);
     return added;

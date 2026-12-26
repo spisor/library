@@ -7,6 +7,7 @@
 #include "spisor/allocation.h"
 #include "spisor/json_file.h"
 #include "spisor/path.h"
+#include "environment_names.h"
 #include "user_home.h"
 
 static const cJSON *member(const cJSON *object, const char *name) {
@@ -27,7 +28,7 @@ static int has_text(const char *value) {
 }
 
 static const char *variable(const cJSON *environment, const char *name) {
-    return name == NULL ? NULL : runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    return name == NULL ? NULL : spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
 }
 
 static int any_variable_has_text(const cJSON *environment, const cJSON *names) {

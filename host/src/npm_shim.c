@@ -155,11 +155,11 @@ static char *beside(const char *batch, const char *name) {
 
 /** Where name stands on the PATH of environment, freed; NULL when it does not, or with *out_of_memory set. */
 static char *found_on_path(const char *name, const cJSON *environment, int *out_of_memory) {
-    cJSON *own = environment == NULL ? runtime_process_environment() : NULL;
+    cJSON *own = environment == NULL ? spisor_process_environment() : NULL;
     const cJSON *searched = environment == NULL ? own : environment;
     char *found = NULL;
     *out_of_memory =
-        searched == NULL || runtime_find_on_path(1, name, searched, &found) == RUNTIME_ON_PATH_OUT_OF_MEMORY;
+        searched == NULL || spisor_find_on_path(1, name, searched, &found) == SPISOR_ON_PATH_OUT_OF_MEMORY;
     cJSON_Delete(own);
     return found;
 }

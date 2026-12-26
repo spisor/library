@@ -13,6 +13,7 @@
 #include "cache_references.h"
 #include "refusal_json.h"
 #include "catalog_semver.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "file_times.h"
 #include "holders.h"
@@ -216,8 +217,8 @@ static int remove_abandoned_files(const char *state, const char *name, int (*is_
     const char *segments[2] = {state, name};
     char *folder = runtime_joined_segments(segments, 2);
     runtime_entry_kind kind = folder == NULL ? RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY : runtime_probe_entry(folder);
-    runtime_directory_listing listing = {NULL, 0};
-    int listed = kind != RUNTIME_ENTRY_DIRECTORY || runtime_list_directory(folder, &listing) != SPISOR_OUT_OF_MEMORY;
+    spisor_directory_listing listing = {NULL, 0};
+    int listed = kind != RUNTIME_ENTRY_DIRECTORY || spisor_list_directory(folder, &listing) != SPISOR_OUT_OF_MEMORY;
     int swept = kind != RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY && listed;
     for (size_t index = 0; swept && index < listing.count; index++) {
         const char *file[2] = {folder, listing.entries[index].name};
@@ -230,7 +231,7 @@ static int remove_abandoned_files(const char *state, const char *name, int (*is_
         swept = !out_of_memory;
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(folder);
     return swept;
 }
