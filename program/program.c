@@ -18,6 +18,7 @@
 #include "places.h"
 #include "process_environment.h"
 #include "program/action.h"
+#include "program/environment.h"
 #include "program/state.h"
 #include "refusal_json.h"
 #include "runtime/places.h"
@@ -51,10 +52,8 @@ static int is_absolute(const char *path) {
 
 /** Has every library find the handed folders where it would look for those of the machine. */
 static const char *put_folder(cJSON *environment, const handed_folder *folder, const char *path) {
-    while (cJSON_GetObjectItem(environment, folder->variable) != NULL) {
-        cJSON_DeleteItemFromObject(environment, folder->variable);
-    }
-    return cJSON_GetStringValue(cJSON_AddStringToObject(environment, folder->variable, path));
+    int is_put = spisor_program_set_variable(environment, folder->variable, path);
+    return is_put ? spisor_program_variable(environment, folder->variable) : NULL;
 }
 
 /** Goes by the folders options name, each of which has to be there; 0 as spisor_program_open. */
@@ -243,6 +242,14 @@ const char *spisor_program_folder(const spisor_program *program) {
 
 const cJSON *spisor_program_environment(const spisor_program *program) {
     return program->environment;
+}
+
+const char *spisor_program_state(const spisor_program *program) {
+    return program->state;
+}
+
+const char *spisor_program_cache(const spisor_program *program) {
+    return program->cache;
 }
 
 static int run_action(spisor_program *program, const program_action *action) {
