@@ -70,6 +70,8 @@ typedef struct host_ecosystem_call {
     const cJSON *approved_commands;
     /** An array of the ids of the native hosts the user chose, or NULL. */
     const cJSON *hosts;
+    /** Whether the sources are the recorded ones rather than what the user names in this call. */
+    int are_sources_recorded;
 } host_ecosystem_call;
 
 /**

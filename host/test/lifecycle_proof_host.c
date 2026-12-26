@@ -147,7 +147,7 @@ static cJSON *installed(const proof_host *host, const char *catalog, char **plug
         cJSON_AddItemToArray(requested, cJSON_CreateString(plugins[index]));
     }
     host_ecosystem_call call = {host->places.portable, host->state, host->cache, host->environment, sources, choices,
-                                requested, NULL, NULL};
+                                requested, NULL, NULL, 0};
     cJSON *report = host_install_ecosystem(&call, refusal);
     cJSON_Delete(requested);
     cJSON_Delete(choices);

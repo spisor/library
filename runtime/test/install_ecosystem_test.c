@@ -15,6 +15,7 @@
 #include "boot_hint.h"
 #include "hint_fixture.h"
 #include "cache.h"
+#include "catalog_state.h"
 #include "catalog_time.h"
 #include "child_process.h"
 #include "host_references.h"
@@ -759,6 +760,47 @@ static void records_an_https_source_in_the_portable_layer_even_when_its_check_fa
     finish_install_base(&base);
 }
 
+static void expect_refused_naming(catalog_answer answer, const char *reason, const char *cause) {
+    const char *message = text_at(answer.tree, "message");
+    CHECK(answer.status == SPISOR_REFUSED);
+    if (message == NULL || strstr(message, reason) == NULL || strstr(message, cause) == NULL) {
+        fprintf(stderr, "expected a refusal with %s and %s, got %s\n", reason, cause, message == NULL ? "none" : message);
+        check_failures++;
+    }
+    cJSON_Delete(answer.tree);
+}
+
+/** Replaces what the cache keeps of the local index by one that is no catalog. */
+static void spoil_kept_index(const install_base *base, const char *index) {
+    runtime_catalog_location source = {1, index};
+    runtime_catalog_state spoilt = {NULL, NULL, "{"};
+    char *location = runtime_catalog_location_of(&source);
+    char *path = runtime_catalog_state_path(base->cache, location);
+    CHECK(runtime_catalog_write_state(path, &spoilt) == SPISOR_OK);
+    spisor_memory_release(path);
+    spisor_memory_release(location);
+}
+
+/** A folder can go between two calls of one install, as while the user answers a question. */
+static void goes_by_a_kept_index_only_for_a_recorded_source(void) {
+    install_base base;
+    start_install_base(&base, "ecosystem", "kept-index");
+    list_ecosystem(&base);
+    cJSON_Delete(install_defaults(&base, ""));
+    char *index = index_path_of(&base);
+    CHECK(spisor_remove_file_in_place(index));
+    expect_refused_naming(install_with(&base, "{}", NULL), "no catalog source yields a catalog",
+                          " could not be checked: the file could not be read");
+    cJSON *report = expect_report(install_with(&base, "{\"recorded\": true}", NULL), "a recorded source that is gone");
+    check_text(text_at(cJSON_GetArrayItem(value_at(report, "unavailable"), 0), "id"), "gone-catalog", "a note");
+    cJSON_Delete(report);
+    spoil_kept_index(&base, index);
+    expect_refused_naming(install_with(&base, "{\"recorded\": true}", NULL), "no catalog source yields a catalog",
+                          " is gone");
+    spisor_memory_release(index);
+    finish_install_base(&base);
+}
+
 static void refuses_having_written_nothing_when_no_source_yields_a_catalog(void) {
     install_base base;
     start_install_base(&base, "ecosystem", "no-catalog");
@@ -1317,6 +1359,7 @@ int main(int argc, char **argv) {
     installs_beside_a_cache_laid_out_under_the_old_names();
     records_an_https_source_in_the_portable_layer_even_when_its_check_fails();
     refuses_having_written_nothing_when_no_source_yields_a_catalog();
+    goes_by_a_kept_index_only_for_a_recorded_source();
     answers_malformed_for_a_source_that_is_neither_local_nor_https();
     acquires_no_javascript_runtime_for_a_catalog_with_no_javascript_item();
     reports_a_plugin_whose_language_no_catalog_source_hosts_and_installs_the_rest();
