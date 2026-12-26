@@ -1,0 +1,15 @@
+#ifndef HOST_OPENING_STOP_H
+#define HOST_OPENING_STOP_H
+
+/** @file What ends a wait of a session: a stop that cli/stops.h took, or that nobody needs the session any more. */
+
+/** What a wait is for: that the session opens and is held, or that a layer nobody holds ends its plugins. */
+typedef enum host_wait { HOST_WAIT_OPENING, HOST_WAIT_LEAVING } host_wait;
+
+/** Says from any thread that nobody needs the session any more. It asks for no stop, so what leaves keeps its time. */
+void host_call_off_opening(void);
+
+/** Whether a wait is to be given up: each once a stop was asked for, that for the opening also once it was called off. */
+int host_asks_to_stop(host_wait wait);
+
+#endif

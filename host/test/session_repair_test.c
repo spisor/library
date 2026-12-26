@@ -213,11 +213,6 @@ static void expect_version(const host_world *world, const char *identity, const 
     spisor_memory_release(run);
 }
 
-/** Has the process met under pid stand still or go on, failing the test when it is not proven to be that. */
-static void hold_still(long pid, int still) {
-    CHECK(hold_met_process(pid, still) == KNOWN_TOLD);
-}
-
 /** A provider in a language the session has no layer of is installed: windows go on opening, and it comes in later. */
 static void a_layer_installed_while_a_window_is_open_waits_until_all_are_closed(void) {
     host_world world;
@@ -1071,34 +1066,12 @@ static int a_hanging_provider_goes_with_the_last_window(const char *label, leavi
     return hangs;
 }
 
-static int is_there(const host_world *world, const char *identity, const char *extension) {
-    char name[256];
-    snprintf(name, sizeof name, "processes/%s%s", identity, extension);
-    char *path = runtime_joined(world->base.state, name);
-    int there = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
-    spisor_memory_release(path);
-    return there;
-}
-
-/**
- * Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once.
- *
- * @implNote It does so under the lock of its holders. Stopped before it gave that up, it would have everybody wait until
- * the lock is old.
- */
-static int is_leaving_as(const host_world *world, const char *identity, long layer) {
-    double since = runtime_now_milliseconds();
-    int is_held = 1;
-    while (is_held && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
-        is_held = is_there(world, identity, RUNTIME_JSON_EXTENSION) ||
-                  is_there(world, identity, RUNTIME_HOLDERS_LOCK_EXTENSION);
-        runtime_pause_milliseconds(is_held ? 5 : 0);
-    }
-    return !is_held && is_met_running(layer);
-}
-
 static int is_met_leaving(const host_world *world, long provider) {
     return is_leaving_as(world, PROVIDER_IDENTITY, provider);
+}
+
+static int has_saved(const host_world *world, const char *plugin) {
+    return has_saved_beside(world, "activations.txt", plugin);
 }
 
 /** It ends its plugins in order, one of which saves what it holds last, and the window waits for that. */
@@ -1145,34 +1118,35 @@ static void a_window_opened_while_a_provider_leaves_lets_it_save_its_state(void)
     end_world(&world);
 }
 
-/** The user loses patience while the launch waits, and tries again: neither launch cuts the provider off. */
-static void a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state(void) {
+/** The user loses patience while the launch waits, and tries again: neither launch cuts off the layer that leaves. */
+static void a_launch_interrupted_while_a_layer_leaves_lets_it_save_its_state(const char *label, const char *plugin,
+                                                                            const char *identity) {
     host_world world;
     window windows[3];
-    install_session_world(&world, "interrupted-while-leaving");
+    char still_ending[128];
+    snprintf(still_ending, sizeof still_ending, "waiting for %s of " LOADER_ID " to end", plugin);
+    install_session_world(&world, label);
     let_programs_be_interrupted();
     open_window(&world, &windows[0], "one");
-    long provider = layer_pid(&world, PROVIDER_IDENTITY);
-    tell_plugin(&world, PROVIDER, "leave", LEAVES_LAST);
+    long leaving_layer = layer_pid(&world, identity);
+    tell_plugin(&world, plugin, "leave", LEAVES_LAST);
     close_window(&world, &windows[0]);
-    CHECK(is_met_leaving(&world, provider));
+    CHECK(is_leaving_as(&world, identity, leaving_layer));
     start_window(&world, &windows[1], "interrupted");
-    CHECK(awaits_told(&windows[1], STILL_ENDING, SAID_WITHIN));
+    CHECK(awaits_told(&windows[1], still_ending, SAID_WITHIN));
     interrupt_launcher(&windows[1]);
     double since = runtime_now_milliseconds();
     CHECK(program_finish(&windows[1].launcher, START_TIMEOUT) == INTERRUPTED_CODE);
     CHECK(runtime_now_milliseconds() - since < CLOSE_MILLISECONDS);
     program_free(&windows[1].launcher);
-    CHECK(is_met_running(provider));
+    CHECK(is_met_running(leaving_layer));
     since = runtime_now_milliseconds();
     start_window(&world, &windows[2], "again");
     CHECK(has_application(&world, &windows[2], since));
-    char *left = runtime_joined(world.base.root, "activations.txt." PROVIDER ".left");
-    CHECK(spisor_probe_file(left) == SPISOR_FILE_PRESENT);
+    CHECK(has_saved(&world, plugin));
     CHECK(is_reachable());
-    stop_telling(&world, PROVIDER, "leave");
+    stop_telling(&world, plugin, "leave");
     close_window(&world, &windows[2]);
-    spisor_memory_release(left);
     end_world(&world);
 }
 
@@ -1212,15 +1186,6 @@ static void let_go_of(const host_world *world, const char *identity) {
     char *holders = runtime_joined(world->base.state, name);
     CHECK(runtime_remove_file_entry(holders) == RUNTIME_ENTRY_DONE);
     spisor_memory_release(holders);
-}
-
-static int has_saved(const host_world *world, const char *plugin) {
-    char name[256];
-    snprintf(name, sizeof name, "activations.txt.%s.left", plugin);
-    char *left = runtime_joined(world->base.root, name);
-    int saved = spisor_probe_file(left) == SPISOR_FILE_PRESENT;
-    spisor_memory_release(left);
-    return saved;
 }
 
 /** The front door that leaves an open window ends its plugins, and another takes its place. */
@@ -1558,6 +1523,27 @@ static void an_ordinary_close_waits_for_nobody(void) {
     printf("ordinary-close: the window closed after %.0f ms\n", took);
     CHECK(took < ORDINARY_CLOSE_MILLISECONDS);
     CHECK(!is_told_waiting);
+    end_world(&world);
+}
+
+/**
+ * The provider begins to leave only after the launch is gone, so nobody sees whether it does; the next window is told
+ * nothing of it.
+ */
+static void a_provider_nobody_waits_for_ends_itself_when_it_hangs(const char *label, const char *milliseconds,
+                                                              int saves) {
+    host_world world;
+    window windows[2];
+    install_session_world(&world, label);
+    open_window(&world, &windows[0], "one");
+    long provider = layer_pid(&world, PROVIDER_IDENTITY);
+    tell_plugin(&world, PROVIDER, "leave", milliseconds);
+    close_window(&world, &windows[0]);
+    expect_left_unwatched(&world, "activations.txt", provider, saves);
+    stop_telling(&world, PROVIDER, "leave");
+    open_window(&world, &windows[1], "two");
+    expect_told(&windows[1], PROVIDER, 0, "the window after one that hung");
+    close_window(&world, &windows[1]);
     end_world(&world);
 }
 
@@ -3613,7 +3599,9 @@ int main(int count, char **arguments) {
         a_provider_that_hangs_once_ready_goes_with_the_last_window();
         a_provider_that_takes_long_to_leave_saves_its_state();
         a_window_opened_while_a_provider_leaves_lets_it_save_its_state();
-        a_launch_interrupted_while_a_provider_leaves_lets_it_save_its_state();
+        a_launch_interrupted_while_a_layer_leaves_lets_it_save_its_state("interrupted-while-leaving", PROVIDER,
+                                                                         PROVIDER_IDENTITY);
+        a_launch_interrupted_while_a_layer_leaves_lets_it_save_its_state("interrupted-front-leaving", CONSUMER, LOADER_ID);
         an_ordinary_close_waits_for_nobody();
     }
     if (is_in_part(only, "hung", "checking")) {
@@ -3622,6 +3610,10 @@ int main(int count, char **arguments) {
     }
     if (is_in_part(only, "hung", "checking-late")) {
         a_front_door_that_waits_for_a_server_is_in_nobodys_way();
+    }
+    if (only != NULL && strcmp(only, "unwatched") == 0) {
+        a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-leaves", LEAVES_LAST, 1);
+        a_provider_nobody_waits_for_ends_itself_when_it_hangs("unwatched-hangs", HANGING_FOR, 0);
     }
     if (only != NULL && strcmp(only, "leaving") == 0) {
         a_provider_that_leaves_an_open_window_saves_its_state();

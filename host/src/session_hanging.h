@@ -1,6 +1,7 @@
 #ifndef HOST_SESSION_HANGING_H
 #define HOST_SESSION_HANGING_H
 
+#include "processes_ready.h"
 #include "session_look.h"
 
 /**
@@ -40,9 +41,6 @@ void host_describe_lateness(int is_stuck, char *text, size_t capacity);
  */
 int host_end_starting(const launch_session *session, const cJSON *wire);
 
-/** What the plugins of a layer that leaves may take to end, as long as a run waits for the one it takes the place of. */
-#define HOST_LEAVING_MILLISECONDS 10000
-
 /** What a user waits before being told what for, as nobody notices a shorter wait. */
 #define HOST_SILENT_WAIT_MILLISECONDS 1000
 
@@ -61,8 +59,8 @@ void host_tell_who_leaves(const launch_session *session, double since, const cha
 
 /**
  * host_end_starting once this launch released what it held, unless another window is in the session. Takes longer only
- * while a layer is leaving, which is given its time first, unless the user stops that: it is then left to end by itself, and
- * to the next launch when it hangs.
+ * while a layer is leaving, which is given its time first, unless the user stops that: it is then left to end by
+ * itself, as one is that begins to leave later (host_run_leaving.h).
  */
 void host_end_unready(launch_session *session);
 

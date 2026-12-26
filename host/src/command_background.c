@@ -34,7 +34,7 @@ static int run_background(const host_context *context, const char *id) {
     if (start == NULL) {
         return cli_refuse(refusal);
     }
-    own_run run = {NULL, NULL, NULL};
+    own_run run = {0};
     if (HOST_REPLACING_KEEPS_THIS_PROCESS) {
         host_start_own_run(&run, context);
     }

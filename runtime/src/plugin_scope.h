@@ -47,22 +47,22 @@ typedef struct runtime_scope_calls {
 
 /**
  * One plugin's scope, which the scope's `storage` holds: the definitions it answers, each with this scope as its
- * `context`, the further services `services` lists, `service_count` of them (its `http`, its `session`, and its `routes` when the
- * plugin's access grants routes), and what they read. Nothing in it but `references`,
- * `responses` and `calls`, which their locks guard, changes after the open, so every operation reads it from any
- * thread.
+ * `context`, the further services `services` lists, `service_count` of them (its `http`, its `session`, and its
+ * `routes` when the plugin's access grants routes), and what they read. Nothing in it but `references`, `responses` and
+ * `calls`, which their locks guard, and `opened_before`, which open_scopes.h keeps, changes after the open, so every
+ * operation reads it from any thread.
  *
  * Every operation of every definition here, but a release, enters the scope first and leaves it when done, and the
- * scope's release (runtime_plugin_scope_close) waits until every call that entered has left before it frees anything.
- * A call already running when the release begins is waited for; starting one after it began is the caller's misuse,
- * as with every service, and answers REFUSED while the scope's memory still lives.
+ * scope's release (runtime_plugin_scope_close) waits until every call that entered has left before it frees anything. A
+ * call already running when the release begins is waited for; starting one after it began is the caller's misuse, as
+ * with every service, and answers REFUSED while the scope's memory still lives.
  *
  * @implNote Every answer and refusal an operation here fills with storage, an open `http` response and a cancel
- * included, holds a reference, and its release, given the definition's context, drops it; so the scope, its
- * definitions included, lives until the last one is released, however soon the scope is released, and a release read
- * through a definition after the scope's release still finds it. A log entry waiting for the writer holds one too. The
- * scope's release still ends every transfer and waits for every running call; it does not wait for answers. A refusal
- * saying the scope was released holds no storage and no reference.
+ * included, holds a reference, and its release, given the definition's context, drops it; so the scope, its definitions
+ * included, lives until the last one is released, however soon the scope is released, and a release read through a
+ * definition after the scope's release still finds it. A log entry waiting for the writer holds one too. The scope's
+ * release still ends every transfer and waits for every running call; it does not wait for answers. A refusal saying
+ * the scope was released holds no storage and no reference.
  */
 typedef struct runtime_plugin_scope {
     weivel_standard_config config;
@@ -82,6 +82,7 @@ typedef struct runtime_plugin_scope {
     runtime_scope_manifest manifest;
     runtime_scope_directories directories;
     volatile long references;
+    struct runtime_plugin_scope *opened_before;
 } runtime_plugin_scope;
 
 /**

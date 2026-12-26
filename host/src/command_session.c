@@ -17,6 +17,7 @@
 #include "json_service.h"
 #include "loader_start.h"
 #include "cli/stops.h"
+#include "opening_stop.h"
 #include "hosts_session.h"
 #include "own_run.h"
 #include "pause.h"
@@ -41,14 +42,6 @@
 #define LOOK_MILLISECONDS 100
 /** How often it is looked whether the session has a layer it had not. */
 #define CHANGE_MILLISECONDS 1000
-
-/** Whether the application, or whoever started this process, has ended, so that nobody needs the session. */
-static volatile int unneeded;
-
-static void end_the_session(void) {
-    unneeded = 1;
-    cli_ask_to_stop();
-}
 
 #if defined(_WIN32)
 static int is_more_input(void) {
@@ -95,7 +88,7 @@ static void await_the_end_of_input(void *unused) {
     (void)unused;
     while (is_more_input()) {
     }
-    end_the_session();
+    host_call_off_opening();
 }
 
 /** The process a session is kept for, by its id and, 0 where that is not known, when it started. */
@@ -109,7 +102,7 @@ static void await_the_end_of_application(void *argument) {
     while (runtime_may_be_process(application->id, application->started)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
     }
-    end_the_session();
+    host_call_off_opening();
 }
 
 /** {<language>: <endpoint>} of every layer that serves others now; NULL when it cannot be told. */
@@ -156,23 +149,19 @@ static void say_what_changed(const launch_session *session, cJSON **known) {
 }
 
 /** Holds the open session for application until something asks for its end. */
-static void keep(launch_session *session, own_run *run, double application) {
-    double stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
+static void keep(launch_session *session, double application) {
     double look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
     cJSON *serving = serving_layers(session);
     host_hold_for_application(session, application);
     host_start_watching(session);
     cli_write(0, READY_LINE);
-    while (cli_stop_code() == 0) {
+    while (!host_asks_to_stop(HOST_WAIT_OPENING)) {
         runtime_pause_milliseconds(LOOK_MILLISECONDS);
         if (runtime_clock_milliseconds() >= look_due) {
             say_what_changed(session, &serving);
             look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
         }
-        if (run->record != NULL && runtime_clock_milliseconds() >= stamp_due) {
-            host_stamp_own_run(run);
-            stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
-        }
+        host_stamp_own_run_when_due(session->own_run);
     }
     cJSON_Delete(serving);
 }
@@ -190,7 +179,8 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     static kept_application awaited;
     cJSON *refusal = NULL;
     launch_session session = {.context = run->context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .home = host_text(loader->registration, "home"), .holder = host_process_id()};
+                              .home = host_text(loader->registration, "home"), .holder = host_process_id(),
+                              .own_run = run, .is_kept = 1};
     awaited.id = application;
     awaited.started = runtime_process_start(application);
     cli_take_stops();
@@ -200,12 +190,12 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     }
     int opened = host_open_session(&session, &refusal);
     if (opened) {
-        keep(&session, run, application);
+        keep(&session, application);
         host_close_session(&session);
     }
-    if (opened || cli_stop_code() != 0) {
+    if (opened || host_asks_to_stop(HOST_WAIT_OPENING)) {
         cJSON_Delete(refusal);
-        return unneeded ? 0 : cli_stop_code();
+        return cli_stop_code();
     }
     return cli_refuse(refusal);
 }
@@ -229,7 +219,7 @@ static int form_recorded(own_run *run, const char *loader_id, double application
 
 /** @implNote Recorded first and then compared with the set, as host_launch is. */
 static int form_for(const host_context *context, const char *loader_id, double application) {
-    own_run run = {NULL, NULL, NULL};
+    own_run run = {0};
     cJSON *refusal = NULL;
     host_start_own_run(&run, context);
     int code = host_is_own_run_current(&run, &refusal) ? form_recorded(&run, loader_id, application)
@@ -254,9 +244,9 @@ static double process_id_of(const char *text) {
 /**
  * session <loader id> --for <process id>: forms or joins the loader's session as a launch does and holds it for an
  * application that is not this process's child, until that application or this process's input ends, even while it
- * opens, or a signal asks for its end. It writes the line `ready` once the session is open, then `changed` each time a
- * layer serves that did not, which a front door that connected before does not reach. The entry of a loader whose front
- * door runs inside its application starts it.
+ * opens, or a signal asks for its end, which alone cuts short the time a layer that leaves is given. It writes the line
+ * `ready` once the session is open, then `changed` each time a layer serves that did not, which a front door that
+ * connected before does not reach. The entry of a loader whose front door runs inside its application starts it.
  */
 int host_command_session(int count, char **arguments) {
     double application = count == 3 && strcmp(arguments[1], FOR_OPTION) == 0 ? process_id_of(arguments[2]) : 0;

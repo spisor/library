@@ -7,6 +7,7 @@
 #include "directory_listing.h"
 #include "held_port.h"
 
+#include "atomic.h"
 #include "json_of.h"
 #include "host_fixture.h"
 #include "standard_input.h"
@@ -35,6 +36,9 @@
 #define TURN 5000LL
 #define CHECK_INTERVAL 3600000LL
 #define FAILURES_BEFORE_EXIT 6
+/** What a run that ends is given to leave where a test waits for it. */
+#define LEAVING 300.0
+#define ENDED_ALLOWANCE 10000
 
 static const char *const serve_arguments[2] = {LAYER_LANGUAGE, LOADER};
 static const char *const in_process_arguments[3] = {LAYER_LANGUAGE, LOADER, "in-process"};
@@ -1387,10 +1391,12 @@ static void an_action_runs_on_when_another_plugin_was_not_activated(void) {
     finish_base();
 }
 
-/** The loader's one log file of the day NOW falls on, or NULL when there is none. */
-static char *loader_log_of_now(void) {
+/** The loader's one log file of day, or NULL when there is none. */
+static char *loader_log_of(const char *day) {
+    char name[64];
+    snprintf(name, sizeof name, "logs/%s", day);
     spisor_directory_listing listing = {NULL, 0};
-    char *directory = runtime_joined(application_home, "logs/2023-11-14");
+    char *directory = runtime_joined(application_home, name);
     char *path = NULL;
     char *text = NULL;
     size_t length = 0;
@@ -1403,6 +1409,11 @@ static char *loader_log_of_now(void) {
     spisor_memory_release(directory);
     spisor_free_directory_listing(&listing);
     return text;
+}
+
+/** loader_log_of the day NOW falls on. */
+static char *loader_log_of_now(void) {
+    return loader_log_of("2023-11-14");
 }
 
 static void a_tick_acts_on_each_timer_when_it_is_due(void) {
@@ -1919,6 +1930,98 @@ static void a_record_naming_a_live_pid_with_a_stale_stamp_lets_a_serve_run_keep_
     release_child(&unrelated);
 }
 
+static volatile long ended_runs;
+
+static void note_ended_run(void) {
+    runtime_atomic_increment(&ended_runs);
+}
+
+/** A SERVE run told its plugin was activated, one that ends given LEAVING milliseconds to leave. */
+static started_run serving_briefly(const char *label) {
+    ended_runs = 0;
+    runtime_host_run_leaves_within(LEAVING, note_ended_run);
+    return serving(label);
+}
+
+static int is_ended_within(double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (ended_runs == 0 && runtime_now_milliseconds() - since < milliseconds) {
+        runtime_pause_milliseconds(5);
+    }
+    return ended_runs == 1;
+}
+
+/** The loader's one log file of today, or NULL when there is none. */
+static char *loader_log_of_today(void) {
+    char today[RUNTIME_CATALOG_TIME_SIZE];
+    CHECK(runtime_catalog_format_time(runtime_now_milliseconds(), today));
+    today[strlen("2023-11-14")] = 0;
+    return loader_log_of(today);
+}
+
+static void a_run_that_does_not_get_done_leaving_is_ended_without_a_trace(void) {
+    const weivel_standard_scopes *scopes = runtime_standard_scope_definition_of();
+    weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
+    started_run run = serving_briefly("hangs-leaving");
+    cJSON *ready = ready_record();
+    CHECK(ready != NULL && run_record_count() == 1);
+    cJSON_Delete(ready);
+    CHECK(scopes->open(scopes->context, run.plan.plugins[0].manifest, &scope, NULL) == WEIVEL_STATUS_OK);
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    CHECK(is_ended_within(ENDED_ALLOWANCE));
+    ready = ready_record();
+    CHECK(ready == NULL && run_record_count() == 0);
+    cJSON_Delete(ready);
+    char *log = loader_log_of_today();
+    CHECK(log != NULL && strstr(log, "[WARN] " LOADER " did not end within 10 seconds, so its process is ended: "
+                                    "a has not left") != NULL);
+    spisor_memory_release(log);
+    scopes->release_scope(scopes->context, &scope);
+    release_run(&run);
+    stop_expecting(0, "a serve run whose plugin hung as it left");
+    finish_base();
+}
+
+static void a_run_that_left_in_time_is_not_ended(void) {
+    started_run run = serving_briefly("leaves-in-time");
+    record_the_host(current_process_id(), NOW, "[]");
+    expect_tick_refused(NOW, "no holder of " LOADER " is alive", "a tick no holder keeps");
+    release_run(&run);
+    stop_expecting(0, "a serve run that left in time");
+    CHECK(!is_ended_within(2 * LEAVING));
+    finish_base();
+}
+
+/** Its last holder let go and another joined before the run looked, so it never began to leave. */
+static void a_run_a_new_holder_takes_back_goes_on(void) {
+    started_run run = serving_briefly("taken-back");
+    expect_tick(NOW, NOW + TURN, "a held turn");
+    record_the_host(current_process_id(), NOW, "[]");
+    hold_the_loader();
+    expect_tick(NOW + TURN, NOW + 2 * TURN, "a turn after another holder joined");
+    CHECK(!is_ended_within(2 * LEAVING));
+    expect_tick(NOW + 2 * TURN, NOW + 3 * TURN, "the turn after that");
+    release_run(&run);
+    stop_expecting(0, "a serve run taken back");
+    finish_base();
+}
+
+/** Its end would be the application's, whatever its plugins do. */
+static void a_run_inside_an_application_never_ends_it(void) {
+    ended_runs = 0;
+    runtime_host_run_leaves_within(LEAVING, note_ended_run);
+    start_host_world("inside-leaving");
+    started_run run = start_one(in_process_arguments, 3);
+    weivel_standard_host_outcome outcome = outcome_of(&run, WEIVEL_STANDARD_HOST_ACTIVATED, NULL);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_OK);
+    CHECK(tell_started(&outcome, 1, NULL) == WEIVEL_STATUS_REFUSED);
+    CHECK(!is_ended_within(2 * LEAVING));
+    release_run(&run);
+    stop_expecting(1, "a failed in-process run");
+    finish_base();
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     a_serve_run_started_publishes_that_it_is_ready();
@@ -1991,5 +2094,9 @@ int main(void) {
     a_serve_run_no_holder_keeps_ends_with_exit_code_zero();
     failed_prunes_end_the_run_only_once_enough_fail_in_a_row();
     a_now_no_check_can_carry_fails_the_run();
+    a_run_that_does_not_get_done_leaving_is_ended_without_a_trace();
+    a_run_that_left_in_time_is_not_ended();
+    a_run_a_new_holder_takes_back_goes_on();
+    a_run_inside_an_application_never_ends_it();
     return summary_with_links("host_progress_test");
 }

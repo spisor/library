@@ -29,8 +29,11 @@ typedef int socket_handle;
 #define close_socket close
 #endif
 
+#include "cache_folders.h"
+#include "directory_listing.h"
 #include "manifest_fixture.h"
 #include "quiet_send.h"
+#include "record_head.h"
 #include "runtime/session.h"
 
 #define CONSUMER "numbers-consumer"
@@ -45,6 +48,8 @@ typedef int socket_handle;
 /** How long a window whose layer died may take to be answered again, and a session to end once unheld. */
 #define REPAIR_MILLISECONDS 15000
 #define END_MILLISECONDS (3 * 5000 + STOP_ALLOWANCE)
+/** The 10 seconds a layer that leaves has until it ends itself, and what that takes on a busy machine. */
+#define UNWATCHED_MILLISECONDS 15000
 
 /** One launch of the loader and the tag of its application. */
 typedef struct window {
@@ -270,6 +275,105 @@ static inline void expect_session_ended(const host_world *world, long front, lon
 static inline void end_world(host_world *world) {
     expect_session_ended(world, layer_pid(world, LOADER_ID), layer_pid(world, PROVIDER_IDENTITY));
     finish_world(world);
+}
+
+/** Has the process met under pid stand still or go on, failing the test when it is not proven to be that. */
+static inline void hold_still(long pid, int still) {
+    CHECK(hold_met_process(pid, still) == KNOWN_TOLD);
+}
+
+static inline int is_there(const host_world *world, const char *identity, const char *extension) {
+    char name[256];
+    snprintf(name, sizeof name, "processes/%s%s", identity, extension);
+    char *path = runtime_joined(world->base.state, name);
+    int there = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(path);
+    return there;
+}
+
+/**
+ * Waits until identity's layer had its holders name nobody, as before its plugins end; 0 when it left at once.
+ *
+ * @implNote It does so under the lock of its holders. Stopped before it gave that up, it would have everybody wait until
+ * the lock is old.
+ */
+static inline int is_leaving_as(const host_world *world, const char *identity, long layer) {
+    double since = runtime_now_milliseconds();
+    int is_held = 1;
+    while (is_held && runtime_now_milliseconds() - since < REPAIR_MILLISECONDS) {
+        is_held = is_there(world, identity, RUNTIME_JSON_EXTENSION) ||
+                  is_there(world, identity, RUNTIME_HOLDERS_LOCK_EXTENSION);
+        runtime_pause_milliseconds(is_held ? 5 : 0);
+    }
+    return !is_held && is_met_running(layer);
+}
+
+/** Whether plugin wrote its file of kind beside the file activations of the world. */
+static inline int is_written_beside(const host_world *world, const char *activations, const char *plugin,
+                                    const char *kind) {
+    char name[256];
+    snprintf(name, sizeof name, "%s.%s.%s", activations, plugin, kind);
+    char *path = runtime_joined(world->base.root, name);
+    int is_written = spisor_probe_file(path) == SPISOR_FILE_PRESENT;
+    spisor_memory_release(path);
+    return is_written;
+}
+
+/** Whether plugin, told to take long to leave, wrote what it writes last. */
+static inline int has_saved_beside(const host_world *world, const char *activations, const char *plugin) {
+    return is_written_beside(world, activations, plugin, "left");
+}
+
+/** Waits until plugin, told to take long to leave, begins to; 0 when it does not. */
+static inline int begins_to_leave(const host_world *world, const char *activations, const char *plugin) {
+    double since = runtime_now_milliseconds();
+    while (!is_written_beside(world, activations, plugin, "leaving") &&
+           runtime_now_milliseconds() - since < END_MILLISECONDS) {
+        runtime_pause_milliseconds(5);
+    }
+    return is_written_beside(world, activations, plugin, "leaving");
+}
+
+/** Whether a log of the loader of any day holds text. */
+static inline int is_logged(const host_world *world, const char *text) {
+    char *logs = runtime_joined(world->base.user, "homes/" APPLICATION_ID "/logs");
+    spisor_directory_listing days = {NULL, 0};
+    int found = 0;
+    CHECK(spisor_list_directory(logs, &days) == SPISOR_OK);
+    for (size_t day = 0; day < days.count; day++) {
+        char *folder = runtime_joined(logs, days.entries[day].name);
+        spisor_directory_listing files = {NULL, 0};
+        CHECK(spisor_list_directory(folder, &files) == SPISOR_OK);
+        for (size_t index = 0; index < files.count; index++) {
+            char *path = runtime_joined(folder, files.entries[index].name);
+            char *log = read_text_file(path);
+            found = found || (log != NULL && strstr(log, text) != NULL);
+            spisor_memory_release(log);
+            spisor_memory_release(path);
+        }
+        spisor_free_directory_listing(&files);
+        spisor_memory_release(folder);
+    }
+    spisor_free_directory_listing(&days);
+    spisor_memory_release(logs);
+    return found;
+}
+
+/**
+ * The provider of a session nobody holds any more is gone within its 10 seconds, by itself with its state saved, or as
+ * it ended itself because its plugin hung, which only its log tells.
+ */
+static inline void expect_left_unwatched(const host_world *world, const char *activations, long provider, int saves) {
+    CHECK(begins_to_leave(world, activations, PROVIDER));
+    double since = runtime_now_milliseconds();
+    CHECK(gone_within(provider, UNWATCHED_MILLISECONDS));
+    printf("%s: the provider was waited for %.0f ms after it began to leave\n", activations,
+           runtime_now_milliseconds() - since);
+    CHECK(has_saved_beside(world, activations, PROVIDER) == saves);
+    CHECK(!is_there(world, PROVIDER_IDENTITY, ".ready.json"));
+    CHECK(is_logged(world, PROVIDER_IDENTITY " did not end within 10 seconds, so its process is ended: " PROVIDER
+                           " has not left") == !saves);
+    stop_if_alive(provider);
 }
 
 /** Waits until the front door answers from a provider again, answering how long it took, or -1. */

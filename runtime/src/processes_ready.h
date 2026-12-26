@@ -3,6 +3,9 @@
 
 #include "cJSON.h"
 
+/** What a run that leaves is given for its plugins to end, by who waits for it and by itself. */
+#define RUNTIME_LEAVING_MILLISECONDS 10000.0
+
 /** The waits of a publication whose layer waits for the loader's plugins to change, not for another session. */
 #define RUNTIME_WAITS_FOR_PLUGINS 2
 

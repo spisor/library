@@ -15,7 +15,8 @@
  * What `weivel.host` does with a run between its start and its stop: `started`, `tick` and `finished` on the run the
  * caller holds under the run lock. Each answers OK or refuses into `refusal`; every answer but OK fails a run that has
  * not ended, its exit code becoming RUNTIME_HOST_EXIT_FAILED, and leaves the exit code of one that has as it was, so a
- * call out of its order after a run ended on its holders' word or with its action's result changes nothing.
+ * call out of its order after a run ended on its holders' word or with its action's result changes nothing. A SERVE run
+ * that ended has a time to leave from then on (host_run_leaving.h).
  */
 
 /** When the program ticks next: at `next`, milliseconds since the Unix epoch, when `has_next` is 1. */

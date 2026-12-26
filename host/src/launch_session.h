@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include "host_context.h"
+#include "own_run.h"
 #include "thread.h"
 
 /**
@@ -17,21 +18,22 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
 /**
  * One launch's part in the session of loader_id: the context it reads, `starts`, {host id: start} of the background
  * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
- * it runs `application`, 0 before. The rest is the session's own, empty to begin with: `renewed`, the layers as a
- * repair read them again, NULL before; `pids`, the process of each layer it holds; `started`, {host id: true}
- * of those it started itself; `opened`, when the launch began, on runtime_clock_milliseconds; `met`, {trouble and
- * process and its start: when it was first found}, on that clock too, for one of no known age and one that does not end; `unheld`,
- * {host id: true} of layers that run but that this launch cannot hold, and `is_unheld`, whether its watch tries again to
- * hold what it or its application could not; `waited_enough`, whether its last attempt ended as a layer was late;
- * `waited_out`, whether the time of a wait for its layers ran out since that was last cleared;
- * `home`, the loader's, whose logs a refusal names; `left_out`, {host id: true} of the layers it goes on without;
- * `published`, the environment the front door published, and `asks_entry`, whether it lets in only who has the session's
- * secret (session_entry.h); `said`, {language: text} of what the user was told; `refusal`,
- * why the last repair failed; `outdated`, the process of a front door that a layer started since has to be connected to,
- * 0 for none; `lateness`, whether a layer came too late for a front door nobody else holds; `told_before`, what the user
- * was told before the application runs, and `told`, what since, NULL before; whether there is anything to watch; and how
- * its watch stands. `connected`, {peer: when it was first seen} of who is connected to the front door, as
- * host_has_young_requests keeps it, NULL before.
+ * it runs `application`, 0 before; `own_run`, the record of this process, which its close stamps while it waits, NULL
+ * for none, and `is_kept`, whether it is held for an application this process did not start, so that nobody can press
+ * Ctrl+C for it. The rest is the session's own, empty to begin with: `renewed`, the layers as a repair read them again,
+ * NULL before; `pids`, the process of each layer it holds; `started`, {host id: true} of those it started itself;
+ * `opened`, when the launch began, on runtime_clock_milliseconds; `met`, {trouble and process and its start: when it
+ * was first found}, on that clock too, for one of no known age and one that does not end; `unheld`, {host id: true} of
+ * layers that run but that this launch cannot hold, and `is_unheld`, whether its watch tries again to hold what it or
+ * its application could not; `waited_enough`, whether its last attempt ended as a layer was late; `waited_out`, whether
+ * the time of a wait for its layers ran out since that was last cleared; `home`, the loader's, whose logs a refusal
+ * names; `left_out`, {host id: true} of the layers it goes on without; `published`, the environment the front door
+ * published, and `asks_entry`, whether it lets in only who has the session's secret (session_entry.h); `said`,
+ * {language: text} of what the user was told; `refusal`, why the last repair failed; `outdated`, the process of a front
+ * door that a layer started since has to be connected to, 0 for none; `lateness`, whether a layer came too late for a
+ * front door nobody else holds; `told_before`, what the user was told before the application runs, and `told`, what
+ * since, NULL before; whether there is anything to watch; and how its watch stands. `connected`, {peer: when it was
+ * first seen} of who is connected to the front door, as host_has_young_requests keeps it, NULL before.
  */
 typedef struct launch_session {
     const host_context *context;
@@ -41,6 +43,8 @@ typedef struct launch_session {
     const char *home;
     double holder;
     double application;
+    own_run *own_run;
+    int is_kept;
     cJSON *renewed;
     cJSON *pids;
     cJSON *started;

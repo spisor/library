@@ -17,7 +17,7 @@
 #include "holders.h"
 #include "host_output.h"
 #include "json_members.h"
-#include "cli/stops.h"
+#include "opening_stop.h"
 #include "pause.h"
 #include "process_alive.h"
 #include "processes.h"
@@ -57,7 +57,7 @@ int host_is_stopping(launch_session *session) {
     spisor_mutex_lock(&session->lock);
     int stopping = session->stopping;
     spisor_mutex_unlock(&session->lock);
-    return stopping || cli_stop_code() != 0;
+    return stopping || host_asks_to_stop(HOST_WAIT_OPENING);
 }
 
 static double pid_of(const launch_session *session, const cJSON *layer) {
@@ -669,8 +669,8 @@ static int await_silent(launch_session *session, double *deadline) {
 /** The launch lock, waited for as long as another launch may take that gives a leaving layer its time first. */
 static spisor_lock *lock_to_form(launch_session *session, double *deadline, cJSON **refusal) {
     double since = runtime_clock_milliseconds();
-    spisor_lock *lock = lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, 1, refusal);
-    *deadline += fmin(runtime_clock_milliseconds() - since, HOST_LEAVING_MILLISECONDS);
+    spisor_lock *lock = lock_session(session, *deadline + RUNTIME_LEAVING_MILLISECONDS, 1, refusal);
+    *deadline += fmin(runtime_clock_milliseconds() - since, RUNTIME_LEAVING_MILLISECONDS);
     return lock;
 }
 

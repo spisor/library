@@ -13,9 +13,6 @@ void cli_take_stops(void);
 /** Has a write that nobody reads any more fail rather than end this process; what it starts is as before. */
 void cli_outlive_readers(void);
 
-/** Asks for a stop as they do, from any thread. */
-void cli_ask_to_stop(void);
-
 /** The code a program asked to stop exits with, 0 while nobody asked. */
 int cli_stop_code(void);
 

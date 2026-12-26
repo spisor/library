@@ -5,7 +5,8 @@
  * each time it ends, and once no answer runs after the keeper said that the session changed. `<control>.end` ends the
  * application, and `<control>.stop` the host once more, removed as it is read. With `<control>.unread` it stops reading
  * its keeper once that is ready, and `<control>.second`, removed too, has it start a second one and close that again.
- * Each start adds a line to `<control>.starts`: the host's number, and once it ended its exit code.
+ * Each start adds a line to `<control>.starts`: the host's number, and once it ended its exit code. Started with
+ * `<control>.wait` there, it notes that it waits and opens its session only once that is removed.
  *
  * keeping-application <spisor-host> <runtime> <core> <language> <loader id> <control>
  */
@@ -242,6 +243,15 @@ static int serve_once(application *self) {
     return goes_on;
 }
 
+static void await_opening(application *self) {
+    if (is_told(self, "wait", 0)) {
+        note(self, "waits");
+    }
+    while (is_told(self, "wait", 0)) {
+        runtime_pause_milliseconds(LOOK_MILLISECONDS);
+    }
+}
+
 int main(int count, char **arguments) {
     application self;
     runtime_thread reader;
@@ -255,6 +265,7 @@ int main(int count, char **arguments) {
     self.language = arguments[4];
     self.loader_id = arguments[5];
     self.control = arguments[6];
+    await_opening(&self);
     if (!is_session_kept(&self, &self.first)) {
         note(&self, "has no session");
         return 1;
