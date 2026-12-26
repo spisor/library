@@ -65,6 +65,15 @@ char *runtime_active_set_path(const char *cache);
 const char *runtime_active_version(const cJSON *set, const char *id);
 
 /**
+ * Whether the set in use in cache holds the item id at version: 0 with *refusal set, "start it again" where an install
+ * replaced that version, or with it NULL when memory runs out.
+ *
+ * @implNote An install switches under runtime_hosts_lock, so whoever asks while holding that writes nothing over what
+ * a newer version wrote.
+ */
+int runtime_is_version_in_use(const char *cache, const char *id, const char *version, cJSON **refusal);
+
+/**
  * What tells the files installed in directory from any other, a text freed: the hash of every name and hash its marker
  * names. NULL when nothing is installed there, and NULL with *out_of_memory set when memory runs out.
  */

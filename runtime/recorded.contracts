@@ -743,7 +743,7 @@ struct runtime_changes_definition runtime_changes_reverse_answer sized 5
   member storage storage none - - -
 struct runtime_changes_definition runtime_settled_change unsized 0
   member change pointer struct runtime_change - -
-struct runtime_changes_definition runtime_changes_settle_argument sized 7
+struct runtime_changes_definition runtime_changes_settle_argument sized 8
   member size u32 none - - -
   member state text none - - -
   member host text none - - -
@@ -751,6 +751,7 @@ struct runtime_changes_definition runtime_changes_settle_argument sized 7
   member changes array struct runtime_settled_change change_count -
   member change_count size none - - -
   member cache text none - - -
+  member version text none - - -
 struct runtime_changes_definition runtime_change_left unsized 0
   member path text none - - -
   member reason text none - - -
@@ -2167,7 +2168,7 @@ struct runtime_hosts_definition runtime_hosts_command unsized 0
   member target text none - - -
   member arguments texts none - argument_count -
   member argument_count size none - - -
-struct runtime_hosts_definition runtime_hosts_register_argument sized 7
+struct runtime_hosts_definition runtime_hosts_register_argument sized 9
   member size u32 none - - -
   member state text none - - -
   member registration pointer struct runtime_registration - -
@@ -2175,6 +2176,8 @@ struct runtime_hosts_definition runtime_hosts_register_argument sized 7
   member command_count size none - - -
   member environment array struct runtime_variable environment_count -
   member environment_count size none - - -
+  member portable text none - - -
+  member cache text none - - -
 struct runtime_hosts_definition runtime_hosts_remove_answer sized 6
   member size u32 none - - -
   member reversed u64 none - - -
@@ -3417,4 +3420,4 @@ enum weivel_standard_log weivel_standard_log_level
   entry WEIVEL_STANDARD_LOG_INFO 3
   entry WEIVEL_STANDARD_LOG_WARN 4
   entry WEIVEL_STANDARD_LOG_ERROR 5
-end 3419
+end 3422
