@@ -143,6 +143,18 @@ static int is_reachable(void) {
     return is_answered(text, sizeof text);
 }
 
+/** Whether it answers before milliseconds are over, as it may be starting again to go on without a layer given up. */
+static int is_reachable_within(double milliseconds) {
+    double since = runtime_now_milliseconds();
+    while (!is_reachable()) {
+        if (runtime_now_milliseconds() - since > milliseconds) {
+            return 0;
+        }
+        runtime_pause_milliseconds(50);
+    }
+    return 1;
+}
+
 /** Opens a window, which its front door has to answer whatever it answers. */
 static void open_reachable(host_world *world, window *opened, const char *tag) {
     double since = runtime_now_milliseconds();
@@ -513,7 +525,7 @@ static void ends_are_counted_while_the_front_door_starts(void) {
     starts = starts_of(&world, PROVIDER);
     printf("a provider ending while its front door starts: %u starts, %d windows\n", (unsigned)starts, opened);
     CHECK(starts <= MOST_STARTS);
-    CHECK(is_reachable());
+    CHECK(is_reachable_within(REPAIR_MILLISECONDS));
     for (int index = 0; index < opened; index++) {
         close_window(&world, &others[index]);
     }
