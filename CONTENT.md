@@ -191,7 +191,7 @@ off the include path.
 | `log` | `include/runtime/log.h` | `write` |
 | `secrets` | `include/runtime/secrets.h` | `get`, `set`, `remove`, `clear`, `reconcile` |
 | `registry` | `include/runtime/registry.h` | `register_host`, `get`, `list`, `forget` |
-| `changes` | `include/runtime/changes.h` | `apply`, `reverse`, `settle` |
+| `changes` | `include/runtime/changes.h` | `apply`, `reverse`, `settle`, `look` |
 | `commands` | `include/runtime/commands.h` | `request`, `rename`, `remove`, `add` |
 | `install` | `include/runtime/install.h` | `warnings`, `packages`, `plan`, `detect`, `entry`, `runtime`, `application`, `register_loader`, `by_id`, `ecosystem`, `plugins` |
 | `fetch` | `include/runtime/fetch.h` | `get` |
@@ -1036,6 +1036,10 @@ changed stays theirs until the entry asks for other content, and is then kept be
 fails, the refusal names what stays written, the record says no more than what is on the disk, and the next one puts
 it right. Without a `root` nothing is taken back. An install writes a loader's entry through the same code.
 
+`changes.look` takes the same argument and writes nothing: it answers whether `settle` could make the changes as the disk
+stands, with the reason and the fix `settle` would refuse with, also for a host that is not registered yet. What only
+shows in writing it cannot know, a file that cannot be written or a full disk.
+
 #### An entry from one version to the next
 
 Two rules stand above everything below. **Text the user wrote is never gone without a word**: it stays where it is, or
@@ -1495,9 +1499,11 @@ includes nothing but the headers in `program/` named here and the public ones of
   compared at a start: one that changes without a new version cannot be released, since the check `released-numbers`
   refuses a program that changed and kept its number, and a new version registers anew.
 - **An install whose entry is refused says what became of the registration.** The fix names the file to repair. A first
-  registration is taken back: its commands go, a name taken over is given back, and only the settings of its plugins stay.
+  registration asks `changes.look` before it writes anything, so while a file is broken no command registers the program
+  only to take it back. One refused later all the same is taken back: its commands go, a name taken over is given back, and only the settings of its plugins stay.
   It is left where an earlier version was registered, whose command would go with it, and where the program also runs
-  elsewhere. The program stays installed either way, so whatever starts next tries again.
+  elsewhere, and where undoing it fails, which the refusal says. The program stays installed either way, so whatever
+  starts next tries again.
 - `program/environment.h` reads an environment as the system does, in UTF-8 on Windows too, where `getenv` answers in
   the code page. `spisor_program_find_home` takes the application's home from a list of places: variables in their order,
   then folders in the user's own, of which the first that is there counts. A relative path is refused by the name of its

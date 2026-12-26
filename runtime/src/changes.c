@@ -1569,6 +1569,94 @@ runtime_changes_outcome runtime_changes_begin(const char *state, const char *hos
     return session.outcome;
 }
 
+/** The session of a look at host's registration, one with no change in it while host has none that can be read. */
+static int open_look(apply_session *session) {
+    runtime_registry_answer loaded = runtime_registry_load(session->state, session->host, &session->registration);
+    if (loaded != RUNTIME_REGISTRY_OK) {
+        cJSON_Delete(session->registration);
+        session->registration = loaded == RUNTIME_REGISTRY_OUT_OF_MEMORY ? NULL : cJSON_CreateObject();
+    }
+    if (session->registration == NULL || !ensure_changes_list(session->registration)) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+        return 0;
+    }
+    return 1;
+}
+
+runtime_changes_outcome runtime_changes_look_at_kinds(const char *state, const char *host, const cJSON *changes,
+                                                      const char *root) {
+    char *normal_root = root == NULL ? NULL : runtime_change_normal_path(root);
+    if (root != NULL && normal_root == NULL) {
+        return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    }
+    apply_session session = {state, host, NULL, NULL, NULL, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
+    if (open_look(&session)) {
+        runtime_entry_step *steps = decided_steps(session.registration, changes, normal_root);
+        if (steps == NULL) {
+            conclude(&session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+        } else {
+            is_of_one_kind(&session, steps);
+        }
+        spisor_memory_release(steps);
+    }
+    spisor_memory_release(normal_root);
+    cJSON_Delete(session.registration);
+    return session.outcome;
+}
+
+/** Concludes the session when change, which has no children, cannot be made as the disk stands. */
+static void look_at_single(apply_session *session, const cJSON *change) {
+    if (own_record_of(session->registration, change) != NULL) {
+        return;
+    }
+    runtime_changes_holders holders =
+        runtime_changes_find_holder(session->state, session->host, session->registration, change);
+    if (holders.failed) {
+        conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+        return;
+    }
+    cJSON *record = NULL;
+    runtime_change_note note = {""};
+    runtime_change_step step = runtime_change_prepare(change, holders.holder, &record, &note);
+    cJSON_Delete(record);
+    cJSON_Delete(holders.holder);
+    if (step != RUNTIME_CHANGE_DONE && step != RUNTIME_CHANGE_UNNEEDED) {
+        conclude_step(session, step, note.detail);
+    }
+}
+
+static void look_at_every_part(apply_session *session) {
+    cJSON *children = NULL;
+    runtime_change_note note = {""};
+    runtime_change_step step = runtime_change_children(session->change, &children, &note);
+    if (step != RUNTIME_CHANGE_DONE) {
+        conclude_step(session, step, note.detail);
+    } else if (children == NULL) {
+        look_at_single(session, session->change);
+    }
+    const cJSON *child;
+    cJSON_ArrayForEach(child, children) {
+        if (session->outcome.answer == RUNTIME_CHANGES_UNNEEDED) {
+            look_at_single(session, child);
+        }
+    }
+    cJSON_Delete(children);
+}
+
+runtime_changes_outcome runtime_changes_look_at(const char *state, const char *host, const cJSON *change) {
+    cJSON *normal = runtime_change_normalized(change);
+    if (normal == NULL) {
+        return outcome_of(RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    }
+    apply_session session = {state, host, normal, NULL, NULL, {RUNTIME_CHANGES_UNNEEDED, 0, ""}};
+    if (open_look(&session)) {
+        look_at_every_part(&session);
+    }
+    cJSON_Delete(session.registration);
+    cJSON_Delete(normal);
+    return session.outcome;
+}
+
 static int tell_of_replaced(const cJSON *record, cJSON *told) {
     char key[256];
     char reason[512];
