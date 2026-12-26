@@ -368,7 +368,7 @@ static int source_is_present(const cJSON *change) {
     return source != NULL && runtime_probe_entry(source) == RUNTIME_ENTRY_OTHER;
 }
 
-int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, int *out_of_memory) {
+int runtime_change_asks_other_bytes(const cJSON *record, const cJSON *change, int *out_of_memory) {
     *out_of_memory = 0;
     if (!is_kind(record, "file") || !is_kind(change, "file")) {
         return 0;
@@ -382,8 +382,13 @@ int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, in
     runtime_change_digest(asked.bytes, asked.length, digest);
     spisor_memory_release(asked.bytes);
     const char *recorded = runtime_json_text(record, "digest");
-    return recorded == NULL || strcmp(recorded, digest) != 0 || runtime_json_text(record, "writing") != NULL ||
-           is_executable(record) != is_executable(change);
+    return recorded == NULL || strcmp(recorded, digest) != 0 || runtime_json_text(record, "writing") != NULL;
+}
+
+int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, int *out_of_memory) {
+    return runtime_change_asks_other_bytes(record, change, out_of_memory) ||
+           (!*out_of_memory && is_kind(record, "file") && is_kind(change, "file") &&
+            is_executable(record) != is_executable(change));
 }
 
 int runtime_change_is_as_written(const cJSON *record, int *out_of_memory) {
@@ -422,13 +427,16 @@ runtime_change_step runtime_change_begin_rewrite(const cJSON *change, cJSON *rec
     return runtime_change_note_writing(record, digest) ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
 }
 
+/** The executable of write_content for a file whose rights stay as they are. */
+#define RIGHTS_AS_THEY_ARE (-1)
+
 static runtime_entry_outcome write_content(const char *path, const file_bytes *asked, int executable) {
     runtime_entry_kind found = runtime_probe_entry(path);
     if (found == RUNTIME_ENTRY_PROBE_OUT_OF_MEMORY) {
         return RUNTIME_ENTRY_OUT_OF_MEMORY;
     }
     if (found == RUNTIME_ENTRY_MISSING) {
-        return runtime_create_new_file(path, asked->bytes, asked->length, executable);
+        return runtime_create_new_file(path, asked->bytes, asked->length, executable > 0);
     }
     int out_of_memory_asking = 0;
     if (found != RUNTIME_ENTRY_OTHER || spisor_is_link(path, &out_of_memory_asking)) {
@@ -439,31 +447,46 @@ static runtime_entry_outcome write_content(const char *path, const file_bytes *a
     if (written != SPISOR_OK) {
         return written == SPISOR_OUT_OF_MEMORY ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_FAILED;
     }
-    return runtime_set_executable(path, executable) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
+    int is_set = executable == RIGHTS_AS_THEY_ARE || runtime_set_executable(path, executable);
+    return is_set ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
+}
+
+/** Writes asked over the file record made, or only sets the right to run it when nothing else is asked for. */
+static runtime_entry_outcome write_asked(const cJSON *change, const cJSON *record, const file_bytes *asked,
+                                         int is_other_content) {
+    const char *path = runtime_json_text(change, "path");
+    if (!is_other_content) {
+        return runtime_set_executable(path, is_executable(change)) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
+    }
+    int is_missing = runtime_probe_entry(path) == RUNTIME_ENTRY_MISSING;
+    int is_as_before = !is_missing && is_executable(record) == is_executable(change);
+    return write_content(path, asked, is_as_before ? RIGHTS_AS_THEY_ARE : is_executable(change));
 }
 
 runtime_change_step runtime_change_rewrite(const cJSON *change, cJSON *record, runtime_change_note *note) {
     const char *path = runtime_json_text(change, "path");
+    int out_of_memory = 0;
+    int is_other_content = runtime_change_asks_other_bytes(record, change, &out_of_memory);
     file_bytes asked = bytes_asked_for(change);
-    if (asked.bytes == NULL) {
-        return unread_source(&asked, change, note, "the file to copy cannot be read");
-    }
-    if (!set_written(record, change, &asked)) {
+    if (asked.bytes == NULL || out_of_memory) {
         spisor_memory_release(asked.bytes);
+        return out_of_memory ? runtime_change_out_of_memory(note)
+                             : unread_source(&asked, change, note, "the file to copy cannot be read");
+    }
+    cJSON *before = cJSON_Duplicate(record, 1);
+    int is_ready = before != NULL && set_written(record, change, &asked);
+    runtime_entry_outcome written = is_ready ? write_asked(change, before, &asked, is_other_content)
+                                             : RUNTIME_ENTRY_OUT_OF_MEMORY;
+    cJSON_Delete(before);
+    spisor_memory_release(asked.bytes);
+    if (written == RUNTIME_ENTRY_OUT_OF_MEMORY) {
         return runtime_change_out_of_memory(note);
     }
-    runtime_entry_outcome written =
-        write_content(path, &asked, is_executable(change));
-    runtime_change_step step = RUNTIME_CHANGE_DONE;
-    if (written == RUNTIME_ENTRY_OUT_OF_MEMORY) {
-        step = runtime_change_out_of_memory(note);
-    } else if (written == RUNTIME_ENTRY_KEPT || written == RUNTIME_ENTRY_EXISTS) {
-        step = refuse(note, "a directory or link now stands where the host's file was; it was left unchanged", path);
-    } else if (written != RUNTIME_ENTRY_DONE) {
-        step = fail(note, "the host's file could not be rewritten", path);
+    if (written == RUNTIME_ENTRY_KEPT || written == RUNTIME_ENTRY_EXISTS) {
+        return refuse(note, "a directory or link now stands where the host's file was; it was left unchanged", path);
     }
-    spisor_memory_release(asked.bytes);
-    return step;
+    return written == RUNTIME_ENTRY_DONE ? RUNTIME_CHANGE_DONE
+                                         : fail(note, "the host's file could not be rewritten", path);
 }
 
 static runtime_change_step perform_file(const cJSON *change, runtime_change_note *note) {
@@ -489,8 +512,47 @@ static runtime_change_step perform_file(const cJSON *change, runtime_change_note
     return RUNTIME_CHANGE_DONE;
 }
 
+/** Whether the file at path can be read; 0 with *out_of_memory set when memory ran out. */
+static int can_be_read(const char *path, int *out_of_memory) {
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
+    int is_read = bytes != NULL;
+    spisor_memory_release(bytes);
+    *out_of_memory = outcome == SPISOR_READ_OUT_OF_MEMORY;
+    return is_read;
+}
+
+/** Whether the file record made may be deleted; else *reversal and note say what became of it instead. */
+static int is_deletable(const cJSON *record, runtime_change_reversal *reversal, runtime_change_note *note) {
+    const char *path = runtime_json_text(record, "path");
+    int out_of_memory = 0;
+    int is_linked = spisor_is_link(path, &out_of_memory);
+    if (!out_of_memory &&
+        (is_linked || runtime_probe_entry(path) != RUNTIME_ENTRY_OTHER || runtime_json_text(record, "digest") == NULL ||
+         runtime_change_is_as_written(record, &out_of_memory))) {
+        return 1;
+    }
+    int is_readable = !out_of_memory && can_be_read(path, &out_of_memory);
+    if (out_of_memory) {
+        *reversal = reversal_out_of_memory(note);
+    } else if (is_readable) {
+        write_note(note, "you changed this file since the host wrote it, so it was left: %s", path);
+        *reversal = RUNTIME_CHANGE_DRIFTED;
+    } else {
+        write_note(note, "it cannot be read, so nobody can tell whether you changed it: %s", path);
+        *reversal = RUNTIME_CHANGE_NOT_REVERSED;
+    }
+    return 0;
+}
+
+/** @implNote A file the user changed is their text by then, so removing the host leaves it and says so. */
 static runtime_change_reversal reverse_file(const cJSON *record, runtime_change_note *note) {
     const char *path = runtime_json_text(record, "path");
+    runtime_change_reversal reversal = RUNTIME_CHANGE_REVERSED;
+    if (!is_deletable(record, &reversal, note)) {
+        return reversal;
+    }
     runtime_entry_outcome removed = runtime_remove_file_entry(path);
     if (removed == RUNTIME_ENTRY_OUT_OF_MEMORY) {
         return reversal_out_of_memory(note);
@@ -946,6 +1008,10 @@ runtime_change_presence runtime_change_is_on_disk(const cJSON *record) {
         return RUNTIME_CHANGE_ABSENT;
     }
     return line_presence(runtime_json_text(record, "file"), runtime_json_text(record, "line"));
+}
+
+runtime_change_step runtime_change_set_again(const cJSON *record, runtime_change_note *note) {
+    return runtime_json_key_set_again(record, note);
 }
 
 int runtime_change_is_taken_out(const cJSON *record, int *out_of_memory) {
