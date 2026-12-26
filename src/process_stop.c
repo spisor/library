@@ -12,10 +12,18 @@
 #include <signal.h>
 #endif
 
-/** @implNote ERROR_CANCELLED names why the job's processes ended, which their exit codes then say. */
+/** @implNote ERROR_CANCELLED names why the job's processes ended. */
+int spisor_process_stop_exit_code(void) {
+#if defined(_WIN32)
+    return ERROR_CANCELLED;
+#else
+    return 128 + SIGKILL;
+#endif
+}
+
 static void stop_group(spisor_process_group group) {
 #if defined(_WIN32)
-    TerminateJobObject(group, ERROR_CANCELLED);
+    TerminateJobObject(group, (UINT)spisor_process_stop_exit_code());
 #else
     kill(-group, SIGKILL);
 #endif
@@ -40,6 +48,13 @@ void spisor_process_stop_request(spisor_process_stop *stop) {
     stop->requested = 1;
     stop_if_requested(stop);
     spisor_mutex_unlock(&stop->lock);
+}
+
+int spisor_process_stop_is_requested(spisor_process_stop *stop) {
+    spisor_mutex_lock(&stop->lock);
+    int is_requested = stop->requested;
+    spisor_mutex_unlock(&stop->lock);
+    return is_requested;
 }
 
 int spisor_process_stop_enter(spisor_process_stop *stop) {

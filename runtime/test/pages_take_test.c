@@ -641,7 +641,7 @@ static void a_refusal_says_that_the_agreed_version_runs_all_the_same(void) {
     spisor_lock *held = hold_the_registry();
     book_choose(book, "yes");
     book_wait(book);
-    book_expect(book, "is locked by ");
+    book_expect(book, "is in use by this program itself");
     book_expect(book, "But 1.2.0 is fetched and the settings have it on, so it runs from the next start.\n");
     spisor_unlock(held);
     close_world(&world);
