@@ -1,4 +1,5 @@
 #include "host_run.h"
+#include "host_run_leaving.h"
 #include "allocation.h"
 
 #include <string.h>
@@ -499,7 +500,10 @@ static void end_update_check(runtime_update_check *check) {
     download_cancel_release(check->stop);
 }
 
-/** @implNote The record goes before the check is waited for: a launch waits for a run that leaves until it is gone. */
+/**
+ * @implNote The record goes before the check is waited for: a launch waits for a run that leaves until it is gone. The
+ * run's time to leave goes last, so that nothing it still waits for here takes for ever either.
+ */
 void runtime_host_run_end(runtime_host_run *run) {
     if (run == NULL) {
         return;
@@ -513,5 +517,6 @@ void runtime_host_run_end(runtime_host_run *run) {
     runtime_scopes_end();
     runtime_forget_held_secrets();
     runtime_hosts_start_undo(cJSON_GetObjectItemCaseSensitive(run->started, "plan"));
+    runtime_run_has_left(run);
     free_run(run);
 }

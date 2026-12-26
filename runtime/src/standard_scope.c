@@ -4,6 +4,7 @@
 
 #include <weivel/scope.h>
 
+#include "open_scopes.h"
 #include "plugin_scope.h"
 #include "spisor/definition.h"
 #include "standard_refusal.h"
@@ -44,6 +45,7 @@ static weivel_status open_scope(void *context, const char *manifest_path, weivel
     }
     status = runtime_plugin_scope_open(manifest_path, &opened, &filled);
     if (status == SPISOR_OK) {
+        runtime_note_open_scope(opened);
         scope->config = &opened->config;
         scope->secrets = &opened->secrets;
         scope->paths = &opened->paths;
@@ -64,6 +66,7 @@ static void release_scope(void *context, weivel_standard_scope *scope) {
         return;
     }
     runtime_plugin_scope_close(scope->storage);
+    runtime_forget_open_scope(scope->storage);
     runtime_plugin_scope_release(scope->storage);
     SPISOR_CLEAR_ANSWER(scope, reaches_services(scope) ? SERVICES_SHAPE : SCOPE_SHAPE);
 }
