@@ -618,7 +618,7 @@ static void a_file_keeps_its_rights_and_gets_those_asked_for(void) {
     expect_left(&settled, "hook.sh.yours");
     cJSON_Delete(settled.tree);
     expect_rights(&place, "hook.sh.yours", 0600);
-    expect_rights(&place, "hook.sh", 0700);
+    expect_rights(&place, "hook.sh", 0600);
     finish_scratch(&place);
 }
 #endif
@@ -662,6 +662,51 @@ static void another_right_to_run_a_file_leaves_what_the_user_wrote_into_it(void)
     changes_result settled = settle(&place, entry_with_executable(&place, "of the next", 0));
     expect_left(&settled, "hook.sh.yours");
     cJSON_Delete(settled.tree);
+    finish_scratch(&place);
+}
+
+/** Expects the link at hook and what it points to as the user left them, and the link named when told to. */
+static void expect_link_alone(const scratch *place, cJSON *entry, int is_named) {
+    changes_result settled = settle(place, entry);
+    CHECK(settled.status == SPISOR_OK);
+    if (is_named) {
+        expect_left(&settled, "hook.sh");
+    } else {
+        CHECK(cJSON_GetArraySize(settled.tree) == 0);
+    }
+    cJSON_Delete(settled.tree);
+    int out_of_memory = 0;
+    char hook[2048];
+    path_below(place->root, "hook.sh", hook);
+    CHECK(spisor_is_link(hook, &out_of_memory) && file_is(place->home, "theirs.sh", "my own words"));
+#if !defined(_WIN32)
+    struct stat status;
+    CHECK(stat(hook, &status) == 0 && (status.st_mode & 07777) == 0640);
+#endif
+}
+
+static void a_link_the_user_put_in_a_files_place_is_left_alone_and_named(void) {
+    scratch place;
+    char hook[2048];
+    char theirs[2048];
+    start_scratch(&place, "link-in-place");
+    path_below(place.root, "hook.sh", hook);
+    path_below(place.home, "theirs.sh", theirs);
+    settle_whole(&place, entry_with_executable(&place, "the host's", 0));
+    write_text(theirs, "my own words");
+#if !defined(_WIN32)
+    CHECK(chmod(theirs, 0640) == 0);
+#endif
+    CHECK(remove(hook) == 0);
+    if (create_link_or_skip(hook, theirs)) {
+        expect_link_alone(&place, entry_with_executable(&place, "the host's", 0), 0);
+        expect_link_alone(&place, entry_with_executable(&place, "the host's", 1), 1);
+        expect_link_alone(&place, entry_with_executable(&place, "the host's", 1), 1);
+        expect_link_alone(&place, entry_with_executable(&place, "of the next", 1), 1);
+        CHECK(remove(hook) == 0);
+        settle_whole(&place, entry_with_executable(&place, "of the next", 1));
+        CHECK(file_is(place.root, "hook.sh", "of the next"));
+    }
     finish_scratch(&place);
 }
 
@@ -987,6 +1032,7 @@ int main(void) {
     two_wishes_for_one_path_are_refused_at_the_start();
     a_setting_of_its_own_in_the_root_is_taken_back_with_its_file();
     another_right_to_run_a_file_leaves_what_the_user_wrote_into_it();
+    a_link_the_user_put_in_a_files_place_is_left_alone_and_named();
     what_the_user_put_beside_a_setting_stays_and_its_folder_is_named();
     what_the_entry_no_longer_has_is_taken_back();
     what_the_user_changed_stays_and_is_named_until_it_is_gone();

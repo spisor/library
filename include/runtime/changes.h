@@ -131,9 +131,10 @@ typedef struct runtime_changes_settle_argument {
 } runtime_changes_settle_argument;
 
 /**
- * Something in the files the user has to be told of: its path, why, and what to do about it, both ready to be shown. It
- * is what of an earlier entry was not taken back, what they made of a file that was written anew, or a file in which a
- * setting of theirs was replaced; the setting is named, never its value. An element of an array, so it has no size.
+ * Something in the files the user has to be told of: its path, why, and what to do about it, both ready to be shown.
+ * It is what of an earlier entry was not taken back, what they made of a file that was written anew, or a file in
+ * which a setting of theirs was replaced, the setting named and never its value, or a file a link of theirs stands in
+ * for. An element of an array, so it has no size.
  */
 typedef struct runtime_change_left {
     const char *path;

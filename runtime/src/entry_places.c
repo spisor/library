@@ -357,6 +357,20 @@ static runtime_entry_step step_for_gone(const cJSON *records, const cJSON *recor
                                                                                         : FORGOTTEN;
 }
 
+/** Whether a link stands where record made a whole file that changes ask something else of. */
+static int is_linked_away(const cJSON *record, const cJSON *changes, int *out_of_memory) {
+    if (use_of(record) != WHOLE || !spisor_is_link(runtime_entry_place(record), out_of_memory)) {
+        return 0;
+    }
+    const cJSON *change;
+    cJSON_ArrayForEach(change, changes) {
+        if (runtime_change_repeats(record, change)) {
+            return runtime_change_asks_new_content(record, change, out_of_memory);
+        }
+    }
+    return 0;
+}
+
 int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON *changes, const char *root,
                           runtime_entry_step *step) {
     int out_of_memory = 0;
@@ -368,6 +382,10 @@ int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON
     place_wish wish = wish_for(record, changes, &out_of_memory);
     if (wish == NOT_WANTED && !out_of_memory &&
         (root == NULL || !runtime_is_within(root, runtime_entry_place(record), &out_of_memory))) {
+        return !out_of_memory;
+    }
+    if (!out_of_memory && is_linked_away(record, changes, &out_of_memory)) {
+        *step = RUNTIME_ENTRY_LINKED;
         return !out_of_memory;
     }
     if (out_of_memory || !state_of(records, record, changes, &state)) {

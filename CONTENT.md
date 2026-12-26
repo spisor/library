@@ -1042,7 +1042,7 @@ and "made" are said of the disk and of the record alike.
 | nothing | a folder | made; one that stands is the user's and not recorded; refused over a file | | |
 | a file | nothing | goes | stays and is named | the record goes |
 | a file | the same | stays | stays, theirs | made anew |
-| a file | other content | written over | theirs is kept beside it as `<name>.yours` and named, then written over; refused over a link | made anew |
+| a file | other content | written over | theirs is kept beside it as `<name>.yours` and named, then written over; a link of theirs in its place is named and left alone, and so is what it points to | made anew |
 | a member or line | nothing | goes, with the file once nothing else is in one made for it | the same; a value they set there themselves stays | a value of theirs that was replaced is put back, else the record goes |
 | a member or line | the same | stays | another value stays, theirs | set anew; when the whole file is gone, made anew with `create`, else nothing |
 | a member | another value | set | set; a value they set there themselves is named once, without the value, and kept in the record as `previous`, which is put back when ours goes | as above |

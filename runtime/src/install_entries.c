@@ -329,11 +329,11 @@ static int add_earlier_files(const entry_loader *loader, cJSON *answer) {
 }
 
 /** @implNote What the answer said already, of files from before spisor, is said again by the next entry written. */
-/** Says of the first setting whose value the entry replaced what became of it; 0 when memory runs out. */
-static int say_replaced(const cJSON *replaced, cJSON *answer) {
-    const char *parts[3] = {runtime_json_text(replaced->child, "path"), ": ",
-                            runtime_json_text(replaced->child, "reason")};
-    cJSON *said = spisor_refusal_json(parts, 3, RUNTIME_LEFT_REPLACED_FIX);
+/** Says the first of what the user is told of; 0 when memory runs out. */
+static int say_told(const cJSON *told, cJSON *answer) {
+    const char *parts[3] = {runtime_json_text(told->child, "path"), ": ",
+                            runtime_json_text(told->child, "reason")};
+    cJSON *said = spisor_refusal_json(parts, 3, runtime_json_text(told->child, "fix"));
     cJSON_DeleteItemFromObjectCaseSensitive(answer, "message");
     cJSON_DeleteItemFromObjectCaseSensitive(answer, "fix");
     int complete = said != NULL && runtime_json_add_text(answer, "message", runtime_json_text(said, "message")) &&
@@ -365,12 +365,12 @@ static int say_what_stayed(const cJSON *paths, const char *message, const char *
 
 static int say_leftovers(const runtime_changes_settling *settling, cJSON *answer) {
     const runtime_entry_leftovers *left = &settling->leftovers;
-    if (cJSON_GetArraySize(settling->asides) == 0 && cJSON_GetArraySize(left->paths) == 0 &&
-        cJSON_GetArraySize(left->changed) == 0 && cJSON_GetArraySize(settling->replaced) > 0) {
-        return say_replaced(settling->replaced, answer);
+    if (cJSON_GetArraySize(settling->named.asides) == 0 && cJSON_GetArraySize(left->paths) == 0 &&
+        cJSON_GetArraySize(left->changed) == 0 && cJSON_GetArraySize(settling->named.told) > 0) {
+        return say_told(settling->named.told, answer);
     }
-    if (cJSON_GetArraySize(settling->asides) > 0) {
-        return say_what_stayed(settling->asides, ASIDE_MESSAGE, RUNTIME_LEFT_ASIDE_FIX, answer);
+    if (cJSON_GetArraySize(settling->named.asides) > 0) {
+        return say_what_stayed(settling->named.asides, ASIDE_MESSAGE, RUNTIME_LEFT_ASIDE_FIX, answer);
     }
     return cJSON_GetArraySize(left->paths) > 0
                ? say_what_stayed(left->paths, STUCK_MESSAGE, RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX, answer)
