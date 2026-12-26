@@ -169,6 +169,14 @@ foreach(part joining unstartable optional needed)
         set_tests_properties(out_of_memory_launch_session_${part}_${mode}_test PROPERTIES TIMEOUT 3000)
     endforeach()
 endforeach()
+host_executable(session_caller_test session_caller_test session_caller_test.c $<TARGET_OBJECTS:host_objects>
+    ${host_test_runtime_objects})
+target_link_libraries(session_caller_test PRIVATE runtime_testing_objects)
+target_include_directories(session_caller_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/runtime/test)
+target_compile_definitions(session_caller_test PRIVATE RUNTIME_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME host_session_caller_test COMMAND session_caller_test)
+set_tests_properties(host_session_caller_test PROPERTIES TIMEOUT 300)
+
 if(WIN32)
     add_executable(out_of_memory_npm_shim_test out_of_memory_npm_shim_test.c $<TARGET_OBJECTS:host_objects>
         ${host_runtime_objects})
