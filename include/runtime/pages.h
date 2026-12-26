@@ -63,7 +63,8 @@ typedef struct runtime_pages_definition {
     /**
      * Stops every action still running, with all it started, and every plugin still loading, of which nothing is left. Waits
      * until each ended, and until an install that has begun to put a plugin in use is through, and frees the pages. For what
-     * another program holds locked it waits five seconds at most in all. Called before the terminal is closed, and on no
+     * another program holds locked it waits five seconds at most in all, a save or a switch that needs longer being given
+     * up, and an action it stopped as long for what that has to take back. Called before the terminal is closed, and on no
      * thread that is inside a call of `program`.
      */
     void (*close)(void *context, runtime_pages_handle *pages);

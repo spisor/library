@@ -23,6 +23,9 @@ typedef struct runtime_lock_wait {
 /** A wait of RUNTIME_LOCK_LIMIT_MILLISECONDS from now on, NULL for no stop. */
 runtime_lock_wait runtime_wait_for_locks(download_cancel *stop);
 
+/** Whether wait is neither over nor stopped. */
+int runtime_may_wait(const runtime_lock_wait *wait);
+
 /** No wait at all: what another holds is not taken. */
 runtime_lock_wait runtime_wait_for_no_lock(int *was_held);
 

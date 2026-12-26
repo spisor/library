@@ -28,6 +28,7 @@
 #include "spisor/json_write.h"
 #include "spisor/path.h"
 #include "host_path.h"
+#include "file_times.h"
 #include "pause.h"
 #include "recorded_hints.h"
 #include "thread.h"
@@ -649,6 +650,21 @@ static spisor_lock *hold_the_markers(void) {
     CHECK(spisor_lock_file(path, &held) == SPISOR_OK);
     spisor_memory_release(path);
     return held;
+}
+
+static void what_is_marked_already_is_let_be_without_waiting(void) {
+    start_cache("marked-already");
+    cJSON *fetched = cJSON_Parse("[\"plugin.json\"]");
+    write_in(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON);
+    write_in(cache, "bundles/a/1.0.0/.stored.json", "{\"files\":{}}");
+    spisor_lock *held = hold_the_markers();
+    double started = runtime_now_milliseconds();
+    take_back(fetched);
+    CHECK(runtime_now_milliseconds() - started < 2500);
+    spisor_unlock(held);
+    expect_file_text(cache, "bundles/a/1.0.0/plugin.json", PLUGIN_JSON, "a marked file");
+    cJSON_Delete(fetched);
+    finish_cache();
 }
 
 static void it_takes_nothing_back_that_another_install_marks_at_the_same_time(void) {
@@ -1706,6 +1722,7 @@ int main(void) {
     a_stopped_install_leaves_what_was_there_before_it();
     a_stopped_install_leaves_what_another_one_put_there();
     a_stopped_mend_takes_nothing_of_an_installed_version();
+    what_is_marked_already_is_let_be_without_waiting();
     it_takes_nothing_back_that_another_install_marks_at_the_same_time();
     it_marks_nothing_whose_files_are_taken_back_at_the_same_time();
     it_leaves_what_it_cannot_take_back_in_time_unmarked();

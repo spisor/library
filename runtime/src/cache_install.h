@@ -65,12 +65,13 @@ int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, downlo
 
 /**
  * Removes the files of fetched, the names an installation's answer gives, from directory, and the folders this leaves
- * empty. Where the lock of the markers is still held once wait is over it leaves them, unmarked, to a sweep.
+ * empty. 1, or 0 when the lock of the markers was still held once wait was over, so that they stay, unmarked, until this is
+ * called again or a sweep comes.
  *
- * @implNote Does nothing once directory has a marker: what was fetched then only mended a version that something may run,
- * or another install completed it.
+ * @implNote Does nothing once directory has a marker, for which it takes no lock: what was fetched then only mended a version
+ * that something may run, or another install completed it.
  */
-void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched,
+int runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched,
                              const runtime_lock_wait *wait);
 
 /** Writes the completion marker: 1, or 0 with *refusal set, or with it NULL when memory ran out. */

@@ -127,7 +127,8 @@ static void forget_what_was_saved(const pages_home *home) {
     runtime_pages_saved saved = {0, 0};
     runtime_pages_settings *form = runtime_pages_settings_read(home->session, pages_home_description(home, EDITED));
     CHECK(form != NULL && runtime_pages_settings_type(runtime_pages_settings_field(form, "depth"), "2"));
-    CHECK(runtime_pages_settings_save(form, &saved) == SPISOR_OK);
+    int was_held = 0;
+    CHECK(runtime_pages_settings_save(form, &was_held, &saved) == SPISOR_OK && !was_held);
     runtime_pages_settings_free(form);
 }
 
