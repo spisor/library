@@ -25,6 +25,28 @@ cmake --build build --config Debug
 ctest --test-dir build --output-on-failure -C Debug
 ```
 
+### Compiling for Linux and macOS on another system
+
+Before a push, compile what you changed for the systems you are not on. [Zig](https://ziglang.org/download/) is a C
+compiler that brings the headers of both. In a POSIX shell, at the root of the repository, with the files as arguments:
+
+```
+for target in x86_64-linux-gnu.2.35 aarch64-macos; do for file in "$@"; do
+    zig cc -target $target -std=c11 -Wall -Wextra -Wpedantic -Werror -DSPISOR_TESTING \
+        $(printf -- '-I%s ' . include src runtime/src runtime/test runtime/testing runtime/testing/include host/src \
+            host/test program test testing siblings/*/include siblings/*/docs/source/include siblings/download/src \
+            siblings/naula/vendor/cjson) \
+        -c $file -o build/check.o || echo "$target: $file"
+done; done
+```
+
+- It only compiles. What a program is linked with, and what it does, is seen on that system alone.
+- A call that needs `_POSIX_C_SOURCE` is refused when a header came before the macro: include the fixture that sets it
+  first.
+- `SPISOR_TESTING` declares what only a test may call, so leave it out for a file that is shipped. The paths CMake gives
+  a test (`<NAME>_PATH`) and headers the build writes are missing here; those messages mean nothing.
+- Leave out the files that end in `_windows.c`, and `secret_macos.c`: the headers of the frameworks are not in Zig.
+
 ## Reference
 
 The rest is for people who work on this repository or build on it.
