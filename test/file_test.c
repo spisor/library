@@ -352,6 +352,59 @@ static void sets_two_running_images_aside_in_turn_and_removes_both_once_they_exi
     spisor_memory_release(ping);
 }
 
+typedef struct looking {
+    const wchar_t *path;
+    volatile LONG is_over;
+    long looks;
+    long missed;
+} looking;
+
+static DWORD WINAPI look_until_over(LPVOID given) {
+    looking *look = given;
+    while (!look->is_over) {
+        look->missed += GetFileAttributesW(look->path) == INVALID_FILE_ATTRIBUTES;
+        look->looks++;
+    }
+    return 0;
+}
+
+static int start_image(const wchar_t *path, PROCESS_INFORMATION *information) {
+    wchar_t line[1200];
+    STARTUPINFOW startup;
+    swprintf(line, 1200, L"\"%ls\" -n 5 127.0.0.1", path);
+    memset(&startup, 0, sizeof startup);
+    startup.cb = sizeof startup;
+    return CreateProcessW(path, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &startup, information) != 0;
+}
+
+static void a_running_image_never_leaves_its_name_while_it_is_replaced(void) {
+    const char *directory = SPISOR_SCRATCH_PATH "/never-missing";
+    const char *path = SPISOR_SCRATCH_PATH "/never-missing/shim.exe";
+    wchar_t wide[1024];
+    size_t length = 0;
+    uint8_t *ping = bytes_of_ping(&length);
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1024);
+    CHECK(spisor_make_directories(directory) == SPISOR_OK);
+    CHECK(ping != NULL && spisor_replace_file(path, ping, length) == SPISOR_OK);
+    looking look = {wide, 0, 0, 0};
+    HANDLE thread = CreateThread(NULL, 0, look_until_over, &look, 0, NULL);
+    for (int round = 0; round < 40; round++) {
+        PROCESS_INFORMATION image;
+        CHECK(start_image(wide, &image));
+        CHECK(spisor_replace_file(path, ping, length) == SPISOR_OK);
+        stop_image(&image);
+        CHECK(spisor_remove_set_aside(path) == 0);
+    }
+    InterlockedExchange(&look.is_over, 1);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    if (look.missed > 0) {
+        fprintf(stderr, "%ld of %ld looks found no file\n", look.missed, look.looks);
+    }
+    CHECK(look.looks > 0 && look.missed == 0);
+    spisor_memory_release(ping);
+}
+
 static void moves_the_newest_image_set_aside_back_only_when_none_stands(void) {
     const char *directory = SPISOR_SCRATCH_PATH "/none-stands";
     const char *path = SPISOR_SCRATCH_PATH "/none-stands/shim.exe";
@@ -617,6 +670,7 @@ int main(void) {
 #if defined(_WIN32)
     replace_sets_a_running_image_aside_and_takes_its_place();
     sets_two_running_images_aside_in_turn_and_removes_both_once_they_exit();
+    a_running_image_never_leaves_its_name_while_it_is_replaced();
     moves_the_newest_image_set_aside_back_only_when_none_stands();
     moves_a_program_nobody_may_write_in_onto_its_name();
     replaces_a_fresh_executable_held_for_a_moment_after_retrying();
