@@ -203,6 +203,21 @@ runtime_changes_holders runtime_changes_find_holder(const char *state, const cha
                                                     const cJSON *record);
 
 /**
+ * Whether changes, host's next entry with root, want another kind of thing at a path than its records have there,
+ * without writing anything: REFUSED as runtime_changes_begin answers then, UNNEEDED when none does, OUT_OF_MEMORY. The
+ * caller holds runtime_hosts_lock.
+ */
+runtime_changes_outcome runtime_changes_look_at_kinds(const char *state, const char *host, const cJSON *changes,
+                                                      const char *root);
+
+/**
+ * Whether change, which runtime_change_defect accepted, could be made as the disk stands, without writing anything:
+ * REFUSED or FAILED as an apply answers before it writes, else UNNEEDED, or OUT_OF_MEMORY. A change host already holds
+ * is not looked at, and a host with no registration that can be read holds none. The caller holds runtime_hosts_lock.
+ */
+runtime_changes_outcome runtime_changes_look_at(const char *state, const char *host, const cJSON *change);
+
+/**
  * The {message, fix} refusal a REFUSED or FAILED outcome of runtime_changes_apply answers; NULL for any other outcome,
  * or when memory runs out.
  */

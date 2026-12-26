@@ -1037,10 +1037,67 @@ static void a_file_to_copy_that_is_gone_is_named_by_the_fix(void) {
     finish_scratch(&place);
 }
 
+/** Looks at a copy of entry, which writes nothing, and expects what settling the entry then answers. */
+static void expect_looked(const scratch *place, const cJSON *entry) {
+    char *before = tree_snapshot(place->directory, NULL);
+    changes_result looked = changes_look_call(place->state, HOST, place->root, cJSON_Duplicate(entry, 1));
+    char *after = tree_snapshot(place->directory, NULL);
+    CHECK(check_text(after, before, "a look writes nothing"));
+    changes_result settled = settle(place, cJSON_Duplicate(entry, 1));
+    CHECK(looked.status == settled.status);
+    CHECK(check_text(looked.detail, settled.detail, "the reason of a look"));
+    CHECK(check_text(looked.fix, settled.fix, "the fix of a look"));
+    cJSON_Delete(settled.tree);
+    spisor_memory_release(after);
+    spisor_memory_release(before);
+}
+
+static void a_look_answers_as_settling_does(void) {
+    scratch place;
+    char path[2048];
+    start_scratch(&place, "look");
+    path_below(place.home, "blocked", path);
+    make_folder(path);
+    cJSON *blocked = earlier_entry(&place);
+    add_file(blocked, place.home, "blocked", "never written");
+    expect_looked(&place, blocked);
+    cJSON *first = earlier_entry(&place);
+    expect_looked(&place, first);
+    expect_looked(&place, first);
+    cJSON *later = later_entry(&place);
+    expect_looked(&place, later);
+    cJSON *of_another_kind = cJSON_CreateArray();
+    add_folder(of_another_kind, place.root, "hook.txt");
+    expect_looked(&place, of_another_kind);
+    path_below(place.home, "broken.json", path);
+    write_text(path, "{\"editor\": ");
+    add_setting(later, place.home, "broken.json", "editor");
+    expect_looked(&place, later);
+    cJSON_Delete(of_another_kind);
+    cJSON_Delete(later);
+    cJSON_Delete(first);
+    cJSON_Delete(blocked);
+    finish_scratch(&place);
+}
+
+static void a_look_knows_what_an_earlier_change_makes(void) {
+    scratch place;
+    start_scratch(&place, "look-made");
+    cJSON *entry = cJSON_CreateArray();
+    add_setting(entry, place.home, "made.json", "editor");
+    add_setting(entry, place.home, "made.json", "theme");
+    cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetArrayItem(entry, 1), "create");
+    expect_looked(&place, entry);
+    CHECK(is_there(place.home, "made.json"));
+    cJSON_Delete(entry);
+    finish_scratch(&place);
+}
+
 /** Settles only change, which nobody can make, and expects its fix to be start, with ending at its end. */
 static void expect_fix(const scratch *place, cJSON *change, const char *start, const char *ending) {
     cJSON *entry = cJSON_CreateArray();
     cJSON_AddItemToArray(entry, change);
+    expect_looked(place, entry);
     changes_result refused = settle(place, entry);
     size_t length = strlen(refused.fix);
     int is_expected = strstr(refused.fix, start) == refused.fix && length >= strlen(ending) &&
@@ -1089,6 +1146,8 @@ int main(void) {
     every_change_stands_and_is_reversed_with_the_host();
     a_refused_change_leaves_none_of_a_first_entry();
     a_file_to_copy_that_is_gone_is_named_by_the_fix();
+    a_look_answers_as_settling_does();
+    a_look_knows_what_an_earlier_change_makes();
     a_file_that_is_not_there_is_to_be_restored();
     a_path_entry_that_cannot_be_made_says_what_to_look_at();
     a_refused_change_gives_a_rewritten_file_its_earlier_bytes();

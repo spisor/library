@@ -899,16 +899,62 @@ static void expect_nothing_registered(const host_world *world, const char *label
     CHECK(!exists_in(world->base.user, ENTRY));
 }
 
-static void a_first_install_that_is_refused_is_taken_back(void) {
+/** An install that is refused before Quill registers, so nothing is said of taking anything back. */
+static void expect_refused_at_the_look(host_world *world, const char *label) {
+    char *index = index_path_of(&world->base);
+    const char *arguments[] = {"install", "--catalog", index, "--host", QUILL_ID, NULL};
+    program run;
+    CHECK(world_run(world, &run, arguments, NULL) == 1);
+    expect_contains(run.out, SETTINGS_FIX, label);
+    if (strstr(run.out, "taken back") != NULL || strstr(run.out, "stays registered") != NULL) {
+        fprintf(stderr, "%s: Quill was registered first: %s\n", label, run.out);
+        check_failures++;
+    }
+    expect_nothing_registered(world, label);
+    program_free(&run);
+    spisor_memory_release(index);
+}
+
+/** Starts an install that finds the user's settings in order, and breaks them once Quill is registered. */
+static void break_settings_after_the_look(host_world *world, program *adding, const char *option, const char *value) {
+    write_in(world->signals, "quill.settings", "");
+    write_in(world->base.user, SETTINGS, "{}");
+    signal_step(world, QUILL_ID, "registered", "hold");
+    start_install(world, adding, option, value);
+    expect_signal(world, QUILL_ID ".registered.held");
+    write_in(world->base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
+    signal_step(world, QUILL_ID, "registered", "go");
+}
+
+static void expect_refused(program *adding, const char *said, const char *label) {
+    CHECK(program_finish(adding, INSTALL_MILLISECONDS) == 1);
+    expect_contains(adding->out, SETTINGS_FIX, label);
+    expect_contains(adding->out, said, label);
+    program_free(adding);
+}
+
+static void a_first_install_refused_after_it_registered_is_taken_back(void) {
+    host_world world;
+    program adding;
+    start_program_world(&world, "after-look", QUILL_LOADER_HELD_PATH);
+    break_settings_after_the_look(&world, &adding, NULL, NULL);
+    expect_refused(&adding, "what was registered of Quill is taken back", "what became of the registration");
+    expect_nothing_registered(&world, "refused after the look");
+    expect_settings(&world, UNUSABLE_SETTINGS[0]);
+    write_in(world.base.user, SETTINGS, "{}");
+    expect_install(&world, 0, NULL, "once the file is repaired");
+    expect_registered(&world, "1.0.0", "once the file is repaired");
+    finish_world(&world);
+}
+
+static void a_first_install_that_cannot_be_settled_registers_nothing(void) {
     for (size_t index = 0; index < sizeof UNUSABLE_SETTINGS / sizeof *UNUSABLE_SETTINGS; index++) {
         host_world world;
         start_program_world(&world, index == 0 ? "unread" : "listed", QUILL_LOADER_PATH);
         write_in(world.signals, "quill.settings", "");
         write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[index]);
-        expect_install(&world, 1, SETTINGS_FIX, "the fix names the file");
-        expect_nothing_registered(&world, "after the first refusal");
-        expect_install(&world, 1, "what was registered of Quill is taken back", "what became of the registration");
-        expect_nothing_registered(&world, "after the second refusal");
+        expect_refused_at_the_look(&world, "the first refusal");
+        expect_refused_at_the_look(&world, "the second refusal");
         expect_settings(&world, UNUSABLE_SETTINGS[index]);
         write_in(world.base.user, SETTINGS, "{}");
         expect_install(&world, 0, NULL, "once the file is repaired");
@@ -938,15 +984,13 @@ static void an_update_that_is_refused_says_what_stays(void) {
 static void a_name_taken_over_is_given_back_with_a_refused_install(void) {
     host_world world;
     program run;
-    start_program_world(&world, "given-back", QUILL_LOADER_PATH);
+    start_program_world(&world, "given-back", QUILL_LOADER_HELD_PATH);
     char *index = index_path_of(&world.base);
     char *holder = runtime_joined(world.bin, "quill" EXECUTABLE_ENDING);
     const char *taking[] = {"install", "--catalog", index, "--host", QUILL_ID, "--take-command", "quill", NULL};
     copy_file(FAKE_APPLICATION_PATH, holder);
-    write_in(world.signals, "quill.settings", "");
-    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
-    CHECK(world_run(&world, &run, taking, NULL) == 1);
-    program_free(&run);
+    break_settings_after_the_look(&world, &run, "--take-command", "quill");
+    expect_refused(&run, "what was registered of Quill is taken back", "with a name taken over");
     CHECK(spisor_probe_file(holder) == SPISOR_FILE_PRESENT);
     expect_nothing_registered(&world, "with a name taken over");
     write_in(world.base.user, SETTINGS, "{}");
@@ -961,14 +1005,14 @@ static void a_name_taken_over_is_given_back_with_a_refused_install(void) {
 static void a_refused_install_takes_nothing_from_a_program_that_runs(void) {
     host_world world;
     program window;
+    program adding;
     start_world_quill_came_to_later(&world, "beside");
     write_in(world.signals, QUILL_ID ".read.hold", "");
     start_program(&world, &window, "1.0.0", "open");
     expect_signal(&world, QUILL_ID ".read.held");
     forget_step(&world, QUILL_ID, "read");
-    write_in(world.signals, "quill.settings", "");
-    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
-    expect_install(&world, 1, "Quill stays registered with its commands", "beside a program that runs");
+    break_settings_after_the_look(&world, &adding, NULL, NULL);
+    expect_refused(&adding, "Quill stays registered with its commands", "beside a program that runs");
     expect_registered_alone(&world, "1.0.0", "beside a program that runs");
     signal_step(&world, QUILL_ID, "read", "go");
     expect_ended(&window, OPENED, "the last install is not finished", "the one that ran");
@@ -1001,10 +1045,8 @@ static void one_that_is_not_taken_back_completely_is_said_so(void) {
     host_world world;
     program adding;
     start_program_world(&world, "stuck", QUILL_LOADER_HELD_PATH);
-    write_in(world.signals, "quill.settings", "");
-    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
     signal_step(&world, QUILL_ID, "settled", "hold");
-    start_install(&world, &adding, NULL, NULL);
+    break_settings_after_the_look(&world, &adding, NULL, NULL);
     expect_signal(&world, QUILL_ID ".settled.held");
     set_unknown_change(&world, 1);
     signal_step(&world, QUILL_ID, "settled", "go");
@@ -1096,7 +1138,8 @@ int main(int count, char **arguments) {
         CASE(a_name_another_program_holds_is_told_by_the_start_that_registers),
         CASE(an_entry_refused_at_the_first_start_is_tried_at_every_later_one),
         CASE(an_entry_the_first_start_was_killed_before_is_written_by_the_next),
-        CASE(a_first_install_that_is_refused_is_taken_back),
+        CASE(a_first_install_that_cannot_be_settled_registers_nothing),
+        CASE(a_first_install_refused_after_it_registered_is_taken_back),
         CASE(an_update_that_is_refused_says_what_stays),
         CASE(a_name_taken_over_is_given_back_with_a_refused_install),
         CASE(a_refused_install_takes_nothing_from_a_program_that_runs),
