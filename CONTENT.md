@@ -1602,6 +1602,12 @@ name, is linked from its every object without `runtime`, so what needs more does
   that is cut ends in "...", the column named as the vital one is never cut, and where the columns find no room side by side
   each row is written whole, one line for each column. `spisor-host status` answers this way.
 - **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
+- **Quiet runs** (`cli/quiet_run.h`): a program is asked something while this one goes on. It has no window, its standard
+  input is at its end, and its output, up to what the caller allows, and the end of its standard error are answered with
+  the exit code; what was cut is said. The timeout, a stop from another thread and the end of this process end it with
+  every program it started, except one that left its process group or its job. What it leaves behind when it ends by
+  itself goes on, so asking a program that starts a service leaves the service running. On Windows the program behind the
+  batch file npm wrote is started itself (`cli/npm_shim.h`).
 - **A child in the terminal** (`cli/child.h`): one that stops itself with Ctrl+Z has this program and the rest of its
   group stop too, so the shell has its prompt, and `fg` has all of them go on; one that stops its whole group is not
   stopped a second time. When a signal ended it, or on Windows the system did, as after a crash, and it left the terminal
