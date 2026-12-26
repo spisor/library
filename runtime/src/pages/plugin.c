@@ -21,9 +21,9 @@
 #define NO_ID "no"
 #define YES_ID "yes"
 #define NOT_SAVED "Not saved yet: choose Save."
-#define SECRET_HELP "What is stored is never shown. Left empty, it stays as it is."
-#define SECRET_STORED_HELP "Stored. Left empty, it stays as it is."
-#define SECRET_GONE_HELP "Nothing is stored any more."
+#define SECRET_UNKNOWN_HELP "Whether it is saved could not be read. Left empty, it stays as it is."
+#define SECRET_STORED_HELP "Saved. Left empty, it stays as it is."
+#define SECRET_ABSENT_HELP "Not set."
 #define SECRET_LEAVES_HELP "It is taken out when you save."
 
 static const char *secret_help(const runtime_pages_field *field) {
@@ -33,10 +33,10 @@ static const char *secret_help(const runtime_pages_field *field) {
     switch (field->secret) {
     case RUNTIME_PAGES_SECRET_STORED:
         return SECRET_STORED_HELP;
-    case RUNTIME_PAGES_SECRET_GONE:
-        return SECRET_GONE_HELP;
+    case RUNTIME_PAGES_SECRET_ABSENT:
+        return SECRET_ABSENT_HELP;
     default:
-        return SECRET_HELP;
+        return SECRET_UNKNOWN_HELP;
     }
 }
 
@@ -58,7 +58,7 @@ static int paint_take_out(const terminal_writer *writer, const runtime_pages_fie
 static int paint_setting(const terminal_writer *writer, const runtime_pages_field *field) {
     int is_secret = field->kind == RUNTIME_UI_FIELD_SECRET;
     return runtime_pages_paint_field(writer, FIELD_ID, field, NULL, 0, is_secret ? secret_help(field) : NULL) &&
-           (!is_secret || field->secret == RUNTIME_PAGES_SECRET_GONE || paint_take_out(writer, field));
+           (!is_secret || field->secret == RUNTIME_PAGES_SECRET_ABSENT || paint_take_out(writer, field));
 }
 
 static int paint_settings(const terminal_writer *writer, const runtime_pages_settings *settings) {
@@ -70,6 +70,7 @@ static int paint_settings(const terminal_writer *writer, const runtime_pages_set
     if (settings->unread != NULL) {
         return 1;
     }
+    runtime_pages_paint_text(writer, settings->secrets_unread, TERMINAL_ROLE_WARNING_TEXT);
     for (size_t index = 0; index < settings->field_count; index++) {
         const runtime_pages_field *field = &settings->fields[index];
         if (index > 0 && field->is_advanced && !settings->fields[index - 1].is_advanced) {

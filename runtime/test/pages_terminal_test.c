@@ -21,7 +21,7 @@
 #define DOWN "\x1b[B"
 #define END_OF_RUN "\x03"
 /** How many rows of the plugin's page stand above `hang`. */
-#define HANG_ROW 10
+#define HANG_ROW 9
 
 static const char *itself;
 

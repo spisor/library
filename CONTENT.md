@@ -947,8 +947,9 @@ given and a prefix to `open`, and passes every page whose name begins with the p
 `<prefix>plugins` and `<prefix>plugin/<id>` are for the program to open.
 
 - **A page says only what is known.** Settings that cannot be read are said to be so, with what to do, and never shown as
-  nothing chosen. A stored secret is never read to be shown, not even to tell whether there is one, since a keychain may ask
-  its user for that: the field says that what is stored is not shown. Left empty it stays; taking it out is a row of its own.
+  nothing chosen. Of a secret the field says "Saved" or "Not set" and never the value: the credential store is asked for the
+  names of its entries alone, which no keychain asks its user about, and what the secrets file holds is overwritten as soon as
+  its names are read. Left empty a saved one stays, whatever was typed before; taking it out is a row of its own.
 - **Saving goes on past a field that is refused.** Each refused one is named and keeps what was typed.
 - **An action runs as `processes.run_action` runs it**, on a thread of its own, and leaving its page stops it with all it
   started. Before one runs that asks for a confirmation, or that changes what the plugin may reach, the user is asked, the
