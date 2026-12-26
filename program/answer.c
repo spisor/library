@@ -29,10 +29,20 @@ int program_write_answer(const char *result, const cJSON *answer, cJSON **refusa
     return status == SPISOR_OK;
 }
 
+/** Adds refusal, which stays the caller's, to answer; 0 when memory runs out. */
+static int add_refused(cJSON *answer, const cJSON *refusal) {
+    cJSON *borrowed = cJSON_CreateObjectReference(refusal->child);
+    if (borrowed == NULL || !cJSON_AddItemToObject(answer, "refused", borrowed)) {
+        cJSON_Delete(borrowed);
+        return 0;
+    }
+    return 1;
+}
+
 void program_write_refused(const char *result, const cJSON *refusal) {
     cJSON *answer = refusal == NULL ? cJSON_Parse(SHORT_OF_MEMORY) : cJSON_CreateObject();
     cJSON *unwritten = NULL;
-    if (answer != NULL && (refusal == NULL || cJSON_AddItemReferenceToObject(answer, "refused", (cJSON *)refusal))) {
+    if (answer != NULL && (refusal == NULL || add_refused(answer, refusal))) {
         program_write_answer(result, answer, &unwritten);
     }
     cJSON_Delete(unwritten);
