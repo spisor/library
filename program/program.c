@@ -163,6 +163,7 @@ static int read_set(spisor_program *program, cJSON **refusal) {
 
 static int open_program(spisor_program *program, int count, char **arguments, cJSON **refusal) {
     program->is_registering = count > 0 && strcmp(arguments[0], REGISTER_WORD) == 0;
+    program->said.keeps_all = program->is_registering;
     program->environment = spisor_process_environment();
     if (program->environment == NULL ||
         !(program->is_registering ? read_handed(program, count - 1, arguments + 1, refusal)
@@ -197,12 +198,9 @@ static spisor_program *new_program(void) {
     if (program == NULL) {
         return NULL;
     }
-    const spisor_mutex unheld = SPISOR_MUTEX_INIT;
     const runtime_places_answer unresolved = SPISOR_INIT(runtime_places_answer);
-    program->saying = unheld;
     program->places = unresolved;
-    program->said = cJSON_CreateArray();
-    if (program->said == NULL) {
+    if (!program_start_saying(&program->said, 0)) {
         spisor_memory_release(program);
         return NULL;
     }
@@ -271,33 +269,12 @@ int spisor_program_action(spisor_program *program, int count, char **arguments) 
     return code;
 }
 
-static void write_line(const char *line) {
-    cli_write(1, line);
-    cli_write(1, "\n");
-}
-
 void spisor_program_say(spisor_program *program, const char *text) {
-    char *line = cli_printable(text);
-    if (line == NULL) {
-        return;
-    }
-    spisor_mutex_lock(&program->saying);
-    write_line(line);
-    cJSON *kept = cJSON_CreateString(line);
-    if (!cJSON_AddItemToArray(program->said, kept)) {
-        cJSON_Delete(kept);
-    }
-    spisor_mutex_unlock(&program->saying);
-    spisor_memory_release(line);
+    program_say_line(&program->said, text);
 }
 
 void spisor_program_say_again(spisor_program *program) {
-    const cJSON *line;
-    spisor_mutex_lock(&program->saying);
-    cJSON_ArrayForEach(line, program->said) {
-        write_line(line->valuestring);
-    }
-    spisor_mutex_unlock(&program->saying);
+    program_say_lines_again(&program->said);
 }
 
 void spisor_program_close(spisor_program *program) {
@@ -312,7 +289,7 @@ void spisor_program_close(spisor_program *program) {
     cJSON_Delete(program->libraries);
     cJSON_Delete(program->manifest);
     cJSON_Delete(program->environment);
-    cJSON_Delete(program->said);
+    program_end_saying(&program->said);
     spisor_memory_release(program->result);
     spisor_memory_release(program);
 }
