@@ -53,9 +53,6 @@ runtime_variable *host_variables_of(const cJSON *object, size_t *count);
 /** The strings of an array, borrowed; freed, NULL out of memory. */
 const char **host_texts_of(const cJSON *array, size_t *count);
 
-/** Variables as an object of strings, the first of a name given twice kept; NULL when memory runs out. */
-cJSON *host_variables_json(const runtime_variable *variables, size_t count);
-
 /** What an ecosystem install is asked, the parts the host holds as JSON borrowed from it. */
 typedef struct host_ecosystem_call {
     const char *portable;
