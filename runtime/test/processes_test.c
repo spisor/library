@@ -13,6 +13,7 @@
 #include "child_process.h"
 #include "directory_listing.h"
 #include "directory_tree.h"
+#include "alive_stamp.h"
 #include "file_times.h"
 #include "holders.h"
 #include "holders_lock.h"
@@ -639,9 +640,21 @@ static void expect_kept(double running) {
     cJSON_Delete(answer.tree);
 }
 
+/** Whether the stamp of the record on the disk counts until limit milliseconds after it and no longer. */
+static void expect_stamp_counts_for(double limit) {
+    runtime_holders_record record = read_record();
+    double stamp = record.alive_awake;
+    CHECK(runtime_is_stamp_fresh(record.pid, stamp, record.check_milliseconds, stamp + limit));
+    CHECK(!runtime_is_stamp_fresh(record.pid, stamp, record.check_milliseconds, stamp + limit + 1));
+    runtime_free_holders(&record);
+}
+
 static void it_keeps_a_live_pid_stamped_within_three_of_its_checks(void) {
+    double stamp = floor(runtime_now_milliseconds());
     fresh_state("running-fresh");
-    write_record(number_text(self_pid()), number_text(runtime_now_milliseconds() - 5500), "2000", "[]");
+    write_record(number_text(self_pid()), number_text(stamp), "2000", "[]");
+    expect_stamp_counts_for(6000);
+    write_record(number_text(self_pid()), number_text(stamp), number_text(DAY_MILLISECONDS), "[]");
     expect_kept(self_pid());
     finish_case();
 }
@@ -668,9 +681,10 @@ static void it_starts_a_host_for_a_dead_pid_and_for_a_record_never_stamped(void)
 }
 
 static void it_judges_a_host_that_has_not_checked_yet_by_the_default_interval(void) {
+    double stamp = floor(runtime_now_milliseconds());
     fresh_state("running-default");
-    write_record(number_text(self_pid()), number_text(runtime_now_milliseconds() - 14000), "null", "[]");
-    expect_kept(self_pid());
+    write_record(number_text(self_pid()), number_text(stamp), "null", "[]");
+    expect_stamp_counts_for(15000);
     finish_case();
 }
 
