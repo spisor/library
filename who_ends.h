@@ -2,6 +2,8 @@
 #ifndef WHO_ENDS_H
 #define WHO_ENDS_H
 #if defined(__APPLE__) && !defined(__ASSEMBLER__)
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#pragma clang diagnostic ignored "-Wpedantic"
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
