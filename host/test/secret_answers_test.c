@@ -10,7 +10,7 @@
 
 #include "check.h"
 #include "pause.h"
-#include "secret_answers.h"
+#include "program/secret_answers.h"
 #include "cli/secret_question.h"
 #include "spisor/allocation.h"
 
@@ -31,7 +31,7 @@
 static void expect_secrets(const char *inputs_json, const char *text, const char *expected) {
     cJSON *inputs = cJSON_Parse(inputs_json);
     cJSON *refusal = NULL;
-    cJSON *secrets = host_secrets_in(inputs, text, strlen(text), &refusal);
+    cJSON *secrets = program_secrets_in(inputs, text, strlen(text), &refusal);
     char *printed = secrets == NULL ? NULL : cJSON_PrintUnformatted(secrets);
     check_text(printed, expected, "the secrets of a standard input");
     CHECK(refusal == NULL);
@@ -55,7 +55,7 @@ static void reads_a_line_for_each_secret_the_last_one_taking_the_rest(void) {
 static char *key_read(void) {
     cJSON *inputs = cJSON_Parse(LABELLED_INPUT);
     cJSON *refusal = NULL;
-    cJSON *secrets = host_read_secrets(inputs, &refusal);
+    cJSON *secrets = program_read_secrets(inputs, &refusal);
     char *printed = secrets == NULL ? cJSON_PrintUnformatted(refusal) : cJSON_PrintUnformatted(secrets);
     cJSON_Delete(refusal);
     cJSON_Delete(secrets);
@@ -187,7 +187,7 @@ static void expect_pasted(size_t index, const char *answer, const char *shown) {
 static void expect_refused_for(const char *inputs_json, const char *text, size_t length, const char *part) {
     cJSON *inputs = cJSON_Parse(inputs_json);
     cJSON *refusal = NULL;
-    CHECK(host_secrets_in(inputs, text, length, &refusal) == NULL);
+    CHECK(program_secrets_in(inputs, text, length, &refusal) == NULL);
     const char *message = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refusal, "message"));
     if (message == NULL || strstr(message, part) == NULL || strstr(message, "sk-") != NULL) {
         fprintf(stderr, "refused with \"%s\", which should say \"%s\"\n", message == NULL ? "(none)" : message, part);

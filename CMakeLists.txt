@@ -72,7 +72,8 @@ spisor_strict_warnings(spisor_allocator_counting)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/link_graph.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/allocation_check.cmake)
 spisor_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/host/src ${CMAKE_CURRENT_SOURCE_DIR}/host/bundle ${CMAKE_CURRENT_SOURCE_DIR}/cli)
+    ${CMAKE_CURRENT_SOURCE_DIR}/host/src ${CMAKE_CURRENT_SOURCE_DIR}/host/bundle ${CMAKE_CURRENT_SOURCE_DIR}/cli
+    ${CMAKE_CURRENT_SOURCE_DIR}/program)
 add_subdirectory(testing)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -86,6 +87,7 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_subdirectory(cli)
     add_subdirectory(runtime)
     add_subdirectory(host)
+    add_subdirectory(program)
 elseif(SPISOR_HOST_PROOF_KIT)
     # A plugin repo proving itself through the real host: runtime and the host without their tests, and the kit
     # host/test/kit builds, which spisor_add_host_proof runs a proof on.
@@ -93,6 +95,7 @@ elseif(SPISOR_HOST_PROOF_KIT)
     add_subdirectory(cli)
     add_subdirectory(runtime)
     add_subdirectory(host)
+    add_subdirectory(program)
 else()
     add_subdirectory(cli EXCLUDE_FROM_ALL)
 endif()

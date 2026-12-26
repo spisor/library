@@ -25,7 +25,7 @@ function(spisor_add_weivel_standard)
     add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/standard EXCLUDE_FROM_ALL)
 endfunction()
 
-# The C language layer, which only the tests load runtime's declaration through.
+# The C language layer, through which a native host's frame, program/, loads its libraries, and the tests runtime's.
 function(spisor_add_weivel)
     spisor_add_weivel_standard()
     if(TARGET weivel_c)
