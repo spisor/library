@@ -5,10 +5,15 @@
 #include "followed_entry.h"
 #include "host_path.h"
 #include "paths.h"
+#include "process_environment.h"
 #include "refusal_json.h"
 #include "spisor/allocation.h"
 #include "text_builder.h"
 #include "user_home.h"
+
+cJSON *spisor_program_own_environment(void) {
+    return spisor_process_environment();
+}
 
 const char *spisor_program_variable(const cJSON *environment, const char *name) {
     return runtime_environment_text(environment, name);
