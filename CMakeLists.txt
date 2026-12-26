@@ -76,6 +76,8 @@ spisor_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_S
     ${CMAKE_CURRENT_SOURCE_DIR}/program)
 add_subdirectory(testing)
 
+option(SPISOR_PROGRAM "Build spisor_program, the frame of a native host, for the project that adds this one" OFF)
+
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     enable_testing()
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_timeouts.cmake)
@@ -96,6 +98,12 @@ elseif(SPISOR_HOST_PROOF_KIT)
     add_subdirectory(runtime)
     add_subdirectory(host)
     add_subdirectory(program)
+elseif(SPISOR_PROGRAM)
+    # A native host of another repo: the frame it links and what that is made of, and nothing of a test.
+    spisor_add_weivel()
+    add_subdirectory(cli EXCLUDE_FROM_ALL)
+    add_subdirectory(runtime EXCLUDE_FROM_ALL)
+    add_subdirectory(program EXCLUDE_FROM_ALL)
 else()
     add_subdirectory(cli EXCLUDE_FROM_ALL)
 endif()
