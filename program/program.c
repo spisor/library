@@ -241,6 +241,10 @@ const char *spisor_program_folder(const spisor_program *program) {
     return program->place.folder;
 }
 
+const cJSON *spisor_program_environment(const spisor_program *program) {
+    return program->environment;
+}
+
 static int run_action(spisor_program *program, const program_action *action) {
     cJSON *refusal = NULL;
     const runtime_hosts_definition *hosts = spisor_program_service(program, "hosts", HOSTS_REVISION, &refusal);

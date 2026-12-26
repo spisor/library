@@ -1484,6 +1484,7 @@ includes nothing but `program/program.h` and the public headers of `cli/` and `r
   libraries before the first of them is loaded, so no sweep takes a file it runs from and no install replaces one while it
   is open. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
 - Started with `register` it goes by the folders it was handed, and what refuses it is written to the result too.
+  `spisor_program_environment` names them as well, so a program that asks `places` where things lie is answered the same.
 - `spisor_program_register` calls `register_host` and `settle` with those folders and its version, and answers the
   install. `spisor_program_finish_registration` is for every other start: it does the same when this version is not
   registered or its entry is still to be written, and goes on with a word about it, at every start, when that is refused
