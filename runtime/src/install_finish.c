@@ -161,12 +161,17 @@ static int finish_kept_parts(finishing *finish, int *is_changed) {
     return 1;
 }
 
+static int is_report_taken(const runtime_install_run *run) {
+    return run->take_report == NULL || run->take_report(run->taker);
+}
+
 static int finish_shared_held(finishing *finish) {
     int out_of_memory = 0;
     int is_changed = 0;
     char *problem = NULL;
     finish->set = runtime_read_active_set(finish->run->cache, &out_of_memory);
-    int finished = !out_of_memory && finish_kept_parts(finish, &is_changed);
+    int finished = !out_of_memory && finish_kept_parts(finish, &is_changed) &&
+                   (!is_changed || is_report_taken(finish->run));
     if (finished && is_changed && !runtime_replace_active_set(finish->run->cache, finish->set, &problem)) {
         finished = problem != NULL &&
                    refuse(finish, RUNTIME_ECOSYSTEM_HOST_ID, runtime_refusal(problem, STATE_FIX));
@@ -198,8 +203,8 @@ typedef int (*finish_row)(runtime_install_run *run, const cJSON *row, int *done)
 /** Does step for each row of the unfinished member name, which reports what it refuses. */
 static int finish_each(finishing *finish, const char *name, finish_row step) {
     const cJSON *row;
-    cJSON *did = cJSON_AddArrayToObject(finish->finished->done, name);
-    int finished = did != NULL;
+    cJSON *did = member(finish->finished->done, name);
+    int finished = 1;
     cJSON_ArrayForEach(row, member(finish->unfinished, name)) {
         int done = 0;
         finished = finished && step(finish->run, row, &done);
@@ -213,12 +218,29 @@ static int finish_each(finishing *finish, const char *name, finish_row step) {
     return finished;
 }
 
+/**
+ * The rows done, none so far; NULL when memory runs out.
+ *
+ * @implNote Made before anything is done, since the shared parts may be all there is, and nothing may fail once they
+ * are taken out.
+ */
+static cJSON *no_rows(void) {
+    cJSON *done = cJSON_CreateObject();
+    if (done == NULL || cJSON_AddArrayToObject(done, RUNTIME_UNFINISHED_LOADERS) == NULL ||
+        cJSON_AddArrayToObject(done, RUNTIME_UNFINISHED_BACKGROUND) == NULL ||
+        cJSON_AddArrayToObject(done, RUNTIME_UNFINISHED_NATIVE_HOSTS) == NULL) {
+        cJSON_Delete(done);
+        return NULL;
+    }
+    return done;
+}
+
 /** @implNote Node comes before the hosts, whose first start needs it as soon as their commands stand. */
 int runtime_finish_steps(runtime_install_run *run, const cJSON *unfinished, runtime_finish_scope scope,
                          runtime_finished *finished) {
     char *home = runtime_install_own_home(run->state, RUNTIME_ECOSYSTEM_HOST_ID);
     finishing finish = {run, {home, run->portable, run->state}, unfinished, finished, NULL, 0};
-    finished->done = cJSON_CreateObject();
+    finished->done = no_rows();
     finished->is_refused = 0;
     int is_finished = home != NULL && finished->done != NULL && finish_shared(&finish) &&
                       finish_each(&finish, RUNTIME_UNFINISHED_LOADERS, runtime_install_finish_loader) &&
