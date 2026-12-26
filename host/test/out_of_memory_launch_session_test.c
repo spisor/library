@@ -8,17 +8,10 @@
 
 #include "allocation.h"
 #include "allocation_failure.h"
-#include "check.h"
 #include "failure_parts.h"
-#include "file_times.h"
-#include "holders.h"
 #include "json_of.h"
 #include "launch_session.h"
-#include "paths.h"
-#include "processes_ready.h"
-#include "runtime/places.h"
-#include "runtime_testing_fixture.h"
-#include "thread.h"
+#include "session_in_process.h"
 #include "session_repair.h"
 #include "session_wire.h"
 #include "spisor/file.h"
@@ -35,45 +28,15 @@
  * Fails every allocation of a launch joining a session, holding it for its application, watching it and leaving it,
  * of one whose exporter ended and cannot be started again, and of a watch that finds its exporter ended, one its front
  * door needs or not, requiring each to answer as a clean run does or to say nothing but out of memory, and nothing left
- * allocated. The living layers are this process, so no process starts. The loader is one of a home runtime-testing lays out,
- * since a session begins with the list of what its settings enable.
+ * allocated. The living layers are this process, so no process starts.
  */
 
-#define FRONT "loader"
-#define EXPORTER "loader.fixture-two"
 /** An id no system gives a process. */
 #define NO_PROCESS 4294967294.0
 #define WATCHED_LOOKS 3
-#define FRONT_DOOR "{\"id\": \"door\", \"version\": \"1.0.0\", \"language\": \"c\", \"entry\": \"index.js\"}"
 #define NO_START "\"executable\": \"" NO_EXECUTABLE "\", \"arguments\": []"
 
-static const char *state;
-static runtime_places_answer places;
 static allocation_failure_mode failure_mode;
-
-static cJSON *parsed_json(const char *text) {
-    cJSON *tree = cJSON_Parse(text);
-    CHECK(tree != NULL);
-    return tree;
-}
-
-/** Has identity's layer run as pid, held by this process. */
-static void run_layer_as(const char *identity, double pid, const cJSON *session) {
-    char *problem = NULL;
-    char *path = runtime_holders_path(state, identity, ".json", &problem);
-    double self = (double)current_process_id();
-    runtime_holders_record record = {pid, runtime_now_milliseconds(), 5000, &self, 1, NAN, NULL, runtime_clock_milliseconds()};
-    runtime_processes_publication publication = {state, identity, pid, NULL, NULL, NULL, 0, session, NULL, 0, 0};
-    cJSON *refusal = NULL;
-    CHECK(runtime_write_holders(path, &record) == SPISOR_OK);
-    CHECK(runtime_processes_ready(&publication, &refusal));
-    cJSON_Delete(refusal);
-    spisor_memory_release(path);
-}
-
-static void run_layer(const char *identity, const cJSON *session) {
-    run_layer_as(identity, (double)current_process_id(), session);
-}
 
 static void end_layer(const char *identity) {
     char path[1200];
@@ -100,12 +63,6 @@ static void lay_crashed_record(const cJSON *session) {
     run_layer_as(EXPORTER, NO_PROCESS, session);
     remove(left);
     CHECK(rename(ready, left) == 0);
-}
-
-static void remove_wire(void) {
-    char path[1200];
-    snprintf(path, sizeof path, "%s/wire/%s.json", state, FRONT);
-    remove(path);
 }
 
 /** What becomes of the exporter: it lives, ended before the launch, or ends once the launch is open. */
@@ -215,29 +172,6 @@ static const failing_part parts[] = {{"joining", "a launch joining a session", E
 
 static int is_asked(int count, char **arguments, int at, const char *name) {
     return count <= at || strcmp(arguments[at], name) == 0;
-}
-
-/** Lays out the home of a loader named FRONT with one plugin, its places then in `places`. */
-static laid_out lay_loader(spisor_value_tree *manifest, runtime_testing_install *install) {
-    runtime_boot_library libraries[2];
-    runtime_places_resolve_argument resolve = SPISOR_INIT(runtime_places_resolve_argument);
-    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    const runtime_places_definition *service = (const runtime_places_definition *)runtime_places_definition_of();
-    *manifest = tree_of(parsed_json(FRONT_DOOR));
-    install->manifest = &manifest->root;
-    install->entry_source = entry_source;
-    install->settings = NULL;
-    default_libraries(libraries);
-    runtime_testing_home_argument argument = home_argument(base, install, 1, libraries);
-    argument.host_id = FRONT;
-    laid_out home = lay_out_argument(&argument);
-    CHECK(home.status == SPISOR_OK);
-    resolve.environment = home.answer.variables;
-    resolve.environment_count = home.answer.variable_count;
-    places.size = (uint32_t)sizeof places;
-    CHECK(service->resolve(NULL, &resolve, &places, &refusal) == SPISOR_OK);
-    service->release_refusal(NULL, &refusal);
-    return home;
 }
 
 /** Every part in both failure modes, or the part and the mode, `once` or `sticky`, the arguments name. */
