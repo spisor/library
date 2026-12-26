@@ -73,8 +73,9 @@ cJSON *runtime_catalog_unkept_answer(const runtime_catalog_kept_state *kept);
  * current index under `cache`, with no request; or NULL with *refusal set, or with it NULL when memory runs out. A local
  * index is the one on disk, or the last one kept while that cannot be used, and an https one is the last one kept.
  *
- * @implNote Without what is kept, an older release recorded beside a newest one that is gone, cut or on a share that is
- * off would win, and an update would go back to it.
+ * @implNote Without what is kept, an older release recorded beside a newest one that is gone, cut or unreadable would win,
+ * and an update would go back to it. A drive letter that is not there counts as gone. A source on \\host\share is not
+ * supported: its index is refused, since its files leave the source, and fetch takes no file: url with a host.
  */
 cJSON *runtime_catalog_current(const cJSON *sources, const char *cache, cJSON **refusal);
 
@@ -82,8 +83,9 @@ cJSON *runtime_catalog_current(const cJSON *sources, const char *cache, cJSON **
 cJSON *runtime_catalog_current_counted(const cJSON *sources, const char *cache, size_t *yielding, cJSON **refusal);
 
 /**
- * As runtime_catalog_current for an install, with the location of each source that yielded no catalog added to the array
- * `silent`. Of sources the user names, are_named, a local index counts only as it stands on disk.
+ * As runtime_catalog_current for an install, with each source that yielded no catalog added to the array `silent` as
+ * {location, source}, the location its check's details begin with and the source as the settings list it. Of sources the
+ * user names, are_named, a local index counts only as it stands on disk.
  */
 cJSON *runtime_catalog_current_to_install(const cJSON *sources, const char *cache, int are_named, cJSON *silent,
                                           cJSON **refusal);

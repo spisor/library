@@ -1460,10 +1460,12 @@ A plugin moves by itself, by `updates.check` and the next start, only while the 
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
 nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
 does, then runs `updates.run`. A recorded folder that cannot be used any more still counts by what it listed last, or the
-update would go back to the release recorded before it: `update` says so as a note when the folder is gone, and exits 1
-when its index is cut, unreadable or on a share that is off. While a recorded source never listed anything here, nothing
-is switched and the refusal names it. An `install --catalog` that names a folder without a usable index writes nothing
-and exits 1.
+update would go back to the release recorded before it: `update` says so as a note when the folder is gone, which one on a
+drive letter that is not there is too, and exits 1 when its index is cut or unreadable. A folder on `\\host\share` is not
+supported: its index is refused, since its files leave the source, and `fetch` takes no `file:` url with a host. While a
+recorded source never listed anything here, nothing is switched, and the refusal names the settings file and what to take
+out of its `catalog.sources`: nothing drops a recorded source by itself. An `install --catalog` that names a folder
+without a usable index writes nothing and exits 1.
 A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
 installed, whichever spisor-host installed it, and an install takes it into the set; a pin that is neither listed nor
 installed means no switch, and the report names the pin.
