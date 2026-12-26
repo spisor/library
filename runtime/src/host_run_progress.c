@@ -396,25 +396,18 @@ static void log_check(const runtime_host_run *run, int64_t now, const cJSON *che
     }
 }
 
-static int is_check_over(void *context) {
-    runtime_update_check *check = context;
-    spisor_mutex_lock(&check->lock);
-    int over = check->ending;
-    spisor_mutex_unlock(&check->lock);
-    return over;
-}
-
 /**
  * The updates.check that is due, its problems the versions the run could not locate; a refused check changes nothing
  * but the loader's log, which it and each version it refused are written to.
  */
 static spisor_status check_updates(runtime_host_run *run) {
     const cJSON *places = member(run->started, "places");
-    runtime_work_end end = {is_check_over, &run->update_check};
+    runtime_failing_servers servers = {0};
     runtime_updates_check_request request = {{state_of(run), runtime_json_text(places, "cache"), run->host_id,
                                               runtime_platform_key()},
                                              run->update_check.at, member(run->started, "settings"), NULL,
-                                             member(run->located, "problems"), &end};
+                                             member(run->located, "problems"), run->update_check.stop,
+                                             &servers};
     cJSON *failure = NULL;
     cJSON *checked;
     spisor_status status;
@@ -490,6 +483,10 @@ static spisor_status check_when_due(runtime_host_run *run, int64_t now, spisor_r
     if (!runtime_catalog_format_time((double)now, check->at)) {
         return spisor_refuse_as(refusal, SPISOR_REFUSED, "host's tick was given a now outside the years 0 to 9999",
                                 "pass the milliseconds since the Unix epoch the program's clock reads");
+    }
+    check->stop = check->stop == NULL ? download_cancel_create() : check->stop;
+    if (check->stop == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
     }
     check->now = now;
     check->started = HAS_THREAD_FOR_CHECKS && runtime_thread_start(&check->thread, check_beside, run);

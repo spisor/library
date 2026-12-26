@@ -77,6 +77,8 @@ typedef struct check_order {
     char now[RUNTIME_CATALOG_TIME_SIZE];
     double now_milliseconds;
     double interval_hours;
+    download_cancel *stop;
+    runtime_failing_servers *servers;
     char *location;
     char *origin;
     char *state_path;
@@ -209,11 +211,10 @@ static char *download_path(const char *state_path) {
     return path;
 }
 
-static spisor_status fetch_answer(const char *url, const char *destination, const char *etag,
+static spisor_status fetch_answer(const check_order *order, const char *destination, const char *etag,
                                   runtime_fetch_get_answer *answer, spisor_refusal *refusal) {
-    const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
     runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
-    char *requested = requested_url(url);
+    char *requested = requested_url(order->location);
     if (requested == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
@@ -221,7 +222,7 @@ static spisor_status fetch_answer(const char *url, const char *destination, cons
     argument.destination = destination;
     argument.etag = etag;
     argument.timeout_seconds = INDEX_TIMEOUT_SECONDS;
-    spisor_status status = fetch->get(fetch->context, &argument, answer, refusal);
+    spisor_status status = runtime_fetch_one_of_many(&argument, order->stop, order->servers, answer, refusal);
     spisor_memory_release(requested);
     return status;
 }
@@ -281,7 +282,7 @@ static cJSON *check_https(const check_order *order) {
     const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
     runtime_fetch_get_answer answer = SPISOR_INIT(runtime_fetch_get_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status = fetch_answer(order->location, download, etag, &answer, &refusal);
+    spisor_status status = fetch_answer(order, download, etag, &answer, &refusal);
     cJSON *result = status == SPISOR_OUT_OF_MEMORY ? NULL : settle_fetch(order, status, &answer, &refusal, download);
     fetch->release_answer(fetch->context, &answer);
     fetch->release_refusal(fetch->context, &refusal);
@@ -346,6 +347,8 @@ static int read_check_order(const runtime_catalog_check_request *request, check_
         return 0;
     }
     order->interval_hours = request->interval_hours;
+    order->stop = request->stop;
+    order->servers = request->servers;
     return 1;
 }
 

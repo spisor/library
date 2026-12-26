@@ -44,6 +44,7 @@ static const char *const FOUNDATION_IDS[] = {RUNTIME_ECOSYSTEM_HOST_ID, RUNTIME_
 /** What one ecosystem install has settled so far, beside the run every step shares. */
 typedef struct ecosystem {
     runtime_install_run run;
+    runtime_failing_servers servers;
     runtime_install_settings settings;
     char *home;
     const cJSON *sources;
@@ -97,7 +98,8 @@ static int is_choice_map(const cJSON *value) {
 /** @implNote An install is asked for, so it checks every source now rather than waiting out the update interval. */
 static int check_source(ecosystem *install, const cJSON *source, const char *now) {
     cJSON *refusal = NULL;
-    runtime_catalog_check_request request = {source, install->run.cache, now, 0};
+    runtime_catalog_check_request request = {source, install->run.cache, now, 0, install->run.stop,
+                                             install->run.servers};
     cJSON *checked = runtime_catalog_check(&request, &refusal);
     const char *kind = runtime_json_text(checked, "kind");
     int recorded = checked == NULL ? runtime_install_report_refusal(install->run.report, "catalog", refusal)
@@ -574,6 +576,7 @@ cJSON *runtime_install_ecosystem(const runtime_install_ecosystem_request *reques
     }
     ecosystem install;
     memset(&install, 0, sizeof install);
+    install.run.servers = &install.servers;
     install.take = take;
     install.taken = taken;
     install.run.take_report = take_report;

@@ -2,6 +2,7 @@
 #define RUNTIME_UPDATES_CATALOG_H
 
 #include "cJSON.h"
+#include "catalog.h"
 
 /**
  * The catalog sources settings name, as catalog.sources answers them. Like every call here, NULL with
@@ -21,9 +22,8 @@ cJSON *runtime_updates_resolve_plugins(const cJSON *settings, const cJSON *defau
 cJSON *runtime_updates_resolve_in(const cJSON *catalog, const cJSON *settings, const cJSON *defaults, const char *cache,
                                   cJSON **refusal);
 
-/** One source checked as catalog.check answers it, {kind, detail?}, the catalog it read left out. */
-cJSON *runtime_updates_check_source(const cJSON *source, const char *cache, const char *now, double interval_hours,
-                                    cJSON **refusal);
+/** What catalog.check answers request, {kind, detail?}, the catalog it read left out. */
+cJSON *runtime_updates_check_source(const runtime_catalog_check_request *request, cJSON **refusal);
 
 /** The item id lists, or NULL. */
 const cJSON *runtime_updates_item(const cJSON *catalog, const char *id);

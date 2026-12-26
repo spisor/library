@@ -6,6 +6,7 @@
 
 #include "cJSON.h"
 #include "catalog_time.h"
+#include "download/cancel.h"
 #include "spisor/status.h"
 #include "thread.h"
 
@@ -30,8 +31,8 @@ typedef struct runtime_host_timers {
 
 /**
  * An update check made beside a run's ticks, on a thread of its own: whether one was started and not yet joined, when it
- * was due, as `now` and as the text `at`, and under the lock whether it `finished`, and how, and whether the run is
- * `ending`, which it then does not outlast.
+ * was due, as `now` and as the text `at`, under the lock whether it `finished`, and how, and what `stop` ends it by, for the
+ * run not to outlast its own end by it.
  *
  * @implNote A check waits on the network and reads every installed file, and a tick that waited for it would leave the
  * run blind to a layer it lost, in the way of the one that takes its place, and without a word that it lives, for which
@@ -44,7 +45,7 @@ typedef struct runtime_update_check {
     char at[RUNTIME_CATALOG_TIME_SIZE];
     spisor_mutex lock;
     int finished;
-    int ending;
+    download_cancel *stop;
     spisor_status status;
 } runtime_update_check;
 

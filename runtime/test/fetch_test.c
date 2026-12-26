@@ -15,11 +15,11 @@
 #include "http_fixture.h"
 #include "download/sha256.h"
 #include "fetch_file.h"
+#include "fetch_many.h"
 #include "fetch_repeat.h"
 #include "fetch_stoppable.h"
 #include "file_times.h"
 #include "pause.h"
-#include "thread.h"
 #include "runtime/fetch.h"
 #include "scratch_directory.h"
 #include "sha256_file.h"
@@ -772,6 +772,77 @@ static void a_wait_past_the_time_of_the_call_is_not_begun(void) {
     expect_requests(server, 1, "a long wait");
 }
 
+static void a_wait_past_a_day_is_told_as_later(void) {
+    static const char *const HEADERS[] = {"Retry-After: 86401\r\n", "Retry-After: 99999999999999999999999999\r\n"};
+    for (size_t index = 0; index < sizeof HEADERS / sizeof HEADERS[0]; index++) {
+        const http_route route = {"/file", 503, HEADERS[index], "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+        http_fixture *server = start_repeating_server(&route, 1);
+        answer result = get(pinned_request("/file"));
+        check_text(result.refusal.fix, "the server is busy: try again later", HEADERS[index]);
+        expect_refused(result, "answered HTTP 503", HEADERS[index]);
+        expect_requests(server, 1, HEADERS[index]);
+    }
+}
+
+static void expect_refused_of_many(const char *url, download_cancel *stop, runtime_failing_servers *servers,
+                                   const char *expected) {
+    const runtime_fetch_definition *fetch = runtime_fetch_definition_of();
+    runtime_fetch_get_argument argument = SPISOR_INIT(runtime_fetch_get_argument);
+    runtime_fetch_get_answer answered = SPISOR_INIT(runtime_fetch_get_answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    argument.url = url;
+    argument.destination = destination;
+    CHECK(runtime_fetch_one_of_many(&argument, stop, servers, &answered, &refusal) == SPISOR_REFUSED);
+    if (refusal.detail == NULL || strstr(refusal.detail, expected) == NULL) {
+        fprintf(stderr, "expected a refusal with %s, got %s\n", expected, refusal.detail == NULL ? "(none)" : refusal.detail);
+        check_failures++;
+    }
+    fetch->release_answer(fetch->context, &answered);
+    fetch->release_refusal(fetch->context, &refusal);
+}
+
+static void a_server_that_used_up_its_tries_is_asked_once_for_each_further_file(void) {
+    const http_route routes[] = {
+        {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/other", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    runtime_failing_servers servers = {0};
+    char file[128];
+    char other[128];
+    http_fixture *server = start_repeating_server(routes, 2);
+    snprintf(file, sizeof file, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    snprintf(other, sizeof other, "http://127.0.0.1:%u/other", (unsigned)http_fixture_port(server));
+    expect_refused_of_many(file, NULL, &servers, "asked 5 times");
+    expect_refused_of_many(other, NULL, &servers, "/other answered HTTP 503");
+    CHECK(told.count == 4);
+    CHECK(runtime_is_failing_server(&servers, other) && !runtime_is_failing_server(&servers, "http://127.0.0.2/file"));
+    expect_requests(server, 6, "one server, two files");
+}
+
+static void stop_soon(void *stop) {
+    runtime_pause_milliseconds(300);
+    download_cancel_stop(stop);
+}
+
+static void a_stop_ends_the_wait_before_a_file_is_asked_for_again(void) {
+    const http_route failing = {"/file", 503, "Retry-After: 20\r\n", "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    runtime_failing_servers servers = {0};
+    download_cancel *stop = download_cancel_create();
+    runtime_thread stopper;
+    char url[128];
+    http_fixture *server = start_repeating_server(&failing, 1);
+    snprintf(url, sizeof url, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    double started = runtime_clock_milliseconds();
+    CHECK(stop != NULL && runtime_thread_start(&stopper, stop_soon, stop));
+    expect_refused_of_many(url, stop, &servers, "was stopped");
+    CHECK(runtime_clock_milliseconds() - started < 5000);
+    runtime_thread_join(&stopper);
+    expect_refused_of_many(url, stop, &servers, "was stopped");
+    CHECK(!runtime_is_failing_server(&servers, url));
+    download_cancel_release(stop);
+    expect_requests(server, 1, "stopped");
+}
+
 static void every_request_shares_the_time_of_the_call(void) {
     const http_route route = {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 400, 0};
     http_fixture *server = start_repeating_server(&route, 1);
@@ -817,6 +888,9 @@ static void run_what_is_asked_again(void) {
     what_asking_again_cannot_change_is_asked_for_once();
     the_wait_a_server_asks_for_is_kept();
     a_wait_past_the_time_of_the_call_is_not_begun();
+    a_wait_past_a_day_is_told_as_later();
+    a_server_that_used_up_its_tries_is_asked_once_for_each_further_file();
+    a_stop_ends_the_wait_before_a_file_is_asked_for_again();
     every_request_shares_the_time_of_the_call();
     pauses_grow_and_retry_after_is_read_as_seconds_or_a_date();
     runtime_fetch_tell_waits(NULL);
