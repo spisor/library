@@ -46,14 +46,14 @@ typedef struct runtime_install_ecosystem_request {
  * plus each of requested; every installed default and requested plugin is enabled in the portable
  * settings unless the user turned it off; each source not yet listed is recorded; spisor-host is
  * registered and its boot hint written. The loader of every installed or detected application is
- * installed and registered with its commands, which run spisor-boot, and its application entry, and
- * every background host a loader names is installed and registered. The language-host item
+ * installed and registered with its commands, which run spisor-boot, and its application entry.
+ * The language-host item
  * `<language>-host` of every language an installed plugin or a loader's required plugin is written in installs
  * beside forebay-library, hinted with the runtime and forebay-library, and a plugin whose language the catalog lists
  * no such item for is reported unavailable and not installed. The interface spisor-host's `interface` setting names
  * installs, hinted with the runtime, none for `none`, else the catalog's one item of kind interface, two or more with
  * none chosen reported unavailable under `interface` naming each, and none listed leaving the install headless. The
- * Node the language hosts pin is acquired (javascript) only when a language host or background host this install
+ * Node the language hosts pin is acquired (javascript) only when a language host this install
  * would start runs on JavaScript.
  *
  * A native host is installed when it is chosen or in use already, as install_native_hosts.h says, and each other one

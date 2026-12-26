@@ -111,8 +111,8 @@ typedef struct runtime_loader_definition {
     uint32_t size;
     void *context;
     /**
-     * Checks the record as a loader standard, which carries an application, the PATH commands it asks for, the
-     * background hosts it keeps running and the plugins it cannot run without.
+     * Checks the record as a loader standard, which carries an application, the PATH commands it asks for, an
+     * empty list of background hosts and the plugins it cannot run without.
      *
      * @return OK, with no issue exactly for a loader standard; MALFORMED; OUT_OF_MEMORY.
      */

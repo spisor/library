@@ -89,7 +89,7 @@ static int is_unfinished(const cJSON *value) {
     return cJSON_IsObject(value) && lacks_or_has(value, "sources", are_objects) &&
            lacks_or_has(value, "enable", are_texts) && lacks_or_has(value, "applications", are_objects) &&
            lacks_or_has(value, "approvedCommands", are_texts) && lacks_or_has(value, "loaders", are_rows) &&
-           lacks_or_has(value, "background", are_rows) && lacks_or_has(value, "nativeHosts", are_rows) &&
+           lacks_or_has(value, "nativeHosts", are_rows) &&
            lacks_or_has(value, "ownHost", is_true) && lacks_or_has(value, "javascript", is_object);
 }
 

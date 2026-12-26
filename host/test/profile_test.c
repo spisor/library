@@ -44,19 +44,16 @@ static void launch_through_the_command(host_world *world) {
     world_start(world, &launcher, shim, arguments, NULL, 0);
     cJSON *started = await_application(world, "joerg");
     expect_json(cJSON_GetObjectItemCaseSensitive(started, "argv"), "[\"joerg\",\"4\"]", "the command's arguments");
-    long background = await_holders(world, BACKGROUND_ID, 2);
     release_application(world, "joerg");
     CHECK(program_finish(&launcher, 30000) == 4);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     spisor_memory_release(shim);
 }
 
 static void remove_every_host(host_world *world) {
-    const char *ids[] = {LOADER_ID, BACKGROUND_ID, "spisor-host"};
-    for (size_t index = 0; index < 3; index++) {
+    const char *ids[] = {LOADER_ID, "spisor-host"};
+    for (size_t index = 0; index < 2; index++) {
         program run;
         const char *arguments[] = {"remove", ids[index], NULL};
         if (world_run(world, &run, arguments, NULL) != 0) {

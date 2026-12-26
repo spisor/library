@@ -269,15 +269,9 @@ static void check_path_commands(issue_list *list, const cJSON *path_commands) {
 }
 
 static void check_background(issue_list *list, const cJSON *background) {
-    int valid = cJSON_IsArray(background);
-    const cJSON *ids = valid ? background : NULL;
-    const cJSON *id;
-    cJSON_ArrayForEach(id, ids) {
-        valid = valid && runtime_json_is_nonempty_text(id);
-    }
-    if (!valid) {
-        runtime_loader_add_issue(list, "/background", "background is not a list of host ids",
-                  "list the ids of the hosts to keep running, or an empty list");
+    if (!cJSON_IsArray(background) || background->child != NULL) {
+        runtime_loader_add_issue(list, "/background", "background is not an empty list",
+                  "write \"background\": [], since a loader keeps no other host running");
     }
 }
 

@@ -163,11 +163,8 @@ static void open_under_the_starter(host_world *world, program *launcher, const c
 }
 
 static void close_under_the_starter(host_world *world, program *launcher, const char *tag) {
-    long background = await_holders(world, BACKGROUND_ID, 2);
     release_application(world, tag);
     CHECK(program_finish(launcher, 30000) == ANSWERED);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
     program_free(launcher);
 }
 
@@ -211,8 +208,7 @@ static void leaves_the_starter_when_an_open_window_refuses_the_install(void) {
 static void leaves_the_starter_when_an_item_is_missing(void) {
     host_world world;
     start_world_before_the_update(&world, "missing");
-    list_loader(&world.base, LOADER_ID, "1.1.0", application_json(APPLICATION_ID, APPLICATION_ID, "{}"), "[]", 0,
-                "[\"" BACKGROUND_ID "\"]");
+    list_loader(&world.base, LOADER_ID, "1.1.0", application_json(APPLICATION_ID, APPLICATION_ID, "{}"), "[]", 0, "[]");
     write_catalog(&world.base);
     char *served = runtime_joined(world.base.catalog, "files/" LOADER_ID "/1.1.0/host.json");
     CHECK(remove(served) == 0);

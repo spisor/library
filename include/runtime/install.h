@@ -666,8 +666,8 @@ typedef struct runtime_install_definition {
      *
      * First every item is stored beside the installed ones, each at its pin or the catalog's latest: spisor-host and
      * the runtime library; the plugins the ecosystem settings enable, or `defaults` when they name none, plus each of
-     * `requested`; the loader of every installed or detected application, the plugins its standard requires and the
-     * background hosts it names; every other item in use; the language-host item `<language>-host` of each language
+     * `requested`; the loader of every installed or detected application, and the plugins its standard
+     * requires; every other item in use; the language-host item `<language>-host` of each language
      * those plugins are written in, beside forebay-library; and the interface, the item spisor-host's `interface`
      * setting names, none for `none`, else the catalog's one item of kind `interface`, reported unavailable naming each
      * when it lists two or more and none is chosen. The pinned Node is acquired only when something of the set starts
@@ -680,8 +680,8 @@ typedef struct runtime_install_definition {
      * disk until another one takes the place of this one, and installing from its catalog again is the way back.
      *
      * Last, what is left is done from what the record keeps of it: each source put first in catalog.sources, each
-     * default or requested plugin the settings never mention enabled, spisor-host, the loaders with their commands and
-     * entries and the background hosts registered. An install stopped there is finished by whatever starts next,
+     * default or requested plugin the settings never mention enabled, spisor-host, and the loaders with their commands
+     * and entries registered. An install stopped there is finished by whatever starts next,
      * without the network.
      *
      * A refusal comes before anything is stored, so a REFUSED answer has installed nothing. An OUT_OF_MEMORY answer may

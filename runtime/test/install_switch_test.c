@@ -242,8 +242,7 @@ static void whatever_starts_next_finishes_an_install_stopped_after_its_switch(vo
     cJSON_Delete(install(&base, "the set that was stopped"));
     write_in(base.state, "hosts/" LOADER ".json", old_loader);
     write_in(base.state, "hosts/spisor-host.json", old_host);
-    cJSON *unfinished = parsed("{\"ownHost\": true, \"enable\": [\"" DOOR "\"], \"applications\": [], "
-                               "\"background\": []}");
+    cJSON *unfinished = parsed("{\"ownHost\": true, \"enable\": [\"" DOOR "\"], \"applications\": []}");
     cJSON *loader = cJSON_AddObjectToObject(unfinished, "row");
     cJSON_AddStringToObject(loader, "id", LOADER);
     loader = cJSON_DetachItemFromObjectCaseSensitive(unfinished, "row");
@@ -393,7 +392,7 @@ static void takes_a_record_of_another_shape_for_unreadable(void) {
         "{\"unfinished\": \"x\"}",
         "{\"unfinished\": {\"loaders\": [{\"name\": \"x\"}]}}",
         "{\"unfinished\": {\"loaders\": [5]}}",
-        "{\"unfinished\": {\"background\": [{}]}}",
+        "{\"unfinished\": {\"nativeHosts\": [{}]}}",
         "{\"unfinished\": {\"enable\": [5]}}",
         "{\"unfinished\": {\"sources\": \"x\"}}",
         "{\"unfinished\": {\"applications\": [5]}}",
