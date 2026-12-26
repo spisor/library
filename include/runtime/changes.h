@@ -118,10 +118,11 @@ typedef struct runtime_settled_change {
 
 /**
  * The whole entry of the host `host` in an application: its `change_count` changes in the order they are made. `root`
- * is the absolute folder that belongs to the entry alone, where what an earlier entry put and this one no longer names
- * is taken back; NULL takes nothing back. `cache` is the absolute place of the set in use, where a native host's
- * registration is noted as finished, and `version` the version of the host that is calling, which has to be the one
- * in use there; both NULL for a host no install stored. First shape ends at `version`.
+ * is the absolute folder that belongs to the entry alone, where what an earlier entry put and this one no longer
+ * names is taken back; NULL takes nothing back. `cache` is the absolute place of the set in use, where a native
+ * host's registration is noted as finished, and `version` the version of the host that is calling, which has to be
+ * the one in use there; both NULL for a host no install stored, which a program that lies in a native host's bundle
+ * is not: it is refused without them. First shape ends at `version`.
  */
 typedef struct runtime_changes_settle_argument {
     uint32_t size;
