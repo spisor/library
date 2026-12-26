@@ -33,4 +33,7 @@ int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher);
  */
 void spisor_group_watcher_release(spisor_group_watcher *watcher);
 
+/** Ends the watcher alone, so what still runs of its group goes on; nothing for none. */
+void spisor_group_watcher_let_go(spisor_group_watcher *watcher);
+
 #endif
