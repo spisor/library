@@ -1,4 +1,4 @@
-# -DSCENARIO=<name> -DWORK=<dir> -DLINK_GRAPH=<link_graph.cmake> -DGENERATOR=<cmake generator>
+# -DSCENARIO=<name> -DWORK=<dir> -DLINK_GRAPH=<link_graph.cmake> -DGENERATOR=<cmake generator> -DMAKE_PROGRAM=<its program>
 #
 # Each scenario writes a probe project with no language into WORK, links a test-only target into it one way, and
 # configures it. The probe ends in a deliberate error once the check has passed, so it never needs a compiler.
@@ -24,7 +24,7 @@ function(probe body test_body)
 endfunction()
 
 function(expect must_match)
-    execute_process(COMMAND ${CMAKE_COMMAND} -G "${GENERATOR}" -S "${root}/source" -B "${root}/build"
+    execute_process(COMMAND ${CMAKE_COMMAND} -G "${GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}" -S "${root}/source" -B "${root}/build"
                     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
     string(REGEX REPLACE "[ \t\r\n]+" " " output "${out}${err}")
     if(NOT output MATCHES "${must_match}")
@@ -33,7 +33,7 @@ function(expect must_match)
 endfunction()
 
 function(expect_once message)
-    execute_process(COMMAND ${CMAKE_COMMAND} -G "${GENERATOR}" -S "${root}/source" -B "${root}/build"
+    execute_process(COMMAND ${CMAKE_COMMAND} -G "${GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}" -S "${root}/source" -B "${root}/build"
                     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
     string(REGEX REPLACE "[ \t\r\n]+" " " output "${out}${err}")
     string(REPLACE "${message}" "" without "${output}")
