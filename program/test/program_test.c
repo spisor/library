@@ -226,6 +226,30 @@ static void register_goes_by_the_folders_it_was_handed_alone(void) {
     finish_world(&world);
 }
 
+static void its_environment_names_the_folders_it_was_handed(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "handed", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    write_in(world.signals, "register.tells", "");
+    char *results = runtime_joined(world.base.state, "results");
+    char *result = runtime_joined(results, "1-1-1.json");
+    char *path = program_path(&world, "1.0.0");
+    char *state = world.base.state;
+    const char *arguments[] = {"register", "--result", result, "--portable", world.base.portable,
+                               "--state",  state,      "--cache", world.base.cache, NULL};
+    CHECK(spisor_make_directories(results) == SPISOR_OK);
+    world.base.state = runtime_joined(world.base.root, "another");
+    world_start(&world, &run, path, arguments, NULL, 1);
+    expect_ended(&run, 0, state, "the state it was handed");
+    spisor_memory_release(world.base.state);
+    world.base.state = state;
+    spisor_memory_release(path);
+    spisor_memory_release(result);
+    spisor_memory_release(results);
+    finish_world(&world);
+}
+
 /** Expects no install to replace the running program or what it loads, and no sweep to take either. */
 static void expect_kept(host_world *world, const char *label) {
     list_quill_loader(&world->base, "1.1.0", QUILL_LOADER_HELD_PATH);
@@ -749,6 +773,7 @@ int main(int count, char **arguments) {
         CASE(an_install_has_it_register_itself_and_its_command_starts_it),
         CASE(a_missing_application_is_done),
         CASE(register_goes_by_the_folders_it_was_handed_alone),
+        CASE(its_environment_names_the_folders_it_was_handed),
         CASE(it_is_recorded_before_anything_else),
         CASE(it_holds_back_an_install_while_it_only_waits),
         CASE(one_an_update_overtook_says_to_start_it_again),

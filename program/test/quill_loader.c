@@ -139,6 +139,10 @@ static int answer_install(spisor_program *program) {
         return 7;
     }
     spisor_program_say(program, "Quill\x1b[2J was looked for");
+    if (is_signalled("register.tells")) {
+        spisor_program_say(program, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+                                        spisor_program_environment(program), "SPISOR_STATE")));
+    }
     int is_done = is_signalled("quill.missing")
                       ? spisor_program_report_missing(program, "no Quill was found", "install Quill", &refusal)
                       : register_quill(program, 0, &refusal);

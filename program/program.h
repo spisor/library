@@ -55,6 +55,12 @@ const cJSON *spisor_program_manifest(const spisor_program *program);
 const char *spisor_program_folder(const spisor_program *program);
 
 /**
+ * The environment the program was started in, an object of strings. Where an install handed over its folders it names
+ * those, so places' resolve answers the ones the program goes by; the program's own.
+ */
+const cJSON *spisor_program_environment(const spisor_program *program);
+
+/**
  * Writes text as a line to standard error, with whatever could command a terminal made visible, and keeps it. Any
  * thread may call it.
  */
