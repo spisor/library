@@ -45,6 +45,9 @@
 
 static const char *own_program;
 
+/** The file installed as Quill's program, which hands the call on to this test, or is this test. */
+static const char *quills_program = REGISTER_PROBE_PATH;
+
 static cJSON *full_environment(const install_base *base) {
     cJSON *environment = environment_of(base);
     cJSON_AddStringToObject(environment, "SPISOR_HOME", base->portable);
@@ -163,6 +166,16 @@ static void note_start(const install_base *base) {
     spisor_memory_release(log);
 }
 
+/** Writes what refused the registration, freeing it, as the answer. */
+static void write_refused(const char *result, cJSON *refusal) {
+    cJSON *answer = cJSON_CreateObject();
+    cJSON_AddItemToObject(answer, "refused", refusal);
+    char *text = cJSON_PrintUnformatted(answer);
+    write_answer(result, text);
+    cJSON_free(text);
+    cJSON_Delete(answer);
+}
+
 /** Registers the host this program lies in the bundle of and writes the answer to result; its exit code. */
 static int register_bundle(const install_base *base, const char *program, const char *result) {
     char id[128] = "";
@@ -170,7 +183,11 @@ static int register_bundle(const install_base *base, const char *program, const 
     const char *bundle = strstr(program, "bundles");
     CHECK(bundle != NULL && sscanf(bundle, "bundles%*[/\\]%127[^/\\]%*[/\\]%127[^/\\]", id, version) == 2);
     catalog_answer registered = register_itself(base, id, version);
-    int is_whole = registered.status == SPISOR_OK && write_own_entry(base, id, version) == SPISOR_OK;
+    if (registered.status != SPISOR_OK) {
+        write_refused(result, registered.tree);
+        return 1;
+    }
+    int is_whole = write_own_entry(base, id, version) == SPISOR_OK;
     char *home = runtime_joined(base->user, id);
     cJSON_DeleteItemFromObjectCaseSensitive(registered.tree, "provenance");
     cJSON_AddStringToObject(registered.tree, "home", home);
@@ -192,6 +209,12 @@ static int answer_with(const install_base *base, const char *program, const char
     if (says == NULL) {
         return register_bundle(base, program, result);
     }
+    if (strcmp(says, "folderless") == 0) {
+        install_base forgetful = *base;
+        forgetful.portable = NULL;
+        forgetful.cache = NULL;
+        return register_bundle(&forgetful, program, result);
+    }
     if (strcmp(says, "nothing") == 0) {
         return 0;
     }
@@ -210,11 +233,12 @@ static int answer_with(const install_base *base, const char *program, const char
 static int answer_as_program(int count, char **arguments) {
     install_base base;
     char *result = handed(count, arguments, "--result");
-    char *program = handed(count, arguments, "--program");
+    char *handed_on = handed(count, arguments, "--program");
+    const char *program = handed_on != NULL ? handed_on : arguments[0];
     start_program_base(&base, count, arguments);
-    int code = result == NULL || program == NULL ? 64 : answer_with(&base, program, result);
+    int code = result == NULL ? 64 : answer_with(&base, program, result);
     release_program_base(&base);
-    spisor_memory_release(program);
+    spisor_memory_release(handed_on);
     spisor_memory_release(result);
     return code;
 }
@@ -250,7 +274,7 @@ static void list_world(install_base *base, const char *version) {
     list_language_host(base, "fixture-one", "native", version, "{\"entry\": \"program\", \"runtime\": \"native\"}");
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, NOTES, version, "fixture-one");
-    list_native_program(base, QUILL, version, "Quill", REGISTER_PROBE_PATH,
+    list_native_program(base, QUILL, version, "Quill", quills_program,
                         "\"commands\": [\"quill\"], \"frontDoor\": \"" DOOR "\", \"requires\": [\"" NOTES "\"], "
                         "\"libraries\": [\"runtime\"], \"closing\": \"" CLOSING "\", \"servesInside\": true");
     list_native_program(base, NIB, version, "Nib", REGISTER_PROBE_PATH, "\"commands\": [\"nib\"]");
@@ -814,6 +838,41 @@ static void folders_that_are_missing_or_do_not_fit_are_refused(void) {
     finish_install_base(&base);
 }
 
+/** A native host's own program that forgets the folders is told so, and never registered as a host of no install. */
+static void a_program_that_leaves_the_folders_out_is_refused(void) {
+    install_base base;
+    quills_program = own_program;
+    start_world(&base, "folderless");
+    cJSON *report = install_hosts(&base, "[\"" QUILL "\"]", NULL, environment_saying(&base, "folderless"));
+    const char *message = text_at(cJSON_GetArrayItem(value_at(report, "unavailable"), 0), "message");
+    CHECK(message != NULL && strstr(message, "folders") != NULL);
+    cJSON_Delete(report);
+    CHECK(registration_of(&base, QUILL) == NULL);
+    expect_unfinished(&base, "applications nativeHosts", "its registration is still to be done");
+    finish_install_base(&base);
+    quills_program = REGISTER_PROBE_PATH;
+}
+
+/** An item added while a finisher was held keeps it from no shared part, and is among what spisor-host references. */
+static void a_plugin_added_meanwhile_leaves_no_shared_part_undone(void) {
+    install_base base;
+    finish_steps held;
+    start_stopped(&base, "added", 0, NULL);
+    read_unfinished(&held, A_LAYER, &base);
+    cJSON *set = recorded_set(base.cache);
+    cJSON *items = cJSON_GetObjectItemCaseSensitive(set, "items");
+    cJSON_AddItemToObject(items, "added-plugin", parsed("{\"version\": \"3.0.0\", \"content\": \"any\"}"));
+    write_recorded_set(base.cache, set);
+    cJSON_Delete(set);
+    do_unfinished(&held);
+    write_finished(&held);
+    expect_unfinished(&base, "applications nativeHosts", "a plugin was added meanwhile");
+    cJSON *references = json_in(base.state, "bundles/spisor-host.json");
+    check_text(text_at(value_at(references, "run"), "added-plugin"), "3.0.0", "the plugin that was added");
+    cJSON_Delete(references);
+    finish_install_base(&base);
+}
+
 /** A Node as an install acquired it into the cache, its files standing in its version's folder. */
 static cJSON *acquired_node(const install_base *base, const char *version) {
     char rest[256];
@@ -985,6 +1044,8 @@ int main(int count, char **arguments) {
     a_program_an_update_overtook_leaves_the_newer_version_alone();
     an_update_between_two_writes_of_a_registration_stops_the_next();
     folders_that_are_missing_or_do_not_fit_are_refused();
+    a_program_that_leaves_the_folders_out_is_refused();
+    a_plugin_added_meanwhile_leaves_no_shared_part_undone();
     for (int is_done = 0; is_done < 2; is_done++) {
         a_finisher_an_update_overtook_brings_back_neither_node_nor_catalog_order(A_COMMAND, is_done);
         a_finisher_an_update_overtook_brings_back_neither_node_nor_catalog_order(A_LAYER, is_done);
