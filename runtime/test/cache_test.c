@@ -615,6 +615,14 @@ static void a_stopped_install_leaves_what_was_there_before_it(void) {
     finish_cache();
 }
 
+static void a_stopped_install_leaves_what_another_one_put_there(void) {
+    start_cache("stopped-beside");
+    write_in(cache, "bundles/a/1.0.0/dist/index.js", "put there meanwhile");
+    expect_stopped("a version another install stores too");
+    expect_file_text(cache, "bundles/a/1.0.0/dist/index.js", "put there meanwhile", "the file of the other install");
+    finish_cache();
+}
+
 static void a_stopped_mend_takes_nothing_of_an_installed_version(void) {
     start_cache("stopped-mend");
     cJSON_Delete(install("a", plugin_item(), "1.0.0", "linux-x64").tree);
@@ -1591,6 +1599,7 @@ int main(void) {
     it_reports_nothing_for_a_version_whose_marker_is_gone();
     it_leaves_no_runnable_version_when_the_second_of_two_files_is_refused();
     a_stopped_install_leaves_what_was_there_before_it();
+    a_stopped_install_leaves_what_another_one_put_there();
     a_stopped_mend_takes_nothing_of_an_installed_version();
     it_stores_files_in_the_order_javascript_enumerates_their_keys();
     it_refuses_as_ambiguous_a_file_listed_both_for_every_platform_and_for_this_one();
