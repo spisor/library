@@ -1474,24 +1474,37 @@ host are refused too, and so is a call without folders, of `register_host` or `s
 the bundle of the native host it is for.
 
 **The frame of a native host**, `program/`, does all of this for a program written in C, linked into it as the CMake
-target `spisor_program` beside `spisor_allocator` and `naula`. A project that adds this one turns the target on with
+target `spisor_program` beside `spisor_allocator`; everything else it needs comes with the target. A project that adds this one turns the target on with
 `set(SPISOR_PROGRAM ON)` before its `add_subdirectory`, and pins `weivel/c` beside `weivel/core` and `weivel/standard`;
 nothing of a test comes with it. `spisor/loader-stub` is such a project. `program/test/quill_loader.c` is one here, and
-includes nothing but `program/program.h` and the public headers of `cli/` and `runtime`.
+includes nothing but the headers in `program/` named here and the public ones of `cli/` and `runtime`.
 
 - `spisor_program_open` finds the program's id, version and cache from where its file lies, and refuses one that lies
   anywhere but in the cache its environment names. **It is recorded as running before it reads what is in use**, and its
   libraries before the first of them is loaded, so no sweep takes a file it runs from and no install replaces one while it
   is open. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
 - Started with `register` it goes by the folders it was handed, and what refuses it is written to the result too.
-  `spisor_program_environment` names them as well, so a program that asks `places` where things lie is answered the same.
+  `spisor_program_environment` names them as well, and `spisor_program_state` and `spisor_program_cache` answer the two
+  a program needs, so it never asks `places` where things lie.
 - `spisor_program_register` calls `register_host` and `settle` with those folders and its version, and answers the
   install. `spisor_program_finish_registration` is for every other start: it does the same when this version is not
-  registered or its entry is still to be written, and goes on with a word about it, at every start, when that is refused
-  again but this version is registered. `register_host` notes in the set in use that the entry is still to be written, and
+  registered or its entry is still to be written, says which files it left as the user had changed them, and goes on with
+  a word about it, at every start, when that is refused again but this version is registered. `register_host` notes in the set in use that the entry is still to be written, and
   only `settle` takes that out, so a start with nothing to do reads two files and takes no lock. The entry itself is not
   compared at a start: one that changes without a new version cannot be released, since the check `released-numbers`
   refuses a program that changed and kept its number, and a new version registers anew.
+- `program/environment.h` reads an environment as the system does, in UTF-8 on Windows too, where `getenv` answers in
+  the code page. `spisor_program_find_home` takes the application's home from a list of places: variables in their order,
+  then folders in the user's own, of which the first that is there counts. A relative path is refused by the name of its
+  variable, and the install shows that refusal and its fix as its own reason. A list is data of the loader, so its test
+  hands `spisor_program_home` the same list and any environment.
+- `spisor_program_refuse` answers an install with what else a program refuses. One that ends without an answer is told as a
+  program that broke, with the advice to update or report it.
+- `program/cache_files.h` names what an entry may run or read: the starter, the file of the set in use, and the sentence that
+  says how to mend an install.
+- With the proof kit on, `spisor_program_test_hooks` is the frame for a loader's tests: linked in place of
+  `spisor_program`, it ends the program at the step `SPISOR_TEST_STOP` names, `recorded`, `read`, `registered` or
+  `settled`. It is a test-only target, so `spisor_refuse_test_only_links` refuses a release that reaches it.
 - `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
   which is loaded only then.
 - `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
