@@ -66,7 +66,7 @@ static int read_image(long pid, char *path, size_t capacity) {
 
 #endif
 
-int read_process_image(long pid, char *path, size_t capacity) {
+int runtime_read_process_image(long pid, char *path, size_t capacity) {
     if (!read_image(pid, path, capacity)) {
         return 0;
     }
@@ -76,8 +76,8 @@ int read_process_image(long pid, char *path, size_t capacity) {
     return 1;
 }
 
-char *process_image_of(long pid) {
+char *runtime_process_image_of(long pid) {
     char path[IMAGE_CAPACITY];
-    char *image = read_process_image(pid, path, sizeof path) ? spisor_memory_allocate(strlen(path) + 1) : NULL;
+    char *image = runtime_read_process_image(pid, path, sizeof path) ? spisor_memory_allocate(strlen(path) + 1) : NULL;
     return image == NULL ? NULL : strcpy(image, path);
 }
