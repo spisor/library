@@ -10,6 +10,10 @@
 #include "text_copy.h"
 #include "recorded_hints.h"
 
+#if !defined(_WIN32)
+#include <signal.h>
+#endif
+
 #define KEEPER_WORD "session"
 #define RESTARTS 40
 #define THIRD_LANGUAGE "fixture-three"
@@ -31,6 +35,11 @@
 #define SAID_MILLISECONDS 3000
 /** The 10 seconds a layer may take, and what opening takes beside it. */
 #define HANGING_OPEN_MILLISECONDS 16000
+#define STILL_ENDING "waiting for " PROVIDER " of " LOADER_ID " to end"
+/** Long enough for a keeper to be asked to stop, and within the 10 seconds a layer may take to leave. */
+#define LEAVES_LAST "8000"
+/** The longest a keeper that is asked to stop may go on. */
+#define STOPPED_MILLISECONDS 2000
 #define ENTRY_JSON                                                                                                   \
     "{\"runsInProcess\": true, \"directories\": [\"{{home}}/plugins\"], \"files\": [{\"path\": "                      \
     "\"{{home}}/plugins/{{loaderId}}.json\", \"json\": {\"hint\": \"{{hint}}\"}}], \"settings\": []}"
@@ -561,6 +570,110 @@ static void a_server_killed_while_it_opens_leaves_no_process(void) {
     finish_world(&world);
 }
 
+static void tell_to_leave_after(const host_world *world, const char *tag, const char *milliseconds) {
+    char name[128];
+    snprintf(name, sizeof name, "%s." PROVIDER ".leave", tag);
+    write_in(world->base.root, name, milliseconds);
+}
+
+static int is_said_within(const server *opened, const char *part, double milliseconds) {
+    double since = runtime_now_milliseconds();
+    int is_said = 0;
+    while (!is_said && runtime_now_milliseconds() - since < milliseconds) {
+        char *said = read_text_file(opened->process.err_path);
+        is_said = said != NULL && strstr(said, part) != NULL;
+        spisor_memory_release(said);
+        runtime_pause_milliseconds(20);
+    }
+    return is_said;
+}
+
+/** Has the holders of identity's layer name none, as once the last let go of it. */
+static void leave_unheld(const host_world *world, const char *identity) {
+    char name[256];
+    snprintf(name, sizeof name, "processes/%s.json", identity);
+    cJSON *holders = holders_of(world, identity);
+    CHECK(cJSON_ReplaceItemInObjectCaseSensitive(holders, "holders", cJSON_CreateArray()));
+    CHECK(cJSON_ReplaceItemInObjectCaseSensitive(holders, "holderStarts", cJSON_CreateArray()));
+    char *text = cJSON_PrintUnformatted(holders);
+    write_in(world->base.state, name, text);
+    cJSON_free(text);
+    cJSON_Delete(holders);
+}
+
+/** The provider is gone, by itself with its state saved, or ended because it hung, with its record. */
+static void expect_provider_left(const host_world *world, const char *tag, long provider, int saves) {
+    CHECK(gone_within(provider, END_MILLISECONDS));
+    CHECK(has_saved_beside(world, tag, PROVIDER) == saves);
+    CHECK(!is_there(world, PROVIDER_IDENTITY, ".ready.json"));
+    stop_if_alive(provider);
+}
+
+/** The keeper of a killed server still waited for the provider of the one before, which goes on having its time. */
+static void a_server_killed_while_a_provider_leaves_gives_it_its_time(const char *label, const char *milliseconds,
+                                                                     int saves) {
+    host_world world;
+    server first;
+    server second;
+    install_keeper_world(&world, label);
+    long provider = open_server(&world, &first, "one");
+    tell_to_leave_after(&world, "one", milliseconds);
+    close_server(&first);
+    CHECK(is_leaving_as(&world, PROVIDER_IDENTITY, provider));
+    start_server(&world, &second, "two");
+    CHECK(is_said_within(&second, STILL_ENDING, START_TIMEOUT));
+    kill_server(&second);
+    expect_provider_left(&world, "one", provider, saves);
+    end_world(&world);
+}
+
+/**
+ * Opens a server and ends it while its provider leaves already, answering that provider; *keeper stands still, so that
+ * it learns of both at once when it goes on.
+ *
+ * @implNote The provider stays for as long as the layer that needs it runs, so nobody holds that either.
+ */
+static long end_server_while_its_provider_leaves(host_world *world, const char *milliseconds, long *keeper) {
+    server only;
+    long provider = open_server(world, &only, "one");
+    *keeper = keeper_of(world, only.process.child.pid);
+    tell_to_leave_after(world, "one", milliseconds);
+    hold_still(*keeper, 1);
+    kill_server(&only);
+    leave_unheld(world, LOADER_ID);
+    leave_unheld(world, PROVIDER_IDENTITY);
+    CHECK(begins_to_leave(world, "one", PROVIDER));
+    return provider;
+}
+
+static void a_server_that_ends_while_its_provider_leaves_gives_it_its_time(const char *label, const char *milliseconds,
+                                                                          int saves) {
+    host_world world;
+    long keeper = 0;
+    install_keeper_world(&world, label);
+    long provider = end_server_while_its_provider_leaves(&world, milliseconds, &keeper);
+    hold_still(keeper, 0);
+    expect_provider_left(&world, "one", provider, saves);
+    CHECK(gone_within(keeper, STOP_ALLOWANCE));
+    end_world(&world);
+}
+
+#if !defined(_WIN32)
+/** A keeper told to end waits for nobody, though its server ended as well, and cuts nobody off. */
+static void a_keeper_asked_to_stop_leaves_its_provider_to_itself(void) {
+    host_world world;
+    long keeper = 0;
+    install_keeper_world(&world, "stopped");
+    long provider = end_server_while_its_provider_leaves(&world, LEAVES_LAST, &keeper);
+    CHECK(kill((pid_t)keeper, SIGTERM) == 0);
+    hold_still(keeper, 0);
+    CHECK(gone_within(keeper, STOPPED_MILLISECONDS));
+    CHECK(is_met_running(provider) && !has_saved_beside(&world, "one", PROVIDER));
+    expect_provider_left(&world, "one", provider, 1);
+    end_world(&world);
+}
+#endif
+
 /** The longest a server left a request unanswered until its second run answered one, or milliseconds were over. */
 static double longest_silence(const server *opened, double milliseconds) {
     double since = runtime_now_milliseconds();
@@ -686,6 +799,15 @@ int main(int count, char **arguments) {
         a_server_opens_without_a_provider_that_hangs("slow");
         a_server_opens_without_a_provider_that_hangs("load");
         a_server_killed_while_it_opens_leaves_no_process();
+    }
+    if (is_asked(only, "leaving")) {
+        a_server_killed_while_a_provider_leaves_gives_it_its_time("opening-leaves", LEAVES_LAST, 1);
+        a_server_killed_while_a_provider_leaves_gives_it_its_time("opening-hangs", HANGING_FOR, 0);
+        a_server_that_ends_while_its_provider_leaves_gives_it_its_time("ending-leaves", LEAVES_LAST, 1);
+        a_server_that_ends_while_its_provider_leaves_gives_it_its_time("ending-hangs", HANGING_FOR, 0);
+#if !defined(_WIN32)
+        a_keeper_asked_to_stop_leaves_its_provider_to_itself();
+#endif
     }
     if (is_asked(only, "late")) {
         a_provider_that_comes_in_late_cuts_no_answer();

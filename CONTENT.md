@@ -416,13 +416,14 @@ and as long as a plugin of that session takes to end, at most 10 seconds.
 `spisor-host session <loader id> --for <process id>` (`host/src/command_session.c`) is launch without the application:
 it forms or joins the session as launch does, holds it for a process it did not start, and looks after it as launch does
 until that process or its own standard input ends, then closes it, also while it still opens, when no layer is left
-behind either. It writes the line `ready` once the session is open, then `changed` each time a layer serves that did
-not, looking every second. A provider that is slow or hangs costs it what it costs a launch: it says ready without that
-one. Nobody has to read what it writes. An input that is already over when it starts is refused. The entry of a loader
-whose front door runs inside its application starts one for each such process, keeping the other end of its input, so a
-killed application ends it too; when it is killed as well, the layers end once they find no holder alive, each known by
-its process id and when it started. Several may hold for one application: what one lets go of as it closes, another
-holds again a second later.
+behind either: one that is leaving is given its 10 seconds first, and ended when it hangs. Only a signal cuts that
+short, as Ctrl+C does for launch, and leaves such a layer to itself. It writes the line `ready` once the session is
+open, then `changed` each time a layer serves that did not, looking every second. A provider that is slow or hangs costs
+it what it costs a launch: it says ready without that one. Nobody has to read what it writes. An input that is already
+over when it starts is refused. The entry of a loader whose front door runs inside its application starts one for each
+such process, keeping the other end of its input, so a killed application ends it too; when it is killed as well, the
+layers end once they find no holder alive, each known by its process id and when it started. Several may hold for one
+application: what one lets go of as it closes, another holds again a second later.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again

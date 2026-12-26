@@ -57,7 +57,7 @@ int host_is_stopping(launch_session *session) {
     spisor_mutex_lock(&session->lock);
     int stopping = session->stopping;
     spisor_mutex_unlock(&session->lock);
-    return stopping || host_stop_code() != 0;
+    return stopping || host_asks_to_stop(HOST_WAIT_OPENING);
 }
 
 static double pid_of(const launch_session *session, const cJSON *layer) {

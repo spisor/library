@@ -13,8 +13,8 @@
  * Either adds a character to `<activations>.<plugin id>.count` as it starts, takes the milliseconds
  * `<activations>.<plugin id>.slow` holds to start, ends its process before it is ready when `<activations>.<plugin
  * id>.die` is there, and the milliseconds `<activations>.<plugin id>.crash` holds after it started. Where
- * `<activations>.<plugin id>.leave` is there it takes the milliseconds that holds to end, and only then writes
- * `<activations>.<plugin id>.left`, as one that saves its last state. While its library is
+ * `<activations>.<plugin id>.leave` is there it writes `<activations>.<plugin id>.leaving`, takes the milliseconds that
+ * holds to end, and only then writes `<activations>.<plugin id>.left`, as one that saves its last state. While its library is
  * loaded it hangs for the milliseconds `<activations>.<plugin id>.load` holds, its id read from the folder it was
  * installed in, its process and its start then noted in `<activations>.<plugin id>.processes`, as for one that starts
  * slowly. On Linux nobody else is told what its process has open when `<activations>.<plugin id>.hidden` is there.
@@ -490,19 +490,24 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     return WEIVEL_C_ENTRY_DONE;
 }
 
-static void leave_as_told(void) {
-    long milliseconds = number_of(own_name, "leave");
+static void save_as(const char *kind) {
     char name[256];
-    if (milliseconds == NO_NUMBER) {
-        return;
-    }
-    runtime_pause_milliseconds(milliseconds);
-    snprintf(name, sizeof name, "%s.left", own_name);
+    snprintf(name, sizeof name, "%s.%s", own_name, kind);
     FILE *file = open_beside_activations(name, "wb");
     if (file != NULL) {
         fputs("saved", file);
         fclose(file);
     }
+}
+
+static void leave_as_told(void) {
+    long milliseconds = number_of(own_name, "leave");
+    if (milliseconds == NO_NUMBER) {
+        return;
+    }
+    save_as("leaving");
+    runtime_pause_milliseconds(milliseconds);
+    save_as("left");
 }
 
 static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,

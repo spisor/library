@@ -25,10 +25,6 @@ void host_take_stops(void) {
 void host_outlive_readers(void) {
 }
 
-void host_ask_to_stop(void) {
-    InterlockedExchange(&asked, 1);
-}
-
 int host_stop_code(void) {
     return asked == 0 ? 0 : STOPPED_EXIT_CODE;
 }
