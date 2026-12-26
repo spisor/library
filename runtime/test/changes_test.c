@@ -839,6 +839,44 @@ static void the_c_entry_point_records_like_the_json_one(void) {
     CHECK(!home_entry_exists(&place, "bin"));
 }
 
+/** Applies change, which is refused, and expects its fix to be start, relative in the home if it is one, and ending. */
+static void expect_fix(const scratch *place, const char *host, cJSON *change, const char *start, const char *relative,
+                       const char *ending) {
+    char path[1400] = "";
+    char expected[2048];
+    if (relative != NULL) {
+        char written[1400];
+        in_home(place, relative, written, sizeof written);
+        char *normal = runtime_change_normal_path(written);
+        snprintf(path, sizeof path, "%s", normal);
+        spisor_memory_release(normal);
+    }
+    snprintf(expected, sizeof expected, "%s%s%s", start, path, ending);
+    answer result = apply_change(place, host, change);
+    CHECK(result.status == SPISOR_REFUSED);
+    CHECK(check_text(result.fix, expected, "the fix of a refused change"));
+    cJSON_Delete(result.tree);
+}
+
+static void a_refused_change_says_what_to_do(void) {
+    scratch place;
+    fresh_scratch(&place, "fixes");
+    register_host(&place, "alpha");
+    write_home_file(&place, "taken", "a stranger's");
+    write_home_file(&place, ".claude.json", "no json");
+    expect_fix(&place, "alpha", file_change(&place, "taken", "the host's", 0), "move ", "taken",
+               " to another folder, then install again");
+    expect_fix(&place, "alpha", directory_change(&place, "taken"), "move ", "taken",
+               " to another folder, then install again");
+    expect_fix(&place, "alpha", json_key_change(&place, "[\"theme\"]", "\"light\""), "repair ", ".claude.json",
+               ", or move it away, then try again");
+    expect_fix(&place, "alpha", file_change(&place, "no-such-directory/file", "x", 0), "make sure ",
+               "no-such-directory/file", " can be written, then try again");
+    expect_fix(&place, "nobody", directory_change(&place, "tools"), "register the host, then make the change again",
+               NULL, "");
+    CHECK(home_file_is(&place, "taken", "a stranger's"));
+}
+
 static void a_link_left_where_a_file_was_is_removed_never_followed(void) {
     scratch place;
     fresh_scratch(&place, "link");
@@ -1080,6 +1118,7 @@ int main(void) {
     a_repeated_change_answers_its_record_and_records_nothing();
     a_file_asked_for_new_content_is_rewritten_under_its_record();
     the_c_entry_point_records_like_the_json_one();
+    a_refused_change_says_what_to_do();
     a_link_left_where_a_file_was_is_removed_never_followed();
     an_appended_line_is_crlf_only_when_every_line_of_the_profile_is();
     return summary_with_links("changes_test");
