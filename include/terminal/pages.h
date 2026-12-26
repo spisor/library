@@ -204,6 +204,7 @@ typedef struct terminal_writer {
     spisor_status (*go)(void *context, const char *page);
     spisor_status (*back)(void *context);
     spisor_status (*hand_over)(void *context);
+    spisor_status (*await_key)(void *context, const char *words);
     spisor_status (*title)(void *context, const char *title, const char *beside);
     /**
      * @param role a terminal_role.
