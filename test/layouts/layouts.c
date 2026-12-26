@@ -665,6 +665,7 @@ static void print_changes_layouts(void) {
     FIELD(runtime_changes_settle_argument, changes);
     FIELD(runtime_changes_settle_argument, change_count);
     FIELD(runtime_changes_settle_argument, cache);
+    FIELD(runtime_changes_settle_argument, version);
     SIZE(runtime_changes_settle_argument);
     FIELD(runtime_change_left, path);
     FIELD(runtime_change_left, reason);
@@ -1611,6 +1612,8 @@ static void print_hosts_layouts(void) {
     FIELD(runtime_hosts_register_argument, command_count);
     FIELD(runtime_hosts_register_argument, environment);
     FIELD(runtime_hosts_register_argument, environment_count);
+    FIELD(runtime_hosts_register_argument, portable);
+    FIELD(runtime_hosts_register_argument, cache);
     SIZE(runtime_hosts_register_argument);
     FIELD(runtime_hosts_remove_answer, size);
     FIELD(runtime_hosts_remove_answer, reversed);

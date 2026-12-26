@@ -530,10 +530,13 @@ static spisor_status finish_everything(const finish_request *request) {
 
 /** What a native host does for itself: its registration, then its entry, which ends it. */
 static spisor_status register_itself(const finish_request *request) {
-    runtime_hosts_registration_request registration = {request->base.state, request->identity, request->provenance,
-                                                       request->environment};
+    runtime_hosts_registration_request registration = {.state = request->base.state,
+                                                       .identity = request->identity,
+                                                       .provenance = request->provenance,
+                                                       .environment = request->environment};
     cJSON *refusal = NULL;
-    cJSON *registered = runtime_hosts_register_in_use(&registration, &refusal);
+    cJSON *registered = runtime_hosts_register_native(&registration, request->base.portable, request->base.cache,
+                                                      &refusal);
     int is_registered = registered != NULL;
     cJSON_Delete(registered);
     if (!is_registered) {
@@ -551,6 +554,7 @@ static spisor_status register_itself(const finish_request *request) {
     argument.state = request->base.state;
     argument.cache = request->base.cache;
     argument.host = "quill-loader";
+    argument.version = "1.0.0";
     argument.root = request->root;
     argument.changes = &settled;
     argument.change_count = 1;

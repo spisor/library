@@ -24,7 +24,7 @@
     "making them would find no provider"
 #define UNCARRIED_FIX "run the layer with its language-host program, which weivel.host's start hands them"
 #define HEADER "the hosts header"
-#define REGISTER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_register_argument, environment_count)
+#define REGISTER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_register_argument, cache)
 #define REGISTER_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_install_register_loader_answer, storage)
 #define REMOVE_SHAPE SPISOR_SHAPE_THROUGH(runtime_registry_forget_argument, id)
 #define REMOVE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_hosts_remove_answer, storage)
@@ -102,6 +102,11 @@ static int are_commands(const runtime_hosts_command *commands, size_t count) {
     return 1;
 }
 
+/** Whether an install handed the host its folders: one says so already, and then both have to be there. */
+static int is_installed(const runtime_hosts_register_argument *argument) {
+    return argument->portable != NULL || argument->cache != NULL;
+}
+
 static spisor_status check_register(const runtime_hosts_register_argument *argument, spisor_refusal *refusal) {
     const runtime_registration *registration = argument->registration;
     if (!runtime_is_environment(argument->environment, argument->environment_count)) {
@@ -109,6 +114,12 @@ static spisor_status check_register(const runtime_hosts_register_argument *argum
     }
     if (!runtime_is_place(argument->state)) {
         return runtime_refuse_place(refusal, "state");
+    }
+    if (is_installed(argument) && !runtime_is_place(argument->portable)) {
+        return runtime_refuse_place(refusal, "portable");
+    }
+    if (is_installed(argument) && !runtime_is_place(argument->cache)) {
+        return runtime_refuse_place(refusal, "cache");
     }
     if (!are_commands(argument->commands, argument->command_count)) {
         return runtime_refuse_member(refusal, "commands", HEADER);
@@ -184,10 +195,14 @@ static spisor_status register_host(void *context, const runtime_hosts_register_a
     if (status != SPISOR_OK) {
         return status;
     }
-    runtime_hosts_registration_request request = {argument->state, cJSON_GetObjectItemCaseSensitive(call, "identity"),
-                                                  cJSON_GetObjectItemCaseSensitive(call, "provenance"),
-                                                  cJSON_GetObjectItemCaseSensitive(call, "environment")};
-    answered = runtime_hosts_register_in_use(&request, &operation_refusal);
+    runtime_hosts_registration_request request = {
+        .state = argument->state,
+        .identity = cJSON_GetObjectItemCaseSensitive(call, "identity"),
+        .provenance = cJSON_GetObjectItemCaseSensitive(call, "provenance"),
+        .environment = cJSON_GetObjectItemCaseSensitive(call, "environment")};
+    answered = is_installed(argument) ? runtime_hosts_register_native(&request, argument->portable, argument->cache,
+                                                                      &operation_refusal)
+                                      : runtime_hosts_register(&request, &operation_refusal);
     cJSON_Delete(call);
     return runtime_serve_answered(answered, operation_refusal, runtime_fill_register_answer, answer,
                                   REGISTER_ANSWER_SHAPE, refusal);

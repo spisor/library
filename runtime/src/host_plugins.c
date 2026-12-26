@@ -70,10 +70,12 @@ static cJSON *versions_of(const runtime_install_run *run, const runtime_plugged_
     return versions;
 }
 
-int runtime_settle_host_plugins(runtime_install_run *run, const runtime_plugged_host *host, cJSON **refusal) {
+int runtime_settle_host_plugins(runtime_install_run *run, const runtime_plugged_host *host,
+                                const runtime_lock_condition *condition, cJSON **refusal) {
     cJSON *versions = versions_of(run, host);
     *refusal = NULL;
-    int settled = versions != NULL && runtime_install_reference_versions(run->state, host->id, versions, refusal) &&
+    int settled = versions != NULL &&
+                  runtime_install_reference_versions(run->state, host->id, versions, condition, refusal) &&
                   enable_plugins(run, host, versions, refusal);
     cJSON_Delete(versions);
     return settled;

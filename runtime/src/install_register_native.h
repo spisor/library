@@ -6,8 +6,12 @@
 
 /**
  * Has the program of the native host row names, {id}, register itself, as a finish_row of install_finish.c: it is
- * started as `<program> register --result <file>` in run's environment, registers itself through hosts' register_host
- * and changes' settle, and ends with 0 having written to the file
+ * started as
+ *
+ *     <program> register --result <file> --portable <folder> --state <folder> --cache <folder>
+ *
+ * in run's environment, registers itself in the folders it was handed, and in no others whatever the environment or the
+ * machine's defaults are, through hosts' register_host and changes' settle, and ends with 0 having written to the file
  *
  *     {home, commands, refusedCommands, entry: {written, left?: [{path, reason, fix}]}}
  *
