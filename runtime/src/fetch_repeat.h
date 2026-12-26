@@ -16,6 +16,9 @@ extern const char *const runtime_fetch_repeat_headers[];
  */
 int runtime_fetch_is_passing(const download_answer *answer);
 
+/** Whether the server answered the request with what lasts: the file, whatever it holds, or a status that is not passing. */
+int runtime_fetch_is_lasting_answer(const download_answer *answer);
+
 /**
  * How many milliseconds to wait before the next request, after requests of them were sent: 1, 2, 4 and 8 seconds, or
  * what the answer's Retry-After asks when that is longer, its seconds or its date read against now_milliseconds.

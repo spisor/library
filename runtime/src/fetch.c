@@ -436,6 +436,8 @@ static void transfer_repeating(const fetch_order *order, url_scheme scheme, cons
     }
     if (runtime_fetch_is_passing(&result->received)) {
         runtime_keep_failing_server(order->servers, order->url);
+    } else if (runtime_fetch_is_lasting_answer(&result->received)) {
+        runtime_forget_failing_server(order->servers, order->url);
     }
 }
 
