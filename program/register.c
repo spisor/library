@@ -204,7 +204,7 @@ char *spisor_program_find_home(spisor_program *program, const spisor_program_hom
 /**
  * @implNote Only a first registration of an install looks first, being the one that is taken back when its entry is
  * refused: every command would else register it and take it back until the user mended the file. Any other stays, so
- * its program goes on.
+ * its program goes on. A refused look wrote nothing, so what is registered then is another start's.
  */
 int spisor_program_register(spisor_program *program, const spisor_program_registration *registration, cJSON **answer,
                             cJSON **refusal) {
@@ -212,13 +212,13 @@ int spisor_program_register(spisor_program *program, const spisor_program_regist
     int was_registered = program_is_registered(program, NULL);
     *refusal = NULL;
     int is_first = program->is_registering && was_registered == 0;
-    int is_registered = made != NULL && (!is_first || may_settle(program, registration, refusal)) &&
-                        register_host(program, registration, made, refusal);
+    int is_begun = made != NULL && (!is_first || may_settle(program, registration, refusal));
+    int is_registered = is_begun && register_host(program, registration, made, refusal);
     program_reached("registered");
     int is_settled = is_registered && settle_entry(program, registration, made, refusal);
     program_reached("settled");
     int is_done = is_settled && answer_install(program, made, refusal);
-    if (!is_settled && program->is_registering) {
+    if (is_begun && !is_settled && program->is_registering) {
         program_settle_refused(program, was_registered, *refusal);
     }
     if (!is_done) {

@@ -970,6 +970,32 @@ static void a_first_install_that_cannot_be_settled_registers_nothing(void) {
     }
 }
 
+/** The install is refused by the settings it found, and a start registers Quill once they are mended, before it ends. */
+static void an_install_refused_at_the_look_takes_nothing_from_a_start_that_registered(void) {
+    host_world world;
+    program adding;
+    program beside;
+    start_program_world(&world, "look-beside", QUILL_LOADER_HELD_PATH);
+    write_in(world.signals, "quill.settings", "");
+    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
+    signal_step(&world, QUILL_ID, "registered", "hold");
+    start_install(&world, &adding, NULL, NULL);
+    expect_signal(&world, QUILL_ID ".registered.held");
+    forget_step(&world, QUILL_ID, "registered");
+    write_in(world.base.user, SETTINGS, "{}");
+    write_in(world.signals, "open.release", "");
+    start_program(&world, &beside, "1.0.0", "open");
+    expect_ended(&beside, OPENED, NULL, "the start that registers");
+    expect_registered_alone(&world, "1.0.0", "before the install ends");
+    signal_step(&world, QUILL_ID, "registered", "go");
+    CHECK(program_finish(&adding, WAIT_MILLISECONDS) == 1);
+    expect_contains(adding.out, SETTINGS_FIX, "what the install found");
+    program_free(&adding);
+    expect_registered_alone(&world, "1.0.0", "after the refused install");
+    CHECK(exists_in(world.base.user, ENTRY));
+    finish_world(&world);
+}
+
 static void an_update_that_is_refused_says_what_stays(void) {
     host_world world;
     start_program_world(&world, "stays", QUILL_LOADER_PATH);
@@ -1110,7 +1136,6 @@ typedef struct program_case {
 
 #define CASE(name) {#name, name}
 
-/** Proves every case, or the one the first argument names. */
 /** Whether asked is the name of the case at index, or a part of all cases that holds it, as "2/4". */
 static int is_asked_for(const char *asked, const char *name, size_t index) {
     unsigned part = 0;
@@ -1119,6 +1144,7 @@ static int is_asked_for(const char *asked, const char *name, size_t index) {
            (sscanf(asked, "%u/%u", &part, &parts) == 2 && parts > 0 && index % parts + 1 == part);
 }
 
+/** Proves every case, or those the first argument asks for. */
 int main(int count, char **arguments) {
     static const program_case CASES[] = {
         CASE(an_install_has_it_register_itself_and_its_command_starts_it),
@@ -1143,6 +1169,7 @@ int main(int count, char **arguments) {
         CASE(an_entry_the_first_start_was_killed_before_is_written_by_the_next),
         CASE(a_first_install_that_cannot_be_settled_registers_nothing),
         CASE(a_first_install_refused_after_it_registered_is_taken_back),
+        CASE(an_install_refused_at_the_look_takes_nothing_from_a_start_that_registered),
         CASE(an_update_that_is_refused_says_what_stays),
         CASE(a_name_taken_over_is_given_back_with_a_refused_install),
         CASE(a_refused_install_takes_nothing_from_a_program_that_runs),
