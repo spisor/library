@@ -434,29 +434,6 @@ const char **host_texts_of(const cJSON *array, size_t *count) {
     return texts;
 }
 
-/** Whether json already holds name, compared as this OS compares variable names. */
-static int holds_variable(const cJSON *json, const char *name) {
-    const cJSON *entry;
-    cJSON_ArrayForEach(entry, json) {
-        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-cJSON *host_variables_json(const runtime_variable *variables, size_t count) {
-    cJSON *json = cJSON_CreateObject();
-    for (size_t index = 0; json != NULL && index < count; index++) {
-        if (!holds_variable(json, variables[index].name) &&
-            cJSON_AddStringToObject(json, variables[index].name, variables[index].value) == NULL) {
-            cJSON_Delete(json);
-            json = NULL;
-        }
-    }
-    return json;
-}
-
 static const char *const APPLICATION_STATES[] = {NULL, "installed", "detected", "missing", "skipped", "failed",
                                                  "unavailable"};
 static const char *const JAVASCRIPT_SOURCES[] = {NULL, "path", "acquired"};
