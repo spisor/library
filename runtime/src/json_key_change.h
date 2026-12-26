@@ -26,6 +26,9 @@ runtime_change_step runtime_json_key_perform(const cJSON *change, cJSON *record,
 /** As runtime_change_is_on_disk, for a json-key. */
 runtime_change_presence runtime_json_key_is_on_disk(const cJSON *record);
 
+/** As runtime_change_is_taken_out, for a json-key. */
+int runtime_json_key_is_taken_out(const cJSON *record, int *out_of_memory);
+
 /**
  * As runtime_change_reverse, for a json-key. A file still holding exactly the bytes the change wrote
  * gets its "before" bytes back, or is deleted when the change made it. Otherwise only the change's own
