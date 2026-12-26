@@ -50,6 +50,18 @@ typedef struct runtime_update_check {
 } runtime_update_check;
 
 /**
+ * The time a run that ended has to leave (host_run_leaving.h): whether it `is_running`, on a thread of its own, and
+ * under the lock whether it `is_over`, the run having left.
+ */
+typedef struct runtime_leaving_time {
+    runtime_thread thread;
+    int is_running;
+    spisor_mutex lock;
+    runtime_condition changed;
+    int is_over;
+} runtime_leaving_time;
+
+/**
  * One run of a loader's plugins as `weivel.host`'s start decided it, held until its stop: the `mode`, a
  * weivel_standard_host_mode; the loader's `host_id`; `started`, what hosts.start answered, whose plan names the run
  * record; `located`, cache.locate's answer over that plan's plugins, its problems the versions it could not run;
@@ -65,7 +77,8 @@ typedef struct runtime_update_check {
  * ACTION run `result_path`, the file its action's result is written to, NULL for none; and for a run that crosses into
  * other layers `uncrossed`, 1 when its program is too old to carry the crossings, all of which it can do without; and
  * `update_check`, the check beside its ticks; and `notice`, what its start tells the user, NULL for nothing; and
- * `unstarted`, why the plugin of an ACTION run did not start, NULL for one that did.
+ * `unstarted`, why the plugin of an ACTION run did not start, NULL for one that did; and `leaving`, the time it has
+ * once it ended.
  */
 typedef struct runtime_host_run {
     uint32_t mode;
@@ -85,6 +98,7 @@ typedef struct runtime_host_run {
     runtime_update_check update_check;
     char *notice;
     char *unstarted;
+    runtime_leaving_time leaving;
 } runtime_host_run;
 
 /**

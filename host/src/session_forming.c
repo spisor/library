@@ -679,8 +679,8 @@ static int await_silent(launch_session *session, double *deadline) {
 /** The launch lock, waited for as long as another launch may take that gives a leaving layer its time first. */
 static spisor_lock *lock_to_form(launch_session *session, double *deadline, cJSON **refusal) {
     double since = runtime_clock_milliseconds();
-    spisor_lock *lock = lock_session(session, *deadline + HOST_LEAVING_MILLISECONDS, 1, refusal);
-    *deadline += fmin(runtime_clock_milliseconds() - since, HOST_LEAVING_MILLISECONDS);
+    spisor_lock *lock = lock_session(session, *deadline + RUNTIME_LEAVING_MILLISECONDS, 1, refusal);
+    *deadline += fmin(runtime_clock_milliseconds() - since, RUNTIME_LEAVING_MILLISECONDS);
     return lock;
 }
 
