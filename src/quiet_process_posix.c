@@ -24,6 +24,7 @@
 #include "argument_vector.h"
 #include "group_watcher.h"
 #include "monotonic_clock.h"
+#include "spawn_posix.h"
 
 #define POLL_MILLISECONDS 10
 #define OUTPUT_GRACE_MILLISECONDS 250
@@ -112,25 +113,14 @@ static int add_directory(posix_spawn_file_actions_t *actions, const char *direct
 }
 
 /**
- * posix_spawn, a grouped child leading a process group of its own, whose id is its pid; 0 or the errno.
+ * spisor_spawn, a grouped child leading a process group of its own, whose id is its pid; 0 or the errno.
  *
  * @implNote The parent sets the group too, as the classic race fix does, so a stop sent right after the spawn
  * returns reaches the group whether or not the child has set it yet; its refusal once the child has run is expected.
  */
 static int spawn_with(posix_run *run, const posix_spawn_file_actions_t *actions, char **arguments, char **environment) {
-    posix_spawnattr_t attributes;
-    const char *executable = run->asked->executable;
-    if (!run->is_grouped) {
-        return posix_spawn(&run->child, executable, actions, NULL, arguments, environment);
-    }
-    if (posix_spawnattr_init(&attributes) != 0) {
-        return ENOMEM;
-    }
-    int error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
-    error = error != 0 ? error : posix_spawnattr_setpgroup(&attributes, 0);
-    error = error != 0 ? error : posix_spawn(&run->child, executable, actions, &attributes, arguments, environment);
-    posix_spawnattr_destroy(&attributes);
-    if (error == 0) {
+    int error = spisor_spawn(&run->child, run->asked->executable, actions, run->is_grouped, arguments, environment);
+    if (error == 0 && run->is_grouped) {
         setpgid(run->child, run->child);
     }
     return error;
