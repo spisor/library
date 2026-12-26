@@ -7,14 +7,18 @@
 typedef enum runtime_entry_step {
     /** The record stays, and the new entry's change, if it has one, is applied beside it. */
     RUNTIME_ENTRY_STANDS,
-    /** The record goes, since nothing the host left is there any more, and the new change is applied as a first one. */
+    /** Nothing the host left is there any more: the record goes, and a new change is applied as a first one. */
     RUNTIME_ENTRY_FORGOTTEN,
-    /** The file goes with its record, and the new change is applied as a first one. */
-    RUNTIME_ENTRY_REPLACED,
+    /** As forgotten, and the file the host made for it goes too, since nothing is left in it. */
+    RUNTIME_ENTRY_EMPTIED,
+    /** The new content is written, and what the user made of the file is kept beside it first. */
+    RUNTIME_ENTRY_SET_ASIDE,
     /** The new entry wants nothing there, so the change is reversed. */
     RUNTIME_ENTRY_TAKEN_BACK,
     /** The new entry wants nothing there, but the user made it theirs, so it stays and is named. */
-    RUNTIME_ENTRY_LEFT
+    RUNTIME_ENTRY_LEFT,
+    /** The new entry wants another kind of thing there than the host has there, which nothing ever changes. */
+    RUNTIME_ENTRY_REFUSED
 } runtime_entry_step;
 
 /**

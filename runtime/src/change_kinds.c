@@ -313,17 +313,30 @@ static runtime_change_step unread_source(const file_bytes *asked, const cJSON *c
                                 : refuse(note, detail, runtime_json_text(change, "source"));
 }
 
-static int set_digest(cJSON *record, const file_bytes *asked) {
-    char digest[RUNTIME_CHANGE_DIGEST_SIZE];
-    runtime_change_digest(asked->bytes, asked->length, digest);
-    cJSON *value = cJSON_CreateString(digest);
-    int set = value != NULL && (cJSON_GetObjectItemCaseSensitive(record, "digest") != NULL
-                                    ? cJSON_ReplaceItemInObjectCaseSensitive(record, "digest", value)
-                                    : cJSON_AddItemToObject(record, "digest", value));
-    if (value != NULL && !set) {
-        cJSON_Delete(value);
+/** Sets the text member name of record to value; 0 when memory runs out. */
+static int set_text(cJSON *record, const char *name, const char *value) {
+    cJSON *text = cJSON_CreateString(value);
+    int set = text != NULL && (cJSON_GetObjectItemCaseSensitive(record, name) != NULL
+                                   ? cJSON_ReplaceItemInObjectCaseSensitive(record, name, text)
+                                   : cJSON_AddItemToObject(record, name, text));
+    if (text != NULL && !set) {
+        cJSON_Delete(text);
     }
     return set;
+}
+
+static int is_executable(const cJSON *change) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "executable"));
+}
+
+/** Has record say what the file holds once change is written: its digest, and whether it may be run. */
+static int set_written(cJSON *record, const cJSON *change, const file_bytes *asked) {
+    char digest[RUNTIME_CHANGE_DIGEST_SIZE];
+    runtime_change_digest(asked->bytes, asked->length, digest);
+    cJSON_DeleteItemFromObjectCaseSensitive(record, "writing");
+    cJSON_DeleteItemFromObjectCaseSensitive(record, "executable");
+    return set_text(record, "digest", digest) &&
+           (!is_executable(change) || cJSON_AddTrueToObject(record, "executable") != NULL);
 }
 
 static runtime_change_step prepare_file(const cJSON *change, cJSON **record, runtime_change_note *note) {
@@ -341,7 +354,7 @@ static runtime_change_step prepare_file(const cJSON *change, cJSON **record, run
     }
     static const char *const members[] = {"path"};
     *record = runtime_change_record_with(change, members, 1);
-    if (*record != NULL && !set_digest(*record, &asked)) {
+    if (*record != NULL && !set_written(*record, change, &asked)) {
         cJSON_Delete(*record);
         *record = NULL;
     }
@@ -369,7 +382,44 @@ int runtime_change_asks_new_content(const cJSON *record, const cJSON *change, in
     runtime_change_digest(asked.bytes, asked.length, digest);
     spisor_memory_release(asked.bytes);
     const char *recorded = runtime_json_text(record, "digest");
-    return recorded == NULL || strcmp(recorded, digest) != 0;
+    return recorded == NULL || strcmp(recorded, digest) != 0 || runtime_json_text(record, "writing") != NULL ||
+           is_executable(record) != is_executable(change);
+}
+
+int runtime_change_is_as_written(const cJSON *record, int *out_of_memory) {
+    static const char *const names[] = {"digest", "writing"};
+    size_t length = 0;
+    spisor_read_outcome outcome = SPISOR_READ_FAILED;
+    uint8_t *bytes = spisor_read_file_reporting(runtime_json_text(record, "path"), &length, &outcome);
+    *out_of_memory = outcome == SPISOR_READ_OUT_OF_MEMORY;
+    if (bytes == NULL) {
+        return 0;
+    }
+    char digest[RUNTIME_CHANGE_DIGEST_SIZE];
+    runtime_change_digest(bytes, length, digest);
+    spisor_memory_release(bytes);
+    for (size_t index = 0; index < 2; index++) {
+        const char *written = runtime_json_text(record, names[index]);
+        if (written != NULL && strcmp(written, digest) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int runtime_change_note_writing(cJSON *record, const char *digest) {
+    return set_text(record, "writing", digest);
+}
+
+runtime_change_step runtime_change_begin_rewrite(const cJSON *change, cJSON *record, runtime_change_note *note) {
+    char digest[RUNTIME_CHANGE_DIGEST_SIZE];
+    file_bytes asked = bytes_asked_for(change);
+    if (asked.bytes == NULL) {
+        return unread_source(&asked, change, note, "the file to copy cannot be read");
+    }
+    runtime_change_digest(asked.bytes, asked.length, digest);
+    spisor_memory_release(asked.bytes);
+    return runtime_change_note_writing(record, digest) ? RUNTIME_CHANGE_DONE : runtime_change_out_of_memory(note);
 }
 
 static runtime_entry_outcome write_content(const char *path, const file_bytes *asked, int executable) {
@@ -386,9 +436,10 @@ static runtime_entry_outcome write_content(const char *path, const file_bytes *a
     }
     spisor_status written =
         out_of_memory_asking ? SPISOR_OUT_OF_MEMORY : spisor_replace_file(path, asked->bytes, asked->length);
-    return written == SPISOR_OK              ? RUNTIME_ENTRY_DONE
-           : written == SPISOR_OUT_OF_MEMORY ? RUNTIME_ENTRY_OUT_OF_MEMORY
-                                             : RUNTIME_ENTRY_FAILED;
+    if (written != SPISOR_OK) {
+        return written == SPISOR_OUT_OF_MEMORY ? RUNTIME_ENTRY_OUT_OF_MEMORY : RUNTIME_ENTRY_FAILED;
+    }
+    return runtime_set_executable(path, executable) ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
 }
 
 runtime_change_step runtime_change_rewrite(const cJSON *change, cJSON *record, runtime_change_note *note) {
@@ -397,12 +448,12 @@ runtime_change_step runtime_change_rewrite(const cJSON *change, cJSON *record, r
     if (asked.bytes == NULL) {
         return unread_source(&asked, change, note, "the file to copy cannot be read");
     }
-    if (!set_digest(record, &asked)) {
+    if (!set_written(record, change, &asked)) {
         spisor_memory_release(asked.bytes);
         return runtime_change_out_of_memory(note);
     }
     runtime_entry_outcome written =
-        write_content(path, &asked, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(change, "executable")));
+        write_content(path, &asked, is_executable(change));
     runtime_change_step step = RUNTIME_CHANGE_DONE;
     if (written == RUNTIME_ENTRY_OUT_OF_MEMORY) {
         step = runtime_change_out_of_memory(note);
@@ -593,6 +644,15 @@ static line_span find_last_line(const text_buffer *text, const char *line) {
         start = line_end + 1;
     }
     return span;
+}
+
+/** Whether the file at path can be read as text; 0 with *out_of_memory set when memory ran out. */
+static int source_is_readable(const char *path, int *out_of_memory) {
+    text_buffer text;
+    int is_readable = read_text(path, &text);
+    spisor_memory_release(text.bytes);
+    *out_of_memory = text.out_of_memory;
+    return is_readable;
 }
 
 static runtime_change_presence line_presence(const char *path, const char *line) {
@@ -886,6 +946,20 @@ runtime_change_presence runtime_change_is_on_disk(const cJSON *record) {
         return RUNTIME_CHANGE_ABSENT;
     }
     return line_presence(runtime_json_text(record, "file"), runtime_json_text(record, "line"));
+}
+
+int runtime_change_is_taken_out(const cJSON *record, int *out_of_memory) {
+    *out_of_memory = 0;
+    if (is_kind(record, "json-key")) {
+        return runtime_json_key_is_taken_out(record, out_of_memory);
+    }
+    const char *path = runtime_json_text(record, "file");
+    if (!is_kind(record, "profile-line") || !source_is_readable(path, out_of_memory)) {
+        return 0;
+    }
+    runtime_change_presence presence = line_presence(path, runtime_json_text(record, "line"));
+    *out_of_memory = presence == RUNTIME_CHANGE_PRESENCE_OUT_OF_MEMORY;
+    return presence == RUNTIME_CHANGE_ABSENT;
 }
 
 runtime_change_reversal runtime_change_reverse(const cJSON *record, int held, runtime_change_note *note) {

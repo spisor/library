@@ -170,11 +170,6 @@ void spisor_release_prepared_path(spisor_prepared_path *prepared) {
     prepared->path = NULL;
 }
 
-static mode_t replacement_mode(const char *target) {
-    struct stat status;
-    return stat(target, &status) == 0 ? status.st_mode & 07777 : 0666;
-}
-
 static int write_descriptor(int descriptor, const uint8_t *bytes, size_t length) {
     while (length > 0) {
         ssize_t written = write(descriptor, bytes, length);
@@ -189,11 +184,12 @@ static int write_descriptor(int descriptor, const uint8_t *bytes, size_t length)
 
 static int write_temporary(const spisor_prepared_replacement *replacement, const uint8_t *bytes, size_t length) {
     int descriptor = open(replacement->temporary.path, O_CREAT | O_EXCL | O_WRONLY,
-                          replacement_mode(replacement->target.path));
+                          replacement->has_rights ? 0600 : 0666);
     if (descriptor < 0) {
         return 0;
     }
-    int written = write_descriptor(descriptor, bytes, length);
+    int written = (!replacement->has_rights || fchmod(descriptor, (mode_t)replacement->rights) == 0) &&
+                  write_descriptor(descriptor, bytes, length);
     return close(descriptor) == 0 && written;
 }
 
@@ -241,6 +237,11 @@ spisor_status spisor_prepare_replacement(const char *path, spisor_prepared_repla
     if (prepared != SPISOR_OK) {
         spisor_release_prepared_replacement(replacement);
     }
+#if !defined(_WIN32)
+    struct stat status;
+    replacement->has_rights = stat(path, &status) == 0;
+    replacement->rights = replacement->has_rights ? (unsigned)(status.st_mode & 07777) : 0;
+#endif
     return prepared;
 }
 

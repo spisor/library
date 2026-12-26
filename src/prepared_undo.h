@@ -62,6 +62,9 @@ int spisor_remove_file_in_place(const char *path);
 typedef struct spisor_prepared_replacement {
     spisor_prepared_path temporary;
     spisor_prepared_path target;
+    /** The rights the file had when this was prepared, which it gets again; on POSIX alone, and none for a new file. */
+    int has_rights;
+    unsigned rights;
 } spisor_prepared_replacement;
 
 /** Prepares replacing the file at path as spisor_replace_private_file does, links not followed. */

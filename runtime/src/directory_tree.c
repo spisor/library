@@ -351,6 +351,18 @@ runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *b
     return written && closed ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
 }
 
+runtime_entry_outcome runtime_create_file_like(const char *path, const uint8_t *bytes, size_t length,
+                                               const char *like) {
+    (void)like;
+    return runtime_create_new_file(path, bytes, length, 0);
+}
+
+int runtime_set_executable(const char *path, int executable) {
+    (void)path;
+    (void)executable;
+    return 1;
+}
+
 runtime_entry_outcome runtime_create_directory(const char *path) {
     int out_of_memory;
     wchar_t *wide = wide_of(path, &out_of_memory);
@@ -511,17 +523,40 @@ int runtime_is_real_file(const char *path) {
     return lstat(path, &status) == 0 && S_ISREG(status.st_mode);
 }
 
-runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *bytes, size_t length, int executable) {
-    int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, executable ? 0777 : 0666);
+/** Creates path as a new file of bytes, with the rights asked for as open gives them, or exactly those of exact. */
+static runtime_entry_outcome create_file(const char *path, const uint8_t *bytes, size_t length, mode_t rights,
+                                         const struct stat *exact) {
+    int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, exact != NULL ? 0600 : rights);
     if (descriptor < 0) {
         return errno == EEXIST ? RUNTIME_ENTRY_EXISTS : RUNTIME_ENTRY_FAILED;
     }
-    int written = spisor_write_all(descriptor, bytes, length);
+    int written = (exact == NULL || fchmod(descriptor, exact->st_mode & 07777) == 0) &&
+                  spisor_write_all(descriptor, bytes, length);
     int closed = close(descriptor) == 0;
     if (!written || !closed) {
         unlink(path);
     }
     return written && closed ? RUNTIME_ENTRY_DONE : RUNTIME_ENTRY_FAILED;
+}
+
+runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *bytes, size_t length, int executable) {
+    return create_file(path, bytes, length, executable ? 0777 : 0666, NULL);
+}
+
+runtime_entry_outcome runtime_create_file_like(const char *path, const uint8_t *bytes, size_t length,
+                                               const char *like) {
+    struct stat rights;
+    return stat(like, &rights) == 0 ? create_file(path, bytes, length, 0, &rights) : RUNTIME_ENTRY_FAILED;
+}
+
+int runtime_set_executable(const char *path, int executable) {
+    struct stat status;
+    if (stat(path, &status) != 0) {
+        return 0;
+    }
+    mode_t readers = (status.st_mode & 0444) >> 2;
+    mode_t wanted = executable ? status.st_mode | readers | 0100 : status.st_mode & ~(mode_t)0111;
+    return (status.st_mode & 0111) == (wanted & 0111) || chmod(path, wanted & 07777) == 0;
 }
 
 runtime_entry_outcome runtime_create_directory(const char *path) {

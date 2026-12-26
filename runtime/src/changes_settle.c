@@ -8,6 +8,7 @@
 #include "json_service.h"
 #include "text_builder.h"
 
+#define ANOTHER_KIND_FIX "take another path for it in the entry, or remove the host first and install it again"
 #define LEFT_FIX "fix the cause and write the entry again, which puts these right too"
 
 /** Applies one change, keeping its sequence when it was recorded; 0 with *refusal set, or NULL for memory. */
@@ -38,15 +39,20 @@ static int begin(runtime_changes_settling *settling, cJSON **refusal) {
         return 0;
     }
     runtime_changes_outcome outcome =
-        runtime_changes_begin(settling->state, settling->host, settling->changes, &settling->journal);
-    *refusal = runtime_changes_refusal(&outcome);
+        runtime_changes_begin(settling->state, settling->host, settling->changes, &settling->journal,
+                              settling->asides);
+    *refusal = outcome.answer == RUNTIME_CHANGES_REFUSED && settling->journal.begun
+                   ? runtime_refusal(outcome.reason, ANOTHER_KIND_FIX)
+                   : runtime_changes_refusal(&outcome);
     return outcome.answer == RUNTIME_CHANGES_UNNEEDED;
 }
 
 int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **refusal) {
     *refusal = NULL;
     settling->sequences = cJSON_CreateArray();
-    int is_started = settling->sequences != NULL && begin(settling, refusal) && apply_every(settling, refusal) &&
+    settling->asides = cJSON_CreateArray();
+    int is_started = settling->sequences != NULL && settling->asides != NULL && begin(settling, refusal) &&
+                     apply_every(settling, refusal) &&
                      (settling->root == NULL ||
                       runtime_find_entry_leftovers(settling->state, settling->host, settling->root, settling->changes,
                                                    &settling->leftovers));
@@ -101,6 +107,7 @@ int runtime_changes_settle_sweep(runtime_changes_settling *settling) {
 
 void runtime_changes_settle_end(runtime_changes_settling *settling) {
     runtime_free_entry_leftovers(&settling->leftovers);
+    cJSON_Delete(settling->asides);
     cJSON_Delete(settling->sequences);
     runtime_changes_end_journal(&settling->journal);
     memset(settling, 0, sizeof *settling);

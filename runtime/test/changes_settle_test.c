@@ -5,150 +5,21 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifdef _WIN32
-#include <process.h>
-#define CURRENT_PROCESS_ID _getpid()
-#else
-#include <unistd.h>
-#define CURRENT_PROCESS_ID getpid()
-#endif
-
 #include "cJSON.h"
-#include "changes_call.h"
 #include "changes_settle.h"
-#include "check.h"
-#include "directory_tree.h"
 #include "held_file.h"
-#include "host_provenance.h"
 #include "hosts_lock.h"
-#include "json_service.h"
 #include "json_members.h"
+#include "json_service.h"
 #include "links.h"
 #include "registry.h"
-#include "registry_call.h"
-#include "scratch_directory.h"
-#include "spisor/allocation.h"
-#include "spisor/file.h"
+#include "settle_scratch.h"
 #include "text_copy.h"
 #include "tree_snapshot.h"
 
-#define HOST "quill-loader"
-
-/** A registered host with an entry folder of its own below the state place and an application's home beside it. */
-typedef struct scratch {
-    char directory[1024];
-    char state[1100];
-    char root[2048];
-    char home[1100];
-} scratch;
-
-static void make_folder(const char *path) {
-    CHECK(spisor_make_directories(path) == SPISOR_OK);
-}
-
-static void register_host(const scratch *place) {
-    cJSON *request = cJSON_CreateObject();
-    cJSON *places = cJSON_AddObjectToObject(request, "places");
-    cJSON_AddStringToObject(places, "state", place->state);
-    cJSON_AddStringToObject(places, "cache", place->state);
-    cJSON *registration = cJSON_AddObjectToObject(request, "registration");
-    cJSON_AddStringToObject(registration, "id", HOST);
-    cJSON_AddStringToObject(registration, "kind", "host");
-    cJSON_AddStringToObject(registration, "version", "1.0.0");
-    cJSON_AddStringToObject(registration, "home", place->home);
-    add_host_provenance(registration, "npm", "1.0.0", place->home);
-    cJSON_AddBoolToObject(registration, "requiresCommand", 0);
-    registry_result registered = registry_call(REGISTRY_REGISTER, request);
-    CHECK(registered.status == SPISOR_OK);
-    cJSON_Delete(registered.tree);
-}
-
-static void start_scratch(scratch *place, const char *label) {
-    static int sequence = 0;
-    snprintf(place->directory, sizeof place->directory, RUNTIME_SCRATCH_PATH "/settle-%d-%d-%s",
-             (int)CURRENT_PROCESS_ID, sequence++, label);
-    snprintf(place->state, sizeof place->state, "%s/state", place->directory);
-    snprintf(place->root, sizeof place->root, "%s/entries/" HOST, place->state);
-    snprintf(place->home, sizeof place->home, "%s/home", place->directory);
-    start_empty_directory(place->directory);
-    make_folder(place->root);
-    make_folder(place->home);
-    register_host(place);
-}
-
-static void finish_scratch(const scratch *place) {
-    CHECK(runtime_remove_tree(place->directory) == SPISOR_OK);
-}
-
-static void path_below(const char *folder, const char *relative, char path[2048]) {
-    CHECK(snprintf(path, 2048, "%s/%s", folder, relative) < 2048);
-}
-
-static void write_text(const char *path, const char *text) {
-    CHECK(spisor_replace_file(path, (const uint8_t *)text, strlen(text)) == SPISOR_OK);
-}
-
-static char *read_text(const char *path) {
-    size_t length = 0;
-    return (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
-}
-
-static int file_is(const char *folder, const char *relative, const char *expected) {
-    char path[2048];
-    path_below(folder, relative, path);
-    char *actual = read_text(path);
-    int same = check_text(actual, expected, relative);
-    spisor_memory_release(actual);
-    return same;
-}
-
-static int is_there(const char *folder, const char *relative) {
-    char path[2048];
-    path_below(folder, relative, path);
-    return runtime_probe_entry(path) != RUNTIME_ENTRY_MISSING;
-}
-
-static void add_folder(cJSON *entry, const char *folder, const char *relative) {
-    char path[2048];
-    path_below(folder, relative, path);
-    cJSON *change = cJSON_CreateObject();
-    cJSON_AddStringToObject(change, "kind", "directory");
-    cJSON_AddStringToObject(change, "path", path);
-    cJSON_AddItemToArray(entry, change);
-}
-
-static void add_file(cJSON *entry, const char *folder, const char *relative, const char *content) {
-    char path[2048];
-    path_below(folder, relative, path);
-    cJSON *change = cJSON_CreateObject();
-    cJSON_AddStringToObject(change, "kind", "file");
-    cJSON_AddStringToObject(change, "path", path);
-    cJSON_AddStringToObject(change, "content", content);
-    cJSON_AddItemToArray(entry, change);
-}
-
-static void add_setting(cJSON *entry, const char *folder, const char *relative, const char *key) {
-    char path[2048];
-    path_below(folder, relative, path);
-    cJSON *change = cJSON_CreateObject();
-    cJSON_AddStringToObject(change, "kind", "json-key");
-    cJSON_AddStringToObject(change, "file", path);
-    cJSON_AddItemToArray(cJSON_AddArrayToObject(change, "key"), cJSON_CreateString(key));
-    cJSON_AddStringToObject(change, "value", "quill");
-    cJSON_AddTrueToObject(change, "create");
-    cJSON_AddItemToArray(entry, change);
-}
-
-static changes_result settle(const scratch *place, cJSON *entry) {
-    return changes_settle_call(place->state, HOST, place->root, entry);
-}
-
-static void settle_whole(const scratch *place, cJSON *entry) {
-    changes_result settled = settle(place, entry);
-    CHECK(settled.status == SPISOR_OK);
-    CHECK(settled.status != SPISOR_OK || cJSON_GetArraySize(settled.tree) == 0);
-    cJSON_Delete(settled.tree);
-}
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 /** The first of what a settle left, whose path ends with relative; NULL when it left anything else. */
 static const cJSON *only_left(const changes_result *settled, const char *relative) {
@@ -173,12 +44,6 @@ static void expect_left(const changes_result *settled, const char *relative) {
         cJSON_free(all);
     }
     CHECK(left == NULL || (runtime_json_text(left, "reason")[0] != 0 && runtime_json_text(left, "fix")[0] != 0));
-}
-
-static char *stored_registration(const scratch *place) {
-    char path[2048];
-    path_below(place->state, "hosts/" HOST ".json", path);
-    return read_text(path);
 }
 
 /** The entry of the version before: a command in a folder of its own, a hook, and a member of the user's settings. */
@@ -385,7 +250,17 @@ static void expect_malformed(const scratch *place, const char *host, const char 
 }
 
 /** What an entry wants at the one path of the table. */
-typedef enum wanted { NOTHING, WHOLE, WHOLE_ANEW, SET, SET_ANEW, SET_UNMADE, A_FOLDER } wanted;
+typedef enum wanted {
+    NOTHING,
+    WHOLE,
+    WHOLE_ANEW,
+    SET,
+    SET_ANEW,
+    SET_UNMADE,
+    SET_RENAMED,
+    A_LINE,
+    A_FOLDER
+} wanted;
 
 /** What the user did to it in between. */
 typedef enum meanwhile { NOTHING_DONE, CHANGED_BY_USER, DELETED_BY_USER } meanwhile;
@@ -393,6 +268,11 @@ typedef enum meanwhile { NOTHING_DONE, CHANGED_BY_USER, DELETED_BY_USER } meanwh
 #define REFUSED "refused"
 #define NO_FILE "nothing"
 #define FOLDER_THERE "folder"
+#define MINE "{\"mine\":1}"
+#define V1 "{\"v\":1}"
+#define V2 "{\"v\":2}"
+#define QUILL "{\"editor\":\"quill\"}"
+#define NIB "{\"editor\":\"nib\"}"
 
 /** One cell of the table in CONTENT.md: what is there once the next entry is settled, and whether it is named. */
 typedef struct table_cell {
@@ -405,53 +285,47 @@ typedef struct table_cell {
 
 static const table_cell TABLE[] = {
     {NOTHING, NOTHING, NOTHING_DONE, NO_FILE, 0},
-    {NOTHING, NOTHING, CHANGED_BY_USER, "{\"mine\":1}", 0},
-    {NOTHING, WHOLE, NOTHING_DONE, "{\"v\":1}", 0},
+    {NOTHING, NOTHING, CHANGED_BY_USER, MINE, 0},
+    {NOTHING, WHOLE, NOTHING_DONE, V1, 0},
     {NOTHING, WHOLE, CHANGED_BY_USER, REFUSED, 0},
-    {NOTHING, SET, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {NOTHING, SET, NOTHING_DONE, QUILL, 0},
     {NOTHING, SET, CHANGED_BY_USER, "{\"mine\":1,\"editor\":\"quill\"}", 0},
     {NOTHING, SET_UNMADE, NOTHING_DONE, REFUSED, 0},
+    {NOTHING, A_LINE, NOTHING_DONE, "load quill", 0},
     {NOTHING, A_FOLDER, CHANGED_BY_USER, REFUSED, 0},
     {WHOLE, NOTHING, NOTHING_DONE, NO_FILE, 0},
     {WHOLE, NOTHING, CHANGED_BY_USER, "{\"v\":1,\"mine\":1}", 1},
     {WHOLE, NOTHING, DELETED_BY_USER, NO_FILE, 0},
-    {WHOLE, WHOLE, NOTHING_DONE, "{\"v\":1}", 0},
+    {WHOLE, WHOLE, NOTHING_DONE, V1, 0},
     {WHOLE, WHOLE, CHANGED_BY_USER, "{\"v\":1,\"mine\":1}", 0},
-    {WHOLE, WHOLE, DELETED_BY_USER, "{\"v\":1}", 0},
-    {WHOLE, WHOLE_ANEW, NOTHING_DONE, "{\"v\":2}", 0},
-    {WHOLE, WHOLE_ANEW, CHANGED_BY_USER, "{\"v\":2}", 0},
-    {WHOLE, WHOLE_ANEW, DELETED_BY_USER, "{\"v\":2}", 0},
-    {WHOLE, SET, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
-    {WHOLE, SET, CHANGED_BY_USER, "{\"v\":1,\"mine\":1,\"editor\":\"quill\"}", 0},
-    {WHOLE, SET, DELETED_BY_USER, "{\"editor\":\"quill\"}", 0},
-    {WHOLE, SET_UNMADE, NOTHING_DONE, REFUSED, 0},
-    {WHOLE, SET_UNMADE, CHANGED_BY_USER, "{\"v\":1,\"mine\":1,\"editor\":\"quill\"}", 0},
-    {WHOLE, SET_UNMADE, DELETED_BY_USER, REFUSED, 0},
-    {WHOLE, A_FOLDER, NOTHING_DONE, FOLDER_THERE, 0},
-    {WHOLE, A_FOLDER, CHANGED_BY_USER, REFUSED, 0},
-    {WHOLE, A_FOLDER, DELETED_BY_USER, FOLDER_THERE, 0},
+    {WHOLE, WHOLE, DELETED_BY_USER, V1, 0},
+    {WHOLE, WHOLE_ANEW, NOTHING_DONE, V2, 0},
+    {WHOLE, WHOLE_ANEW, CHANGED_BY_USER, V2, 1},
+    {WHOLE, WHOLE_ANEW, DELETED_BY_USER, V2, 0},
     {SET, NOTHING, NOTHING_DONE, NO_FILE, 0},
-    {SET, NOTHING, CHANGED_BY_USER, "{\"mine\":1}", 0},
+    {SET, NOTHING, CHANGED_BY_USER, MINE, 0},
     {SET, NOTHING, DELETED_BY_USER, NO_FILE, 0},
-    {SET, WHOLE, NOTHING_DONE, "{\"v\":1}", 0},
-    {SET, WHOLE, CHANGED_BY_USER, REFUSED, 0},
-    {SET, WHOLE, DELETED_BY_USER, "{\"v\":1}", 0},
-    {SET, SET, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {SET, SET, NOTHING_DONE, QUILL, 0},
     {SET, SET, CHANGED_BY_USER, "{\"editor\":\"quill\",\"mine\":1}", 0},
-    {SET, SET, DELETED_BY_USER, "{\"editor\":\"quill\"}", 0},
-    {SET, SET_ANEW, NOTHING_DONE, "{\"editor\":\"nib\"}", 0},
+    {SET, SET, DELETED_BY_USER, QUILL, 0},
+    {SET, SET_ANEW, NOTHING_DONE, NIB, 0},
     {SET, SET_ANEW, CHANGED_BY_USER, "{\"editor\":\"nib\",\"mine\":1}", 0},
-    {SET, SET_ANEW, DELETED_BY_USER, "{\"editor\":\"nib\"}", 0},
-    {SET, SET_UNMADE, NOTHING_DONE, "{\"editor\":\"quill\"}", 0},
+    {SET, SET_ANEW, DELETED_BY_USER, NIB, 0},
+    {SET, SET_UNMADE, NOTHING_DONE, QUILL, 0},
     {SET, SET_UNMADE, DELETED_BY_USER, NO_FILE, 0},
-    {SET, A_FOLDER, NOTHING_DONE, FOLDER_THERE, 0},
-    {SET, A_FOLDER, CHANGED_BY_USER, REFUSED, 0},
+    {SET, SET_RENAMED, NOTHING_DONE, "{\"theme\":\"quill\"}", 0},
+    {SET, SET_RENAMED, CHANGED_BY_USER, "{\"mine\":1,\"theme\":\"quill\"}", 0},
+    {SET, SET_RENAMED, DELETED_BY_USER, "{\"theme\":\"quill\"}", 0},
+    {A_LINE, NOTHING, NOTHING_DONE, NO_FILE, 0},
+    {A_LINE, NOTHING, CHANGED_BY_USER, "my own work", 0},
+    {A_LINE, NOTHING, DELETED_BY_USER, NO_FILE, 0},
+    {A_LINE, A_LINE, NOTHING_DONE, "load quill", 0},
+    {A_LINE, A_LINE, CHANGED_BY_USER, "load quill|my own work", 0},
+    {A_LINE, A_LINE, DELETED_BY_USER, "load quill", 0},
     {A_FOLDER, NOTHING, NOTHING_DONE, NO_FILE, 0},
     {A_FOLDER, NOTHING, CHANGED_BY_USER, FOLDER_THERE, 1},
     {A_FOLDER, NOTHING, DELETED_BY_USER, NO_FILE, 0},
-    {A_FOLDER, WHOLE, NOTHING_DONE, REFUSED, 0},
-    {A_FOLDER, WHOLE, DELETED_BY_USER, "{\"v\":1}", 0},
-    {A_FOLDER, SET, NOTHING_DONE, REFUSED, 0},
+    {A_FOLDER, A_FOLDER, NOTHING_DONE, FOLDER_THERE, 0},
     {A_FOLDER, A_FOLDER, CHANGED_BY_USER, FOLDER_THERE, 0},
     {A_FOLDER, A_FOLDER, DELETED_BY_USER, FOLDER_THERE, 0},
 };
@@ -461,11 +335,13 @@ static const table_cell TABLE[] = {
 static cJSON *entry_wanting(const scratch *place, wanted want) {
     cJSON *entry = cJSON_CreateArray();
     if (want == WHOLE || want == WHOLE_ANEW) {
-        add_file(entry, place->root, TABLE_PATH, want == WHOLE ? "{\"v\":1}" : "{\"v\":2}");
+        add_file(entry, place->root, TABLE_PATH, want == WHOLE ? V1 : V2);
     } else if (want == A_FOLDER) {
         add_folder(entry, place->root, TABLE_PATH);
+    } else if (want == A_LINE) {
+        add_line(entry, place->root, TABLE_PATH, "load quill");
     } else if (want != NOTHING) {
-        add_setting(entry, place->root, TABLE_PATH, "editor");
+        add_setting(entry, place->root, TABLE_PATH, want == SET_RENAMED ? "theme" : "editor");
     }
     if (want == SET_ANEW) {
         cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(entry->child, "value"), "nib");
@@ -477,8 +353,10 @@ static cJSON *entry_wanting(const scratch *place, wanted want) {
 }
 
 static void do_meanwhile(const scratch *place, const table_cell *cell) {
-    static const char *const CHANGED[] = {[NOTHING] = "{\"mine\":1}", [WHOLE] = "{\"v\":1,\"mine\":1}",
-                                          [SET] = "{\"editor\":\"quill\",\"mine\":1}"};
+    static const char *const CHANGED[] = {[NOTHING] = MINE,
+                                          [WHOLE] = "{\"v\":1,\"mine\":1}",
+                                          [SET] = "{\"editor\":\"quill\",\"mine\":1}",
+                                          [A_LINE] = "load quill\nmy own work\n"};
     char path[2048];
     path_below(place->root, cell->had == A_FOLDER && cell->between == CHANGED_BY_USER ? TABLE_PATH "/mine.txt"
                                                                                       : TABLE_PATH,
@@ -490,7 +368,19 @@ static void do_meanwhile(const scratch *place, const table_cell *cell) {
     }
 }
 
-/** What stands at the path: NO_FILE for nothing, FOLDER_THERE for a folder, else the file's JSON on one line, freed. */
+/** Text with its lines parted by a bar, freed. */
+static char *on_one_line(char *text) {
+    size_t length = strlen(text);
+    while (length > 0 && text[length - 1] == '\n') {
+        text[--length] = 0;
+    }
+    for (char *end = strchr(text, '\n'); end != NULL; end = strchr(end, '\n')) {
+        *end = '|';
+    }
+    return text;
+}
+
+/** What stands at the path: NO_FILE for nothing, FOLDER_THERE for a folder, else the file on one line, freed. */
 static char *what_is_there(const scratch *place) {
     char path[2048];
     path_below(place->root, TABLE_PATH, path);
@@ -500,6 +390,9 @@ static char *what_is_there(const scratch *place) {
     }
     char *text = read_text(path);
     cJSON *json = cJSON_Parse(text);
+    if (json == NULL) {
+        return on_one_line(text);
+    }
     char *line = cJSON_PrintUnformatted(json);
     cJSON_Delete(json);
     spisor_memory_release(text);
@@ -559,9 +452,169 @@ static void every_cell_of_the_table_comes_out_as_it_says(void) {
     }
 }
 
+/** What a path is it stays, whatever the user made of it, until the host is removed. */
+static void a_path_never_changes_its_kind(void) {
+    static const wanted KINDS[] = {WHOLE, SET, A_LINE, A_FOLDER};
+    for (size_t had = 0; had < 4; had++) {
+        for (size_t next = 0; next < 4; next++) {
+            for (int between = NOTHING_DONE; between <= DELETED_BY_USER; between++) {
+                table_cell cell = {KINDS[had], KINDS[next], (meanwhile)between, REFUSED, 0};
+                if (had != next) {
+                    walk_cell(&cell);
+                }
+            }
+        }
+    }
+}
+
+static void the_refusal_of_another_kind_names_the_path_and_the_way(void) {
+    scratch place;
+    start_scratch(&place, "kind-named");
+    settle_whole(&place, entry_wanting(&place, WHOLE));
+    changes_result refused = settle(&place, entry_wanting(&place, SET));
+    CHECK(refused.status == SPISOR_REFUSED && strstr(refused.detail, TABLE_PATH) != NULL);
+    CHECK(strstr(refused.fix, "another path") != NULL && strstr(refused.fix, "remove") != NULL);
+    cJSON_Delete(refused.tree);
+    finish_scratch(&place);
+}
+
+/** Settles the wishes one after the other, the last of which has to leave there at the path. */
+static void expect_after(const wanted *wishes, size_t count, const char *expected) {
+    scratch place;
+    start_scratch(&place, "one-after-another");
+    for (size_t index = 0; index < count; index++) {
+        settle_whole(&place, entry_wanting(&place, wishes[index]));
+    }
+    char *there = what_is_there(&place);
+    CHECK(check_text(there, expected, "after the last of them"));
+    spisor_memory_release(there);
+    finish_scratch(&place);
+}
+
+static void a_setting_goes_back_to_an_earlier_value(void) {
+    static const wanted to_and_fro[] = {SET, SET_ANEW, SET};
+    static const wanted twice[] = {SET, SET_ANEW, SET, SET_ANEW};
+    static const wanted and_gone[] = {SET, SET_ANEW, SET, NOTHING};
+    expect_after(to_and_fro, 3, QUILL);
+    expect_after(twice, 4, NIB);
+    expect_after(and_gone, 4, NO_FILE);
+}
+
+static void what_the_user_took_out_of_a_file_is_set_anew(void) {
+    static const wanted kinds[] = {SET, A_LINE};
+    static const char *const emptied[] = {"{ }\n", "\n"};
+    for (size_t kind = 0; kind < 2; kind++) {
+        for (int is_wanted = 0; is_wanted < 2; is_wanted++) {
+            scratch place;
+            char path[2048];
+            start_scratch(&place, "taken-out");
+            settle_whole(&place, entry_wanting(&place, kinds[kind]));
+            path_below(place.root, TABLE_PATH, path);
+            write_text(path, emptied[kind]);
+            expect_all_undone(&place, entry_wanting(&place, kinds[kind]));
+            settle_whole(&place, entry_wanting(&place, is_wanted ? kinds[kind] : NOTHING));
+            char *there = what_is_there(&place);
+            CHECK(check_text(there, !is_wanted ? NO_FILE : kind == 0 ? QUILL : "load quill", "taken out"));
+            spisor_memory_release(there);
+            settle_whole(&place, cJSON_CreateArray());
+            CHECK(!is_there(place.root, TABLE_PATH));
+            finish_scratch(&place);
+        }
+    }
+}
+
+/** What the user had set there before is given back into the file, so its folder is no longer the host's alone. */
+static void a_folder_that_keeps_a_value_given_back_is_named(void) {
+    scratch place;
+    char settings[2048];
+    start_scratch(&place, "given-back");
+    cJSON *entry = entry_of(&place, "earlier", 1);
+    add_setting(entry, place.root, "one/settings.json", "editor");
+    settle_whole(&place, cJSON_Duplicate(entry, 1));
+    path_below(place.root, "one/settings.json", settings);
+    write_text(settings, "{\"editor\":\"quill\",\"theme\":\"mine\"}");
+    add_setting(entry, place.root, "one/settings.json", "theme");
+    settle_whole(&place, entry);
+    changes_result settled = settle(&place, entry_of(&place, "later", 0));
+    expect_left(&settled, "/one");
+    cJSON_Delete(settled.tree);
+    CHECK(file_is(place.root, "one/settings.json", "{\"theme\":\"mine\"}"));
+    finish_scratch(&place);
+}
+
+static void a_file_made_for_a_setting_goes_with_the_last_of_them(void) {
+    static const wanted renamed[] = {SET, SET_RENAMED, NOTHING};
+    static const wanted and_back[] = {SET, SET_RENAMED, SET, NOTHING};
+    expect_after(renamed, 3, NO_FILE);
+    expect_after(and_back, 4, NO_FILE);
+}
+
+/** What the user made of a file is kept beside it when the next version writes it, once for each content. */
+static void what_the_user_made_of_a_rewritten_file_is_kept_beside_it(void) {
+    static const char *const kept[] = {TABLE_PATH ".yours", TABLE_PATH ".yours-2"};
+    static const char *const mine[] = {"first of mine", "second of mine"};
+    scratch place;
+    char path[2048];
+    start_scratch(&place, "kept-beside");
+    settle_whole(&place, entry_wanting(&place, WHOLE));
+    path_below(place.root, TABLE_PATH, path);
+    for (int round = 0; round < 2; round++) {
+        write_text(path, mine[round]);
+        cJSON *refused = entry_wanting(&place, round == 0 ? WHOLE_ANEW : WHOLE);
+        expect_all_undone(&place, refused);
+        changes_result settled = settle(&place, entry_wanting(&place, round == 0 ? WHOLE_ANEW : WHOLE));
+        CHECK(settled.status == SPISOR_OK && cJSON_GetArraySize(settled.tree) == round + 1);
+        cJSON_Delete(settled.tree);
+        CHECK(file_is(place.root, kept[round], mine[round]));
+        CHECK(file_is(place.root, TABLE_PATH, round == 0 ? V2 : V1));
+    }
+    finish_scratch(&place);
+}
+
+#if !defined(_WIN32)
+static void expect_rights(const scratch *place, const char *relative, unsigned rights) {
+    char path[2048];
+    struct stat status;
+    path_below(place->root, relative, path);
+    CHECK(stat(path, &status) == 0 && (status.st_mode & 07777) == rights);
+}
+
+static cJSON *entry_with_hook(const scratch *place, const char *content, int executable) {
+    cJSON *entry = cJSON_CreateArray();
+    add_file(entry, place->root, "hook.sh", content);
+    cJSON_AddBoolToObject(entry->child, "executable", executable);
+    return entry;
+}
+
+static void a_file_keeps_its_rights_and_gets_those_asked_for(void) {
+    scratch place;
+    char hook[2048];
+    start_scratch(&place, "rights");
+    path_below(place.root, "hook.sh", hook);
+    settle_whole(&place, entry_with_hook(&place, "one", 1));
+    CHECK(chmod(hook, 0750) == 0);
+    expect_all_undone(&place, entry_with_hook(&place, "two", 0));
+    expect_rights(&place, "hook.sh", 0750);
+    settle_whole(&place, entry_with_hook(&place, "two", 1));
+    expect_rights(&place, "hook.sh", 0750);
+    settle_whole(&place, entry_with_hook(&place, "two", 0));
+    expect_rights(&place, "hook.sh", 0640);
+    settle_whole(&place, entry_with_hook(&place, "two", 1));
+    expect_rights(&place, "hook.sh", 0750);
+    write_text(hook, "mine");
+    CHECK(chmod(hook, 0600) == 0);
+    changes_result settled = settle(&place, entry_with_hook(&place, "three", 1));
+    expect_left(&settled, "hook.sh.yours");
+    cJSON_Delete(settled.tree);
+    expect_rights(&place, "hook.sh.yours", 0600);
+    expect_rights(&place, "hook.sh", 0700);
+    finish_scratch(&place);
+}
+#endif
+
 static void two_wishes_for_one_path_are_refused_at_the_start(void) {
     static const wanted PAIRS[][2] = {{WHOLE, SET}, {SET, WHOLE}, {WHOLE, WHOLE_ANEW}, {WHOLE, WHOLE},
-                                      {A_FOLDER, WHOLE}, {SET, A_FOLDER}, {SET, SET_ANEW}};
+                                      {A_FOLDER, WHOLE}, {SET, A_FOLDER}, {SET, SET_ANEW}, {SET, A_LINE}};
     scratch place;
     start_scratch(&place, "two-wishes");
     for (size_t index = 0; index < sizeof PAIRS / sizeof *PAIRS; index++) {
@@ -784,6 +837,16 @@ int main(void) {
     a_file_nobody_can_read_refuses_the_entry_and_the_next_one_is_whole();
     a_deleted_folder_is_written_anew_whole();
     every_cell_of_the_table_comes_out_as_it_says();
+    a_path_never_changes_its_kind();
+    the_refusal_of_another_kind_names_the_path_and_the_way();
+    a_setting_goes_back_to_an_earlier_value();
+    a_file_made_for_a_setting_goes_with_the_last_of_them();
+    what_the_user_took_out_of_a_file_is_set_anew();
+    a_folder_that_keeps_a_value_given_back_is_named();
+    what_the_user_made_of_a_rewritten_file_is_kept_beside_it();
+#if !defined(_WIN32)
+    a_file_keeps_its_rights_and_gets_those_asked_for();
+#endif
     two_wishes_for_one_path_are_refused_at_the_start();
     a_setting_of_its_own_in_the_root_is_taken_back_with_its_file();
     what_the_user_put_beside_a_setting_stays_and_its_folder_is_named();

@@ -8,6 +8,8 @@
 /** Why the user finds something of an earlier entry still there, and what to do about it. */
 #define RUNTIME_LEFT_STUCK_REASON "it, or something put there after it, could not be deleted"
 #define RUNTIME_LEFT_STUCK_FIX "close the programs that use it, then "
+#define RUNTIME_LEFT_ASIDE_REASON "you had changed the file beside it, which was written anew, so yours is kept here"
+#define RUNTIME_LEFT_ASIDE_FIX "put what you still want of it into that file or elsewhere, then delete this one"
 #define RUNTIME_LEFT_CHANGED_REASON "you changed it, or put something into it, since it was written"
 #define RUNTIME_LEFT_CHANGED_FIX "move it to another folder or delete it, then "
 

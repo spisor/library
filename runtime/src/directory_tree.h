@@ -81,6 +81,13 @@ typedef enum runtime_entry_outcome {
  */
 runtime_entry_outcome runtime_create_new_file(const char *path, const uint8_t *bytes, size_t length, int executable);
 
+/** runtime_create_new_file, the new file on POSIX with the rights of the one at like, from its first byte on. */
+runtime_entry_outcome runtime_create_file_like(const char *path, const uint8_t *bytes, size_t length,
+                                               const char *like);
+
+/** Has the owner, and on POSIX whoever may read the file at path, run it, or nobody: whether that is so then. */
+int runtime_set_executable(const char *path, int executable);
+
 /** Creates the directory path itself, never its parents. DONE when a directory stands there afterwards. */
 runtime_entry_outcome runtime_create_directory(const char *path);
 

@@ -278,21 +278,34 @@ static spisor_status fill_left(void **storage, const cJSON *paths, const char *r
     return SPISOR_OK;
 }
 
-static spisor_status fill_settled(const runtime_entry_leftovers *leftovers, runtime_changes_settle_answer *answer) {
-    size_t stuck = (size_t)cJSON_GetArraySize(leftovers->paths);
-    size_t count = stuck + (size_t)cJSON_GetArraySize(leftovers->changed);
+/** What stays for one reason, and what to do about it. */
+typedef struct left_group {
+    const cJSON *paths;
+    const char *reason;
+    const char *fix;
+} left_group;
+
+static spisor_status fill_settled(const runtime_changes_settling *settling, runtime_changes_settle_answer *answer) {
+    const left_group groups[3] = {
+        {settling->asides, RUNTIME_LEFT_ASIDE_REASON, RUNTIME_LEFT_ASIDE_FIX},
+        {settling->leftovers.paths, RUNTIME_LEFT_STUCK_REASON, RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX},
+        {settling->leftovers.changed, RUNTIME_LEFT_CHANGED_REASON, RUNTIME_LEFT_CHANGED_FIX RUNTIME_REINSTALL_FIX}};
     runtime_change_left *left = NULL;
+    size_t count = 0;
+    for (size_t group = 0; group < 3; group++) {
+        count += (size_t)cJSON_GetArraySize(groups[group].paths);
+    }
     if (count == 0) {
         return SPISOR_OK;
     }
     if (!runtime_storage_take_array(&answer->storage, count, sizeof *left, (void **)&left)) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    spisor_status status = fill_left(&answer->storage, leftovers->paths, RUNTIME_LEFT_STUCK_REASON,
-                                     RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX, left);
-    if (status == SPISOR_OK) {
-        status = fill_left(&answer->storage, leftovers->changed, RUNTIME_LEFT_CHANGED_REASON,
-                           RUNTIME_LEFT_CHANGED_FIX RUNTIME_REINSTALL_FIX, left + stuck);
+    spisor_status status = SPISOR_OK;
+    runtime_change_left *next = left;
+    for (size_t group = 0; status == SPISOR_OK && group < 3; group++) {
+        status = fill_left(&answer->storage, groups[group].paths, groups[group].reason, groups[group].fix, next);
+        next += cJSON_GetArraySize(groups[group].paths);
     }
     if (status != SPISOR_OK) {
         runtime_release_stored_answer(answer, SETTLE_ANSWER_SHAPE);
@@ -314,7 +327,7 @@ static spisor_status settle_held(const runtime_changes_settle_argument *argument
     } else if (!runtime_changes_settle_sweep(&settling)) {
         status = SPISOR_OUT_OF_MEMORY;
     } else {
-        status = fill_settled(&settling.leftovers, answer);
+        status = fill_settled(&settling, answer);
     }
     runtime_changes_settle_end(&settling);
     return status;
