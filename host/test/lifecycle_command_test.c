@@ -301,6 +301,85 @@ static void mends_a_registration_whose_home_is_none(void) {
     finish_world(&world);
 }
 
+static void delete_catalog_of(const host_world *world) {
+    CHECK(runtime_remove_tree(world->base.catalog) == SPISOR_OK);
+}
+
+static void expect_loader_in_use(const host_world *world, const char *version) {
+    cJSON *set = recorded_set(world->base.cache);
+    check_text(cJSON_GetStringValue(value_at(set, "items/" LOADER_ID "/version")), version, "the loader in use");
+    cJSON_Delete(set);
+}
+
+static void an_update_needs_no_folder_a_release_was_installed_from(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "gone-folder", 0);
+    delete_catalog_of(&world);
+    program run;
+    const char *arguments[] = {"update", NULL};
+    CHECK(run_command(&world, &run, arguments) == 0);
+    expect_contains(run.err, "note: ", "says it as a note");
+    expect_contains(run.err, "catalog.json is gone", "which folder is gone");
+    expect_contains(run.err, "install --catalog", "how to name another one");
+    expect_loader_in_use(&world, "1.0.0");
+    program_free(&run);
+    finish_world(&world);
+}
+
+/** Lists the launch ecosystem in a folder of its own, its loader at version. */
+static void list_release_in(host_world *world, const char *folder, const char *version) {
+    spisor_memory_release(world->base.catalog);
+    world->base.catalog = runtime_joined(world->base.root, folder);
+    cJSON_Delete(world->base.items);
+    world->base.items = cJSON_CreateObject();
+    list_launch_catalog(world, "[]", 0);
+    list_loader_at(world, version, application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}"));
+}
+
+static void an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "older-folder", 0);
+    list_release_in(&world, "newer", "1.1.0");
+    CHECK(world_install(&world, NULL, world.bin) == 0);
+    expect_loader_in_use(&world, "1.1.0");
+    delete_catalog_of(&world);
+    program run;
+    const char *arguments[] = {"update", NULL};
+    CHECK(run_command(&world, &run, arguments) == 0);
+    expect_loader_in_use(&world, "1.1.0");
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "gone-and-missing", 0);
+    char *stored = runtime_joined(world.base.cache, "bundles/" LOADER_ID "/1.0.0");
+    CHECK(runtime_remove_tree(stored) == SPISOR_OK);
+    spisor_memory_release(stored);
+    delete_catalog_of(&world);
+    program run;
+    const char *arguments[] = {"update", NULL};
+    CHECK(run_command(&world, &run, arguments) == 1);
+    expect_contains(run.out, "\"id\": \"" LOADER_ID "\"", "names the item");
+    program_free(&run);
+    finish_world(&world);
+}
+
+static void an_install_from_a_folder_that_is_gone_is_an_error(void) {
+    host_world world;
+    install_launch_world(&world, "lifecycle", "install-from-gone", 0);
+    char *index = index_path_of(&world.base);
+    delete_catalog_of(&world);
+    program run;
+    const char *arguments[] = {"install", "--catalog", index, NULL};
+    CHECK(run_command(&world, &run, arguments) == 1);
+    expect_contains(run.out, "is gone", "says why");
+    program_free(&run);
+    spisor_memory_release(index);
+    finish_world(&world);
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
@@ -313,6 +392,10 @@ int main(void) {
     removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs();
     reports_a_marker_that_records_no_sizes_and_update_repairs_it();
     mends_a_registration_whose_home_is_none();
+    an_update_needs_no_folder_a_release_was_installed_from();
+    an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands();
+    an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder();
+    an_install_from_a_folder_that_is_gone_is_an_error();
     expect_user_path_unchanged(&guard);
     return check_summary("lifecycle_command_test");
 }

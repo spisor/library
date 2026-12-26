@@ -402,6 +402,12 @@ typedef struct runtime_install_ecosystem_argument {
 } runtime_install_ecosystem_argument;
 
 /**
+ * The id of a local catalog source that is gone while the cache keeps what it listed last, which the install went by:
+ * nothing is wrong with what is installed.
+ */
+#define RUNTIME_INSTALL_GONE_CATALOG "gone-catalog"
+
+/**
  * What could not be done, under the id of the item, method or catalog it concerns, why and how to fix it. An element
  * of an array, so it has no size.
  */
