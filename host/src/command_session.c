@@ -173,7 +173,6 @@ static void keep(launch_session *session, double application) {
             say_what_changed(session, &serving);
             look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
         }
-        host_stamp_own_run_when_due(session->own_run);
     }
     cJSON_Delete(serving);
 }
@@ -186,13 +185,13 @@ static int start_waiting(kept_application *application) {
            runtime_thread_start(&input, await_the_end_of_input, NULL);
 }
 
-static int keep_session(own_run *run, const char *loader_id, const loader_start *loader,
+static int keep_session(const host_context *context, const char *loader_id, const loader_start *loader,
                         const cJSON *layers, double application) {
     static kept_application awaited;
     cJSON *refusal = NULL;
-    launch_session session = {.context = run->context, .loader_id = loader_id, .layers = layers,
+    launch_session session = {.context = context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
-                              .own_run = run, .caller = &keeper,
+                              .caller = &keeper,
                               .is_told_again = cli_error_is_terminal(), .is_kept = 1};
     awaited.id = application;
     awaited.started = runtime_process_start(application);
@@ -212,8 +211,7 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     return cli_refuse(refusal);
 }
 
-static int form_recorded(own_run *run, const char *loader_id, double application) {
-    const host_context *context = run->context;
+static int form_recorded(const host_context *context, const char *loader_id, double application) {
     loader_start loader;
     cJSON *refusal = NULL;
     int started = host_start_loader(context, &keeper, loader_id, &loader, &refusal) &&
@@ -221,7 +219,7 @@ static int form_recorded(own_run *run, const char *loader_id, double application
                                                  host_text(loader.registration, "home"), loader.standard, &refusal);
     cJSON *layers = started ? host_loader_layers(context, &keeper, loader_id, &loader, &refusal) : NULL;
     int code = layers == NULL ? cli_refuse(refusal)
-                              : keep_session(run, loader_id, &loader, layers, application);
+                              : keep_session(context, loader_id, &loader, layers, application);
     cJSON_Delete(layers);
     host_finish_loader(&loader);
     return code;
@@ -232,7 +230,7 @@ static int form_for(const host_context *context, const char *loader_id, double a
     own_run run = {0};
     cJSON *refusal = NULL;
     host_start_own_run(&run, context, &keeper, RUNTIME_ECOSYSTEM_HOST_ID);
-    int code = host_is_own_run_current(&run, &refusal) ? form_recorded(&run, loader_id, application)
+    int code = host_is_own_run_current(&run, &refusal) ? form_recorded(context, loader_id, application)
                                                        : cli_refuse(refusal);
     host_finish_own_run(&run);
     return code;

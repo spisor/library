@@ -27,7 +27,7 @@ static int run_own_interface(const host_context *context) {
     cJSON *start = runtime_interface_start(context->environment, &asked, NULL, &refusal);
     if (start != NULL) {
         refusal = cli_replace_process(host_text(start, "executable"),
-                                       cJSON_GetObjectItemCaseSensitive(start, "arguments"), NULL);
+                                       cJSON_GetObjectItemCaseSensitive(start, "arguments"));
     }
     cJSON_Delete(start);
     return cli_refuse(refusal);
