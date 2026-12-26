@@ -12,8 +12,11 @@
 #define LEAVE_TELLING "\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1004l\033[?2004l\033[?1l\033>"
 /** Ends the two protocols that tell each key in full, the first of which each screen keeps for itself. */
 #define LEAVE_KEY_PROTOCOLS "\033[<99u\033[>4;0m"
-/** Leaves the second screen, shows the cursor and ends its colours. */
-#define LEAVE_SCREEN "\033[?1049l\033[?25h\033[0m"
+/**
+ * Leaves the second screen, shows the cursor and ends its colours. The cursor's place is kept first, since leaving puts
+ * back the one kept last, which is an old one where no second screen was entered.
+ */
+#define LEAVE_SCREEN "\033" "7\033[?1049l\033[?25h\033[0m"
 #define LEAVE_DRAWING LEAVE_TELLING LEAVE_KEY_PROTOCOLS LEAVE_SCREEN LEAVE_KEY_PROTOCOLS
 
 #if defined(_WIN32)
@@ -48,6 +51,8 @@ static void put_back(const cli_terminal_state *kept) {
 }
 
 #else
+#include <errno.h>
+#include <signal.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -61,10 +66,15 @@ static int read_state(cli_terminal_state *state) {
     return isatty(STDOUT_FILENO) && tcgetattr(STDIN_FILENO, &state->settings) == 0;
 }
 
-/** Whether this process has the terminal, or shares one that no shell gives to one job at a time. */
+/**
+ * Whether this process has the terminal, or the child had it for a group of its own that is gone. A terminal of another
+ * session's is somebody else's, whatever this process may still write to it.
+ *
+ * @implNote Group 1 is never asked about, since a signal to -1 goes to every process.
+ */
 static int is_in_front(void) {
     pid_t front = tcgetpgrp(STDIN_FILENO);
-    return front == -1 || front == getpgrp();
+    return front == getpgrp() || (front > 1 && kill(-front, 0) != 0 && errno == ESRCH);
 }
 
 /** What drawing turns off; the system changes others itself, as a Mac sets PENDIN. */
@@ -75,11 +85,20 @@ static int is_same(const cli_terminal_state *left, const cli_terminal_state *rig
            (left->settings.c_lflag & DRAWN_FLAGS) == (right->settings.c_lflag & DRAWN_FLAGS);
 }
 
-/** @implNote TCSAFLUSH would first wait until the terminal has read what was written, on a Mac for one that never does. */
+/**
+ * @implNote TCSAFLUSH would first wait until the terminal has read what was written, on a Mac for one that never does.
+ * SIGTTOU is held back, which would stop this process where the terminal still belongs to the child's group.
+ */
 static void put_back(const cli_terminal_state *kept) {
+    sigset_t held;
+    sigset_t before;
+    sigemptyset(&held);
+    sigaddset(&held, SIGTTOU);
+    pthread_sigmask(SIG_BLOCK, &held, &before);
     spisor_write_all(STDOUT_FILENO, LEAVE_DRAWING, sizeof LEAVE_DRAWING - 1);
     tcflush(STDIN_FILENO, TCIFLUSH);
     tcsetattr(STDIN_FILENO, TCSANOW, &kept->settings);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
 }
 #endif
 
