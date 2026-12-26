@@ -580,7 +580,10 @@ static socket_handle impatient_client(void) {
     return client;
 }
 
-/** The longest a server left a request unanswered until its second run answered one, or milliseconds were over. */
+/**
+ * The longest a server left a request unanswered until its second run answered one, or milliseconds were over, a silence
+ * that had not ended by then included.
+ */
 static double longest_silence(const server *opened, double milliseconds) {
     double since = runtime_now_milliseconds();
     double answered = since;
@@ -597,7 +600,8 @@ static double longest_silence(const server *opened, double milliseconds) {
         }
         runtime_pause_milliseconds(20);
     }
-    return longest;
+    double unanswered = runtime_now_milliseconds() - answered;
+    return !is_second && unanswered > longest ? unanswered : longest;
 }
 
 /**
