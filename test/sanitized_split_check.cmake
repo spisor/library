@@ -1,15 +1,17 @@
-# WORKFLOW's two sanitized jobs run every test once between them: the one leaves out exactly what the other runs.
+# WORKFLOW's three sanitized jobs run every test once between them: the first leaves out whatever goes on after a pattern,
+# the second runs of that what goes on with any letter but one, and the third what goes on with that one.
 file(READ "${WORKFLOW}" workflow)
 string(REGEX MATCHALL "SPISOR_SANITIZE=ON" sanitized "${workflow}")
-string(REGEX MATCHALL "ctest [^\n]* -E \"[^\"]+\"" leaving "${workflow}")
-string(REGEX MATCHALL "ctest [^\n]* -R \"out_of_memory[^\"]*\"" running "${workflow}")
 list(LENGTH sanitized jobs)
-if(NOT jobs EQUAL 2 OR NOT leaving MATCHES "-E (\"[^\"]+\")$")
-    message(FATAL_ERROR "${WORKFLOW} has ${jobs} sanitized jobs, one of which is to leave tests out with -E and one to run them")
+if(NOT jobs EQUAL 3 OR NOT workflow MATCHES "ctest [^\n]* -E \"([^\"]+)\"")
+    message(FATAL_ERROR "${WORKFLOW} has ${jobs} sanitized jobs; there are to be three, the first leaving tests out with -E")
 endif()
 set(left_out "${CMAKE_MATCH_1}")
-if(NOT running MATCHES "-R (\"[^\"]+\")$" OR NOT CMAKE_MATCH_1 STREQUAL left_out)
-    message(FATAL_ERROR "the sanitized jobs of ${WORKFLOW} leave out ${left_out} and run ${CMAKE_MATCH_1}, so a test "
-        "runs in both or in none; give -E and -R the same pattern")
+if(NOT workflow MATCHES "ctest [^\n]* -R \"${left_out}\\[\\^([a-z])]\"")
+    message(FATAL_ERROR "no sanitized job of ${WORKFLOW} runs \"${left_out}[^<letter>]\" of what the first leaves out")
 endif()
-message(STATUS "the sanitized jobs split the tests at ${left_out}")
+set(letter "${CMAKE_MATCH_1}")
+if(NOT workflow MATCHES "ctest [^\n]* -R \"${left_out}${letter}\"")
+    message(FATAL_ERROR "no sanitized job of ${WORKFLOW} runs \"${left_out}${letter}\", which the first two leave out")
+endif()
+message(STATUS "the sanitized jobs split the tests at ${left_out}, and those at ${letter}")
