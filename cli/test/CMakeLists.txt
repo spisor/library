@@ -34,3 +34,17 @@ else()
     spisor_strict_warnings(cli_child_test)
     add_test(NAME cli_child_test COMMAND cli_child_test)
 endif()
+
+# The program the tests below start, which knows nothing of the library.
+add_executable(graft graft.c)
+spisor_strict_warnings(graft)
+
+if(NOT WIN32)
+    add_executable(cli_child_terminal_test child_terminal_test.c)
+    target_include_directories(cli_child_terminal_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    target_compile_definitions(cli_child_terminal_test PRIVATE ORCHARD_PATH="$<TARGET_FILE:orchard>"
+        GRAFT_PATH="$<TARGET_FILE:graft>")
+    spisor_strict_warnings(cli_child_terminal_test)
+    add_dependencies(cli_child_terminal_test orchard graft)
+    add_test(NAME cli_child_terminal_test COMMAND cli_child_terminal_test)
+endif()

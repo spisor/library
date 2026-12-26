@@ -1466,7 +1466,9 @@ includes nothing but `program/program.h` and the public headers of `cli/` and `r
   install. `spisor_program_finish_registration` is for every other start: it does the same when this version is not
   registered or its entry is still to be written, and goes on with a word about it, at every start, when that is refused
   again but this version is registered. `register_host` notes in the set in use that the entry is still to be written, and
-  only `settle` takes that out, so a start with nothing to do reads two files and takes no lock.
+  only `settle` takes that out, so a start with nothing to do reads two files and takes no lock. The entry itself is not
+  compared at a start: one that changes without a new version cannot be released, since the check `released-numbers`
+  refuses a program that changed and kept its number, and a new version registers anew.
 - `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
   which is loaded only then.
 - `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
@@ -1599,6 +1601,17 @@ name, is linked from its every object without `runtime`, so what needs more does
   that is cut ends in "...", the column named as the vital one is never cut, and where the columns find no room side by side
   each row is written whole, one line for each column. `spisor-host status` answers this way.
 - **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
+- **A child in the terminal** (`cli/child.h`): one that stops itself with Ctrl+Z has this program and the rest of its
+  group stop too, so the shell has its prompt, and `fg` has all of them go on; one that stops its whole group is not
+  stopped a second time. When a signal ended it, or on Windows the system did, as after a crash, and it left the terminal
+  set otherwise, the settings from before are put back, the second screen, the mouse, the focus, marked pastes and the key
+  protocols are ended and the cursor is shown. After any other end nothing is written. A program ended from outside on
+  Windows chooses its own code, so that one is not seen.
+- **Stops** (`cli/stops.h`): Ctrl+C, a closed terminal and a request to end are taken as a question a program asks when it
+  is ready to end, so it can put away what it opened first.
+
+Below both is one silent run, `src/quiet_process.h`, which `runtime` uses for `tar`, a runtime's `--version`, an action's
+layer and a native host's `register`.
 
 Its headers are included as
 `cli/<name>.h` and are offered to no other repository yet. What stands on `runtime` as well is the frame of a native host,

@@ -8,6 +8,7 @@
 #include "allocation.h"
 #include "cli/output.h"
 #include "cli/refusal.h"
+#include "cli/terminal_state.h"
 #include "wide_path.h"
 #include "cli/windows_command.h"
 #include "cli/windows_line.h"
@@ -72,6 +73,11 @@ static int create(const wchar_t *application, wchar_t *line, wchar_t *block, con
     return created;
 }
 
+/** Whether the system ended a program with this code, a crash among them; one ended from outside chooses its code. */
+static int is_code_of_the_system(int exit_code) {
+    return ((DWORD)exit_code & 0xC0000000u) == 0xC0000000u;
+}
+
 /** Handles Ctrl+C and Ctrl+Break, which the console delivers to the child as well, so this process waits for it. */
 static BOOL WINAPI outlive_stop(DWORD event) {
     return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
@@ -118,6 +124,7 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
     wchar_t *block = environment == NULL ? NULL : spisor_windows_environment_block(environment);
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
     int prepared = line != NULL && (through_shell || application != NULL) && (environment == NULL || block != NULL);
+    cli_terminal_state *terminal = cli_keep_terminal();
     SetConsoleCtrlHandler(outlive_stop, TRUE);
     int created = prepared && create(application, line, block, input, extra_flags, &information);
     DWORD error = created ? ERROR_SUCCESS : GetLastError();
@@ -130,6 +137,7 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
             watch->started((double)information.dwProcessId, watch->context);
         }
         DWORD wait_error = ERROR_SUCCESS;
+        *exit_code = 0;
         if (!wait_for(information.hProcess, watch, exit_code, &wait_error)) {
             *refusal = wait_refusal(executable, wait_error);
             created = 0;
@@ -137,6 +145,11 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
         CloseHandle(information.hProcess);
     } else if (prepared) {
         *refusal = start_refusal(executable, error);
+    }
+    if (created && is_code_of_the_system(*exit_code)) {
+        cli_restore_terminal(terminal);
+    } else {
+        cli_leave_terminal(terminal);
     }
     SetConsoleCtrlHandler(outlive_stop, FALSE);
     return created;
