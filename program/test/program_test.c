@@ -18,6 +18,8 @@
     "\"commands\": [\"quill\"], \"frontDoor\": \"" QUILL_FRONT_DOOR "\", \"requires\": [\"" QUILL_PLUGIN "\"], "      \
     "\"libraries\": [\"runtime\"], \"pages\": \"" QUILL_PAGES "\", \"closing\": \"" CLOSING "\""
 #define ENTRY QUILL_ID "/spisor/entry.txt"
+#define SETTINGS QUILL_ID "/settings.json"
+#define SETTINGS_FIX "settings.json, or move it away, then try again"
 #define QUILL_HOME_VARIABLE "QUILL_HOME"
 #define NIB_ID "nib-loader"
 #define STOPPED 70
@@ -871,6 +873,108 @@ static void an_entry_the_first_start_was_killed_before_is_written_by_the_next(vo
     }
 }
 
+/** Settings of the user no member can be put into: no JSON, and a list where the entry has an object. */
+static const char *const UNUSABLE_SETTINGS[] = {"{\"theme\": ", "{\"enabledPlugins\": []}"};
+
+static void expect_settings(const host_world *world, const char *expected) {
+    char *settings = text_in(world->base.user, SETTINGS);
+    check_text(settings, expected, "the user's settings");
+    spisor_memory_release(settings);
+}
+
+static void expect_nothing_registered(const host_world *world, const char *label) {
+    static const char *const LEFT[] = {"bin/quill", "bin/quill.exe", "bin/quill.shim", "bundles/" QUILL_ID ".json"};
+    cJSON *registration = registration_in(world, QUILL_ID);
+    if (registration != NULL) {
+        fprintf(stderr, "%s: the host is still registered\n", label);
+        check_failures++;
+    }
+    cJSON_Delete(registration);
+    for (size_t index = 0; index < sizeof LEFT / sizeof *LEFT; index++) {
+        if (exists_in(world->base.state, LEFT[index])) {
+            fprintf(stderr, "%s: %s is still there\n", label, LEFT[index]);
+            check_failures++;
+        }
+    }
+    CHECK(!exists_in(world->base.user, ENTRY));
+}
+
+static void a_first_install_that_is_refused_is_taken_back(void) {
+    for (size_t index = 0; index < sizeof UNUSABLE_SETTINGS / sizeof *UNUSABLE_SETTINGS; index++) {
+        host_world world;
+        start_program_world(&world, index == 0 ? "unread" : "listed", QUILL_LOADER_PATH);
+        write_in(world.signals, "quill.settings", "");
+        write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[index]);
+        expect_install(&world, 1, SETTINGS_FIX, "the fix names the file");
+        expect_nothing_registered(&world, "after the first refusal");
+        expect_install(&world, 1, "what was registered of Quill is taken back", "what became of the registration");
+        expect_nothing_registered(&world, "after the second refusal");
+        expect_settings(&world, UNUSABLE_SETTINGS[index]);
+        write_in(world.base.user, SETTINGS, "{}");
+        expect_install(&world, 0, NULL, "once the file is repaired");
+        expect_registered(&world, "1.0.0", "once the file is repaired");
+        expect_command_opens(&world, "once the file is repaired");
+        finish_world(&world);
+    }
+}
+
+static void an_update_that_is_refused_says_what_stays(void) {
+    host_world world;
+    start_program_world(&world, "stays", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    list_quill_loader(&world.base, "1.1.0", QUILL_LOADER_PATH);
+    write_catalog(&world.base);
+    write_in(world.signals, "quill.settings", "");
+    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
+    expect_install(&world, 1, "Quill stays registered with its commands", "what stays");
+    expect_install(&world, 1, SETTINGS_FIX, "the fix names the file");
+    expect_registered_alone(&world, "1.1.0", "after the update");
+    CHECK(exists_in(world.base.user, ENTRY));
+    expect_settings(&world, UNUSABLE_SETTINGS[0]);
+    expect_command_opens(&world, "its command goes on");
+    finish_world(&world);
+}
+
+static void a_name_taken_over_is_given_back_with_a_refused_install(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "given-back", QUILL_LOADER_PATH);
+    char *index = index_path_of(&world.base);
+    char *holder = runtime_joined(world.bin, "quill" EXECUTABLE_ENDING);
+    const char *taking[] = {"install", "--catalog", index, "--host", QUILL_ID, "--take-command", "quill", NULL};
+    copy_file(FAKE_APPLICATION_PATH, holder);
+    write_in(world.signals, "quill.settings", "");
+    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
+    CHECK(world_run(&world, &run, taking, NULL) == 1);
+    program_free(&run);
+    CHECK(spisor_probe_file(holder) == SPISOR_FILE_PRESENT);
+    expect_nothing_registered(&world, "with a name taken over");
+    write_in(world.base.user, SETTINGS, "{}");
+    CHECK(world_run(&world, &run, taking, NULL) == 0);
+    program_free(&run);
+    expect_registered(&world, "1.0.0", "once the file is repaired");
+    spisor_memory_release(holder);
+    spisor_memory_release(index);
+    finish_world(&world);
+}
+
+static void a_refused_install_takes_nothing_from_a_program_that_runs(void) {
+    host_world world;
+    program window;
+    start_world_quill_came_to_later(&world, "beside");
+    write_in(world.signals, QUILL_ID ".read.hold", "");
+    start_program(&world, &window, "1.0.0", "open");
+    expect_signal(&world, QUILL_ID ".read.held");
+    forget_step(&world, QUILL_ID, "read");
+    write_in(world.signals, "quill.settings", "");
+    write_in(world.base.user, SETTINGS, UNUSABLE_SETTINGS[0]);
+    expect_install(&world, 1, "Quill stays registered with its commands", "beside a program that runs");
+    expect_registered_alone(&world, "1.0.0", "beside a program that runs");
+    signal_step(&world, QUILL_ID, "read", "go");
+    expect_ended(&window, OPENED, "the last install is not finished", "the one that ran");
+    finish_world(&world);
+}
+
 typedef struct program_case {
     const char *name;
     void (*prove)(void);
@@ -901,6 +1005,10 @@ int main(int count, char **arguments) {
         CASE(a_name_another_program_holds_is_told_by_the_start_that_registers),
         CASE(an_entry_refused_at_the_first_start_is_tried_at_every_later_one),
         CASE(an_entry_the_first_start_was_killed_before_is_written_by_the_next),
+        CASE(a_first_install_that_is_refused_is_taken_back),
+        CASE(an_update_that_is_refused_says_what_stays),
+        CASE(a_name_taken_over_is_given_back_with_a_refused_install),
+        CASE(a_refused_install_takes_nothing_from_a_program_that_runs),
         CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
         CASE(what_the_program_left_of_an_entry_is_told_by_it),
         CASE(an_entry_is_told_the_files_of_the_cache_it_runs),
