@@ -105,7 +105,7 @@ static const manifest_member REQUIRED_MEMBERS[] = {
 static const manifest_member OPTIONAL_MEMBERS[] = {
     {"closing", runtime_json_is_nonempty_text, "is no text",
      "write what the user has to do before an install may replace the host"},
-    {"servesInside", cJSON_IsTrue, "is not true", "write true, or leave it out"},
+    {"servesInside", cJSON_IsBool, "is neither true nor false", "write true or false, or leave it out"},
     {"commands", are_command_names, "is no list of names a file has everywhere",
      "list each once, a letter or digit followed by letters, digits, \".\", \"_\" or \"-\", at most 64 characters"},
     {"frontDoor", is_plugin_id, "is no plugin", "write the id of one plugin, or leave it out"},

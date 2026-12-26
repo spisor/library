@@ -131,7 +131,7 @@ static inline cJSON *changes_left_json(const runtime_changes_settle_answer *answ
  * deleting it; the tree is what was left.
  */
 static inline changes_result changes_settle_in_call(const char *state, const char *cache, const char *host,
-                                                    const char *root, cJSON *entry) {
+                                                    const char *version, const char *root, cJSON *entry) {
     const runtime_changes_definition *changes = runtime_changes_definition_of();
     size_t count = (size_t)cJSON_GetArraySize(entry);
     changes_read *read = spisor_memory_allocate_zeroed(count + 1, sizeof *read);
@@ -151,6 +151,7 @@ static inline changes_result changes_settle_in_call(const char *state, const cha
     argument.changes = settled;
     argument.change_count = count;
     argument.cache = cache;
+    argument.version = version;
     result.status = changes->settle(changes->context, &argument, &answer, &refusal);
     result.tree = result.status == SPISOR_OK ? changes_left_json(&answer) : NULL;
     changes_keep_refusal(&result, &refusal);
@@ -167,7 +168,7 @@ static inline changes_result changes_settle_in_call(const char *state, const cha
 
 static inline changes_result changes_settle_call(const char *state, const char *host, const char *root,
                                                  cJSON *entry) {
-    return changes_settle_in_call(state, NULL, host, root, entry);
+    return changes_settle_in_call(state, NULL, host, NULL, root, entry);
 }
 
 /** Reverses every change of host in state. */

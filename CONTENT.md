@@ -1286,12 +1286,14 @@ Who does which part of `unfinished` (`runtime/src/unfinished.h`), so that nobody
 | a native host's own program | its own registration and entry, no other host's |
 | a layer that starts | the shared parts: sources, plugins switched on, Node, `spisor-host`'s own record; it registers no native host |
 
-Several may finish at the same moment. Each takes out only what it did, under the registry lock and from the record as
-it is by then, and what it did for another version than the one now in use is put back to be done again. A native
-host's row goes out once its entry stands, by the `settle` that wrote it, and not before. The names the user agreed to
-give up stay in the record until the last host is registered. A layer compares its host's registered version with the
-one in use whatever finishing came to, and is refused with "the last update is not finished" when they differ.
-`spisor-host`'s own references name no native host, which records its own.
+Several may finish at the same moment, and an update may come in between. The shared parts are done under the registry
+lock, which an install takes to switch, and only while the set in use still keeps them as they were read; they are
+taken out in the same hold. So whoever was held brings back neither an older Node nor an older order of the catalogs.
+A native host's row goes out once its entry stands, by the `settle` that wrote it, and not before. What was done for a
+loader of the older form at another version than the one now in use is put back to be done again. The names the user
+agreed to give up stay in the record until the last host is registered. A layer compares its host's registered version
+with the one in use whatever finishing came to, and is refused with "the last update is not finished" when they
+differ. `spisor-host`'s own references name no native host, which records its own.
 
 **`<cache>/boot/spisor-boot` is replaced by the one of the `spisor-host` about to be used**, when its bytes differ
 (`runtime/src/boot_place.c`), and before the record: a new one reads the record of before, while an old one may not
@@ -1422,18 +1424,28 @@ which of its libraries draw, so any of them is taken at its word, and one it lis
 and a first install goes without that host.
 
 **A native host registers itself**, since only its own program knows the application. An install, or a command that
-finishes one, starts `<program> register --result <file>` (`runtime/src/install_register_native.h`). The program calls
-`hosts.register_host` with no commands, then `changes.settle` for its entry with the `cache` of its places, writes
-`{home, commands, refusedCommands, entry}` to the file and ends with 0. Where the application is not there it writes
-`{missing: {message, fix}}`, which counts as done until the next install; what it refuses it writes as `{refused:
-{message, fix}}` and ends with something else. One that crashes, writes nothing or takes longer than two minutes is
-named by its label, the set in use stays, and the next command starts it again.
+finishes one, starts it (`runtime/src/install_register_native.h`) as
+
+```
+<program> register --result <file> --portable <folder> --state <folder> --cache <folder>
+```
+
+The three folders are those the install works in. The program goes by them alone: without one it writes a refusal and
+ends, and it never looks into its environment or for the places of the machine instead, since those may be another
+installation. It calls `hosts.register_host` with them and no commands, then `changes.settle` for its entry with the
+same `cache` and its own `version`, writes `{home, commands, refusedCommands, entry}` to the file and ends with 0.
+Where the application is not there it writes `{missing: {message, fix}}`, which counts as done until the next install;
+what it refuses it writes as `{refused: {message, fix}}` and ends with something else. One that crashes, writes
+nothing or takes longer than two minutes is named by its label, the set in use stays, and the next command starts it
+again.
 
 `register_host` takes what the program need not know from the `host.json` of the version in use: the label, `closing`,
 the words an install shows while its windows are open, `frontDoor`, `requires` and `servesInside`, whether the host
 runs inside its application. It asks for the commands, each of which starts the program with `open`, references and
-enables the plugins, and takes over the names the user agreed to give up. A program of a version that is not in use is
-refused with "start it again".
+enables the plugins, and takes over the names the user agreed to give up. A program an update overtook is refused with
+"start it again": the version is compared under the registry lock at every write, of the references, the registration,
+each command and the entry, so an older program writes nothing over what a newer one wrote. Folders that hold no such
+host are refused too.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into

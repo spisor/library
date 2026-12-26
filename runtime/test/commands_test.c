@@ -226,12 +226,10 @@ static int is_malformed(answer result, const char *what) {
     return is_refused_as(result, SPISOR_MALFORMED, what);
 }
 
-#ifdef _WIN32
 static int is_refused_saying(answer result, const char *text, const char *what) {
     int said = strstr(result.detail, text) != NULL;
     return is_refused(result, what) && said;
 }
-#endif
 
 static int is_malformed_saying(answer result, const char *text, const char *what) {
     int said = strstr(result.detail, text) != NULL;
@@ -1447,6 +1445,31 @@ static void a_rerequest_never_touches_a_user_s_old_copy_of_a_file_that_is_no_exe
     CHECK(reverse_host(&place, "alpha"));
 }
 
+#if !defined(_WIN32)
+static void a_link_in_the_place_of_a_shim_is_refused_and_left(void) {
+    scratch place;
+    char shim[1400];
+    char users[1400];
+    fresh_scratch(&place, "linked-shim");
+    register_host(&place, "alpha", 0);
+    CHECK(requests(&place, "alpha", "oc", "oc"));
+    shim_file(&place, "oc", shim, sizeof shim);
+    snprintf(users, sizeof users, "%s/users-own", place.targets);
+    write_program(users, "the user's own program", 1);
+    CHECK(remove(shim) == 0 && symlink(users, shim) == 0);
+    char search[2500];
+    default_search(&place, search, sizeof search);
+    answer result = call(COMMANDS_REQUEST, naming_request(&place, "alpha", search, "oc", "another-tool"));
+    CHECK(is_refused_saying(result, "link", "a link in its place"));
+    char *text = (char *)spisor_read_file_reporting(users, &(size_t){0}, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    CHECK(text != NULL && strcmp(text, "the user's own program") == 0);
+    spisor_memory_release(text);
+    char target[64] = "";
+    CHECK(readlink(shim, target, sizeof target) > 0);
+    CHECK(remove(shim) == 0);
+}
+#endif
+
 int main(void) {
 #ifdef _WIN32
     registry_text real_before;
@@ -1484,6 +1507,9 @@ int main(void) {
     a_place_variable_naming_no_usable_folder_is_refused_and_changes_nothing();
     a_state_kept_in_a_place_stays_there_when_a_call_does_not_name_it();
     a_rerequest_never_touches_a_user_s_old_copy_of_a_file_that_is_no_executable();
+#if !defined(_WIN32)
+    a_link_in_the_place_of_a_shim_is_refused_and_left();
+#endif
 #ifdef _WIN32
     a_rerequest_removes_what_a_replace_set_aside_for_a_running_image();
     a_removal_takes_what_a_replace_set_aside_and_leaves_no_shims_folder();
