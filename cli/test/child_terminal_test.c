@@ -142,6 +142,7 @@ int main(void) {
         gives_the_shell_its_prompt_and_goes_on_with(&session, "stop-all");
     }
     puts_the_terminal_back_after(&session, "draw-and-die", 1);
+    puts_the_terminal_back_after(&session, "take-draw-and-die", 1);
     puts_the_terminal_back_after(&session, "draw", 0);
     close_shell(&session);
     return check_summary("cli_child_terminal_test");
