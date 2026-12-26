@@ -1792,7 +1792,7 @@ staging file of the call's own beside the destination, and moves it into place o
 taken, so running out of memory writes nothing; it hashes through download's SHA-256. A server that fails for a moment
 is asked again (`runtime/src/fetch_repeat.h` says when, how often and how long), and `spisor-host install` and `update`
 say so on standard error while they wait. An install, an update and an update check that used up the tries of a server
-with one file ask it once for each further one, and a layer that ends stops the check beside it, its download and its
+with one file ask it once for each further one until it answers again, and a layer that ends stops the check beside it, its download and its
 pauses included. A name that does not resolve is not asked for again, for that is a computer
 without a network. `fetch.get` keeps only what is its own:
 the `file:` urls of `fetch.get`, copied into the same staging file under the same hash check, and hashing a whole

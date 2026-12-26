@@ -20,17 +20,24 @@ static uint64_t server_hash(const char *url) {
     return hash;
 }
 
-int runtime_is_failing_server(const runtime_failing_servers *servers, const char *url) {
+/** Where servers keeps the server of url; RUNTIME_FAILING_SERVERS_KEPT when it does not. */
+static size_t place_of(const runtime_failing_servers *servers, const char *url) {
     uint64_t server = server_hash(url);
-    size_t kept = servers == NULL                                ? 0
-                  : servers->count < RUNTIME_FAILING_SERVERS_KEPT ? servers->count
-                                                                  : RUNTIME_FAILING_SERVERS_KEPT;
-    for (size_t index = 0; index < kept; index++) {
-        if (servers->hashes[index] == server) {
-            return 1;
-        }
+    size_t place = 0;
+    while (place < RUNTIME_FAILING_SERVERS_KEPT && servers->hashes[place] != server) {
+        place++;
     }
-    return 0;
+    return place;
+}
+
+int runtime_is_failing_server(const runtime_failing_servers *servers, const char *url) {
+    return servers != NULL && place_of(servers, url) < RUNTIME_FAILING_SERVERS_KEPT;
+}
+
+void runtime_forget_failing_server(runtime_failing_servers *servers, const char *url) {
+    if (runtime_is_failing_server(servers, url)) {
+        servers->hashes[place_of(servers, url)] = 0;
+    }
 }
 
 void runtime_keep_failing_server(runtime_failing_servers *servers, const char *url) {
