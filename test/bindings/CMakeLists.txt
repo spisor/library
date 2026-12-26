@@ -187,16 +187,19 @@ if(typescript_unavailable STREQUAL "")
 
     # The addon's own project, as weivel/typescript's scripts/native.ts builds it, for the typescript-host a test stages.
     file(GLOB typescript_addon_sources CONFIGURE_DEPENDS ${SPISOR_WEIVEL_TYPESCRIPT_DIR}/addon/*)
+    file(GLOB_RECURSE typescript_addon_headers CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/siblings/standard/include/*.h
+        ${CMAKE_SOURCE_DIR}/siblings/core/include/*.h)
     add_custom_command(OUTPUT ${package}/native/weivel_addon.node
         COMMAND ${CMAKE_COMMAND} -S ${SPISOR_WEIVEL_TYPESCRIPT_DIR}/addon -B ${package}/addon -G ${CMAKE_GENERATOR}
             --no-warn-unused-cli
             -DCMAKE_BUILD_TYPE=Release -DNODE_API_HEADERS_DIR=${package}/node_modules/node-api-headers
             -DWEIVEL_STANDARD_SOURCE_DIR=${CMAKE_SOURCE_DIR}/siblings/standard
             -DWEIVEL_CORE_SOURCE_DIR=${CMAKE_SOURCE_DIR}/siblings/core
+            -DCMAKE_PROJECT_INCLUDE=${PROJECT_SOURCE_DIR}/cmake/header_tracking.cmake
         COMMAND ${CMAKE_COMMAND} --build ${package}/addon --config Release
         COMMAND ${CMAKE_COMMAND} -E make_directory ${package}/native
         COMMAND ${CMAKE_COMMAND} -E copy ${package}/addon/bin/Release/weivel_addon.node ${package}/native
-        DEPENDS ${package}/installed.stamp ${typescript_addon_sources}
+        DEPENDS ${package}/installed.stamp ${typescript_addon_sources} ${typescript_addon_headers}
         COMMENT "Building weivel/typescript's addon into the build tree"
         VERBATIM)
     add_custom_target(spisor_bindings_typescript_addon ALL DEPENDS ${package}/native/weivel_addon.node)

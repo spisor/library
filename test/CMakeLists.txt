@@ -121,7 +121,8 @@ add_test(NAME allocation_check_refuses_a_plain_allocation
 if(CMAKE_GENERATOR MATCHES "^Visual Studio")
     add_test(NAME a_changed_header_is_built_anew_in_the_temporary_folder
         COMMAND ${CMAKE_COMMAND} -DHEADER_TRACKING=${PROJECT_SOURCE_DIR}/cmake/header_tracking.cmake
-            "-DGENERATOR=${CMAKE_GENERATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/header_tracking/header_tracking_test.cmake)
+            "-DGENERATOR=${CMAKE_GENERATOR}" -DOUTSIDE=${CMAKE_CURRENT_BINARY_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/header_tracking/header_tracking_test.cmake)
 endif()
 
 set(spisor_layouts_prefix "^(spisor|runtime)_")
