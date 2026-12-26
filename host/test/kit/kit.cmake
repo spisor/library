@@ -57,7 +57,6 @@ add_custom_target(plain_http_runtime_bundle
     VERBATIM)
 add_dependencies(plain_http_runtime_bundle stage_bundle runtime_plain_http spisor_host_test)
 
-find_package(Threads REQUIRED)
 set(fixture_language_hosts $<TARGET_FILE_DIR:spisor_host_test>/fixture-languages)
 add_custom_target(spisor_fixture_languages)
 set_property(GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS "${fixture_language_hosts}")
@@ -66,6 +65,7 @@ set_property(GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS "${fixture_language_h
 # offering that language's contract in place of C's. Its libraries stand beside it, since stage-bundle copies an entry and
 # its files from one folder.
 function(spisor_add_fixture_languages)
+    find_package(Threads REQUIRED)
     get_property(hosts GLOBAL PROPERTY SPISOR_FIXTURE_LANGUAGE_HOSTS)
     get_target_property(sources weivel-host SOURCES)
     get_target_property(directory weivel-host SOURCE_DIR)
