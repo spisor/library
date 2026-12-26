@@ -438,7 +438,9 @@ refused for it names the folder of the plugins' logs. A layer that is stuck cann
 launch that fails, is interrupted or closes ends what is still starting once no other window is in the session, with its
 record and socket, and the next launch ends what a launcher killed hard left. Neither counts as an end. A layer nobody
 holds has its holders name nobody and then ends its plugins; where the window closes meanwhile, it waits up to 10 seconds
-for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody. A
+for that and ends only what still runs then, so a plugin can save what it holds. An ordinary close waits for nobody:
+a layer that begins to leave after it and has not left within 10 seconds ends its own process, with a line in the
+loader's log that names the plugin. A
 window opened right after the last one closed takes up to 5 seconds more, until the front door that still runs has left,
 and as long as a plugin of that session takes to end, at most 10 seconds.
 
@@ -446,14 +448,14 @@ and as long as a plugin of that session takes to end, at most 10 seconds.
 it forms or joins the session as launch does, holds it for a process it did not start, and looks after it as launch does
 until that process or its own standard input ends, then closes it, also while it still opens. A layer that is leaving by
 then is given its 10 seconds first, and ended when it hangs; one that begins to leave only once the last holder let go
-is waited for by nobody, as with launch. Only a signal cuts the wait short, as Ctrl+C does for launch, and leaves such a
-layer to itself. It writes the line `ready` once the session is open, then `changed` each time a layer serves that did
-not, looking every second. A provider that is slow or hangs costs it what it costs a launch: it says ready without that
-one. Nobody has to read what it writes. An input that is already over when it starts is refused. The entry of a loader
-whose front door runs inside its application starts one for each such process, keeping the other end of its input, so a
-killed application ends it too; when it is killed as well, the layers end once they find no holder alive, each known by
-its process id and when it started. Several may hold for one application: what one lets go of as it closes, another
-holds again a second later.
+is waited for by nobody, as with launch, and ends itself when it hangs. Only a signal cuts the wait short, as Ctrl+C
+does for launch, and leaves such a layer to itself. It writes the line `ready` once the session is open, then `changed`
+each time a layer serves that did not, looking every second. A provider that is slow or hangs costs it what it costs a
+launch: it says ready without that one. Nobody has to read what it writes. An input that is already over when it starts
+is refused. The entry of a loader whose front door runs inside its application starts one for each such process, keeping
+the other end of its input, so a killed application ends it too; when it is killed as well, the layers end once they
+find no holder alive, each known by its process id and when it started. Several may hold for one application: what one
+lets go of as it closes, another holds again a second later.
 
 While the application runs, a thread of launch looks at the session every second (`host/src/session_repair.h`), one of
 a front door alone too, and closing the application ends whatever it is at. A layer that ended is started again
@@ -625,8 +627,13 @@ SERVE run's alone, since an ACTION run never ticks (rev 224), and acts only thro
 it stamps the run record and runs `processes.prune`, every 5 seconds, and `updates.check` with the versions
 `cache.locate` could not run as damaged, every hour in the layer holding the front door alone, the first tick taking
 both, and answers the earlier due time as its next tick. A prune that finds no holder alive or another live process
-recorded as the loader's host and running, or six failed turns in a row, ends the run; a recorded host whose process is dead counts
-as none, so a host that crashed or ended never ends the next one. Each failed turn, a refused check and each version a
+recorded as the loader's host and running, or six failed turns in a row, ends the run; a recorded host whose process is
+dead counts as none, so a host that crashed or ended never ends the next one.
+A SERVE run that ended, by itself or as a call of it failed, has 10 seconds until its `stop`: a thread of the library's
+own then ends the process, whatever a plugin holds the program in, with a warning in the loader's own log that names the
+plugin that has not left, and takes the run's records with it as `stop` would (`runtime/src/host_run_leaving.h`). An
+in-process run never ends its application.
+Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request
 or its holders' word and for an action that answered, 1 for an action that threw or never ran and for a run a call of
@@ -638,7 +645,8 @@ the user (`runtime/src/host_front_door.h`). A setting an access entry names as a
 65535 and nothing else.
 
 `standard_host_test` holds each argument form and refusal of a start, `host_progress_test` the ready record, the
-timers, an in-process run beside another host, a dead recorded host, the exit codes and every call out of its order,
+timers, an in-process run beside another host, a dead recorded host, the exit codes,
+the time an ended run has to leave and every call out of its order,
 `host_tick_threads_test` a plugin's `config.get` through its scope while another thread's tick waits on a stalled
 catalog source, and `out_of_memory_host_test` fails every allocation of a start and its stop, and of the calls between
 them.

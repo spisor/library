@@ -47,6 +47,8 @@ typedef int socket_handle;
 /** How long a window whose layer died may take to be answered again, and a session to end once unheld. */
 #define REPAIR_MILLISECONDS 15000
 #define END_MILLISECONDS (3 * 5000 + STOP_ALLOWANCE)
+/** The 10 seconds a layer that leaves has until it ends itself, and what that takes on a busy machine. */
+#define UNWATCHED_MILLISECONDS 15000
 
 /** One launch of the loader and the tag of its application. */
 typedef struct window {
@@ -329,6 +331,48 @@ static inline int begins_to_leave(const host_world *world, const char *activatio
         runtime_pause_milliseconds(5);
     }
     return is_written_beside(world, activations, plugin, "leaving");
+}
+
+/** Whether a log of the loader of any day holds text. */
+static inline int is_logged(const host_world *world, const char *text) {
+    char *logs = runtime_joined(world->base.user, "homes/" APPLICATION_ID "/logs");
+    spisor_directory_listing days = {NULL, 0};
+    int found = 0;
+    CHECK(spisor_list_directory(logs, &days) == SPISOR_OK);
+    for (size_t day = 0; day < days.count; day++) {
+        char *folder = runtime_joined(logs, days.entries[day].name);
+        spisor_directory_listing files = {NULL, 0};
+        CHECK(spisor_list_directory(folder, &files) == SPISOR_OK);
+        for (size_t index = 0; index < files.count; index++) {
+            char *path = runtime_joined(folder, files.entries[index].name);
+            char *log = read_text_file(path);
+            found = found || (log != NULL && strstr(log, text) != NULL);
+            spisor_memory_release(log);
+            spisor_memory_release(path);
+        }
+        spisor_free_directory_listing(&files);
+        spisor_memory_release(folder);
+    }
+    spisor_free_directory_listing(&days);
+    spisor_memory_release(logs);
+    return found;
+}
+
+/**
+ * The provider of a session nobody holds any more is gone within its 10 seconds, by itself with its state saved, or as
+ * it ended itself because its plugin hung, which only its log tells.
+ */
+static inline void expect_left_unwatched(const host_world *world, const char *activations, long provider, int saves) {
+    CHECK(begins_to_leave(world, activations, PROVIDER));
+    double since = runtime_now_milliseconds();
+    CHECK(gone_within(provider, UNWATCHED_MILLISECONDS));
+    printf("%s: the provider was waited for %.0f ms after it began to leave\n", activations,
+           runtime_now_milliseconds() - since);
+    CHECK(has_saved_beside(world, activations, PROVIDER) == saves);
+    CHECK(!is_there(world, PROVIDER_IDENTITY, ".ready.json"));
+    CHECK(is_logged(world, PROVIDER_IDENTITY " did not end within 10 seconds, so its process is ended: " PROVIDER
+                           " has not left") == !saves);
+    stop_if_alive(provider);
 }
 
 /** Waits until the front door answers from a provider again, answering how long it took, or -1. */

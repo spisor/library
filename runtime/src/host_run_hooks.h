@@ -3,8 +3,8 @@
 
 /**
  * @file
- * Test hooks of a run's update check, defined only when RUNTIME_HOST_RUN_TEST_HOOKS is set, which only the
- * runtime_standard_host_test_hooks objects do.
+ * Test hooks of a run's update check and of its time to leave, defined only when RUNTIME_HOST_RUN_TEST_HOOKS is set,
+ * which only the runtime_standard_host_test_hooks objects do.
  */
 
 /**
@@ -15,5 +15,11 @@ void runtime_host_run_await_checks(int awaited);
 
 /** Has no thread start for an update check from now on, or one again. */
 void runtime_host_run_refuse_check_threads(int refused);
+
+/**
+ * Has a run that ended call end once milliseconds passed and it has not left, in place of ending its process after 10
+ * seconds.
+ */
+void runtime_host_run_leaves_within(double milliseconds, void (*end)(void));
 
 #endif
