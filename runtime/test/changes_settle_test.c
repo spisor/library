@@ -573,6 +573,13 @@ static void what_the_user_made_of_a_rewritten_file_is_kept_beside_it(void) {
     finish_scratch(&place);
 }
 
+static cJSON *entry_with_executable(const scratch *place, const char *content, int executable) {
+    cJSON *entry = cJSON_CreateArray();
+    add_file(entry, place->root, "hook.sh", content);
+    cJSON_AddBoolToObject(entry->child, "executable", executable);
+    return entry;
+}
+
 #if !defined(_WIN32)
 static void expect_rights(const scratch *place, const char *relative, unsigned rights) {
     char path[2048];
@@ -581,40 +588,33 @@ static void expect_rights(const scratch *place, const char *relative, unsigned r
     CHECK(stat(path, &status) == 0 && (status.st_mode & 07777) == rights);
 }
 
-static cJSON *entry_with_hook(const scratch *place, const char *content, int executable) {
-    cJSON *entry = cJSON_CreateArray();
-    add_file(entry, place->root, "hook.sh", content);
-    cJSON_AddBoolToObject(entry->child, "executable", executable);
-    return entry;
-}
-
 static void a_file_keeps_its_rights_and_gets_those_asked_for(void) {
     scratch place;
     char hook[2048];
     start_scratch(&place, "rights");
     path_below(place.root, "hook.sh", hook);
-    settle_whole(&place, entry_with_hook(&place, "one", 1));
+    settle_whole(&place, entry_with_executable(&place, "one", 1));
     CHECK(chmod(hook, 0750) == 0);
-    expect_all_undone(&place, entry_with_hook(&place, "two", 0));
+    expect_all_undone(&place, entry_with_executable(&place, "two", 0));
     expect_rights(&place, "hook.sh", 0750);
-    settle_whole(&place, entry_with_hook(&place, "two", 1));
+    settle_whole(&place, entry_with_executable(&place, "two", 1));
     expect_rights(&place, "hook.sh", 0750);
-    settle_whole(&place, entry_with_hook(&place, "two", 0));
+    settle_whole(&place, entry_with_executable(&place, "two", 0));
     expect_rights(&place, "hook.sh", 0640);
     CHECK(chmod(hook, 0711) == 0);
-    settle_whole(&place, entry_with_hook(&place, "again", 0));
+    settle_whole(&place, entry_with_executable(&place, "again", 0));
     expect_rights(&place, "hook.sh", 0711);
     write_text(hook, "mine alone");
-    settle_whole(&place, entry_with_hook(&place, "again", 1));
+    settle_whole(&place, entry_with_executable(&place, "again", 1));
     CHECK(file_is(place.root, "hook.sh", "mine alone"));
     CHECK(remove(hook) == 0);
-    settle_whole(&place, entry_with_hook(&place, "two", 0));
+    settle_whole(&place, entry_with_executable(&place, "two", 0));
     CHECK(chmod(hook, 0640) == 0);
-    settle_whole(&place, entry_with_hook(&place, "two", 1));
+    settle_whole(&place, entry_with_executable(&place, "two", 1));
     expect_rights(&place, "hook.sh", 0750);
     write_text(hook, "mine");
     CHECK(chmod(hook, 0600) == 0);
-    changes_result settled = settle(&place, entry_with_hook(&place, "three", 1));
+    changes_result settled = settle(&place, entry_with_executable(&place, "three", 1));
     expect_left(&settled, "hook.sh.yours");
     cJSON_Delete(settled.tree);
     expect_rights(&place, "hook.sh.yours", 0600);
@@ -647,6 +647,21 @@ static void a_setting_of_its_own_in_the_root_is_taken_back_with_its_file(void) {
     settle_whole(&place, entry);
     settle_whole(&place, entry_of(&place, "later", 0));
     CHECK(!is_there(place.root, "one"));
+    finish_scratch(&place);
+}
+
+static void another_right_to_run_a_file_leaves_what_the_user_wrote_into_it(void) {
+    scratch place;
+    char hook[2048];
+    start_scratch(&place, "right-alone");
+    path_below(place.root, "hook.sh", hook);
+    settle_whole(&place, entry_with_executable(&place, "the host's", 0));
+    write_text(hook, "my own words");
+    settle_whole(&place, entry_with_executable(&place, "the host's", 1));
+    CHECK(file_is(place.root, "hook.sh", "my own words"));
+    changes_result settled = settle(&place, entry_with_executable(&place, "of the next", 0));
+    expect_left(&settled, "hook.sh.yours");
+    cJSON_Delete(settled.tree);
     finish_scratch(&place);
 }
 
@@ -971,6 +986,7 @@ int main(void) {
 #endif
     two_wishes_for_one_path_are_refused_at_the_start();
     a_setting_of_its_own_in_the_root_is_taken_back_with_its_file();
+    another_right_to_run_a_file_leaves_what_the_user_wrote_into_it();
     what_the_user_put_beside_a_setting_stays_and_its_folder_is_named();
     what_the_entry_no_longer_has_is_taken_back();
     what_the_user_changed_stays_and_is_named_until_it_is_gone();

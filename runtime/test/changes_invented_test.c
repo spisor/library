@@ -349,6 +349,8 @@ static void want(world *in, cJSON *entry, const pool_place *place, place_kind ki
     snprintf(text, sizeof text, HOST_WORD "%u", below(in, 3));
     if (kind == WHOLE_FILE) {
         add_file(entry, folder, place->relative, text);
+        cJSON_AddBoolToObject(cJSON_GetArrayItem(entry, cJSON_GetArraySize(entry) - 1), "executable",
+                              below(in, 2) == 0);
     } else if (kind == FOLDER) {
         add_folder(entry, folder, place->relative);
     } else if (kind == LINES) {
@@ -841,6 +843,13 @@ static void run_world(const char *program, unsigned seed) {
     spisor_memory_release(spisor_text_finish(&in.story));
 }
 
+/** Settles entry, which takes the place of a value of the user's and so has it to name. */
+static void settle_naming(const scratch *place, cJSON *entry) {
+    changes_result settled = settle(place, entry);
+    CHECK(settled.status == SPISOR_OK && cJSON_GetArraySize(settled.tree) <= 1);
+    cJSON_Delete(settled.tree);
+}
+
 /** Sets a member the user had, has a stopped process take it back, and wants it again; whether that one was stopped. */
 static int is_set_again_after(const char *program, unsigned attempt) {
     world in;
@@ -853,9 +862,9 @@ static int is_set_again_after(const char *program, unsigned attempt) {
     cJSON *entry = cJSON_CreateArray();
     cJSON *none = cJSON_CreateArray();
     add_setting(entry, in.place.root, "conf.json", "editor");
-    settle_whole(&in.place, cJSON_Duplicate(entry, 1));
+    settle_naming(&in.place, cJSON_Duplicate(entry, 1));
     int code = settle_until(&in, none, attempt);
-    settle_whole(&in.place, entry);
+    settle_naming(&in.place, entry);
     CHECK(file_is(in.place.root, "conf.json", "{\"editor\":\"quill\"}"));
     cJSON_Delete(none);
     finish_scratch(&in.place);

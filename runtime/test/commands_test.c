@@ -1091,7 +1091,11 @@ static void a_shim_file_without_the_format_line_is_refused_by_the_launcher(void)
     shim_file(&place, "cc", program, sizeof program);
     CHECK(run_program(program, caller_arguments, CALLER_ARGUMENT_COUNT) == 127);
     CHECK(runtime_probe_entry(output) == RUNTIME_ENTRY_MISSING);
-    CHECK(reverse_host(&place, "alpha"));
+    changes_result removed = changes_reverse_call(place.state, "alpha");
+    const cJSON *drifted = cJSON_GetObjectItemCaseSensitive(removed.tree, "drifted");
+    CHECK(removed.status == SPISOR_OK && cJSON_GetArraySize(drifted) == 2);
+    CHECK(runtime_probe_entry(program) == RUNTIME_ENTRY_MISSING && runtime_probe_entry(shim) == RUNTIME_ENTRY_OTHER);
+    cJSON_Delete(removed.tree);
 }
 #endif
 
