@@ -54,9 +54,11 @@ static cJSON *file_refusal(const char *key, const char *id, const char *version,
 }
 
 static int store_one(const runtime_cache_placement *placement, const char *id, const char *version,
-                     download_cancel *stop, install_record *record, cJSON **refusal) {
+                     download_cancel *stop, runtime_failing_servers *servers, install_record *record,
+                     cJSON **refusal) {
     cJSON *stored = NULL;
-    runtime_cache_stored outcome = runtime_cache_store_file(placement->reference, placement->destination, stop, &stored);
+    runtime_cache_stored outcome =
+        runtime_cache_store_file(placement->reference, placement->destination, stop, servers, &stored);
     if (outcome == RUNTIME_CACHE_REFUSED) {
         *refusal = file_refusal(placement->key, id, version, stored);
         return 0;
@@ -329,13 +331,14 @@ static void take_back_stopped(const runtime_cache_installation *installation) {
     }
 }
 
-static int store_planned(runtime_cache_installation *installation, download_cancel *stop, cJSON **refusal) {
+static int store_planned(runtime_cache_installation *installation, download_cancel *stop,
+                         runtime_failing_servers *servers, cJSON **refusal) {
     install_record *record = &installation->record;
     *record = (install_record){cJSON_CreateArray(), cJSON_CreateArray(), cJSON_CreateObject(), cJSON_CreateObject()};
     int stored = record->fetched != NULL && record->cached != NULL && record->hashes != NULL && record->sizes != NULL;
     for (size_t index = 0; stored && index < installation->plan.count; index++) {
         stored = store_one(&installation->plan.placements[index], installation->id, installation->version, stop,
-                           record, refusal);
+                           servers, record, refusal);
     }
     installation->answer =
         stored ? answer_of(&installation->plan, installation->id, installation->version, record) : NULL;
@@ -344,7 +347,8 @@ static int store_planned(runtime_cache_installation *installation, download_canc
 
 runtime_cache_installation *runtime_cache_store_version(const char *cache, const char *id, const cJSON *item,
                                                         const char *version, const char *platform,
-                                                        download_cancel *stop, cJSON **refusal) {
+                                                        download_cancel *stop, runtime_failing_servers *servers,
+                                                        cJSON **refusal) {
     runtime_cache_installation *installation = spisor_memory_allocate_zeroed(1, sizeof *installation);
     if (installation == NULL) {
         return NULL;
@@ -358,7 +362,7 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
         return NULL;
     }
     int is_stored = is_plan_as_installed(&installation->plan, id, version, refusal) &&
-                    store_planned(installation, stop, refusal);
+                    store_planned(installation, stop, servers, refusal);
     if (!is_stored && runtime_is_stopped(stop)) {
         take_back_stopped(installation);
     }
@@ -403,7 +407,9 @@ cJSON *runtime_cache_finish_installation(runtime_cache_installation *installatio
 }
 
 cJSON *runtime_cache_install_version(const char *cache, const char *id, const cJSON *item, const char *version,
-                                     const char *platform, download_cancel *stop, cJSON **refusal) {
-    return runtime_cache_finish_installation(
-        runtime_cache_store_version(cache, id, item, version, platform, stop, refusal), refusal);
+                                     const char *platform, download_cancel *stop, runtime_failing_servers *servers,
+                                     cJSON **refusal) {
+    runtime_cache_installation *installation =
+        runtime_cache_store_version(cache, id, item, version, platform, stop, servers, refusal);
+    return runtime_cache_finish_installation(installation, refusal);
 }

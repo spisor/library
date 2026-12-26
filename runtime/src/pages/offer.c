@@ -269,8 +269,9 @@ static cJSON *offer_of_stored(const char *cache, const char *plugin, const char 
 static cJSON *fetch_offer(const offer_work *work, const cJSON *item, const char *version, const char *hold,
                           cJSON **refusal) {
     const char *cache = runtime_json_text(work->place->places, "cache");
-    runtime_cache_installation *installation = runtime_cache_store_version(cache, work->plugin, item, version,
-                                                                           runtime_platform_key(), work->stop, refusal);
+    runtime_failing_servers servers = {0};
+    runtime_cache_installation *installation = runtime_cache_store_version(
+        cache, work->plugin, item, version, runtime_platform_key(), work->stop, &servers, refusal);
     if (installation == NULL) {
         return NULL;
     }

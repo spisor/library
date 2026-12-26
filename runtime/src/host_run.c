@@ -487,15 +487,16 @@ runtime_host_run *runtime_host_run_start(const char *const *arguments, size_t ar
     return run;
 }
 
-/** @implNote The check reads every installed file, and a run waiting for that would outlast its last window by it. */
+/**
+ * @implNote The check reads every installed file and waits for servers, and a run waiting for that would outlast its last
+ * window by it.
+ */
 static void end_update_check(runtime_update_check *check) {
-    if (!check->started) {
-        return;
+    if (check->started) {
+        download_cancel_stop(check->stop);
+        runtime_thread_join(&check->thread);
     }
-    spisor_mutex_lock(&check->lock);
-    check->ending = 1;
-    spisor_mutex_unlock(&check->lock);
-    runtime_thread_join(&check->thread);
+    download_cancel_release(check->stop);
 }
 
 /** @implNote The record goes before the check is waited for: a launch waits for a run that leaves until it is gone. */

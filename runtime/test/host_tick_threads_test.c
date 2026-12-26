@@ -14,10 +14,12 @@
  * @file
  * What goes on while an update check waits: the ticks of `weivel.host`, which begin it and say that the run lives, and a
  * plugin's `config.get` through its scope. The check asks an https catalog source the loopback fixture answers only
- * after STALL_MILLISECONDS, so it waits on I/O as a real one does.
+ * after STALL_MILLISECONDS, so it waits on I/O as a real one does, or fails, so that the check waits to ask again.
  */
 
 #define STALL_MILLISECONDS 1500
+/** Less than the first of the pauses before a source that failed is asked again. */
+#define LEAVING_MILLISECONDS 800
 #define NOW 1700000000000LL
 #define TURN 5000LL
 #define SOURCE "https://catalog.test"
@@ -97,22 +99,22 @@ static void ticks_and_reads_beside_the_check(const weivel_standard_config *confi
     CHECK(reads > 0 && failed_reads == 0 && slowest < STALL_MILLISECONDS / 4);
 }
 
-static void a_check_that_waits_holds_nothing_up(void) {
+/** A run whose check asks the source as answer answers it, but for its path and its body, and which then leaves. */
+static void run_beside_a_check(const char *label, http_route route, int is_body_served) {
     const char *arguments[2] = {LAYER_LANGUAGE, LOADER};
     const weivel_standard_scopes *scopes = runtime_standard_scope_definition_of();
     weivel_standard_scope scope = WEIVEL_INIT(weivel_standard_scope);
-    http_route route = {"/index.json", 200, NULL, NULL, 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, STALL_MILLISECONDS, 0};
     char target[64];
     char *body;
     char *seen;
     started_run run;
     http_fixture *fixture;
-    start_held_host_world("tick-threads");
+    start_held_host_world(label);
     install_plugin("a", VIEWER_MANIFEST);
     read_the_stalled_source();
     body = index_text();
-    route.body = body;
-    route.body_length = body == NULL ? 0 : strlen(body);
+    route.body = is_body_served ? body : "";
+    route.body_length = strlen(route.body);
     fixture = http_fixture_start(&route, 1);
     snprintf(target, sizeof target, "http://127.0.0.1:%u", (unsigned)http_fixture_port(fixture));
     runtime_catalog_redirect_requests(SOURCE, target);
@@ -129,7 +131,9 @@ static void a_check_that_waits_holds_nothing_up(void) {
     }
     release_run(&run);
     if (run.status == WEIVEL_STATUS_OK) {
+        double leaving = runtime_now_milliseconds();
         stop_expecting(0, "a serve run whose check waited");
+        CHECK(runtime_now_milliseconds() - leaving < LEAVING_MILLISECONDS);
     }
     seen = http_fixture_stop(fixture);
     CHECK(seen != NULL && strstr(seen, "GET /index.json") != NULL);
@@ -140,8 +144,19 @@ static void a_check_that_waits_holds_nothing_up(void) {
     finish_base();
 }
 
+static void a_check_that_waits_holds_nothing_up(void) {
+    const http_route stalled = {"/index.json", 200, NULL, NULL, 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, STALL_MILLISECONDS, 0};
+    run_beside_a_check("tick-threads", stalled, 1);
+}
+
+static void a_run_leaves_while_its_check_waits_to_ask_a_failing_server_again(void) {
+    const http_route failing = {"/index.json", 503, NULL, NULL, 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0};
+    run_beside_a_check("tick-failing", failing, 0);
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
+    a_run_leaves_while_its_check_waits_to_ask_a_failing_server_again();
     a_check_that_waits_holds_nothing_up();
     return check_summary("host_tick_threads_test");
 }

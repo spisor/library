@@ -36,6 +36,7 @@
 /** One install of plugins for a host: the run every step shares and what the host's layers stand on. */
 typedef struct plugins_install {
     runtime_install_run run;
+    runtime_failing_servers servers;
     runtime_loader_layers layers;
     const char *host_id;
     const cJSON *plugins;
@@ -422,6 +423,7 @@ cJSON *runtime_install_plugins(const runtime_install_plugins_request *request, c
                                    "<value>}, \"host\": \"<host id>\", \"plugins\": [<plugin id>]}");
         return NULL;
     }
+    install.run.servers = &install.servers;
     install.run.report = runtime_install_new_report();
     int done = install.run.report != NULL && read_layers(&install, refusal) &&
                runtime_start_draft(&install.run, refusal) && install_all(&install, refusal);
