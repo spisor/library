@@ -527,7 +527,7 @@ user shows the lines its own screen drew over.
 
 On Windows an application npm installed is a batch file, `<name>.cmd`, and the command shell that runs one cuts a
 command at a line break and takes 8,191 characters. Launch therefore starts the program such a shim names itself
-(`host/src/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
+(`cli/npm_shim.h`), with the interpreter beside the shim or on the PATH, when the file is word for word what npm
 writes, the program is an `.exe` or `.com` and the interpreter is not `cmd`. Any other batch file still runs in the
 command shell, and an argument holding a line break or one of `" % ! & | < > ^` is refused with its reason: a batch file
 that starts another one, calls it or sets a variable to its arguments has them read once more than they can be escaped
