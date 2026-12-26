@@ -6,28 +6,25 @@
 #include "pause.h"
 #include "run_records.h"
 
-static void runs_the_application_with_its_arguments_answers_its_exit_code_and_the_background_host_stops(void) {
+static void runs_the_application_with_its_arguments_answers_its_exit_code_and_its_layer_stops(void) {
     host_world world;
-    install_launch_world(&world, "launch", "exit-code", 0);
+    install_launch_world(&world, "launch", "exit-code");
     program launcher;
     const char *passed[] = {"only", "7", "--keep", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "only");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     expect_json(cJSON_GetObjectItemCaseSensitive(started, "argv"), "[\"only\",\"7\",\"--keep\"]", "arguments");
-    expect_holders(&world, BACKGROUND_ID, launcher.child.pid, started_pid(started), "held by launcher and application");
-    CHECK(runtime_process_is_alive((double)background));
+    expect_holders(&world, LOADER_ID, launcher.child.pid, started_pid(started), "held by launcher and application");
+    CHECK(runtime_process_is_alive((double)layer));
     cJSON *references = references_of(&world, LOADER_ID);
     check_text(text_at(cJSON_GetObjectItemCaseSensitive(references, "run"), LOADER_ID), "1.0.0", "run recorded");
-    cJSON *session = holders_of(&world, LOADER_ID);
-    CHECK(session == NULL);
     release_application(&world, "only");
     CHECK(program_finish(&launcher, 30000) == 7);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(!exists_in(world.base.state, "processes/" BACKGROUND_ID ".json"));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(!exists_in(world.base.state, "processes/" LOADER_ID ".json"));
+    stop_if_alive(layer);
     stop_if_alive(started_pid(started));
-    cJSON_Delete(session);
     cJSON_Delete(references);
     cJSON_Delete(started);
     program_free(&launcher);
@@ -36,44 +33,44 @@ static void runs_the_application_with_its_arguments_answers_its_exit_code_and_th
 
 static void hands_the_application_every_argument_after_the_loader_id_a_leading_dash_dash_included(void) {
     host_world world;
-    install_launch_world(&world, "launch", "dash-dash", 0);
+    install_launch_world(&world, "launch", "dash-dash");
     program launcher;
     const char *passed[] = {"--", "0", "x", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "--");
     expect_json(cJSON_GetObjectItemCaseSensitive(started, "argv"), "[\"--\",\"0\",\"x\"]", "dash dash");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "--");
     CHECK(program_finish(&launcher, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
 }
 
-static void shares_one_background_process_between_two_launchers(void) {
+static void shares_one_layer_between_two_launchers(void) {
     host_world world;
-    install_launch_world(&world, "launch", "shared", 0);
+    install_launch_world(&world, "launch", "shared");
     program first;
     program second;
     const char *first_arguments[] = {"first", "0", NULL};
     const char *second_arguments[] = {"second", "0", NULL};
     launch(&world, &first, first_arguments, NULL);
     cJSON *first_started = await_application(&world, "first");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     launch(&world, &second, second_arguments, NULL);
     cJSON *second_started = await_application(&world, "second");
-    CHECK(await_holders(&world, BACKGROUND_ID, 4) == background);
+    CHECK(await_holders(&world, LOADER_ID, 4) == layer);
     release_application(&world, "first");
     CHECK(program_finish(&first, 30000) == 0);
     runtime_pause_milliseconds(INTERVAL_MILLISECONDS * 3);
-    CHECK(runtime_process_is_alive((double)background));
-    expect_holders(&world, BACKGROUND_ID, second.child.pid, started_pid(second_started), "kept for the second");
+    CHECK(runtime_process_is_alive((double)layer));
+    expect_holders(&world, LOADER_ID, second.child.pid, started_pid(second_started), "kept for the second");
     release_application(&world, "second");
     CHECK(program_finish(&second, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(second_started);
     cJSON_Delete(first_started);
     program_free(&second);
@@ -81,26 +78,26 @@ static void shares_one_background_process_between_two_launchers(void) {
     finish_world(&world);
 }
 
-static void keeps_the_application_and_its_background_host_after_a_hard_killed_launcher(void) {
+static void keeps_the_application_and_its_layer_after_a_hard_killed_launcher(void) {
     host_world world;
-    install_launch_world(&world, "launch", "hard-kill", 0);
+    install_launch_world(&world, "launch", "hard-kill");
     program launcher;
     const char *passed[] = {"orphaned", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "orphaned");
     long application = started_pid(started);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     kill_child(&launcher.child);
     release_child(&launcher.child);
     runtime_pause_milliseconds(INTERVAL_MILLISECONDS * 3);
     CHECK(runtime_process_is_alive((double)application));
-    CHECK(runtime_process_is_alive((double)background));
-    expect_holders(&world, BACKGROUND_ID, application, 0, "held by the application alone");
+    CHECK(runtime_process_is_alive((double)layer));
+    expect_holders(&world, LOADER_ID, application, 0, "held by the application alone");
     double released_at = runtime_now_milliseconds();
     release_application(&world, "orphaned");
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     CHECK(runtime_now_milliseconds() - released_at < INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE);
-    stop_if_alive(background);
+    stop_if_alive(layer);
     stop_if_alive(application);
     cJSON_Delete(started);
     finish_world(&world);
@@ -108,7 +105,7 @@ static void keeps_the_application_and_its_background_host_after_a_hard_killed_la
 
 static void refuses_an_application_that_is_not_on_the_path_leaving_nothing_held(void) {
     host_world world;
-    install_launch_world(&world, "launch", "absent", 0);
+    install_launch_world(&world, "launch", "absent");
     char *empty = runtime_joined(world.base.root, "empty-path");
     CHECK(spisor_make_directories(empty) == SPISOR_OK);
     program launcher;
@@ -117,7 +114,7 @@ static void refuses_an_application_that_is_not_on_the_path_leaving_nothing_held(
     CHECK(program_finish(&launcher, 30000) == 1);
     expect_contains(launcher.err, APPLICATION_ID " is not on the PATH", "not on the PATH");
     expect_contains(launcher.err, "fix: ", "with a fix");
-    CHECK(!exists_in(world.base.state, "processes/" BACKGROUND_ID ".json"));
+    CHECK(!exists_in(world.base.state, "processes/" LOADER_ID ".json"));
     program_free(&launcher);
     spisor_memory_release(empty);
     finish_world(&world);
@@ -128,18 +125,18 @@ static void run_to_end(host_world *world, const char *tag) {
     const char *passed[] = {tag, "0", NULL};
     launch(world, &launcher, passed, NULL);
     cJSON *started = await_application(world, tag);
-    long background = await_holders(world, BACKGROUND_ID, 2);
+    long layer = await_holders(world, LOADER_ID, 2);
     release_application(world, tag);
     CHECK(program_finish(&launcher, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     program_free(&launcher);
 }
 
 static void runs_and_registers_the_loader_version_in_use(void) {
     host_world world;
-    install_launch_world(&world, "launch", "switch", 0);
+    install_launch_world(&world, "launch", "switch");
     use_second_loader(&world);
     run_to_end(&world, "switching");
     cJSON *switched = references_of(&world, LOADER_ID);
@@ -158,17 +155,17 @@ static void runs_and_registers_the_loader_version_in_use(void) {
 /** spisor-host launch started with no console at all, as a detached spawn starts it: the application gets no console window. */
 static void gives_the_application_no_console_window_when_the_launcher_has_no_console(void) {
     host_world world;
-    install_launch_world(&world, "launch", "no-console", 0);
+    install_launch_world(&world, "launch", "no-console");
     program launcher;
     const char *arguments[] = {"launch", LOADER_ID, "windowless", "0", NULL};
     world_start(&world, &launcher, SPISOR_HOST_PATH, arguments, NULL, 1);
     cJSON *started = await_application(&world, "windowless");
     CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(started, "consoleWindow")));
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     release_application(&world, "windowless");
     CHECK(program_finish(&launcher, 30000) == 0);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -178,17 +175,17 @@ static void gives_the_application_no_console_window_when_the_launcher_has_no_con
 #if !defined(_WIN32)
 static void passes_a_sigterm_on_to_the_application_and_answers_128_plus_its_number(void) {
     host_world world;
-    install_launch_world(&world, "launch", "sigterm", 0);
+    install_launch_world(&world, "launch", "sigterm");
     program launcher;
     const char *passed[] = {"terminated", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "terminated");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
+    long layer = await_holders(&world, LOADER_ID, 2);
     CHECK(launcher.child.pid > 0 && kill((pid_t)launcher.child.pid, SIGTERM) == 0);
     CHECK(program_finish(&launcher, 30000) == 143);
     CHECK(gone_within(started_pid(started), 5000));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
+    CHECK(gone_within(layer, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
+    stop_if_alive(layer);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -197,14 +194,13 @@ static void passes_a_sigterm_on_to_the_application_and_answers_128_plus_its_numb
 
 static void starts_the_loader_s_session_host_on_typescript_host_when_its_settings_enable_plugins(void) {
     host_world world;
-    install_launch_world(&world, "launch", "session", 1);
+    install_launch_world(&world, "launch", "session");
     world.layer_delay = "1000";
     program launcher;
     const char *passed[] = {"session", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "session");
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     expect_holders(&world, LOADER_ID, launcher.child.pid, started_pid(started), "session held");
     char *starts = await_starts_holding(&world, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID);
     expect_contains(starts, "typescript-host", "session host on typescript-host");
@@ -213,9 +209,7 @@ static void starts_the_loader_s_session_host_on_typescript_host_when_its_setting
     release_application(&world, "session");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     spisor_memory_release(starts);
     cJSON_Delete(started);
     program_free(&launcher);
@@ -252,9 +246,7 @@ static void runs_the_application_when_the_loader_cannot_be_registered_again_sayi
     install_base *base = &world.base;
     list_native_spisor_host(base, "1.0.0");
     list_library(base, "runtime", "0.1.0");
-    list_loader(base, LOADER_ID, "1.0.0", application_json(APPLICATION_ID, APPLICATION_ID, "{}"), "[\"fx\"]", 1,
-                "[\"" BACKGROUND_ID "\"]");
-    list_native_background(base, BACKGROUND_ID, 1);
+    list_loader(base, LOADER_ID, "1.0.0", application_json(APPLICATION_ID, APPLICATION_ID, "{}"), "[\"fx\"]", 1, "[]");
     write_catalog(base);
     CHECK(world_install(&world, NULL, NULL) == 0);
     make_shim_unrewritable(&world);
@@ -262,13 +254,10 @@ static void runs_the_application_when_the_loader_cannot_be_registered_again_sayi
     const char *passed[] = {"unregistrable", "6", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "unregistrable");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, "unregistrable");
     CHECK(program_finish(&launcher, 30000) == 6);
     expect_contains(launcher.err, "spisor could not register " LOADER_ID " again: ", "the problem named");
     expect_contains(launcher.err, "fix: ", "with its fix");
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -276,7 +265,7 @@ static void runs_the_application_when_the_loader_cannot_be_registered_again_sayi
 
 static void starts_the_session_host_on_a_javascript_runtime_found_again_when_the_recorded_one_is_gone(void) {
     host_world world;
-    install_launch_world(&world, "launch", "node-gone", 1);
+    install_launch_world(&world, "launch", "node-gone");
     char *recorded = runtime_joined(world.base.root, "node-bin/node" EXECUTABLE_ENDING);
     char *again = runtime_joined(world.base.root, "node-again");
     char *moved = runtime_joined(again, "node" EXECUTABLE_ENDING);
@@ -290,7 +279,6 @@ static void starts_the_session_host_on_a_javascript_runtime_found_again_when_the
     launch(&world, &launcher, passed, path);
     cJSON *started = await_application(&world, "again");
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     char *starts = await_starts_holding(&world, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID);
     expect_contains(starts, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID, "session host started");
     cJSON *record = json_in(world.base.cache, "runtimes/javascript.json");
@@ -298,9 +286,7 @@ static void starts_the_session_host_on_a_javascript_runtime_found_again_when_the
     release_application(&world, "again");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(record);
     spisor_memory_release(starts);
     cJSON_Delete(started);
@@ -313,7 +299,7 @@ static void starts_the_session_host_on_a_javascript_runtime_found_again_when_the
 
 static void starts_the_session_host_on_its_bundle_s_sizes_without_hashing_it(void) {
     host_world world;
-    install_launch_world(&world, "launch", "session-sizes", 1);
+    install_launch_world(&world, "launch", "session-sizes");
     char *script = runtime_joined(world.base.cache, "bundles/typescript-host/1.0.0/host.js");
     write_file(script, "export {}:\n");
     program launcher;
@@ -321,15 +307,12 @@ static void starts_the_session_host_on_its_bundle_s_sizes_without_hashing_it(voi
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "sized");
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     char *starts = await_starts_holding(&world, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID);
     expect_contains(starts, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID, "session host started on sizes");
     release_application(&world, "sized");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     spisor_memory_release(starts);
     cJSON_Delete(started);
     spisor_memory_release(script);
@@ -347,7 +330,7 @@ static void block_runtime_acquisition(const host_world *world) {
 
 static void runs_the_application_without_its_session_host_when_no_javascript_runtime_can_be_found(void) {
     host_world world;
-    install_launch_world(&world, "launch", "no-javascript", 1);
+    install_launch_world(&world, "launch", "no-javascript");
     char *record = runtime_joined(world.base.cache, "runtimes/javascript.json");
     char *node = runtime_joined(world.base.root, "node-bin/node" EXECUTABLE_ENDING);
     CHECK(runtime_remove_file_entry(record) == RUNTIME_ENTRY_DONE);
@@ -357,14 +340,11 @@ static void runs_the_application_without_its_session_host_when_no_javascript_run
     const char *passed[] = {"bare", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "bare");
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, "bare");
     CHECK(program_finish(&launcher, 30000) == 0);
     expect_contains(launcher.err, "could not start the session host of " LOADER_ID, "reported");
     expect_contains(launcher.err, "fix: ", "with its fix");
     CHECK(!exists_in(world.base.state, "processes/" LOADER_ID ".json"));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    stop_if_alive(background);
     cJSON_Delete(started);
     spisor_memory_release(node);
     spisor_memory_release(record);
@@ -389,7 +369,6 @@ static void expect_refused_launch(host_world *world, const char *tag, const char
     expect_contains(launcher.err, expected_fix, "with its fix");
     cJSON *never = application_start(world, tag);
     CHECK(never == NULL);
-    CHECK(!exists_in(world->base.state, "processes/" BACKGROUND_ID ".json"));
     CHECK(!exists_in(world->base.state, "processes/" LOADER_ID ".json"));
     cJSON_Delete(never);
     program_free(&launcher);
@@ -404,15 +383,12 @@ static void starts_the_session_host_for_the_plugins_the_loader_requires(void) {
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "required");
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     char *starts = await_starts_holding(&world, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID);
     expect_contains(starts, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID, "session host started");
     release_application(&world, "required");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     spisor_memory_release(starts);
     cJSON_Delete(started);
     program_free(&launcher);
@@ -478,7 +454,7 @@ static void refuses_a_launch_when_the_session_host_of_a_loader_with_required_plu
 
 static void starts_the_application_with_the_environment_its_session_host_publishes(void) {
     host_world world;
-    install_launch_world(&world, "launch", "published", 1);
+    install_launch_world(&world, "launch", "published");
     world.fixture_ready = "{\"SPISOR_TEST\": \"1\"}";
     world.layer_delay = "500";
     program launcher;
@@ -487,13 +463,10 @@ static void starts_the_application_with_the_environment_its_session_host_publish
     cJSON *started = await_application(&world, "published");
     check_text(text_at(started, "spisorTest"), "1", "published variable seen by the application");
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, "published");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -513,7 +486,7 @@ static void install_session_variable_world(host_world *world, const char *label,
     start_world_at(world, "launch", label);
     install_fake_application(world);
     list_launch_catalog(world, "[]", 1);
-    list_loader(&world->base, LOADER_ID, "2.0.0", application, "[]", 0, "[\"" BACKGROUND_ID "\"]");
+    list_loader(&world->base, LOADER_ID, "2.0.0", application, "[]", 0, "[]");
     list_file(&world->base, catalog_item(&world->base, SESSION_PLUGIN, "plugin", "typescript", "2.0.0"), SESSION_PLUGIN,
               "2.0.0", "plugin.json", manifest, 0);
     write_catalog(&world->base);
@@ -535,13 +508,10 @@ static void expect_session_variable(const char *label, const char *provided, con
     const char *added = text_at(started, "spisorTest");
     CHECK(expected == NULL ? added == NULL : check_text(added, expected, label));
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, label);
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -565,7 +535,7 @@ static void install_unmapped_world(host_world *world, const char *label, const c
     start_world_at(world, "launch", label);
     install_fake_application(world);
     list_launch_catalog(world, "[]", 1);
-    list_loader_requiring(&world->base, LOADER_ID, "2.0.0", application, "[]", 0, "[\"" BACKGROUND_ID "\"]", "[\"" SESSION_PLUGIN "\"]");
+    list_loader_requiring(&world->base, LOADER_ID, "2.0.0", application, "[]", 0, "[]", "[\"" SESSION_PLUGIN "\"]");
     list_file(&world->base, catalog_item(&world->base, SESSION_PLUGIN, "plugin", "typescript", "2.0.0"), SESSION_PLUGIN,
               "2.0.0", "plugin.json",
               "{\"id\": \"" SESSION_PLUGIN "\", \"version\": \"2.0.0\", \"language\": \"typescript\", "
@@ -610,13 +580,10 @@ static void expect_tier_handed(const char *label, const char *login, const char 
     const char *handed = text_at(started, "spisorTest");
     CHECK(expected == NULL ? handed == NULL : check_text(handed, expected, label));
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, label);
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -633,20 +600,17 @@ static void hands_no_name_of_the_front_door_s_while_nothing_is_mapped_and_the_ow
 
 static void starts_the_application_unchanged_when_its_session_host_publishes_nothing(void) {
     host_world world;
-    install_launch_world(&world, "launch", "nothing-published", 1);
+    install_launch_world(&world, "launch", "nothing-published");
     program launcher;
     const char *passed[] = {"unchanged", "0", NULL};
     launch(&world, &launcher, passed, NULL);
     cJSON *started = await_application(&world, "unchanged");
     CHECK(text_at(started, "spisorTest") == NULL);
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, "unchanged");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -663,7 +627,7 @@ static void expect_unheld(const host_world *world, const char *id, const char *l
 
 static void starts_the_application_with_the_environment_of_a_session_host_an_earlier_launch_left_running(void) {
     host_world world;
-    install_launch_world(&world, "launch", "running-host", 1);
+    install_launch_world(&world, "launch", "running-host");
     world.fixture_ready = "{\"SPISOR_TEST\": \"first\"}";
     program first;
     const char *first_arguments[] = {"first", "0", NULL};
@@ -678,14 +642,12 @@ static void starts_the_application_with_the_environment_of_a_session_host_an_ear
     cJSON *second_started = await_application(&world, "second");
     check_text(text_at(second_started, "spisorTest"), "first", "environment the running host published earlier");
     CHECK(await_holders(&world, LOADER_ID, 4) == session);
-    long background = await_holders(&world, BACKGROUND_ID, 4);
     release_application(&world, "first");
     release_application(&world, "second");
     CHECK(program_finish(&first, 30000) == 0);
     CHECK(program_finish(&second, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(second_started);
     cJSON_Delete(first_started);
     program_free(&second);
@@ -695,7 +657,7 @@ static void starts_the_application_with_the_environment_of_a_session_host_an_ear
 
 static void waits_past_a_ready_record_an_earlier_dead_session_host_left(void) {
     host_world world;
-    install_launch_world(&world, "launch", "stale-record", 1);
+    install_launch_world(&world, "launch", "stale-record");
     write_in(world.base.state, "processes/" LOADER_ID ".ready.json", "{\"pid\":999999,\"environment\":{\"SPISOR_TEST\":\"stale\"}}");
     world.fixture_ready = "{\"SPISOR_TEST\": \"fresh\"}";
     world.layer_delay = "1000";
@@ -705,13 +667,10 @@ static void waits_past_a_ready_record_an_earlier_dead_session_host_left(void) {
     cJSON *started = await_application(&world, "stale");
     check_text(text_at(started, "spisorTest"), "fresh", "record of the new host, not the stale one");
     long session = await_holders(&world, LOADER_ID, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     release_application(&world, "stale");
     CHECK(program_finish(&launcher, 30000) == 0);
     CHECK(gone_within(session, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(session);
-    stop_if_alive(background);
     cJSON_Delete(started);
     program_free(&launcher);
     finish_world(&world);
@@ -719,7 +678,7 @@ static void waits_past_a_ready_record_an_earlier_dead_session_host_left(void) {
 
 static void refuses_the_launch_with_the_refusal_its_session_host_publishes(void) {
     host_world world;
-    install_launch_world(&world, "launch", "refused", 1);
+    install_launch_world(&world, "launch", "refused");
     world.fixture_ready = "refuse";
     program launcher;
     const char *passed[] = {"refused", "0", NULL};
@@ -728,7 +687,6 @@ static void refuses_the_launch_with_the_refusal_its_session_host_publishes(void)
     expect_contains(launcher.err, "the fixture session host refused", "published refusal");
     expect_contains(launcher.err, "fix: the fixture fix", "published fix");
     expect_unheld(&world, LOADER_ID, "after a published refusal");
-    expect_unheld(&world, BACKGROUND_ID, "after a published refusal");
     cJSON *never = application_start(&world, "refused");
     CHECK(never == NULL);
     cJSON_Delete(never);
@@ -738,7 +696,7 @@ static void refuses_the_launch_with_the_refusal_its_session_host_publishes(void)
 
 static void refuses_the_launch_when_its_session_host_never_becomes_ready(void) {
     host_world world;
-    install_launch_world(&world, "launch", "never-ready", 1);
+    install_launch_world(&world, "launch", "never-ready");
     world.fixture_ready = "none";
     world.ready_timeout = "300";
     program launcher;
@@ -747,34 +705,8 @@ static void refuses_the_launch_when_its_session_host_never_becomes_ready(void) {
     CHECK(program_finish(&launcher, 30000) == 1);
     expect_contains(launcher.err, "the session host of " LOADER_ID " did not become ready within 0.3 seconds", "timeout");
     expect_unheld(&world, LOADER_ID, "after a timeout");
-    expect_unheld(&world, BACKGROUND_ID, "after a timeout");
     cJSON *never = application_start(&world, "unready");
     CHECK(never == NULL);
-    cJSON_Delete(never);
-    program_free(&launcher);
-    finish_world(&world);
-}
-
-static void refuses_a_background_host_that_records_no_start_before_anything_starts(void) {
-    host_world world;
-    start_world_at(&world, "launch", "no-start");
-    install_fake_application(&world);
-    install_base *base = &world.base;
-    list_native_spisor_host(base, "1.0.0");
-    list_library(base, "runtime", "0.1.0");
-    list_loader(base, LOADER_ID, "1.0.0", application_json(APPLICATION_ID, APPLICATION_ID, "{}"), "[]", 0,
-                "[\"" BACKGROUND_ID "\"]");
-    list_native_background(base, BACKGROUND_ID, 0);
-    write_catalog(base);
-    CHECK(world_install(&world, NULL, NULL) == 0);
-    program launcher;
-    const char *passed[] = {"never", "0", NULL};
-    launch(&world, &launcher, passed, NULL);
-    CHECK(program_finish(&launcher, 30000) == 1);
-    expect_contains(launcher.err, "records no start", "no start");
-    cJSON *never = application_start(&world, "never");
-    CHECK(never == NULL);
-    CHECK(!exists_in(world.base.state, "processes/" BACKGROUND_ID ".json"));
     cJSON_Delete(never);
     program_free(&launcher);
     finish_world(&world);
@@ -828,7 +760,6 @@ static void starts_both_layers_of_a_loader_whose_plugins_span_two_each_under_its
     check_text(text_at(started, "spisorTest"), "front@typescript", "the front door's environment, not the other's");
     long front = await_holders(&world, LOADER_ID, 2);
     long other = await_holders(&world, LOADER_ID "." FIXTURE_LANGUAGE, 2);
-    long background = await_holders(&world, BACKGROUND_ID, 2);
     char *starts = await_starts_holding(&world, RUNTIME_FIXTURE_BINARY " " FIXTURE_LANGUAGE " " LOADER_ID);
     expect_contains(starts, RUNTIME_FIXTURE_BINARY " " FIXTURE_LANGUAGE " " LOADER_ID, "the fixture language's layer");
     expect_contains(starts, RUNTIME_FIXTURE_BINARY " typescript " LOADER_ID, "the typescript layer");
@@ -837,9 +768,7 @@ static void starts_both_layers_of_a_loader_whose_plugins_span_two_each_under_its
     CHECK(gone_within(front, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     CHECK(gone_within(other, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(front);
-    CHECK(gone_within(background, INTERVAL_MILLISECONDS * 2 + STOP_ALLOWANCE));
     stop_if_alive(other);
-    stop_if_alive(background);
     spisor_memory_release(starts);
     cJSON_Delete(started);
     program_free(&launcher);
@@ -890,10 +819,10 @@ static void refuses_the_launch_with_the_front_door_s_refusal_never_starting_the_
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
-    runs_the_application_with_its_arguments_answers_its_exit_code_and_the_background_host_stops();
+    runs_the_application_with_its_arguments_answers_its_exit_code_and_its_layer_stops();
     hands_the_application_every_argument_after_the_loader_id_a_leading_dash_dash_included();
-    shares_one_background_process_between_two_launchers();
-    keeps_the_application_and_its_background_host_after_a_hard_killed_launcher();
+    shares_one_layer_between_two_launchers();
+    keeps_the_application_and_its_layer_after_a_hard_killed_launcher();
     refuses_an_application_that_is_not_on_the_path_leaving_nothing_held();
     runs_and_registers_the_loader_version_in_use();
 #if defined(_WIN32)
@@ -910,7 +839,6 @@ int main(void) {
     waits_past_a_ready_record_an_earlier_dead_session_host_left();
     refuses_the_launch_with_the_refusal_its_session_host_publishes();
     refuses_the_launch_when_its_session_host_never_becomes_ready();
-    refuses_a_background_host_that_records_no_start_before_anything_starts();
     starts_the_session_host_on_a_javascript_runtime_found_again_when_the_recorded_one_is_gone();
     starts_the_session_host_on_its_bundle_s_sizes_without_hashing_it();
     runs_the_application_without_its_session_host_when_no_javascript_runtime_can_be_found();

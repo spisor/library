@@ -48,8 +48,8 @@ static void record_start(const host_context *context, int count, char **argument
 }
 
 /**
- * The layer's language when it runs as `<runtime binary> <language> <loader id>`, as every layer start ends; NULL for a
- * background host, started with its id alone.
+ * The layer's language when it runs as `<runtime binary> <language> <loader id>`, as every layer start ends; NULL
+ * otherwise.
  */
 static const char *layer_language(int count, char **arguments) {
     const char *language = count >= 4 ? arguments[count - 2] : NULL;
@@ -58,8 +58,7 @@ static const char *layer_language(int count, char **arguments) {
 
 /**
  * The identity the fixture publishes and is held under, as a real run's is: the loader's for the layer whose language
- * SPISOR_FIXTURE_FRONT_DOOR names, typescript by default, `<loader>.<language>` for any other layer, and a background
- * host's own id.
+ * SPISOR_FIXTURE_FRONT_DOOR names, typescript by default, and `<loader>.<language>` for any other layer.
  */
 static char *identity_of(const host_context *context, int count, char **arguments) {
     const char *language = layer_language(count, arguments);
@@ -180,11 +179,10 @@ static int run_action(int count, char **arguments, int with_result) {
 }
 
 /**
- * A host's language layer as the tests need one, run as a native background host <host-id>, as a native layer
- * <runtime binary> <language> <loader id>, or as the JS runtime the cache records, <entry> <runtime binary> <language>
- * <loader id>: loops on processes.prune for its identity until it is told to exit. SPISOR_FIXTURE_START_DELAY
- * milliseconds pass before it records its start, as a slow process start would let them. Asked -p for its version, as
- * install asks a node, it answers one.
+ * A host's language layer as the tests need one, run as a native layer <runtime binary> <language> <loader id>, or
+ * as the JS runtime the cache records, <entry> <runtime binary> <language> <loader id>: loops on processes.prune for its
+ * identity until it is told to exit. SPISOR_FIXTURE_START_DELAY milliseconds pass before it records its start, as a slow
+ * process start would let them. Asked -p for its version, as install asks a node, it answers one.
  */
 static int run(int count, char **arguments) {
     if (count >= 2 && strcmp(arguments[1], "-p") == 0) {

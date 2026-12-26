@@ -10,7 +10,7 @@
  * whatever starts next does them, without the network:
  *
  *     {sources: [<source>], enable: [<plugin id>], ownHost: true, javascript?: <the runtime found>,
- *      loaders: [{id, application}], background: [{id, start?}], nativeHosts: [{id}],
+ *      loaders: [{id, application}], nativeHosts: [{id}],
  *      applications: [<the report's row>], approvedCommands?: [<name>]}
  *
  * `ownHost` is spisor-host's own registration and references. The last two are no parts but what the hosts register
@@ -23,15 +23,14 @@
 #define RUNTIME_UNFINISHED "unfinished"
 #define RUNTIME_UNFINISHED_OWN_HOST "ownHost"
 #define RUNTIME_UNFINISHED_LOADERS "loaders"
-#define RUNTIME_UNFINISHED_BACKGROUND "background"
 #define RUNTIME_UNFINISHED_NATIVE_HOSTS "nativeHosts"
 
 /** Takes part out of set, once done; what is then left holding nothing goes with it. */
 void runtime_take_out_part(cJSON *set, const char *part);
 
 /**
- * Takes the rows of done, {loaders, background, nativeHosts}, out of set, which were done for the versions `acted_on`
- * holds. A loader or background host done for another version than set holds by now is put back in instead, since it
+ * Takes the rows of done, {loaders, nativeHosts}, out of set, which were done for the versions `acted_on`
+ * holds. A loader done for another version than set holds by now is put back in instead, since it
  * may have replaced what somebody did for this one; a native host is refused before it can. 0 when memory runs out, set
  * then to be discarded.
  */

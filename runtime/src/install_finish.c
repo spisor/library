@@ -100,7 +100,6 @@ static int names(const cJSON *rows, const char *id) {
 /** Whether the item is in spisor-host's own references: no host that records its own, by a row left or as a program. */
 static int is_own_reference(const finishing *finish, const cJSON *item, int *out_of_memory) {
     return !names(kept(finish, RUNTIME_UNFINISHED_LOADERS), item->string) &&
-           !names(kept(finish, RUNTIME_UNFINISHED_BACKGROUND), item->string) &&
            !runtime_is_native_host_installed(finish->run->cache, item->string, runtime_json_text(item, "version"),
                                              out_of_memory);
 }
@@ -127,7 +126,7 @@ static int register_ecosystem_host(finishing *finish) {
     cJSON *refusal = NULL;
     int registered = versions != NULL &&
                      (version == NULL || runtime_install_register_own_host(run->places, RUNTIME_ECOSYSTEM_HOST_ID,
-                                                                          version, NULL, 1, &refusal)) &&
+                                                                          version, 1, &refusal)) &&
                      runtime_install_replace_run_held(run->state, RUNTIME_ECOSYSTEM_HOST_ID, versions, &refusal);
     cJSON_Delete(versions);
     return registered ? part_done(finish)
@@ -227,7 +226,6 @@ static int finish_each(finishing *finish, const char *name, finish_row step) {
 static cJSON *no_rows(void) {
     cJSON *done = cJSON_CreateObject();
     if (done == NULL || cJSON_AddArrayToObject(done, RUNTIME_UNFINISHED_LOADERS) == NULL ||
-        cJSON_AddArrayToObject(done, RUNTIME_UNFINISHED_BACKGROUND) == NULL ||
         cJSON_AddArrayToObject(done, RUNTIME_UNFINISHED_NATIVE_HOSTS) == NULL) {
         cJSON_Delete(done);
         return NULL;
@@ -244,7 +242,6 @@ int runtime_finish_steps(runtime_install_run *run, const cJSON *unfinished, runt
     finished->is_refused = 0;
     int is_finished = home != NULL && finished->done != NULL && finish_shared(&finish) &&
                       finish_each(&finish, RUNTIME_UNFINISHED_LOADERS, runtime_install_finish_loader) &&
-                      finish_each(&finish, RUNTIME_UNFINISHED_BACKGROUND, runtime_install_finish_background) &&
                       (scope == RUNTIME_FINISH_SHARED_STEPS ||
                        finish_each(&finish, RUNTIME_UNFINISHED_NATIVE_HOSTS, runtime_install_finish_native_host));
     if (!is_finished) {

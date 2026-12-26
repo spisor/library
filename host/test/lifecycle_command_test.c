@@ -22,12 +22,12 @@ static int lists_host(const cJSON *status, const char *id) {
 
 static void reports_every_registered_host_and_what_the_cache_holds(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "status", 0);
+    install_launch_world(&world, "lifecycle", "status");
     program run;
     const char *arguments[] = {"status", NULL};
     CHECK(run_command(&world, &run, arguments) == 0);
     cJSON *status = parsed(run.out);
-    CHECK(lists_host(status, "spisor-host") && lists_host(status, LOADER_ID) && lists_host(status, BACKGROUND_ID));
+    CHECK(lists_host(status, "spisor-host") && lists_host(status, LOADER_ID));
     expect_json(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(status, "installed"),
                                                                                    "bundles"),
                                                  LOADER_ID),
@@ -49,15 +49,14 @@ static void checks_every_host_for_updates_and_updates_an_application_through_its
     const char *choice[] = {"--application", APPLICATION_ID "=fake", NULL};
     CHECK(world_install(&world, choice, NULL) == 0);
     list_loader(&world.base, LOADER_ID, "1.1.0", application_json(APPLICATION_ID, APPLICATION_ID, "{\"fake\": \"fixture-pkg\"}"),
-                "[]", 0, "[\"" BACKGROUND_ID "\"]");
+                "[]", 0, "[]");
     write_catalog(&world.base);
     program run;
     const char *arguments[] = {"update", NULL};
     CHECK(run_command(&world, &run, arguments) == 0);
     cJSON *summary = parsed(run.out);
     const cJSON *checks = cJSON_GetObjectItemCaseSensitive(summary, "checks");
-    CHECK(cJSON_HasObjectItem(checks, "spisor-host") && cJSON_HasObjectItem(checks, LOADER_ID) &&
-          cJSON_HasObjectItem(checks, BACKGROUND_ID));
+    CHECK(cJSON_HasObjectItem(checks, "spisor-host") && cJSON_HasObjectItem(checks, LOADER_ID));
     CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/1.1.0"));
     check_text(text_at(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(summary, "applications"), LOADER_ID),
                        "version"),
@@ -102,7 +101,7 @@ static int run_status_for_a_person(host_world *world, program *run, const char *
 
 static void a_person_gets_tables_of_the_status_and_json_when_asked_for(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "status-person", 0);
+    install_launch_world(&world, "lifecycle", "status-person");
     program run;
     CHECK(run_status_for_a_person(&world, &run, NULL) == 0);
     CHECK(has_line_with(run.out, "Host", "Version", "State"));
@@ -128,7 +127,7 @@ static void a_person_gets_tables_of_the_status_and_json_when_asked_for(void) {
 
 static void a_damaged_item_is_marked_and_refused_in_both_forms(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "status-damaged", 0);
+    install_launch_world(&world, "lifecycle", "status-damaged");
     write_in(world.base.cache, "bundles/" LOADER_ID "/1.0.0/host.json", "damaged");
     program shown;
     CHECK(run_status_for_a_person(&world, &shown, NULL) == 1);
@@ -176,7 +175,7 @@ static cJSON *application_with_command(void) {
 }
 
 static void list_loader_at(host_world *world, const char *version, cJSON *application) {
-    list_loader(&world->base, LOADER_ID, version, application, "[]", 0, "[\"" BACKGROUND_ID "\"]");
+    list_loader(&world->base, LOADER_ID, version, application, "[]", 0, "[]");
     write_catalog(&world->base);
 }
 
@@ -211,7 +210,7 @@ static void an_update_leaves_neither_the_command_nor_the_hook_the_loader_no_long
 
 static void removes_a_host_its_registration_and_its_references_and_sweeps_what_nothing_needs(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "remove", 0);
+    install_launch_world(&world, "lifecycle", "remove");
     program run;
     const char *arguments[] = {"remove", LOADER_ID, NULL};
     CHECK(run_command(&world, &run, arguments) == 0);
@@ -245,7 +244,7 @@ static void strip_marker_sizes(const host_world *world, const char *rest) {
 /** A marker from before sizes were recorded: status reports it as damaged with its fix, and update installs it again. */
 static void reports_a_marker_that_records_no_sizes_and_update_repairs_it(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "no-sizes", 0);
+    install_launch_world(&world, "lifecycle", "no-sizes");
     strip_marker_sizes(&world, "bundles/" LOADER_ID "/1.0.0/.stored.json");
     program status;
     const char *status_arguments[] = {"status", NULL};
@@ -286,7 +285,7 @@ static void break_home_of(const host_world *world, const char *id) {
 /** An update registers every host again, so it is what mends a registration or an install that was stopped. */
 static void mends_a_registration_whose_home_is_none(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "broken-homes", 0);
+    install_launch_world(&world, "lifecycle", "broken-homes");
     break_home_of(&world, LOADER_ID);
     break_home_of(&world, "spisor-host");
     program run;
@@ -316,7 +315,7 @@ static void expect_loader_in_use(const host_world *world, const char *version) {
 
 static void an_update_needs_no_folder_a_release_was_installed_from(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "gone-folder", 0);
+    install_launch_world(&world, "lifecycle", "gone-folder");
     delete_catalog_of(&world);
     program run;
     const char *arguments[] = {"update", NULL};
@@ -341,7 +340,7 @@ static void list_release_in(host_world *world, const char *folder, const char *v
 
 static void an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "older-folder", 0);
+    install_launch_world(&world, "lifecycle", "older-folder");
     list_release_in(&world, "newer", "1.1.0");
     CHECK(world_install(&world, NULL, world.bin) == 0);
     expect_loader_in_use(&world, "1.1.0");
@@ -356,7 +355,7 @@ static void an_update_does_not_go_back_to_an_older_release_whose_folder_still_st
 
 /** Installs the loader at 1.0.0 from one folder and at 1.1.0 from another, both recorded and both still there. */
 static void install_two_releases(host_world *world, const char *label) {
-    install_launch_world(world, "lifecycle", label, 0);
+    install_launch_world(world, "lifecycle", label);
     list_release_in(world, "newer", "1.1.0");
     CHECK(world_install(world, NULL, world->bin) == 0);
     expect_loader_in_use(world, "1.1.0");
@@ -454,15 +453,15 @@ static void an_update_switches_nothing_while_a_recorded_source_yields_nothing(vo
 
 static void an_update_names_the_way_out_when_the_only_recorded_source_yields_nothing(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "only-never-kept", 0);
-    CHECK(world_install(&world, NULL, world.bin) == 0);
+    install_launch_world(&world, "lifecycle", "only-never-kept");
+    CHECK(world_install(&world, NULL, NULL) == 0);
     expect_way_out_named(&world, "1.0.0", "no catalog source yields a catalog, so nothing can be installed: ");
     finish_world(&world);
 }
 
 static void an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "gone-and-missing", 0);
+    install_launch_world(&world, "lifecycle", "gone-and-missing");
     char *stored = runtime_joined(world.base.cache, "bundles/" LOADER_ID "/1.0.0");
     CHECK(runtime_remove_tree(stored) == SPISOR_OK);
     spisor_memory_release(stored);
@@ -496,7 +495,7 @@ static void expect_nothing_written_since(written_tree *before) {
 
 static void an_install_from_a_folder_that_is_gone_writes_nothing(void) {
     host_world world;
-    install_launch_world(&world, "lifecycle", "install-from-gone", 0);
+    install_launch_world(&world, "lifecycle", "install-from-gone");
     char *index = index_path_of(&world.base);
     delete_catalog_of(&world);
     list_release_in(&world, "newer", "1.1.0");
