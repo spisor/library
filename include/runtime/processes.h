@@ -225,7 +225,9 @@ typedef struct runtime_processes_reach_answer {
  * trimmed, or a sentence naming the exit code when it wrote nothing, on Windows also in hex for a code at or above
  * 0x80000000; and `cancelled`, 1 when the argument's cancel stopped the run, its exit code then the stop's,
  * ERROR_CANCELLED on Windows and 128 + SIGKILL elsewhere, its result NULL and its failure saying it was cancelled, else
- * 0. First shape ends at `storage`.
+ * 0. `kept` says what of a change the run made in its plugin's settings, for itself alone or before it failed, could not be
+ * taken back, why, and what the user can do, NULL for nothing: the plugin may still reach what it names. First shape ends at
+ * `storage`.
  */
 typedef struct runtime_processes_run_action_answer {
     uint32_t size;
@@ -234,6 +236,7 @@ typedef struct runtime_processes_run_action_answer {
     const char *failure;
     void *storage;
     uint32_t cancelled;
+    const char *kept;
 } runtime_processes_run_action_answer;
 
 /**
@@ -246,7 +249,7 @@ typedef struct runtime_processes_run_action_answer {
  * record of a live process and never starts a second host. The answer arguments are required and the refusal may be
  * NULL for none. First shape ends at `release_refusal`.
  *
- * @revision 1
+ * @revision 2
  */
 typedef struct runtime_processes_definition {
     uint32_t size;

@@ -23,7 +23,7 @@ struct runtime_processes_cancel {
 /** @implNote ERROR_CANCELLED names why the job's processes ended, which their exit codes then say. */
 static void stop_group(runtime_process_group group) {
 #if defined(_WIN32)
-    TerminateJobObject(group, ERROR_CANCELLED);
+    TerminateJobObject(group, RUNTIME_CANCELLED_EXIT_CODE);
 #else
     kill(-group, SIGKILL);
 #endif
@@ -51,6 +51,13 @@ void runtime_cancel_request(runtime_processes_cancel *cancel) {
     cancel->requested = 1;
     stop_if_requested(cancel);
     spisor_mutex_unlock(&cancel->lock);
+}
+
+int runtime_cancel_is_requested(runtime_processes_cancel *cancel) {
+    spisor_mutex_lock(&cancel->lock);
+    int is_requested = cancel->requested;
+    spisor_mutex_unlock(&cancel->lock);
+    return is_requested;
 }
 
 void runtime_cancel_free(runtime_processes_cancel *cancel) {

@@ -4,6 +4,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 #else
+#include <signal.h>
 #include <sys/types.h>
 #endif
 
@@ -16,6 +17,13 @@ typedef HANDLE runtime_process_group;
 typedef pid_t runtime_process_group;
 #endif
 
+/** What a run that was cancelled exits with. */
+#if defined(_WIN32)
+#define RUNTIME_CANCELLED_EXIT_CODE ERROR_CANCELLED
+#else
+#define RUNTIME_CANCELLED_EXIT_CODE (128 + SIGKILL)
+#endif
+
 /** A new cancel, not yet requested and given to no run; NULL when memory runs out. */
 runtime_processes_cancel *runtime_cancel_open(void);
 
@@ -24,6 +32,9 @@ runtime_processes_cancel *runtime_cancel_open(void);
  * run given it later stops its group as soon as it has one. Safe from any thread.
  */
 void runtime_cancel_request(runtime_processes_cancel *cancel);
+
+/** Whether the cancel is requested. Safe from any thread. */
+int runtime_cancel_is_requested(runtime_processes_cancel *cancel);
 
 /** Frees a cancel no run holds. */
 void runtime_cancel_free(runtime_processes_cancel *cancel);

@@ -554,7 +554,10 @@ being the unsigned one Windows reports. An environment given as NULL with a coun
 `run_action` as in `ui.session`. A running action is stopped through a cancel: `open_cancel` makes one, the caller passes
 it as the argument's `cancel`, and `request_cancel`, from any thread, stops the child and every process it started that
 stayed in its job object (Windows) or process group (elsewhere) before it returns; `run_action` then answers
-`cancelled` 1 with a failure saying so. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
+`cancelled` 1 with a failure saying so. Before the child starts it ends the wait for the settings, which a run that changes
+one waits for five seconds at most. A change that has to be taken back after the run has five seconds of its own; where that
+fails, `kept` says what stays in which setting and why, since the plugin may reach it still, and a run beside what a killed one
+left is refused while that cannot be taken out. A descendant that asks to leave, through `CREATE_BREAKAWAY_FROM_JOB` on Windows
 or `setsid` elsewhere, is let go on every OS, as a host an action starts to outlive it must be. A request after the child
 exited by itself stops nothing. On POSIX the child leads a process group of its own, so a terminal's SIGINT or SIGHUP
 no longer reaches it: an interface that quits on a signal requests the cancel from its own signal handling. A cancel stays requested, so one requested before its run starts stops it at

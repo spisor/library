@@ -201,6 +201,14 @@ static spisor_status take_answer(runtime_pages_page *page, cJSON *answer, int *a
     return say_done(page);
 }
 
+/** Has page say too what of its change the run could not take back, NULL for nothing; 0 when memory runs out. */
+static int say_kept(runtime_pages_page *page, const char *kept) {
+    size_t length = page->said == NULL ? 0 : strlen(page->said);
+    int is_sentence = length > 0 && page->said[length - 1] == '.';
+    const char *parts[] = {length == 0 ? "" : page->said, length == 0 ? "" : is_sentence ? " But " : ". But ", kept};
+    return kept == NULL || runtime_pages_say(page, spisor_joined_text(parts, 3), TERMINAL_ROLE_DANGER_TEXT);
+}
+
 spisor_status runtime_pages_settle_action(runtime_pages_page *page) {
     runtime_pages_action *action = page->action;
     runtime_pages_ended ended;
@@ -218,6 +226,9 @@ spisor_status runtime_pages_settle_action(runtime_pages_page *page) {
         status = say_failure(page, runtime_json_text(ended.answer, "failure"));
     } else {
         status = take_answer(page, ended.answer, &asks_on);
+    }
+    if (status == SPISOR_OK && !say_kept(page, runtime_json_text(ended.answer, "kept"))) {
+        status = SPISOR_OUT_OF_MEMORY;
     }
     if (!asks_on) {
         forget_yes(action);

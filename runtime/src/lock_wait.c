@@ -26,15 +26,30 @@ static double now_milliseconds(void) {
 #endif
 }
 
+static int is_download_stopped(void *stop) {
+    return runtime_is_stopped(stop);
+}
+
 runtime_lock_wait runtime_wait_for_locks(download_cancel *stop) {
-    return (runtime_lock_wait){now_milliseconds() + RUNTIME_LOCK_LIMIT_MILLISECONDS, stop};
+    return (runtime_lock_wait){now_milliseconds() + RUNTIME_LOCK_LIMIT_MILLISECONDS, is_download_stopped, stop, NULL};
+}
+
+runtime_lock_wait runtime_wait_for_no_lock(int *was_held) {
+    return (runtime_lock_wait){0, NULL, NULL, was_held};
+}
+
+static int may_wait(const runtime_lock_wait *wait) {
+    return now_milliseconds() < wait->until && (wait->is_stopped == NULL || !wait->is_stopped(wait->stop));
 }
 
 static spisor_status take_in_time(const char *path, const runtime_lock_wait *wait, spisor_lock **lock) {
     spisor_status status = spisor_try_lock_file(path, lock);
-    while (status == SPISOR_NONE && now_milliseconds() < wait->until && !runtime_is_stopped(wait->stop)) {
+    while (status == SPISOR_NONE && may_wait(wait)) {
         runtime_pause_milliseconds(PAUSE_MILLISECONDS);
         status = spisor_try_lock_file(path, lock);
+    }
+    if (status == SPISOR_NONE && wait->was_held != NULL) {
+        *wait->was_held = 1;
     }
     return status;
 }

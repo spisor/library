@@ -24,6 +24,10 @@
 #define STARTED_MILLISECONDS 20000.0
 #define STOPPED_MILLISECONDS 20000.0
 #define GONE_MILLISECONDS 10000.0
+/** The five seconds a run waits for a lock, and what a busy machine takes on top. */
+#define GIVEN_UP_MILLISECONDS 15000.0
+/** Longer than any of these waits, so that a run waiting without a limit fails its test and does not hang it. */
+#define HELD_MILLISECONDS 20000
 
 /**
  * @file
@@ -803,6 +807,150 @@ static void a_cancel_requested_first_stops_the_run_at_its_start(void) {
     finish_killed_world();
 }
 
+/** The lock of the settings that places stand in, held from hold_the_places to let_go_of_the_places. */
+typedef struct held_places {
+    spisor_lock *lock;
+    spisor_mutex guard;
+    runtime_thread thread;
+    volatile long is_let_go;
+} held_places;
+
+static void unlock_places(held_places *held) {
+    spisor_mutex_lock(&held->guard);
+    spisor_unlock(held->lock);
+    held->lock = NULL;
+    spisor_mutex_unlock(&held->guard);
+}
+
+static int is_let_go(const void *held) {
+    return ((const held_places *)held)->is_let_go != 0;
+}
+
+static void let_go_in_the_end(void *held) {
+    wait_until(is_let_go, held, HELD_MILLISECONDS);
+    unlock_places(held);
+}
+
+static void hold_the_places(held_places *held) {
+    char *path = runtime_joined(portable, "access/.settings.lock");
+    char *folder = runtime_joined(portable, "access");
+    memset(held, 0, sizeof *held);
+    held->guard = (spisor_mutex)SPISOR_MUTEX_INIT;
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, &held->lock) == SPISOR_OK);
+    CHECK(runtime_thread_start(&held->thread, let_go_in_the_end, held));
+    spisor_memory_release(folder);
+    spisor_memory_release(path);
+}
+
+static void let_go_of_the_places(held_places *held) {
+    unlock_places(held);
+    runtime_atomic_increment(&held->is_let_go);
+    runtime_thread_join(&held->thread);
+}
+
+static void a_run_waits_for_the_settings_no_longer_than_it_says(void) {
+    held_places held;
+    start_child_world("setting-held");
+    hold_the_places(&held);
+    double started = runtime_now_milliseconds();
+    CHECK(runs_with("add-place", ADD_NEAR, "the settings folder is locked by another program"));
+    CHECK(runtime_now_milliseconds() - started < GIVEN_UP_MILLISECONDS);
+    let_go_of_the_places(&held);
+    CHECK(!exists_in(scratch, "report.json"));
+    expect_places("null", "the places nobody could write");
+    finish_base();
+}
+
+/** What a killed run may reach still stands for the plugin, so none of its actions runs before that is out. */
+static void nothing_runs_beside_what_a_killed_run_left(void) {
+    held_places held;
+    start_child_world("setting-left-held");
+    write_in(portable, "access/" PLUGIN ".json", "{\"asked\":" LOOKED_AT "}");
+    hold_the_places(&held);
+    CHECK(runs_with("greet", "{}", "the settings folder is locked by another program"));
+    let_go_of_the_places(&held);
+    CHECK(!exists_in(scratch, "report.json"));
+    CHECK(runs_with("greet", "{}", NULL));
+    expect_stored("asked", "[]", "what a killed run left");
+    finish_base();
+}
+
+static background_run background_of(const char *action) {
+    background_run background;
+    memset(&background, 0, sizeof background);
+    background.argument = action_argument(action);
+    background.argument.environment = hang_environment(&background.argument.environment_count);
+    background.argument.cancel = open_cancel();
+    background.argument.input = ADD_NEAR;
+    background.argument.approved_reach = "https://a.test";
+    return background;
+}
+
+static void end_background(background_run *background) {
+    processes()->release_cancel(NULL, background->argument.cancel);
+    release_run(&background->ran);
+}
+
+static void a_cancel_ends_the_wait_for_the_settings(void) {
+    held_places held;
+    start_child_world("setting-cancelled");
+    background_run background = background_of("add-place");
+    hold_the_places(&held);
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    runtime_pause_milliseconds(500);
+    double started = runtime_now_milliseconds();
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    runtime_thread_join(&background.thread);
+    CHECK(runtime_now_milliseconds() - started < 3000);
+    let_go_of_the_places(&held);
+    check_cancelled(&background.ran);
+    CHECK(background.ran.answer.kept == NULL);
+    expect_places("null", "the places of a run that was cancelled first");
+    end_background(&background);
+    finish_base();
+}
+
+/** A right the user gave for one run stays when the settings cannot be written after it, which the run then says. */
+static void a_run_says_what_it_could_not_take_back(void) {
+    held_places held;
+    start_child_world("setting-kept");
+    background_run background = background_of("hang-place");
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    hold_the_places(&held);
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    stop_left_over(&background);
+    let_go_of_the_places(&held);
+    check_cancelled(&background.ran);
+    check_text(background.ran.answer.kept,
+               "what it added to the setting places stays there, since the settings folder is locked by another program; "
+               "take it out of that setting yourself",
+               "what the run could not take back");
+    expect_places("[" NEAR_PLACE "]", "the places nobody could write");
+    end_background(&background);
+    finish_killed_world();
+}
+
+/** So a stop that is there from the start still leaves the undoing its own time. */
+static void a_cancel_does_not_end_the_wait_that_takes_back(void) {
+    held_places held;
+    start_child_world("setting-undone-late");
+    background_run background = background_of("hang-place");
+    CHECK(runtime_thread_start(&background.thread, run_in_background, &background));
+    CHECK(wait_until(both_pids_written, NULL, STARTED_MILLISECONDS));
+    hold_the_places(&held);
+    CHECK(processes()->request_cancel(NULL, background.argument.cancel, NULL) == SPISOR_OK);
+    runtime_pause_milliseconds(1000);
+    CHECK(!has_finished(&background));
+    let_go_of_the_places(&held);
+    stop_left_over(&background);
+    check_cancelled(&background.ran);
+    CHECK(background.ran.answer.kept == NULL);
+    expect_places("[]", "the places after a late undoing");
+    end_background(&background);
+    finish_killed_world();
+}
+
 /** A run its cancel never stopped answers as it would without one, cancelled 0; a NULL cancel is MALFORMED. */
 static void a_cancel_never_requested_changes_nothing(void) {
     start_child_world("not-cancelled");
@@ -1091,6 +1239,11 @@ int main(int count, char **arguments) {
     an_argument_out_of_shape_is_malformed();
     a_cancel_stops_a_hung_action_and_its_child();
     a_cancel_requested_first_stops_the_run_at_its_start();
+    a_run_waits_for_the_settings_no_longer_than_it_says();
+    nothing_runs_beside_what_a_killed_run_left();
+    a_cancel_ends_the_wait_for_the_settings();
+    a_run_says_what_it_could_not_take_back();
+    a_cancel_does_not_end_the_wait_that_takes_back();
     a_cancel_never_requested_changes_nothing();
     a_cancel_after_the_child_exited_keeps_its_result();
     a_descendant_may_leave_the_cancels_group_on_every_os();

@@ -284,7 +284,7 @@ int main(int count, char **arguments) {
         write_noise();
         return 5;
     }
-    if (strcmp(action, "hang") == 0) {
+    if (strcmp(action, "hang") == 0 || strcmp(action, "hang-place") == 0) {
         hang(arguments[0]);
     }
     if (strcmp(action, "linger") == 0) {
