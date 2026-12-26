@@ -316,6 +316,28 @@ static void offers_a_host_by_the_build_of_the_version_it_is_pinned_to(void) {
     finish_world(&world);
 }
 
+static void a_command_is_known_by_the_version_the_host_is_pinned_to(void) {
+    const char *pinned[] = {"--host", QUILL_ID, "--take-command", "quill", NULL};
+    const char *newest[] = {"--host", QUILL_ID, "--take-command", "feather", NULL};
+    host_world world;
+    start_quill_world(&world, "pinned-command");
+    list_native_host(&world.base, QUILL_ID, "1.1.0", QUILL_LABEL,
+                     "\"commands\": [\"feather\"], \"frontDoor\": \"" QUILL_FRONT_DOOR "\"");
+    set_portable(&world.base, "plugins." QUILL_ID ".pin", cJSON_CreateString("1.0.0"));
+    write_catalog(&world.base);
+    expect_install(&world, 2, newest, "feather, which nothing in the catalog asks for", "a name the newest alone has");
+    expect_install(&world, 0, pinned, NULL, "a name the pinned one has");
+    expect_in_use(&world, QUILL_ID, "1.0.0");
+    list_native_host(&world.base, QUILL_ID, "1.2.0", QUILL_LABEL, "\"commands\": [\"feather\"]");
+    cJSON *versions = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(world.base.items, QUILL_ID),
+                                                       "versions");
+    cJSON_DeleteItemFromObjectCaseSensitive(versions, "1.0.0");
+    write_catalog(&world.base);
+    expect_install(&world, 2, newest, "feather, which nothing in the catalog asks for", "pinned to one listed no more");
+    expect_install(&world, 0, pinned, NULL, "a name the one on disk has");
+    finish_world(&world);
+}
+
 static void a_host_nobody_chose_hides_no_unknown_command(void) {
     const char *unknown[] = {"--take-command", "feather", NULL};
     host_world world;
@@ -405,6 +427,7 @@ int main(void) {
     refuses_a_host_no_catalog_lists_before_anything_is_in_use();
     refuses_to_take_a_command_no_host_has_before_anything_is_in_use();
     offers_a_host_by_the_build_of_the_version_it_is_pinned_to();
+    a_command_is_known_by_the_version_the_host_is_pinned_to();
     a_host_nobody_chose_hides_no_unknown_command();
     stores_no_pages_when_the_setting_says_none();
     stores_the_pages_the_setting_names_in_place_of_the_hosts();

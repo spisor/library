@@ -116,12 +116,3 @@ const char *runtime_install_item(const cJSON *catalog, const cJSON *target, cons
     cJSON_Delete(answer);
     return *out_of_memory ? NULL : version;
 }
-
-cJSON *runtime_install_target(const char *id) {
-    cJSON *target = cJSON_CreateObject();
-    if (target == NULL || cJSON_AddStringToObject(target, "id", id) == NULL) {
-        cJSON_Delete(target);
-        return NULL;
-    }
-    return target;
-}
