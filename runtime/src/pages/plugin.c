@@ -19,6 +19,7 @@
 #define SWITCH_OFF_ID "switch-off"
 #define SWITCH_ON_ID "switch-on"
 #define INSTALL_ID "install"
+#define STOP_ID "stop"
 #define NO_ID "no"
 #define YES_ID "yes"
 #define NOT_SAVED "Not saved yet: choose Save."
@@ -170,19 +171,29 @@ static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runti
     return SPISOR_OK;
 }
 
+static void tell_loading(const terminal_writer *writer, const runtime_pages_page *page) {
+    int installs = page->taking == RUNTIME_PAGES_TAKING_INSTALL;
+    const char *status = page->is_stopping ? "Stopping..."
+                         : installs        ? "Installing..."
+                                           : "Fetching it to see what it wants to access...";
+    writer->status(writer->context, status, TERMINAL_ROLE_ACCENT_TEXT);
+    runtime_pages_paint_text(writer, installs ? "Leaving this page stops it, unless it is all but done."
+                                              : "Leaving this page stops it.",
+                             TERMINAL_ROLE_TEXT_MUTED);
+    runtime_pages_paint_choice(writer, STOP_ID, "Stop");
+}
+
 /** Tells a plugin that is about to be on; 0 for one that is not. */
-static int tell_taking(const terminal_writer *writer, const runtime_pages_page *page) {
-    switch (page->taking) {
-    case RUNTIME_PAGES_TAKING_LOOK:
-        writer->status(writer->context, "Fetching it to see what it wants to access...", TERMINAL_ROLE_ACCENT_TEXT);
+static int tell_taking(const runtime_pages_handle *pages, const runtime_pages_page *page) {
+    const terminal_writer *writer = &pages->writer;
+    if (page->taking == RUNTIME_PAGES_TAKING_NOTHING && runtime_pages_is_still_taking(pages, page->plugin)) {
+        writer->status(writer->context, "Stopping what was still loading...", TERMINAL_ROLE_ACCENT_TEXT);
         return 1;
-    case RUNTIME_PAGES_TAKING_INSTALL:
-        writer->status(writer->context, "Installing...", TERMINAL_ROLE_ACCENT_TEXT);
-        runtime_pages_paint_text(writer, "You may leave this page, it goes on.", TERMINAL_ROLE_TEXT_MUTED);
-        return 1;
-    default:
-        return page->taking != RUNTIME_PAGES_TAKING_NOTHING;
     }
+    if (page->run != NULL) {
+        tell_loading(writer, page);
+    }
+    return page->taking != RUNTIME_PAGES_TAKING_NOTHING;
 }
 
 spisor_status runtime_pages_tell_plugin(runtime_pages_handle *pages, runtime_pages_page *page) {
@@ -194,7 +205,7 @@ spisor_status runtime_pages_tell_plugin(runtime_pages_handle *pages, runtime_pag
         runtime_pages_paint_text(writer, pages->unread, TERMINAL_ROLE_DANGER_TEXT);
         return SPISOR_OK;
     }
-    if (tell_taking(writer, page)) {
+    if (tell_taking(pages, page)) {
         return SPISOR_OK;
     }
     return description != NULL ? tell_drawn(pages, page, description) : tell_undrawn(pages, page);
@@ -268,7 +279,11 @@ spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_p
 spisor_status runtime_pages_chosen_on_plugin(runtime_pages_handle *pages, runtime_pages_page *page, const char *row) {
     const char *key = runtime_pages_id_after(row, TAKE_OUT_ID);
     const char *action = runtime_pages_id_after(row, ACTION_ID);
-    if (pages->session == NULL) {
+    if (page->run != NULL && strcmp(row, STOP_ID) == 0) {
+        page->is_stopping = 1;
+        runtime_pages_run_stop(page->run);
+    }
+    if (pages->session == NULL || page->taking != RUNTIME_PAGES_TAKING_NOTHING) {
         return SPISOR_OK;
     }
     if (strcmp(row, SAVE_ID) == 0 && page->settings != NULL) {
@@ -306,6 +321,10 @@ spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runti
     writer->title(writer->context, "Switch off", "");
     writer->text(writer->context, question, TERMINAL_ROLE_TEXT);
     writer->text(writer->context, "What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED);
+    const runtime_pages_page *below = runtime_pages_open_page(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
+    if (below != NULL && below->settings != NULL && runtime_pages_settings_are_edited(below->settings)) {
+        writer->text(writer->context, "What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT);
+    }
     runtime_pages_paint_choice(writer, NO_ID, "No, leave it on");
     runtime_pages_paint_choice(writer, YES_ID, "Yes, switch it off");
     spisor_memory_release(question);

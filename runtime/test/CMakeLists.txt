@@ -307,9 +307,11 @@ runtime_test_with_allocator(out_of_memory_pages_test spisor_allocator_counting T
 target_link_libraries(out_of_memory_pages_test PRIVATE runtime_testing_objects)
 add_test(NAME out_of_memory_pages_sticky_test COMMAND out_of_memory_pages_test sticky)
 set_tests_properties(out_of_memory_pages_test out_of_memory_pages_sticky_test PROPERTIES TIMEOUT 1800)
-runtime_test(pages_test TEST_HOOKS ${known_process_sources} ${runtime_pages_test_objects})
-target_compile_definitions(pages_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
-add_dependencies(pages_test action_fixture)
+foreach(name pages_test pages_take_test)
+    runtime_test(${name} TEST_HOOKS ${known_process_sources} ${runtime_pages_test_objects})
+    target_compile_definitions(${name} PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
+    add_dependencies(${name} action_fixture)
+endforeach()
 # Another library answers `terminal.pages.0` and nothing here is built with it, so only a build told where it stands has
 # the test that sees the pages in a terminal.
 set(SPISOR_TERMINAL_LIBRARY "" CACHE FILEPATH "The library answering terminal.pages.0, for pages_terminal_test")
