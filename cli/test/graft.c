@@ -128,6 +128,13 @@ static void draw(void) {
     fflush(stdout);
 }
 
+/** Has the terminal for a group of its own, as a shell does. */
+static void take_the_terminal(void) {
+    signal(SIGTTOU, SIG_IGN);
+    setpgid(0, 0);
+    tcsetpgrp(STDIN_FILENO, getpgrp());
+}
+
 /** Stops process, this one or with 0 its group, and says so once told to go on. */
 static int stop_and_go_on(pid_t process) {
     kill(process, SIGTSTP);
@@ -142,6 +149,11 @@ static int run_of_the_system(int count, char **arguments) {
     }
     if (strcmp(word, "stop-all") == 0) {
         return stop_and_go_on(0);
+    }
+    if (strcmp(word, "take-draw-and-die") == 0) {
+        take_the_terminal();
+        draw();
+        return raise(SIGKILL);
     }
     if (strcmp(word, "draw") == 0 || strcmp(word, "draw-and-die") == 0) {
         draw();
