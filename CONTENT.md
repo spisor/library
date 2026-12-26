@@ -158,6 +158,10 @@ such as `places.resolve`, mean that service's operation. No header a consumer re
 off the include path.
 `spisor_refuse_name_in_headers` (`cmake/header_isolation.cmake`) builds the same check for another library.
 
+`include/terminal` keeps the contract `terminal.pages.0`, which the terminal library answers and whoever makes pages for a
+terminal is given: its header, and its text in `pages.contracts` for a description that nests it. The library that answers it
+checks itself against this copy, and `terminal_pages_text_is_what_its_header_says` holds the two files to each other.
+
 | service | header | operations |
 |---|---|---|
 | `paths` | `include/runtime/paths.h` | `resolve` |
