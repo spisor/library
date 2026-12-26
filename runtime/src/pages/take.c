@@ -8,6 +8,7 @@
 #include "spisor/allocation.h"
 #include "text_builder.h"
 #include "text_copy.h"
+#include "ui_session.h"
 
 #define NO_ID "no"
 #define YES_ID "yes"
@@ -33,16 +34,27 @@ static spisor_status ask(const runtime_pages_handle *pages, runtime_pages_page *
     return runtime_pages_go(pages, RUNTIME_PAGES_TAKE, page->plugin, NULL);
 }
 
+/** What a yes to a plugin that is installed stands on, as a runtime_config_condition reads it. */
+typedef struct switch_agreement {
+    const runtime_pages_handle *pages;
+    const runtime_pages_page *asked;
+} switch_agreement;
+
+static int is_what_would_run(void *context, cJSON **refusal) {
+    const switch_agreement *agreement = context;
+    const runtime_pages_page *asked = agreement->asked;
+    cJSON *offer = NULL;
+    int is_agreed = runtime_pages_installed_offer(&agreement->pages->place, asked->plugin, &offer, refusal) &&
+                    runtime_pages_is_agreed(offer, asked->offer, asked->plugin, refusal);
+    runtime_pages_drop_offer(offer);
+    return is_agreed;
+}
+
 /** Switches the plugin of asked on, unless by now something else of it would run than was agreed to. */
 static spisor_status switch_agreed_on(runtime_pages_handle *pages, runtime_pages_page *asked) {
-    cJSON *refusal = NULL;
-    cJSON *offer = NULL;
-    int is_told = runtime_pages_installed_offer(&pages->place, asked->plugin, &offer, &refusal);
-    int is_agreed = is_told && runtime_pages_is_agreed(offer, asked->offer, asked->plugin, &refusal);
-    spisor_status status = is_agreed ? runtime_pages_switch_plugin(pages, asked, 1)
-                                     : runtime_pages_say_refusal(asked, refusal);
-    runtime_pages_drop_offer(offer);
-    cJSON_Delete(refusal);
+    switch_agreement agreement = {pages, asked};
+    const runtime_config_condition condition = {&agreement, is_what_would_run};
+    spisor_status status = runtime_pages_switch_plugin(pages, asked, 1, &condition);
     drop_question(asked);
     return status;
 }
@@ -101,8 +113,11 @@ static spisor_status say_installed(runtime_pages_page *page, const cJSON *report
     return runtime_pages_say(page, said, role) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
-static spisor_status say_stopped(runtime_pages_page *page) {
-    return runtime_pages_say(page, spisor_copy_text("Stopped. Nothing was switched on."), TERMINAL_ROLE_WARNING_TEXT)
+/** @implNote One that the settings had on already runs from the next start if all of it was fetched before the stop. */
+static spisor_status say_stopped(const runtime_pages_handle *pages, runtime_pages_page *page) {
+    int was_on = runtime_ui_is_uninstalled_problem(runtime_pages_problem_of(pages, page->plugin));
+    return runtime_pages_say(page, spisor_copy_text(was_on ? "Stopped." : "Stopped. Nothing was switched on."),
+                             TERMINAL_ROLE_WARNING_TEXT)
                ? SPISOR_OK
                : SPISOR_OUT_OF_MEMORY;
 }
@@ -141,7 +156,7 @@ spisor_status runtime_pages_settle_taking(runtime_pages_handle *pages, runtime_p
     int is_look = taking == RUNTIME_PAGES_TAKING_LOOK;
     if (was_stopped(ended.answer) || (is_look && page->is_stopping)) {
         runtime_pages_drop_offer(ended.answer);
-        return say_stopped(page);
+        return say_stopped(pages, page);
     }
     if (is_look) {
         return ask(pages, page, ended.answer, 1);
@@ -248,7 +263,9 @@ spisor_status runtime_pages_chosen_on_take(runtime_pages_handle *pages, const ru
     if (!asked->is_to_install) {
         return switch_agreed_on(pages, asked);
     }
-    return wait_for(asked, runtime_pages_install_run(&pages->place, page->plugin, asked->offer), RUNTIME_PAGES_TAKING_INSTALL);
+    cJSON *agreed = asked->offer;
+    asked->offer = NULL;
+    return wait_for(asked, runtime_pages_install_run(&pages->place, page->plugin, agreed), RUNTIME_PAGES_TAKING_INSTALL);
 }
 
 void runtime_pages_left_take(const runtime_pages_handle *pages, const runtime_pages_page *page) {
