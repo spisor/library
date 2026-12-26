@@ -1,5 +1,6 @@
 #include "host_fixture.h"
 #include "recorded_hints.h"
+#include "tree_snapshot.h"
 
 #include "cli/output.h"
 
@@ -366,15 +367,45 @@ static void an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the
     finish_world(&world);
 }
 
-static void an_install_from_a_folder_that_is_gone_is_an_error(void) {
+typedef struct written_tree {
+    const char *root;
+    char *bytes;
+    size_t length;
+} written_tree;
+
+static written_tree written_under(const char *root) {
+    written_tree tree = {root, NULL, 0};
+    tree.bytes = tree_snapshot_sized(root, NULL, &tree.length);
+    return tree;
+}
+
+static void expect_nothing_written_since(written_tree *before) {
+    written_tree now = written_under(before->root);
+    CHECK(now.length == before->length && memcmp(now.bytes, before->bytes, now.length) == 0);
+    spisor_memory_release(now.bytes);
+    spisor_memory_release(before->bytes);
+}
+
+static void an_install_from_a_folder_that_is_gone_writes_nothing(void) {
     host_world world;
     install_launch_world(&world, "lifecycle", "install-from-gone", 0);
     char *index = index_path_of(&world.base);
     delete_catalog_of(&world);
+    list_release_in(&world, "newer", "1.1.0");
+    CHECK(world_install(&world, NULL, world.bin) == 0);
+    CHECK(exists_in(world.base.cache, "bundles/" LOADER_ID "/1.1.0"));
+    written_tree cache = written_under(world.base.cache);
+    written_tree state = written_under(world.base.state);
+    written_tree portable = written_under(world.base.portable);
     program run;
     const char *arguments[] = {"install", "--catalog", index, NULL};
     CHECK(run_command(&world, &run, arguments) == 1);
-    expect_contains(run.out, "is gone", "says why");
+    expect_contains(run.err, index, "names the index that is not there");
+    check_text(run.out, "", "no report of an install");
+    expect_nothing_written_since(&cache);
+    expect_nothing_written_since(&state);
+    expect_nothing_written_since(&portable);
+    expect_loader_in_use(&world, "1.1.0");
     program_free(&run);
     spisor_memory_release(index);
     finish_world(&world);
@@ -395,7 +426,7 @@ int main(void) {
     an_update_needs_no_folder_a_release_was_installed_from();
     an_update_does_not_go_back_to_an_older_release_whose_folder_still_stands();
     an_update_still_fails_when_a_missing_item_cannot_be_fetched_from_the_gone_folder();
-    an_install_from_a_folder_that_is_gone_is_an_error();
+    an_install_from_a_folder_that_is_gone_writes_nothing();
     expect_user_path_unchanged(&guard);
     return check_summary("lifecycle_command_test");
 }
