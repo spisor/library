@@ -246,7 +246,7 @@ static spisor_status answer_no_color(const runtime_ui_session_argument *argument
         return SPISOR_OK;
     }
     if (given == NULL) {
-        environment = runtime_process_environment();
+        environment = spisor_process_environment();
         status = environment == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
     } else {
         status = runtime_environment_json(given, count, &environment);

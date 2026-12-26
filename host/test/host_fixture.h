@@ -7,6 +7,7 @@
 #include "active_set.h"
 #include "cache.h"
 #include "child_process.h"
+#include "directory_listing.h"
 #include "file_times.h"
 #include "known_process.h"
 #include "places.h"
@@ -739,8 +740,8 @@ static inline cJSON *references_of(const host_world *world, const char *id) {
 }
 
 static inline void copy_tree(const char *source, const char *destination) {
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(source, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(source, &listing) == SPISOR_OK);
     CHECK(spisor_make_directories(destination) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         char *from = runtime_joined(source, listing.entries[index].name);
@@ -753,7 +754,7 @@ static inline void copy_tree(const char *source, const char *destination) {
         spisor_memory_release(to);
         spisor_memory_release(from);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static inline void sweep(const host_world *world) {

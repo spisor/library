@@ -1,4 +1,5 @@
 #include "install_fixture.h"
+#include "directory_listing.h"
 #include "spisor/allocation.h"
 #include "install_call.h"
 
@@ -83,8 +84,8 @@ static const char *const HAND_WRITTEN_SETTINGS =
 
 /** Every name under directory relative to it, joined with /, depth first in name order, as one JSON array. */
 static void add_names(cJSON *names, const char *directory, const char *relative) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(directory, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(directory, &listing) != SPISOR_OK) {
         return;
     }
     for (size_t index = 0; index < listing.count; index++) {
@@ -97,7 +98,7 @@ static void add_names(cJSON *names, const char *directory, const char *relative)
             spisor_memory_release(child);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static void expect_tree(const char *directory, const char *expected_json, const char *label) {

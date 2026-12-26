@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "paths.h"
-#include "user_home.h"
+#include "environment_names.h"
+#include "host_rules.h"
 
 #if defined(_WIN32)
 #include <wchar.h>
@@ -21,7 +21,7 @@ extern char **environ;
 /** Whether environment already holds name, compared as this OS compares variable names. */
 static int holds_name(const cJSON *environment, const char *name) {
     for (const cJSON *entry = environment->child; entry != NULL; entry = entry->next) {
-        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name)) {
+        if (spisor_environment_names_match(SPISOR_HOST_IS_WINDOWS, entry->string, name)) {
             return 1;
         }
     }
@@ -55,7 +55,7 @@ static int add_entry(cJSON *environment, const wchar_t *entry) {
     return added;
 }
 
-cJSON *runtime_process_environment(void) {
+cJSON *spisor_process_environment(void) {
     wchar_t *block = GetEnvironmentStringsW();
     cJSON *environment = block == NULL ? NULL : cJSON_CreateObject();
     for (const wchar_t *entry = environment == NULL ? NULL : block; entry != NULL && entry[0] != 0;
@@ -74,7 +74,7 @@ cJSON *runtime_process_environment(void) {
 
 #else
 
-cJSON *runtime_process_environment(void) {
+cJSON *spisor_process_environment(void) {
     cJSON *environment = cJSON_CreateObject();
     for (char **entry = environment == NULL ? NULL : environ; entry != NULL && *entry != NULL; entry++) {
         const char *equals = strchr(*entry, '=');

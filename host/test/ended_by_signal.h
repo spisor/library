@@ -13,7 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "file_times.h"
 #include "process_alive.h"
 #include "spisor/allocation.h"
@@ -76,9 +76,9 @@ static inline void tell_record(FILE *to, const char *folder, const char *name) {
 
 static inline void tell_world(FILE *to, const char *state) {
     char folder[2048];
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     snprintf(folder, sizeof folder, "%s/processes", state);
-    if (runtime_list_directory(folder, &listing) != SPISOR_OK) {
+    if (spisor_list_directory(folder, &listing) != SPISOR_OK) {
         return;
     }
     for (size_t index = 0; index < listing.count; index++) {
@@ -87,7 +87,7 @@ static inline void tell_world(FILE *to, const char *state) {
             tell_record(to, folder, listing.entries[index].name);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 /** The system's words since shortly before a program of that age started. */

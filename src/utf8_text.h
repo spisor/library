@@ -1,5 +1,5 @@
-#ifndef RUNTIME_UTF8_TEXT_H
-#define RUNTIME_UTF8_TEXT_H
+#ifndef SPISOR_UTF8_TEXT_H
+#define SPISOR_UTF8_TEXT_H
 
 #include <stddef.h>
 
@@ -8,6 +8,6 @@
  * and with `cut`, when the bytes are the end of a longer run, up to three leading continuation bytes dropped first, so
  * the text starts where a character does; NULL when memory runs out.
  */
-char *runtime_utf8_text(const char *bytes, size_t length, int cut);
+char *spisor_utf8_text(const char *bytes, size_t length, int cut);
 
 #endif

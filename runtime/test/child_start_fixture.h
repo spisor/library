@@ -2,6 +2,7 @@
 #define RUNTIME_TEST_CHILD_START_FIXTURE_H
 
 #include "cache_marker.h"
+#include "directory_listing.h"
 #include "places.h"
 #include "runtime/processes.h"
 #include "sha256_file.h"
@@ -201,11 +202,11 @@ static void start_child_world(const char *label) {
 /** How many entries stand in the state's results folder, 0 when it does not exist. */
 static size_t results_left(void) {
     char *results = runtime_joined(state, "results");
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     size_t count = 0;
-    if (runtime_list_directory(results, &listing) == SPISOR_OK) {
+    if (spisor_list_directory(results, &listing) == SPISOR_OK) {
         count = listing.count;
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(results);
     return count;

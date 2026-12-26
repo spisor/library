@@ -7,6 +7,7 @@
 #include "cache_marker.h"
 #include "catalog_patterns.h"
 #include "config.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "hosts_layers.h"
 #include "node_json_file.h"
@@ -18,7 +19,7 @@
 #include "naula/json.h"
 #include "spisor/json_value.h"
 #include "spisor/path.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define BASE_FIX "pass the absolute path of an empty folder that exists"
 #define INSTALL_FIX                                                                                                   \
@@ -35,7 +36,7 @@ static spisor_status refuse(spisor_refusal *refusal, const char *detail, const c
 }
 
 static spisor_status check_base(const char *base, spisor_refusal *refusal) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     runtime_entry_kind kind;
     spisor_status listed;
     if (base == NULL || !spisor_path_is_absolute(RUNTIME_HOST_IS_WINDOWS, base)) {
@@ -48,13 +49,13 @@ static spisor_status check_base(const char *base, spisor_refusal *refusal) {
     if (kind != RUNTIME_ENTRY_DIRECTORY) {
         return refuse(refusal, "the base is no folder that exists", BASE_FIX);
     }
-    listed = runtime_list_directory(base, &listing);
+    listed = spisor_list_directory(base, &listing);
     if (listed == SPISOR_OK && listing.count > 0) {
         listed = refuse(refusal, "the base is not empty", BASE_FIX);
     } else if (listed == SPISOR_REFUSED) {
         listed = refuse(refusal, "the base cannot be listed", BASE_FIX);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return listed;
 }
 
@@ -88,7 +89,7 @@ static spisor_status check_entry_source(const char *path) {
 }
 
 static int is_same_path(const char *left, const char *right) {
-    return RUNTIME_HOST_IS_WINDOWS ? runtime_equal_ignoring_ascii_case(left, right) : strcmp(left, right) == 0;
+    return RUNTIME_HOST_IS_WINDOWS ? spisor_equal_ignoring_ascii_case(left, right) : strcmp(left, right) == 0;
 }
 
 /** Whether entry, resolved inside bundle, is a file the bundle keeps for itself: its manifest or its marker. */
@@ -373,11 +374,11 @@ static int is_item_shaped(const runtime_testing_prepared_home *home, size_t inde
 
 /** OK when everything below directory is a real file or folder, MALFORMED at a link, as the copy never follows one. */
 static spisor_status holds_no_link(const char *directory) {
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status status = runtime_list_directory(directory, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status status = spisor_list_directory(directory, &listing);
     status = status == SPISOR_REFUSED ? SPISOR_MALFORMED : status;
     for (size_t index = 0; status == SPISOR_OK && index < listing.count; index++) {
-        const runtime_directory_entry *entry = &listing.entries[index];
+        const spisor_directory_entry *entry = &listing.entries[index];
         const char *segments[2] = {directory, entry->name};
         char *path = entry->is_directory ? spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2) : NULL;
         if (!entry->is_directory && !entry->is_file) {
@@ -387,7 +388,7 @@ static spisor_status holds_no_link(const char *directory) {
         }
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return status;
 }
 

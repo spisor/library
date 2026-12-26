@@ -39,7 +39,7 @@ static size_t sequence_length(const unsigned char *bytes, size_t left) {
     return length;
 }
 
-char *runtime_utf8_text(const char *bytes, size_t length, int cut) {
+char *spisor_utf8_text(const char *bytes, size_t length, int cut) {
     const unsigned char *at = (const unsigned char *)bytes;
     size_t index = 0;
     while (cut && index < length && index < LONGEST_SEQUENCE - 1 && is_continuation(at[index])) {
