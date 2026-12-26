@@ -1037,10 +1037,60 @@ static void a_file_to_copy_that_is_gone_is_named_by_the_fix(void) {
     finish_scratch(&place);
 }
 
+/** Settles only change, which nobody can make, and expects its fix to be start, with ending at its end. */
+static void expect_fix(const scratch *place, cJSON *change, const char *start, const char *ending) {
+    cJSON *entry = cJSON_CreateArray();
+    cJSON_AddItemToArray(entry, change);
+    changes_result refused = settle(place, entry);
+    size_t length = strlen(refused.fix);
+    int is_expected = strstr(refused.fix, start) == refused.fix && length >= strlen(ending) &&
+                      strcmp(refused.fix + length - strlen(ending), ending) == 0;
+    CHECK(refused.status == SPISOR_REFUSED && is_expected);
+    if (!is_expected) {
+        fprintf(stderr, "expected %s ... %s for \"%s\", got: %s\n", start, ending, refused.detail, refused.fix);
+    }
+    cJSON_Delete(refused.tree);
+}
+
+static void a_file_that_is_not_there_is_to_be_restored(void) {
+    scratch place;
+    char profile[2048];
+    start_scratch(&place, "no-profile");
+    path_below(place.home, "profile", profile);
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "profile-line");
+    cJSON_AddStringToObject(change, "file", profile);
+    cJSON_AddStringToObject(change, "line", "a line");
+    expect_fix(&place, change, "restore ", "profile, then try again");
+    finish_scratch(&place);
+}
+
+static void a_path_entry_that_cannot_be_made_says_what_to_look_at(void) {
+    static const char *const PATH_FILES[] = {"Path", ".profile", ".zprofile"};
+    scratch place;
+    char tools[2048];
+    char file[2048];
+    start_scratch(&place, "no-path");
+    path_below(place.root, "tools", tools);
+    for (size_t index = 0; index < sizeof PATH_FILES / sizeof *PATH_FILES; index++) {
+        path_below(place.home, PATH_FILES[index], file);
+        make_folder(file);
+    }
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "path-entry");
+    cJSON_AddStringToObject(change, "directory", tools);
+    cJSON_AddStringToObject(change, "home", place.home);
+    cJSON_AddStringToObject(change, "place", place.home);
+    expect_fix(&place, change, "make sure your PATH", "can be changed, then try again");
+    finish_scratch(&place);
+}
+
 int main(void) {
     every_change_stands_and_is_reversed_with_the_host();
     a_refused_change_leaves_none_of_a_first_entry();
     a_file_to_copy_that_is_gone_is_named_by_the_fix();
+    a_file_that_is_not_there_is_to_be_restored();
+    a_path_entry_that_cannot_be_made_says_what_to_look_at();
     a_refused_change_gives_a_rewritten_file_its_earlier_bytes();
     a_refused_change_makes_no_file_the_user_deleted();
     an_undo_that_fails_at_any_step_is_put_right_by_the_next_settle();

@@ -763,6 +763,47 @@ static spisor_status settle_a_changed_entry(void) {
     return status;
 }
 
+static void an_entry_over_a_broken_file(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_text(folder, SET_FILE, "{\"theme\": ");
+}
+
+/** Settles an entry whose one change is refused, OK standing for a refusal whose fix names the file to repair. */
+static spisor_status settle_over_a_broken_file(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    static const char *const KEY[1] = {"theme"};
+    char settings[1300];
+    spisor_value set = {.kind = SPISOR_VALUE_BOOLEAN, .boolean = 1};
+    runtime_change member = SPISOR_INIT(runtime_change);
+    const runtime_settled_change settled = {&member};
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(settings, sizeof settings, SET_FILE);
+    member.kind = RUNTIME_CHANGE_KIND_JSON_KEY;
+    member.file = settings;
+    member.key = KEY;
+    member.key_count = 1;
+    member.value = &set;
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.changes = &settled;
+    argument.change_count = 1;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    int is_named = status == SPISOR_REFUSED && refusal.fix != NULL && strstr(refusal.fix, SET_FILE) != NULL;
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return is_named ? SPISOR_OK : status;
+}
+
+static int left_the_broken_file(void) {
+    return entry_file_is(SET_FILE, "{\"theme\": ");
+}
+
 /** Whether a settle left the user's text where it was, or the new entry whole with that text beside it. */
 static int kept_what_the_user_wrote(void) {
     int is_before = entry_file_is("edited.txt", "of the user") && entry_file_is("edited.txt.yours", NULL) &&
@@ -1401,6 +1442,8 @@ static void every_service_but_commands(void) {
                                         settled_and_changed_nothing);
     every_failure_answers_out_of_memory("changes' reverse", reverse_a_change, NULL);
     every_failure_after_preparing("changes' settle", settle_an_entry, an_earlier_entry, settled_whole_or_not_at_all);
+    every_failure_after_preparing("changes' settle over a broken file", settle_over_a_broken_file,
+                                  an_entry_over_a_broken_file, left_the_broken_file);
     every_failure_after_preparing("changes' settle of a changed entry", settle_a_changed_entry, a_changed_entry,
                                   kept_what_the_user_wrote);
     every_failure_after_preparing("changes' settle of nothing", settle_nothing, an_entry_over_a_value,
