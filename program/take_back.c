@@ -42,7 +42,7 @@ static int runs_alone(const spisor_program *program) {
 
 /** Reverses every change recorded for the program, adding to said what the user made of one; 0 with *refusal set. */
 static int reverse_changes(spisor_program *program, spisor_text *said, cJSON **refusal) {
-    const runtime_changes_definition *changes = spisor_program_service(program, "changes", SERVICE_REVISION, refusal);
+    const runtime_changes_definition *changes = spisor_program_service(program, "changes", CHANGES_REVISION, refusal);
     if (changes == NULL) {
         return 0;
     }
