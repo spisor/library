@@ -6,6 +6,7 @@
 #include <weivel/library.h>
 
 #include "program/program.h"
+#include "program/said_lines.h"
 #include "runtime/places.h"
 #include "thread.h"
 
@@ -54,8 +55,7 @@ struct spisor_program {
     program_library *opened;
     size_t opened_count;
     program_library pages;
-    spisor_mutex saying;
-    cJSON *said;
+    program_said said;
 };
 
 #ifdef SPISOR_PROGRAM_TEST_HOOKS
