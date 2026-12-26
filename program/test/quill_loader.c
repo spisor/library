@@ -98,7 +98,10 @@ static int refuse(spisor_program *program, cJSON *refusal) {
     return cli_refuse(refusal);
 }
 
-/** spisor_program_register, or only what is left of it, for a home below the user's and an entry of one folder and a file in it. */
+/**
+ * spisor_program_register, or only what is left of it, for a home below the user's and an entry of one folder, a file
+ * in it and, when the signals ask for it, a member of Quill's settings.json.
+ */
 static int register_quill(spisor_program *program, int is_open, cJSON **refusal) {
     const spisor_program_home_place places[2] = {{"QUILL_HOME", NULL, 0}, {NULL, own_id, 0}};
     char root[2100];
@@ -116,8 +119,19 @@ static int register_quill(spisor_program *program, int is_open, cJSON **refusal)
     change.kind = RUNTIME_CHANGE_KIND_FILE;
     change.path = file;
     change.content = is_signalled("quill.changed") ? "another entry of Quill\n" : "the entry of Quill\n";
-    runtime_settled_change changes[2] = {{&folder}, {&change}};
-    spisor_program_registration registration = {home, 0, root, changes, 2};
+    char settings[2100];
+    static const char *const PLUGINS_KEY[] = {"enabledPlugins", "quill"};
+    spisor_value enabled = {.kind = SPISOR_VALUE_BOOLEAN, .boolean = 1};
+    runtime_change setting = SPISOR_INIT(runtime_change);
+    snprintf(settings, sizeof settings, "%s/settings.json", home);
+    setting.kind = RUNTIME_CHANGE_KIND_JSON_KEY;
+    setting.file = settings;
+    setting.key = PLUGINS_KEY;
+    setting.key_count = 2;
+    setting.value = &enabled;
+    setting.create = 1;
+    runtime_settled_change changes[3] = {{&folder}, {&change}, {&setting}};
+    spisor_program_registration registration = {home, 0, root, changes, is_signalled("quill.settings") ? 3 : 2};
     int is_done = is_open ? spisor_program_finish_registration(program, &registration, refusal)
                           : spisor_program_register(program, &registration, NULL, refusal);
     spisor_memory_release(home);

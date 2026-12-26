@@ -91,7 +91,8 @@ static void expect_all_undone(const scratch *place, cJSON *entry) {
     add_file(entry, place->home, "blocked", "never written");
     changes_result refused = settle(place, entry);
     CHECK(refused.status == SPISOR_REFUSED);
-    CHECK(refused.detail[0] != 0 && refused.fix[0] != 0);
+    CHECK(refused.detail[0] != 0 && strstr(refused.fix, "repair ") == refused.fix &&
+          strstr(refused.fix, "blocked, or move it away, then try again") != NULL);
     cJSON_Delete(refused.tree);
     char *after = tree_snapshot(place->directory, NULL);
     CHECK(check_text(after, before, "a refused entry leaves the tree as it was"));
@@ -1016,9 +1017,30 @@ static void a_host_nobody_registered_is_refused(void) {
     finish_scratch(&place);
 }
 
+static void a_file_to_copy_that_is_gone_is_named_by_the_fix(void) {
+    scratch place;
+    char gone[2048];
+    char copied[2048];
+    start_scratch(&place, "gone");
+    path_below(place.home, "gone.bin", gone);
+    path_below(place.home, "copied.bin", copied);
+    cJSON *entry = cJSON_CreateArray();
+    cJSON *change = cJSON_CreateObject();
+    cJSON_AddStringToObject(change, "kind", "file");
+    cJSON_AddStringToObject(change, "path", copied);
+    cJSON_AddStringToObject(change, "source", gone);
+    cJSON_AddItemToArray(entry, change);
+    changes_result refused = settle(&place, entry);
+    CHECK(refused.status == SPISOR_REFUSED);
+    CHECK(strstr(refused.fix, "restore ") == refused.fix && strstr(refused.fix, "gone.bin, then try again") != NULL);
+    cJSON_Delete(refused.tree);
+    finish_scratch(&place);
+}
+
 int main(void) {
     every_change_stands_and_is_reversed_with_the_host();
     a_refused_change_leaves_none_of_a_first_entry();
+    a_file_to_copy_that_is_gone_is_named_by_the_fix();
     a_refused_change_gives_a_rewritten_file_its_earlier_bytes();
     a_refused_change_makes_no_file_the_user_deleted();
     an_undo_that_fails_at_any_step_is_put_right_by_the_next_settle();

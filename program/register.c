@@ -10,7 +10,7 @@
 #include "json_service.h"
 #include "platform_key.h"
 #include "program/state.h"
-#include "registry.h"
+#include "program/take_back.h"
 #include "runtime/hosts.h"
 #include "spisor/allocation.h"
 #include "text_builder.h"
@@ -184,12 +184,16 @@ char *spisor_program_find_home(spisor_program *program, const spisor_program_hom
 int spisor_program_register(spisor_program *program, const spisor_program_registration *registration, cJSON **answer,
                             cJSON **refusal) {
     cJSON *made = cJSON_CreateObject();
+    int was_registered = program_is_registered(program, NULL);
     *refusal = NULL;
     int is_registered = made != NULL && register_host(program, registration, made, refusal);
     program_reached("registered");
     int is_settled = is_registered && settle_entry(program, registration, made, refusal);
     program_reached("settled");
     int is_done = is_settled && answer_install(program, made, refusal);
+    if (!is_settled && program->is_registering) {
+        program_settle_refused(program, was_registered, *refusal);
+    }
     if (!is_done) {
         spisor_program_refuse(program, *refusal);
     }
@@ -201,17 +205,6 @@ int spisor_program_register(spisor_program *program, const spisor_program_regist
         *answer = made;
     }
     return is_done;
-}
-
-/** Whether this version of the program is the one registered; 0 with *out_of_memory set when memory runs out. */
-static int is_registered(const spisor_program *program, int *out_of_memory) {
-    cJSON *registration = NULL;
-    runtime_registry_answer loaded = runtime_registry_load(program->state, program->place.id, &registration);
-    const char *version = runtime_json_text(registration, "version");
-    int is_current = version != NULL && strcmp(version, program->place.version) == 0;
-    *out_of_memory = loaded == RUNTIME_REGISTRY_OUT_OF_MEMORY;
-    cJSON_Delete(registration);
-    return is_current;
 }
 
 static int say_parts(spisor_program *program, const char *const *parts, size_t count) {
@@ -268,17 +261,18 @@ int spisor_program_finish_registration(spisor_program *program, const spisor_pro
                                        cJSON **refusal) {
     int out_of_memory = 0;
     *refusal = NULL;
-    int is_current = is_registered(program, &out_of_memory);
-    cJSON *set = out_of_memory ? NULL : runtime_read_active_set(program->cache, &out_of_memory);
+    int is_current = program_is_registered(program, program->place.version);
+    cJSON *set = is_current < 0 ? NULL : runtime_read_active_set(program->cache, &out_of_memory);
     int is_left = runtime_is_host_unfinished(set, program->place.id);
     cJSON_Delete(set);
-    if (out_of_memory) {
+    if (is_current < 0 || out_of_memory) {
         return 0;
     }
     if ((is_current && !is_left) || register_and_say(program, registration, refusal)) {
         return 1;
     }
-    if (*refusal == NULL || !is_registered(program, &out_of_memory) || !say_unfinished(program, *refusal)) {
+    if (*refusal == NULL || program_is_registered(program, program->place.version) != 1 ||
+        !say_unfinished(program, *refusal)) {
         return 0;
     }
     cJSON_Delete(*refusal);
