@@ -94,7 +94,7 @@ operation terminal_program draw status
 struct terminal_program terminal_program sized 2
   member size u32 none - - -
   member context context none - - -
-definition terminal_writer 18
+definition terminal_writer 19
 operation terminal_writer changed status
   parameter context context input none - - -
 operation terminal_writer go status
@@ -104,6 +104,9 @@ operation terminal_writer back status
   parameter context context input none - - -
 operation terminal_writer hand_over status
   parameter context context input none - - -
+operation terminal_writer await_key status
+  parameter context context input none - - -
+  parameter words text input none - - -
 operation terminal_writer title status
   parameter context context input none - - -
   parameter title text input none - - -
@@ -231,4 +234,4 @@ enum terminal_writer terminal_kind
   entry TERMINAL_KIND_NUMBER 2
   entry TERMINAL_KIND_SWITCH 3
   entry TERMINAL_KIND_CHOICE 4
-end 233
+end 236
