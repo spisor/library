@@ -762,7 +762,8 @@ list or record of nothing but such, as `remembered.<plugin>.<setting>` in the ec
 holds it, whatever the other one holds: whoever shares the value shares the note, and the note is in another file. It is
 written before the value and taken away once nothing is held any more, so a write cut short leaves a loss the user is
 told of, never one nobody notices. A set that reaches such a setting is refused whole while a file it reads for this is
-damaged. A launch notes the front door's setting it reads, however it was stored, and warns of its loss. While a layer's
+damaged. Where the note cannot be written after the value, the value stays and the set's `note` says so. A launch notes the front
+door's setting it reads, however it was stored, and warns of its loss. While a layer's
 note stands and that layer holds nothing, or the note cannot be read, `config`'s `note` says so to whoever shows the
 setting and `spisor.session`'s `setting` answers the plugin `unread`, `is_lost` telling a loss from a damaged file for
 one that has words of its own for it. Where only the application's own value is lost, the portable one applies and the
