@@ -84,6 +84,7 @@ static char *note_key(const char *plugin, const char *setting) {
 static runtime_config_request ecosystem_of(const runtime_config_request *request, const char *key) {
     runtime_config_request ecosystem = runtime_config_request_of(request->home, request->portable);
     ecosystem.names = request->names;
+    ecosystem.terms = request->terms;
     ecosystem.key = key;
     return ecosystem;
 }

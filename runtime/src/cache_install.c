@@ -8,15 +8,21 @@
 #include "cache_marker.h"
 #include "cache_place.h"
 #include "cache_plan.h"
-#include "refusal_json.h"
 #include "cache_store.h"
+#include "host_path.h"
 #include "install_run.h"
+#include "json_service.h"
 #include "prepared_undo.h"
+#include "refusal_json.h"
 #include "sha256_file.h"
 #include "spisor/file.h"
 #include "stopping.h"
 
 #define UNWRITABLE_FIX "free the cached file or point SPISOR_CACHE at a writable directory, then try again"
+
+/** @implNote Beside the folders of the versions, so that it is in none a sweep lists or finds empty. */
+#define MARKERS_LOCK ".markers.lock"
+#define UNLOCKED_FIX "check that SPISOR_CACHE names a writable folder, then try again"
 
 #define GONE_FIX "install it again"
 
@@ -65,6 +71,31 @@ static int store_one(const runtime_cache_placement *placement, const char *id, c
            cJSON_AddNumberToObject(record->sizes, placement->key, size->valuedouble) != NULL;
 }
 
+static spisor_status lock_markers(const char *cache, const runtime_lock_wait *wait, spisor_lock **guard, cJSON **held) {
+    const char *segments[] = {cache, MARKERS_LOCK};
+    *guard = NULL;
+    spisor_status status = spisor_make_directories(cache);
+    char *path = status == SPISOR_OK ? runtime_joined_segments(segments, 2) : NULL;
+    if (status == SPISOR_OK) {
+        status = path == NULL ? SPISOR_OUT_OF_MEMORY : runtime_take_lock(path, wait, guard);
+    }
+    if (status == SPISOR_NONE && held != NULL) {
+        *held = runtime_held_lock_refusal(path, "the cache");
+    }
+    spisor_memory_release(path);
+    return status;
+}
+
+/** lock_markers for as long as it takes or stop allows; 0 with *refusal set, or with it NULL when memory runs out. */
+static int may_mark(const char *cache, download_cancel *stop, spisor_lock **guard, cJSON **refusal) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(stop);
+    spisor_status status = lock_markers(cache, &wait, guard, refusal);
+    if (status == SPISOR_REFUSED) {
+        *refusal = runtime_refusal("the lock of the cache could not be taken", UNLOCKED_FIX);
+    }
+    return status == SPISOR_OK;
+}
+
 /** Whether every file of plan still stands; 0 with *refusal set, or with it NULL when memory runs out. */
 static int is_whole(const runtime_cache_plan *plan, const char *id, const char *version, cJSON **refusal) {
     for (size_t index = 0; index < plan->count; index++) {
@@ -98,7 +129,7 @@ static int is_marked(spisor_status status, const char *directory, const char *id
  * marker naming files that are no longer there. Each file is looked for once more, since another install of the same
  * version takes its own away when it is stopped, which this one may have found stored.
  */
-static int mark_complete(const runtime_cache_plan *plan, const char *id, const char *version,
+static int mark_in_lock(const runtime_cache_plan *plan, const char *id, const char *version,
                          const install_record *record, cJSON **refusal) {
     if (!is_whole(plan, id, version, refusal)) {
         return 0;
@@ -130,11 +161,23 @@ static spisor_status is_as_recorded(const char *directory, const cJSON *hash, co
                : SPISOR_REFUSED;
 }
 
-int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, cJSON **refusal) {
+static spisor_status is_there(const char *directory, const cJSON *hash, const cJSON *sizes) {
+    const char *name = hash->string;
+    char *file = runtime_cache_resolve(directory, &name, 1);
+    spisor_file_presence presence = file == NULL ? SPISOR_FILE_OUT_OF_MEMORY : spisor_probe_file(file);
+    (void)sizes;
+    spisor_memory_release(file);
+    return presence == SPISOR_FILE_PRESENT         ? SPISOR_OK
+           : presence == SPISOR_FILE_OUT_OF_MEMORY ? SPISOR_OUT_OF_MEMORY
+                                                   : SPISOR_REFUSED;
+}
+
+/** Whether look finds nothing wrong with any file of stored; 0 with *refusal set, or with it NULL when memory runs out. */
+static int is_each(const runtime_cache_stored_version *stored,
+                   spisor_status (*look)(const char *directory, const cJSON *hash, const cJSON *sizes), cJSON **refusal) {
     const cJSON *hash;
-    *refusal = NULL;
     cJSON_ArrayForEach(hash, stored->hashes) {
-        spisor_status status = is_as_recorded(stored->directory, hash, stored->sizes);
+        spisor_status status = look(stored->directory, hash, stored->sizes);
         const char *parts[6] = {"file ", hash->string, " of ", stored->id, "@", stored->version};
         if (status != SPISOR_OK) {
             char *file = status == SPISOR_REFUSED ? spisor_joined_text(parts, 6) : NULL;
@@ -144,8 +187,19 @@ int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, cJSON 
             return 0;
         }
     }
-    return is_marked(runtime_cache_write_marker(stored->directory, stored->hashes, stored->sizes), stored->directory,
-                     stored->id, stored->version, refusal);
+    return 1;
+}
+
+/** @implNote The files are read through before the lock is taken, which nobody shall wait for that long. */
+int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, download_cancel *stop, cJSON **refusal) {
+    spisor_lock *guard = NULL;
+    *refusal = NULL;
+    int marked = is_each(stored, is_as_recorded, refusal) && may_mark(stored->cache, stop, &guard, refusal) &&
+                 is_each(stored, is_there, refusal) &&
+                 is_marked(runtime_cache_write_marker(stored->directory, stored->hashes, stored->sizes),
+                           stored->directory, stored->id, stored->version, refusal);
+    spisor_unlock(guard);
+    return marked;
 }
 
 static cJSON *answer_of(const runtime_cache_plan *plan, const char *id, const char *version, install_record *record) {
@@ -166,8 +220,10 @@ static cJSON *answer_of(const runtime_cache_plan *plan, const char *id, const ch
 
 struct runtime_cache_installation {
     runtime_cache_plan plan;
+    const char *cache;
     const char *id;
     const char *version;
+    download_cancel *stop;
     install_record record;
     cJSON *answer;
 };
@@ -233,7 +289,7 @@ static void drop_empty_folders_of(const char *cache, const char *file) {
     spisor_memory_release(folder);
 }
 
-void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched) {
+static void take_back_unmarked(const char *cache, const char *directory, const cJSON *fetched) {
     const cJSON *key;
     if (runtime_cache_has_marker(directory) != RUNTIME_CACHE_NOT_PRESENT) {
         return;
@@ -249,12 +305,22 @@ void runtime_cache_take_back(const char *cache, const char *directory, const cJS
     }
 }
 
+void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched,
+                             const runtime_lock_wait *wait) {
+    spisor_lock *guard = NULL;
+    if (cJSON_GetArraySize(fetched) > 0 && lock_markers(cache, wait, &guard, NULL) == SPISOR_OK) {
+        take_back_unmarked(cache, directory, fetched);
+    }
+    spisor_unlock(guard);
+}
+
 /** Removes what a stopped install fetched, and the folder made for the file the stop fell on. */
-static void take_back_stopped(const char *cache, const runtime_cache_installation *installation) {
+static void take_back_stopped(const runtime_cache_installation *installation) {
     const runtime_cache_plan *plan = &installation->plan;
-    runtime_cache_take_back(cache, plan->directory, installation->record.fetched);
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+    runtime_cache_take_back(installation->cache, plan->directory, installation->record.fetched, &wait);
     for (size_t index = 0; index < plan->count; index++) {
-        drop_empty_folders_of(cache, plan->placements[index].destination);
+        drop_empty_folders_of(installation->cache, plan->placements[index].destination);
     }
 }
 
@@ -278,8 +344,10 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
     if (installation == NULL) {
         return NULL;
     }
+    installation->cache = cache;
     installation->id = id;
     installation->version = version;
+    installation->stop = stop;
     if (!runtime_cache_plan_install(cache, id, item, version, platform, &installation->plan, refusal)) {
         spisor_memory_release(installation);
         return NULL;
@@ -287,7 +355,7 @@ runtime_cache_installation *runtime_cache_store_version(const char *cache, const
     int is_stored = is_plan_as_installed(&installation->plan, id, version, refusal) &&
                     store_planned(installation, stop, refusal);
     if (!is_stored && runtime_is_stopped(stop)) {
-        take_back_stopped(cache, installation);
+        take_back_stopped(installation);
     }
     if (!is_stored) {
         runtime_cache_free_installation(installation);
@@ -309,7 +377,14 @@ const cJSON *runtime_cache_installation_sizes(const runtime_cache_installation *
 }
 
 int runtime_cache_mark_installation(const runtime_cache_installation *installation, cJSON **refusal) {
-    return mark_complete(&installation->plan, installation->id, installation->version, &installation->record, refusal);
+    spisor_lock *guard = NULL;
+    int marked = may_mark(installation->cache, installation->stop, &guard, refusal) &&
+                 mark_in_lock(&installation->plan, installation->id, installation->version, &installation->record, refusal);
+    spisor_unlock(guard);
+    if (!marked && runtime_is_stopped(installation->stop)) {
+        take_back_stopped(installation);
+    }
+    return marked;
 }
 
 cJSON *runtime_cache_finish_installation(runtime_cache_installation *installation, cJSON **refusal) {

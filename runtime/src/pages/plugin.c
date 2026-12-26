@@ -260,6 +260,8 @@ static cJSON *choice_of(const char *plugin, int is_on) {
 /** @implNote Merged below `plugins` and not set at a dotted key, since a plugin's id may hold a dot. */
 spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_pages_page *page, int is_on,
                                           const runtime_config_condition *condition) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+    const runtime_config_terms terms = {condition, &wait, 0};
     cJSON *choices = choice_of(page->plugin, is_on);
     cJSON *refusal = NULL;
     if (choices == NULL) {
@@ -267,7 +269,7 @@ spisor_status runtime_pages_switch_plugin(runtime_pages_handle *pages, runtime_p
     }
     int is_switched = runtime_merge_ecosystem_setting(runtime_json_text(pages->session, "home"),
                                                       runtime_json_text(pages->places, "portable"), "plugins", choices,
-                                                      RUNTIME_SETTINGS_LAYER_APPLICATION, condition, &refusal);
+                                                      RUNTIME_SETTINGS_LAYER_APPLICATION, &terms, &refusal);
     cJSON_Delete(choices);
     char *said = is_switched ? spisor_copy_text(is_on ? "It is on." : "It is off.") : runtime_pages_words_of(refusal);
     cJSON_Delete(refusal);

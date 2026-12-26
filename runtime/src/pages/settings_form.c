@@ -220,7 +220,8 @@ static int tell(runtime_pages_settings *settings, const char *note) {
 
 /** Writes field's value, telling what there is to tell of it. */
 static spisor_status write_field(runtime_pages_settings *settings, const runtime_pages_field *field,
-                                 spisor_refusal *refusal) {
+                                 const runtime_lock_wait *wait, spisor_refusal *refusal) {
+    const runtime_config_terms terms = {NULL, wait, 0};
     runtime_config_request request = request_for(settings, field->key);
     cJSON *value = NULL;
     cJSON *previous = NULL;
@@ -230,6 +231,7 @@ static spisor_status write_field(runtime_pages_settings *settings, const runtime
     if (status == SPISOR_OK) {
         request.value = value;
         request.note = &note;
+        request.terms = &terms;
         status = runtime_config_set_value(&request, &previous, &secret, refusal);
     }
     if (status == SPISOR_OK && !tell(settings, note)) {
@@ -256,9 +258,9 @@ static int settle(runtime_pages_settings *settings, runtime_pages_field *field) 
 }
 
 static spisor_status save_field(runtime_pages_settings *settings, runtime_pages_field *field,
-                                runtime_pages_saved *saved) {
+                                const runtime_lock_wait *wait, runtime_pages_saved *saved) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status = write_field(settings, field, &refusal);
+    spisor_status status = write_field(settings, field, wait, &refusal);
     int kept = 1;
     if (status == SPISOR_OK) {
         saved->saved++;
@@ -273,13 +275,14 @@ static spisor_status save_field(runtime_pages_settings *settings, runtime_pages_
 }
 
 spisor_status runtime_pages_settings_save(runtime_pages_settings *settings, runtime_pages_saved *saved) {
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
     spisor_status status = SPISOR_OK;
     memset(saved, 0, sizeof *saved);
     spisor_memory_release(settings->told);
     settings->told = NULL;
     for (size_t index = 0; settings->unread == NULL && status == SPISOR_OK && index < settings->field_count; index++) {
         if (settings->fields[index].is_edited) {
-            status = save_field(settings, &settings->fields[index], saved);
+            status = save_field(settings, &settings->fields[index], &wait, saved);
         }
     }
     return status;

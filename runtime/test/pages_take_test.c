@@ -2,9 +2,12 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "config_hooks.h"
+#include "directory_tree.h"
 #include "fetch_file.h"
 #include "file_times.h"
 #include "followed_entry.h"
+#include "hosts_lock.h"
 #include "install_holds.h"
 #include "library_form.h"
 #include "pages_world.h"
@@ -18,29 +21,38 @@
  */
 
 #define OFFERED "fresh"
+#define OFFERED_TOO "later"
 #define OFFERED_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"https://fresh.test\",\"why\":\"to ask it\"}]"
 
 #define WIDER_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"any\",\"why\":\"to ask all\"}]"
 #define OTHER_HASH "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 #define STALLED_MILLISECONDS 60000u
 #define STOPPED_WITHIN_MILLISECONDS 2000.0
+/** Longer than the five seconds waited once and shorter than twice as long. */
+#define CLOSED_WITHIN_MILLISECONDS 8000.0
+/** The five seconds a page waits for its locks, and what the rest of the work takes on a busy machine. */
+#define GIVEN_UP_WITHIN_MILLISECONDS 15000.0
 
-/** Lists a plugin of version wanting access that is not installed, served from the scratch folder, in what an install extends. */
-static void offer_a_plugin(const char *version, const char *access) {
+/** Lists the plugin id, not installed, at version and wanting access, served from the scratch folder, for an install to extend. */
+static void offer(const char *id, const char *version, const char *access) {
     char manifest[1024];
-    snprintf(manifest, sizeof manifest, "{\"id\":\"" OFFERED "\",\"version\":\"%s\",\"language\":\"" LANGUAGE
-             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", version, access);
-    cJSON *item = catalog_item(OFFERED, "plugin", version);
+    snprintf(manifest, sizeof manifest, "{\"id\":\"%s\",\"version\":\"%s\",\"language\":\"" LANGUAGE
+             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", id, version, access);
+    cJSON *item = catalog_item(id, "plugin", version);
     cJSON *listed = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
     cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(LANGUAGE));
     cJSON_AddItemToObject(cJSON_AddObjectToObject(listed, "files"), "plugin.json",
-                          served_reference(OFFERED, version, "plugin.json", manifest, manifest));
+                          served_reference(id, version, "plugin.json", manifest, manifest));
     cJSON *host = (cJSON *)value_at(catalog_items, LANGUAGE "-host/versions/" LAYER_VERSION);
     cJSON_DeleteItemFromObjectCaseSensitive(host, RUNTIME_LIBRARY_FORM_MEMBER);
     cJSON_AddNumberToObject(host, RUNTIME_LIBRARY_FORM_MEMBER, RUNTIME_LIBRARY_FORM);
     write_in(scratch, "library.json", "{\"" RUNTIME_LIBRARY_FORM_MEMBER "\":1}");
     write_catalog();
     activate(LANGUAGE "-host", LAYER_VERSION);
+}
+
+static void offer_a_plugin(const char *version, const char *access) {
+    offer(OFFERED, version, access);
 }
 
 static int is_there_a_folder(const char *base, const char *rest) {
@@ -362,7 +374,7 @@ static int is_present(const void *path) {
     return spisor_probe_file(path) == SPISOR_FILE_PRESENT;
 }
 
-/** Holds the settings, so that an install that has begun to switch over stands still before the plugin is on. */
+/** Holds the settings' lock as a program does that tells nobody of it. */
 static spisor_lock *hold_the_settings(void) {
     spisor_lock *held = NULL;
     char *path = runtime_joined(application_home, "config/.settings.lock");
@@ -371,26 +383,269 @@ static spisor_lock *hold_the_settings(void) {
     return held;
 }
 
-/** Says yes to the offered plugin and leaves its page once the install switches over, held up by the lock answered. */
-static spisor_lock *leave_while_it_switches_over(pages_world *world, const char *label) {
-    ask_about_the_offered(world, label);
-    spisor_lock *held = hold_the_settings();
+static spisor_lock *hold_the_registry(void) {
+    spisor_lock *held = NULL;
+    CHECK(runtime_hosts_lock(state, &held) == SPISOR_OK && held != NULL);
+    return held;
+}
+
+/** Has the page book choose yes, until the install stands before a lock held by the test. */
+static void say_yes_and_wait_for_the_lock(pages_world *world) {
+    char *marker = runtime_joined(cache, "bundles/" OFFERED "/1.2.0/.stored.json");
     book_choose(&world->book, "yes");
     book_expect(&world->book, "status Installing...\n");
-    CHECK(wait_until(is_switching_over, NULL, PATIENCE_MILLISECONDS));
+    CHECK(wait_until(is_present, marker, PATIENCE_MILLISECONDS));
+    spisor_memory_release(marker);
+    runtime_pause_milliseconds(300);
+}
+
+static void expect_within(double started, double limit, const char *what) {
+    double took = runtime_now_milliseconds() - started;
+    if (took > limit) {
+        fprintf(stderr, "%s took %.0f milliseconds\n", what, took);
+        check_failures++;
+    }
+}
+
+static void expect_nothing_switched_over(void) {
+    CHECK(!is_enabled(OFFERED));
+    CHECK(!is_switching_over(NULL));
+}
+
+static void closing_does_not_wait_for_a_lock(const char *label, spisor_lock *(*hold)(void)) {
+    static pages_world world;
+    ask_about_the_offered(&world, label);
+    spisor_lock *held = hold();
+    say_yes_and_wait_for_the_lock(&world);
+    double started = runtime_now_milliseconds();
+    close_pages_of(&world);
+    expect_within(started, STOPPED_WITHIN_MILLISECONDS, "closing");
+    expect_nothing_switched_over();
+    spisor_unlock(held);
+    finish_pages_world();
+}
+
+static void closing_waits_once_for_all_it_takes_back(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-close-two");
+    offer(OFFERED_TOO, "1.0.0", OFFERED_ACCESS);
+    book_open(book, PREFIX "plugin/" OFFERED_TOO);
+    book_choose(book, "install");
+    book_wait(book);
+    book_expect(book, "text Install later 1.0.0 and switch it on?\n");
+    char *path = runtime_joined(cache, ".markers.lock");
+    spisor_lock *held = NULL;
+    CHECK(spisor_lock_file(path, &held) == SPISOR_OK);
+    double started = runtime_now_milliseconds();
+    close_pages_of(&world);
+    expect_within(started, CLOSED_WITHIN_MILLISECONDS, "closing with two questions open");
+    CHECK(exists_in(cache, "bundles/" OFFERED "/1.2.0/plugin.json"));
+    spisor_unlock(held);
+    spisor_memory_release(path);
+    finish_pages_world();
+}
+
+static void leaving_the_page_ends_the_wait_for_a_lock(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-leave-waiting");
+    spisor_lock *held = hold_the_settings();
+    say_yes_and_wait_for_the_lock(&world);
+    double started = runtime_now_milliseconds();
+    book_escape(book);
+    book_wait(book);
+    expect_within(started, STOPPED_WITHIN_MILLISECONDS, "leaving");
+    check_text(book_page(book), PLUGINS_PAGE, "the page the user went back to");
+    book_expect_not(book, "status ");
+    expect_nothing_switched_over();
+    spisor_unlock(held);
+    close_world(&world);
+}
+
+/** Has the user say yes while hold's lock is held for good, expecting that the page names holder and that nothing is on. */
+static void gives_up_on_a_lock(const char *label, spisor_lock *(*hold)(void), const char *holder) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, label);
+    spisor_lock *held = hold();
+    double started = runtime_now_milliseconds();
+    book_choose(book, "yes");
+    book_wait(book);
+    expect_within(started, GIVEN_UP_WITHIN_MILLISECONDS, "giving up");
+    book_expect(book, holder);
+    expect_nothing_switched_over();
+    spisor_unlock(held);
+    book_choose(book, "install");
+    book_wait(book);
+    book_choose(book, "yes");
+    book_wait(book);
+    CHECK(is_enabled(OFFERED));
+    close_world(&world);
+}
+
+static void gives_up_on_a_lock_that_is_not_let_go(void) {
+    char holder[200];
+    snprintf(holder, sizeof holder, "is locked by pages_take_test (process %ld)", (long)current_process_id());
+    gives_up_on_a_lock("take-settings-held", hold_the_settings, "is locked by another program");
+    gives_up_on_a_lock("take-registry-held", hold_the_registry, holder);
+}
+
+static void switches_nothing_on_when_a_newer_version_came_during_the_wait(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    ask_about_the_offered(&world, "take-overtaken-late");
+    spisor_lock *held = hold_the_settings();
+    say_yes_and_wait_for_the_lock(&world);
+    have_a_wider_version_installed();
+    spisor_unlock(held);
+    book_wait(book);
+    book_expect(book, "status another version of fresh would run by now");
+    book_expect(book, "choose it again");
+    expect_nothing_switched_over();
+    close_world(&world);
+}
+
+/** Has the settings have the plugin on that is on offer, and the user say yes to installing it. */
+static void agree_to_one_that_is_on(pages_world *world, const char *label) {
+    start_pages_world(label);
+    offer_a_plugin("1.2.0", OFFERED_ACCESS);
+    write_ecosystem_settings("{\"plugins\":{\"" OFFERED "\":{\"enabled\":true}}}");
+    open_pages_of(world, LOADER);
+    book_open(&world->book, PREFIX "plugin/" OFFERED);
+    book_choose(&world->book, "install");
+}
+
+static void a_stop_says_that_the_agreed_version_runs_all_the_same(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    agree_to_one_that_is_on(&world, "take-stopped-whole");
+    book_wait(book);
+    spisor_lock *held = hold_the_registry();
+    say_yes_and_wait_for_the_lock(&world);
+    book_choose(book, "stop");
+    book_wait(book);
+    book_expect(book, "status Stopped. But 1.2.0 is fetched and the settings have it on, so it runs from the next start.\n");
+    spisor_unlock(held);
+    close_world(&world);
+}
+
+static void a_refusal_says_that_the_agreed_version_runs_all_the_same(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    agree_to_one_that_is_on(&world, "take-refused-whole");
+    book_wait(book);
+    spisor_lock *held = hold_the_registry();
+    book_choose(book, "yes");
+    book_wait(book);
+    book_expect(book, "is locked by ");
+    book_expect(book, "But 1.2.0 is fetched and the settings have it on, so it runs from the next start.\n");
+    spisor_unlock(held);
+    close_world(&world);
+}
+
+static void a_stop_before_the_question_says_that_nothing_was_installed(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    stall_the_download(1);
+    agree_to_one_that_is_on(&world, "take-stopped-early");
+    runtime_pause_milliseconds(200);
+    book_choose(book, "stop");
+    book_wait(book);
+    book_expect(book, "status Stopped. Nothing was installed.\n");
+    stall_the_download(0);
+    close_world(&world);
+}
+
+/* Switching on what is installed, while another program writes the settings. */
+
+/** Lets a lock go a while after it was given, having had a newer version installed if it is told to. */
+typedef struct short_hold {
+    spisor_lock *held;
+    int is_overtaken;
+    runtime_thread thread;
+} short_hold;
+
+static void let_go_soon(void *argument) {
+    short_hold *hold = argument;
+    runtime_pause_milliseconds(700);
+    if (hold->is_overtaken) {
+        install_detected("1.2.0", WIDER_ACCESS);
+    }
+    spisor_unlock(hold->held);
+}
+
+static void switches_on_once_the_settings_are_let_go(const char *label, int is_overtaken, const char *says) {
+    static pages_world world;
+    page_book *book = &world.book;
+    short_hold hold;
+    open_a_plugin_that_is_off(&world, label, "1.2.0");
+    book_choose(book, "switch-on");
+    book_expect(book, "text Switch idle 1.1.0 on?\n");
+    hold.is_overtaken = is_overtaken;
+    hold.held = hold_the_settings();
+    CHECK(runtime_thread_start(&hold.thread, let_go_soon, &hold));
+    book_choose(book, "yes");
+    runtime_thread_join(&hold.thread);
+    book_expect(book, says);
+    CHECK(is_enabled(DETECTED) == !is_overtaken);
+    close_world(&world);
+}
+
+static void switches_nothing_on_while_the_settings_are_held(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    open_a_plugin_that_is_off(&world, "take-on-held", "1.1.0");
+    book_choose(book, "switch-on");
+    spisor_lock *held = hold_the_settings();
+    double started = runtime_now_milliseconds();
+    book_choose(book, "yes");
+    expect_within(started, GIVEN_UP_WITHIN_MILLISECONDS, "giving up");
+    book_expect(book, "is locked by another program");
+    book_expect(book, "row Switch on\n");
+    CHECK(!is_enabled(DETECTED));
+    spisor_unlock(held);
+    close_world(&world);
+}
+
+/* A switch-over that has begun. */
+
+static char *signal_path(const char *name) {
+    char rest[80];
+    snprintf(rest, sizeof rest, "signals/%s", name);
+    return runtime_joined(scratch, rest);
+}
+
+static void let_the_switch_over_go_on(void) {
+    char *release = signal_path("release");
+    CHECK(spisor_replace_file(release, (const uint8_t *)"", 0) == SPISOR_OK);
+    spisor_memory_release(release);
+}
+
+/** Says yes to the offered plugin and leaves its page once the install switches over, which waits to be told to go on. */
+static void leave_while_it_switches_over(pages_world *world, const char *label) {
+    ask_about_the_offered(world, label);
+    char *signals = runtime_joined(scratch, "signals");
+    char *paused = signal_path("paused");
+    CHECK(spisor_make_directories(signals) == SPISOR_OK);
+    runtime_config_pause_after_read(signals);
+    book_choose(&world->book, "yes");
+    CHECK(wait_until(is_present, paused, PATIENCE_MILLISECONDS));
+    CHECK(is_switching_over(NULL));
+    spisor_memory_release(paused);
+    spisor_memory_release(signals);
     book_escape(&world->book);
     check_text(book_page(&world->book), PLUGINS_PAGE, "the page the user went back to");
-    return held;
 }
 
 static void a_begun_switch_over_is_finished_and_not_begun_twice(void) {
     static pages_world world;
     page_book *book = &world.book;
-    spisor_lock *held = leave_while_it_switches_over(&world, "take-begun");
+    leave_while_it_switches_over(&world, "take-begun");
     book_choose(book, "plugin/" OFFERED);
     CHECK(!book_has_id(book, "install"));
     book_expect(book, "status What was begun before is coming to its end...\n");
-    spisor_unlock(held);
+    let_the_switch_over_go_on();
     book_wait(book);
     book_expect(book, "status fresh is installed and on.\n");
     book_expect(book, "row Switch off\n");
@@ -398,28 +653,15 @@ static void a_begun_switch_over_is_finished_and_not_begun_twice(void) {
     close_world(&world);
 }
 
-static void switches_nothing_on_when_a_newer_version_came_during_the_switch_over(void) {
-    static pages_world world;
-    page_book *book = &world.book;
-    ask_about_the_offered(&world, "take-overtaken-late");
-    spisor_lock *held = hold_the_settings();
-    book_choose(book, "yes");
-    CHECK(wait_until(is_switching_over, NULL, PATIENCE_MILLISECONDS));
-    have_a_wider_version_installed();
-    spisor_unlock(held);
-    book_wait(book);
-    book_expect(book, "status another version of fresh would run by now");
-    book_expect(book, "choose it again");
-    CHECK(!is_enabled(OFFERED));
-    close_world(&world);
-}
-
 static void a_failure_is_told_on_whichever_page_is_seen(void) {
     static pages_world world;
     page_book *book = &world.book;
-    spisor_lock *held = leave_while_it_switches_over(&world, "take-left-failure");
-    write_in(application_home, "config/settings.json", "{\"plugins\": {");
-    spisor_unlock(held);
+    leave_while_it_switches_over(&world, "take-left-failure");
+    char *settings = runtime_joined(application_home, "config/settings.json");
+    runtime_remove_file_entry(settings);
+    CHECK(spisor_make_directories(settings) == SPISOR_OK);
+    spisor_memory_release(settings);
+    let_the_switch_over_go_on();
     book_wait(book);
     check_text(book_page(book), PLUGINS_PAGE, "the page the user is on");
     book_expect(book, "status fresh could not be installed: ");
@@ -428,8 +670,8 @@ static void a_failure_is_told_on_whichever_page_is_seen(void) {
 
 static void closing_finishes_a_begun_switch_over(void) {
     static pages_world world;
-    spisor_lock *held = leave_while_it_switches_over(&world, "take-close-begun");
-    spisor_unlock(held);
+    leave_while_it_switches_over(&world, "take-close-begun");
+    let_the_switch_over_go_on();
     close_pages_of(&world);
     CHECK(is_enabled(OFFERED));
     finish_pages_world();
@@ -503,8 +745,19 @@ int main(void) {
     a_loading_plugin_is_stopped_on_its_page();
     leaving_the_page_stops_what_still_loads();
     closing_stops_what_still_loads();
+    closing_does_not_wait_for_a_lock("take-close-settings", hold_the_settings);
+    closing_does_not_wait_for_a_lock("take-close-registry", hold_the_registry);
+    closing_waits_once_for_all_it_takes_back();
+    leaving_the_page_ends_the_wait_for_a_lock();
+    gives_up_on_a_lock_that_is_not_let_go();
+    switches_nothing_on_when_a_newer_version_came_during_the_wait();
+    a_stop_says_that_the_agreed_version_runs_all_the_same();
+    a_refusal_says_that_the_agreed_version_runs_all_the_same();
+    a_stop_before_the_question_says_that_nothing_was_installed();
+    switches_on_once_the_settings_are_let_go("take-on-waited", 0, "status It is on.\n");
+    switches_on_once_the_settings_are_let_go("take-on-overtaken", 1, "status another version of idle would run by now");
+    switches_nothing_on_while_the_settings_are_held();
     a_begun_switch_over_is_finished_and_not_begun_twice();
-    switches_nothing_on_when_a_newer_version_came_during_the_switch_over();
     a_failure_is_told_on_whichever_page_is_seen();
     closing_finishes_a_begun_switch_over();
     closing_lets_go_of_what_was_fetched_and_not_yet_shown();

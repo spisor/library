@@ -18,6 +18,7 @@
 #include "platform_key.h"
 #include "plugin_choices.h"
 #include "refusal_json.h"
+#include "required_plugins.h"
 #include "scope_manifest.h"
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
@@ -194,12 +195,13 @@ int runtime_pages_is_agreed(const cJSON *offer, const cJSON *agreed, const char 
     return is_agreed;
 }
 
-void runtime_pages_drop_offer(cJSON *offer) {
+void runtime_pages_drop_offer(const runtime_pages_run_place *place, cJSON *offer) {
     const char *hold = runtime_json_text(offer, "hold");
     const cJSON *stored = member(offer, "stored");
     if (stored != NULL) {
+        const runtime_lock_wait wait = place->closing == NULL ? runtime_wait_for_locks(NULL) : *place->closing;
         runtime_cache_take_back(runtime_json_text(stored, "cache"), runtime_json_text(stored, "directory"),
-                                member(stored, "fetched"));
+                                member(stored, "fetched"), &wait);
     }
     if (hold != NULL) {
         runtime_remove_file_entry(hold);
@@ -266,7 +268,8 @@ static cJSON *fetch_offer(const offer_work *work, const cJSON *item, const char 
     cJSON *offer = offer_of_stored(cache, version, installation, hold, refusal);
     if (offer == NULL) {
         const cJSON *answer = runtime_cache_installation_answer(installation);
-        runtime_cache_take_back(cache, runtime_json_text(answer, "directory"), member(answer, "fetched"));
+        const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
+        runtime_cache_take_back(cache, runtime_json_text(answer, "directory"), member(answer, "fetched"), &wait);
     }
     runtime_cache_free_installation(installation);
     return offer;
@@ -295,10 +298,12 @@ static cJSON *answer_of_stopped(const offer_work *work, cJSON *answer, cJSON **r
     if (answer != NULL || *refusal == NULL || !runtime_is_stopped(work->stop)) {
         return answer;
     }
+    cJSON *runs = cJSON_DetachItemFromObjectCaseSensitive(*refusal, "runs");
     cJSON_Delete(*refusal);
     *refusal = NULL;
     answer = cJSON_CreateObject();
-    if (cJSON_AddTrueToObject(answer, "cancelled") == NULL) {
+    int is_built = runs == NULL || runtime_add_owned(answer, "runs", runs);
+    if (!is_built || cJSON_AddTrueToObject(answer, "cancelled") == NULL) {
         cJSON_Delete(answer);
         return NULL;
     }
@@ -328,8 +333,12 @@ static int name_agreed(const offer_work *work, cJSON **plugins, cJSON **agreed) 
 static int complete_stored(const offer_work *work, cJSON **refusal) {
     const cJSON *stored = member(work->agreed, "stored");
     const char *version = runtime_json_text(work->agreed, "version");
-    const runtime_cache_stored_version files = {runtime_json_text(stored, "directory"), work->plugin, version,
-                                                member(stored, "hashes"), member(stored, "sizes")};
+    const runtime_cache_stored_version files = {runtime_json_text(stored, "cache"),
+                                                runtime_json_text(stored, "directory"),
+                                                work->plugin,
+                                                version,
+                                                member(stored, "hashes"),
+                                                member(stored, "sizes")};
     int out_of_memory = 0;
     char *installed = content_of(work->place->places, work->plugin, version, &out_of_memory);
     int is_installed = installed != NULL;
@@ -338,7 +347,48 @@ static int complete_stored(const offer_work *work, cJSON **refusal) {
         *refusal = runtime_refusal("the install was stopped before it changed anything", "start it again");
         return 0;
     }
-    return !out_of_memory && (is_installed || runtime_cache_mark_stored(&files, refusal));
+    return !out_of_memory && (is_installed || runtime_cache_mark_stored(&files, work->stop, refusal));
+}
+
+/** Whether the host of the work has its plugin on; 0 also when that cannot be told, *out_of_memory set when memory ran out. */
+static int is_on(const offer_work *work, int *out_of_memory) {
+    runtime_loader_layers layers;
+    cJSON *refusal = NULL;
+    if (!runtime_read_loader_layers(work->place->places, work->place->host_id, &layers, &refusal)) {
+        *out_of_memory = refusal == NULL;
+        cJSON_Delete(refusal);
+        return 0;
+    }
+    int is_enabled = runtime_plugin_enabled(layers.settings, work->plugin);
+    runtime_free_loader_layers(&layers);
+    return is_enabled;
+}
+
+/** Whether a start would run what was agreed to; 0 and *out_of_memory as is_on. */
+static int runs_anyway(const offer_work *work, int *out_of_memory) {
+    cJSON *offer = NULL;
+    cJSON *refusal = NULL;
+    if (!is_on(work, out_of_memory)) {
+        return 0;
+    }
+    int is_told = runtime_pages_installed_offer(work->place, work->plugin, &offer, &refusal);
+    int runs = is_told && offer != NULL && runtime_pages_is_agreed(offer, work->agreed, work->plugin, &refusal);
+    *out_of_memory = !runs && refusal == NULL && !(is_told && offer == NULL);
+    cJSON_Delete(refusal);
+    cJSON_Delete(offer);
+    return runs;
+}
+
+/** ended, naming what a start runs all the same; NULL, having freed it, when memory runs out. */
+static cJSON *with_what_runs(const offer_work *work, cJSON *ended) {
+    int out_of_memory = 0;
+    int runs = ended != NULL && runs_anyway(work, &out_of_memory);
+    if (out_of_memory || (runs && cJSON_AddStringToObject(ended, "runs",
+                                                          runtime_json_text(work->agreed, "version")) == NULL)) {
+        cJSON_Delete(ended);
+        return NULL;
+    }
+    return ended;
 }
 
 static cJSON *install(void *context, cJSON **refusal) {
@@ -357,6 +407,9 @@ static cJSON *install(void *context, cJSON **refusal) {
     }
     cJSON_Delete(agreed);
     cJSON_Delete(plugins);
+    if (report == NULL) {
+        *refusal = with_what_runs(work, *refusal);
+    }
     return answer_of_stopped(work, report, refusal);
 }
 
@@ -373,7 +426,7 @@ static void release(void *context) {
         download_cancel_release(work->stop);
     }
     spisor_memory_release(work->plugin);
-    runtime_pages_drop_offer(work->agreed);
+    runtime_pages_drop_offer(work->place, work->agreed);
     spisor_memory_release(work);
 }
 
@@ -382,7 +435,7 @@ static runtime_pages_run *start(const runtime_pages_run_place *place, const char
     offer_work *context = spisor_memory_allocate_zeroed(1, sizeof *context);
     runtime_pages_work work = {context, perform, stop, release};
     if (context == NULL) {
-        runtime_pages_drop_offer(agreed);
+        runtime_pages_drop_offer(place, agreed);
     } else {
         context->place = place;
         context->plugin = spisor_copy_text(plugin);

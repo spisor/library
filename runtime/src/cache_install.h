@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include "download/cancel.h"
+#include "lock_wait.h"
 
 /**
  * Installs version of the catalog item id into cache for platform, answering {id, version, directory,
@@ -29,7 +30,7 @@ typedef struct runtime_cache_installation runtime_cache_installation;
 
 /**
  * runtime_cache_install_version up to its completion marker, which it does not write, so a caller can take its own
- * answer's storage first. id and version are borrowed for the installation's life. NULL as that function answers it.
+ * answer's storage first. cache, id, version and stop are borrowed for the installation's life. NULL as that function answers it.
  */
 runtime_cache_installation *runtime_cache_store_version(const char *cache, const char *id, const cJSON *item,
                                                         const char *version, const char *platform,
@@ -44,6 +45,7 @@ const cJSON *runtime_cache_installation_sizes(const runtime_cache_installation *
 
 /** A bundle whose files an installation stored, as it said them, its completion marker left out. */
 typedef struct runtime_cache_stored_version {
+    const char *cache;
     const char *directory;
     const char *id;
     const char *version;
@@ -53,18 +55,23 @@ typedef struct runtime_cache_stored_version {
 
 /**
  * Writes the completion marker of what was stored earlier, once every file of it is found to be as it was then: 1, or 0
- * with *refusal set, or with it NULL when memory runs out.
+ * with *refusal set, or with it NULL when memory runs out. `stop`, NULL for none, ends a wait for the lock of the markers.
+ *
+ * @implNote A marker is written, and unmarked files are taken back, under one lock of the cache, each after a look at what
+ * the other left, so that no version ends up marked with files missing. It is held for a moment and waited for no longer than
+ * lock_wait.h says.
  */
-int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, cJSON **refusal);
+int runtime_cache_mark_stored(const runtime_cache_stored_version *stored, download_cancel *stop, cJSON **refusal);
 
 /**
  * Removes the files of fetched, the names an installation's answer gives, from directory, and the folders this leaves
- * empty.
+ * empty. Where the lock of the markers is still held once wait is over it leaves them, unmarked, to a sweep.
  *
  * @implNote Does nothing once directory has a marker: what was fetched then only mended a version that something may run,
  * or another install completed it.
  */
-void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched);
+void runtime_cache_take_back(const char *cache, const char *directory, const cJSON *fetched,
+                             const runtime_lock_wait *wait);
 
 /** Writes the completion marker: 1, or 0 with *refusal set, or with it NULL when memory ran out. */
 int runtime_cache_mark_installation(const runtime_cache_installation *installation, cJSON **refusal);

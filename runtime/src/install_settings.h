@@ -29,11 +29,10 @@ int runtime_install_enable_plugin(const runtime_install_settings *settings, cons
 
 /**
  * Writes plugins.<id>.enabled as true for every id of ids, an array of strings, into layer ("application" or
- * "portable") in one write, so a reader sees all of them or none, if condition, NULL for none, holds right before it; 1 on
- * success, else as above.
+ * "portable") in one write, so a reader sees all of them or none, on terms, NULL for none; 1 on success, else as above.
  */
 int runtime_install_enable_plugins(const runtime_install_settings *settings, const cJSON *ids, const char *layer,
-                                   const runtime_config_condition *condition, cJSON **refusal);
+                                   const runtime_config_terms *terms, cJSON **refusal);
 
 /**
  * Puts sources first in catalog.sources, in their order, before every other one listed, since an earlier source wins an
