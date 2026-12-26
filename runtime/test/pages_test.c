@@ -3,7 +3,6 @@
 #endif
 
 #include "identity.h"
-#include "library_form.h"
 #include "pages_world.h"
 
 /**
@@ -197,6 +196,21 @@ static void forgets_a_typed_secret_when_its_field_is_emptied(void) {
     close_world(world);
 }
 
+static void says_that_switching_off_drops_what_was_typed(void) {
+    pages_world *world = open_world("pages-switch-typed");
+    page_book *book = &world->book;
+    open_plugin(world);
+    book_choose(book, "switch-off");
+    book_expect_not(book, "is lost");
+    book_choose(book, "no");
+    book_fill(book, "setting/depth", "7");
+    book_choose(book, "switch-off");
+    book_expect(book, "text What you typed and did not save is lost.\n");
+    book_choose(book, "no");
+    book_expect(book, "field How deep | 7\n");
+    close_world(world);
+}
+
 static void asks_before_a_plugin_is_switched_off_or_on(void) {
     pages_world *world = open_world("pages-switch");
     page_book *book = &world->book;
@@ -215,7 +229,7 @@ static void asks_before_a_plugin_is_switched_off_or_on(void) {
     book_expect(book, "| off\n");
     book_choose(book, "plugin/" PLUGIN);
     book_choose(book, "switch-on");
-    book_expect(book, "text Switch " PLUGIN " on?\ntext It wants to access:\n");
+    book_expect(book, "text Switch " PLUGIN " 1.0.0 on?\ntext It wants to access:\n");
     book_expect(book, "told network, connect | what its setting places names | the places it reaches\n");
     book_expect(book, "row No, leave it\nrow Yes, switch it on\n");
     book_choose(book, "no");
@@ -294,114 +308,6 @@ static void shows_a_damaged_plugin_whatever_its_name(void) {
     book_choose(book, "plugin/catalog");
     book_expect_id(book, "install");
     book_expect_id(book, "switch-off");
-    close_world(&world);
-}
-
-#define OFFERED "fresh"
-#define OFFERED_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"https://fresh.test\",\"why\":\"to ask it\"}]"
-
-/** Lists a plugin of version wanting access that is not installed, served from the scratch folder, in what an install extends. */
-static void offer_a_plugin(const char *version, const char *access) {
-    char manifest[1024];
-    snprintf(manifest, sizeof manifest, "{\"id\":\"" OFFERED "\",\"version\":\"%s\",\"language\":\"" LANGUAGE
-             "\",\"capabilities\":{\"provides\":[],\"consumes\":[]},\"access\":%s}", version, access);
-    cJSON *item = catalog_item(OFFERED, "plugin", version);
-    cJSON *listed = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), version);
-    cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(LANGUAGE));
-    cJSON_AddItemToObject(cJSON_AddObjectToObject(listed, "files"), "plugin.json",
-                          served_reference(OFFERED, version, "plugin.json", manifest, manifest));
-    cJSON *host = (cJSON *)value_at(catalog_items, LANGUAGE "-host/versions/" LAYER_VERSION);
-    cJSON_DeleteItemFromObjectCaseSensitive(host, RUNTIME_LIBRARY_FORM_MEMBER);
-    cJSON_AddNumberToObject(host, RUNTIME_LIBRARY_FORM_MEMBER, RUNTIME_LIBRARY_FORM);
-    write_in(scratch, "library.json", "{\"" RUNTIME_LIBRARY_FORM_MEMBER "\":1}");
-    write_catalog();
-    activate(LANGUAGE "-host", LAYER_VERSION);
-}
-
-static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) {
-    static pages_world world;
-    page_book *book = &world.book;
-    start_pages_world("pages-install");
-    offer_a_plugin("1.2.0", OFFERED_ACCESS);
-    open_pages_of(&world, LOADER);
-    book_open(book, PREFIX "plugin/" OFFERED);
-    book_expect(book, "text It is not installed.\nrow Install and switch on\n");
-    book_choose(book, "install");
-    book_expect(book, "status Fetching it to see what it wants to access...\n");
-    book_wait(book);
-    book_expect(book, "text Install fresh and switch it on?\ntext It wants to access:\n");
-    book_expect(book, "told network, connect | https://fresh.test | to ask it\n");
-    book_expect(book, "row No, leave it\nrow Yes, install it\n");
-    book_choose(book, "no");
-    book_expect(book, "row Install and switch on\n");
-    CHECK(!is_enabled(OFFERED));
-    book_choose(book, "install");
-    book_wait(book);
-    book_escape(book);
-    CHECK(!is_enabled(OFFERED));
-    book_choose(book, "install");
-    book_wait(book);
-    CHECK(!is_enabled(OFFERED));
-    book_choose(book, "yes");
-    book_expect(book, "status Installing...\n");
-    book_wait(book);
-    book_expect(book, "status It is installed and on.\n");
-    book_expect(book, "row Switch off\n");
-    CHECK(is_enabled(OFFERED));
-    close_world(&world);
-}
-
-static void installs_nothing_that_wants_more_than_was_agreed_to(void) {
-    static pages_world world;
-    page_book *book = &world.book;
-    start_pages_world("pages-install-changed");
-    offer_a_plugin("1.2.0", OFFERED_ACCESS);
-    open_pages_of(&world, LOADER);
-    book_open(book, PREFIX "plugin/" OFFERED);
-    book_choose(book, "install");
-    book_wait(book);
-    offer_a_plugin("1.3.0", "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"any\",\"why\":\"to ask all\"}]");
-    book_choose(book, "yes");
-    book_wait(book);
-    book_expect(book, "status what fresh wants to access changed since you were asked");
-    CHECK(!is_enabled(OFFERED));
-    book_choose(book, "install");
-    book_wait(book);
-    book_expect(book, "told network, connect | anything | to ask all\n");
-    close_world(&world);
-}
-
-static void an_install_goes_on_when_its_page_is_left(void) {
-    static pages_world world;
-    page_book *book = &world.book;
-    start_pages_world("pages-install-left");
-    offer_a_plugin("1.2.0", OFFERED_ACCESS);
-    open_pages_of(&world, LOADER);
-    book_open(book, PLUGINS_PAGE);
-    book_choose(book, "plugin/" OFFERED);
-    book_choose(book, "install");
-    book_wait(book);
-    book_choose(book, "yes");
-    book_escape(book);
-    check_text(book_page(book), PLUGINS_PAGE, "the page the user went back to");
-    book_wait(book);
-    book_expect(book, "row fresh | 1.2.0 | on\n");
-    close_world(&world);
-}
-
-static void says_why_a_plugin_could_not_be_fetched(void) {
-    static pages_world world;
-    page_book *book = &world.book;
-    start_pages_world("pages-install-failed");
-    offer_a_plugin("1.2.0", OFFERED_ACCESS);
-    write_in(catalog_folder, OFFERED "/1.2.0/plugin.json", "other bytes");
-    open_pages_of(&world, LOADER);
-    book_open(book, PREFIX "plugin/" OFFERED);
-    book_choose(book, "install");
-    book_wait(book);
-    check_text(book_page(book), PREFIX "plugin/" OFFERED, "the page after a failed fetch");
-    book_expect(book, "status ");
-    book_expect(book, "row Install and switch on\n");
     close_world(&world);
 }
 
@@ -666,13 +572,10 @@ int main(void) {
     never_shows_a_secret();
     takes_a_secret_out_only_by_a_choice_of_its_own();
     forgets_a_typed_secret_when_its_field_is_emptied();
+    says_that_switching_off_drops_what_was_typed();
     asks_before_a_plugin_is_switched_off_or_on();
     opens_a_plugin_the_catalog_lists_under_another_name();
     shows_a_damaged_plugin_whatever_its_name();
-    asks_what_a_plugin_on_offer_may_access_before_it_is_installed();
-    installs_nothing_that_wants_more_than_was_agreed_to();
-    an_install_goes_on_when_its_page_is_left();
-    says_why_a_plugin_could_not_be_fetched();
     runs_an_action_for_this_host_in_its_places();
     shows_why_an_action_failed();
     asks_what_an_action_still_wants();

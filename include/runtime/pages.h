@@ -61,8 +61,9 @@ typedef struct runtime_pages_definition {
     spisor_status (*open)(void *context, const runtime_pages_open_argument *argument, runtime_pages_handle **pages,
                           const terminal_program **program, spisor_refusal *refusal);
     /**
-     * Stops every action still running, with all it started, waits until each ended and an install that goes on is through,
-     * and frees the pages. Called before the terminal is closed, and on no thread that is inside a call of `program`.
+     * Stops every action still running, with all it started, and every plugin still loading, of which nothing is left. Waits
+     * until each ended, and until an install that has begun to put a plugin in use is through, and frees the pages. Called
+     * before the terminal is closed, and on no thread that is inside a call of `program`.
      */
     void (*close)(void *context, runtime_pages_handle *pages);
     void (*release_refusal)(void *context, spisor_refusal *refusal);

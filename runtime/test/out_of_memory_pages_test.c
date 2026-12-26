@@ -87,6 +87,10 @@ static void use_the_pages(pages_run *run) {
     tell(run, "plugin/" SWITCHED_OFF);
     choose(run, "switch-on");
     tell(run, NULL);
+    snprintf(question, sizeof question, "%s", run->book.open[0]);
+    choose(run, "yes");
+    leave(run, question);
+    tell(run, "plugin/" SWITCHED_OFF);
 }
 
 static void run_once(const pages_home *home, pages_run *run) {
@@ -107,8 +111,19 @@ static void run_once(const pages_home *home, pages_run *run) {
     }
 }
 
+static void switch_one_off(const pages_home *home) {
+    cJSON *refusal = NULL;
+    cJSON *off = cJSON_CreateFalse();
+    CHECK(runtime_set_ecosystem_setting(home->laid.answer.home, runtime_json_text(home->places, "portable"),
+                                        "plugins." SWITCHED_OFF ".enabled", off, RUNTIME_SETTINGS_LAYER_APPLICATION,
+                                        &refusal));
+    cJSON_Delete(off);
+    cJSON_Delete(refusal);
+}
+
 /** Puts back what a run saved. */
 static void forget_what_was_saved(const pages_home *home) {
+    switch_one_off(home);
     runtime_pages_saved saved = {0, 0};
     runtime_pages_settings *form = runtime_pages_settings_read(home->session, pages_home_description(home, EDITED));
     CHECK(form != NULL && runtime_pages_settings_type(runtime_pages_settings_field(form, "depth"), "2"));
@@ -154,21 +169,12 @@ static void every_failure(const pages_home *home, allocation_failure_mode mode) 
     forget_what_was_saved(home);
     CHECK(clean.status == SPISOR_OK && strstr(clean.book.told, "https://meadow.test") != NULL);
     CHECK(strstr(clean.book.told, "elsewhere") != NULL);
+    CHECK(strstr(clean.book.told, "It is on.") != NULL);
     for (; check_failures == 0 && !ran_whole; attempt++) {
         check_failure(home, &clean, mode, attempt, &ran_whole);
     }
     printf("the pages%s: %llu allocations, failures 1 to %llu checked\n", allocation_failure_mode_name(mode),
            (unsigned long long)allocations, (unsigned long long)(attempt - 1));
-}
-
-static void switch_one_off(const pages_home *home) {
-    cJSON *refusal = NULL;
-    cJSON *off = cJSON_CreateFalse();
-    CHECK(runtime_set_ecosystem_setting(home->laid.answer.home, runtime_json_text(home->places, "portable"),
-                                        "plugins." SWITCHED_OFF ".enabled", off, RUNTIME_SETTINGS_LAYER_APPLICATION,
-                                        &refusal));
-    cJSON_Delete(off);
-    cJSON_Delete(refusal);
 }
 
 /** Runs one failure mode, the lasting one when its only argument is `sticky`, so that both can run side by side. */
