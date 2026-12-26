@@ -770,6 +770,58 @@ static int kept_what_the_user_wrote(void) {
     return is_before || is_after;
 }
 
+/** An entry that set a member the user had a value of, and who then took the member out. */
+static void an_entry_over_a_value(void) {
+    char folder[1300];
+    entry_path(folder, sizeof folder, "");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK);
+    write_text(folder, SET_FILE, "{\"theme\":\"earlier, of the user\"}");
+    cJSON *theme = member_change("theme");
+    CHECK(runtime_changes_apply(place.state, ENTRY_HOST, theme).answer == RUNTIME_CHANGES_RECORDED);
+    cJSON_Delete(theme);
+    write_text(folder, SET_FILE, "{}");
+}
+
+/** Settles an entry that wants nothing any more. */
+static spisor_status settle_nothing(void) {
+    const runtime_changes_definition *changes = runtime_changes_definition_of();
+    char root[1300];
+    runtime_changes_settle_argument argument = SPISOR_INIT(runtime_changes_settle_argument);
+    runtime_changes_settle_answer answer;
+    start_empty(&answer, sizeof answer);
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    entry_path(root, sizeof root, "");
+    argument.state = place.state;
+    argument.host = ENTRY_HOST;
+    argument.root = root;
+    spisor_status status = changes->settle(changes->context, &argument, &answer, &refusal);
+    status = empty_unless_answered(status, &answer, sizeof answer);
+    changes->release_settle_answer(changes->context, &answer);
+    changes->release_refusal(changes->context, &refusal);
+    return status;
+}
+
+static int file_holds(const char *path, const char *text) {
+    size_t length = 0;
+    uint8_t *bytes = spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    size_t wanted = strlen(text);
+    int holds = 0;
+    for (size_t at = 0; bytes != NULL && !holds && at + wanted <= length; at++) {
+        holds = memcmp(bytes + at, text, wanted) == 0;
+    }
+    spisor_memory_release(bytes);
+    return holds;
+}
+
+/** Whether the value the user had is in their file again, or still in the record. */
+static int kept_the_earlier_value(void) {
+    char settings[1300];
+    char record[1300];
+    entry_path(settings, sizeof settings, SET_FILE);
+    snprintf(record, sizeof record, "%s/hosts/" ENTRY_HOST ".json", place.state);
+    return file_holds(settings, "earlier, of the user") || file_holds(record, "earlier, of the user");
+}
+
 /**
  * Whether host's registration holds at most `count` applied changes.
  *
@@ -1350,6 +1402,8 @@ static void every_service_but_commands(void) {
     every_failure_after_preparing("changes' settle", settle_an_entry, an_earlier_entry, settled_whole_or_not_at_all);
     every_failure_after_preparing("changes' settle of a changed entry", settle_a_changed_entry, a_changed_entry,
                                   kept_what_the_user_wrote);
+    every_failure_after_preparing("changes' settle of nothing", settle_nothing, an_entry_over_a_value,
+                                  kept_the_earlier_value);
     every_failure_answers_out_of_memory("lists' plugins", list_plugins, NULL);
     every_failure_answers_out_of_memory("lists' applications", list_applications, NULL);
     every_failure_answers_out_of_memory("marketplace's remember", remember_a_name, remembered_nothing);
