@@ -274,21 +274,58 @@ static int set_aside(const wchar_t *destination, wchar_t *aside) {
     return 0;
 }
 
+/** Gives destination the first set-aside name it can take as a second one; 0 where the disk gives a file one name only. */
+static int link_aside(const wchar_t *destination, wchar_t *aside) {
+    for (int number = 0; number < MOST_SET_ASIDE; number++) {
+        name_set_aside(aside, destination, number);
+        DeleteFileW(aside);
+        if (CreateHardLinkW(aside, destination, NULL)) {
+            return 1;
+        }
+        if (GetLastError() != ERROR_ALREADY_EXISTS) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
 /**
- * Renames the running image destination aside, which Windows allows where it refuses to replace it, then
- * moves from into its place, putting the image back when that fails; 1 on success, 0 having changed nothing.
+ * Moves from over the running image to in one step, so that whoever starts it meanwhile finds one or the other; 1 on
+ * success, 0 having changed nothing.
+ *
+ * @implNote Windows refuses to replace the only name of a running image, but not one of two. The second name is deleted
+ * at the end, which Windows refuses in turn when the image does run.
  */
+static int replace_linked_image(const wchar_t *from, const wchar_t *to, wchar_t *aside) {
+    if (!link_aside(to, aside)) {
+        return 0;
+    }
+    int moved = move_wide_retrying(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH, is_worth_retrying);
+    DeleteFileW(aside);
+    return moved;
+}
+
+/**
+ * Renames the running image to aside, which Windows allows on every disk, then moves from into its place, putting the
+ * image back when that fails; 1 on success, 0 having changed nothing. Nothing stands at to in between.
+ */
+static int replace_renamed_image(const wchar_t *from, const wchar_t *to, wchar_t *aside) {
+    if (!set_aside(to, aside)) {
+        return 0;
+    }
+    int moved = MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    if (!moved) {
+        MoveFileExW(aside, to, 0);
+    }
+    return moved;
+}
+
 static int replace_running_image(const char *from, const char *to) {
     wchar_t *wide_from = spisor_wide_path(from);
     wchar_t *wide_to = spisor_wide_path(to);
     wchar_t *aside = wide_to == NULL ? NULL : set_aside_buffer(wide_to);
-    int moved = 0;
-    if (wide_from != NULL && aside != NULL && set_aside(wide_to, aside)) {
-        moved = MoveFileExW(wide_from, wide_to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-        if (!moved) {
-            MoveFileExW(aside, wide_to, 0);
-        }
-    }
+    int moved = wide_from != NULL && aside != NULL &&
+                (replace_linked_image(wide_from, wide_to, aside) || replace_renamed_image(wide_from, wide_to, aside));
     spisor_memory_release(aside);
     spisor_memory_release(wide_to);
     spisor_memory_release(wide_from);

@@ -51,8 +51,9 @@ FILE *spisor_windows_create_new(const char *path, int *out_of_memory);
  * replace meets while another process (a virus scanner, the search indexer, or a reader opened by
  * older code) briefly holds the destination. Access denied on a directory or a read-only file can never
  * clear, so it is answered at once, as is any other failure. An .exe that runs as an image (a command shim
- * in use) is first renamed aside to <to>.old, or <to>.old-<n> when an earlier one still runs, which Windows
- * allows, and from takes its place; when that cannot be done the retries above still run.
+ * in use) stays on the disk as <to>.old, or <to>.old-<n> when an earlier one still runs, and from takes its place
+ * without a moment in which nothing stands there. A disk without hard links has such a moment, for there the image is
+ * renamed aside first; when neither can be done the retries above still run.
  */
 int spisor_windows_move_over(const char *from, const char *to, int *out_of_memory);
 
