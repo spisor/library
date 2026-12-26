@@ -64,7 +64,7 @@ static double interval_hours_of(const cJSON *settings) {
 static int check_sources(const runtime_updates_check_request *request, const cJSON *sources, const char *now,
                          cJSON *checked, cJSON **refusal) {
     runtime_catalog_check_request asked = {NULL, request->target.cache, now, interval_hours_of(settings_of(request)),
-                                           request->stop, request->servers};
+                                           request->stop, request->servers, 0};
     int added = 1;
     for (const cJSON *source = sources->child; added && source != NULL; source = source->next) {
         asked.source = source;

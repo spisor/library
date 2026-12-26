@@ -49,7 +49,7 @@ static int has_set(const host_context *context) {
 static int install_listed(const host_context *context, cJSON **report, cJSON **refusal) {
     cJSON *sources = recorded_sources(context, refusal);
     host_ecosystem_call call = {context->portable, context->state, context->cache, context->environment, sources,
-                                NULL, NULL, NULL, NULL};
+                                NULL, NULL, NULL, NULL, 1};
     int is_listed = cJSON_GetArraySize(sources) > 0;
     if (sources != NULL && !is_listed && !has_set(context)) {
         const char *parts[1] = {"nothing says what is installed, and no catalog is recorded to install it from"};

@@ -309,7 +309,7 @@ static cJSON *install_hosts(const install_base *base, const char *hosts, const c
     cJSON *names = approved == NULL ? NULL : parsed(approved);
     cJSON *refusal = NULL;
     runtime_install_ecosystem_request request = {sources, places, environment, choices, NULL,
-                                                 NULL,    NULL,   names,       chosen};
+                                                 NULL,    NULL,   names,       chosen,  0};
     cJSON *report = runtime_install_ecosystem(&request, NULL, NULL, &refusal);
     if (report == NULL) {
         fprintf(stderr, "the install was refused: %s\n", text_at(refusal, "message"));

@@ -15,7 +15,7 @@
     { "id": "registry", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "changes", "revision": 2, "hostOnly": true, "kind": "definition" },
     { "id": "commands", "revision": 1, "hostOnly": true, "kind": "definition" },
-    { "id": "install", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "install", "revision": 2, "hostOnly": true, "kind": "definition" },
     { "id": "fetch", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "catalog", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "cache", "revision": 1, "hostOnly": true, "kind": "definition" },

@@ -230,7 +230,7 @@ typedef struct runtime_catalog_definition {
                            runtime_catalog_check_answer *answer, spisor_refusal *refusal);
     /**
      * Every source's index as it stands, merged, with no request: a local index read from disk, an https one and a
-     * local one that is gone as last kept.
+     * local one that cannot be used as last kept.
      *
      * @return OK; MALFORMED, also for a cache that is not absolute; OUT_OF_MEMORY.
      */
