@@ -21,7 +21,7 @@
 #include "runtime/hosts.h"
 #include "launch.h"
 #include "launch_session.h"
-#include "opening_stop.h"
+#include "cli/stops.h"
 
 /** What the launch keeps while the application runs: its session, and its own run, which it stamps. */
 typedef struct launch_watch {
@@ -92,10 +92,10 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id()};
-    host_take_stops();
+    cli_take_stops();
     int opened = host_open_session(&session, &refusal);
-    host_give_stops_back();
-    int stopped = host_stop_code();
+    cli_give_stops_back();
+    int stopped = cli_stop_code();
     if (opened && stopped != 0) {
         host_close_session(&session);
     }
@@ -110,11 +110,11 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     cJSON *environment = host_launch_environment(&session, loader, &models, &refusal);
     int code = environment == NULL ? cli_refuse_printably(refusal) : run_application(&session, run, binary, arguments,
                                                                                       environment);
-    host_take_stops();
+    cli_take_stops();
     host_learn_sizes(&session, loader, &models);
     host_end_launch_models(&models);
     host_close_session(&session);
-    host_give_stops_back();
+    cli_give_stops_back();
     cJSON_Delete(environment);
     return code;
 }

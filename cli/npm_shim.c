@@ -1,13 +1,13 @@
-#include "npm_shim.h"
+#include "cli/npm_shim.h"
 
 #include <ctype.h>
 #include <string.h>
 
 #include "allocation.h"
-#include "cache_place.h"
-#include "refusal_json.h"
+#include "host_rules.h"
 #include "on_path.h"
 #include "process_environment.h"
+#include "text_builder.h"
 #include "spisor/file.h"
 #include "cli/windows_command.h"
 
@@ -67,7 +67,7 @@ static int is_command_shell(const char *name) {
 }
 
 /** `node.exe`, twice, then `node`, as the shim names the interpreter beside it and then the one on the PATH. */
-static int take_interpreter(const char **at, host_npm_shim *shim, int *out_of_memory) {
+static int take_interpreter(const char **at, cli_npm_shim *shim, int *out_of_memory) {
     char *beside = take(at, INTERPRETER_BESIDE) ? take_until(at, '"', out_of_memory) : NULL;
     int named = beside != NULL && take(at, " (\n  SET \"_prog=%dp0%\\") && take(at, beside) && take(at, INTERPRETER_ON_PATH);
     shim->interpreter = named ? take_until(at, '"', out_of_memory) : NULL;
@@ -79,7 +79,7 @@ static int take_interpreter(const char **at, host_npm_shim *shim, int *out_of_me
     return named && take(at, INTERPRETER_START);
 }
 
-static int take_options(const char **at, host_npm_shim *shim, int *out_of_memory) {
+static int take_options(const char **at, cli_npm_shim *shim, int *out_of_memory) {
     for (pass_spaces(at); **at != '"'; pass_spaces(at)) {
         char *option = take_until(at, ' ', out_of_memory);
         if (option == NULL) {
@@ -95,7 +95,7 @@ static int take_options(const char **at, host_npm_shim *shim, int *out_of_memory
 }
 
 /** The target, every argument passed on, and nothing but line ends after them. */
-static int take_target(const char **at, host_npm_shim *shim, int *out_of_memory) {
+static int take_target(const char **at, cli_npm_shim *shim, int *out_of_memory) {
     shim->target = take(at, SHIM_FOLDER) ? take_until(at, '"', out_of_memory) : NULL;
     pass_spaces(at);
     return shim->target != NULL && take(at, "%*") && (*at)[strspn(*at, "\n")] == 0;
@@ -115,7 +115,7 @@ static char *without_carriage_returns(const char *text) {
     return plain;
 }
 
-int host_read_npm_shim(const char *text, host_npm_shim *shim, int *out_of_memory) {
+int cli_read_npm_shim(const char *text, cli_npm_shim *shim, int *out_of_memory) {
     char *plain = without_carriage_returns(text);
     memset(shim, 0, sizeof *shim);
     shim->options = cJSON_CreateArray();
@@ -126,12 +126,12 @@ int host_read_npm_shim(const char *text, host_npm_shim *shim, int *out_of_memory
                take_target(&at, shim, out_of_memory);
     spisor_memory_release(plain);
     if (!read) {
-        host_free_npm_shim(shim);
+        cli_free_npm_shim(shim);
     }
     return read;
 }
 
-void host_free_npm_shim(host_npm_shim *shim) {
+void cli_free_npm_shim(cli_npm_shim *shim) {
     spisor_memory_release(shim->interpreter);
     spisor_memory_release(shim->target);
     cJSON_Delete(shim->options);
@@ -149,8 +149,8 @@ static char *text_of_file(const char *path, int *out_of_memory) {
 
 /** The file name names in the folder batch lies in, freed; NULL when memory runs out. */
 static char *beside(const char *batch, const char *name) {
-    const char *segments[2] = {"..", name};
-    return runtime_cache_resolve(batch, segments, 2);
+    const char *segments[3] = {batch, "..", name};
+    return spisor_path_join(SPISOR_HOST_IS_WINDOWS, segments, 3);
 }
 
 /** Where name stands on the PATH of environment, freed; NULL when it does not, or with *out_of_memory set. */
@@ -165,7 +165,7 @@ static char *found_on_path(const char *name, const cJSON *environment, int *out_
 }
 
 /** The program running the shim's target, freed; NULL when there is none, or with *out_of_memory set. */
-static char *interpreter_of(const char *batch, const host_npm_shim *shim, const cJSON *environment, int *out_of_memory) {
+static char *interpreter_of(const char *batch, const cli_npm_shim *shim, const cJSON *environment, int *out_of_memory) {
     const char *parts[2] = {shim->interpreter, ".exe"};
     char *name = spisor_joined_text(parts, 2);
     char *path = name == NULL ? NULL : beside(batch, name);
@@ -190,7 +190,7 @@ static int add_texts(cJSON *array, const cJSON *texts) {
 }
 
 /** {executable, arguments}, target handed to interpreter after the shim's options, or started itself; NULL out of memory. */
-static cJSON *start_of(const host_npm_shim *shim, const char *interpreter, const char *target, const cJSON *arguments) {
+static cJSON *start_of(const cli_npm_shim *shim, const char *interpreter, const char *target, const cJSON *arguments) {
     cJSON *start = cJSON_CreateObject();
     cJSON *list = start == NULL ? NULL : cJSON_AddArrayToObject(start, "arguments");
     const char *executable = interpreter == NULL ? target : interpreter;
@@ -204,7 +204,7 @@ static cJSON *start_of(const host_npm_shim *shim, const char *interpreter, const
     return start;
 }
 
-static cJSON *start_named_by(const char *batch, const host_npm_shim *shim, const cJSON *arguments,
+static cJSON *start_named_by(const char *batch, const cli_npm_shim *shim, const cJSON *arguments,
                              const cJSON *environment, int *out_of_memory) {
     char *target = beside(batch, shim->target);
     char *interpreter = NULL;
@@ -223,13 +223,13 @@ static cJSON *start_named_by(const char *batch, const host_npm_shim *shim, const
     return start;
 }
 
-cJSON *host_npm_shim_start(const char *batch, const cJSON *arguments, const cJSON *environment, int *out_of_memory) {
-    host_npm_shim shim;
+cJSON *cli_npm_shim_start(const char *batch, const cJSON *arguments, const cJSON *environment, int *out_of_memory) {
+    cli_npm_shim shim;
     char *text = text_of_file(batch, out_of_memory);
-    int read = text != NULL && host_read_npm_shim(text, &shim, out_of_memory);
+    int read = text != NULL && cli_read_npm_shim(text, &shim, out_of_memory);
     cJSON *start = read ? start_named_by(batch, &shim, arguments, environment, out_of_memory) : NULL;
     if (read) {
-        host_free_npm_shim(&shim);
+        cli_free_npm_shim(&shim);
     }
     spisor_memory_release(text);
     return start;
