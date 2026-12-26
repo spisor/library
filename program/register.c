@@ -241,11 +241,25 @@ static int say_left(spisor_program *program, const cJSON *left) {
     return is_said;
 }
 
+/** Says of each command in refused, as add_registered lists them, why it could not be taken; 0 as say_left. */
+static int say_refused_commands(spisor_program *program, const cJSON *refused) {
+    int is_said = 1;
+    const cJSON *row;
+    cJSON_ArrayForEach(row, refused) {
+        const char *parts[7] = {runtime_json_text(row, "name"), " does not start ",
+                                runtime_json_text(program->manifest, "label"), ": ",
+                                runtime_json_text(row, "message"), ". ", runtime_json_text(row, "fix")};
+        is_said = say_parts(program, parts, 7) && is_said;
+    }
+    return is_said;
+}
+
 static int register_and_say(spisor_program *program, const spisor_program_registration *registration, cJSON **refusal) {
     cJSON *answer = NULL;
     int is_registered = spisor_program_register(program, registration, &answer, refusal);
     const cJSON *entry = cJSON_GetObjectItemCaseSensitive(answer, "entry");
-    int is_said = say_left(program, cJSON_GetObjectItemCaseSensitive(entry, "left"));
+    int is_said = say_refused_commands(program, cJSON_GetObjectItemCaseSensitive(answer, "refusedCommands")) &&
+                  say_left(program, cJSON_GetObjectItemCaseSensitive(entry, "left"));
     cJSON_Delete(answer);
     return is_registered && is_said;
 }

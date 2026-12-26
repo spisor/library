@@ -97,9 +97,9 @@ int spisor_program_register(spisor_program *program, const spisor_program_regist
                             cJSON **refusal);
 
 /**
- * spisor_program_register when the last install did not come to it, and nothing otherwise. It says which files of the
- * entry it left as the user had changed them. 1 also when it was refused but this version is registered, which is said
- * too, since the program can go on.
+ * spisor_program_register when the last install did not come to it, and nothing otherwise. It says which command names
+ * another program holds, and which files of the entry it left as the user had changed them. 1 also when it was refused
+ * but this version is registered, which is said too, since the program can go on.
  */
 int spisor_program_finish_registration(spisor_program *program, const spisor_program_registration *registration,
                                        cJSON **refusal);
