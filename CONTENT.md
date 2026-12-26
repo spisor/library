@@ -1435,7 +1435,10 @@ ends, and it never looks into its environment or for the places of the machine i
 installation. It calls `hosts.register_host` with them and no commands, then `changes.settle` for its entry with the
 same `cache` and its own `version`, writes `{home, commands, refusedCommands, entry}` to the file and ends with 0.
 Where the application is not there it writes `{missing: {message, fix}}`, which counts as done until the next install;
-what it refuses it writes as `{refused: {message, fix}}` and ends with something else. One that crashes, writes
+what it refuses it writes as `{refused: {message, fix}}` and ends with something else. `said: [{message}]` beside either
+of the first two is what it told the user meanwhile. The report's row of the host tells all of that in its `entry`: why
+there is none, each file that was left as the user changed it, and what was said. An install, an update and any command
+that finishes one write it on standard error too. One that crashes, writes
 nothing or takes longer than two minutes is named by its label, the set in use stays, and the next command starts it
 again.
 
@@ -1447,6 +1450,25 @@ enables the plugins, and takes over the names the user agreed to give up. A prog
 each command and the entry, so an older program writes nothing over what a newer one wrote. Folders that hold no such
 host are refused too, and so is a call without folders, of `register_host` or `settle`, from a program that lies in
 the bundle of the native host it is for.
+
+**The frame of a native host**, `program/`, does all of this for a program written in C, linked into it as the CMake
+target `spisor_program` beside one allocator and `naula`. `program/test/quill_loader.c` is one, and includes nothing but
+`program/program.h` and the public headers of `cli/` and `runtime`.
+
+- `spisor_program_open` finds the program's id, version and cache from where its file lies, and refuses one that lies
+  anywhere but in the cache its environment names. **It is recorded as running before it reads what is in use**, and its
+  libraries before the first of them is loaded, so no sweep takes a file it runs from and no install replaces one while it
+  is open. One an update overtook in between is told to start again. A library cut short is refused before it is loaded.
+- Started with `register` it goes by the folders it was handed, and what refuses it is written to the result too.
+- `spisor_program_register` calls `register_host` and `settle` with those folders and its version, and answers the
+  install. `spisor_program_finish_registration` is for every other start: it does the same when the last install did not
+  come to it, and goes on with a word about it when that is refused again but this version is registered.
+- `spisor_program_service` finds a table in the libraries of its `host.json`, `spisor_program_pages` in the one that draws,
+  which is loaded only then.
+- `spisor_program_action` runs an action of one of its plugins in the terminal. `spisor-host action` is the same code,
+  `program/action.c`.
+- `spisor_program_say` writes a line with nothing in it that could command a terminal, from any thread, and
+  `spisor_program_say_again` repeats them once an application has drawn over them.
 
 The `typescript-host` item every TypeScript plugin runs on, a `language-host` of `typescript` started on `javascript`,
 is weivel/typescript's program bundle, staged by the build target `typescript_host_bundle` into
@@ -1575,7 +1597,8 @@ name, is linked from its every object without `runtime`, so what needs more does
 - **Exit codes** (`cli/output.h`): 0 done, 1 refused, 2 misused.
 
 Its headers are included as
-`cli/<name>.h` and are offered to no other repository yet.
+`cli/<name>.h` and are offered to no other repository yet. What stands on `runtime` as well is the frame of a native host,
+`program/`.
 
 ## Path vectors
 

@@ -1,0 +1,712 @@
+#include "native_host_fixture.h"
+#include "old_starter.h"
+
+#include "active_set.h"
+#include "recorded_hints.h"
+#include "run_records.h"
+
+/**
+ * @file
+ * The frame a native host stands on, proven by the loader of an invented editor called Quill, which links it alone: an
+ * install stores it with the real runtime and has it register itself, and it is then started from the cache.
+ */
+
+#define OPENED 5
+#define CLOSING "close every Quill window"
+#define FRAME_MEMBERS                                                                                                 \
+    "\"commands\": [\"quill\"], \"frontDoor\": \"" QUILL_FRONT_DOOR "\", \"requires\": [\"" QUILL_PLUGIN "\"], "      \
+    "\"libraries\": [\"runtime\"], \"pages\": \"" QUILL_PAGES "\", \"closing\": \"" CLOSING "\""
+#define ENTRY QUILL_ID "/spisor/entry.txt"
+#define NIB_ID "nib-loader"
+#define STOPPED 70
+#define WAIT_MILLISECONDS 30000
+
+static char *declaration_text(const char *path) {
+    size_t length = 0;
+    return (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+}
+
+/** Lists the library id at version with the declaration and the binary built here. */
+static void list_built_library(install_base *base, const char *id, const char *version, const char *declaration,
+                               const char *binary, const char *name) {
+    char *text = declaration_text(declaration);
+    cJSON *item = catalog_item(base, id, "library", NULL, version);
+    list_file(base, item, id, version, "library.json", text, 1);
+    list_platform_copy(base, item, id, version, name, binary);
+    spisor_memory_release(text);
+}
+
+static void list_quill_loader(install_base *base, const char *version, const char *program) {
+    char core[256];
+    snprintf(core, sizeof core, "%s/%s", runtime_platform_key(), WEIVEL_CORE_NAME);
+    list_native_program(base, QUILL_ID, version, QUILL_LABEL, program, FRAME_MEMBERS);
+    list_platform_copy(base, cJSON_GetObjectItemCaseSensitive(base->items, QUILL_ID), QUILL_ID, version, core,
+                       WEIVEL_CORE_PATH);
+}
+
+static void make_home(const host_world *world, const char *id) {
+    char *home = runtime_joined(world->base.user, id);
+    CHECK(spisor_make_directories(home) == SPISOR_OK);
+    spisor_memory_release(home);
+}
+
+static void start_program_world(host_world *world, const char *label, const char *program) {
+    start_world_at(world, "program", label);
+    expect_scratch_places(world);
+    make_home(world, QUILL_ID);
+    list_native_world(&world->base);
+    list_built_library(&world->base, "runtime", "1.0.0", RUNTIME_DECLARATION_PATH, RUNTIME_PATH, RUNTIME_BINARY_NAME);
+    list_built_library(&world->base, QUILL_PAGES, "1.0.0", PAGES_DECLARATION_PATH, PAGES_PATH, PAGES_NAME);
+    list_plugin(&world->base, QUILL_FRONT_DOOR, "1.0.0", "fixture-one");
+    list_plugin(&world->base, QUILL_PLUGIN, "1.0.0", "fixture-one");
+    list_quill_loader(&world->base, "1.0.0", program);
+    write_catalog(&world->base);
+}
+
+/** Expects an install with Quill's host to end with code, saying said when that is not NULL. */
+static void expect_install(host_world *world, int code, const char *said, const char *label) {
+    char *index = index_path_of(&world->base);
+    const char *arguments[] = {"install", "--catalog", index, "--host", QUILL_ID, NULL};
+    program run;
+    int answered = world_run(world, &run, arguments, NULL);
+    if (answered != code || (said != NULL && strstr(run.out, said) == NULL && strstr(run.err, said) == NULL)) {
+        fprintf(stderr, "%s: install answered %d, expected %d and \"%s\":\n%s\n%s\n", label, answered, code,
+                said == NULL ? "" : said, run.out, run.err);
+        check_failures++;
+    }
+    program_free(&run);
+    spisor_memory_release(index);
+}
+
+static char *program_path(const host_world *world, const char *version) {
+    char *key = runtime_executable_key(QUILL_ID, runtime_platform_key());
+    const char *segments[5] = {world->base.cache, "bundles", QUILL_ID, version, key};
+    char *path = runtime_joined_segments(segments, 5);
+    spisor_memory_release(key);
+    return path;
+}
+
+static void start_program(host_world *world, program *run, const char *version, const char *word) {
+    const char *arguments[] = {word, NULL};
+    char *path = program_path(world, version);
+    world_start(world, run, path, arguments, NULL, 1);
+    spisor_memory_release(path);
+}
+
+/** Expects the program that runs to end with code, having said said on standard error. */
+static void expect_ended(program *run, int code, const char *said, const char *label) {
+    int answered = program_finish(run, WAIT_MILLISECONDS);
+    if (answered != code) {
+        fprintf(stderr, "%s: the program answered %d, not %d: %s\n", label, answered, code, run->err);
+        check_failures++;
+    }
+    if (said != NULL) {
+        expect_contains(run->err, said, label);
+    }
+    program_free(run);
+}
+
+static void expect_signal(const host_world *world, const char *name) {
+    double started = runtime_now_milliseconds();
+    while (!exists_in(world->signals, name) && runtime_now_milliseconds() - started < WAIT_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    if (!exists_in(world->signals, name)) {
+        fprintf(stderr, "the program never gave the signal %s\n", name);
+        check_failures++;
+    }
+}
+
+static void expect_registered_alone(const host_world *world, const char *version, const char *label) {
+    cJSON *registration = registration_in(world, QUILL_ID);
+    check_text(text_at(registration, "version"), version, label);
+    cJSON_Delete(registration);
+}
+
+static void expect_registered(const host_world *world, const char *version, const char *label) {
+    cJSON *registration = registration_in(world, QUILL_ID);
+    cJSON *set = recorded_set(world->base.cache);
+    check_text(text_at(registration, "version"), version, label);
+    if (cJSON_HasObjectItem(cJSON_GetObjectItemCaseSensitive(set, "unfinished"), "nativeHosts")) {
+        fprintf(stderr, "%s: the host is still to be registered\n", label);
+        check_failures++;
+    }
+    CHECK(exists_in(world->base.user, ENTRY));
+    cJSON_Delete(set);
+    cJSON_Delete(registration);
+}
+
+static int count_live_runs(const host_world *world) {
+    int has_newer = 0;
+    cJSON *runs = runtime_live_runs(world->base.state, runtime_now_milliseconds(), &has_newer);
+    int count = cJSON_GetArraySize(runs);
+    cJSON_Delete(runs);
+    return count;
+}
+
+static void an_install_has_it_register_itself_and_its_command_starts_it(void) {
+    host_world world;
+    program run;
+    const char *arguments[] = {QUILL_ID, "open", NULL};
+    start_program_world(&world, "registers", QUILL_LOADER_PATH);
+    expect_install(&world, 0, "Quill\\x1b[2J was looked for", "what it said is in the report");
+    expect_registered(&world, "1.0.0", "after the install");
+    CHECK(count_live_runs(&world) == 0);
+    put_old_starter(&world);
+    expect_install(&world, 0, NULL, "over a starter that starts spisor-host alone");
+    write_in(world.signals, "open.release", "");
+    CHECK(run_starter(&world, &run, arguments) == OPENED);
+    const char *said = strstr(run.err, "Quill is open");
+    CHECK(said != NULL && strstr(said + 1, "Quill is open") != NULL);
+    program_free(&run);
+    CHECK(count_live_runs(&world) == 0);
+    finish_world(&world);
+}
+
+static void a_missing_application_is_done(void) {
+    host_world world;
+    start_program_world(&world, "missing", QUILL_LOADER_PATH);
+    write_in(world.signals, "quill.missing", "");
+    expect_install(&world, 0, "no Quill was found", "without the application");
+    cJSON *registration = registration_in(&world, QUILL_ID);
+    CHECK(registration == NULL);
+    cJSON_Delete(registration);
+    finish_world(&world);
+}
+
+/** Runs register with the flags of the world's install but for the one at left_out, and expects it to refuse. */
+static void expect_register_refused(host_world *world, int left_out, const char *said) {
+    char *results = runtime_joined(world->base.state, "results");
+    char *result = runtime_joined(results, "1-1-1.json");
+    char *path = program_path(world, "1.0.0");
+    const char *flags[4][2] = {{"--result", result}, {"--portable", world->base.portable},
+                               {"--state", world->base.state}, {"--cache", world->base.cache}};
+    const char *arguments[10] = {"register"};
+    int count = 1;
+    program run;
+    for (int index = 0; index < 4; index++) {
+        if (index != left_out) {
+            arguments[count++] = flags[index][0];
+            arguments[count++] = flags[index][1];
+        }
+    }
+    CHECK(spisor_make_directories(results) == SPISOR_OK);
+    world_start(world, &run, path, arguments, NULL, 1);
+    expect_ended(&run, 1, said, said);
+    if (left_out == 0) {
+        CHECK(!exists_in(results, "1-1-1.json"));
+    } else {
+        char *written = text_in(results, "1-1-1.json");
+        expect_contains(written, "\"refused\"", said);
+        expect_contains(written, said, said);
+        spisor_memory_release(written);
+        CHECK(remove(result) == 0);
+    }
+    spisor_memory_release(path);
+    spisor_memory_release(result);
+    spisor_memory_release(results);
+}
+
+static void register_goes_by_the_folders_it_was_handed_alone(void) {
+    host_world world;
+    start_program_world(&world, "folders", QUILL_LOADER_PATH);
+    write_in(world.signals, "quill.missing", "");
+    expect_install(&world, 0, NULL, "without the application");
+    char *missing = runtime_joined(world.signals, "quill.missing");
+    CHECK(remove(missing) == 0);
+    spisor_memory_release(missing);
+    expect_register_refused(&world, 0, "register needs --result");
+    expect_register_refused(&world, 1, "register needs --portable");
+    expect_register_refused(&world, 2, "register needs --state");
+    expect_register_refused(&world, 3, "register needs --cache");
+    cJSON *registration = registration_in(&world, QUILL_ID);
+    CHECK(registration == NULL);
+    cJSON_Delete(registration);
+    finish_world(&world);
+}
+
+/** Expects no install to replace the running program or what it loads, and no sweep to take either. */
+static void expect_kept(host_world *world, const char *label) {
+    list_quill_loader(&world->base, "1.1.0", QUILL_LOADER_HELD_PATH);
+    write_catalog(&world->base);
+    expect_install(world, 1, CLOSING, label);
+    list_quill_loader(&world->base, "1.0.0", QUILL_LOADER_HELD_PATH);
+    list_built_library(&world->base, "runtime", "1.1.0", RUNTIME_DECLARATION_PATH, RUNTIME_PATH, RUNTIME_BINARY_NAME);
+    write_catalog(&world->base);
+    expect_install(world, 1, CLOSING, label);
+    sweep(world);
+    CHECK(exists_in(world->base.cache, "bundles/" QUILL_ID "/1.0.0/host.json"));
+    CHECK(exists_in(world->base.cache, "libraries/runtime/1.0.0"));
+}
+
+static void it_is_recorded_before_anything_else(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "recorded", QUILL_LOADER_HELD_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    write_in(world.signals, QUILL_ID ".recorded.hold", "");
+    write_in(world.signals, "open.release", "");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_signal(&world, QUILL_ID ".recorded.held");
+    CHECK(count_live_runs(&world) == 1);
+    expect_kept(&world, "before it read the set");
+    write_in(world.signals, QUILL_ID ".recorded.go", "");
+    expect_ended(&run, OPENED, NULL, "once it goes on");
+    expect_install(&world, 0, NULL, "once it ended");
+    finish_world(&world);
+}
+
+static void it_holds_back_an_install_while_it_only_waits(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "waiting", QUILL_LOADER_HELD_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_signal(&world, "open.opened");
+    expect_kept(&world, "while a page is open");
+    write_in(world.signals, "open.release", "");
+    expect_ended(&run, OPENED, NULL, "once it is closed");
+    CHECK(count_live_runs(&world) == 0);
+    finish_world(&world);
+}
+
+static void one_an_update_overtook_says_to_start_it_again(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "overtaken", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    list_quill_loader(&world.base, "1.1.0", QUILL_LOADER_PATH);
+    write_catalog(&world.base);
+    expect_install(&world, 0, NULL, "the update");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_ended(&run, 1, "start it again", "the version before");
+    expect_registered(&world, "1.1.0", "the newer one stays registered");
+    CHECK(count_live_runs(&world) == 0);
+    finish_world(&world);
+}
+
+static void it_refuses_to_run_outside_of_its_install(void) {
+    host_world world;
+    program run;
+    const char *arguments[] = {"open", NULL};
+    start_program_world(&world, "outside", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    char *copied = runtime_joined(world.bin, "quill-loader" EXECUTABLE_ENDING);
+    copy_file(QUILL_LOADER_PATH, copied);
+    world_start(&world, &run, copied, arguments, NULL, 1);
+    expect_ended(&run, 1, "is not where an install stores a program", "a copy elsewhere");
+    char *cache = world.base.cache;
+    char *path = program_path(&world, "1.0.0");
+    world.base.cache = runtime_joined(world.base.root, "another-cache");
+    CHECK(spisor_make_directories(world.base.cache) == SPISOR_OK);
+    world_start(&world, &run, path, arguments, NULL, 1);
+    expect_ended(&run, 1, "and the set it is to run with in", "an environment that names another install");
+    spisor_memory_release(world.base.cache);
+    world.base.cache = cache;
+    spisor_memory_release(path);
+    spisor_memory_release(copied);
+    finish_world(&world);
+}
+
+static void a_library_cut_short_is_refused(void) {
+    host_world world;
+    program run;
+    char rest[512];
+    start_program_world(&world, "cut-short", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    snprintf(rest, sizeof rest, "libraries/runtime/1.0.0/%s/%s", runtime_platform_key(), RUNTIME_BINARY_NAME);
+    char *binary = runtime_joined(world.base.cache, rest);
+    size_t length = 0;
+    uint8_t *bytes = spisor_read_file_reporting(binary, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
+    CHECK(bytes != NULL && spisor_replace_file(binary, bytes, length / 2) == SPISOR_OK);
+    start_program(&world, &run, "1.0.0", "open");
+    expect_ended(&run, 1, "what is stored as runtime cannot be used", "half a library");
+    spisor_memory_release(bytes);
+    spisor_memory_release(binary);
+    finish_world(&world);
+}
+
+static void one_killed_hard_leaves_nothing_that_counts(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "killed", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_signal(&world, "open.opened");
+    CHECK(count_live_runs(&world) == 1);
+    kill_child(&run.child);
+    program_finish(&run, WAIT_MILLISECONDS);
+    program_free(&run);
+    CHECK(count_live_runs(&world) == 0);
+    finish_world(&world);
+}
+
+static void expect_pages(host_world *world, const char *said, const char *label) {
+    program run;
+    start_program(world, &run, "1.0.0", "pages");
+    CHECK(program_finish(&run, WAIT_MILLISECONDS) == 0);
+    expect_contains(run.out, said, label);
+    expect_contains(run.err, "no library of Quill offers the service quill.nothing", label);
+    program_free(&run);
+}
+
+static void the_library_that_draws_is_the_one_the_user_chose(void) {
+    host_world world;
+    start_program_world(&world, "pages", QUILL_LOADER_PATH);
+    expect_install(&world, 0, NULL, "the first install");
+    expect_pages(&world, "something draws", "the pages of its host.json");
+    set_portable(&world.base, "interface", cJSON_CreateString("none"));
+    expect_install(&world, 0, NULL, "without pages");
+    expect_pages(&world, "nothing draws", "none chosen");
+    finish_world(&world);
+}
+
+static void what_an_install_did_not_come_to_is_done_at_the_next_start(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "left", QUILL_LOADER_PATH);
+    write_in(world.signals, "register.silent", "");
+    expect_install(&world, 1, "its program ended with 7", "a program that answers nothing");
+    write_in(world.signals, "open.release", "");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_ended(&run, OPENED, NULL, "the start after that");
+    expect_registered(&world, "1.0.0", "registered by its own start");
+    finish_world(&world);
+}
+
+/** Lists QUILL_PLUGIN with two actions, and its language's host as one that runs them. */
+static void list_acting_plugin(install_base *base) {
+    static const char *const MANIFEST =
+        "{\"id\": \"" QUILL_PLUGIN "\", \"version\": \"1.0.0\", \"language\": \"fixture-one\", \"actions\": {"
+        "\"render\": {\"label\": \"Render\", \"inputs\": {\"name\": {\"label\": \"Name\", \"type\": \"text\"}}}, "
+        "\"sign-in\": {\"label\": \"Sign in\", \"inputs\": {\"key\": {\"label\": \"Key\", \"type\": \"secret\"}}}, "
+        "\"exit-5\": {\"label\": \"Fail\"}}}";
+    static const char *const HOST = "{\"entry\": \"program" EXECUTABLE_ENDING "\", \"runtime\": \"native\"}";
+    list_file(base, catalog_item(base, QUILL_PLUGIN, "plugin", "fixture-one", "1.0.0"), QUILL_PLUGIN, "1.0.0",
+              "plugin.json", MANIFEST, 0);
+    list_language_host(base, "fixture-one", "native", "1.0.0", HOST);
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(listed_version(base, "fixture-one-host", "1.0.0"), "files");
+    cJSON_AddItemToObject(files, "program" EXECUTABLE_ENDING,
+                          served_copy(base, "fixture-one-host", "1.0.0", "program" EXECUTABLE_ENDING,
+                                      LAYER_FIXTURE_PATH));
+    write_catalog(base);
+}
+
+/** Runs `action <words>` of the installed program to its end; its exit code. */
+static int run_quill_action(host_world *world, program *run, const char *const *words) {
+    const char *arguments[8] = {"action"};
+    char *path = program_path(world, "1.0.0");
+    for (size_t index = 0; index < 6 && words[index] != NULL; index++) {
+        arguments[index + 1] = words[index];
+    }
+    world_start(world, run, path, arguments, NULL, 1);
+    spisor_memory_release(path);
+    return program_finish(run, WAIT_MILLISECONDS);
+}
+
+static void it_runs_an_action_of_one_of_its_plugins(void) {
+    static const char *const RENDER[] = {QUILL_PLUGIN, "render", "--input", "name=value", NULL};
+    static const char *const SHOWN[] = {QUILL_PLUGIN, "sign-in", "--input", "key=not-a-real-key", NULL};
+    static const char *const FAIL[] = {QUILL_PLUGIN, "exit-5", NULL};
+    static const char *const SHORT[] = {QUILL_PLUGIN, NULL};
+    host_world world;
+    program run;
+    start_program_world(&world, "action", QUILL_LOADER_PATH);
+    list_acting_plugin(&world.base);
+    expect_install(&world, 0, NULL, "the first install");
+    CHECK(run_quill_action(&world, &run, RENDER) == 0);
+    expect_contains(run.out, "{\"name\":\"value\"}", "what the action was given");
+    expect_contains(run.out, "{\"fixture\":\"result\"}", "its result");
+    program_free(&run);
+    const char *hosted[] = {"action", QUILL_ID, QUILL_PLUGIN, "render", "--input", "name=other", NULL};
+    CHECK(world_run(&world, &run, hosted, NULL) == 0);
+    expect_contains(run.out, "{\"name\":\"other\"}", "the same through spisor-host");
+    program_free(&run);
+    CHECK(run_quill_action(&world, &run, FAIL) == 5);
+    program_free(&run);
+    CHECK(run_quill_action(&world, &run, SHOWN) == 1);
+    expect_contains(run.err, "is a secret, which a command line would show", "a secret on the command line");
+    program_free(&run);
+    CHECK(run_quill_action(&world, &run, SHORT) == 2);
+    expect_contains(run.err, "action needs the plugin and the action", "without an action");
+    program_free(&run);
+    finish_world(&world);
+}
+
+/** Removes the signals of the held program at step, if there are any. */
+static void forget_step(const host_world *world, const char *id, const char *step) {
+    static const char *const WORDS[] = {"hold", "held", "die", "go"};
+    for (size_t index = 0; index < sizeof WORDS / sizeof *WORDS; index++) {
+        char name[256];
+        snprintf(name, sizeof name, "%s.%s.%s", id, step, WORDS[index]);
+        char *path = runtime_joined(world->signals, name);
+        remove(path);
+        spisor_memory_release(path);
+    }
+}
+
+static void signal_step(const host_world *world, const char *id, const char *step, const char *word) {
+    char name[256];
+    snprintf(name, sizeof name, "%s.%s.%s", id, step, word);
+    write_in(world->signals, name, "");
+}
+
+static void expect_no_live_run(const host_world *world, const char *label) {
+    double started = runtime_now_milliseconds();
+    while (count_live_runs(world) > 0 && runtime_now_milliseconds() - started < WAIT_MILLISECONDS) {
+        runtime_pause_milliseconds(20);
+    }
+    if (count_live_runs(world) > 0) {
+        fprintf(stderr, "%s: a run is still recorded\n", label);
+        check_failures++;
+    }
+}
+
+/** Starts an install with Quill's host and the NULL-ended rest, and leaves it to run. */
+static void start_install(host_world *world, program *run, const char *option, const char *value) {
+    char *index = index_path_of(&world->base);
+    const char *arguments[] = {"install", "--catalog", index, "--host", QUILL_ID, option, value, NULL};
+    world_start(world, run, SPISOR_HOST_PATH, arguments, NULL, 1);
+    spisor_memory_release(index);
+}
+
+/** Has an install killed while the program of id is at step, and then that program too. */
+static void kill_install_at(host_world *world, const char *id, const char *step) {
+    char held[256];
+    program run;
+    snprintf(held, sizeof held, "%s.%s.held", id, step);
+    signal_step(world, id, step, "hold");
+    start_install(world, &run, "--host", QUILL_ID);
+    expect_signal(world, held);
+    kill_child(&run.child);
+    program_finish(&run, WAIT_MILLISECONDS);
+    program_free(&run);
+    signal_step(world, id, step, "die");
+    signal_step(world, id, step, "go");
+    expect_no_live_run(world, step);
+    forget_step(world, id, step);
+}
+
+static void stop_install_at(host_world *world, const char *point) {
+    world->stops_at = point;
+    expect_install(world, STOPPED, NULL, point);
+    world->stops_at = NULL;
+}
+
+static size_t registrations_started(const host_world *world) {
+    char *text = text_in(world->signals, "registrations");
+    size_t count = text == NULL ? 0 : strlen(text);
+    spisor_memory_release(text);
+    return count;
+}
+
+/** Has version ask for its layers; its exit code. */
+static int ask_for_layers(host_world *world, const char *version, const char *label) {
+    program run;
+    start_program(world, &run, version, "layers");
+    int code = program_finish(&run, WAIT_MILLISECONDS);
+    if (code != 0 && strstr(run.err, "is not finished") == NULL && strstr(run.err, "not registered") == NULL) {
+        fprintf(stderr, "%s: the layers were refused for another reason: %s\n", label, run.err);
+        check_failures++;
+    }
+    program_free(&run);
+    return code;
+}
+
+static void expect_command_opens(host_world *world, const char *label) {
+    const char *arguments[] = {QUILL_ID, "open", NULL};
+    program run;
+    write_in(world->signals, "open.release", "");
+    int code = run_starter(world, &run, arguments);
+    if (code != OPENED) {
+        fprintf(stderr, "%s: the command answered %d: %s\n", label, code, run.err);
+        check_failures++;
+    }
+    program_free(&run);
+}
+
+/** Expects a layer to start no program that registers, Quill's command to open, and an install to find nothing left. */
+static void expect_mended(host_world *world, const char *used, const char *label) {
+    size_t started = registrations_started(world);
+    ask_for_layers(world, used, label);
+    CHECK(registrations_started(world) == started);
+    expect_command_opens(world, label);
+    CHECK(registrations_started(world) == started);
+    expect_registered_alone(world, used, label);
+    expect_install(world, 0, NULL, label);
+    expect_registered(world, "1.1.0", label);
+    expect_command_opens(world, label);
+    cJSON *references = references_of(world, "spisor-host");
+    char *text = cJSON_PrintUnformatted(references);
+    CHECK(text != NULL && strstr(text, QUILL_ID) == NULL);
+    cJSON_free(text);
+    cJSON_Delete(references);
+    finish_world(world);
+}
+
+static void start_updated_world(host_world *world, const char *label) {
+    start_program_world(world, label, QUILL_LOADER_HELD_PATH);
+    expect_install(world, 0, NULL, "the first install");
+    list_quill_loader(&world->base, "1.1.0", QUILL_LOADER_HELD_PATH);
+    write_catalog(&world->base);
+}
+
+static void an_install_killed_anywhere_is_finished_by_the_command(void) {
+    static const char *const STEPS[] = {"recorded", "read", "registered", "settled"};
+    host_world world;
+    start_updated_world(&world, "before-switch");
+    stop_install_at(&world, "before the switch");
+    expect_mended(&world, "1.0.0", "before the switch");
+    start_updated_world(&world, "after-switch");
+    stop_install_at(&world, "after the switch");
+    expect_mended(&world, "1.1.0", "after the switch");
+    for (size_t index = 0; index < sizeof STEPS / sizeof *STEPS; index++) {
+        start_updated_world(&world, STEPS[index]);
+        kill_install_at(&world, QUILL_ID, STEPS[index]);
+        expect_mended(&world, "1.1.0", STEPS[index]);
+    }
+}
+
+/** Another host made of the same program, which an install registers beside Quill's. */
+static void list_nib_loader(host_world *world) {
+    char core[256];
+    snprintf(core, sizeof core, "%s/%s", runtime_platform_key(), WEIVEL_CORE_NAME);
+    make_home(world, NIB_ID);
+    list_native_program(&world->base, NIB_ID, "1.0.0", "Nib", QUILL_LOADER_HELD_PATH,
+                        "\"commands\": [\"nib\"], \"libraries\": [\"runtime\"]");
+    list_platform_copy(&world->base, cJSON_GetObjectItemCaseSensitive(world->base.items, NIB_ID), NIB_ID, "1.0.0", core,
+                       WEIVEL_CORE_PATH);
+    write_catalog(&world->base);
+}
+
+static void one_killed_between_two_hosts_is_finished_by_either(void) {
+    static const char *const HOSTS[] = {QUILL_ID, NIB_ID};
+    char *index;
+    program run;
+    for (size_t host = 0; host < 2; host++) {
+        host_world world;
+        start_updated_world(&world, HOSTS[host]);
+        list_nib_loader(&world);
+        index = index_path_of(&world.base);
+        const char *both[] = {"install", "--catalog", index, "--host", NIB_ID, NULL};
+        CHECK(world_run(&world, &run, both, NULL) == 0);
+        program_free(&run);
+        list_quill_loader(&world.base, "1.1.0", QUILL_LOADER_HELD_PATH);
+        write_catalog(&world.base);
+        kill_install_at(&world, HOSTS[host], "recorded");
+        expect_mended(&world, "1.1.0", HOSTS[host]);
+        spisor_memory_release(index);
+    }
+}
+
+static void a_layer_starts_while_a_plugin_is_added_beside_an_open_window(void) {
+    host_world world;
+    program window;
+    program adding;
+    start_program_world(&world, "added", QUILL_LOADER_HELD_PATH);
+    list_acting_plugin(&world.base);
+    expect_install(&world, 0, NULL, "the first install");
+    CHECK(ask_for_layers(&world, "1.0.0", "before anything is added") == 0);
+    start_program(&world, &window, "1.0.0", "open");
+    expect_signal(&world, "open.opened");
+    list_plugin(&world.base, "quill-extra", "1.0.0", "fixture-one");
+    write_catalog(&world.base);
+    signal_step(&world, QUILL_ID, "recorded", "hold");
+    start_install(&world, &adding, "--plugin", "quill-extra");
+    expect_signal(&world, QUILL_ID ".recorded.held");
+    forget_step(&world, QUILL_ID, "recorded");
+    CHECK(ask_for_layers(&world, "1.0.0", "while it is added") == 0);
+    signal_step(&world, QUILL_ID, "recorded", "go");
+    CHECK(program_finish(&adding, WAIT_MILLISECONDS) == 0);
+    program_free(&adding);
+    write_in(world.signals, "open.release", "");
+    expect_ended(&window, OPENED, NULL, "the window");
+    finish_world(&world);
+}
+
+static void one_that_can_never_finish_goes_on_and_says_so(void) {
+    host_world world;
+    program run;
+    start_program_world(&world, "refused", QUILL_LOADER_PATH);
+    list_acting_plugin(&world.base);
+    expect_install(&world, 0, NULL, "the first install");
+    char *entry = runtime_joined(world.base.user, ENTRY);
+    CHECK(remove(entry) == 0 && spisor_make_directories(entry) == SPISOR_OK);
+    write_in(entry, "kept.txt", "the user's");
+    write_in(world.signals, "quill.changed", "");
+    expect_install(&world, 1, "could not be installed", "with a folder where its entry stands");
+    write_in(world.signals, "open.release", "");
+    start_program(&world, &run, "1.0.0", "open");
+    expect_ended(&run, OPENED, "the last install is not finished", "it goes on");
+    CHECK(ask_for_layers(&world, "1.0.0", "its layers go on") == 0);
+    spisor_memory_release(entry);
+    finish_world(&world);
+}
+
+static void what_was_left_of_an_entry_is_told_by_whoever_finishes(void) {
+    static const char *const UPDATE[] = {"update", NULL};
+    host_world world;
+    program run;
+    for (int is_stopped = 0; is_stopped < 2; is_stopped++) {
+        start_updated_world(&world, is_stopped ? "told-later" : "told");
+        write_in(world.base.user, ENTRY, "what the user made of it");
+        write_in(world.signals, "quill.changed", "");
+        if (is_stopped) {
+            stop_install_at(&world, "after the switch");
+        }
+        CHECK(world_run(&world, &run, UPDATE, NULL) == 0);
+        expect_contains(run.err, "entry.txt.yours", is_stopped ? "a command that finishes it" : "the update itself");
+        program_free(&run);
+        finish_world(&world);
+    }
+}
+
+static void a_sweep_takes_a_version_nothing_uses(void) {
+    host_world world;
+    start_updated_world(&world, "swept");
+    expect_install(&world, 0, NULL, "the first update");
+    list_quill_loader(&world.base, "1.2.0", QUILL_LOADER_HELD_PATH);
+    write_catalog(&world.base);
+    expect_install(&world, 0, NULL, "the second update");
+    sweep(&world);
+    CHECK(!exists_in(world.base.cache, "bundles/" QUILL_ID "/1.0.0/host.json"));
+    CHECK(exists_in(world.base.cache, "bundles/" QUILL_ID "/1.2.0/host.json"));
+    finish_world(&world);
+}
+
+typedef struct program_case {
+    const char *name;
+    void (*prove)(void);
+} program_case;
+
+#define CASE(name) {#name, name}
+
+/** Proves every case, or the one the first argument names. */
+int main(int count, char **arguments) {
+    static const program_case CASES[] = {
+        CASE(an_install_has_it_register_itself_and_its_command_starts_it),
+        CASE(a_missing_application_is_done),
+        CASE(register_goes_by_the_folders_it_was_handed_alone),
+        CASE(it_is_recorded_before_anything_else),
+        CASE(it_holds_back_an_install_while_it_only_waits),
+        CASE(one_an_update_overtook_says_to_start_it_again),
+        CASE(it_refuses_to_run_outside_of_its_install),
+        CASE(a_library_cut_short_is_refused),
+        CASE(one_killed_hard_leaves_nothing_that_counts),
+        CASE(the_library_that_draws_is_the_one_the_user_chose),
+        CASE(it_runs_an_action_of_one_of_its_plugins),
+        CASE(an_install_killed_anywhere_is_finished_by_the_command),
+        CASE(one_killed_between_two_hosts_is_finished_by_either),
+        CASE(a_layer_starts_while_a_plugin_is_added_beside_an_open_window),
+        CASE(one_that_can_never_finish_goes_on_and_says_so),
+        CASE(what_was_left_of_an_entry_is_told_by_whoever_finishes),
+        CASE(a_sweep_takes_a_version_nothing_uses),
+        CASE(what_an_install_did_not_come_to_is_done_at_the_next_start),
+    };
+    for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++) {
+        if (count < 2 || strcmp(arguments[1], CASES[index].name) == 0) {
+            CASES[index].prove();
+        }
+    }
+    return check_summary("program_test");
+}

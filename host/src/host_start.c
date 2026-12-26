@@ -5,6 +5,7 @@
 #include "host_definition.h"
 #include "host_output.h"
 #include "hosts_layer_start.h"
+#include "program/layer_json.h"
 #include "runtime/hosts.h"
 
 static cJSON *arguments_of(const char *id, const char *const *extra, size_t count) {
@@ -38,28 +39,10 @@ cJSON *host_start_of(const host_context *context, const char *id, const char *co
     return start;
 }
 
-static cJSON *layer_json(const runtime_hosts_layer *layer) {
-    cJSON *json = cJSON_CreateObject();
-    cJSON *arguments = json == NULL ? NULL : cJSON_AddArrayToObject(json, "arguments");
-    int built = arguments != NULL && cJSON_AddStringToObject(json, "language", layer->language) != NULL &&
-                cJSON_AddStringToObject(json, "hostId", layer->host_id) != NULL &&
-                cJSON_AddStringToObject(json, "executable", layer->executable) != NULL;
-    for (size_t index = 0; built && index < layer->argument_count; index++) {
-        built = cJSON_AddItemToArray(arguments, cJSON_CreateString(layer->arguments[index]));
-    }
-    cJSON *environment = built ? host_variables_json(layer->environment, layer->environment_count) : NULL;
-    if (environment == NULL || !cJSON_AddItemToObject(json, "environment", environment)) {
-        cJSON_Delete(environment);
-        cJSON_Delete(json);
-        return NULL;
-    }
-    return json;
-}
-
 static cJSON *layers_json(const runtime_hosts_layer_start_answer *answer) {
     cJSON *layers = cJSON_CreateArray();
     for (size_t index = 0; layers != NULL && index < answer->layer_count; index++) {
-        cJSON *layer = layer_json(&answer->layers[index]);
+        cJSON *layer = program_layer_json(&answer->layers[index]);
         if (layer == NULL || !cJSON_AddItemToArray(layers, layer)) {
             cJSON_Delete(layer);
             cJSON_Delete(layers);

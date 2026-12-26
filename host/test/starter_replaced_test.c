@@ -228,10 +228,10 @@ static void leaves_the_starter_when_an_item_is_missing(void) {
 static void starts_the_set_before_when_stopped_between_the_starter_and_the_switch(void) {
     host_world world;
     start_world_before_the_update(&world, "stopped");
-    world.stops_before_switch = 1;
+    world.stops_at = "before the switch";
     program run;
     CHECK(run_index_install(&world, &run) == STOPPED);
-    world.stops_before_switch = 0;
+    world.stops_at = NULL;
     CHECK(is_starter(&world, SPISOR_BOOT_PATH));
     expect_spisor_host_in_use(&world, OLD_VERSION);
     expect_status_runs(&world);
