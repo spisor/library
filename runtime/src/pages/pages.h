@@ -136,11 +136,14 @@ runtime_pages_page *runtime_pages_page_of(runtime_pages_handle *pages, runtime_p
 runtime_pages_page *runtime_pages_open_page(const runtime_pages_handle *pages, runtime_pages_kind kind,
                                             const char *plugin, const char *action);
 
-/** The description of plugin in the session, NULL when it is not on or cannot be drawn. */
+/** The description of plugin, which the catalog may list under another name than its own, in the session, NULL when it is not on or cannot be drawn. */
 const cJSON *runtime_pages_description(const runtime_pages_handle *pages, const char *plugin);
 
 /** The member of the session's list `rows` with the id, NULL for none. */
 const cJSON *runtime_pages_row_of(const runtime_pages_handle *pages, const char *rows, const char *id);
+
+/** The first of the session's problems with plugin, NULL for none. */
+const cJSON *runtime_pages_problem_of(const runtime_pages_handle *pages, const char *plugin);
 
 /** What people call the plugin: its display name, else its id. */
 const char *runtime_pages_plugin_name(const runtime_pages_handle *pages, const char *plugin);
