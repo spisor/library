@@ -53,7 +53,7 @@ static int paint_take_out(const terminal_writer *writer, const runtime_pages_fie
     char *id = runtime_pages_id(TAKE_OUT_ID, field->key);
     char *label = spisor_joined_text(parts, 3);
     if (id != NULL && label != NULL) {
-        runtime_pages_paint_choice(writer, id, label);
+        runtime_pages_paint_choice(writer, id, label, field->takes_out ? "keep it" : "take it out");
     }
     int is_painted = id != NULL && label != NULL;
     spisor_memory_release(label);
@@ -86,7 +86,7 @@ static int paint_settings(const terminal_writer *writer, const runtime_pages_set
             return 0;
         }
     }
-    runtime_pages_paint_choice(writer, SAVE_ID, "Save");
+    runtime_pages_paint_choice(writer, SAVE_ID, "Save", "save");
     runtime_pages_paint_text(writer, settings->told, TERMINAL_ROLE_WARNING_TEXT);
     return 1;
 }
@@ -100,7 +100,7 @@ static int paint_actions(const terminal_writer *writer, const cJSON *description
     cJSON_ArrayForEach(action, actions) {
         char *id = runtime_pages_id(ACTION_ID, action->string);
         runtime_pages_row row = {id, runtime_pages_action_label(action), NULL, TERMINAL_ROLE_TEXT,
-                                 runtime_json_nonempty_text(action, "note")};
+                                 runtime_json_nonempty_text(action, "note"), "open"};
         if (id == NULL) {
             return 0;
         }
@@ -144,7 +144,7 @@ static spisor_status tell_drawn(runtime_pages_handle *pages, runtime_pages_page 
         return SPISOR_OUT_OF_MEMORY;
     }
     writer->heading(writer->context, "");
-    runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off");
+    runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off", "switch off");
     return SPISOR_OK;
 }
 
@@ -152,7 +152,7 @@ static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runti
     const terminal_writer *writer = &pages->writer;
     if (runtime_pages_row_of(pages, "detected", page->plugin) != NULL) {
         writer->text(writer->context, "It is not on.", TERMINAL_ROLE_TEXT);
-        runtime_pages_paint_choice(writer, SWITCH_ON_ID, "Switch on");
+        runtime_pages_paint_choice(writer, SWITCH_ON_ID, "Switch on", "switch on");
         return SPISOR_OK;
     }
     const cJSON *problem = runtime_pages_problem_of(pages, page->plugin);
@@ -161,14 +161,14 @@ static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runti
             return SPISOR_OUT_OF_MEMORY;
         }
         if (runtime_ui_is_uninstalled_problem(problem)) {
-            runtime_pages_paint_choice(writer, INSTALL_ID, "Install");
+            runtime_pages_paint_choice(writer, INSTALL_ID, "Install", "install");
         }
-        runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off");
+        runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off", "switch off");
         return SPISOR_OK;
     }
     if (runtime_pages_row_of(pages, "available", page->plugin) != NULL) {
         writer->text(writer->context, "It is not installed.", TERMINAL_ROLE_TEXT);
-        runtime_pages_paint_choice(writer, INSTALL_ID, "Install and switch on");
+        runtime_pages_paint_choice(writer, INSTALL_ID, "Install and switch on", "install");
         return SPISOR_OK;
     }
     writer->back(writer->context);
@@ -184,7 +184,7 @@ static void tell_loading(const terminal_writer *writer, const runtime_pages_page
     runtime_pages_paint_text(writer, installs ? "Leaving this page stops it, unless it is all but done."
                                               : "Leaving this page stops it.",
                              TERMINAL_ROLE_TEXT_MUTED);
-    runtime_pages_paint_choice(writer, STOP_ID, "Stop");
+    runtime_pages_paint_choice(writer, STOP_ID, "Stop", "stop");
 }
 
 /** Tells a plugin that is about to be on; 0 for one that is not. */
@@ -332,8 +332,8 @@ spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runti
     if (below != NULL && below->settings != NULL && runtime_pages_settings_are_edited(below->settings)) {
         writer->text(writer->context, "What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT);
     }
-    runtime_pages_paint_choice(writer, NO_ID, "No, leave it on");
-    runtime_pages_paint_choice(writer, YES_ID, "Yes, switch it off");
+    runtime_pages_paint_choice(writer, NO_ID, "No, leave it on", "leave it on");
+    runtime_pages_paint_choice(writer, YES_ID, "Yes, switch it off", "switch it off");
     spisor_memory_release(question);
     return SPISOR_OK;
 }

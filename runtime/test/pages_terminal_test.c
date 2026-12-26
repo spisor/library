@@ -175,6 +175,24 @@ static void shows_the_plugins_and_one_of_them(int columns) {
     finish_at(&terminal);
 }
 
+static void switches_a_plugin_off_by_the_key_of_its_row(int columns) {
+    pseudo_terminal terminal;
+    start_pages_world("terminal-key");
+    start_at(&terminal, columns, PLUGINS_PAGE);
+    terminal_wait_for(&terminal, "switch off");
+    CHECK(terminal_shows(&terminal, "open"));
+    terminal_press(&terminal, "o");
+    terminal_press(&terminal, "f");
+    terminal_wait_for(&terminal, "No, leave it on");
+    terminal_press(&terminal, DOWN);
+    terminal_wait_for(&terminal, "switch it off");
+    terminal_press(&terminal, ENTER);
+    terminal_wait_for(&terminal, "It is off.");
+    terminal_press(&terminal, ESCAPE);
+    terminal_wait_for(&terminal, "switch on");
+    finish_at(&terminal);
+}
+
 static void keeps_a_typed_secret_off_the_screen(int columns) {
     pseudo_terminal terminal;
     start_pages_world("terminal-secret");
@@ -317,6 +335,7 @@ int main(int count, char **arguments) {
     }
     for (size_t index = 0; index < 2; index++) {
         shows_the_plugins_and_one_of_them(widths[index]);
+        switches_a_plugin_off_by_the_key_of_its_row(widths[index]);
         keeps_a_typed_secret_off_the_screen(widths[index]);
         keeps_a_typed_secret_off_the_screen_after_a_crash(widths[index]);
         asks_one_question_more(widths[index]);

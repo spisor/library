@@ -35,6 +35,8 @@ typedef struct page_book {
     char told[BOOK_TOLD_SIZE];
     char ids[BOOK_IDS][BOOK_NAME_SIZE];
     int id_count;
+    /** The keys each row of the sheet names, a line `<id>: <key> <label>, <key> <label>` for one. */
+    char keys[BOOK_SHEET_SIZE];
     size_t column_count;
     char left[BOOK_SHEET_SIZE];
     spisor_mutex lock;
@@ -115,6 +117,25 @@ static inline void book_take_id(page_book *book, const char *id) {
     snprintf(book->ids[book->id_count++], BOOK_NAME_SIZE, "%s", id);
 }
 
+/** @implNote What the terminal refuses is refused here too: a key twice on a row, and any on a row that only tells. */
+static inline void book_take_keys(page_book *book, const terminal_row *row) {
+    CHECK(row->id != NULL || row->key_count == 0);
+    for (size_t index = 0; index < row->key_count; index++) {
+        const terminal_key *key = &row->keys[index];
+        CHECK(key->key != NULL && key->label != NULL && key->label[0] != '\0');
+        for (size_t before = 0; before < index; before++) {
+            CHECK(strcmp(row->keys[before].key, key->key) != 0);
+        }
+        book_add(book->keys, sizeof book->keys, index == 0 ? row->id : ", ");
+        book_add(book->keys, sizeof book->keys, index == 0 ? ": " : "");
+        book_add(book->keys, sizeof book->keys, key->key);
+        book_add(book->keys, sizeof book->keys, " ");
+        book_add(book->keys, sizeof book->keys, key->label);
+    }
+    book_add(book->keys, sizeof book->keys, row->key_count == 0 ? "" : "\n");
+    CHECK(row->id == NULL || (row->key_count > 0 && strcmp(row->keys[0].key, "enter") == 0));
+}
+
 static inline spisor_status book_row(void *context, const terminal_row *row) {
     page_book *book = context;
     const char *texts[8] = {row->label};
@@ -124,6 +145,7 @@ static inline spisor_status book_row(void *context, const terminal_row *row) {
     if (row->id != NULL) {
         book_take_id(book, row->id);
     }
+    book_take_keys(book, row);
     for (size_t index = 0; index < row->cell_count; index++) {
         texts[count++] = row->cells[index].text;
     }
@@ -244,6 +266,7 @@ static inline void book_tell(page_book *book) {
         spisor_mutex_unlock(&book->lock);
         book->sheet[0] = '\0';
         book->id_count = 0;
+        book->keys[0] = '\0';
         book->column_count = 0;
         CHECK(book->program->tell(book->program->context, book_page(book)) == SPISOR_OK);
         book_add(book->told, sizeof book->told, book->sheet);
@@ -275,10 +298,25 @@ static inline void book_expect_id(const page_book *book, const char *id) {
     }
 }
 
-static inline void book_choose(page_book *book, const char *id) {
+/** Presses the key while the cursor is on the row id. */
+static inline void book_press(page_book *book, const char *id, const char *key) {
     book_expect_id(book, id);
-    CHECK(book->program->chosen(book->program->context, book_page(book), id, "Enter") == SPISOR_OK);
+    CHECK(book->program->chosen(book->program->context, book_page(book), id, key) == SPISOR_OK);
     book_tell(book);
+}
+
+static inline void book_choose(page_book *book, const char *id) {
+    book_press(book, id, "enter");
+}
+
+/** Expects that the row id names keys, `<key> <label>` one after another with a comma between. */
+static inline void book_expect_keys(const page_book *book, const char *id, const char *keys) {
+    char line[BOOK_NAME_SIZE * 2];
+    snprintf(line, sizeof line, "%s: %s\n", id, keys);
+    if (strstr(book->keys, line) == NULL) {
+        fprintf(stderr, "no row names `%s: %s`:\n%s", id, keys, book->keys);
+        check_failures++;
+    }
 }
 
 static inline void book_fill(page_book *book, const char *id, const char *value) {

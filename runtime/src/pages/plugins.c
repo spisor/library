@@ -9,6 +9,10 @@
 #include "ui_session.h"
 
 #define PLUGIN_ID "plugin/"
+/** @implNote Three keys, though a row has one of them at a time: pressed twice, one never undoes what it just did. */
+#define SWITCH_ON_KEY "o"
+#define SWITCH_OFF_KEY "f"
+#define INSTALL_KEY "i"
 /** How many rows are read at one glance, above which they can be searched. */
 #define FEW_ROWS 12
 
@@ -26,18 +30,34 @@ static void paint_columns(const terminal_writer *writer) {
     runtime_pages_paint_column(writer, "State", 0);
 }
 
+static int is_on(const runtime_pages_handle *pages, const char *plugin) {
+    return runtime_pages_row_of(pages, "plugins", plugin) != NULL || runtime_pages_problem_of(pages, plugin) != NULL;
+}
+
+/** What can be done with the plugin right from its row, each after a question. */
+static terminal_key key_of(const runtime_pages_handle *pages, const char *plugin) {
+    if (is_on(pages, plugin)) {
+        return (terminal_key){SWITCH_OFF_KEY, "switch off"};
+    }
+    return runtime_pages_row_of(pages, "detected", plugin) != NULL ? (terminal_key){SWITCH_ON_KEY, "switch on"}
+                                                                   : (terminal_key){INSTALL_KEY, "install"};
+}
+
 /** Paints the plugin, what `about` holds freed; 0 when memory runs out. */
 static int paint_plugin(const runtime_pages_handle *pages, const plugin_row *plugin) {
     const terminal_writer *writer = &pages->writer;
     char *id = runtime_pages_id(PLUGIN_ID, plugin->id);
     terminal_cell cells[2] = {{plugin->version == NULL ? "" : plugin->version, TERMINAL_ROLE_TEXT_MUTED},
                               {plugin->state, plugin->role}};
+    const terminal_key keys[] = {{RUNTIME_PAGES_ENTER, "open"}, key_of(pages, plugin->id)};
     terminal_row row = SPISOR_INIT(terminal_row);
     row.id = id;
     row.label = runtime_pages_plugin_name(pages, plugin->id);
     row.cells = cells;
     row.cell_count = 2;
     row.about = plugin->about;
+    row.keys = keys;
+    row.key_count = 2;
     if (id != NULL) {
         writer->row(writer->context, &row);
     }
@@ -206,7 +226,25 @@ spisor_status runtime_pages_tell_plugins(runtime_pages_handle *pages) {
     return paint_rows(pages, counts) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
-spisor_status runtime_pages_chosen_on_plugins(runtime_pages_handle *pages, const char *row) {
+/** Opens the plugin's page and there the question whether to switch it off or on, or what has to be fetched before it. */
+static spisor_status ask_on_its_page(runtime_pages_handle *pages, const char *plugin, int switches_off) {
+    runtime_pages_page *page = runtime_pages_page_of(pages, RUNTIME_PAGES_PLUGIN, plugin, NULL);
+    spisor_status status = page == NULL ? SPISOR_OUT_OF_MEMORY
+                                        : runtime_pages_go(pages, RUNTIME_PAGES_PLUGIN, plugin, NULL);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    return switches_off ? runtime_pages_go(pages, RUNTIME_PAGES_SWITCH, plugin, NULL) : runtime_pages_take(pages, page);
+}
+
+spisor_status runtime_pages_chosen_on_plugins(runtime_pages_handle *pages, const char *row, const char *key) {
     const char *plugin = runtime_pages_id_after(row, PLUGIN_ID);
-    return plugin == NULL ? SPISOR_OK : runtime_pages_go(pages, RUNTIME_PAGES_PLUGIN, plugin, NULL);
+    if (plugin == NULL) {
+        return SPISOR_OK;
+    }
+    if (strcmp(key, RUNTIME_PAGES_ENTER) == 0) {
+        return runtime_pages_go(pages, RUNTIME_PAGES_PLUGIN, plugin, NULL);
+    }
+    return strcmp(key, key_of(pages, plugin).key) == 0 ? ask_on_its_page(pages, plugin, is_on(pages, plugin))
+                                                       : SPISOR_OK;
 }
