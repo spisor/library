@@ -6,6 +6,7 @@
 
 #include <math.h>
 
+#include "directory_listing.h"
 #include "held_port.h"
 
 #include "json_of.h"
@@ -154,14 +155,14 @@ static double holders_alive_at(void) {
 
 /** When the loader's one run record says its run was last alive, which a tick's turn stamps with its now. */
 static double run_record_alive_at(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *directory = runtime_joined(state, "bundles/runs/" LOADER);
     char *path = NULL;
     char *text = NULL;
     cJSON *record = NULL;
     double alive_at = -1;
     size_t length = 0;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
+    CHECK(spisor_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
     path = listing.count == 1 ? runtime_joined(directory, listing.entries[0].name) : NULL;
     text = path == NULL ? NULL
                         : (char *)spisor_read_file_reporting(path, &length,
@@ -174,7 +175,7 @@ static double run_record_alive_at(void) {
     spisor_memory_release(text);
     spisor_memory_release(path);
     spisor_memory_release(directory);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return alive_at;
 }
 
@@ -1391,19 +1392,19 @@ static void an_action_runs_on_when_another_plugin_was_not_activated(void) {
 
 /** The loader's one log file of the day NOW falls on, or NULL when there is none. */
 static char *loader_log_of_now(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *directory = runtime_joined(application_home, "logs/2023-11-14");
     char *path = NULL;
     char *text = NULL;
     size_t length = 0;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
+    CHECK(spisor_list_directory(directory, &listing) == SPISOR_OK && listing.count == 1);
     path = listing.count == 1 ? runtime_joined(directory, listing.entries[0].name) : NULL;
     if (path != NULL) {
         text = (char *)spisor_read_file_reporting(path, &length, &(spisor_read_outcome){SPISOR_READ_FAILED});
     }
     spisor_memory_release(path);
     spisor_memory_release(directory);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return text;
 }
 

@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "directory_listing.h"
 #include "spisor/allocation.h"
 
 #include "links.h"
@@ -837,12 +838,12 @@ static void prints_the_platform_a_bundle_is_staged_for(void) {
 }
 
 static int node_is_on_the_path(void) {
-    cJSON *environment = runtime_process_environment();
+    cJSON *environment = spisor_process_environment();
     char *node = NULL;
-    runtime_on_path_status found = runtime_find_on_path(RUNTIME_HOST_IS_WINDOWS, "node", environment, &node);
+    spisor_on_path_status found = spisor_find_on_path(RUNTIME_HOST_IS_WINDOWS, "node", environment, &node);
     spisor_memory_release(node);
     cJSON_Delete(environment);
-    return found == RUNTIME_ON_PATH_FOUND;
+    return found == SPISOR_ON_PATH_FOUND;
 }
 
 /** What a language-host call names beside its fixed words: NULL for the defaults of write_native_inputs. */
@@ -1340,10 +1341,10 @@ static int stage_loader(program *run) {
 
 /** Whether the folder holds exactly one entry, host.json. */
 static int holds_only_the_manifest(const char *folder) {
-    runtime_directory_listing listing = {NULL, 0};
-    int only = runtime_list_directory(folder, &listing) == SPISOR_OK && listing.count == 1 &&
+    spisor_directory_listing listing = {NULL, 0};
+    int only = spisor_list_directory(folder, &listing) == SPISOR_OK && listing.count == 1 &&
                strcmp(listing.entries[0].name, "host.json") == 0;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return only;
 }
 

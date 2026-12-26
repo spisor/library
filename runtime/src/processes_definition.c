@@ -543,7 +543,7 @@ static spisor_status open_run_action(const runtime_processes_run_action_argument
     spisor_status status = check_run_action(argument, refusal);
     *environment = NULL;
     if (status == SPISOR_OK && argument->environment == NULL) {
-        *environment = runtime_process_environment();
+        *environment = spisor_process_environment();
         status = *environment == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
     } else if (status == SPISOR_OK) {
         status = runtime_environment_json(argument->environment, argument->environment_count, environment);

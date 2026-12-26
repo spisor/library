@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "check.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "spisor/file.h"
 
 static inline void snapshot_directory(const char *directory, const char *relative, const char *left_out,
@@ -25,7 +25,7 @@ static inline void snapshot_append(char **snapshot, size_t *length, const char *
     *snapshot = grown;
 }
 
-static inline void snapshot_entry(const char *directory, const char *relative, const runtime_directory_entry *entry,
+static inline void snapshot_entry(const char *directory, const char *relative, const spisor_directory_entry *entry,
                                   const char *left_out, char **snapshot, size_t *length) {
     char path[2048];
     char name[2048];
@@ -57,12 +57,12 @@ static inline void snapshot_entry(const char *directory, const char *relative, c
 
 static inline void snapshot_directory(const char *directory, const char *relative, const char *left_out,
                                       char **snapshot, size_t *length) {
-    runtime_directory_listing listing;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
+    spisor_directory_listing listing;
+    CHECK(spisor_list_directory(directory, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         snapshot_entry(directory, relative, &listing.entries[index], left_out, snapshot, length);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 /**

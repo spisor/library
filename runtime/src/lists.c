@@ -173,13 +173,13 @@ static int reports_package_installed(const cJSON *detections, const char *id) {
 static int find_detected(const cJSON *application, const cJSON *environment, const cJSON *detections, int *detected) {
     const char *binary = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(application, "binary"));
     char *found = NULL;
-    runtime_on_path_status searched = RUNTIME_ON_PATH_ABSENT;
+    spisor_on_path_status searched = SPISOR_ON_PATH_ABSENT;
     if (binary != NULL) {
-        searched = runtime_find_on_path(RUNTIME_HOST_IS_WINDOWS, binary, environment, &found);
+        searched = spisor_find_on_path(RUNTIME_HOST_IS_WINDOWS, binary, environment, &found);
     }
     *detected = found != NULL || reports_package_installed(detections, id_of(application));
     spisor_memory_release(found);
-    return searched != RUNTIME_ON_PATH_OUT_OF_MEMORY;
+    return searched != SPISOR_ON_PATH_OUT_OF_MEMORY;
 }
 
 static int add_row(cJSON *rows, const cJSON *application) {

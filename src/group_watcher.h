@@ -1,5 +1,5 @@
-#ifndef RUNTIME_GROUP_WATCHER_H
-#define RUNTIME_GROUP_WATCHER_H
+#ifndef SPISOR_GROUP_WATCHER_H
+#define SPISOR_GROUP_WATCHER_H
 
 #include <sys/types.h>
 
@@ -8,11 +8,11 @@
  * run lets it go or when this process ends however it ends, a hard kill included: the POSIX half of what a job closing
  * does on Windows. `pid` is 0 while there is none.
  */
-typedef struct runtime_group_watcher {
+typedef struct spisor_group_watcher {
     pid_t pid;
     int pipe;
     pid_t group;
-} runtime_group_watcher;
+} spisor_group_watcher;
 
 /**
  * Starts a watcher in `group`, a group whose leader this process started and has not reaped: 0 with the errno when it
@@ -21,7 +21,7 @@ typedef struct runtime_group_watcher {
  * @implNote It is forked, not executed, so no program has to be found or installed for it; between its fork and its
  * end it makes only async-signal-safe calls, as a fork of a threaded process must.
  */
-int runtime_group_watcher_start(pid_t group, runtime_group_watcher *watcher);
+int spisor_group_watcher_start(pid_t group, spisor_group_watcher *watcher);
 
 /**
  * Lets the watcher go, which kills whatever of its group still runs, and reaps it; nothing for none.
@@ -31,6 +31,6 @@ int runtime_group_watcher_start(pid_t group, runtime_group_watcher *watcher);
  * the stop landed, and a cancel's stop kills the watcher too, so this sweep, made once the run's child is reaped and
  * so done forking, is what reaches it.
  */
-void runtime_group_watcher_release(runtime_group_watcher *watcher);
+void spisor_group_watcher_release(spisor_group_watcher *watcher);
 
 #endif

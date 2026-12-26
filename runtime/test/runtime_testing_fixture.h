@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "paths.h"
 #include "runtime_testing/home.h"
@@ -129,9 +130,9 @@ static inline void release(laid_out *result) {
 }
 
 static inline int is_empty_folder(const char *path) {
-    runtime_directory_listing listing = {NULL, 0};
-    int empty = runtime_list_directory(path, &listing) == SPISOR_OK && listing.count == 0;
-    runtime_free_directory_listing(&listing);
+    spisor_directory_listing listing = {NULL, 0};
+    int empty = spisor_list_directory(path, &listing) == SPISOR_OK && listing.count == 0;
+    spisor_free_directory_listing(&listing);
     return empty;
 }
 

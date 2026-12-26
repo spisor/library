@@ -7,13 +7,13 @@
 #include "runtime/places.h"
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_testing_real_places_argument, environment_count)
 #define PLACE_COUNT 4
 
 static int is_same_path(const char *left, const char *right) {
-    return RUNTIME_HOST_IS_WINDOWS ? runtime_equal_ignoring_ascii_case(left, right) : strcmp(left, right) == 0;
+    return RUNTIME_HOST_IS_WINDOWS ? spisor_equal_ignoring_ascii_case(left, right) : strcmp(left, right) == 0;
 }
 
 /** Whether the place at `index` lies inside another, or repeats one listed before it. */

@@ -9,7 +9,7 @@
 #include "sendable_text.h"
 #include "session_variables.h"
 #include "spisor/allocation.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 #define ANSWER_DEADLINE_MILLISECONDS 3000
 
@@ -18,7 +18,7 @@ static const cJSON *member(const cJSON *object, const char *name) {
 }
 
 static int is_set(const cJSON *environment, const char *name) {
-    return runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
+    return spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS) != NULL;
 }
 
 /** What a tier left out is asked and weighed with. */

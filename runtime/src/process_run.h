@@ -55,7 +55,7 @@ typedef struct runtime_reported_run {
  * Runs the run's executable, its standard output on the null device and its standard input too without `secrets`, and
  * waits for it to exit, unless its cancel is requested or its time is up: 1 with *exit_code set, never negative, a
  * Windows code kept unsigned, in *errors (freed) the last RUNTIME_RUN_OUTPUT_LIMIT bytes of its standard error as
- * runtime_utf8_text makes them text, and *cancelled 1 when the cancel stopped it, its exit code then the stop's; 0
+ * spisor_utf8_text makes them text, and *cancelled 1 when the cancel stopped it, its exit code then the stop's; 0
  * with *problem set (freed) when environment holds a value that is no string, which starts nothing, or the run could
  * not be started, and with *problem NULL when memory ran out. The cancel is attached once the child runs, and taken
  * back before the run lets go of the child.

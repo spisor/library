@@ -7,6 +7,7 @@
 
 #include "abandoned_writes.h"
 #include "change_kinds.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "entry_places.h"
 #include "hosts_lock.h"
@@ -231,7 +232,7 @@ static const cJSON *holder_in(const cJSON *registration, const cJSON *record) {
     return NULL;
 }
 
-static int is_registration_of_another(const runtime_directory_entry *entry, const char *host) {
+static int is_registration_of_another(const spisor_directory_entry *entry, const char *host) {
     size_t length = strlen(entry->name);
     return !entry->is_directory && length > REGISTRATION_SUFFIX_LENGTH &&
            strcmp(entry->name + length - REGISTRATION_SUFFIX_LENGTH, REGISTRATION_SUFFIX) == 0 &&
@@ -267,8 +268,8 @@ static void search_other_registrations(const char *state, const char *host, cons
                                        runtime_changes_holders *holders) {
     const char *segments[2] = {state, "hosts"};
     char *directory = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 2);
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(directory, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = directory == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(directory, &listing);
     if (listed != SPISOR_OK) {
         spisor_memory_release(directory);
         holders->failed = listed == SPISOR_OUT_OF_MEMORY;
@@ -281,7 +282,7 @@ static void search_other_registrations(const char *state, const char *host, cons
             search_registration(state, listing.entries[index].name, record, holders);
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 runtime_changes_holders runtime_changes_find_holder(const char *state, const char *host, const cJSON *registration,

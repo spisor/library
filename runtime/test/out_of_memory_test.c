@@ -42,6 +42,7 @@
 #include "catalog_hooks.h"
 #include "catalog_path.h"
 #include "catalog_state.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "fake_forge.h"
 #include "host_references.h"
@@ -484,8 +485,8 @@ static spisor_status fetch_a_file(void) {
 
 /** Whether no file stands anywhere under directory, which need not exist. */
 static int holds_no_file(const char *directory) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(directory, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(directory, &listing) != SPISOR_OK) {
         return 1;
     }
     int none = 1;
@@ -494,7 +495,7 @@ static int holds_no_file(const char *directory) {
         snprintf(path, sizeof path, "%s/%s", directory, listing.entries[index].name);
         none = listing.entries[index].is_directory && holds_no_file(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return none;
 }
 
@@ -1218,15 +1219,15 @@ static int every_profile_line_is_recorded(const cJSON *registration) {
 /** Whether every shim file, the PATH entry and each profile line on disk is one namer's registration records. */
 static int every_change_is_recorded(void) {
     char shims[1300];
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     cJSON *registration = NULL;
     snprintf(shims, sizeof shims, "%s/bin", place.command_state);
     CHECK(runtime_registry_load(place.command_state, "namer", &registration) == RUNTIME_REGISTRY_OK);
-    int all = runtime_list_directory(shims, &listing) == SPISOR_OK;
+    int all = spisor_list_directory(shims, &listing) == SPISOR_OK;
     for (size_t index = 0; all && index < listing.count; index++) {
         all = recorded(registration, "file", "path", listing.entries[index].name);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     all = all && (!path_file_present() || recorded(registration, "path-entry", NULL, NULL)) &&
           every_profile_line_is_recorded(registration);
     cJSON_Delete(registration);
@@ -1240,13 +1241,13 @@ static int is_shim_of_zz(const char *file_name) {
 /** Whether the shim folder holds zz's shim files and nothing a failed call wrote beside them. */
 static int shims_are_only_zz(void) {
     char shims[1300];
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     snprintf(shims, sizeof shims, "%s/bin", place.command_state);
-    int only = runtime_list_directory(shims, &listing) == SPISOR_OK;
+    int only = spisor_list_directory(shims, &listing) == SPISOR_OK;
     for (size_t index = 0; only && index < listing.count; index++) {
         only = is_shim_of_zz(listing.entries[index].name);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return only;
 }
 

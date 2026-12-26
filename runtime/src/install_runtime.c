@@ -16,6 +16,7 @@
 #include "refusal_json.h"
 #include "catalog_semver.h"
 #include "text_builder.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "prepared_undo.h"
 #include "runtime/fetch.h"
@@ -492,8 +493,8 @@ static void sweep_stale_staging(const acquisition *runtime, const char *platform
     char *version_folder = runtime_joined_segments(segments, 2);
     char prefix[96];
     snprintf(prefix, sizeof prefix, ".%s-staging-", platform);
-    runtime_directory_listing listing;
-    if (version_folder == NULL || runtime_list_directory(version_folder, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (version_folder == NULL || spisor_list_directory(version_folder, &listing) != SPISOR_OK) {
         spisor_memory_release(version_folder);
         return;
     }
@@ -508,7 +509,7 @@ static void sweep_stale_staging(const acquisition *runtime, const char *platform
         }
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(version_folder);
 }
 
@@ -516,8 +517,8 @@ static void sweep_stale_staging(const acquisition *runtime, const char *platform
 static void remove_other_versions(const char *cache, const char *version) {
     const char *folder[3] = {cache, "runtimes", RUNTIME_NAME};
     char *versions = runtime_joined_segments(folder, 3);
-    runtime_directory_listing listing;
-    if (versions == NULL || runtime_list_directory(versions, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (versions == NULL || spisor_list_directory(versions, &listing) != SPISOR_OK) {
         spisor_memory_release(versions);
         return;
     }
@@ -529,7 +530,7 @@ static void remove_other_versions(const char *cache, const char *version) {
         }
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(versions);
 }
 
@@ -639,10 +640,10 @@ static char *reported_version(const char *executable, int *out_of_memory) {
  */
 static cJSON *runtime_on_path(const cJSON *environment, const char *minimum, int *out_of_memory) {
     char *executable = NULL;
-    runtime_on_path_status found = environment == NULL ? RUNTIME_ON_PATH_ABSENT
-                                                       : runtime_find_on_path(RUNTIME_HOST_IS_WINDOWS, RUNTIME_NAME,
+    spisor_on_path_status found = environment == NULL ? SPISOR_ON_PATH_ABSENT
+                                                       : spisor_find_on_path(RUNTIME_HOST_IS_WINDOWS, RUNTIME_NAME,
                                                                               environment, &executable);
-    *out_of_memory = found == RUNTIME_ON_PATH_OUT_OF_MEMORY;
+    *out_of_memory = found == SPISOR_ON_PATH_OUT_OF_MEMORY;
     char *version = executable == NULL ? NULL : reported_version(executable, out_of_memory);
     int compatible = version != NULL && runtime_catalog_compare_versions(version, minimum) >= 0;
     cJSON *answer = compatible ? answer_of(version, executable, 0, "path") : NULL;
@@ -852,7 +853,7 @@ static char *recorded_executable(const char *cache, int *out_of_memory) {
     cJSON *recorded = record == NULL ? NULL : runtime_read_node_json(record, out_of_memory);
     const char *executable = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(recorded, "executable"));
     int out_of_memory_asking = 0;
-    int followed = executable != NULL && runtime_is_followed_file(executable, 0, &out_of_memory_asking);
+    int followed = executable != NULL && spisor_is_followed_file(executable, 0, &out_of_memory_asking);
     char *copy = followed ? spisor_copy_text(executable) : NULL;
     *out_of_memory = *out_of_memory || out_of_memory_asking || (followed && copy == NULL);
     cJSON_Delete(recorded);

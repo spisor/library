@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "allocation.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "host_path.h"
 #include "path_separator.h"
@@ -30,10 +31,10 @@ static double writer_of(const char *base, const char *entry) {
     return (double)strtoul(process, NULL, 16);
 }
 
-static int remove_from(const char *folder, const char *base, const runtime_directory_listing *listing) {
+static int remove_from(const char *folder, const char *base, const spisor_directory_listing *listing) {
     int complete = 1;
     for (size_t index = 0; index < listing->count && complete; index++) {
-        const runtime_directory_entry *entry = &listing->entries[index];
+        const spisor_directory_entry *entry = &listing->entries[index];
         double writer = entry->is_directory ? 0 : writer_of(base, entry->name);
         if (writer > 0 && !runtime_process_is_alive(writer)) {
             char *path = runtime_joined(folder, entry->name);
@@ -53,11 +54,11 @@ int runtime_remove_abandoned_writes(const char *path) {
         return 1;
     }
     char *folder = spisor_copy_bytes(path, length);
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = folder == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(folder, &listing);
     int complete = listed == SPISOR_OK ? remove_from(folder, path + length, &listing) : listed != SPISOR_OUT_OF_MEMORY;
     if (listed == SPISOR_OK) {
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(folder);
     return complete;

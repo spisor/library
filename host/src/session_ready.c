@@ -4,10 +4,10 @@
 
 #include "own_login.h"
 #include "paths.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 static int is_same_name(const char *left, const char *right) {
-    return runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, left, right);
+    return spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, left, right);
 }
 
 static void remove_name(cJSON *environment, const char *name) {
@@ -50,7 +50,7 @@ int host_is_handed_placeholder(const cJSON *environment, const cJSON *published,
     const char *name = cJSON_GetStringValue(
         member(member(member(member(standard, "application"), "proxy"), "placeholder"), "variable"));
     const char *token = name == NULL ? NULL : cJSON_GetStringValue(member(published, name));
-    const char *handed = name == NULL ? NULL : runtime_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
+    const char *handed = name == NULL ? NULL : spisor_environment_variable(environment, name, RUNTIME_HOST_IS_WINDOWS);
     return token != NULL && handed != NULL && strcmp(token, handed) == 0;
 }
 

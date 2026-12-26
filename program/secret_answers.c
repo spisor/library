@@ -145,7 +145,7 @@ static int add_secret(cJSON *secrets, const char *name, const char *value, size_
 
 /** Whether the length bytes of text are UTF-8 without a NUL; 0 also with *out_of_memory set. */
 static int is_text(const char *text, size_t length, int *out_of_memory) {
-    char *read = runtime_utf8_text(text, length, 0);
+    char *read = spisor_utf8_text(text, length, 0);
     int same = read != NULL && strlen(read) == length && memcmp(read, text, length) == 0;
     *out_of_memory = read == NULL;
     if (read != NULL) {

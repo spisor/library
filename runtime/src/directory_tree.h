@@ -6,27 +6,6 @@
 
 #include "spisor/status.h"
 
-/** An entry as it stands itself, never following a link: a link is neither a directory nor a file. */
-typedef struct runtime_directory_entry {
-    char *name;
-    int is_directory;
-    int is_file;
-} runtime_directory_entry;
-
-typedef struct runtime_directory_listing {
-    runtime_directory_entry *entries;
-    size_t count;
-} runtime_directory_listing;
-
-/**
- * Fills listing with the entries directly inside path, sorted by name, "." and ".." left out. A
- * path that does not exist lists as empty. SPISOR_REFUSED when the directory exists but cannot be
- * read and SPISOR_OUT_OF_MEMORY when memory runs out, both leaving listing empty.
- */
-spisor_status runtime_list_directory(const char *path, runtime_directory_listing *listing);
-
-void runtime_free_directory_listing(runtime_directory_listing *listing);
-
 /**
  * Deletes path and everything under it. A path that does not exist counts as removed. SPISOR_OK when
  * nothing is left at path afterwards, SPISOR_REFUSED when something is, SPISOR_OUT_OF_MEMORY when memory

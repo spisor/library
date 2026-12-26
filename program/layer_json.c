@@ -1,13 +1,13 @@
 #include "program/layer_json.h"
 
-#include "user_home.h"
+#include "environment_names.h"
 #include "paths.h"
 
 /** Whether json already holds name, compared as this OS compares variable names. */
 static int holds_variable(const cJSON *json, const char *name) {
     const cJSON *entry;
     cJSON_ArrayForEach(entry, json) {
-        if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name)) {
+        if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, entry->string, name)) {
             return 1;
         }
     }
