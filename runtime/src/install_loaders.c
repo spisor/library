@@ -332,15 +332,6 @@ int runtime_install_finish_loader(runtime_install_run *run, const cJSON *row, in
     return finished;
 }
 
-static int add_unique(cJSON *ids, const cJSON *more) {
-    for (const cJSON *id = more == NULL ? NULL : more->child; id != NULL; id = id->next) {
-        if (cJSON_IsString(id) && !runtime_install_holds(ids, id->valuestring) && !runtime_install_add_text(ids, id->valuestring)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 /** Reports refusal of the loader, which leaves the draft incomplete. */
 static int refuse_loader(runtime_install_run *run, const catalog_loader *loader, cJSON *refusal, const char *fix) {
     run->is_incomplete = 1;
@@ -359,8 +350,8 @@ static int note_loader(cJSON *unfinished, const catalog_loader *loader) {
     return 1;
 }
 
-/** Stores the plugins the loader's standard requires, adds the background hosts it names, and notes it. */
-static int store_beside(runtime_install_run *run, catalog_loader *loader, cJSON *background, cJSON *unfinished) {
+/** Stores the plugins the loader's standard requires and notes it. */
+static int store_beside(runtime_install_run *run, catalog_loader *loader, cJSON *unfinished) {
     cJSON *refusal = NULL;
     if (!learn(run, loader, &refusal)) {
         return refuse_loader(run, loader, refusal, loader->standard == NULL ? LOADER_FIX : NULL);
@@ -371,78 +362,18 @@ static int store_beside(runtime_install_run *run, catalog_loader *loader, cJSON 
         return runtime_install_refuse_item(
             run, loader->id, runtime_install_unlisted_plugin_refusal("loader", loader->id, unlisted->valuestring));
     }
-    return runtime_install_store_required_plugins(run, plugins) &&
-           add_unique(background, cJSON_GetObjectItemCaseSensitive(loader->standard, "background")) &&
-           note_loader(unfinished, loader);
+    return runtime_install_store_required_plugins(run, plugins) && note_loader(unfinished, loader);
 }
 
-static int store_loader(runtime_install_run *run, const cJSON *item, cJSON *background, cJSON *unfinished) {
+static int store_loader(runtime_install_run *run, const cJSON *item, cJSON *unfinished) {
     if (!runtime_install_pinned_one(run, item->string, "host")) {
         return 0;
     }
     catalog_loader loader = {item->string, cJSON_GetObjectItemCaseSensitive(item, "application"),
                              runtime_json_text(run->stored, item->string), NULL, NULL};
-    int stored = loader.version == NULL || store_beside(run, &loader, background, unfinished);
+    int stored = loader.version == NULL || store_beside(run, &loader, unfinished);
     forget_loader(&loader);
     return stored;
-}
-
-/**
- * How the bundle starts, when its host.json names an entry inside it: {runtime, entry}; NULL otherwise, and NULL with
- * *out_of_memory set when memory runs out.
- */
-static cJSON *start_of(const runtime_install_run *run, const char *id, const char *version, int *out_of_memory) {
-    const char *segments[5] = {run->cache, "bundles", id, version, "host.json"};
-    char *path = spisor_path_join(RUNTIME_HOST_IS_WINDOWS, segments, 5);
-    *out_of_memory = path == NULL;
-    cJSON *standard = path == NULL ? NULL : runtime_read_node_json(path, out_of_memory);
-    spisor_memory_release(path);
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run->catalog, "items"), id);
-    const char *entry = runtime_json_text(standard, "entry");
-    const char *runtime = runtime_json_text(item, "runtime");
-    cJSON *start = entry == NULL || runtime == NULL ? NULL : cJSON_CreateObject();
-    *out_of_memory = *out_of_memory || (entry != NULL && runtime != NULL && start == NULL);
-    if (start != NULL && (cJSON_AddStringToObject(start, "runtime", runtime) == NULL ||
-                          cJSON_AddStringToObject(start, "entry", entry) == NULL)) {
-        cJSON_Delete(start);
-        start = NULL;
-        *out_of_memory = 1;
-    }
-    cJSON_Delete(standard);
-    return start;
-}
-
-static int store_background(runtime_install_run *run, const char *id, cJSON *unfinished) {
-    if (!runtime_install_pinned_one(run, id, "host")) {
-        return 0;
-    }
-    const char *version = runtime_json_text(run->stored, id);
-    int out_of_memory = 0;
-    cJSON *start = version == NULL ? NULL : start_of(run, id, version, &out_of_memory);
-    cJSON *row = version == NULL || out_of_memory ? NULL : cJSON_CreateObject();
-    int built = row != NULL && cJSON_AddStringToObject(row, "id", id) != NULL &&
-                runtime_install_copy_into(row, "start", start);
-    cJSON_Delete(start);
-    if (version != NULL &&
-        (!built || !cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(unfinished, "background"), row))) {
-        cJSON_Delete(row);
-        return 0;
-    }
-    return 1;
-}
-
-int runtime_install_finish_background(runtime_install_run *run, const cJSON *row, int *done) {
-    const char *id = runtime_json_text(row, "id");
-    const char *version = runtime_active_version(run->draft, id);
-    cJSON *refusal = NULL;
-    cJSON *versions = version == NULL ? NULL : cJSON_CreateObject();
-    *done = version == NULL ||
-            (versions != NULL && cJSON_AddStringToObject(versions, id, version) != NULL &&
-             runtime_install_register_own_host(run->places, id, version, cJSON_GetObjectItemCaseSensitive(row, "start"),
-                                               0, &refusal) &&
-             runtime_install_reference_versions(run->state, id, versions, NULL, &refusal));
-    cJSON_Delete(versions);
-    return *done || (refusal != NULL && runtime_install_report_refusal(run->report, id, refusal));
 }
 
 /** Whether item is one to store here: a loader of an application found on this machine, or one in use already. */
@@ -452,34 +383,15 @@ static int is_wanted_loader(const runtime_install_run *run, const cJSON *item) {
            (settled_state(run->report, application) != NULL || cJSON_HasObjectItem(run->in_use, item->string));
 }
 
-/** Whether item is a host in use already that is neither a loader, a native host nor spisor-host. */
-static int is_background_in_use(const runtime_install_run *run, const cJSON *item) {
-    return !cJSON_HasObjectItem(item, "application") && !runtime_is_native_host_item(item) &&
-           strcmp(item->string, RUNTIME_ECOSYSTEM_HOST_ID) != 0 &&
-           cJSON_HasObjectItem(run->in_use, item->string);
-}
-
 int runtime_install_store_loaders(runtime_install_run *run, cJSON *unfinished) {
-    cJSON *background = cJSON_CreateArray();
-    int stored = background != NULL && cJSON_AddArrayToObject(unfinished, "loaders") != NULL &&
-                 cJSON_AddArrayToObject(unfinished, "background") != NULL;
+    int stored = cJSON_AddArrayToObject(unfinished, "loaders") != NULL;
     const cJSON *item;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(run->catalog, "items")) {
         const char *kind = runtime_json_text(item, "kind");
-        if (!stored || kind == NULL || strcmp(kind, "host") != 0) {
-            continue;
-        }
-        if (is_wanted_loader(run, item)) {
-            stored = store_loader(run, item, background, unfinished);
-        } else if (is_background_in_use(run, item) && !runtime_install_holds(background, item->string)) {
-            stored = runtime_install_add_text(background, item->string);
+        if (stored && kind != NULL && strcmp(kind, "host") == 0 && is_wanted_loader(run, item)) {
+            stored = store_loader(run, item, unfinished);
         }
     }
-    const cJSON *id;
-    cJSON_ArrayForEach(id, background) {
-        stored = stored && store_background(run, id->valuestring, unfinished);
-    }
-    cJSON_Delete(background);
     return stored;
 }
 

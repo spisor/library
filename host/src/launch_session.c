@@ -4,7 +4,6 @@
 
 #include "launch_session.h"
 
-#include "host_holds.h"
 #include "json_members.h"
 #include "processes.h"
 #include "session_forming.h"
@@ -15,26 +14,7 @@
 #include <signal.h>
 #endif
 
-#define HOLD_FIX "nothing is needed now; the application runs, and a background host it lacks starts with the next launch"
-
-/** Holds the background hosts, which come before the layers in the session's starts. */
-static int hold_background(const launch_session *session, double holder, cJSON **refusal) {
-    cJSON *background = cJSON_CreateObject();
-    const cJSON *layer = cJSON_GetArrayItem(session->layers, 0);
-    const char *first = layer == NULL ? NULL : host_layer_identity(layer);
-    cJSON *start = session->starts->child;
-    while (background != NULL && start != NULL &&
-           start != cJSON_GetObjectItemCaseSensitive(session->starts, first == NULL ? "" : first)) {
-        if (!cJSON_AddItemReferenceToObject(background, start->string, start)) {
-            cJSON_Delete(background);
-            background = NULL;
-        }
-        start = start->next;
-    }
-    int held = background != NULL && host_hold_all(session->context, background, holder, NULL, refusal);
-    cJSON_Delete(background);
-    return held;
-}
+#define HOLD_FIX "nothing is needed now; the application runs, and holding its layers is tried again"
 
 static void free_session(launch_session *session) {
     cJSON_Delete(session->pids);
@@ -64,14 +44,18 @@ static void free_session(launch_session *session) {
     session->renewed = NULL;
 }
 
-static void release_for(const launch_session *session, double holder) {
+static void release_layers(const launch_session *session, const cJSON *layers, double holder) {
     const cJSON *layer;
-    host_release_all(session->context, session->starts, holder);
-    cJSON_ArrayForEach(layer, session->renewed) {
+    cJSON_ArrayForEach(layer, layers) {
         cJSON *refusal = NULL;
         cJSON_Delete(runtime_processes_release(session->context->state, host_layer_identity(layer), holder, &refusal));
         cJSON_Delete(refusal);
     }
+}
+
+static void release_for(const launch_session *session, double holder) {
+    release_layers(session, session->layers, holder);
+    release_layers(session, session->renewed, holder);
 }
 
 static void say_what_is_missing(launch_session *session) {
@@ -95,12 +79,11 @@ int host_open_session(launch_session *session, cJSON **refusal) {
     session->left_out = cJSON_CreateObject();
     session->said = cJSON_CreateObject();
     session->told_before = cJSON_CreateArray();
-    int held = session->pids != NULL && session->started != NULL && session->met != NULL && session->unheld != NULL &&
-               session->left_out != NULL && session->said != NULL &&
-               hold_background(session, session->holder, refusal);
-    session->published = held ? host_launch_layers(session, refusal) : NULL;
+    int is_ready = session->pids != NULL && session->started != NULL && session->met != NULL && session->unheld != NULL &&
+                   session->left_out != NULL && session->said != NULL;
+    session->published = is_ready ? host_launch_layers(session, refusal) : NULL;
     if (session->published == NULL) {
-        if (held) {
+        if (is_ready) {
             release_for(session, session->holder);
             host_end_unready(session);
         }
@@ -115,14 +98,9 @@ int host_open_session(launch_session *session, cJSON **refusal) {
 void host_hold_for_application(launch_session *session, double application) {
     cJSON *refusal = NULL;
     session->told = cJSON_CreateArray();
-    int held = session->watched ? hold_background(session, application, &refusal) &&
-                                      host_join_layers(session, application, &refusal)
-                                : host_hold_all(session->context, session->starts, application, NULL, &refusal);
-    if (session->watched || held) {
-        session->application = application;
-    }
-    if (!held) {
-        const char *parts[2] = {"spisor could not hold the background hosts for the application: ",
+    session->application = application;
+    if (!host_join_layers(session, application, &refusal)) {
+        const char *parts[2] = {"spisor could not hold the layers of the loader for the application: ",
                                 refusal == NULL ? "out of memory" : runtime_json_text(refusal, "message")};
         const char *fix[1] = {"fix: " HOLD_FIX};
         host_tell(session, parts, 2);

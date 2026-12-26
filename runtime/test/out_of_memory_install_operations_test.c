@@ -1588,7 +1588,7 @@ static spisor_status run_layer_start(void) {
 #define LOADER_STANDARD_JSON                                                                                   \
     "{\"application\": {\"id\": \"sample\", \"label\": \"Sample\", \"binary\": \"sample\", \"home\": "        \
     "{\"envOverride\": \"SAMPLE_HOME\", \"candidates\": [\"~/.sample\"]}, \"packages\": {\"npm\": \"sample\"}}, " \
-    "\"pathCommands\": {\"requested\": [\"sample\"], \"minimum\": 0}, \"background\": [\"spisor-host\"], "     \
+    "\"pathCommands\": {\"requested\": [\"sample\"], \"minimum\": 0}, \"background\": [], "                    \
     "\"plugins\": [\"proxy\"]}"
 
 static const runtime_loader_definition *loader_service(void) {

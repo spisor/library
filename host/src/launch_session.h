@@ -16,8 +16,8 @@
 typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } session_lateness;
 
 /**
- * One launch's part in the session of loader_id: the context it reads, `starts`, {host id: start} of the background
- * hosts and then each layer, `layers` in the order hosts' layer_start answered them, `holder`, this process, and once
+ * One launch's part in the session of loader_id: the context it reads, `layers`, the start of each in the
+ * order hosts' layer_start answered them, `holder`, this process, and once
  * it runs `application`, 0 before; `own_run`, the record of this process, which its close stamps while it waits, NULL
  * for none, and `is_kept`, whether it is held for an application this process did not start, so that nobody can press
  * Ctrl+C for it. The rest is the session's own, empty to begin with: `renewed`, the layers as a repair read them again,
@@ -38,7 +38,6 @@ typedef enum session_lateness { NOBODY_LATE, LATE_TO_FORM_ANEW, FORMED_ANEW } se
 typedef struct launch_session {
     const host_context *context;
     const char *loader_id;
-    const cJSON *starts;
     const cJSON *layers;
     const char *home;
     double holder;
@@ -87,7 +86,7 @@ typedef struct launch_session {
 int host_open_session(launch_session *session, cJSON **refusal);
 
 /**
- * Holds every host for the application's process as well, so a launcher killed hard leaves each one serving it until it
+ * Holds every layer for the application's process as well, so a launcher killed hard leaves each one serving it until it
  * exits; what cannot be held is written to stderr and never ends the launch.
  */
 void host_hold_for_application(launch_session *session, double application);

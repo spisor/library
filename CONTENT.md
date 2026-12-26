@@ -872,7 +872,7 @@ type others.
 
 An interface reads an action's `inputs` from the plugin's description `ui.session` answers: it asks for each before it
 runs the action, masks one of type `secret`, keeps it in no history, screen or file, and hands it to `run_action` alone.
-A background host whose registration records its own start takes every input on its command line, so an action that takes
+A host whose registration records its own start takes every input on its command line, so an action that takes
 a secret is refused there.
 `ui.session` answers everything an interface draws a host's home from, so the interface reads no manifest and no
 settings file: given the places and a loader id, or none for spisor-host's own, the plugins that host's settings
@@ -983,7 +983,7 @@ A registration is `{ id, kind: "host", version, home, application?, provenance, 
 start?, commands, changes }`, `home` being an absolute path, without which `register_host` and
 `hosts.register_host` refuse it, and `start` being `{ runtime, entry }`: the language runtime the host needs
 (`javascript`, `jvm` or `native`) and its entry, a relative path inside its installed bundle, which is
-what a launcher starts a background host through. `register_host` replaces `version`, `home`,
+what an action of a host that runs its plugins itself is started through. `register_host` replaces `version`, `home`,
 `application`, `provenance`, `requiresCommand` and `start` and keeps the stored `commands` and
 `changes`, which the services that record them own, so a host may call it on every start.
 `hosts.register_host` is what a host calls on every start: it keeps the provenance its first start

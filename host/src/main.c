@@ -43,7 +43,6 @@ static const cli_word WORDS[] = {
     {"action", "<host-id> <plugin> <action> [--input <name>=<value>]... [--allow <address>]",
      "runs an action of a plugin; a secret is asked for, or read from standard input, and never given as --input",
      host_command_action, NULL, 0},
-    {"background", "<host-id>", "runs a background host by hand", host_command_background, NULL, 0},
     {"ui", "[<loader-id>]", "shows the interface in this terminal", host_command_ui, NULL, 0},
     {"hook", "<loader-id> <event> [<member>]", "answers a hook of an application", host_command_hook, NULL, 0},
     {"catalog", NULL, "what is done with a catalog", NULL, CATALOG, sizeof CATALOG / sizeof *CATALOG},

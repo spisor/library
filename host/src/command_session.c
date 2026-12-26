@@ -175,10 +175,10 @@ static int start_waiting(kept_application *application) {
 }
 
 static int keep_session(own_run *run, const char *loader_id, const loader_start *loader,
-                        const cJSON *layers, const cJSON *starts, double application) {
+                        const cJSON *layers, double application) {
     static kept_application awaited;
     cJSON *refusal = NULL;
-    launch_session session = {.context = run->context, .loader_id = loader_id, .starts = starts, .layers = layers,
+    launch_session session = {.context = run->context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
                               .own_run = run, .is_kept = 1};
     awaited.id = application;
@@ -204,14 +204,12 @@ static int form_recorded(own_run *run, const char *loader_id, double application
     const host_context *context = run->context;
     loader_start loader;
     cJSON *refusal = NULL;
-    cJSON *layers = NULL;
     int started = host_start_loader(context, loader_id, &loader, &refusal) &&
                   runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                  host_text(loader.registration, "home"), loader.standard, &refusal);
-    cJSON *starts = started ? host_loader_starts(context, loader_id, &loader, &layers, &refusal) : NULL;
-    int code = starts == NULL ? cli_refuse(refusal)
-                              : keep_session(run, loader_id, &loader, layers, starts, application);
-    cJSON_Delete(starts);
+    cJSON *layers = started ? host_loader_layers(context, loader_id, &loader, &refusal) : NULL;
+    int code = layers == NULL ? cli_refuse(refusal)
+                              : keep_session(run, loader_id, &loader, layers, application);
     cJSON_Delete(layers);
     host_finish_loader(&loader);
     return code;

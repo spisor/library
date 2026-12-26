@@ -87,10 +87,10 @@ static int run_application(launch_session *session, own_run *run, const char *bi
 }
 
 static int run_held(own_run *run, const char *loader_id, const loader_start *loader,
-                    const cJSON *layers, const char *binary, const cJSON *starts, const cJSON *arguments) {
+                    const cJSON *layers, const char *binary, const cJSON *arguments) {
     const host_context *context = run->context;
     cJSON *refusal = NULL;
-    launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
+    launch_session session = {.context = context, .loader_id = loader_id, .layers = layers,
                               .home = host_text(loader->registration, "home"), .holder = host_process_id(),
                               .own_run = run};
     cli_take_stops();
@@ -131,13 +131,11 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
     int required = binary != NULL && runtime_check_required_plugins(context->cache, context->portable, loader_id,
                                                                     host_text(loader.registration, "home"),
                                                                     loader.standard, &refusal);
-    cJSON *layers = NULL;
-    cJSON *starts = required ? host_loader_starts(context, loader_id, &loader, &layers, &refusal) : NULL;
-    cJSON *passed = starts == NULL ? NULL : application_arguments(count, arguments);
+    cJSON *layers = required ? host_loader_layers(context, loader_id, &loader, &refusal) : NULL;
+    cJSON *passed = layers == NULL ? NULL : application_arguments(count, arguments);
     int code = passed == NULL ? cli_refuse_printably(refusal) : run_held(run, loader_id, &loader, layers, binary,
-                                                                          starts, passed);
+                                                                          passed);
     cJSON_Delete(passed);
-    cJSON_Delete(starts);
     cJSON_Delete(layers);
     spisor_memory_release(binary);
     host_finish_loader(&loader);

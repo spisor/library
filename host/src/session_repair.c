@@ -8,7 +8,6 @@
 #include "refusal_json.h"
 #include "config.h"
 #include "file_times.h"
-#include "host_holds.h"
 #include "host_start.h"
 #include "hosts_layers.h"
 #include "json_members.h"
@@ -628,9 +627,6 @@ static void hold_on(const launch_session *session, const char *identity) {
 /** Holds again for the application what another keeper of it let go of as that one closed. */
 static void hold_on_for_application(const launch_session *session) {
     const cJSON *each;
-    cJSON_ArrayForEach(each, session->starts) {
-        hold_on(session, each->string);
-    }
     cJSON_ArrayForEach(each, session->layers) {
         hold_on(session, host_layer_identity(each));
     }

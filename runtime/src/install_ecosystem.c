@@ -371,17 +371,12 @@ static cJSON *hosted_languages(const ecosystem *install) {
     return languages;
 }
 
-/** Whether a host of the draft, a language host or a background host, starts on the JavaScript runtime. */
+/** Whether a language host of the draft starts on the JavaScript runtime. */
 static int starts_javascript(const ecosystem *install) {
     const cJSON *item;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(install->run.draft, "items")) {
         if (is_text(item_member(install, item->string, "kind"), "language-host") &&
             is_text(item_member(install, item->string, "runtime"), RUNTIME_LAYER_JAVASCRIPT)) {
-            return 1;
-        }
-    }
-    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(install->unfinished, "background")) {
-        if (is_text(item_member(install, runtime_json_text(item, "id"), "runtime"), RUNTIME_LAYER_JAVASCRIPT)) {
             return 1;
         }
     }

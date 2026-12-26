@@ -1186,8 +1186,7 @@ static void two_concurrent_installs_end_with_one_consistent_registry_and_cache(c
     list_language_host(&base, "typescript", "javascript", "1.0.0", manifest);
     spisor_memory_release(manifest);
     cJSON *application = application_json("claude", "claude", "{}");
-    list_loader(&base, "claude-loader", "1.0.0", application, "[]", 0, "[\"keeper\"]");
-    list_host(&base, "keeper", "1.0.0", "native", NULL);
+    list_loader(&base, "claude-loader", "1.0.0", application, "[]", 0, "[]");
     write_catalog(&base);
     write_in(base.path, "claude.cmd", "@echo off\r\n");
 #if !defined(_WIN32)
@@ -1206,12 +1205,12 @@ static void two_concurrent_installs_end_with_one_consistent_registry_and_cache(c
     cJSON *listed = cJSON_CreateObject();
     cJSON_AddItemToObject(listed, "places", places_of(&base));
     catalog_answer hosts = hosts_call(HOSTS_LIST, listed);
-    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(hosts.tree, "hosts")) == 3);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(hosts.tree, "hosts")) == 2);
     expect_json(cJSON_GetObjectItemCaseSensitive(hosts.tree, "unreadable"), "[]", "no unreadable registration");
     cJSON_Delete(hosts.tree);
-    const char *versions[8] = {"bundles/spisor-host/1.0.0", "bundles/announcer/1.0.0", "bundles/viewer/1.0.0",
+    const char *versions[7] = {"bundles/spisor-host/1.0.0", "bundles/announcer/1.0.0", "bundles/viewer/1.0.0",
                                "bundles/scripted/1.0.0", "bundles/typescript-host/1.0.0", "bundles/claude-loader/1.0.0",
-                               "bundles/keeper/1.0.0", NULL};
+                               NULL};
     for (size_t index = 0; versions[index] != NULL; index++) {
         expect_intact(&base, versions[index]);
     }

@@ -145,10 +145,10 @@ static int ends_while_watched(exporter_fate fate) {
  * Opens, holds, watches and leaves the session: 1 opened, 0 refused, -1 out of memory. The allocation at attempt fails,
  * counted from the launch, or from the exporter's end when it ends while watched.
  */
-static int run_launch(const host_context *context, const cJSON *starts, const cJSON *layers, exporter_fate fate,
+static int run_launch(const host_context *context, const cJSON *layers, exporter_fate fate,
                       uint64_t attempt) {
     cJSON *refusal = NULL;
-    launch_session session = {.context = context, .loader_id = FRONT, .starts = starts, .layers = layers,
+    launch_session session = {.context = context, .loader_id = FRONT, .layers = layers,
                               .holder = (double)current_process_id()};
     if (!ends_while_watched(fate)) {
         fail_allocation(failure_mode, attempt);
@@ -170,7 +170,7 @@ static int run_launch(const host_context *context, const cJSON *starts, const cJ
     return answered;
 }
 
-static void every_failure_of(const char *label, const host_context *context, const cJSON *starts, const cJSON *layers,
+static void every_failure_of(const char *label, const host_context *context, const cJSON *layers,
                              exporter_fate fate, int expected) {
     runtime_session_place place = {state, FRONT, "c", context->environment};
     uint64_t attempt = 0;
@@ -179,7 +179,7 @@ static void every_failure_of(const char *label, const host_context *context, con
         remove_wire();
         lay_session(&place, fate);
         int64_t baseline = spisor_memory_live_blocks();
-        int answered = run_launch(context, starts, layers, fate, attempt);
+        int answered = run_launch(context, layers, fate, attempt);
         ran_whole = attempt > 0 && !spisor_memory_failed();
         spisor_memory_fail_at(0);
         if (spisor_memory_live_blocks() != baseline || (answered != expected && (attempt == 0 || answered != -1))) {
@@ -250,18 +250,16 @@ int main(int count, char **arguments) {
     cJSON *layers = parsed_json("[{\"language\": \"c\", \"hostId\": \"" FRONT "\", " NO_START "}, "
                                 "{\"language\": \"fixture-two\", \"hostId\": \"" EXPORTER "\", " NO_START "}]");
     int ran = 0;
-    cJSON *starts = parsed_json("{\"" FRONT "\": {" NO_START "}, \"" EXPORTER "\": {" NO_START "}}");
     for (failure_mode = FAIL_ONE_ALLOCATION; failure_mode < ALLOCATION_FAILURE_MODES; failure_mode++) {
         const char *mode = failure_mode == FAIL_ONE_ALLOCATION ? "once" : "sticky";
         for (size_t index = 0; index < sizeof parts / sizeof *parts; index++) {
             const failing_part *part = &parts[index];
             if (is_asked(count, arguments, 1, part->name) && is_asked(count, arguments, 2, mode)) {
-                every_failure_of(part->label, &context, starts, layers, part->fate, part->expected);
+                every_failure_of(part->label, &context, layers, part->fate, part->expected);
                 ran++;
             }
         }
     }
-    cJSON_Delete(starts);
     cJSON_Delete(layers);
     cJSON_Delete(context.environment);
     CHECK(ran > 0);
