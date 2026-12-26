@@ -135,6 +135,9 @@ static void give_time_to_leave(const launch_session *session) {
     while (!host_asks_to_stop(HOST_WAIT_LEAVING) && host_is_held_by_others(session) == 0 &&
            is_any_still_leaving(session) && runtime_clock_milliseconds() < until) {
         host_tell_who_leaves(session, since, "ends the wait and leaves it to itself", told);
+        if (session->own_run != NULL) {
+            host_stamp_own_run_when_due(session->own_run);
+        }
         runtime_pause_milliseconds(LEAVING_POLL_MILLISECONDS);
     }
     cJSON_Delete(told);

@@ -148,8 +148,7 @@ static void say_what_changed(const launch_session *session, cJSON **known) {
 }
 
 /** Holds the open session for application until something asks for its end. */
-static void keep(launch_session *session, own_run *run, double application) {
-    double stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
+static void keep(launch_session *session, double application) {
     double look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
     cJSON *serving = serving_layers(session);
     host_hold_for_application(session, application);
@@ -161,10 +160,7 @@ static void keep(launch_session *session, own_run *run, double application) {
             say_what_changed(session, &serving);
             look_due = runtime_clock_milliseconds() + CHANGE_MILLISECONDS;
         }
-        if (run->record != NULL && runtime_clock_milliseconds() >= stamp_due) {
-            host_stamp_own_run(run);
-            stamp_due = runtime_clock_milliseconds() + HOST_OWN_RUN_INTERVAL_MILLISECONDS;
-        }
+        host_stamp_own_run_when_due(session->own_run);
     }
     cJSON_Delete(serving);
 }
@@ -182,7 +178,8 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     static kept_application awaited;
     cJSON *refusal = NULL;
     launch_session session = {.context = run->context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .home = host_text(loader->registration, "home"), .holder = host_process_id()};
+                              .home = host_text(loader->registration, "home"), .holder = host_process_id(),
+                              .own_run = run, .is_kept = 1};
     awaited.id = application;
     awaited.started = runtime_process_start(application);
     host_take_stops();
@@ -192,7 +189,7 @@ static int keep_session(own_run *run, const char *loader_id, const loader_start 
     }
     int opened = host_open_session(&session, &refusal);
     if (opened) {
-        keep(&session, run, application);
+        keep(&session, application);
         host_close_session(&session);
     }
     if (opened || host_asks_to_stop(HOST_WAIT_OPENING)) {
@@ -221,7 +218,7 @@ static int form_recorded(own_run *run, const char *loader_id, double application
 
 /** @implNote Recorded first and then compared with the set, as host_launch is. */
 static int form_for(const host_context *context, const char *loader_id, double application) {
-    own_run run = {NULL, NULL, NULL};
+    own_run run = {0};
     cJSON *refusal = NULL;
     host_start_own_run(&run, context);
     int code = host_is_own_run_current(&run, &refusal) ? form_recorded(&run, loader_id, application)

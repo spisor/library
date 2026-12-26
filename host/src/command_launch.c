@@ -91,7 +91,8 @@ static int run_held(own_run *run, const char *loader_id, const loader_start *loa
     const host_context *context = run->context;
     cJSON *refusal = NULL;
     launch_session session = {.context = context, .loader_id = loader_id, .starts = starts, .layers = layers,
-                              .home = host_text(loader->registration, "home"), .holder = host_process_id()};
+                              .home = host_text(loader->registration, "home"), .holder = host_process_id(),
+                              .own_run = run};
     host_take_stops();
     int opened = host_open_session(&session, &refusal);
     host_give_stops_back();
@@ -148,7 +149,7 @@ static int launch_recorded(own_run *run, const char *loader_id, int count, char 
  * sees this launch or is over before it: neither replaces a set the other half uses.
  */
 int host_launch(const host_context *context, const char *loader_id, int count, char **arguments) {
-    own_run run = {NULL, NULL, NULL};
+    own_run run = {0};
     cJSON *refusal = NULL;
     host_start_own_run(&run, context);
     int code = host_is_own_run_current(&run, &refusal) ? launch_recorded(&run, loader_id, count, arguments)
