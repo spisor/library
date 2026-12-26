@@ -73,6 +73,11 @@ typedef struct runtime_fetch_definition {
      * partial file behind. A file: url is copied through the same path, so a local catalog and a published one are
      * verified alike.
      *
+     * A server that answers 429 or a 5xx but 501 and 505, and a connection that fails, are asked again up to four
+     * times, after 1, 2, 4 and 8 seconds or the longer wait `Retry-After` names. All of it stays within
+     * `timeout_seconds`: a wait longer than what is left of them is not begun, and the refusal names it. Nothing else
+     * is asked for twice, least of all a file with another digest.
+     *
      * @param answer the consumer's empty answer. Required.
      * @param refusal the consumer's empty refusal, or NULL for none.
      * @return OK; MALFORMED for an empty url, a destination that is not absolute, a sha256 that is not 64 lowercase
