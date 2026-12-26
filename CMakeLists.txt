@@ -27,7 +27,7 @@ set(spisor_library_sources src/javascript.c src/path.c src/file.c src/wide_path.
 if(WIN32)
     list(APPEND spisor_library_sources src/command_line_windows.c src/windows_process.c src/quiet_process_windows.c)
 else()
-    list(APPEND spisor_library_sources src/group_watcher.c src/quiet_process_posix.c)
+    list(APPEND spisor_library_sources src/group_watcher.c src/quiet_process_posix.c src/spawn_posix.c)
 endif()
 add_library(spisor_library STATIC ${spisor_library_sources})
 target_include_directories(spisor_library PUBLIC include $<TARGET_PROPERTY:naula,INTERFACE_INCLUDE_DIRECTORIES>

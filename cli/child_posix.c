@@ -19,6 +19,7 @@
 #include "argument_vector.h"
 #include "cli/refusal.h"
 #include "cli/terminal_state.h"
+#include "spawn_posix.h"
 
 extern char **environ;
 
@@ -176,19 +177,19 @@ static int wait_for(pid_t child, int *was_killed) {
     }
 }
 
-/** posix_spawn of executable, its standard input *input when that is not NULL; 0 or the errno. */
+/** spisor_spawn of executable, its standard input *input when that is not NULL; 0 or the errno. */
 static int spawn(pid_t *child, const char *executable, char **list, char **variables, const cli_stream *input) {
     posix_spawn_file_actions_t actions;
     char **environment = variables == NULL ? environ : variables;
     if (input == NULL) {
-        return posix_spawn(child, executable, NULL, NULL, list, environment);
+        return spisor_spawn(child, executable, NULL, 0, list, environment);
     }
     int error = posix_spawn_file_actions_init(&actions);
     if (error != 0) {
         return error;
     }
     error = posix_spawn_file_actions_adddup2(&actions, *input, STDIN_FILENO);
-    error = error != 0 ? error : posix_spawn(child, executable, &actions, NULL, list, environment);
+    error = error != 0 ? error : spisor_spawn(child, executable, &actions, 0, list, environment);
     posix_spawn_file_actions_destroy(&actions);
     return error;
 }
@@ -245,8 +246,11 @@ cJSON *cli_replace_process(const char *executable, const cJSON *arguments) {
     if (list == NULL) {
         return NULL;
     }
+    sigset_t before;
+    pthread_sigmask(SIG_SETMASK, spisor_start_signals(), &before);
     execv(executable, list);
     int error = errno;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
     spisor_memory_release(list);
     return cli_start_refusal(executable, strerror(error));
 }
