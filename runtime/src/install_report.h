@@ -27,7 +27,4 @@ const char *runtime_install_target_version(const cJSON *catalog, const cJSON *ta
 const char *runtime_install_item(const cJSON *catalog, const cJSON *target, const char *kind, const char *cache,
                                  const char *platform, cJSON *report, int *out_of_memory);
 
-/** {id} as an install target; NULL when memory runs out. */
-cJSON *runtime_install_target(const char *id);
-
 #endif
