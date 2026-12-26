@@ -12,6 +12,7 @@
 #include "json_service.h"
 #include "native_host.h"
 #include "refusal_json.h"
+#include "unfinished.h"
 
 #define OFFERED "offeredHosts"
 
@@ -86,16 +87,6 @@ static int offer(runtime_install_run *run, const cJSON *item) {
     return 1;
 }
 
-/** list, an array of texts or NULL, as an array of its own with single added unless it is NULL; NULL out of memory. */
-static cJSON *texts_with(const cJSON *list, const char *single) {
-    cJSON *texts = list == NULL ? cJSON_CreateArray() : cJSON_Duplicate(list, 1);
-    if (texts != NULL && single != NULL && !runtime_install_add_text(texts, single)) {
-        cJSON_Delete(texts);
-        return NULL;
-    }
-    return texts;
-}
-
 static int store_libraries(runtime_install_run *run, const char *id, const cJSON *libraries) {
     size_t count = (size_t)cJSON_GetArraySize(libraries);
     const char **names = spisor_memory_allocate((count + 1) * sizeof *names);
@@ -115,9 +106,9 @@ static int store_libraries(runtime_install_run *run, const char *id, const cJSON
 
 /** Stores what manifest, that of the host id, names; 0 only when memory runs out. */
 static int store_named(runtime_install_run *run, const char *id, const cJSON *manifest) {
-    cJSON *plugins = texts_with(member(manifest, "requires"), runtime_json_text(manifest, "frontDoor"));
-    cJSON *libraries = texts_with(member(manifest, "libraries"),
-                                  runtime_choose_pages(run->values, run->catalog, manifest));
+    cJSON *plugins = runtime_install_texts_with(member(manifest, "requires"), runtime_json_text(manifest, "frontDoor"));
+    cJSON *libraries = runtime_install_texts_with(member(manifest, "libraries"),
+                                                  runtime_choose_pages(run->values, run->catalog, manifest));
     const cJSON *unlisted = runtime_install_first_unlisted_plugin(run, plugins);
     int stored = plugins != NULL && libraries != NULL;
     if (stored && unlisted != NULL) {
@@ -146,24 +137,37 @@ static int store_host(runtime_install_run *run, const char *id) {
     return stored;
 }
 
-static int store_or_drop(runtime_install_run *run, const char *id) {
+static int note_host(cJSON *unfinished, const char *id) {
+    cJSON *rows = cJSON_GetObjectItemCaseSensitive(unfinished, RUNTIME_UNFINISHED_NATIVE_HOSTS);
+    rows = rows != NULL ? rows : cJSON_AddArrayToObject(unfinished, RUNTIME_UNFINISHED_NATIVE_HOSTS);
+    cJSON *row = rows == NULL ? NULL : cJSON_CreateObject();
+    if (row == NULL || cJSON_AddStringToObject(row, "id", id) == NULL || !cJSON_AddItemToArray(rows, row)) {
+        cJSON_Delete(row);
+        return 0;
+    }
+    return 1;
+}
+
+static int store_or_drop(runtime_install_run *run, const char *id, cJSON *unfinished) {
     int was_incomplete = run->is_incomplete;
     run->is_incomplete = 0;
     int stored = store_host(run, id);
     if (run->is_incomplete) {
         runtime_undraft(run, id);
+    } else {
+        stored = stored && note_host(unfinished, id);
     }
     run->is_incomplete = run->is_incomplete || was_incomplete;
     return stored;
 }
 
-int runtime_install_store_native_hosts(runtime_install_run *run) {
+int runtime_install_store_native_hosts(runtime_install_run *run, cJSON *unfinished) {
     const cJSON *item;
     cJSON_ArrayForEach(item, member(run->catalog, "items")) {
         if (!runtime_is_native_host_item(item)) {
             continue;
         }
-        int done = is_wanted(run, item->string) ? store_or_drop(run, item->string)
+        int done = is_wanted(run, item->string) ? store_or_drop(run, item->string, unfinished)
                                                 : !runtime_has_native_build(run, item) || offer(run, item);
         if (!done) {
             return 0;

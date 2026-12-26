@@ -15,6 +15,7 @@
 #include "install_draft.h"
 #include "install_entries.h"
 #include "install_finish.h"
+#include "unfinished.h"
 #include "install_gate.h"
 #include "install_hosts.h"
 #include "install_items.h"
@@ -453,11 +454,11 @@ static int take_report(ecosystem *install) {
     return install->take == NULL || install->take(install->run.report, install->taken) == SPISOR_OK;
 }
 
-/** Has the set keep only what is left, with the report taken first, and taken again when a refusal adds to it. */
-static int settle_taken(ecosystem *install, const cJSON *left) {
+/** Takes done out of what the set keeps, with the report taken first, and taken again when a refusal adds to it. */
+static int settle_taken(ecosystem *install, const cJSON *done) {
     cJSON *refusal = NULL;
     return take_report(install) &&
-           (runtime_settle_unfinished(&install->run, install->unfinished, left, &refusal) ||
+           (runtime_settle_done(&install->run, done, &refusal) ||
             (refusal != NULL &&
              runtime_install_report_refusal(install->run.report, RUNTIME_ECOSYSTEM_HOST_ID, refusal) &&
              take_report(install)));
@@ -465,10 +466,11 @@ static int settle_taken(ecosystem *install, const cJSON *left) {
 
 /** Does what stands in the set as unfinished, now that it is in use. */
 static int finish(ecosystem *install) {
-    cJSON *left = NULL;
-    int finished = runtime_finish_steps(&install->run, install->unfinished, &left) && settle_taken(install, left);
-    cJSON_Delete(left);
-    return finished;
+    runtime_finished finished = {NULL, 0};
+    int is_finished = runtime_finish_steps(&install->run, install->unfinished, RUNTIME_FINISH_EVERYTHING, &finished) &&
+                      settle_taken(install, finished.done);
+    cJSON_Delete(finished.done);
+    return is_finished;
 }
 
 /** Stores every item of the set beside the installed ones, none of which is touched; 0 only when memory runs out. */
@@ -478,14 +480,16 @@ static int store_all(ecosystem *install) {
     return runtime_install_pinned_one(run, RUNTIME_ECOSYSTEM_HOST_ID, "host") &&
            runtime_install_pinned_one(run, RUNTIME_LIBRARY_ID, "library") &&
            runtime_draft_boot(run, RUNTIME_ECOSYSTEM_HOST_ID, libraries, 1) && store_plugins(install) &&
-           runtime_install_store_loaders(run, install->unfinished) && runtime_install_store_native_hosts(run) &&
+           runtime_install_store_loaders(run, install->unfinished) &&
+           runtime_install_store_native_hosts(run, install->unfinished) &&
            store_in_use(install) && store_language_hosts(install) && install_interface(install) &&
            store_javascript(install);
 }
 
 /** Notes what every finish needs from this call: the sources, the applications settled and the names approved. */
 static int note_call(ecosystem *install) {
-    return runtime_install_copy_into(install->unfinished, "sources", install->sources) &&
+    return cJSON_AddTrueToObject(install->unfinished, RUNTIME_UNFINISHED_OWN_HOST) != NULL &&
+           runtime_install_copy_into(install->unfinished, "sources", install->sources) &&
            runtime_install_copy_into(install->unfinished, "applications",
                                      cJSON_GetObjectItemCaseSensitive(install->run.report, "applications")) &&
            runtime_install_copy_into(install->unfinished, "approvedCommands", install->run.approved_commands);

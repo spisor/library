@@ -216,7 +216,14 @@ typedef struct runtime_hosts_definition {
      * Registers the host, keeping the provenance of its first start, then requests each command in order; the answer
      * names the commands the host holds and, for a host that does not require a command, the requests refused.
      *
-     * @return OK; MALFORMED, also for a registration as registry's register_host refuses one; REFUSED when the
+     * For a native host of the set in use, found by the places the environment names, its host.json says the rest: the
+     * call passes no commands, since those of the host.json are requested, each started through spisor-boot with the
+     * host's id and `open`, and a name the user agreed to give up at the install is taken from what holds it. The
+     * plugins the host.json names are kept from a sweep and enabled in `home`, unless the user turned one off. Such a
+     * host is registered for good once changes' settle has written its entry, an empty one too.
+     *
+     * @return OK; MALFORMED, also for a registration as registry's register_host refuses one; REFUSED for a native host
+     * at a version that is not the one in use, which says to start again, or with commands of the call's own, when the
      * registration cannot be recorded, the environment has no user home while a command is asked for, which is
      * refused before anything is registered, or a command is refused for a host that requires one; OUT_OF_MEMORY. A
      * REFUSED or OUT_OF_MEMORY register may have recorded the registration and the commands requested before it
