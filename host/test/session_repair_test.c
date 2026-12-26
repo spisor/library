@@ -69,8 +69,6 @@
 #define SAID_WITHIN 5000
 #define READ_FILE "read.bin"
 #define READ_FILE_SIZE (16L * 1024 * 1024)
-/** Not what the file has: the check would only find that once it had read it. */
-#define READ_FILE_HASH "0000000000000000000000000000000000000000000000000000000000000000"
 /** Long enough for a front door to begin its check for updates. */
 #define CHECKING_MILLISECONDS 1500
 /** Above how often a front door looks for its holders. */
@@ -1353,28 +1351,33 @@ static void two_layers_that_hang_while_they_leave_go_together(void) {
     end_world(&world);
 }
 
-/** Writes a file at path and answers how many milliseconds this machine takes to read it through. */
-static double write_read_file(const char *path) {
-    char hash[DOWNLOAD_SHA256_HEX_SIZE];
+/** Writes a file at path, its hash into hash, and answers in how many milliseconds this machine reads it at best. */
+static double write_read_file(const char *path, char hash[DOWNLOAD_SHA256_HEX_SIZE]) {
+    double best = INFINITY;
     FILE *file = fopen(path, "wb");
     CHECK(file != NULL && fseek(file, READ_FILE_SIZE - 1, SEEK_SET) == 0 && fputc(0, file) == 0);
     CHECK(file != NULL && fclose(file) == 0);
-    double since = runtime_now_milliseconds();
-    CHECK(spisor_sha256_file(path, hash) == SPISOR_OK);
-    return fmax(runtime_now_milliseconds() - since, 1);
+    for (int time = 0; time < 3; time++) {
+        double since = runtime_now_milliseconds();
+        CHECK(spisor_sha256_file(path, hash) == SPISOR_OK);
+        best = fmin(best, fmax(runtime_now_milliseconds() - since, 1));
+    }
+    return best;
 }
 
-/** Lists in recorded, a marker, the same file under as many names as it takes to read for milliseconds. */
-static void list_for(cJSON *recorded, double each, double milliseconds) {
+/** Lists in recorded, a marker, the file of hash under as many names as it takes to read for milliseconds. */
+static void list_for(cJSON *recorded, const char *hash, double each, double milliseconds) {
     cJSON *files = cJSON_GetObjectItemCaseSensitive(recorded, "files");
     cJSON *sizes = cJSON_GetObjectItemCaseSensitive(recorded, "sizes");
     char name[4096] = READ_FILE;
-    for (double listed = 0; listed < milliseconds && strlen(name) + 3 < sizeof name; listed += each) {
-        cJSON_AddStringToObject(files, name, READ_FILE_HASH);
+    double listed = 0;
+    for (; listed < milliseconds && strlen(name) + 3 < sizeof name; listed += each) {
+        cJSON_AddStringToObject(files, name, hash);
         cJSON_AddNumberToObject(sizes, name, READ_FILE_SIZE);
         memmove(name + 2, name, strlen(name) + 1);
         memcpy(name, "./", 2);
     }
+    CHECK(listed >= milliseconds);
 }
 
 /** Has the installed version of id take milliseconds to read through, whatever the machine. */
@@ -1385,7 +1388,9 @@ static void install_slow_to_read(const host_world *world, const char *id, const 
     char *path = runtime_joined(directory, READ_FILE);
     char *marker = runtime_joined(directory, RUNTIME_INSTALL_MARKER);
     cJSON *recorded = json_in(directory, RUNTIME_INSTALL_MARKER);
-    list_for(recorded, write_read_file(path), milliseconds);
+    char hash[DOWNLOAD_SHA256_HEX_SIZE];
+    double each = write_read_file(path, hash);
+    list_for(recorded, hash, each, milliseconds);
     char *text = cJSON_Print(recorded);
     write_file(marker, text);
     cJSON_free(text);
