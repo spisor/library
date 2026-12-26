@@ -52,7 +52,10 @@ void runtime_condition_destroy(runtime_condition *condition);
  */
 void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mutex, double milliseconds);
 
-/** Milliseconds on a clock no change of the wall clock moves, for measuring how long a wait has left. */
+/**
+ * Milliseconds on a clock no change of the wall clock moves and that stands still while the machine sleeps, for measuring
+ * how long a wait has left.
+ */
 double runtime_clock_milliseconds(void);
 
 /** Starts `run(argument)` on a new thread `thread` holds, which lives until the join; 0 when none could start. */

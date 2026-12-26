@@ -594,20 +594,24 @@ it stamps the run record and runs `processes.prune`, every 5 seconds, and `updat
 both, and answers the earlier due time as its next tick. A prune that finds no holder alive or another live process
 recorded as the loader's host, or six failed turns in a row, ends the run; a recorded host whose process is dead counts
 as none, so a host that crashed or ended never ends the next one.
-A SERVE run that ended, by itself or as a call of it failed, has 10 seconds until its `stop`: a thread of the library's
-own then ends the process, whatever a plugin holds the program in, with a warning in the loader's own log that names the
-plugin that has not left, and takes the run's records with it as `stop` would (`runtime/src/host_run_leaving.h`). An
-in-process run never ends its application.
+A SERVE run that ended, by itself or as a call of it failed, has 10 seconds until its `stop`, in which a sleep of the
+machine does not count: a thread of the library's own then ends the process, whatever a plugin holds the program in, with
+a warning in the loader's own log that names the plugin that has not left, and takes the run's records with it as `stop`
+would (`runtime/src/host_run_leaving.h`). What of that takes over a second is left undone, as on a drive that is gone. An
+in-process run never ends its application. Nor is a run given that time that a stop request ends (SIGTERM, SIGINT or
+SIGBREAK): the library learns of it only with `stop`, after the plugins left, so a plugin that hangs then keeps the
+process, which only the host program could end.
 Each failed turn, a refused check and each version a
 check refused are written as a warning to the loader's own log. `finished` records how an ACTION run's action ended, and
 `stop` ends the scopes, removes the run record and answers the exit code: 0 for a SERVE run that ends on a stop request
 or its holders' word and for an action that answered, 1 for an action that threw or never ran and for a run a call of
 which failed before it ended.
 
-When another program listens on that port as a run of the front door starts, the run takes the next free one, writes it to
-the setting in the application's own layer, since the portable one can be another machine's too, and has the launch tell
-the user (`runtime/src/host_front_door.h`). A setting an access entry names as a `port` takes a whole number from 1 to
-65535 and nothing else.
+When another program listens on that port as a run of the front door starts and has not let it go within 2 seconds, as a
+front door that just ended does, the run takes the next free one, writes it to the setting in the application's own
+layer, since the portable one can be another machine's too, and has the launch tell the user
+(`runtime/src/host_front_door.h`). A setting an access entry names as a `port` takes a whole number from 1 to 65535 and
+nothing else.
 
 `standard_host_test` holds each argument form and refusal of a start, `host_progress_test` the ready record, the
 timers, an in-process run beside another host, a dead recorded host, the exit codes,

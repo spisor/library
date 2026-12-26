@@ -35,7 +35,9 @@ void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mute
 }
 
 double runtime_clock_milliseconds(void) {
-    return (double)GetTickCount64();
+    ULONGLONG hundreds_of_nanoseconds = 0;
+    QueryUnbiasedInterruptTime(&hundreds_of_nanoseconds);
+    return (double)hundreds_of_nanoseconds / 10000.0;
 }
 
 static DWORD WINAPI run_thread(LPVOID started) {
@@ -108,9 +110,16 @@ void runtime_condition_wait_for(runtime_condition *condition, spisor_mutex *mute
 #endif
 }
 
+/** @implNote CLOCK_MONOTONIC stands still in sleep on Linux but goes on in it on macOS. */
+#if defined(__APPLE__)
+#define AWAKE_CLOCK CLOCK_UPTIME_RAW
+#else
+#define AWAKE_CLOCK CLOCK_MONOTONIC
+#endif
+
 double runtime_clock_milliseconds(void) {
     struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
+    clock_gettime(AWAKE_CLOCK, &now);
     return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
 }
 
