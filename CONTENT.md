@@ -979,7 +979,7 @@ equal so, ignoring ASCII case on Windows:
 
 | kind | the change carries | the record keeps | reversal |
 |---|---|---|---|
-| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes, `executable`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there is left and reported |
+| `file` | `path`, `content` or `source` (an absolute file whose bytes are copied), `executable`? | `path`, `digest` of the bytes, `executable`?, and while it is rewritten `writing`, the digest of the new ones | deletes what stands at `path`, a link itself and never its target; a directory there, or a file whose content the user changed, is left and reported |
 | `moved-file` | `path`, `aside`, `stays` (optional) | `path`, `aside`, `stays` | moves the file back from `aside`; when another file stands at `path` by then, or the record `stays`, it is left aside and reported. Only `commands` makes one |
 | `directory` | `path` | `path` | removes it only once empty; one still holding something is left and reported |
 | `json-key` | `file`, `key` (array of strings), `value`, `create`? | `file`, `key`, `value`, `previous` or `createdFrom`, `before` (the file's bytes), `after` (digest of the bytes written), `created`? | a file still exactly as written gets its `before` bytes back, or is deleted when it was created; otherwise, while the key still holds `value`, only its own bytes are undone in place: `previous` is put back as the file held it, or the key goes with each object it created that is left empty; a key no longer holding `value` is left and reported in `drifted` |
@@ -1017,15 +1017,17 @@ it right. Without a `root` nothing is taken back. An install writes a loader's e
 #### An entry from one version to the next
 
 Two rules stand above everything below. **Text the user wrote is never gone without a word**: it stays where it is, or
-it is kept and named. **What the record says is what lies on the disk**, after an entry that stands, after one that was
-refused, and after the first one that follows a process stopped anywhere in between.
+it is kept and named. **What the record says is what lies on the disk**, after an entry that stands, after one that
+was refused, and after the first one that follows a process stopped anywhere in between. The one exception is what
+lies outside `root` and the entry no longer wants: nothing tells it from what a plugin recorded under the same id, and
+its drive may only not be connected, so it stays recorded until the host is removed.
 
 **A path is of one kind for good**: a file the host writes whole, a file it sets members of (`json-key`), a file it
-puts lines into (`profile-line`), or a folder. An entry that wants two kinds at one path, one file written twice or
-one member set to two values is refused before anything is written, and so is one that wants another kind than the
-version before left there; the refusal names the path. The way is another path, or removing the host first. The
-reason: whatever turned one kind into another would have to throw away or take over text the user may have written
-there in between. What a loader sets in a file of its own it writes into the whole file.
+puts lines into (`profile-line`), or a folder. An entry that wants two kinds at one path, one file written twice, one
+member set to two values or a member and one that lies in it is refused before anything is written, and so is one that
+wants another kind than the version before left there; the refusal names the path. The way is another path, or
+removing the host first. The reason: whatever turned one kind into another would have to throw away or take over text
+the user may have written there in between. What a loader sets in a file of its own it writes into the whole file.
 
 What becomes of a path is decided in one place, `runtime/src/entry_places.c`, by what the version before had there,
 what this one wants, and what lies on the disk. *As left* means the bytes the host wrote, or for a folder nothing in
@@ -1040,18 +1042,23 @@ and "made" are said of the disk and of the record alike.
 | nothing | a folder | made; one that stands is the user's and not recorded; refused over a file | | |
 | a file | nothing | goes | stays and is named | the record goes |
 | a file | the same | stays | stays, theirs | made anew |
-| a file | other content | written over | theirs is kept beside it as `<name>.yours` and named, then written over | made anew |
-| a member or line | nothing | goes, with the file once nothing else is in one made for it | the same; a value they set there themselves stays | the record goes |
+| a file | other content | written over | theirs is kept beside it as `<name>.yours` and named, then written over; refused over a link | made anew |
+| a member or line | nothing | goes, with the file once nothing else is in one made for it | the same; a value they set there themselves stays | a value of theirs that was replaced is put back, else the record goes |
 | a member or line | the same | stays | another value stays, theirs | set anew; when the whole file is gone, made anew with `create`, else nothing |
-| a member | another value | set | set; a value they set there themselves is in the record as `previous` and is put back when it goes | as above |
+| a member | another value | set | set; a value they set there themselves is named once, without the value, and kept in the record as `previous`, which is put back when ours goes | as above |
 | a folder | nothing | goes | stays and is named | the record goes |
 | a folder | the same | stays | stays | made anew |
 | any | another kind | refused | refused | refused |
 
-*Nothing now* is looked at only beneath `root`; elsewhere what an earlier version made stays recorded until the host is
-removed or the file is gone. *Refused* means the whole entry, which is then as it was, record and disk. *Named* means
-listed in `left`, at each settle until it is gone. The same entry again changes neither record nor disk. A `file` keeps
-the rights the user gave it on POSIX; when an entry changes `executable`, only the right to run it changes.
+*Nothing now* is looked at only beneath `root`. *Refused* means the whole entry, which is then as it was, record and
+disk. *Named* means listed in `left`, at each settle until it is gone, and what is kept beside a file as long as the
+entry has that file. The same entry again changes neither record nor disk. A `file` keeps the rights the user gave it
+on POSIX, but for the right to run it once an entry asks for another `executable` than the last.
+
+**What a user meets.** A setting of ours they take out of an application's file is put back the next time the loader
+is installed or updated. To switch it off they give it another value, which stays until a version of the loader sets
+another one itself; that one replaces theirs and says so. Or they remove the host, which puts back what stood there
+before it. Removing it leaves and names a file they changed.
 
 A stop is found from the record: a change is noted `pending` before it is made or reversed, a rewrite notes the digest
 of what it writes as `writing`, and the next settle goes by what is on the disk. It also deletes what a stopped

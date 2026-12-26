@@ -134,11 +134,13 @@ static int store(const reversal_session *session, cJSON **refusal) {
 static int reverse_one(reversal_session *session, cJSON *entry, cJSON **refusal) {
     int failed = 0;
     runtime_change_note note = {""};
-    runtime_changes_mark_pending(entry, 1);
+    if (!runtime_changes_note_reversing(entry)) {
+        return out_of_memory(refusal);
+    }
     if (!store(session, refusal)) {
         return 0;
     }
-    runtime_changes_mark_pending(entry, 0);
+    runtime_changes_end_reversing(entry);
     runtime_change_reversal reversal =
         runtime_changes_reverse_entry(session->state, session->host, session->registration, entry, &note, &failed);
     if (failed) {
