@@ -3,6 +3,7 @@
 
 #include "pages/field.h"
 #include "runtime/pages.h"
+#include "spisor/definition.h"
 
 #define RUNTIME_PAGES_ENTER "enter"
 
@@ -24,6 +25,15 @@ void runtime_pages_paint_row(const terminal_writer *writer, const runtime_pages_
 
 /** A row to choose that needs no more than its label and what Enter does there. */
 void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label, const char *enter);
+
+/** Tells what a question says, its title first. */
+void runtime_pages_paint_question(const terminal_writer *writer, const runtime_pages_question *question);
+
+/** The two rows that answer, as `offer_answers` tells them; 0 with nothing told when memory runs out. */
+int runtime_pages_paint_answers(const terminal_writer *writer, const char *no, const char *yes);
+
+/** What Enter on the row answers. */
+runtime_pages_answer runtime_pages_answer_of(const char *row);
 
 /** A paragraph, nothing for a text of NULL. */
 void runtime_pages_paint_text(const terminal_writer *writer, const char *text, uint32_t role);

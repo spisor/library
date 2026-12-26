@@ -17,8 +17,6 @@
 #define CHOICE_ID "choice/"
 #define RUN_ID "run"
 #define STOP_ID "stop"
-#define NO_ID "no"
-#define YES_ID "yes"
 #define FEW_CHOICES 12
 #define CHOICE_ID_SIZE 32
 #define FAILED "It did not work: "
@@ -523,25 +521,25 @@ static int paint_question(const runtime_pages_handle *pages, const runtime_pages
     const runtime_pages_action *action = asked->action;
     const char *label = runtime_pages_action_label(action->form.action);
     const char *own_parts[] = {label, "?"};
-    const char *yes_parts[] = {"Yes: ", label};
-    const char *question = question_of(action);
+    const char *confirm = question_of(action);
     char *own = spisor_joined_text(own_parts, 2);
-    char *yes = spisor_joined_text(yes_parts, 2);
     char *reach = reach_of(action) == NULL
                       ? NULL
                       : words_of_reach(action, runtime_pages_plugin_name(pages, asked->plugin));
-    int is_made = own != NULL && yes != NULL && (reach_of(action) == NULL || reach != NULL);
+    int is_made = own != NULL && (reach_of(action) == NULL || reach != NULL);
     if (is_made) {
         const char *tone = runtime_json_text(action->form.action, "tone");
         int is_danger = tone != NULL && strcmp(tone, "danger") == 0;
-        runtime_pages_paint_text(writer, question == NULL ? own : question,
-                   is_danger ? TERMINAL_ROLE_DANGER_TEXT : TERMINAL_ROLE_TEXT);
-        runtime_pages_paint_text(writer, reach, TERMINAL_ROLE_WARNING_TEXT);
-        runtime_pages_paint_choice(writer, NO_ID, "No, leave it", "leave it");
-        runtime_pages_paint_choice(writer, YES_ID, yes, "do it");
+        const runtime_pages_note note = {reach, TERMINAL_ROLE_WARNING_TEXT};
+        runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+        question.question = confirm == NULL ? own : confirm;
+        question.role = is_danger ? TERMINAL_ROLE_DANGER_TEXT : TERMINAL_ROLE_TEXT;
+        question.notes = &note;
+        question.note_count = reach == NULL ? 0 : 1;
+        runtime_pages_paint_question(writer, &question);
+        is_made = runtime_pages_paint_answers(writer, "leave it", label);
     }
     spisor_memory_release(reach);
-    spisor_memory_release(yes);
     spisor_memory_release(own);
     return is_made;
 }
@@ -555,7 +553,6 @@ static runtime_pages_page *asked_page(const runtime_pages_handle *pages, const r
 spisor_status runtime_pages_tell_agree(runtime_pages_handle *pages, const runtime_pages_page *page) {
     const terminal_writer *writer = &pages->writer;
     const runtime_pages_page *asked = asked_page(pages, page);
-    writer->title(writer->context, "Are you sure?", "");
     if (asked == NULL) {
         writer->back(writer->context);
         return SPISOR_OK;
@@ -575,11 +572,12 @@ static int agree(runtime_pages_action *action) {
 spisor_status runtime_pages_chosen_on_agree(runtime_pages_handle *pages, runtime_pages_page *page, const char *row) {
     const terminal_writer *writer = &pages->writer;
     runtime_pages_page *asked = asked_page(pages, page);
-    if (asked == NULL || (strcmp(row, NO_ID) != 0 && strcmp(row, YES_ID) != 0)) {
+    runtime_pages_answer answer = runtime_pages_answer_of(row);
+    if (asked == NULL || answer == RUNTIME_PAGES_ANSWER_NONE) {
         return SPISOR_OK;
     }
     writer->back(writer->context);
-    if (strcmp(row, NO_ID) == 0) {
+    if (answer == RUNTIME_PAGES_ANSWER_NO) {
         runtime_pages_left_agree(pages, page);
         return SPISOR_OK;
     }

@@ -20,8 +20,6 @@
 #define SWITCH_ON_ID "switch-on"
 #define INSTALL_ID "install"
 #define STOP_ID "stop"
-#define NO_ID "no"
-#define YES_ID "yes"
 #define NOT_SAVED "Not saved yet: choose Save."
 #define SECRET_UNKNOWN_HELP "Whether it is saved could not be read. Left empty, it stays as it is."
 #define SECRET_STORED_HELP "Saved. Left empty, it stays as it is."
@@ -414,30 +412,34 @@ spisor_status runtime_pages_filled_on_plugin(runtime_pages_page *page, const cha
 spisor_status runtime_pages_tell_switch(runtime_pages_handle *pages, const runtime_pages_page *page) {
     const terminal_writer *writer = &pages->writer;
     const char *parts[] = {"Switch ", runtime_pages_plugin_name(pages, page->plugin), " off?"};
-    char *question = spisor_joined_text(parts, 3);
-    if (question == NULL) {
+    const runtime_pages_note notes[] = {
+        {"What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED},
+        {"What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT},
+    };
+    const runtime_pages_page *below = runtime_pages_open_page(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
+    int loses_edits = below != NULL && has_free_settings(below) && runtime_pages_settings_are_edited(below->settings);
+    char *text = spisor_joined_text(parts, 3);
+    if (text == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    writer->title(writer->context, "Switch off", "");
-    writer->text(writer->context, question, TERMINAL_ROLE_TEXT);
-    writer->text(writer->context, "What is set stays, for when you switch it on again.", TERMINAL_ROLE_TEXT_MUTED);
-    const runtime_pages_page *below = runtime_pages_open_page(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
-    if (below != NULL && has_free_settings(below) && runtime_pages_settings_are_edited(below->settings)) {
-        writer->text(writer->context, "What you typed and did not save is lost.", TERMINAL_ROLE_WARNING_TEXT);
-    }
-    runtime_pages_paint_choice(writer, NO_ID, "No, leave it on", "leave it on");
-    runtime_pages_paint_choice(writer, YES_ID, "Yes, switch it off", "switch it off");
-    spisor_memory_release(question);
-    return SPISOR_OK;
+    runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+    question.title = "Switch off";
+    question.question = text;
+    question.notes = notes;
+    question.note_count = loses_edits ? 2 : 1;
+    runtime_pages_paint_question(writer, &question);
+    spisor_memory_release(text);
+    return runtime_pages_paint_answers(writer, "leave it on", "switch it off") ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
 }
 
 spisor_status runtime_pages_chosen_on_switch(runtime_pages_handle *pages, const runtime_pages_page *page, const char *row) {
     const terminal_writer *writer = &pages->writer;
-    if (strcmp(row, NO_ID) != 0 && strcmp(row, YES_ID) != 0) {
+    runtime_pages_answer answer = runtime_pages_answer_of(row);
+    if (answer == RUNTIME_PAGES_ANSWER_NONE) {
         return SPISOR_OK;
     }
     writer->back(writer->context);
-    if (strcmp(row, YES_ID) != 0 || pages->session == NULL) {
+    if (answer == RUNTIME_PAGES_ANSWER_NO || pages->session == NULL) {
         return SPISOR_OK;
     }
     runtime_pages_page *below = runtime_pages_page_of(pages, RUNTIME_PAGES_PLUGIN, page->plugin, NULL);
