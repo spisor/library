@@ -141,17 +141,65 @@ runtime_run_stamp runtime_stamp_run(const char *state, const char *host_id, cons
     return stamped ? RUNTIME_RUN_STAMPED : RUNTIME_RUN_UNWRITABLE;
 }
 
-static int is_live_record(const cJSON *record, double now) {
-    return cJSON_IsObject(record) && runtime_is_version_map(cJSON_GetObjectItemCaseSensitive(record, "run")) &&
-           runtime_is_stamp_fresh(runtime_number_or_nan(record, "pid"), runtime_number_or_nan(record, "aliveAt"),
+/**
+ * Whether the process that wrote the record still runs: the one of its id that started when it says. The stamp decides
+ * only where one of the two starts is not known, since a machine that slept, or a window that hangs, stamps nothing.
+ */
+static int is_writer_running(const cJSON *record, double now) {
+    double pid = runtime_number_or_nan(record, "pid");
+    double started = runtime_number_or_nan(record, "started");
+    double running = runtime_process_start(pid);
+    if (started > 0 && running > 0) {
+        return started == running;
+    }
+    return runtime_is_stamp_fresh(pid, runtime_number_or_nan(record, "aliveAt"),
                                   runtime_number_or_nan(record, "checkMilliseconds"), now);
 }
 
+static int is_live_record(const cJSON *record, double now) {
+    return cJSON_IsObject(record) && runtime_is_version_map(cJSON_GetObjectItemCaseSensitive(record, "run")) &&
+           is_writer_running(record, now);
+}
+
+/** What the live records read so far say: what each runs, the processes that wrote them, each once, and has_newer. */
+typedef struct live_records {
+    cJSON *runs;
+    cJSON *processes;
+    int has_newer;
+} live_records;
+
+static int start_live_records(live_records *live) {
+    live->runs = cJSON_CreateArray();
+    live->processes = cJSON_CreateArray();
+    live->has_newer = 0;
+    return live->runs != NULL && live->processes != NULL;
+}
+
+static void free_live_records(live_records *live) {
+    cJSON_Delete(live->processes);
+    cJSON_Delete(live->runs);
+}
+
+static int add_process(cJSON *processes, double pid) {
+    const cJSON *process;
+    cJSON_ArrayForEach(process, processes) {
+        if (process->valuedouble == pid) {
+            return 1;
+        }
+    }
+    cJSON *added = cJSON_CreateNumber(pid);
+    if (added == NULL || !cJSON_AddItemToArray(processes, added)) {
+        cJSON_Delete(added);
+        return 0;
+    }
+    return 1;
+}
+
 /**
- * Adds what the record at path runs when it is live; deletes it otherwise, but for one a newer version wrote, which sets
- * *has_newer. 0 when memory runs out.
+ * Adds what the record at path says when it is live; deletes it otherwise, but for one a newer version wrote, which sets
+ * has_newer. 0 when memory runs out.
  */
-static int add_live_run(cJSON *runs, const char *path, double now, int *has_newer) {
+static int add_live_run(live_records *live, const char *path, double now) {
     size_t length = 0;
     spisor_read_outcome outcome;
     uint8_t *bytes = spisor_read_file_reporting(path, &length, &outcome);
@@ -163,13 +211,15 @@ static int add_live_run(cJSON *runs, const char *path, double now, int *has_newe
     spisor_memory_release(bytes);
     int added = !out_of_memory;
     if (added && runtime_is_newer_running(record)) {
-        *has_newer = 1;
+        live->has_newer = 1;
+        added = add_process(live->processes, runtime_number_or_nan(record, "pid"));
     } else if (added && runtime_is_known_format(record) && is_live_record(record, now)) {
         cJSON *run = cJSON_DetachItemFromObjectCaseSensitive(record, "run");
-        added = run != NULL && cJSON_AddItemToArray(runs, run);
+        added = run != NULL && cJSON_AddItemToArray(live->runs, run);
         if (!added) {
             cJSON_Delete(run);
         }
+        added = added && add_process(live->processes, runtime_number_or_nan(record, "pid"));
     } else if (added) {
         added = runtime_remove_file_entry(path) != RUNTIME_ENTRY_OUT_OF_MEMORY;
     }
@@ -177,14 +227,14 @@ static int add_live_run(cJSON *runs, const char *path, double now, int *has_newe
     return added;
 }
 
-static int add_host_runs(cJSON *runs, const char *state, const char *host, double now, int *has_newer) {
+static int add_host_runs(live_records *live, const char *state, const char *host, double now) {
     const char *segments[4] = {state, "bundles", "runs", host};
     cJSON *names = runtime_cache_json_names(segments, 4);
     int added = names != NULL;
     for (const cJSON *name = added ? names->child : NULL; added && name != NULL; name = name->next) {
         const char *file_segments[5] = {state, "bundles", "runs", host, name->valuestring};
         char *path = runtime_joined_segments(file_segments, 5);
-        added = path != NULL && add_live_run(runs, path, now, has_newer);
+        added = path != NULL && add_live_run(live, path, now);
         spisor_memory_release(path);
     }
     cJSON_Delete(names);
@@ -192,52 +242,60 @@ static int add_host_runs(cJSON *runs, const char *state, const char *host, doubl
 }
 
 cJSON *runtime_live_runs(const char *state, double now, int *has_newer) {
-    *has_newer = 0;
     const char *segments[3] = {state, "bundles", "runs"};
     cJSON *hosts = runtime_cache_folder_names(segments, 3);
-    cJSON *runs = hosts == NULL ? NULL : cJSON_CreateArray();
-    int added = runs != NULL;
+    live_records live;
+    int added = start_live_records(&live) && hosts != NULL;
     for (const cJSON *host = added ? hosts->child : NULL; added && host != NULL; host = host->next) {
-        added = add_host_runs(runs, state, host->valuestring, now, has_newer);
+        added = add_host_runs(&live, state, host->valuestring, now);
     }
+    *has_newer = live.has_newer;
+    cJSON *runs = live.runs;
+    live.runs = added ? NULL : runs;
+    free_live_records(&live);
     cJSON_Delete(hosts);
-    if (!added) {
-        cJSON_Delete(runs);
-        return NULL;
-    }
-    return runs;
+    return added ? runs : NULL;
 }
 
-cJSON *runtime_running_hosts(const char *state, double now) {
+/** Whether a live record of host adds to live, or a newer version's; -1 when memory runs out. */
+static int is_host_running(live_records *live, const char *state, const char *host, double now) {
+    int runs_before = cJSON_GetArraySize(live->runs);
+    live->has_newer = 0;
+    if (!add_host_runs(live, state, host, now)) {
+        return -1;
+    }
+    return live->has_newer || cJSON_GetArraySize(live->runs) > runs_before;
+}
+
+cJSON *runtime_running_hosts(const char *state, double now, cJSON **processes) {
     const char *segments[3] = {state, "bundles", "runs"};
     cJSON *hosts = runtime_cache_folder_names(segments, 3);
-    cJSON *running = hosts == NULL ? NULL : cJSON_CreateArray();
-    while (running != NULL && hosts->child != NULL) {
+    cJSON *running = cJSON_CreateArray();
+    live_records live;
+    int is_running = start_live_records(&live) && hosts != NULL && running != NULL ? 0 : -1;
+    while (is_running != -1 && hosts->child != NULL) {
         cJSON *host = cJSON_DetachItemViaPointer(hosts, hosts->child);
-        cJSON *runs = cJSON_CreateArray();
-        int has_newer = 0;
-        int read = runs != NULL && add_host_runs(runs, state, host->valuestring, now, &has_newer);
-        if (read && (has_newer || runs->child != NULL)) {
-            cJSON_AddItemToArray(running, host);
-        } else {
+        is_running = is_host_running(&live, state, host->valuestring, now);
+        if (is_running != 1 || !cJSON_AddItemToArray(running, host)) {
             cJSON_Delete(host);
-        }
-        cJSON_Delete(runs);
-        if (!read) {
-            cJSON_Delete(running);
-            running = NULL;
         }
     }
     cJSON_Delete(hosts);
+    if (is_running == -1) {
+        cJSON_Delete(running);
+        running = NULL;
+    }
+    *processes = running == NULL ? NULL : live.processes;
+    live.processes = running == NULL ? live.processes : NULL;
+    free_live_records(&live);
     return running;
 }
 
 int runtime_has_newer_run(const char *state, const char *host_id) {
-    int has_newer = 0;
-    cJSON *runs = cJSON_CreateArray();
-    int read = runs != NULL && add_host_runs(runs, state, host_id, runtime_now_milliseconds(), &has_newer);
-    cJSON_Delete(runs);
-    return read ? has_newer : -1;
+    live_records live;
+    int read = start_live_records(&live) && add_host_runs(&live, state, host_id, runtime_now_milliseconds());
+    free_live_records(&live);
+    return read ? live.has_newer : -1;
 }
 
 spisor_status runtime_remove_run_records(const char *state, const char *host_id) {

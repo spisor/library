@@ -256,8 +256,10 @@ static void what_a_gone_newer_process_left_blocks_nobody(void) {
         CHECK(spisor_replace_file(FILES[index], (const uint8_t *)left, sizeof left - 1) == SPISOR_OK);
     }
     CHECK(runtime_is_newer_session_running(STATE, HOST, &refusal) == 0 && refusal == NULL);
-    cJSON *running = runtime_running_hosts(STATE, runtime_now_milliseconds());
-    CHECK(cJSON_GetArraySize(running) == 0);
+    cJSON *processes = NULL;
+    cJSON *running = runtime_running_hosts(STATE, runtime_now_milliseconds(), &processes);
+    CHECK(cJSON_GetArraySize(running) == 0 && processes != NULL && processes->child == NULL);
+    cJSON_Delete(processes);
     cJSON *held = runtime_held_versions(STATE, runtime_now_milliseconds(), &has_newer);
     CHECK(cJSON_GetArraySize(held) == 0 && !has_newer);
     CHECK(spisor_probe_file(FILES[0]) == SPISOR_FILE_MISSING && spisor_probe_file(FILES[1]) == SPISOR_FILE_MISSING);
