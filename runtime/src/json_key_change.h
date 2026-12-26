@@ -26,6 +26,12 @@ runtime_change_step runtime_json_key_perform(const cJSON *change, cJSON *record,
 /** As runtime_change_is_on_disk, for a json-key. */
 runtime_change_presence runtime_json_key_is_on_disk(const cJSON *record);
 
+/** The key of a json-key record as its segments joined by dots, cut to size. */
+void runtime_json_key_name(const cJSON *record, char *name, size_t size);
+
+/** As runtime_change_set_again, for a json-key. */
+runtime_change_step runtime_json_key_set_again(const cJSON *record, runtime_change_note *note);
+
 /** As runtime_change_is_taken_out, for a json-key. */
 int runtime_json_key_is_taken_out(const cJSON *record, int *out_of_memory);
 

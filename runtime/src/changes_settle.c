@@ -39,8 +39,8 @@ static int begin(runtime_changes_settling *settling, cJSON **refusal) {
         return 0;
     }
     runtime_changes_outcome outcome =
-        runtime_changes_begin(settling->state, settling->host, settling->changes, &settling->journal,
-                              settling->asides);
+        runtime_changes_begin(settling->state, settling->host, settling->changes, settling->root,
+                              &settling->journal, settling->asides);
     *refusal = outcome.answer == RUNTIME_CHANGES_REFUSED && settling->journal.begun
                    ? runtime_refusal(outcome.reason, ANOTHER_KIND_FIX)
                    : runtime_changes_refusal(&outcome);
@@ -51,7 +51,9 @@ int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **ref
     *refusal = NULL;
     settling->sequences = cJSON_CreateArray();
     settling->asides = cJSON_CreateArray();
-    int is_started = settling->sequences != NULL && settling->asides != NULL && begin(settling, refusal) &&
+    settling->replaced = cJSON_CreateArray();
+    int is_started = settling->sequences != NULL && settling->asides != NULL && settling->replaced != NULL &&
+                     begin(settling, refusal) &&
                      apply_every(settling, refusal) &&
                      (settling->root == NULL ||
                       runtime_find_entry_leftovers(settling->state, settling->host, settling->root, settling->changes,
@@ -100,13 +102,15 @@ void runtime_changes_settle_undo(runtime_changes_settling *settling, cJSON **ref
 }
 
 int runtime_changes_settle_sweep(runtime_changes_settling *settling) {
-    return settling->root == NULL ||
-           runtime_take_back_entry_leftovers(settling->state, settling->host, settling->root, settling->changes,
-                                             &settling->leftovers);
+    int is_swept = settling->root == NULL ||
+                   runtime_take_back_entry_leftovers(settling->state, settling->host, settling->root,
+                                                     settling->changes, &settling->leftovers);
+    return is_swept && runtime_changes_tell_replaced(settling->state, settling->host, settling->replaced);
 }
 
 void runtime_changes_settle_end(runtime_changes_settling *settling) {
     runtime_free_entry_leftovers(&settling->leftovers);
+    cJSON_Delete(settling->replaced);
     cJSON_Delete(settling->asides);
     cJSON_Delete(settling->sequences);
     runtime_changes_end_journal(&settling->journal);

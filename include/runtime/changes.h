@@ -131,8 +131,9 @@ typedef struct runtime_changes_settle_argument {
 } runtime_changes_settle_argument;
 
 /**
- * A file or folder of an earlier entry that was not taken back: its path, why, and what to do about it, both ready to
- * be shown. An element of an array, so it has no size.
+ * Something in the files the user has to be told of: its path, why, and what to do about it, both ready to be shown. It
+ * is what of an earlier entry was not taken back, what they made of a file that was written anew, or a file in which a
+ * setting of theirs was replaced; the setting is named, never its value. An element of an array, so it has no size.
  */
 typedef struct runtime_change_left {
     const char *path;
@@ -140,7 +141,7 @@ typedef struct runtime_change_left {
     const char *fix;
 } runtime_change_left;
 
-/** What of an earlier entry still lies beneath `root`. First shape ends at `storage`. */
+/** What the user has to be told of once the entry stands. First shape ends at `storage`. */
 typedef struct runtime_changes_settle_answer {
     uint32_t size;
     const runtime_change_left *left;
@@ -172,7 +173,7 @@ typedef struct runtime_changes_definition {
     /**
      * Reverses the host's changes, newest first, each under the registry lock and stored as reversed before the next,
      * so an interruption leaves every change either reversed or still recorded. A change another host also holds is
-     * left in place.
+     * left in place, and so is a file the user changed since, which is among the drifted.
      *
      * @return OK, also for a host with no registration; MALFORMED for a place that is not absolute or no host; REFUSED
      * when a change cannot be reversed or the registration cannot be read or written, the newer ones staying
@@ -189,18 +190,19 @@ typedef struct runtime_changes_definition {
      * JSON file and profile lines, but no PATH entry. What the user changed since, a folder holding such a file or one
      * no record names, what lies behind a link and what is held open is left, named in the answer, stays recorded, and
      * is looked at again by the next settle. The same entry again records nothing. A file, a folder or a JSON file of
-     * the entry that is gone is made anew, so a deleted entry comes back whole; one that is there is not compared with
-     * what the host wrote, so what the user changed in it stays until the entry asks for other content; it is then kept
-     * beside the file as `<name>.yours` and named in the answer too. A path stays what it is, a file written whole,
-     * members of one, lines in one, or a folder: an entry that wants another kind there than the last had is refused.
-     * CONTENT.md has the whole table, "An entry from one version to the next".
+     * the entry that is gone is made anew, so a deleted entry comes back whole, and a member or line taken out of its
+     * file is set again. What the user changed stays until the entry asks for something else there: a file is then kept
+     * beside the new one as `<name>.yours`, and a member's value in the record until the host is removed, both named in
+     * the answer. A path stays what it is, a file written whole, members of one, lines in one, or a folder: an entry
+     * that wants another kind there than the last had is refused. CONTENT.md has the whole table, "An entry from one
+     * version to the next".
      *
      * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, or a change
      * without the fields its kind needs, or two that want different things at one path, nothing then changed; REFUSED
-     * when the host is not registered, its registration is not readable, or a change cannot be made or recorded, the entry then as it was,
-     * but for what the disk did not let be undone, which the refusal names and the next settle puts right;
-     * OUT_OF_MEMORY, the entry as it was, or, when it was taking back what is left over, as `changes` say with the
-     * rest still recorded.
+     * when the host is not registered, its registration is not readable, or a change cannot be made or recorded, the
+     * entry then as it was, but for what the disk did not let be undone, which the refusal names and the next settle
+     * puts right; OUT_OF_MEMORY, the entry as it was, or, when it was taking back what is left over, as `changes` say
+     * with the rest still recorded.
      */
     spisor_status (*settle)(void *context, const runtime_changes_settle_argument *argument,
                             runtime_changes_settle_answer *answer, spisor_refusal *refusal);

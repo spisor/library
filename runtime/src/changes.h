@@ -81,13 +81,23 @@ runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const
 
 /**
  * Begins a call that applies every one of changes, a host's whole entry, through journal, as runtime_entry_step_of
- * decides: what is gone leaves the record, and what the user made of a file that is written anew is kept beside it.
- * asides, an array, gets the path of each such file, also of an earlier call's, which stays until the user deletes it.
- * UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply answers, what was done by
- * then being for the journal to undo.
+ * decides with root, NULL for none: what is gone leaves the record, and what the user made of a file that is written
+ * anew is kept beside it. asides, an array, gets the path of each such file, also of an earlier call's, which stays
+ * until the user deletes it. UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply answers, what was done by then
+ * being for the journal to undo.
  */
 runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
-                                              runtime_changes_journal *journal, cJSON *asides);
+                                              const char *root, runtime_changes_journal *journal, cJSON *asides);
+
+/**
+ * Adds {path, reason} to replaced, an array, for each member of a JSON file that had a value the host did not set until
+ * a journaled apply replaced it, once for each; the value itself is never named, since it may be a secret. 0 when
+ * memory runs out.
+ *
+ * @implNote The record says that it is untold until this has read it, so a call stopped before is made up for by the
+ * next one.
+ */
+int runtime_changes_tell_replaced(const char *state, const char *host, cJSON *replaced);
 
 /** What undoing a journal came to. Whatever stayed, the record never says more than what is on the disk. */
 typedef enum runtime_changes_undoing {
@@ -150,8 +160,14 @@ runtime_change_reversal runtime_changes_reverse_entry(const char *state, const c
  */
 int runtime_changes_hand_over_created(cJSON *registration, const cJSON *entry);
 
-/** Has entry say that what it records may or may not be on the disk, or that it is, allocating nothing. */
-void runtime_changes_mark_pending(cJSON *entry, int is_pending_now);
+/**
+ * Has entry, about to be reversed, say that what it records may or may not be on the disk, so that a stop in between is
+ * settled by the disk; 0 when memory runs out.
+ */
+int runtime_changes_note_reversing(cJSON *entry);
+
+/** Takes back what runtime_changes_note_reversing had entry say, allocating nothing. */
+void runtime_changes_end_reversing(cJSON *entry);
 
 /**
  * Settles every pending record in registration against the disk, under runtime_hosts_lock held by

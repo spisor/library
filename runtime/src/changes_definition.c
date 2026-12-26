@@ -269,8 +269,10 @@ static spisor_status fill_left(void **storage, const cJSON *paths, const char *r
                                runtime_change_left *left) {
     const cJSON *path;
     cJSON_ArrayForEach(path, paths) {
-        if (!runtime_storage_copy(storage, path->valuestring, &left->path) ||
-            !runtime_storage_copy(storage, reason, &left->reason) || !runtime_storage_copy(storage, fix, &left->fix)) {
+        const char *named = reason == NULL ? runtime_json_text(path, "path") : path->valuestring;
+        const char *own = reason == NULL ? runtime_json_text(path, "reason") : reason;
+        if (!runtime_storage_copy(storage, named, &left->path) || !runtime_storage_copy(storage, own, &left->reason) ||
+            !runtime_storage_copy(storage, fix, &left->fix)) {
             return SPISOR_OUT_OF_MEMORY;
         }
         left++;
@@ -278,21 +280,24 @@ static spisor_status fill_left(void **storage, const cJSON *paths, const char *r
     return SPISOR_OK;
 }
 
-/** What stays for one reason, and what to do about it. */
+/** What is named for one reason, or each for its own with `reason` NULL, and what to do about it. */
 typedef struct left_group {
     const cJSON *paths;
     const char *reason;
     const char *fix;
 } left_group;
 
+#define LEFT_GROUPS 4
+
 static spisor_status fill_settled(const runtime_changes_settling *settling, runtime_changes_settle_answer *answer) {
-    const left_group groups[3] = {
+    const left_group groups[LEFT_GROUPS] = {
+        {settling->replaced, NULL, RUNTIME_LEFT_REPLACED_FIX},
         {settling->asides, RUNTIME_LEFT_ASIDE_REASON, RUNTIME_LEFT_ASIDE_FIX},
         {settling->leftovers.paths, RUNTIME_LEFT_STUCK_REASON, RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX},
         {settling->leftovers.changed, RUNTIME_LEFT_CHANGED_REASON, RUNTIME_LEFT_CHANGED_FIX RUNTIME_REINSTALL_FIX}};
     runtime_change_left *left = NULL;
     size_t count = 0;
-    for (size_t group = 0; group < 3; group++) {
+    for (size_t group = 0; group < LEFT_GROUPS; group++) {
         count += (size_t)cJSON_GetArraySize(groups[group].paths);
     }
     if (count == 0) {
@@ -303,7 +308,7 @@ static spisor_status fill_settled(const runtime_changes_settling *settling, runt
     }
     spisor_status status = SPISOR_OK;
     runtime_change_left *next = left;
-    for (size_t group = 0; status == SPISOR_OK && group < 3; group++) {
+    for (size_t group = 0; status == SPISOR_OK && group < LEFT_GROUPS; group++) {
         status = fill_left(&answer->storage, groups[group].paths, groups[group].reason, groups[group].fix, next);
         next += cJSON_GetArraySize(groups[group].paths);
     }

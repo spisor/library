@@ -9,6 +9,8 @@ typedef enum runtime_entry_step {
     RUNTIME_ENTRY_STANDS,
     /** Nothing the host left is there any more: the record goes, and a new change is applied as a first one. */
     RUNTIME_ENTRY_FORGOTTEN,
+    /** The member the user took out is set again as the record says, which stays with what it is to give back. */
+    RUNTIME_ENTRY_SET_AGAIN,
     /** As forgotten, and the file the host made for it goes too, since nothing is left in it. */
     RUNTIME_ENTRY_EMPTIED,
     /** The new content is written, and what the user made of the file is kept beside it first. */
@@ -21,11 +23,19 @@ typedef enum runtime_entry_step {
     RUNTIME_ENTRY_REFUSED
 } runtime_entry_step;
 
+/** Whether path is root or lies beneath it; 0 with *out_of_memory set when memory runs out. */
+int runtime_is_within(const char *root, const char *path, int *out_of_memory);
+
 /**
- * Decides what becomes of record, one of records, a host's, when changes are its next entry: the one place where that
- * is decided, by the table in CONTENT.md, "An entry from one version to the next". 0 when memory runs out.
+ * Decides what becomes of record, one of records, a host's, when changes are its next entry and root, NULL for none,
+ * the folder that is the entry's alone: the one place where that is decided, by the table in CONTENT.md, "An entry from
+ * one version to the next". 0 when memory runs out.
+ *
+ * @implNote What changes do not want outside root stands whatever became of it, since the host's plugins record under
+ * the same id, and what is out of sight, as on a drive that is not connected, comes back.
  */
-int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON *changes, runtime_entry_step *step);
+int runtime_entry_step_of(const cJSON *records, const cJSON *record, const cJSON *changes, const char *root,
+                          runtime_entry_step *step);
 
 /** The file or folder a record or a change is about: what it makes, or the file it puts a member or a line into. */
 const char *runtime_entry_place(const cJSON *change);

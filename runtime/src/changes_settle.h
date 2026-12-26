@@ -18,6 +18,8 @@ typedef struct runtime_changes_settling {
     cJSON *sequences;
     /** Where what the user made of files that were written anew is kept, an array of paths. */
     cJSON *asides;
+    /** The settings whose value was replaced, {path, reason} each. */
+    cJSON *replaced;
     runtime_entry_leftovers leftovers;
 } runtime_changes_settling;
 
@@ -35,7 +37,8 @@ void runtime_changes_settle_undo(runtime_changes_settling *settling, cJSON **ref
 
 /**
  * Takes back what runtime_changes_settle_start found, after which no undo is left, since a deleted file cannot be
- * given back; `leftovers` then names what stayed. 0 when memory ran out, the rest staying recorded.
+ * given back; `leftovers` then names what stayed and `replaced` whose settings it set. 0 when memory ran out, the
+ * rest staying recorded.
  */
 int runtime_changes_settle_sweep(runtime_changes_settling *settling);
 
