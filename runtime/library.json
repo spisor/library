@@ -21,7 +21,7 @@
     { "id": "cache", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "updates", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "boot", "revision": 1, "hostOnly": true, "kind": "definition" },
-    { "id": "processes", "revision": 1, "hostOnly": true, "kind": "definition" },
+    { "id": "processes", "revision": 2, "hostOnly": true, "kind": "definition" },
     { "id": "hosts", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "loader", "revision": 1, "hostOnly": true, "kind": "definition" },
     { "id": "detect", "revision": 1, "hostOnly": true, "kind": "definition" },

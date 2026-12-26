@@ -9,16 +9,22 @@
 #define RUNTIME_LOCK_LIMIT_MILLISECONDS 5000
 
 /**
- * How long to wait for locks: until the time `until`, however many are taken with it, and no longer than `stop`, NULL for
- * none, is not stopped.
+ * How long to wait for locks: until the time `until`, however many are taken with it, and no longer than `is_stopped`, NULL
+ * for a wait that nothing ends early, answers 0 for `stop`. *was_held, unless NULL, is set to 1 by every lock that another
+ * still held in the end.
  */
 typedef struct runtime_lock_wait {
     double until;
-    download_cancel *stop;
+    int (*is_stopped)(void *stop);
+    void *stop;
+    int *was_held;
 } runtime_lock_wait;
 
-/** A wait of RUNTIME_LOCK_LIMIT_MILLISECONDS from now on. */
+/** A wait of RUNTIME_LOCK_LIMIT_MILLISECONDS from now on, NULL for no stop. */
 runtime_lock_wait runtime_wait_for_locks(download_cancel *stop);
+
+/** No wait at all: what another holds is not taken. */
+runtime_lock_wait runtime_wait_for_no_lock(int *was_held);
 
 /**
  * spisor_lock_file, noting this process as the holder: SPISOR_NONE, *lock NULL, when wait, NULL for one without an end,

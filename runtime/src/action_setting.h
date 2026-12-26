@@ -2,6 +2,7 @@
 #define RUNTIME_ACTION_SETTING_H
 
 #include "cJSON.h"
+#include "lock_wait.h"
 #include "spisor/lock.h"
 
 /** What the user can do about a change of what a plugin may reach that nobody agreed to. */
@@ -36,21 +37,24 @@ int runtime_action_reach(const runtime_action_change *change, char **reach, cJSO
 
 /**
  * Makes the change, to be ended with runtime_end_action_change once the action ran; 1, also for an action that declares none, or 0 with *refusal set when the setting cannot be read or
- * written, the change is one of what the plugin may reach that the user did not approve, it already holds the record to add, by the first member `add` lists compared ignoring case, or holds none to
+ * written, or not before `wait` is over, the change is one of what the plugin may reach that the user did not approve, it already holds the record to add, by the first member `add` lists compared ignoring case, or holds none to
  * remove, or with it NULL when memory runs out.
  *
  * While the input its `until` names is missing, the record goes to the setting that names, for the run alone. One run of a
  * plugin asks at a time, and another is refused meanwhile, so no record changes under the run it is for. Whatever stands in
- * such a setting while no run asks was left by a killed one, and goes with the next change of any of the plugin's actions.
+ * such a setting while no run asks was left by a killed one, and goes with the next change of any of the plugin's actions,
+ * which is refused while it cannot be taken out: the plugin could reach what it names.
  */
-int runtime_make_action_change(runtime_action_change *change, cJSON **refusal);
+int runtime_make_action_change(runtime_action_change *change, const runtime_lock_wait *wait, cJSON **refusal);
 
 /**
  * Ends the change after its action ran. Takes back what an `add` put in for the run alone, or for an action that is not
- * done, whose call failed or asks for more; a `remove` is left as it is, since its call only follows it. What refuses is left
- * too: the record stands in the list for the user to see and remove.
+ * done, whose call failed or asks for more; a `remove` is left as it is, since its call only follows it. 1, or 0 when it could
+ * not be taken back and stands in the list still, *refusal then saying where, why and what to do, or NULL when memory ran out.
+ *
+ * @implNote Waits for its locks as long as lock_wait.h says, whatever stopped the run: what is left is a right to reach more.
  */
-void runtime_end_action_change(runtime_action_change *change, int is_done);
+int runtime_end_action_change(runtime_action_change *change, int is_done, cJSON **refusal);
 
 /** Whether what an action answered asks its user for one more input, {"ask": {...}}. */
 int runtime_is_question(const cJSON *answered);

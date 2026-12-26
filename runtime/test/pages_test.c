@@ -565,6 +565,56 @@ static void closing_waits_for_a_run_that_has_not_started_yet(void) {
     finish_pages_world();
 }
 
+/** Holds the lock of the settings the places stand in. */
+static spisor_lock *hold_the_places(void) {
+    spisor_lock *held = NULL;
+    char *folder = runtime_joined(portable, "access");
+    char *path = runtime_joined(folder, ".settings.lock");
+    CHECK(spisor_make_directories(folder) == SPISOR_OK && spisor_lock_file(path, &held) == SPISOR_OK);
+    spisor_memory_release(path);
+    spisor_memory_release(folder);
+    return held;
+}
+
+static void add_a_place_with(pages_world *world, const char *action) {
+    page_book *book = &world->book;
+    open_plugin(world);
+    book_choose(book, action);
+    book_fill(book, "input/name", "ulm");
+    book_fill(book, "input/url", "https://ulm.test");
+    book_choose(book, "run");
+    book_choose(book, "yes");
+    book_expect(book, "status Working...\n");
+}
+
+static void closing_does_not_wait_for_an_action_that_waits(void) {
+    pages_world *world = open_world("pages-close-held");
+    spisor_lock *held = hold_the_places();
+    add_a_place_with(world, "action/add-place");
+    runtime_pause_milliseconds(500);
+    double started = runtime_now_milliseconds();
+    close_pages_of(world);
+    CHECK(runtime_now_milliseconds() - started < 3000.0);
+    spisor_unlock(held);
+    CHECK(!exists_in(portable, "access/" PLUGIN ".json"));
+    finish_pages_world();
+}
+
+static void says_what_a_stopped_action_could_not_take_back(void) {
+    pages_world *world = open_world("pages-kept");
+    page_book *book = &world->book;
+    add_a_place_with(world, "action/hang-place");
+    wait_until_it_hangs();
+    spisor_lock *held = hold_the_places();
+    book_choose(book, "stop");
+    book_wait(book);
+    book_expect(book, "status Stopped before it finished. But what it added to the setting places stays there, since the "
+                      "settings folder is locked by another program; take it out of that setting yourself\n");
+    spisor_unlock(held);
+    expect_nothing_hangs(STOPPED_AT_ONCE_MILLISECONDS);
+    close_world(world);
+}
+
 static void refuse_open(const runtime_pages_open_argument *argument, const char *says) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     runtime_pages_handle *pages = NULL;
@@ -623,6 +673,8 @@ int main(void) {
     leaving_an_action_s_page_stops_its_run();
     closing_waits_for_every_run_it_stops();
     closing_waits_for_a_run_that_has_not_started_yet();
+    closing_does_not_wait_for_an_action_that_waits();
+    says_what_a_stopped_action_could_not_take_back();
     refuses_an_argument_out_of_shape();
     return check_summary("pages_test");
 }

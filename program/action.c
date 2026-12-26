@@ -318,18 +318,19 @@ static int run_changing(const program_action_caller *caller, const program_actio
                         const cJSON *manifest, const char *reach, const cJSON *secrets) {
     runtime_action_change change = {caller->environment, request->host_id, manifest, request->action, request->input,
                                     reach, NULL};
+    const runtime_lock_wait wait = runtime_wait_for_locks(NULL);
     cJSON *refusal = NULL;
     char *input = cJSON_PrintUnformatted(request->input);
     const char *action_arguments[4] = {"action", request->plugin, request->action, input};
-    if (input == NULL || !runtime_make_action_change(&change, &refusal)) {
+    if (input == NULL || !runtime_make_action_change(&change, &wait, &refusal)) {
         cJSON_free(input);
         return cli_refuse(refusal);
     }
     int asks = 0;
     int code = run_action(caller, request->host_id, action_arguments, in_session_host, secrets, &asks);
-    runtime_end_action_change(&change, code == 0 && !asks);
+    int is_ended = runtime_end_action_change(&change, code == 0 && !asks, &refusal);
     cJSON_free(input);
-    return code;
+    return is_ended ? code : cli_refuse(refusal);
 }
 
 int program_run_action(const program_action_caller *caller, const program_action *request) {

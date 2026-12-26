@@ -38,6 +38,7 @@
 #define RUN_ACTION_REACH_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_argument, approved_reach)
 #define REACH_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_reach_answer, storage)
 #define RUN_ACTION_CANCELLED_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, cancelled)
+#define RUN_ACTION_KEPT_SHAPE SPISOR_SHAPE_THROUGH(runtime_processes_run_action_answer, kept)
 
 /** The state and host a call is for, the host NULL for a call that takes none. */
 typedef struct process_target {
@@ -524,6 +525,10 @@ static spisor_status fill_run_action(const cJSON *answered, void *filled) {
     }
     if (status == SPISOR_OK &&
         !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "failure"), &answer->failure)) {
+        status = SPISOR_OUT_OF_MEMORY;
+    }
+    if (status == SPISOR_OK && spisor_has_shape(answer->size, RUN_ACTION_KEPT_SHAPE) &&
+        !runtime_storage_copy(&answer->storage, runtime_json_text(answered, "kept"), &answer->kept)) {
         status = SPISOR_OUT_OF_MEMORY;
     }
     return status != SPISOR_OK ? status
