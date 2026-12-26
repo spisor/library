@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "identity.h"
 #include "library_form.h"
 #include "pages_world.h"
 
@@ -24,10 +25,6 @@ static void open_plugin(pages_world *world) {
     book_open(&world->book, PLUGINS_PAGE);
     book_choose(&world->book, "plugin/" PLUGIN);
     check_text(book_page(&world->book), PLUGIN_PAGE, "the page of the plugin");
-}
-
-static void write_ecosystem_settings(const char *json) {
-    write_tree(application_home, "config/settings.json", settings_with(json));
 }
 
 static void lists_what_is_on_damaged_off_and_on_offer(void) {
@@ -230,6 +227,76 @@ static void asks_before_a_plugin_is_switched_off_or_on(void) {
     close_world(world);
 }
 
+#define LISTED_AS "git:0123456789abcdef0123456789abcdef01234567/tool"
+
+/** Installs a plugin that calls itself `tool`, on, and listed as LISTED_AS. */
+static void install_under_another_name(void) {
+    char rest[300];
+    int unfit = 0;
+    char *folder = runtime_item_folder(LISTED_AS, &unfit);
+    CHECK(folder != NULL);
+    cJSON *item = catalog_item(LISTED_AS, "plugin", "1.0.0");
+    cJSON *listed = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(item, "versions"), "1.0.0");
+    cJSON_AddItemToObject(cJSON_AddObjectToObject(listed, "files"), "plugin.json",
+                          served_reference("tool", "1.0.0", "plugin.json", "{}", "{}"));
+    cJSON_ReplaceItemInObjectCaseSensitive(item, "language", cJSON_CreateString(LANGUAGE));
+    mark_installed("bundles", folder, "1.0.0");
+    snprintf(rest, sizeof rest, "bundles/%s/1.0.0/plugin.json", folder);
+    write_in(cache, rest, "{\"id\":\"tool\",\"version\":\"1.0.0\",\"language\":\"" LANGUAGE "\",\"displayName\":\"Tool\","
+                          "\"capabilities\":{\"provides\":[],\"consumes\":[]},\"settings\":{\"mode\":{\"type\":\"text\"}},"
+                          "\"actions\":{\"greet\":{" CHILD_CALL ",\"label\":\"Greet\"}}}");
+    activate(LISTED_AS, "1.0.0");
+    write_catalog();
+    write_ecosystem_settings("{\"plugins\":{\"" LISTED_AS "\":{\"enabled\":true}}}");
+    spisor_memory_release(folder);
+}
+
+static void opens_a_plugin_the_catalog_lists_under_another_name(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("pages-listed-as");
+    install_under_another_name();
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_expect(book, "row Tool | 1.0.0 | on\n");
+    book_choose(book, "plugin/" LISTED_AS);
+    book_expect(book, "title Tool | 1.0.0\n");
+    book_fill(book, "setting/mode", "far");
+    book_choose(book, "save");
+    book_expect(book, "status Saved.\n");
+    char *stored = text_in(portable, "plugins/tool/config.json");
+    CHECK(stored != NULL && strstr(stored, "far") != NULL);
+    spisor_memory_release(stored);
+    book_choose(book, "action/greet");
+    book_expect(book, "title Greet");
+    book_wait(book);
+    book_expect(book, "status Done.\n");
+    book_escape(book);
+    book_choose(book, "switch-off");
+    book_expect(book, "text Switch Tool off?\n");
+    book_choose(book, "yes");
+    book_expect(book, "status It is off.\n");
+    CHECK(!is_enabled(LISTED_AS));
+    book_choose(book, "switch-on");
+    book_choose(book, "yes");
+    book_expect(book, "status It is on.\n");
+    close_world(&world);
+}
+
+static void shows_a_damaged_plugin_whatever_its_name(void) {
+    static pages_world world;
+    page_book *book = &world.book;
+    start_pages_world("pages-named-catalog");
+    write_ecosystem_settings("{\"plugins\":{\"catalog\":{\"enabled\":true}}}");
+    open_pages_of(&world, LOADER);
+    book_open(book, PLUGINS_PAGE);
+    book_expect(book, "row catalog |  | damaged | catalog is enabled but not installed; ");
+    book_choose(book, "plugin/catalog");
+    book_expect_id(book, "install");
+    book_expect_id(book, "switch-off");
+    close_world(&world);
+}
+
 #define OFFERED "fresh"
 #define OFFERED_ACCESS "[{\"kind\":\"network\",\"mode\":\"connect\",\"target\":\"https://fresh.test\",\"why\":\"to ask it\"}]"
 
@@ -249,16 +316,6 @@ static void offer_a_plugin(const char *version, const char *access) {
     write_in(scratch, "library.json", "{\"" RUNTIME_LIBRARY_FORM_MEMBER "\":1}");
     write_catalog();
     activate(LANGUAGE "-host", LAYER_VERSION);
-}
-
-static int is_enabled(const char *plugin) {
-    char *text = text_in(application_home, "config/settings.json");
-    cJSON *settings = parsed(text);
-    const cJSON *choice = value_at(settings, "plugins");
-    int enabled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(choice, plugin), "enabled"));
-    cJSON_Delete(settings);
-    spisor_memory_release(text);
-    return enabled;
 }
 
 static void asks_what_a_plugin_on_offer_may_access_before_it_is_installed(void) {
@@ -592,6 +649,8 @@ int main(void) {
     takes_a_secret_out_only_by_a_choice_of_its_own();
     forgets_a_typed_secret_when_its_field_is_emptied();
     asks_before_a_plugin_is_switched_off_or_on();
+    opens_a_plugin_the_catalog_lists_under_another_name();
+    shows_a_damaged_plugin_whatever_its_name();
     asks_what_a_plugin_on_offer_may_access_before_it_is_installed();
     installs_nothing_that_wants_more_than_was_agreed_to();
     an_install_goes_on_when_its_page_is_left();

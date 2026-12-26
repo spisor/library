@@ -18,6 +18,9 @@
 #define ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(runtime_pages_open_argument, host_id)
 #define WRITER_SHAPE SPISOR_SHAPE_THROUGH(terminal_writer, stand)
 #define PLUGINS_NAME "plugins"
+#define SLASH_CODE "%2F"
+#define PERCENT_CODE "%25"
+#define CODE_LENGTH 3
 #define NO_ROOM "It could not be started or its answer read: memory or threads ran out. Close other programs and try again."
 
 /** What a page's name begins with below the prefix, by its runtime_pages_kind; the page of all plugins is the word alone. */
@@ -86,14 +89,34 @@ const cJSON *runtime_pages_row_of(const runtime_pages_handle *pages, const char 
     return NULL;
 }
 
+/** @implNote Found by its place, since a description says the plugin's own id and only `plugins` what the catalog calls it. */
 const cJSON *runtime_pages_description(const runtime_pages_handle *pages, const char *plugin) {
-    return runtime_pages_row_of(pages, "descriptions", plugin);
+    const cJSON *description = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(pages->session, "descriptions"), 0);
+    const cJSON *row;
+    cJSON_ArrayForEach(row, cJSON_GetObjectItemCaseSensitive(pages->session, "plugins")) {
+        if (strcmp(runtime_json_text(row, "id"), plugin) == 0) {
+            return description;
+        }
+        description = description == NULL ? NULL : description->next;
+    }
+    return NULL;
+}
+
+const cJSON *runtime_pages_problem_of(const runtime_pages_handle *pages, const char *plugin) {
+    const cJSON *problem;
+    cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
+        if (!runtime_ui_is_catalog_problem(problem) && strcmp(runtime_json_text(problem, "id"), plugin) == 0) {
+            return problem;
+        }
+    }
+    return NULL;
 }
 
 const char *runtime_pages_plugin_name(const runtime_pages_handle *pages, const char *plugin) {
-    static const char *const rows[] = {"descriptions", "detected", "available"};
+    const cJSON *const rows[] = {runtime_pages_description(pages, plugin), runtime_pages_row_of(pages, "detected", plugin),
+                                 runtime_pages_row_of(pages, "available", plugin)};
     for (size_t index = 0; index < sizeof rows / sizeof *rows; index++) {
-        const char *name = runtime_json_nonempty_text(runtime_pages_row_of(pages, rows[index], plugin), "displayName");
+        const char *name = runtime_json_nonempty_text(rows[index], "displayName");
         if (name != NULL) {
             return name;
         }
@@ -103,10 +126,47 @@ const char *runtime_pages_plugin_name(const runtime_pages_handle *pages, const c
 
 /* Names and open pages. */
 
+/** The plugin with each slash in it told apart from the one before an action, freed; NULL when memory runs out. */
+static char *escaped_plugin(const char *plugin) {
+    char *escaped = spisor_memory_allocate(3 * strlen(plugin) + 1);
+    char *end = escaped;
+    if (escaped == NULL) {
+        return NULL;
+    }
+    for (; *plugin != '\0'; plugin++) {
+        const char *code = *plugin == '/' ? SLASH_CODE : *plugin == '%' ? PERCENT_CODE : NULL;
+        if (code == NULL) {
+            *end++ = *plugin;
+        } else {
+            memcpy(end, code, CODE_LENGTH);
+            end += CODE_LENGTH;
+        }
+    }
+    *end = '\0';
+    return escaped;
+}
+
+/** Takes escaped_plugin's codes back in place. */
+static void unescape_plugin(char *plugin) {
+    char *end = plugin;
+    while (*plugin != '\0') {
+        int is_slash = strncmp(plugin, SLASH_CODE, CODE_LENGTH) == 0;
+        int is_code = is_slash || strncmp(plugin, PERCENT_CODE, CODE_LENGTH) == 0;
+        *end++ = is_slash ? '/' : *plugin;
+        plugin += is_code ? CODE_LENGTH : 1;
+    }
+    *end = '\0';
+}
+
 char *runtime_pages_name_of(const runtime_pages_handle *pages, runtime_pages_kind kind, const char *plugin,
                             const char *action) {
-    const char *parts[] = {pages->prefix, KIND_NAMES[kind], plugin, "/", action};
-    return spisor_joined_text(parts, plugin == NULL ? 2 : action == NULL ? 3 : 5);
+    char *escaped = action == NULL ? NULL : escaped_plugin(plugin);
+    const char *parts[] = {pages->prefix, KIND_NAMES[kind], escaped != NULL ? escaped : plugin, "/", action};
+    char *name = action != NULL && escaped == NULL
+                     ? NULL
+                     : spisor_joined_text(parts, plugin == NULL ? 2 : action == NULL ? 3 : 5);
+    spisor_memory_release(escaped);
+    return name;
 }
 
 spisor_status runtime_pages_go(const runtime_pages_handle *pages, runtime_pages_kind kind, const char *plugin,
@@ -233,6 +293,7 @@ static int read_names(named_page *named, const char *names) {
     if (is_of_action(named->kind) && slash != NULL) {
         *slash = '\0';
         named->action = slash + 1;
+        unescape_plugin(named->names);
     }
     if (named->plugin[0] == '\0' || (is_of_action(named->kind) && named->action == NULL)) {
         named->kind = RUNTIME_PAGES_NONE;

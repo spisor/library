@@ -28,6 +28,7 @@
 #define UNDESCRIBED_FIX "install it again"
 #define CATALOG_PROBLEM_ID "catalog"
 #define SETTING_TARGET "setting:"
+#define CATALOG_DETAIL "no catalog source yields a catalog, so no plugin the catalog lists can be shown"
 #define CATALOG_FIX "check the catalog sources spisor-host's settings name, then open the home again"
 
 static const cJSON *at(const cJSON *object, const char *const *names) {
@@ -373,8 +374,7 @@ static cJSON *ui_settings(const cJSON *settings) {
 /** Adds the problem of sources none of which yields a catalog, when none does; 0 when memory runs out. */
 static int add_unyielding(cJSON *problems, const runtime_loader_layers *layers) {
     return layers->yielding > 0 ||
-           add_problem(problems, CATALOG_PROBLEM_ID, NULL,
-                       "no catalog source yields a catalog, so no plugin the catalog lists can be shown", CATALOG_FIX);
+           add_problem(problems, CATALOG_PROBLEM_ID, NULL, CATALOG_DETAIL, CATALOG_FIX);
 }
 
 /** The manifest of the front door, the first plugin the standard requires, NULL when session holds none. */
@@ -517,6 +517,16 @@ static cJSON *session_of(const runtime_loader_layers *layers, const char *host_i
         return NULL;
     }
     return session;
+}
+
+int runtime_ui_is_catalog_problem(const cJSON *problem) {
+    const char *detail = runtime_json_text(problem, "detail");
+    return detail != NULL && strcmp(detail, CATALOG_DETAIL) == 0;
+}
+
+int runtime_ui_is_uninstalled_problem(const cJSON *problem) {
+    const char *fix = runtime_json_text(problem, "fix");
+    return fix != NULL && strcmp(fix, NOT_INSTALLED_FIX) == 0;
 }
 
 cJSON *runtime_ui_session(const cJSON *places, const char *host_id, cJSON **refusal) {

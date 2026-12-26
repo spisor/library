@@ -10,6 +10,7 @@
 #include "text_append.h"
 #include "text_builder.h"
 #include "text_copy.h"
+#include "ui_session.h"
 
 #define FIELD_ID "setting/"
 #define TAKE_OUT_ID "take-out/"
@@ -109,7 +110,7 @@ static int tell_problems(const runtime_pages_handle *pages, const char *plugin, 
     const cJSON *problem;
     cJSON_ArrayForEach(problem, cJSON_GetObjectItemCaseSensitive(pages->session, "problems")) {
         const char *parts[] = {runtime_json_text(problem, "detail"), "; ", runtime_json_text(problem, "fix")};
-        if (strcmp(runtime_json_text(problem, "id"), plugin) != 0) {
+        if (runtime_ui_is_catalog_problem(problem) || strcmp(runtime_json_text(problem, "id"), plugin) != 0) {
             continue;
         }
         char *words = spisor_joined_text(parts, 3);
@@ -149,9 +150,13 @@ static spisor_status tell_undrawn(const runtime_pages_handle *pages, const runti
         runtime_pages_paint_choice(writer, SWITCH_ON_ID, "Switch on");
         return SPISOR_OK;
     }
-    if (runtime_pages_row_of(pages, "problems", page->plugin) != NULL) {
+    const cJSON *problem = runtime_pages_problem_of(pages, page->plugin);
+    if (problem != NULL) {
         if (!tell_problems(pages, page->plugin, TERMINAL_ROLE_DANGER_TEXT)) {
             return SPISOR_OUT_OF_MEMORY;
+        }
+        if (runtime_ui_is_uninstalled_problem(problem)) {
+            runtime_pages_paint_choice(writer, INSTALL_ID, "Install");
         }
         runtime_pages_paint_choice(writer, SWITCH_OFF_ID, "Switch off");
         return SPISOR_OK;
