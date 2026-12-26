@@ -132,7 +132,7 @@ static runtime_changes_settle_argument entry_argument(const spisor_program *prog
 
 /** Whether nothing stands in the way of the entry asked says, before anything is written; 0 as spisor_program_register. */
 static int may_settle(spisor_program *program, const spisor_program_registration *asked, cJSON **refusal) {
-    const runtime_changes_definition *changes = spisor_program_service(program, "changes", SERVICE_REVISION, refusal);
+    const runtime_changes_definition *changes = spisor_program_service(program, "changes", CHANGES_REVISION, refusal);
     if (changes == NULL) {
         return 0;
     }
@@ -147,7 +147,7 @@ static int may_settle(spisor_program *program, const spisor_program_registration
 /** Makes the entry what asked says; 0 as spisor_program_register. */
 static int settle_entry(spisor_program *program, const spisor_program_registration *asked, cJSON *answer,
                         cJSON **refusal) {
-    const runtime_changes_definition *changes = spisor_program_service(program, "changes", SERVICE_REVISION, refusal);
+    const runtime_changes_definition *changes = spisor_program_service(program, "changes", CHANGES_REVISION, refusal);
     if (changes == NULL) {
         return 0;
     }

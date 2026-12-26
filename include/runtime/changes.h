@@ -159,7 +159,7 @@ typedef struct runtime_changes_settle_answer {
  * The changes service. The answer arguments are required and the refusal may be NULL for none. First shape ends at
  * `release_refusal`; `settle`, its release and `look` are there when the size reaches them.
  *
- * @revision 1
+ * @revision 2
  */
 typedef struct runtime_changes_definition {
     uint32_t size;
