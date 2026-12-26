@@ -277,6 +277,16 @@ target_link_libraries(pages_settings_test PRIVATE runtime_testing_objects)
 runtime_test(pages_test TEST_HOOKS ${known_process_sources} ${runtime_pages_test_objects})
 target_compile_definitions(pages_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>")
 add_dependencies(pages_test action_fixture)
+# Another library answers `terminal.pages.0` and nothing here is built with it, so only a build told where it stands has
+# the test that sees the pages in a terminal.
+set(SPISOR_TERMINAL_LIBRARY "" CACHE FILEPATH "The library answering terminal.pages.0, for pages_terminal_test")
+if(SPISOR_TERMINAL_LIBRARY)
+    runtime_test(pages_terminal_test TEST_HOOKS ${known_process_sources} ${runtime_pages_test_objects})
+    target_compile_definitions(pages_terminal_test PRIVATE RUNTIME_ACTION_FIXTURE_PATH="$<TARGET_FILE:action_fixture>"
+        TERMINAL_LIBRARY_PATH="${SPISOR_TERMINAL_LIBRARY}")
+    target_link_libraries(pages_terminal_test PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(pages_terminal_test action_fixture)
+endif()
 
 foreach(name updates_test boot_hint_test host_advice_test boot_unlistable_test hosts_start_test hosts_layer_start_test)
     runtime_test(${name} TEST_HOOKS ${runtime_install_plain_http_test_objects})
