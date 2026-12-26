@@ -9,6 +9,7 @@
 #include "host_advice.h"
 #include "host_context.h"
 #include "host_definition.h"
+#include "host_notes.h"
 #include "host_output.h"
 #include "install_hosts.h"
 #include "install_run.h"
@@ -84,6 +85,7 @@ static int update_everything(const host_context *context) {
         cJSON_Delete(report);
         return cli_refuse(refusal);
     }
+    host_say_notes(cJSON_GetObjectItemCaseSensitive(report, "loaders"));
     int refused = is_refusing(summary, "refused") || is_refusing(report, "unavailable");
     if (report != NULL) {
         cJSON_AddItemToObject(summary, "install", report);
