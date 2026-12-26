@@ -2,6 +2,7 @@
 #define RUNTIME_UNFINISHED_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 
 /**
  * @file
@@ -44,6 +45,17 @@ int runtime_is_host_unfinished(const cJSON *set, const char *id);
  * with it NULL when memory runs out. The caller holds runtime_hosts_lock and knows its version to be the one in use.
  */
 int runtime_finish_native_row_held(const char *cache, const char *id, cJSON **refusal);
+
+/**
+ * Puts the row of the native host id into the set in use when it is not there, once condition is met under
+ * runtime_hosts_lock, which it takes itself: 1; 0 with *refusal set, or with it NULL when memory runs out.
+ *
+ * @implNote No install put it there for a host that registers at a start of its own, as once its application came
+ * later. Without the row a stop before its entry stands would leave a host that is registered, without an entry and
+ * with nothing that says so.
+ */
+int runtime_note_native_row(const char *state, const char *cache, const char *id,
+                            const runtime_lock_condition *condition, cJSON **refusal);
 
 /** The command names the user agreed to take over in the install still unfinished, borrowed from set; NULL for none. */
 const cJSON *runtime_unfinished_approvals(const cJSON *set);

@@ -127,7 +127,9 @@ static cJSON *register_native(native_registration *native, cJSON **refusal) {
     runtime_hosts_registration_request request = *native->request;
     request.identity = identity;
     request.condition = &native->is_still_in_use;
-    int is_plugged = identity != NULL && settle_plugins(native, refusal);
+    int is_noted = identity != NULL && runtime_note_native_row(request.state, native->cache, native->id,
+                                                               request.condition, refusal);
+    int is_plugged = is_noted && settle_plugins(native, refusal);
     cJSON *registered = is_plugged ? runtime_hosts_register(&request, refusal) : NULL;
     if (registered != NULL && !runtime_leave_out_overtaken(request.environment, request.state, registered)) {
         cJSON_Delete(registered);

@@ -9,6 +9,8 @@
 
 #define APPLICATIONS "applications"
 #define APPROVED_COMMANDS "approvedCommands"
+#define LOCK_MESSAGE "the registry lock under the state place could not be taken"
+#define LOCK_FIX "check that the hosts directory under the state place can be written"
 #define CACHE_FIX "check that SPISOR_CACHE names a writable folder, then run spisor-host update"
 
 static const char *const HOST_ROWS[] = {RUNTIME_UNFINISHED_LOADERS, RUNTIME_UNFINISHED_BACKGROUND,
@@ -137,6 +139,48 @@ int runtime_finish_native_row_held(const char *cache, const char *id, cJSON **re
     *refusal = problem == NULL ? NULL : runtime_refusal(problem, CACHE_FIX);
     spisor_memory_release(problem);
     return is_done;
+}
+
+/** Adds the row of the native host id to set, which has none; 0 when memory runs out. */
+static int add_native_row(cJSON *set, const char *id) {
+    cJSON *unfinished = member(set, RUNTIME_UNFINISHED);
+    unfinished = unfinished != NULL ? unfinished : cJSON_AddObjectToObject(set, RUNTIME_UNFINISHED);
+    cJSON *row = unfinished == NULL ? NULL : cJSON_CreateObject();
+    int added = row != NULL && cJSON_AddStringToObject(row, "id", id) != NULL &&
+                put_back_row(unfinished, RUNTIME_UNFINISHED_NATIVE_HOSTS, row);
+    cJSON_Delete(row);
+    return added;
+}
+
+static int note_native_row_held(const char *cache, const char *id, const runtime_lock_condition *condition,
+                                cJSON **refusal) {
+    int out_of_memory = 0;
+    char *problem = NULL;
+    if (!runtime_is_condition_met(condition, refusal)) {
+        return 0;
+    }
+    cJSON *set = runtime_read_active_set(cache, &out_of_memory);
+    int is_noted = !out_of_memory &&
+                   (runtime_is_host_unfinished(set, id) ||
+                    (add_native_row(set, id) && runtime_replace_active_set(cache, set, &problem)));
+    cJSON_Delete(set);
+    *refusal = problem == NULL ? NULL : runtime_refusal(problem, CACHE_FIX);
+    spisor_memory_release(problem);
+    return is_noted;
+}
+
+int runtime_note_native_row(const char *state, const char *cache, const char *id,
+                            const runtime_lock_condition *condition, cJSON **refusal) {
+    spisor_lock *guard = NULL;
+    *refusal = NULL;
+    spisor_status locked = runtime_hosts_lock(state, &guard);
+    if (locked != SPISOR_OK) {
+        *refusal = locked == SPISOR_OUT_OF_MEMORY ? NULL : runtime_refusal(LOCK_MESSAGE, LOCK_FIX);
+        return 0;
+    }
+    int is_noted = note_native_row_held(cache, id, condition, refusal);
+    spisor_unlock(guard);
+    return is_noted;
 }
 
 const cJSON *runtime_unfinished_approvals(const cJSON *set) {
