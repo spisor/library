@@ -819,6 +819,24 @@ static void a_server_that_used_up_its_tries_is_asked_once_for_each_further_file(
     expect_requests(server, 6, "one server, two files");
 }
 
+static void a_server_that_answers_again_has_its_tries_back(void) {
+    const http_route routes[] = {
+        {"/file", 503, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+        {"/absent", 404, NULL, "", 0, HTTP_ROUTE_BODY_LENGTH, NULL, NULL, 0, 0},
+    };
+    runtime_failing_servers servers = {0};
+    char file[128];
+    char absent[128];
+    http_fixture *server = start_repeating_server(routes, 2);
+    snprintf(file, sizeof file, "http://127.0.0.1:%u/file", (unsigned)http_fixture_port(server));
+    snprintf(absent, sizeof absent, "http://127.0.0.1:%u/absent", (unsigned)http_fixture_port(server));
+    expect_refused_of_many(file, NULL, &servers, "asked 5 times");
+    expect_refused_of_many(absent, NULL, &servers, "answered HTTP 404");
+    CHECK(!runtime_is_failing_server(&servers, file));
+    expect_refused_of_many(file, NULL, &servers, "asked 5 times");
+    expect_requests(server, 11, "a server that answered in between");
+}
+
 static void stop_soon(void *stop) {
     runtime_pause_milliseconds(300);
     download_cancel_stop(stop);
@@ -890,6 +908,7 @@ static void run_what_is_asked_again(void) {
     a_wait_past_the_time_of_the_call_is_not_begun();
     a_wait_past_a_day_is_told_as_later();
     a_server_that_used_up_its_tries_is_asked_once_for_each_further_file();
+    a_server_that_answers_again_has_its_tries_back();
     a_stop_ends_the_wait_before_a_file_is_asked_for_again();
     every_request_shares_the_time_of_the_call();
     pauses_grow_and_retry_after_is_read_as_seconds_or_a_date();
