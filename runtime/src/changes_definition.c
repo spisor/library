@@ -271,8 +271,9 @@ static spisor_status fill_left(void **storage, const cJSON *paths, const char *r
     cJSON_ArrayForEach(path, paths) {
         const char *named = reason == NULL ? runtime_json_text(path, "path") : path->valuestring;
         const char *own = reason == NULL ? runtime_json_text(path, "reason") : reason;
+        const char *mend = fix == NULL ? runtime_json_text(path, "fix") : fix;
         if (!runtime_storage_copy(storage, named, &left->path) || !runtime_storage_copy(storage, own, &left->reason) ||
-            !runtime_storage_copy(storage, fix, &left->fix)) {
+            !runtime_storage_copy(storage, mend, &left->fix)) {
             return SPISOR_OUT_OF_MEMORY;
         }
         left++;
@@ -280,7 +281,7 @@ static spisor_status fill_left(void **storage, const cJSON *paths, const char *r
     return SPISOR_OK;
 }
 
-/** What is named for one reason, or each for its own with `reason` NULL, and what to do about it. */
+/** What is named for one reason and what to do about it, or each for its own with both NULL. */
 typedef struct left_group {
     const cJSON *paths;
     const char *reason;
@@ -291,8 +292,8 @@ typedef struct left_group {
 
 static spisor_status fill_settled(const runtime_changes_settling *settling, runtime_changes_settle_answer *answer) {
     const left_group groups[LEFT_GROUPS] = {
-        {settling->replaced, NULL, RUNTIME_LEFT_REPLACED_FIX},
-        {settling->asides, RUNTIME_LEFT_ASIDE_REASON, RUNTIME_LEFT_ASIDE_FIX},
+        {settling->named.told, NULL, NULL},
+        {settling->named.asides, RUNTIME_LEFT_ASIDE_REASON, RUNTIME_LEFT_ASIDE_FIX},
         {settling->leftovers.paths, RUNTIME_LEFT_STUCK_REASON, RUNTIME_LEFT_STUCK_FIX RUNTIME_REINSTALL_FIX},
         {settling->leftovers.changed, RUNTIME_LEFT_CHANGED_REASON, RUNTIME_LEFT_CHANGED_FIX RUNTIME_REINSTALL_FIX}};
     runtime_change_left *left = NULL;

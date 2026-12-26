@@ -79,25 +79,34 @@ typedef struct runtime_changes_journal {
 runtime_changes_outcome runtime_changes_apply_journaled(const char *state, const char *host, const cJSON *change,
                                                         runtime_changes_journal *journal);
 
+/** What a call has to name to the user, two arrays of its owner's. */
+typedef struct runtime_changes_named {
+    /** The path of each file that keeps what the user made of one written anew. */
+    cJSON *asides;
+    /** {path, reason, fix} of each other thing. */
+    cJSON *told;
+} runtime_changes_named;
+
 /**
  * Begins a call that applies every one of changes, a host's whole entry, through journal, as runtime_entry_step_of
  * decides with root, NULL for none: what is gone leaves the record, and what the user made of a file that is written
- * anew is kept beside it. asides, an array, gets the path of each such file, also of an earlier call's, which stays
- * until the user deletes it. UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply answers, what was done by then
- * being for the journal to undo.
+ * anew is kept beside it. named gets each such file, also of an earlier call's, which stays until the user deletes
+ * it, and each file that is left to a link of theirs. UNNEEDED, or REFUSED, FAILED or OUT_OF_MEMORY as an apply
+ * answers, what was done by then being for the journal to undo.
  */
 runtime_changes_outcome runtime_changes_begin(const char *state, const char *host, const cJSON *changes,
-                                              const char *root, runtime_changes_journal *journal, cJSON *asides);
+                                              const char *root, runtime_changes_journal *journal,
+                                              runtime_changes_named *named);
 
 /**
- * Adds {path, reason} to replaced, an array, for each member of a JSON file that had a value the host did not set until
- * a journaled apply replaced it, once for each; the value itself is never named, since it may be a secret. 0 when
- * memory runs out.
+ * Adds {path, reason, fix} to told, an array, for each member of a JSON file that had a value the host did not set
+ * until a journaled apply replaced it, once for each; the value itself is never named, since it may be a secret. 0
+ * when memory runs out.
  *
  * @implNote The record says that it is untold until this has read it, so a call stopped before is made up for by the
  * next one.
  */
-int runtime_changes_tell_replaced(const char *state, const char *host, cJSON *replaced);
+int runtime_changes_tell_replaced(const char *state, const char *host, cJSON *told);
 
 /** What undoing a journal came to. Whatever stayed, the record never says more than what is on the disk. */
 typedef enum runtime_changes_undoing {
