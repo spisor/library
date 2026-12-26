@@ -295,7 +295,7 @@ static cJSON *first_refusal(const cJSON *report) {
     return row == NULL ? NULL : runtime_refusal(runtime_json_text(row, "message"), runtime_json_text(row, "fix"));
 }
 
-static int finish_set(runtime_install_run *run, runtime_finish_scope scope, cJSON **refusal) {
+static int finish_set(runtime_install_run *run, runtime_finish_scope scope, cJSON **hosts, cJSON **refusal) {
     const cJSON *unfinished = member(run->draft, RUNTIME_UNFINISHED);
     const cJSON *applications = member(unfinished, "applications");
     runtime_finished finished = {NULL, 0};
@@ -311,17 +311,23 @@ static int finish_set(runtime_install_run *run, runtime_finish_scope scope, cJSO
         *refusal = first_refusal(run->report);
         is_finished = 0;
     }
+    if (hosts != NULL) {
+        *hosts = cJSON_DetachItemFromObjectCaseSensitive(run->report, "loaders");
+    }
     cJSON_Delete(finished.done);
     cJSON_Delete(run->report);
     return is_finished;
 }
 
 int runtime_finish_install(const cJSON *places, const cJSON *environment, runtime_finish_scope scope,
-                           cJSON **refusal) {
+                           cJSON **hosts, cJSON **refusal) {
     runtime_install_run run;
     int out_of_memory = 0;
     memset(&run, 0, sizeof run);
     *refusal = NULL;
+    if (hosts != NULL) {
+        *hosts = NULL;
+    }
     run.places = places;
     run.portable = runtime_install_place(places, "portable");
     run.state = runtime_install_place(places, "state");
@@ -333,7 +339,7 @@ int runtime_finish_install(const cJSON *places, const cJSON *environment, runtim
     }
     run.draft = run.cache == NULL ? NULL : runtime_read_active_set(run.cache, &out_of_memory);
     int is_finished = member(run.draft, RUNTIME_UNFINISHED) == NULL;
-    int finished = !out_of_memory && (is_finished || finish_set(&run, scope, refusal));
+    int finished = !out_of_memory && (is_finished || finish_set(&run, scope, hosts, refusal));
     cJSON_Delete(run.draft);
     return finished;
 }

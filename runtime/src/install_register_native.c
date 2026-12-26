@@ -11,6 +11,7 @@
 #include "install_support.h"
 #include "json_members.h"
 #include "json_service.h"
+#include "native_answer.h"
 #include "native_host.h"
 #include "places.h"
 #include "process_run.h"
@@ -138,14 +139,10 @@ static int report_disabled(runtime_install_run *run, const asked_host *host, con
     return reported;
 }
 
-/** Adds what the program said to the report's loaders, with the id and label it is known by; 0 out of memory. */
-static int report_said(runtime_install_run *run, const asked_host *host, const cJSON *said) {
-    cJSON *row = cJSON_Duplicate(said, 1);
-    cJSON_DeleteItemFromObjectCaseSensitive(row, "id");
-    cJSON_DeleteItemFromObjectCaseSensitive(row, "label");
-    int built = row != NULL && cJSON_AddStringToObject(row, "id", host->id) != NULL &&
-                cJSON_AddStringToObject(row, "label", host->label) != NULL;
-    if (!built || !cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(run->report, "loaders"), row)) {
+/** Adds the row of what the program answered to the report's loaders; 0 when memory runs out. */
+static int report_answered(runtime_install_run *run, const asked_host *host, const cJSON *said) {
+    cJSON *row = runtime_native_answer_row(host->id, host->label, said);
+    if (row == NULL || !cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(run->report, "loaders"), row)) {
         cJSON_Delete(row);
         return 0;
     }
@@ -168,7 +165,7 @@ static int report_answer(runtime_install_run *run, const asked_host *host, const
     if (out_of_memory) {
         return 0;
     }
-    return *done ? report_said(run, host, said) && report_disabled(run, host, said)
+    return *done ? report_answered(run, host, said) && report_disabled(run, host, said)
                  : report_silent(run, host, "ended without having done it", errors);
 }
 

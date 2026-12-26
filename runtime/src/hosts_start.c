@@ -158,7 +158,7 @@ static cJSON *finished_registration(const start_context *context, cJSON **refusa
         return NULL;
     }
     if (!runtime_finish_install(context->places, context->argument.environment, RUNTIME_FINISH_SHARED_STEPS,
-                                &unfinished) &&
+                                NULL, &unfinished) &&
         unfinished == NULL) {
         return NULL;
     }

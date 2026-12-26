@@ -226,7 +226,7 @@ static cJSON *finish(const install_base *base, int *finished) {
     cJSON *places = places_of(base);
     cJSON *environment = environment_of(base);
     cJSON *refusal = NULL;
-    *finished = runtime_finish_install(places, environment, RUNTIME_FINISH_EVERYTHING, &refusal);
+    *finished = runtime_finish_install(places, environment, RUNTIME_FINISH_EVERYTHING, NULL, &refusal);
     cJSON_Delete(environment);
     cJSON_Delete(places);
     return refusal;
