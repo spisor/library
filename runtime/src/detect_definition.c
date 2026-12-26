@@ -43,7 +43,7 @@ static spisor_status on_path(void *context, const runtime_detect_on_path_argumen
     }
     if (argument->binary == NULL || argument->binary[0] == '\0') {
         return spisor_refuse_as(refusal, SPISOR_MALFORMED, "the argument carries no binary",
-                                 "send binary as a command name, such as \"claude\"");
+                                 "send binary as a command name");
     }
     status = runtime_environment_json(argument->environment, argument->environment_count, &environment);
     if (status == SPISOR_MALFORMED) {

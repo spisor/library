@@ -32,6 +32,14 @@ typedef struct cli_child_watch {
  * passed on; on Windows the console delivers Ctrl+C to the child too. There a .cmd or .bat file runs through
  * the command shell, which Windows needs to start one and which takes 8,191 characters, so a longer command is refused,
  * as is an argument cli_batch_hazard finds something in.
+ *
+ * On POSIX a child that stops, as with Ctrl+Z, has this process's whole group stop with it, every thread of the caller
+ * included, until the shell has them go on. Any other thread of the caller holds SIGCONT back meanwhile, or a stop may
+ * have to be continued twice.
+ *
+ * After a child that was killed and left the terminal set otherwise, the terminal is put back as it was before the child,
+ * out of the second screen, so a caller that draws there itself draws anew. Windows does not say that a program was
+ * killed, since who ends one chooses its code, so there any code but 0 counts.
  */
 int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *environment,
                    const cli_stream *input, const cli_child_watch *watch, int *exit_code, cJSON **refusal);

@@ -73,11 +73,6 @@ static int create(const wchar_t *application, wchar_t *line, wchar_t *block, con
     return created;
 }
 
-/** Whether the system ended a program with this code, a crash among them; one ended from outside chooses its code. */
-static int is_code_of_the_system(int exit_code) {
-    return ((DWORD)exit_code & 0xC0000000u) == 0xC0000000u;
-}
-
 /** Handles Ctrl+C and Ctrl+Break, which the console delivers to the child as well, so this process waits for it. */
 static BOOL WINAPI outlive_stop(DWORD event) {
     return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
@@ -146,7 +141,8 @@ static int run_child(const char *executable, const cJSON *arguments, const cJSON
     } else if (prepared) {
         *refusal = start_refusal(executable, error);
     }
-    if (created && is_code_of_the_system(*exit_code)) {
+    int may_be_killed = created && *exit_code != 0;
+    if (may_be_killed) {
         cli_restore_terminal(terminal);
     } else {
         cli_leave_terminal(terminal);

@@ -1631,10 +1631,10 @@ name, is linked from its every object without `runtime`, so what needs more does
   batch file npm wrote is started itself (`cli/npm_shim.h`).
 - **A child in the terminal** (`cli/child.h`): one that stops itself with Ctrl+Z has this program and the rest of its
   group stop too, so the shell has its prompt, and `fg` has all of them go on; one that stops its whole group is not
-  stopped a second time. When a signal ended it, or on Windows the system did, as after a crash, and it left the terminal
+  stopped a second time. When a signal ended it, or on Windows it ended with any code but 0, and it left the terminal
   set otherwise, the settings from before are put back, the second screen, the mouse, the focus, marked pastes and the key
-  protocols are ended and the cursor is shown. After any other end nothing is written. A program ended from outside on
-  Windows chooses its own code, so that one is not seen.
+  protocols are ended and the cursor is shown. After any other end nothing is written, nor in a terminal
+  of another session. Windows does not say that a program was killed: who ends one chooses its code.
 - **Stops** (`cli/stops.h`): Ctrl+C, a closed terminal and a request to end are taken as a question a program asks when it
   is ready to end, so it can put away what it opened first.
 
