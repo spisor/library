@@ -129,7 +129,7 @@ typedef struct terminal_key {
     const char *label;
 } terminal_key;
 
-/** First shape ends at `about`. */
+/** First shape ends at `key_count`. */
 typedef struct terminal_row {
     uint32_t size;
     const char *id;

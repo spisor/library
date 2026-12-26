@@ -164,7 +164,7 @@ struct terminal_writer terminal_cell unsized 0
 struct terminal_writer terminal_key unsized 0
   member key text none - - -
   member label text none - - -
-struct terminal_writer terminal_row sized 6
+struct terminal_writer terminal_row sized 8
   member size u32 none - - -
   member id text none - - -
   member label text none - - -
