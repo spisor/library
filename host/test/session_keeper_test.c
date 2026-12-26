@@ -6,6 +6,9 @@
  */
 
 #include "session/session_world.h"
+#if defined(_WIN32)
+#include <mstcpip.h>
+#endif
 #include "runtime/session.h"
 #include "text_copy.h"
 #include "recorded_hints.h"
@@ -561,6 +564,22 @@ static void a_server_killed_while_it_opens_leaves_no_process(void) {
     finish_world(&world);
 }
 
+/**
+ * A client told at once that nobody listens.
+ *
+ * @implNote Windows tries a refused connection again after 500 ms, which makes every shorter silence 500 ms long and
+ * every longer one 1000 ms.
+ */
+static socket_handle impatient_client(void) {
+    socket_handle client = socket(AF_INET, SOCK_STREAM, 0);
+#if defined(_WIN32)
+    TCP_INITIAL_RTO_PARAMETERS once = {TCP_INITIAL_RTO_UNSPECIFIED_RTT, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS};
+    DWORD answered = 0;
+    CHECK(WSAIoctl(client, SIO_TCP_INITIAL_RTO, &once, sizeof once, NULL, 0, &answered, NULL, NULL) == 0);
+#endif
+    return client;
+}
+
 /** The longest a server left a request unanswered until its second run answered one, or milliseconds were over. */
 static double longest_silence(const server *opened, double milliseconds) {
     double since = runtime_now_milliseconds();
@@ -570,7 +589,7 @@ static double longest_silence(const server *opened, double milliseconds) {
     while (!is_second && runtime_now_milliseconds() - since < milliseconds) {
         long process = 0;
         int runs = count_starts(opened, "runs");
-        if (is_doubled("21 other\n", &process)) {
+        if (hears_doubled(asks_over(impatient_client(), "21 other\n"), &process)) {
             double now = runtime_now_milliseconds();
             longest = now - answered > longest ? now - answered : longest;
             answered = now;

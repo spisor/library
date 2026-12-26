@@ -82,16 +82,20 @@ static inline unsigned short free_port(void) {
     return ntohs(address.sin_port);
 }
 
-/** A connection to the front door over which asked was sent, NO_SOCKET when it is not reached. */
-static inline socket_handle asks(const char *asked) {
+/** client, connected to the front door with asked sent over it; closed and NO_SOCKET when the door is not reached. */
+static inline socket_handle asks_over(socket_handle client, const char *asked) {
     struct sockaddr_in address = loopback(front_door_port);
-    socket_handle client = socket(AF_INET, SOCK_STREAM, 0);
     int length = (int)strlen(asked);
     if (connect(client, (struct sockaddr *)&address, sizeof address) != 0 || !send_quietly(client, asked, length)) {
         close_socket(client);
         return NO_SOCKET;
     }
     return client;
+}
+
+/** A connection to the front door over which asked was sent, NO_SOCKET when it is not reached. */
+static inline socket_handle asks(const char *asked) {
+    return asks_over(socket(AF_INET, SOCK_STREAM, 0), asked);
 }
 
 /** What the front door answers over client, awaited, client then closed: 1 with it in text, 0 for nothing. */
@@ -110,14 +114,19 @@ static inline int is_answered(char *text, size_t capacity) {
     return hears(asks("21\n"), text, capacity);
 }
 
-/** Whether asked is answered with a number by a process, whose id is then in *process. */
-static inline int is_doubled(const char *asked, long *process) {
+/** Whether what client asked is answered with a number by a process, whose id is then in *process. */
+static inline int hears_doubled(socket_handle client, long *process) {
     char text[64];
     unsigned doubled = 0;
     unsigned answered_by = 0;
-    int answered = hears(asks(asked), text, sizeof text) && sscanf(text, "%u %u", &doubled, &answered_by) == 2;
+    int answered = hears(client, text, sizeof text) && sscanf(text, "%u %u", &doubled, &answered_by) == 2;
     *process = answered ? (long)answered_by : 0;
     return answered;
+}
+
+/** Whether asked is answered with a number by a process, whose id is then in *process. */
+static inline int is_doubled(const char *asked, long *process) {
+    return hears_doubled(asks(asked), process);
 }
 
 static inline int reaches_the_provider(long *process) {
