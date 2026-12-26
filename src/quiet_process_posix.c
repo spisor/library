@@ -1,0 +1,342 @@
+#if defined(__linux__)
+#define _GNU_SOURCE
+#elif defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#else
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "quiet_process.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "allocation.h"
+#include "argument_vector.h"
+#include "group_watcher.h"
+#include "monotonic_clock.h"
+
+#define POLL_MILLISECONDS 10
+#define OUTPUT_GRACE_MILLISECONDS 250
+#define NOT_YET (-1.0)
+
+extern char **environ;
+
+/** One stream that is kept: the end read here, -1 once it ended, the end the child writes, and the text it goes to. */
+typedef struct kept_stream {
+    int read_end;
+    int write_end;
+    spisor_quiet_text *text;
+} kept_stream;
+
+typedef struct posix_run {
+    const spisor_quiet_run *asked;
+    kept_stream kept[2];
+    spisor_process_stop *stop;
+    int is_grouped;
+    int is_stopped;
+    pid_t child;
+    spisor_group_watcher watcher;
+} posix_run;
+
+/**
+ * @implNote Both ends close on exec, at once through pipe2 where it exists, so no process another thread
+ * starts meanwhile carries either away; the child gets the write end only as its standard stream.
+ */
+static int open_pipe(int ends[2]) {
+#if defined(__linux__)
+    return pipe2(ends, O_CLOEXEC) == 0 ? 0 : errno;
+#else
+    if (pipe(ends) != 0) {
+        return errno;
+    }
+    if (fcntl(ends[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(ends[1], F_SETFD, FD_CLOEXEC) != 0) {
+        int error = errno;
+        close(ends[0]);
+        close(ends[1]);
+        return error;
+    }
+    return 0;
+#endif
+}
+
+/** Opens the pipe of a stream that is kept; 0, also for no text, or the errno. */
+static int open_kept(kept_stream *kept, spisor_quiet_text *text) {
+    int ends[2] = {-1, -1};
+    int error = text == NULL ? 0 : open_pipe(ends);
+    kept->text = text;
+    kept->read_end = error == 0 ? ends[0] : -1;
+    kept->write_end = error == 0 ? ends[1] : -1;
+    return error;
+}
+
+static void close_end(int *end) {
+    if (*end >= 0) {
+        close(*end);
+    }
+    *end = -1;
+}
+
+/** Adds the action of standard input: the open stream, else the file, else the null device. */
+static int add_input(posix_spawn_file_actions_t *actions, const spisor_quiet_run *asked) {
+    if (asked->input != NULL) {
+        return posix_spawn_file_actions_adddup2(actions, *asked->input, STDIN_FILENO);
+    }
+    const char *path = asked->input_path != NULL ? asked->input_path : "/dev/null";
+    return posix_spawn_file_actions_addopen(actions, STDIN_FILENO, path, O_RDONLY, 0);
+}
+
+/** Adds the action of an output stream: its pipe when it is kept, else the file, else the null device. */
+static int add_output(posix_spawn_file_actions_t *actions, int descriptor, const kept_stream *kept, const char *path) {
+    if (kept->write_end >= 0) {
+        return posix_spawn_file_actions_adddup2(actions, kept->write_end, descriptor);
+    }
+    if (path != NULL) {
+        return posix_spawn_file_actions_addopen(actions, descriptor, path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    }
+    return posix_spawn_file_actions_addopen(actions, descriptor, "/dev/null", O_WRONLY, 0);
+}
+
+static int add_directory(posix_spawn_file_actions_t *actions, const char *directory) {
+    return directory == NULL ? 0 : posix_spawn_file_actions_addchdir_np(actions, directory);
+}
+
+/**
+ * posix_spawn, a grouped child leading a process group of its own, whose id is its pid; 0 or the errno.
+ *
+ * @implNote The parent sets the group too, as the classic race fix does, so a stop sent right after the spawn
+ * returns reaches the group whether or not the child has set it yet; its refusal once the child has run is expected.
+ */
+static int spawn_with(posix_run *run, const posix_spawn_file_actions_t *actions, char **arguments, char **environment) {
+    posix_spawnattr_t attributes;
+    const char *executable = run->asked->executable;
+    if (!run->is_grouped) {
+        return posix_spawn(&run->child, executable, actions, NULL, arguments, environment);
+    }
+    if (posix_spawnattr_init(&attributes) != 0) {
+        return ENOMEM;
+    }
+    int error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    error = error != 0 ? error : posix_spawnattr_setpgroup(&attributes, 0);
+    error = error != 0 ? error : posix_spawn(&run->child, executable, actions, &attributes, arguments, environment);
+    posix_spawnattr_destroy(&attributes);
+    if (error == 0) {
+        setpgid(run->child, run->child);
+    }
+    return error;
+}
+
+/** @implNote The files are opened before the folder is changed, so each path goes by this process's own folder. */
+static int spawn_streams(posix_run *run, char **arguments, char **environment) {
+    const spisor_quiet_run *asked = run->asked;
+    posix_spawn_file_actions_t actions;
+    if (posix_spawn_file_actions_init(&actions) != 0) {
+        return ENOMEM;
+    }
+    int error = add_input(&actions, asked);
+    error = error != 0 ? error : add_output(&actions, STDOUT_FILENO, &run->kept[0], asked->output_path);
+    error = error != 0 ? error : add_output(&actions, STDERR_FILENO, &run->kept[1], NULL);
+    error = error != 0 ? error : add_directory(&actions, asked->directory);
+    error = error != 0 ? error : spawn_with(run, &actions, arguments, environment);
+    posix_spawn_file_actions_destroy(&actions);
+    return error;
+}
+
+static int spawn_child(posix_run *run) {
+    const cJSON *given = run->asked->environment;
+    char **arguments = spisor_argument_vector(run->asked->executable, run->asked->arguments);
+    char **environment = given == NULL ? NULL : spisor_environment_vector(given);
+    int is_ready = arguments != NULL && (given == NULL || environment != NULL);
+    int error = is_ready ? spawn_streams(run, arguments, given == NULL ? environ : environment) : ENOMEM;
+    spisor_free_environment_vector(environment);
+    spisor_memory_release(arguments);
+    return error;
+}
+
+static void reap(pid_t child) {
+    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+    }
+}
+
+/**
+ * Starts the watcher that ends the child's group with this process, then hands the group to the stop: 0, or the errno
+ * once the group is ended and its child reaped, since a run whose children could outlive this process is not started.
+ */
+static int hold_group(posix_run *run) {
+    if (!run->is_grouped) {
+        return 0;
+    }
+    errno = 0;
+    if (!spisor_group_watcher_start(run->child, &run->watcher)) {
+        int error = errno != 0 ? errno : EAGAIN;
+        kill(-run->child, SIGKILL);
+        reap(run->child);
+        return error;
+    }
+    if (run->stop != NULL) {
+        spisor_process_stop_attach(run->stop, run->child);
+    }
+    return 0;
+}
+
+/** Takes the group back from the stop, so no request reaches the group while its child may be reaped. */
+static void take_group_back(posix_run *run) {
+    if (run->stop != NULL) {
+        run->is_stopped = spisor_process_stop_detach(run->stop) || run->is_stopped;
+    }
+}
+
+/** Gives the group back while its child still runs; a request made meanwhile stops it at once. */
+static void give_group_back(posix_run *run) {
+    if (run->stop != NULL) {
+        spisor_process_stop_attach(run->stop, run->child);
+    }
+}
+
+/** Ends and reaps the child, which was not reaped yet, so its id is its own, and with it what is in its group. */
+static void end_child(posix_run *run) {
+    take_group_back(run);
+    run->stop = NULL;
+    kill(run->is_grouped ? -run->child : run->child, SIGKILL);
+    reap(run->child);
+}
+
+/**
+ * The child's pid once it ended, reaped and its status in *status; 0 while it runs; -1 when it cannot be waited for.
+ *
+ * @implNote The group is taken back from the stop before each look and given back while the child runs, so no
+ * request ever signals the group of a pid already reaped and perhaps given to another process. WNOWAIT, which would
+ * look without reaping, is not used: darwin's waitid is unreliable with it.
+ */
+static pid_t reap_if_ended(posix_run *run, int *status) {
+    pid_t reaped;
+    take_group_back(run);
+    while ((reaped = waitpid(run->child, status, WNOHANG)) < 0 && errno == EINTR) {
+    }
+    if (reaped == 0) {
+        give_group_back(run);
+    } else {
+        run->stop = NULL;
+    }
+    return reaped;
+}
+
+static void drain(kept_stream *kept) {
+    char buffer[4096];
+    ssize_t read_now = read(kept->read_end, buffer, sizeof buffer);
+    if (read_now > 0) {
+        spisor_quiet_text_take(kept->text, buffer, (size_t)read_now);
+    } else if (read_now == 0 || errno != EINTR) {
+        close_end(&kept->read_end);
+    }
+}
+
+/** Takes what the kept streams hold, waiting one interval at most for it. */
+static void take_streams(posix_run *run) {
+    struct pollfd waiting[2] = {{run->kept[0].read_end, POLLIN, 0}, {run->kept[1].read_end, POLLIN, 0}};
+    if (poll(waiting, 2, POLL_MILLISECONDS) <= 0) {
+        return;
+    }
+    for (int index = 0; index < 2; index++) {
+        if (waiting[index].revents != 0) {
+            drain(&run->kept[index]);
+        }
+    }
+}
+
+static int is_silent(const posix_run *run) {
+    return run->kept[0].read_end < 0 && run->kept[1].read_end < 0;
+}
+
+/** Takes what the streams still hold of a child that ended, for no longer than the grace or until deadline. */
+static void take_rest(posix_run *run, double deadline) {
+    double grace = spisor_monotonic_milliseconds() + OUTPUT_GRACE_MILLISECONDS;
+    double until = grace < deadline ? grace : deadline;
+    while (!is_silent(run) && spisor_monotonic_milliseconds() < until) {
+        take_streams(run);
+    }
+}
+
+static spisor_quiet_end end_of_status(const posix_run *run, int status) {
+    int ended_by = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+    spisor_quiet_end end = {SPISOR_QUIET_ENDED, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + ended_by, 0};
+    if (run->is_stopped && ended_by == SIGKILL) {
+        end.outcome = SPISOR_QUIET_STOPPED;
+    }
+    return end;
+}
+
+static spisor_quiet_end await_end(posix_run *run) {
+    unsigned most = run->asked->most_milliseconds;
+    double deadline = most == 0 ? HUGE_VAL : spisor_monotonic_milliseconds() + most;
+    spisor_quiet_end end = {SPISOR_QUIET_TIMED_OUT, 0, 0};
+    for (;;) {
+        int status = 0;
+        take_streams(run);
+        pid_t reaped = reap_if_ended(run, &status);
+        if (reaped > 0) {
+            take_rest(run, deadline);
+            return end_of_status(run, status);
+        }
+        if (reaped < 0) {
+            end.outcome = SPISOR_QUIET_LOST;
+            return end;
+        }
+        if (spisor_monotonic_milliseconds() > deadline) {
+            end_child(run);
+            return end;
+        }
+    }
+}
+
+static spisor_quiet_end run_child(posix_run *run) {
+    int error = open_kept(&run->kept[0], run->asked->output);
+    error = error != 0 ? error : open_kept(&run->kept[1], run->asked->errors);
+    error = error != 0 ? error : spawn_child(run);
+    close_end(&run->kept[0].write_end);
+    close_end(&run->kept[1].write_end);
+    error = error != 0 ? error : hold_group(run);
+    if (error != 0) {
+        spisor_quiet_end end = {error == ENOMEM ? SPISOR_QUIET_OUT_OF_MEMORY : SPISOR_QUIET_NOT_STARTED, 0,
+                                (unsigned long)error};
+        return end;
+    }
+    spisor_quiet_end end = await_end(run);
+    if (end.outcome == SPISOR_QUIET_ENDED && run->asked->leaves_rest) {
+        spisor_group_watcher_let_go(&run->watcher);
+    } else {
+        spisor_group_watcher_release(&run->watcher);
+    }
+    return end;
+}
+
+spisor_quiet_end spisor_run_quietly(const spisor_quiet_run *asked) {
+    posix_run run = {asked, {{-1, -1, NULL}, {-1, -1, NULL}}, asked->stop, asked->is_grouped || asked->stop != NULL, 0, 0,
+                     {0, -1, 0}};
+    spisor_quiet_end end = run_child(&run);
+    close_end(&run.kept[0].read_end);
+    close_end(&run.kept[1].read_end);
+    int is_output_ended = spisor_quiet_text_end(asked->output);
+    int is_errors_ended = spisor_quiet_text_end(asked->errors);
+    if (!is_output_ended || !is_errors_ended) {
+        end.outcome = SPISOR_QUIET_OUT_OF_MEMORY;
+    }
+    return end;
+}
+
+void spisor_quiet_reason(const spisor_quiet_end *end, char reason[SPISOR_QUIET_REASON_BYTES]) {
+    const char *said = end->outcome == SPISOR_QUIET_TIMED_OUT ? "it did not exit in time and was stopped"
+                       : end->outcome == SPISOR_QUIET_STOPPED ? "it was stopped"
+                       : end->outcome == SPISOR_QUIET_LOST    ? "the system did not say how it ended"
+                                                              : strerror((int)end->error);
+    snprintf(reason, SPISOR_QUIET_REASON_BYTES, "%s", said);
+}

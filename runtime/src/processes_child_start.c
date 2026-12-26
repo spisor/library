@@ -340,13 +340,13 @@ static cJSON *run_holding_cancel(const runtime_child_action_request *request, cJ
 
 cJSON *runtime_processes_run_action(const runtime_child_action_request *request, cJSON **refusal) {
     *refusal = NULL;
-    if (request->cancel != NULL && !runtime_cancel_enter(request->cancel)) {
+    if (request->cancel != NULL && !spisor_process_stop_enter(&request->cancel->stop)) {
         *refusal = runtime_refusal(CANCEL_HELD_MESSAGE, CANCEL_HELD_FIX);
         return NULL;
     }
     cJSON *answer = run_holding_cancel(request, refusal);
     if (request->cancel != NULL) {
-        runtime_cancel_leave(request->cancel);
+        spisor_process_stop_leave(&request->cancel->stop);
     }
     return answer;
 }

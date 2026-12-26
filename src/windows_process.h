@@ -33,7 +33,8 @@ HANDLE spisor_windows_null_device(void);
 
 /**
  * An attribute list handing a child exactly the count inheritable handles, so it inherits no other handle
- * of the caller's; freed with spisor_windows_free_handle_list. NULL when it cannot be made.
+ * of the caller's; freed with spisor_windows_free_handle_list. It points at handles, which stay where they are until the child
+ * was created. NULL when it cannot be made.
  */
 LPPROC_THREAD_ATTRIBUTE_LIST spisor_windows_handle_list(HANDLE *handles, DWORD count);
 

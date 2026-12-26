@@ -17,6 +17,7 @@
 
 #include "cli/child.h"
 #include "allocation.h"
+#include "argument_vector.h"
 #include "cli/refusal.h"
 #include "monotonic_clock.h"
 
@@ -85,46 +86,6 @@ static void restore_signals(const struct sigaction previous[TAKEN_SIGNALS]) {
     for (int index = 0; index < TAKEN_SIGNALS; index++) {
         sigaction(taken_signals[index], &previous[index], NULL);
     }
-}
-
-static char **argument_list(const char *executable, const cJSON *arguments) {
-    char **list = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(arguments) + 2, sizeof *list);
-    size_t index = 0;
-    if (list != NULL) {
-        list[index++] = (char *)executable;
-    }
-    for (const cJSON *argument = list == NULL || arguments == NULL ? NULL : arguments->child; argument != NULL;
-         argument = argument->next) {
-        list[index++] = argument->valuestring;
-    }
-    return list;
-}
-
-static void free_environment_list(char **list) {
-    for (char **entry = list; entry != NULL && *entry != NULL; entry++) {
-        spisor_memory_release(*entry);
-    }
-    spisor_memory_release(list);
-}
-
-static char **environment_list(const cJSON *environment) {
-    char **list = spisor_memory_allocate_zeroed((size_t)cJSON_GetArraySize(environment) + 1, sizeof *list);
-    size_t index = 0;
-    for (const cJSON *entry = list == NULL ? NULL : environment->child; entry != NULL; entry = entry->next) {
-        if (!cJSON_IsString(entry)) {
-            continue;
-        }
-        char *line = spisor_memory_allocate(strlen(entry->string) + strlen(entry->valuestring) + 2);
-        if (line == NULL) {
-            free_environment_list(list);
-            return NULL;
-        }
-        strcpy(line, entry->string);
-        strcat(line, "=");
-        strcat(line, entry->valuestring);
-        list[index++] = line;
-    }
-    return list;
 }
 
 static int exit_code_of(int status) {
@@ -207,11 +168,11 @@ static int spawn(pid_t *child, const char *executable, char **list, char **varia
 int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *environment,
                    const cli_stream *input, const cli_child_watch *watch, int *exit_code, cJSON **refusal) {
     *refusal = NULL;
-    char **list = argument_list(executable, arguments);
-    char **variables = environment == NULL ? NULL : environment_list(environment);
+    char **list = spisor_argument_vector(executable, arguments);
+    char **variables = environment == NULL ? NULL : spisor_environment_vector(environment);
     if (list == NULL || (environment != NULL && variables == NULL)) {
         spisor_memory_release(list);
-        free_environment_list(variables);
+        spisor_free_environment_vector(variables);
         return 0;
     }
     struct sigaction previous[TAKEN_SIGNALS];
@@ -221,7 +182,7 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
     pid_t child = 0;
     int error = spawn(&child, executable, list, variables, input);
     spisor_memory_release(list);
-    free_environment_list(variables);
+    spisor_free_environment_vector(variables);
     int ran = error == 0;
     if (error != 0) {
         *refusal = cli_start_refusal(executable, strerror(error));
@@ -241,7 +202,7 @@ int cli_run_child(const char *executable, const cJSON *arguments, const cJSON *e
 
 cJSON *cli_replace_process(const char *executable, const cJSON *arguments, const cli_child_watch *watch) {
     (void)watch;
-    char **list = argument_list(executable, arguments);
+    char **list = spisor_argument_vector(executable, arguments);
     if (list == NULL) {
         return NULL;
     }
