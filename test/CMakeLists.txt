@@ -125,6 +125,13 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio")
             "-DGENERATOR=${CMAKE_GENERATOR}" -DOUTSIDE=${CMAKE_CURRENT_BINARY_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/header_tracking/header_tracking_test.cmake)
 endif()
+add_test(NAME terminal_pages_text_is_what_its_header_says
+    COMMAND ${CMAKE_COMMAND} -DDESCRIBE=$<TARGET_FILE:weivel-describe>
+        -DTEXT=${PROJECT_SOURCE_DIR}/include/terminal/pages.contracts
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/terminal-pages.contracts
+        "-DHEADERS=${PROJECT_SOURCE_DIR}/include/spisor/status.h;${PROJECT_SOURCE_DIR}/include/terminal/pages.h"
+        "-DOPTIONS=--contract;terminal.pages.0;--definition;terminal_pages;--answered-by;terminal_pages_table;--status;spisor_status;--refusal;spisor_refusal"
+        -P ${PROJECT_SOURCE_DIR}/cmake/contract_text_check.cmake)
 
 set(spisor_layouts_prefix "^(spisor|runtime)_")
 add_executable(layouts layouts/layouts.c)
