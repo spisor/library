@@ -1459,7 +1459,9 @@ cannot load, so no plugin in that language starts until then.
 A plugin moves by itself, by `updates.check` and the next start, only while the catalog lists every host and library of
 the set at the version it holds. Once it lists a newer one, its plugins are written for that, so the check fetches
 nothing, says so, and `spisor-host update` switches the whole set: it installs from the recorded sources as `install`
-does, then runs `updates.run`. A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
+does, then runs `updates.run`. A recorded folder that was deleted since still counts by what it listed last, or the
+update would go back to the release recorded before it: `update` says so as a note, and an `install` from it is refused.
+A plugin the settings pin (`plugins.<id>.pin`) runs at that version while it is
 installed, whichever spisor-host installed it, and an install takes it into the set; a pin that is neither listed nor
 installed means no switch, and the report names the pin.
 
