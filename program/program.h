@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "program/environment.h"
 #include "runtime/changes.h"
 
 /**
@@ -60,6 +61,12 @@ const char *spisor_program_folder(const spisor_program *program);
  */
 const cJSON *spisor_program_environment(const spisor_program *program);
 
+/** The folder of the installs' records, where `entries/<id>` is for what an entry keeps; the program's own. */
+const char *spisor_program_state(const spisor_program *program);
+
+/** The folder of the installed versions, whose files "program/cache_files.h" names; the program's own. */
+const char *spisor_program_cache(const spisor_program *program);
+
 /**
  * Writes text as a line to standard error, with whatever could command a terminal made visible, and keeps it. Any
  * thread may call it.
@@ -90,11 +97,23 @@ int spisor_program_register(spisor_program *program, const spisor_program_regist
                             cJSON **refusal);
 
 /**
- * spisor_program_register when the last install did not come to it, and nothing otherwise; 1 also when that was refused
- * but this version is registered, which is said, since the program can go on.
+ * spisor_program_register when the last install did not come to it, and nothing otherwise. It says which files of the
+ * entry it left as the user had changed them. 1 also when it was refused but this version is registered, which is said
+ * too, since the program can go on.
  */
 int spisor_program_finish_registration(spisor_program *program, const spisor_program_registration *registration,
                                        cJSON **refusal);
+
+/**
+ * Answers the install that started the program with refusal, NULL for memory that ran out, so that the install tells
+ * the user its message and fix; a fix naming spisor-host then names an installed one by its path. Nothing for another
+ * start or once the install has its answer, as after a refusal of the frame. refusal stays the caller's to print.
+ */
+void spisor_program_refuse(spisor_program *program, cJSON *refusal);
+
+/** spisor_program_home over the program's environment, with whose refusal an install is answered. */
+char *spisor_program_find_home(spisor_program *program, const spisor_program_home_place *places, size_t count,
+                               cJSON **refusal);
 
 /**
  * Answers the install that the application is not there, which counts as done until the next install; 0 with *refusal
