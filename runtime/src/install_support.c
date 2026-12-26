@@ -41,6 +41,15 @@ int runtime_install_add_text(cJSON *array, const char *text) {
     return 1;
 }
 
+cJSON *runtime_install_texts_with(const cJSON *list, const char *single) {
+    cJSON *texts = list == NULL ? cJSON_CreateArray() : cJSON_Duplicate(list, 1);
+    if (texts != NULL && single != NULL && !runtime_install_add_text(texts, single)) {
+        cJSON_Delete(texts);
+        return NULL;
+    }
+    return texts;
+}
+
 int runtime_install_holds(const cJSON *array, const char *text) {
     for (const cJSON *entry = array == NULL ? NULL : array->child; entry != NULL; entry = entry->next) {
         if (cJSON_IsString(entry) && strcmp(entry->valuestring, text) == 0) {

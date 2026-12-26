@@ -664,6 +664,7 @@ static void print_changes_layouts(void) {
     FIELD(runtime_changes_settle_argument, root);
     FIELD(runtime_changes_settle_argument, changes);
     FIELD(runtime_changes_settle_argument, change_count);
+    FIELD(runtime_changes_settle_argument, cache);
     SIZE(runtime_changes_settle_argument);
     FIELD(runtime_change_left, path);
     FIELD(runtime_change_left, reason);

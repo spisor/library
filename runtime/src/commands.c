@@ -279,9 +279,13 @@ static char *shim_text(const char *target, const cJSON *arguments) {
     return content;
 }
 
-static cJSON *shim_change(const char *path, size_t index, const char *target, const cJSON *arguments) {
+static cJSON *shim_change(const char *path, size_t index, const runtime_command_request *request) {
+    const char *target = request->target;
+    const cJSON *arguments = request->arguments;
     cJSON *change = path == NULL ? NULL : change_of("file", "path", path);
-    char *launcher = index == 0 ? launcher_path() : NULL;
+    char *launcher = index != 0                  ? NULL
+                     : request->launcher != NULL ? spisor_copy_text(request->launcher)
+                                                 : launcher_path();
     char *content = index == 0 ? NULL : shim_text(target, arguments);
     int complete = change != NULL &&
                    (index == 0 ? launcher != NULL && cJSON_AddStringToObject(change, "source", launcher) != NULL
@@ -342,7 +346,9 @@ static char *shim_content(const char *target, const cJSON *arguments) {
     return content;
 }
 
-static cJSON *shim_change(const char *path, size_t index, const char *target, const cJSON *arguments) {
+static cJSON *shim_change(const char *path, size_t index, const runtime_command_request *request) {
+    const char *target = request->target;
+    const cJSON *arguments = request->arguments;
     (void)index;
     cJSON *change = path == NULL ? NULL : change_of("file", "path", path);
     char *content = shim_content(target, arguments);
@@ -846,12 +852,10 @@ static cJSON *path_entry_change(const command_call *call, const char *home, cons
 }
 
 static int write_shim(command_call *call, const char *name) {
-    const char *target = call->request->target;
-    const cJSON *arguments = call->request->arguments;
     int written = 1;
     for (size_t index = 0; index < SHIM_FILE_COUNT && written; index++) {
         char *path = shim_file(call->shims, name, index);
-        written = apply_change(call, shim_change(path, index, target, arguments));
+        written = apply_change(call, shim_change(path, index, call->request));
         spisor_memory_release(path);
     }
     return written;

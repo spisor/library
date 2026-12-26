@@ -191,7 +191,7 @@ target_compile_definitions(runtime_catalog_refresh_test_hooks PRIVATE SPISOR_CAT
 spisor_strict_warnings(runtime_catalog_refresh_test_hooks)
 set_target_properties(runtime_catalog_refresh_test_hooks PROPERTIES SPISOR_TEST_ONLY TRUE)
 
-set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/boot_hint.c
+set(runtime_cache_sources src/active_set.c src/active_set_shape.c src/unfinished.c src/boot_hint.c
     src/boot_restore.c src/boot_stub.c src/cache.c src/cache_damaged.c
     src/cache_folders.c src/cache_install.c src/cache_installed.c src/cache_locate.c src/cache_marker.c
     src/cache_deploy.c src/cache_definition.c src/cache_place.c src/cache_plan.c src/cache_references.c
@@ -237,6 +237,7 @@ spisor_strict_warnings(runtime_processes)
 
 set(runtime_hosts_sources src/application_home.c src/application_provenance.c src/followed_entry.c
     src/hosts_register.c src/hosts_remove.c src/lists.c src/loader_installed.c src/native_host.c
+    src/overtaken_commands.c
     src/loader_definition.c src/loader_standard.c src/loader_application_facts.c src/entry_template.c src/on_path.c
     src/lists_definition.c)
 add_library(runtime_hosts OBJECT ${runtime_hosts_sources})
@@ -271,7 +272,7 @@ spisor_strict_warnings(runtime_ui)
 set(runtime_install_sources src/boot_place.c src/install_application.c src/install_applications.c
     src/install_definition.c src/install_ecosystem.c src/install_entries.c src/install_gate.c src/interface_choice.c src/library_form.c src/install_hosts.c src/install_commands.c src/install_loaders.c src/install_items.c src/install_methods.c src/install_plugins.c
     src/install_draft.c src/install_finish.c src/install_in_use.c src/install_native_hosts.c src/install_references.c
-    src/install_required.c
+    src/install_required.c src/install_register_native.c src/host_plugins.c src/hosts_native.c
     src/install_register_loader.c src/install_report.c src/install_runtime.c src/install_settings.c src/install_support.c
     src/action_cancel.c src/process_run.c src/utf8_text.c src/boot_definition.c src/updates_definition.c src/updates_run.c)
 if(NOT WIN32)
