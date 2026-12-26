@@ -1488,8 +1488,9 @@ includes nothing but the headers in `program/` named here and the public ones of
   a program needs, so it never asks `places` where things lie.
 - `spisor_program_register` calls `register_host` and `settle` with those folders and its version, and answers the
   install. `spisor_program_finish_registration` is for every other start: it does the same when this version is not
-  registered or its entry is still to be written, says which files it left as the user had changed them, and goes on with
-  a word about it, at every start, when that is refused again but this version is registered. `register_host` notes in the set in use that the entry is still to be written, and
+  registered or its entry is still to be written, says which command names another program holds and which files it left as
+  the user had changed them, and goes on with a word about it, at every start, when that is refused again but this version
+  is registered. `register_host` notes in the set in use that the entry is still to be written, and
   only `settle` takes that out, so a start with nothing to do reads two files and takes no lock. The entry itself is not
   compared at a start: one that changes without a new version cannot be released, since the check `released-numbers`
   refuses a program that changed and kept its number, and a new version registers anew.
