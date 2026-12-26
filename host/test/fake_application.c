@@ -205,7 +205,7 @@ static int answer_registration(const char *result) {
  * exits at once. As the program of a native host asked to register it says that its application is missing.
  */
 static int run(int count, char **arguments) {
-    if (count == 4 && strcmp(arguments[1], "register") == 0) {
+    if (count >= 4 && strcmp(arguments[1], "register") == 0) {
         return answer_registration(arguments[3]);
     }
     const char *tag = count > 1 ? arguments[1] : "";

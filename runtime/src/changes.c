@@ -1012,22 +1012,31 @@ static int remove_set_aside(const cJSON *own) {
     return !is_file || spisor_remove_set_aside(path->valuestring) >= 0;
 }
 
-/** Whether own is a file a link stands in the place of, in a call that names it instead of changing anything there. */
-static int is_left_to_a_link(const apply_session *session, const cJSON *own, int *out_of_memory) {
-    return session->journal != NULL && runtime_json_text(own, "digest") != NULL &&
-           spisor_is_link(runtime_entry_place(own), out_of_memory);
+/**
+ * Leaves a link the user put in the place of own's file, which a settle names and any other call refuses.
+ *
+ * @implNote Before anything is prepared, since giving back a file read through the link would replace the link.
+ */
+static void leave_link(apply_session *session, const cJSON *own) {
+    char reason[1024];
+    if (session->journal != NULL && session->journal->names_links) {
+        conclude_held_already(session, own);
+        return;
+    }
+    snprintf(reason, sizeof reason, "a link now stands where the host's file was; it was left unchanged: %s",
+             runtime_entry_place(own));
+    conclude(session, RUNTIME_CHANGES_REFUSED, reason);
 }
 
 /** Answers a change the host already holds, rewriting its file first when it asks for other content. */
 static void apply_held_already(apply_session *session, cJSON *own) {
     int out_of_memory = !remove_set_aside(own);
-    if (!out_of_memory && is_left_to_a_link(session, own, &out_of_memory)) {
-        conclude_held_already(session, own);
-        return;
-    }
     int is_new_content = !out_of_memory && runtime_change_asks_new_content(own, session->change, &out_of_memory);
+    int is_linked = is_new_content && !out_of_memory && spisor_is_link(runtime_entry_place(own), &out_of_memory);
     if (out_of_memory) {
         conclude(session, RUNTIME_CHANGES_OUT_OF_MEMORY, "memory ran out");
+    } else if (is_linked) {
+        leave_link(session, own);
     } else if (is_new_content) {
         rewrite_own_file(session, own);
     } else {

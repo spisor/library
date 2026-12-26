@@ -72,6 +72,8 @@ static inline spisor_status hosts_register_call(const runtime_hosts_definition *
     argument.commands = hosts_commands_of(read, cJSON_GetObjectItemCaseSensitive(identity, "commands"),
                                           &argument.command_count);
     argument.environment = install_environment_of(&read->held, request, &argument.environment_count);
+    argument.portable = runtime_json_text(request, "handedPortable");
+    argument.cache = runtime_json_text(request, "handedCache");
     status = hosts->register_host(hosts->context, &argument, &answer, refusal);
     cJSON_Delete(record);
     if (status == SPISOR_OK) {

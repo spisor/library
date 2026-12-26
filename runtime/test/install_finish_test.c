@@ -3,10 +3,14 @@
 
 #include "active_set.h"
 #include "changes_call.h"
+#include "hosts.h"
 #include "hosts_call.h"
 #include "install_ecosystem.h"
 #include "install_finish.h"
+#include "install_references.h"
 #include "install_report.h"
+#include "install_runtime.h"
+#include "install_settings.h"
 #include "text_copy.h"
 #include "unfinished.h"
 
@@ -17,7 +21,7 @@
 /**
  * @file
  * Who finishes an install that was stopped after its switch, and that two who do so at once leave both results. The
- * native hosts are loaders for invented editors, and their program is this test itself, asked as `register`.
+ * native hosts are loaders for invented editors, and their program hands `register` on to this test itself.
  */
 
 #define QUILL "quill-loader"
@@ -26,6 +30,10 @@
 #define NOTES "quill-notes"
 #define CLOSING "close every Quill window"
 #define STARTS "starts.log"
+#define HOOK "hook.txt"
+#define UNFOLDERED "{\"refused\": {\"message\": \"no folders were handed over\", \"fix\": \"hand them over\"}}"
+#define OLDER_NODE "20.0.0"
+#define NEWER_NODE "22.0.0"
 #define SAYS "FIXTURE_SAYS"
 #if defined(_WIN32)
 #define EXECUTABLE_ENDING ".exe"
@@ -43,6 +51,7 @@ static cJSON *full_environment(const install_base *base) {
     cJSON_AddStringToObject(environment, "SPISOR_STATE", base->state);
     cJSON_AddStringToObject(environment, "SPISOR_CACHE", base->cache);
     cJSON_AddStringToObject(environment, "LOCALAPPDATA", base->user);
+    cJSON_AddStringToObject(environment, "PROBE_PROGRAM", own_program);
 #if defined(_WIN32)
     cJSON_AddStringToObject(environment, "SystemRoot", getenv("SystemRoot"));
 #endif
@@ -54,7 +63,9 @@ static catalog_answer register_itself(const install_base *base, const char *id, 
     cJSON *request = cJSON_CreateObject();
     char *home = runtime_joined(base->user, id);
     cJSON_AddItemToObject(request, "places", places_of(base));
-    cJSON_AddItemToObject(request, "environment", full_environment(base));
+    cJSON_AddItemToObject(request, "environment", environment_of(base));
+    cJSON_AddStringToObject(request, "handedPortable", base->portable);
+    cJSON_AddStringToObject(request, "handedCache", base->cache);
     cJSON *identity = cJSON_AddObjectToObject(request, "identity");
     cJSON_AddStringToObject(identity, "id", id);
     cJSON_AddStringToObject(identity, "kind", "host");
@@ -73,19 +84,37 @@ static catalog_answer register_itself(const install_base *base, const char *id, 
     return hosts_call(HOSTS_REGISTER, request);
 }
 
-static spisor_status write_own_entry(const install_base *base, const char *id) {
+/** The entry of a native host: a folder of its own with one file that names the version it is of. */
+static cJSON *own_entry(const char *root, const char *version) {
+    char content[256];
+    char *hook = runtime_joined(root, HOOK);
+    cJSON *entry = cJSON_CreateArray();
+    cJSON *folder = cJSON_CreateObject();
+    cJSON *file = cJSON_CreateObject();
+    snprintf(content, sizeof content, "entry of %s", version);
+    cJSON_AddStringToObject(folder, "kind", "directory");
+    cJSON_AddStringToObject(folder, "path", root);
+    cJSON_AddStringToObject(file, "kind", "file");
+    cJSON_AddStringToObject(file, "path", hook);
+    cJSON_AddStringToObject(file, "content", content);
+    cJSON_AddItemToArray(entry, folder);
+    cJSON_AddItemToArray(entry, file);
+    spisor_memory_release(hook);
+    return entry;
+}
+
+static changes_result settle_own_entry(const install_base *base, const char *id, const char *version) {
     char root[2048];
     snprintf(root, sizeof root, "%s/entries/%s", base->state, id);
-    cJSON *entry = cJSON_CreateArray();
-    cJSON *change = cJSON_CreateObject();
-    cJSON_AddStringToObject(change, "kind", "directory");
-    cJSON_AddStringToObject(change, "path", root);
     CHECK(spisor_make_directories(base->state) == SPISOR_OK);
     char *entries = runtime_joined(base->state, "entries");
     CHECK(spisor_make_directories(entries) == SPISOR_OK);
     spisor_memory_release(entries);
-    cJSON_AddItemToArray(entry, change);
-    changes_result settled = changes_settle_in_call(base->state, base->cache, id, root, entry);
+    return changes_settle_in_call(base->state, base->cache, id, version, root, own_entry(root, version));
+}
+
+static spisor_status write_own_entry(const install_base *base, const char *id, const char *version) {
+    changes_result settled = settle_own_entry(base, id, version);
     cJSON_Delete(settled.tree);
     return settled.status;
 }
@@ -99,43 +128,95 @@ static void write_answer(const char *result, const char *text) {
     write_file(result, text);
 }
 
-/** The program of a native host: `<cache>/bundles/<id>/<version>/<platform>/<id> register --result <file>`. */
-static int answer_as_program(int count, char **arguments) {
+/** What the flag name of the call holds, a copy freed; NULL when it was not handed over. */
+static char *handed(int count, char **arguments, const char *name) {
+    for (int index = 2; index + 1 < count; index += 2) {
+        if (strcmp(arguments[index], name) == 0) {
+            return spisor_copy_text(arguments[index + 1]);
+        }
+    }
+    return NULL;
+}
+
+static void start_program_base(install_base *base, int count, char **arguments) {
+    memset(base, 0, sizeof *base);
+    base->portable = handed(count, arguments, "--portable");
+    base->state = handed(count, arguments, "--state");
+    base->cache = handed(count, arguments, "--cache");
+    base->user = variable("HOME");
+    base->path = variable("PATH");
+    base->entries = variable("SPISOR_PATH_ENTRIES");
+}
+
+static void release_program_base(install_base *base) {
+    spisor_memory_release(base->entries);
+    spisor_memory_release(base->path);
+    spisor_memory_release(base->user);
+    spisor_memory_release(base->cache);
+    spisor_memory_release(base->state);
+    spisor_memory_release(base->portable);
+}
+
+static void note_start(const install_base *base) {
+    char *log = runtime_joined(base->user, STARTS);
+    CHECK(spisor_append_file(log, (const uint8_t *)"start\n", 6) == SPISOR_OK);
+    spisor_memory_release(log);
+}
+
+/** Registers the host this program lies in the bundle of and writes the answer to result; its exit code. */
+static int register_bundle(const install_base *base, const char *program, const char *result) {
     char id[128] = "";
     char version[128] = "";
-    install_base base;
-    memset(&base, 0, sizeof base);
-    base.portable = variable("SPISOR_HOME");
-    base.state = variable("SPISOR_STATE");
-    base.cache = variable("SPISOR_CACHE");
-    base.user = variable("HOME");
-    base.path = variable("PATH");
-    base.entries = variable("SPISOR_PATH_ENTRIES");
-    const char *says = getenv(SAYS);
-    const char *bundle = strstr(arguments[0], "bundles");
-    CHECK(count == 4 && strcmp(arguments[2], "--result") == 0 && bundle != NULL);
+    const char *bundle = strstr(program, "bundles");
     CHECK(bundle != NULL && sscanf(bundle, "bundles%*[/\\]%127[^/\\]%*[/\\]%127[^/\\]", id, version) == 2);
-    char *log = runtime_joined(base.user, STARTS);
-    CHECK(spisor_append_file(log, (const uint8_t *)"start\n", 6) == SPISOR_OK);
-    if (says != NULL && strcmp(says, "nothing") == 0) {
+    catalog_answer registered = register_itself(base, id, version);
+    int is_whole = registered.status == SPISOR_OK && write_own_entry(base, id, version) == SPISOR_OK;
+    char *home = runtime_joined(base->user, id);
+    cJSON_DeleteItemFromObjectCaseSensitive(registered.tree, "provenance");
+    cJSON_AddStringToObject(registered.tree, "home", home);
+    char *text = cJSON_PrintUnformatted(registered.tree);
+    write_answer(result, text);
+    cJSON_free(text);
+    spisor_memory_release(home);
+    cJSON_Delete(registered.tree);
+    return !is_whole;
+}
+
+static int answer_with(const install_base *base, const char *program, const char *result) {
+    const char *says = getenv(SAYS);
+    if (base->portable == NULL || base->state == NULL || base->cache == NULL) {
+        write_answer(result, UNFOLDERED);
+        return 1;
+    }
+    note_start(base);
+    if (says == NULL) {
+        return register_bundle(base, program, result);
+    }
+    if (strcmp(says, "nothing") == 0) {
         return 0;
     }
-    if (says != NULL && strcmp(says, "crash") == 0) {
+    if (strcmp(says, "crash") == 0) {
         fputs("the ink ran out", stderr);
         return 9;
     }
-    if (says != NULL) {
-        write_answer(arguments[3], says);
-        return strstr(says, "refused") != NULL;
-    }
-    catalog_answer registered = register_itself(&base, id, version);
-    int is_whole = registered.status == SPISOR_OK && write_own_entry(&base, id) == SPISOR_OK;
-    cJSON_DeleteItemFromObjectCaseSensitive(registered.tree, "provenance");
-    char *home = runtime_joined(base.user, id);
-    cJSON_AddStringToObject(registered.tree, "home", home);
-    char *text = cJSON_PrintUnformatted(registered.tree);
-    write_answer(arguments[3], text);
-    return !is_whole;
+    write_answer(result, says);
+    return strstr(says, "refused") != NULL;
+}
+
+/**
+ * The program of a native host: `<cache>/bundles/<id>/<version>/<platform>/<id> register --result <file> --portable
+ * <folder> --state <folder> --cache <folder>`, handed on with its path as --program. It goes by those folders alone.
+ */
+static int answer_as_program(int count, char **arguments) {
+    install_base base;
+    char *result = handed(count, arguments, "--result");
+    char *program = handed(count, arguments, "--program");
+    start_program_base(&base, count, arguments);
+    int code = result == NULL || program == NULL ? 64 : answer_with(&base, program, result);
+    release_program_base(&base);
+    spisor_memory_release(program);
+    spisor_memory_release(result);
+    return code;
 }
 
 static int starts_of(const install_base *base) {
@@ -169,10 +250,10 @@ static void list_world(install_base *base, const char *version) {
     list_language_host(base, "fixture-one", "native", version, "{\"entry\": \"program\", \"runtime\": \"native\"}");
     list_plugin(base, DOOR, version, "fixture-one");
     list_plugin(base, NOTES, version, "fixture-one");
-    list_native_program(base, QUILL, version, "Quill", own_program,
+    list_native_program(base, QUILL, version, "Quill", REGISTER_PROBE_PATH,
                         "\"commands\": [\"quill\"], \"frontDoor\": \"" DOOR "\", \"requires\": [\"" NOTES "\"], "
                         "\"libraries\": [\"runtime\"], \"closing\": \"" CLOSING "\", \"servesInside\": true");
-    list_native_program(base, NIB, version, "Nib", own_program, "\"commands\": [\"nib\"]");
+    list_native_program(base, NIB, version, "Nib", REGISTER_PROBE_PATH, "\"commands\": [\"nib\"]");
     write_catalog(base);
 }
 
@@ -215,11 +296,9 @@ static cJSON *registration_of(const install_base *base, const char *id) {
     return json_in(base->state, rest);
 }
 
-static void forget_registration(const install_base *base, const char *id) {
-    char rest[256];
-    snprintf(rest, sizeof rest, "hosts/%s.json", id);
-    char *path = runtime_joined(base->state, rest);
-    CHECK(remove(path) == 0);
+static void remove_from(const char *folder, const char *rest) {
+    char *path = runtime_joined(folder, rest);
+    CHECK(runtime_remove_tree(path) == SPISOR_OK);
     spisor_memory_release(path);
 }
 
@@ -259,26 +338,17 @@ static void start_world(install_base *base, const char *label) {
 }
 
 /**
- * An install of Quill, and of Nib too with both, stopped right after its switch: the set keeps every part of it, and
- * neither spisor-host nor a native host is registered.
+ * Has the install of Quill, and of Nib too with both, stand as if it had been stopped right after its switch: the set
+ * keeps every part of it, and neither spisor-host nor a native host is registered or has an entry.
  */
-static void start_stopped(install_base *base, const char *label, int both, const char *approved) {
-    start_world(base, label);
-    cJSON *report = install_hosts(base, both ? "[\"" QUILL "\", \"" NIB "\"]" : "[\"" QUILL "\"]", NULL,
-                                  full_environment(base));
-    expect_json(value_at(report, "unavailable"), "[]", "the install that is stopped");
-    cJSON_Delete(report);
-    char *command = runtime_joined(base->user, STARTS);
-    CHECK(remove(command) == 0);
-    spisor_memory_release(command);
-    cJSON *places = places_of(base);
-    cJSON *refusal = NULL;
-    forget_registration(base, "spisor-host");
-    forget_registration(base, QUILL);
-    if (both) {
-        forget_registration(base, NIB);
-    }
+static void stop_after_the_switch(const install_base *base, int both, const char *approved) {
+    remove_from(base->user, STARTS);
+    remove_from(base->state, "hosts/spisor-host.json");
+    remove_from(base->state, "hosts/" QUILL ".json");
+    remove_from(base->state, "hosts/" NIB ".json");
+    remove_from(base->state, "entries");
     cJSON *set = recorded_set(base->cache);
+    cJSON_DeleteItemFromObjectCaseSensitive(set, "unfinished");
     cJSON *unfinished = cJSON_AddObjectToObject(set, "unfinished");
     cJSON_AddItemToObject(unfinished, "sources", local_sources(base));
     cJSON_AddItemToObject(unfinished, "enable", parsed("[\"" NOTES "\"]"));
@@ -292,8 +362,15 @@ static void start_stopped(install_base *base, const char *label, int both, const
     }
     write_recorded_set(base->cache, set);
     cJSON_Delete(set);
-    cJSON_Delete(refusal);
-    cJSON_Delete(places);
+}
+
+static void start_stopped(install_base *base, const char *label, int both, const char *approved) {
+    start_world(base, label);
+    cJSON *report = install_hosts(base, both ? "[\"" QUILL "\", \"" NIB "\"]" : "[\"" QUILL "\"]", NULL,
+                                  full_environment(base));
+    expect_json(value_at(report, "unavailable"), "[]", "the install that is stopped");
+    cJSON_Delete(report);
+    stop_after_the_switch(base, both, approved);
 }
 
 /** Who finishes. */
@@ -341,10 +418,17 @@ static void do_unfinished(finish_steps *steps) {
     CHECK(!steps->finished.is_refused);
 }
 
+/** do_unfinished for one whose versions an update replaced meanwhile, which may be refused. */
+static void do_overtaken(finish_steps *steps) {
+    CHECK(runtime_finish_steps(&steps->run, value_at(steps->run.draft, "unfinished"),
+                               steps->who == A_COMMAND ? RUNTIME_FINISH_EVERYTHING : RUNTIME_FINISH_SHARED_STEPS,
+                               &steps->finished));
+}
+
 static void write_finished(finish_steps *steps) {
     cJSON *refusal = NULL;
     if (steps->who == THE_HOST_ITSELF) {
-        CHECK(write_own_entry(steps->base, QUILL) == SPISOR_OK);
+        CHECK(write_own_entry(steps->base, QUILL, "1.0.0") == SPISOR_OK);
     } else {
         CHECK(runtime_settle_done(&steps->run, steps->finished.done, &refusal));
     }
@@ -387,30 +471,34 @@ static void expect_both_results(const install_base *base, finisher first, finish
     CHECK(first == A_COMMAND || second == A_COMMAND || starts_of(base) == 0);
 }
 
+static void two_finish_at_once(const install_base *base, finisher first, finisher second, int is_done) {
+    char label[128];
+    finish_steps held;
+    snprintf(label, sizeof label, "%s held %s, meanwhile %s", FINISHER_NAMES[first],
+             is_done ? "before it writes" : "after it read", FINISHER_NAMES[second]);
+    stop_after_the_switch(base, 0, NULL);
+    read_unfinished(&held, first, base);
+    if (is_done) {
+        do_unfinished(&held);
+    }
+    finish_whole(second, base);
+    if (!is_done) {
+        do_unfinished(&held);
+    }
+    write_finished(&held);
+    expect_both_results(base, first, second, label);
+}
+
 static void two_who_finish_at_once_leave_both_results(void) {
+    install_base base;
+    start_stopped(&base, "pairs", 0, NULL);
     for (int first = 0; first < FINISHERS; first++) {
         for (int second = 0; second < FINISHERS; second++) {
-            for (int is_done = 0; is_done < 2; is_done++) {
-                char label[128];
-                install_base base;
-                finish_steps held;
-                snprintf(label, sizeof label, "%s held %s, meanwhile %s", FINISHER_NAMES[first],
-                         is_done ? "before it writes" : "after it read", FINISHER_NAMES[second]);
-                start_stopped(&base, "pair", 0, NULL);
-                read_unfinished(&held, (finisher)first, &base);
-                if (is_done) {
-                    do_unfinished(&held);
-                }
-                finish_whole((finisher)second, &base);
-                if (!is_done) {
-                    do_unfinished(&held);
-                }
-                write_finished(&held);
-                expect_both_results(&base, (finisher)first, (finisher)second, label);
-                finish_install_base(&base);
-            }
+            two_finish_at_once(&base, (finisher)first, (finisher)second, 0);
+            two_finish_at_once(&base, (finisher)first, (finisher)second, 1);
         }
     }
+    finish_install_base(&base);
 }
 
 static void an_install_has_a_native_host_register_itself(void) {
@@ -482,7 +570,7 @@ static void a_name_given_up_before_the_stop_is_taken_without_asking_again(void) 
     spisor_memory_release(shims);
     place_command(&base, "quill");
     catalog_answer nib = register_itself(&base, NIB, "1.0.0");
-    CHECK(nib.status == SPISOR_OK && write_own_entry(&base, NIB) == SPISOR_OK);
+    CHECK(nib.status == SPISOR_OK && write_own_entry(&base, NIB, "1.0.0") == SPISOR_OK);
     cJSON_Delete(nib.tree);
     expect_unfinished(&base, "sources enable ownHost applications nativeHosts approvedCommands", "Nib went first");
     finish_whole(THE_HOST_ITSELF, &base);
@@ -587,25 +675,274 @@ static void a_version_that_is_not_in_use_is_told_to_start_again(void) {
     finish_install_base(&base);
 }
 
-/** A finisher that was held while another install took its set's place did its work for the versions before. */
-static void what_was_done_for_the_set_before_is_done_again_for_this_one(void) {
+/** An install of the next version of everything, whole. */
+static void update_meanwhile(install_base *base) {
+    list_world(base, "1.1.0");
+    cJSON *report = install_hosts(base, NULL, NULL, full_environment(base));
+    expect_json(value_at(report, "unavailable"), "[]", "the update meanwhile");
+    cJSON_Delete(report);
+    expect_unfinished(base, "", "the update meanwhile is whole");
+}
+
+static void expect_entry(const install_base *base, const char *expected, const char *label) {
+    char *text = text_in(base->state, "entries/" QUILL "/" HOOK);
+    check_text(text, expected, label);
+    spisor_memory_release(text);
+}
+
+/** A condition that is met as often as `left` says, as an update comes in before the write after. */
+static int is_met_a_few_times(const void *context, cJSON **refusal) {
+    int *left = *(int *const *)context;
+    if (*left > 0) {
+        (*left)--;
+        return 1;
+    }
+    *refusal = runtime_refusal("an update came in", "start it again");
+    return 0;
+}
+
+/** Asks for a registration at 1.1.0 with a command, an update coming in after `writes` of its writes. */
+static cJSON *register_until(const install_base *base, int writes, cJSON **refusal) {
+    int left = writes;
+    int *counted = &left;
+    runtime_lock_condition condition = {is_met_a_few_times, &counted};
+    char *home = runtime_joined(base->user, QUILL);
+    char *program = runtime_joined(base->user, "a-program");
+    cJSON *environment = environment_of(base);
+    cJSON *identity = parsed("{\"id\": \"" QUILL "\", \"version\": \"1.1.0\", \"requiresCommand\": false, "
+                             "\"commands\": [{\"name\": \"quill-new\", \"arguments\": []}]}");
+    cJSON_AddStringToObject(identity, "home", home);
+    cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(identity, "commands")->child, "target", program);
+    cJSON *registration = registration_of(base, QUILL);
+    runtime_hosts_registration_request request = {
+        .state = base->state,
+        .identity = identity,
+        .provenance = cJSON_GetObjectItemCaseSensitive(registration, "provenance"),
+        .environment = environment,
+        .condition = &condition};
+    cJSON *registered = runtime_hosts_register(&request, refusal);
+    cJSON_Delete(registration);
+    cJSON_Delete(identity);
+    cJSON_Delete(environment);
+    spisor_memory_release(program);
+    spisor_memory_release(home);
+    return registered;
+}
+
+/** What was so when a registration began is asked again under the lock at each write, which then does not happen. */
+static void an_update_between_two_writes_of_a_registration_stops_the_next(void) {
+    install_base base;
+    cJSON *refusal = NULL;
+    start_world(&base, "between-writes");
+    cJSON_Delete(install_hosts(&base, "[\"" QUILL "\"]", NULL, full_environment(&base)));
+    char *before = text_in(base.state, "hosts/" QUILL ".json");
+    CHECK(register_until(&base, 0, &refusal) == NULL);
+    check_text(text_at(refusal, "fix"), "start it again", "before the registration");
+    cJSON_Delete(refusal);
+    char *after = text_in(base.state, "hosts/" QUILL ".json");
+    check_text(after, before, "the registration as it was");
+    cJSON *registered = register_until(&base, 1, &refusal);
+    check_text(text_at(cJSON_GetArrayItem(value_at(registered, "refusedCommands"), 0), "fix"), "start it again",
+               "before its command");
+    expect_json(value_at(registered, "commands"), "[]", "no command");
+    cJSON_Delete(registered);
+    int none = 0;
+    int *counted = &none;
+    runtime_lock_condition never = {is_met_a_few_times, &counted};
+    char *references = text_in(base.state, "bundles/" QUILL ".json");
+    cJSON *versions = parsed("{\"" QUILL "\": \"0.9.0\"}");
+    CHECK(!runtime_install_reference_versions(base.state, QUILL, versions, &never, &refusal) && refusal != NULL);
+    char *references_after = text_in(base.state, "bundles/" QUILL ".json");
+    check_text(references_after, references, "the references as they were");
+    spisor_memory_release(references_after);
+    cJSON_Delete(versions);
+    spisor_memory_release(references);
+    cJSON_Delete(refusal);
+    spisor_memory_release(after);
+    spisor_memory_release(before);
+    finish_install_base(&base);
+}
+
+/** Expects Quill as the update left it, and nothing left to be done. */
+static void expect_the_update(const install_base *base, const char *label) {
+    expect_registered_at(base, QUILL, "1.1.0", label);
+    expect_registered_at(base, "spisor-host", "1.1.0", label);
+    expect_entry(base, "entry of 1.1.0", label);
+    expect_unfinished(base, "", label);
+    cJSON *references = json_in(base->state, "bundles/" QUILL ".json");
+    expect_json(value_at(references, "run"),
+                "{\"" QUILL "\": \"1.1.0\", \"" DOOR "\": \"1.1.0\", \"" NOTES "\": \"1.1.0\"}", label);
+    cJSON_Delete(references);
+}
+
+static void a_program_an_update_overtook_leaves_the_newer_version_alone(void) {
+    install_base base;
+    start_stopped(&base, "overtaken-program", 0, NULL);
+    catalog_answer registered = register_itself(&base, QUILL, "1.0.0");
+    CHECK(registered.status == SPISOR_OK);
+    cJSON_Delete(registered.tree);
+    update_meanwhile(&base);
+    changes_result settled = settle_own_entry(&base, QUILL, "1.0.0");
+    CHECK(settled.status == SPISOR_REFUSED);
+    check_text(settled.fix, "start it again", "its entry");
+    cJSON_Delete(settled.tree);
+    expect_the_update(&base, "overtaken before its entry");
+    finish_install_base(&base);
+}
+
+/** The folders handed over are the only ones: without one, or with another install's, nothing is registered. */
+static void folders_that_are_missing_or_do_not_fit_are_refused(void) {
+    install_base base;
+    start_stopped(&base, "unfit-folders", 0, NULL);
+    char *whole = base.cache;
+    base.cache = runtime_joined(base.root, "another-cache");
+    catalog_answer refused = register_itself(&base, QUILL, "1.0.0");
+    CHECK(refused.status == SPISOR_REFUSED && strstr(text_at(refused.tree, "message"), "holds " QUILL) != NULL);
+    cJSON_Delete(refused.tree);
+    changes_result settled = settle_own_entry(&base, QUILL, "1.0.0");
+    CHECK(settled.status == SPISOR_REFUSED);
+    cJSON_Delete(settled.tree);
+    spisor_memory_release(base.cache);
+    base.cache = whole;
+    char *portable = base.portable;
+    base.portable = NULL;
+    refused = register_itself(&base, QUILL, "1.0.0");
+    CHECK(refused.status == SPISOR_MALFORMED && strstr(text_at(refused.tree, "message"), "portable") != NULL);
+    cJSON_Delete(refused.tree);
+    base.portable = portable;
+    CHECK(registration_of(&base, QUILL) == NULL);
+    finish_install_base(&base);
+}
+
+/** A Node as an install acquired it into the cache, its files standing in its version's folder. */
+static cJSON *acquired_node(const install_base *base, const char *version) {
+    char rest[256];
+    snprintf(rest, sizeof rest, "runtimes/node/%s", version);
+    write_in(base->cache, rest, "");
+    char *folder = runtime_joined(base->cache, rest);
+    CHECK(remove(folder) == 0);
+    write_in(folder, "program", version);
+    char *executable = runtime_joined(folder, "program");
+    cJSON *found = cJSON_CreateObject();
+    cJSON_AddStringToObject(found, "name", "node");
+    cJSON_AddStringToObject(found, "version", version);
+    cJSON_AddStringToObject(found, "executable", executable);
+    cJSON_AddTrueToObject(found, "fetched");
+    cJSON_AddStringToObject(found, "source", "acquired");
+    spisor_memory_release(executable);
+    spisor_memory_release(folder);
+    return found;
+}
+
+/** The order the settings of spisor-host look the catalogs up in, as text. */
+static char *sources_in_order(const install_base *base) {
+    char *home = runtime_joined(base->state, "home/spisor-host");
+    runtime_install_settings settings = {home, base->portable, base->state};
+    cJSON *refusal = NULL;
+    cJSON *values = runtime_install_settings_values(&settings, 1, 1, &refusal);
+    char *text = cJSON_PrintUnformatted(value_at(values, "catalog/sources"));
+    CHECK(refusal == NULL && text != NULL);
+    cJSON_Delete(values);
+    spisor_memory_release(home);
+    return text;
+}
+
+static void record_newer_source(const install_base *base) {
+    char *home = runtime_joined(base->state, "home/spisor-host");
+    runtime_install_settings settings = {home, base->portable, base->state};
+    cJSON *sources = parsed("[{\"kind\": \"local\", \"path\": \"/the/newer/catalog/index.json\"}]");
+    cJSON *refusal = NULL;
+    CHECK(runtime_install_record_sources(&settings, sources, &refusal));
+    cJSON_Delete(refusal);
+    cJSON_Delete(sources);
+    spisor_memory_release(home);
+}
+
+/** An update that also brought a newer Node and put another catalog first. */
+static void update_node_and_sources_meanwhile(install_base *base) {
+    update_meanwhile(base);
+    cJSON *newer = acquired_node(base, NEWER_NODE);
+    cJSON *refusal = NULL;
+    CHECK(runtime_use_javascript(base->cache, newer, &refusal));
+    record_newer_source(base);
+    cJSON_Delete(newer);
+}
+
+static void expect_newer_node(const install_base *base) {
+    cJSON *record = json_in(base->cache, "runtimes/javascript.json");
+    check_text(text_at(record, "version"), NEWER_NODE, "the Node every host runs with");
+    cJSON_Delete(record);
+    char *program = text_in(base->cache, "runtimes/node/" NEWER_NODE "/program");
+    check_text(program, NEWER_NODE, "the files of that Node");
+    spisor_memory_release(program);
+}
+
+static void add_older_node(const install_base *base) {
+    cJSON *set = recorded_set(base->cache);
+    cJSON *unfinished = cJSON_GetObjectItemCaseSensitive(set, "unfinished");
+    cJSON_AddItemToObject(unfinished, "javascript", acquired_node(base, OLDER_NODE));
+    write_recorded_set(base->cache, set);
+    cJSON_Delete(set);
+}
+
+static void a_finisher_an_update_overtook_brings_back_neither_node_nor_catalog_order(finisher who, int is_done) {
     install_base base;
     finish_steps held;
-    start_stopped(&base, "overtaken", 0, NULL);
-    read_unfinished(&held, A_COMMAND, &base);
-    do_unfinished(&held);
-    list_world(&base, "1.1.0");
-    cJSON *report = install_hosts(&base, NULL, NULL, full_environment(&base));
-    expect_json(value_at(report, "unavailable"), "[]", "the install in between");
-    cJSON_Delete(report);
-    expect_unfinished(&base, "", "the install in between is whole");
+    start_stopped(&base, "overtaken-shared", 0, NULL);
+    add_older_node(&base);
+    read_unfinished(&held, who, &base);
+    if (is_done) {
+        do_unfinished(&held);
+    }
+    update_node_and_sources_meanwhile(&base);
+    char *before = sources_in_order(&base);
+    if (!is_done) {
+        do_overtaken(&held);
+    }
     write_finished(&held);
-    expect_unfinished(&base, "ownHost nativeHosts", "done for another version");
-    int finished = 0;
-    CHECK(finish_as(&base, RUNTIME_FINISH_EVERYTHING, NULL, &finished) == NULL && finished);
-    expect_registered_at(&base, "spisor-host", "1.1.0", "spisor-host");
-    expect_registered_at(&base, QUILL, "1.1.0", "Quill");
-    expect_unfinished(&base, "", "done again");
+    char *after = sources_in_order(&base);
+    check_text(after, before, "the order of the catalogs");
+    expect_newer_node(&base);
+    expect_the_update(&base, FINISHER_NAMES[who]);
+    cJSON_free(after);
+    cJSON_free(before);
+    finish_install_base(&base);
+}
+
+/** The folders of an environment that would lead a program which goes by it to another installation. */
+static cJSON *misleading_environment(const install_base *base, int is_named) {
+    static const char *const NAMES[] = {"SPISOR_HOME", "SPISOR_STATE", "SPISOR_CACHE"};
+    cJSON *environment = full_environment(base);
+    char *elsewhere = runtime_joined(base->root, "elsewhere");
+    for (size_t index = 0; index < sizeof NAMES / sizeof NAMES[0]; index++) {
+        char *folder = runtime_joined(elsewhere, NAMES[index]);
+        cJSON_DeleteItemFromObjectCaseSensitive(environment, NAMES[index]);
+        if (is_named) {
+            cJSON_AddStringToObject(environment, NAMES[index], folder);
+        }
+        spisor_memory_release(folder);
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(environment, "LOCALAPPDATA");
+    cJSON_AddStringToObject(environment, "LOCALAPPDATA", elsewhere);
+    cJSON_DeleteItemFromObjectCaseSensitive(environment, "XDG_DATA_HOME");
+    cJSON_AddStringToObject(environment, "XDG_DATA_HOME", elsewhere);
+    spisor_memory_release(elsewhere);
+    return environment;
+}
+
+static void a_program_works_in_the_folders_of_the_install_whatever_the_environment_names(int is_named) {
+    install_base base;
+    start_world(&base, "handed-folders");
+    cJSON *report = install_hosts(&base, "[\"" QUILL "\"]", NULL, misleading_environment(&base, is_named));
+    expect_json(value_at(report, "unavailable"), "[]", "with folders of its own");
+    cJSON_Delete(report);
+    cJSON *registration = registration_of(&base, QUILL);
+    check_text(text_at(registration, "label"), "Quill", "registered where the install works");
+    cJSON_Delete(registration);
+    expect_entry(&base, "entry of 1.0.0", "its entry there too");
+    char *elsewhere = runtime_joined(base.root, "elsewhere");
+    CHECK(spisor_probe_file(elsewhere) == SPISOR_FILE_MISSING);
+    spisor_memory_release(elsewhere);
     finish_install_base(&base);
 }
 
@@ -623,7 +960,7 @@ static void a_refused_entry_leaves_the_row(void) {
     cJSON *entry = parsed("[{\"kind\": \"directory\"}]");
     char *root = runtime_joined(entries, QUILL);
     cJSON_AddStringToObject(entry->child, "path", root);
-    changes_result settled = changes_settle_in_call(base.state, base.cache, QUILL, root, entry);
+    changes_result settled = changes_settle_in_call(base.state, base.cache, QUILL, "1.0.0", root, entry);
     CHECK(settled.status == SPISOR_REFUSED);
     cJSON_Delete(settled.tree);
     expect_unfinished(&base, "sources enable ownHost applications nativeHosts", "its entry was refused");
@@ -636,7 +973,7 @@ int main(int count, char **arguments) {
     if (count > 1 && strcmp(arguments[1], "register") == 0) {
         return answer_as_program(count, arguments);
     }
-    own_program = arguments[0];
+    own_program = INSTALL_FINISH_TEST_PATH;
     an_install_has_a_native_host_register_itself();
     two_who_finish_at_once_leave_both_results();
     a_name_given_up_before_the_stop_is_taken_without_asking_again();
@@ -645,7 +982,15 @@ int main(int count, char **arguments) {
     a_missing_application_is_done_until_the_next_install();
     a_program_that_does_not_register_leaves_its_row_and_is_named_by_its_label();
     a_version_that_is_not_in_use_is_told_to_start_again();
-    what_was_done_for_the_set_before_is_done_again_for_this_one();
+    a_program_an_update_overtook_leaves_the_newer_version_alone();
+    an_update_between_two_writes_of_a_registration_stops_the_next();
+    folders_that_are_missing_or_do_not_fit_are_refused();
+    for (int is_done = 0; is_done < 2; is_done++) {
+        a_finisher_an_update_overtook_brings_back_neither_node_nor_catalog_order(A_COMMAND, is_done);
+        a_finisher_an_update_overtook_brings_back_neither_node_nor_catalog_order(A_LAYER, is_done);
+    }
+    a_program_works_in_the_folders_of_the_install_whatever_the_environment_names(0);
+    a_program_works_in_the_folders_of_the_install_whatever_the_environment_names(1);
     a_refused_entry_leaves_the_row();
     return check_summary("install_finish_test");
 }

@@ -12,6 +12,7 @@
 #include "json_members.h"
 #include "json_service.h"
 #include "native_host.h"
+#include "places.h"
 #include "process_run.h"
 #include "refusal_json.h"
 #include "registry.h"
@@ -59,14 +60,63 @@ static char *program_of(const runtime_install_run *run, const asked_host *host) 
     return program;
 }
 
-static cJSON *arguments_for(const char *result) {
+/** One folder of the install: the flag its program is handed it by, and the variable a library would look it up in. */
+typedef struct handed_folder {
+    const char *flag;
+    const char *variable;
+    const char *path;
+} handed_folder;
+
+#define HANDED_FOLDERS 3
+
+static void folders_of(const runtime_install_run *run, handed_folder folders[HANDED_FOLDERS]) {
+    folders[0] = (handed_folder){"--portable", RUNTIME_PORTABLE_VARIABLE, run->portable};
+    folders[1] = (handed_folder){"--state", RUNTIME_STATE_VARIABLE, run->state};
+    folders[2] = (handed_folder){"--cache", RUNTIME_CACHE_VARIABLE, run->cache};
+}
+
+static cJSON *arguments_for(const runtime_install_run *run, const char *result) {
+    handed_folder folders[HANDED_FOLDERS];
     cJSON *arguments = cJSON_CreateArray();
-    if (arguments == NULL || !runtime_install_add_text(arguments, "register") ||
-        !runtime_install_add_text(arguments, "--result") || !runtime_install_add_text(arguments, result)) {
+    int built = arguments != NULL && runtime_install_add_text(arguments, "register") &&
+                runtime_install_add_text(arguments, "--result") && runtime_install_add_text(arguments, result);
+    folders_of(run, folders);
+    for (size_t index = 0; index < HANDED_FOLDERS; index++) {
+        built = built && runtime_install_add_text(arguments, folders[index].flag) &&
+                runtime_install_add_text(arguments, folders[index].path);
+    }
+    if (!built) {
         cJSON_Delete(arguments);
         return NULL;
     }
     return arguments;
+}
+
+/** Takes every spelling of the variable name out of environment, since Windows knows no case in it. */
+static void drop_variable(cJSON *environment, const char *name) {
+    while (cJSON_GetObjectItem(environment, name) != NULL) {
+        cJSON_DeleteItemFromObject(environment, name);
+    }
+}
+
+/**
+ * The environment of the install with its own folders in it, so that what the program loads finds no other
+ * installation either; NULL when memory runs out.
+ */
+static cJSON *environment_for(const runtime_install_run *run) {
+    handed_folder folders[HANDED_FOLDERS];
+    cJSON *environment = cJSON_Duplicate(run->environment, 1);
+    int built = environment != NULL;
+    folders_of(run, folders);
+    for (size_t index = 0; index < HANDED_FOLDERS; index++) {
+        drop_variable(environment, folders[index].variable);
+        built = built && cJSON_AddStringToObject(environment, folders[index].variable, folders[index].path) != NULL;
+    }
+    if (!built) {
+        cJSON_Delete(environment);
+        return NULL;
+    }
+    return environment;
 }
 
 static int is_registered(const runtime_install_run *run, const asked_host *host, int *out_of_memory) {
@@ -135,14 +185,15 @@ static cJSON *take_answer(const char *result, int *out_of_memory) {
 /** Starts the host's program, which writes its answer to the file result, and reports it. */
 static int ask(runtime_install_run *run, const asked_host *host, const char *result, int *done) {
     char *program = program_of(run, host);
-    cJSON *arguments = arguments_for(result);
-    runtime_reported_run reported = {program, arguments, run->environment, NULL, NULL, MOST_MILLISECONDS};
+    cJSON *arguments = arguments_for(run, result);
+    cJSON *environment = environment_for(run);
+    runtime_reported_run reported = {program, arguments, environment, NULL, NULL, MOST_MILLISECONDS};
     int64_t code = 0;
     char *errors = NULL;
     char *problem = NULL;
     int cancelled = 0;
     int out_of_memory = 0;
-    int ran = program != NULL && arguments != NULL &&
+    int ran = program != NULL && arguments != NULL && environment != NULL &&
               runtime_run_reporting_errors(&reported, &code, &errors, &cancelled, &problem);
     cJSON *said = take_answer(result, &out_of_memory);
     int reported_it = ran ? !out_of_memory && errors != NULL && report_answer(run, host, said, code, errors, done)
@@ -150,6 +201,7 @@ static int ask(runtime_install_run *run, const asked_host *host, const char *res
     cJSON_Delete(said);
     spisor_memory_release(problem);
     spisor_memory_release(errors);
+    cJSON_Delete(environment);
     cJSON_Delete(arguments);
     spisor_memory_release(program);
     return reported_it;

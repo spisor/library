@@ -73,6 +73,8 @@ typedef struct runtime_changes_journal {
     size_t capacity;
     int begun;
     int whole;
+    /** Whether the call names each file a link of the user's stands in for, and so leaves it instead of refusing. */
+    int names_links;
 } runtime_changes_journal;
 
 /** runtime_changes_apply_held, keeping in journal the undo of each change it records. */

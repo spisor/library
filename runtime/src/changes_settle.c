@@ -49,6 +49,7 @@ static int begin(runtime_changes_settling *settling, cJSON **refusal) {
 
 int runtime_changes_settle_start(runtime_changes_settling *settling, cJSON **refusal) {
     *refusal = NULL;
+    settling->journal.names_links = 1;
     settling->sequences = cJSON_CreateArray();
     settling->named.asides = cJSON_CreateArray();
     settling->named.told = cJSON_CreateArray();

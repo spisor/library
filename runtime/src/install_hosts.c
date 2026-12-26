@@ -60,12 +60,15 @@ static cJSON *own_identity(const char *state, const char *id, const char *versio
 }
 
 int runtime_install_register_own_host(const cJSON *places, const char *id, const char *version, const cJSON *start,
-                                      cJSON **refusal) {
+                                      int is_lock_held, cJSON **refusal) {
     cJSON *provenance = runtime_install_catalog_provenance(runtime_json_text(places, "cache"), id, version, refusal);
     cJSON *identity = provenance == NULL ? NULL : own_identity(runtime_json_text(places, "state"), id, version, start);
     cJSON *environment = identity == NULL ? NULL : cJSON_CreateObject();
-    runtime_hosts_registration_request request = {runtime_json_text(places, "state"), identity, provenance,
-                                                  environment};
+    runtime_hosts_registration_request request = {.state = runtime_json_text(places, "state"),
+                                                  .identity = identity,
+                                                  .provenance = provenance,
+                                                  .environment = environment,
+                                                  .is_lock_held = is_lock_held};
     cJSON *registered = environment == NULL ? NULL : runtime_hosts_register(&request, refusal);
     cJSON_Delete(environment);
     cJSON_Delete(identity);

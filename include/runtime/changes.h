@@ -120,7 +120,8 @@ typedef struct runtime_settled_change {
  * The whole entry of the host `host` in an application: its `change_count` changes in the order they are made. `root`
  * is the absolute folder that belongs to the entry alone, where what an earlier entry put and this one no longer names
  * is taken back; NULL takes nothing back. `cache` is the absolute place of the set in use, where a native host's
- * registration is noted as finished; NULL for a host no install stored. First shape ends at `cache`.
+ * registration is noted as finished, and `version` the version of the host that is calling, which has to be the one
+ * in use there; both NULL for a host no install stored. First shape ends at `version`.
  */
 typedef struct runtime_changes_settle_argument {
     uint32_t size;
@@ -130,6 +131,7 @@ typedef struct runtime_changes_settle_argument {
     const runtime_settled_change *changes;
     size_t change_count;
     const char *cache;
+    const char *version;
 } runtime_changes_settle_argument;
 
 /**
@@ -200,16 +202,17 @@ typedef struct runtime_changes_definition {
      * that wants another kind there than the last had is refused. CONTENT.md has the whole table, "An entry from one
      * version to the next".
      *
-     * An entry is the last a host's registration needs, so with a `cache` whose set in use holds the host at the
-     * version it is registered at, its registration is no longer left to do for whoever starts next.
+     * An entry is the last a host's registration needs, so with a `cache` its registration is no longer left to do for
+     * whoever starts next. A `version` that an update replaced meanwhile writes nothing over the newer entry: it is
+     * refused, with "start it again", before anything is changed.
      *
-     * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, or a change
-     * without the fields its kind needs, or two that want different things at one path, nothing then changed; REFUSED
-     * when the host is not registered, its registration is not readable, or a change cannot be made or recorded, the
-     * entry then as it was, but for what the disk did not let be undone, which the refusal names and the next settle
-     * puts right, or when the host's row of an unfinished install cannot be taken out, the entry then as `changes` say;
-     * OUT_OF_MEMORY, the entry as it was, or, when it was taking back what is left over, as `changes` say with the rest
-     * still recorded.
+     * @return OK, also with something left; MALFORMED for a place or a root that is not absolute, no host, a cache
+     * without a version, or a change without the fields its kind needs, or two that want different things at one
+     * path, nothing then changed; REFUSED when the version is not the one in use or not the one registered, the
+     * registration is not readable, or a change cannot be made or recorded, the entry then as it was, but for what
+     * the disk did not let be undone, which the refusal names and the next settle puts right, or when the host's row
+     * of an unfinished install cannot be taken out, the entry then as `changes` say; OUT_OF_MEMORY, the entry as it
+     * was, or, when it was taking back what is left over, as `changes` say with the rest still recorded.
      */
     spisor_status (*settle)(void *context, const runtime_changes_settle_argument *argument,
                             runtime_changes_settle_answer *answer, spisor_refusal *refusal);

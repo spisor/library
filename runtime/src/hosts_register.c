@@ -74,11 +74,14 @@ static cJSON *registration_of(const runtime_hosts_registration_request *request,
 static cJSON *register_first(const runtime_hosts_registration_request *request, const cJSON *identity,
                              cJSON **refusal) {
     cJSON *registration = registration_of(request, identity);
-    cJSON *registered = registration == NULL
-                            ? NULL
-                            : runtime_registry_register_first_provenance(request->state, registration, refusal);
+    cJSON *registered = NULL;
     if (registration == NULL) {
         *refusal = NULL;
+    } else if (request->is_lock_held) {
+        registered = runtime_registry_register_first_provenance_held(request->state, registration, refusal);
+    } else {
+        registered = runtime_registry_register_first_provenance(request->state, registration, request->condition,
+                                                                refusal);
     }
     cJSON_Delete(registration);
     return registered;
@@ -87,17 +90,17 @@ static cJSON *register_first(const runtime_hosts_registration_request *request, 
 /** The commands request for one command of the host identity names, borrowing from the registration and command. */
 static runtime_command_request command_request(const runtime_hosts_registration_request *registration,
                                                const cJSON *identity, const cJSON *command, const char *home) {
-    runtime_command_request request = {registration->state,
-                                       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(identity, "id")),
-                                       registration->environment,
-                                       home,
-                                       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "name")),
-                                       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "target")),
-                                       cJSON_GetObjectItemCaseSensitive(command, "arguments"),
-                                       NULL,
-                                       NULL,
-                                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(command, "takeOver")),
-                                       cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "launcher"))};
+    runtime_command_request request = {
+        .state = registration->state,
+        .host = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(identity, "id")),
+        .environment = registration->environment,
+        .home = home,
+        .name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "name")),
+        .target = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "target")),
+        .arguments = cJSON_GetObjectItemCaseSensitive(command, "arguments"),
+        .take_over = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(command, "takeOver")),
+        .launcher = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(command, "launcher")),
+        .condition = registration->condition};
     return request;
 }
 

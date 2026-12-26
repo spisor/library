@@ -2,6 +2,7 @@
 #define RUNTIME_REGISTRY_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 
 #define RUNTIME_REINSTALL_FIX "run spisor-host update"
 
@@ -56,8 +57,13 @@ cJSON *runtime_registry_register(const char *state, const cJSON *registration, c
 /**
  * As runtime_registry_register, except that a provenance the host's stored registration already carries is kept in
  * place of the given one, decided under the registry lock, so two first starts of one host cannot both record theirs.
+ * Nothing is stored unless condition is met by then.
  */
-cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration, cJSON **refusal);
+cJSON *runtime_registry_register_first_provenance(const char *state, const cJSON *registration,
+                                                  const runtime_lock_condition *condition, cJSON **refusal);
+
+/** runtime_registry_register_first_provenance for a caller that already holds runtime_hosts_lock. */
+cJSON *runtime_registry_register_first_provenance_held(const char *state, const cJSON *registration, cJSON **refusal);
 
 /**
  * Host `id`'s registration in `state`: 1 with *registration the record, freed with cJSON_Delete, or NULL when the

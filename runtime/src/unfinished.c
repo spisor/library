@@ -19,15 +19,6 @@ static cJSON *member(const cJSON *object, const char *name) {
     return cJSON_GetObjectItemCaseSensitive(object, name);
 }
 
-static int names_host_rows(const char *name) {
-    for (size_t index = 0; index < HOST_ROW_KINDS; index++) {
-        if (strcmp(name, HOST_ROWS[index]) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 static cJSON *row_of(const cJSON *rows, const char *id) {
     cJSON *row;
     cJSON_ArrayForEach(row, rows) {
@@ -74,6 +65,11 @@ static int put_back_row(cJSON *unfinished, const char *kind, const cJSON *row) {
     return 1;
 }
 
+/** Whether a host of that kind writes nothing over a newer version, so that nothing it did has to be done again. */
+static int refuses_when_overtaken(const char *kind) {
+    return strcmp(kind, RUNTIME_UNFINISHED_NATIVE_HOSTS) == 0;
+}
+
 static int settle_rows(cJSON *set, cJSON *unfinished, const cJSON *acted_on, const cJSON *done_rows) {
     const cJSON *row;
     cJSON_ArrayForEach(row, done_rows) {
@@ -81,31 +77,10 @@ static int settle_rows(cJSON *set, cJSON *unfinished, const cJSON *acted_on, con
         cJSON *rows = member(unfinished, done_rows->string);
         if (is_same_version(set, acted_on, id)) {
             cJSON_Delete(cJSON_DetachItemViaPointer(rows, row_of(rows, id)));
-        } else if (!put_back_row(unfinished, done_rows->string, row)) {
+        } else if (!refuses_when_overtaken(done_rows->string) &&
+                   !put_back_row(unfinished, done_rows->string, row)) {
             return 0;
         }
-    }
-    return 1;
-}
-
-static int settle_own_host(cJSON *set, cJSON *unfinished, const cJSON *acted_on) {
-    if (has_same_versions(set, acted_on)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(unfinished, RUNTIME_UNFINISHED_OWN_HOST);
-        return 1;
-    }
-    return member(unfinished, RUNTIME_UNFINISHED_OWN_HOST) != NULL ||
-           cJSON_AddTrueToObject(unfinished, RUNTIME_UNFINISHED_OWN_HOST) != NULL;
-}
-
-static int settle_part(cJSON *set, cJSON *unfinished, const cJSON *acted_on, const cJSON *part) {
-    if (names_host_rows(part->string)) {
-        return settle_rows(set, unfinished, acted_on, part);
-    }
-    if (strcmp(part->string, RUNTIME_UNFINISHED_OWN_HOST) == 0) {
-        return settle_own_host(set, unfinished, acted_on);
-    }
-    if (cJSON_Compare(member(unfinished, part->string), part, 1)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(unfinished, part->string);
     }
     return 1;
 }
@@ -130,6 +105,16 @@ static void drop_emptied(cJSON *set) {
     }
 }
 
+int runtime_is_part_left(const cJSON *set, const cJSON *acted_on, const cJSON *part) {
+    return part != NULL && cJSON_Compare(member(member(set, RUNTIME_UNFINISHED), part->string), part, 1) &&
+           has_same_versions(set, acted_on);
+}
+
+void runtime_take_out_part(cJSON *set, const char *part) {
+    cJSON_DeleteItemFromObjectCaseSensitive(member(set, RUNTIME_UNFINISHED), part);
+    drop_emptied(set);
+}
+
 int runtime_take_out_done(cJSON *set, const cJSON *acted_on, const cJSON *done) {
     cJSON *unfinished = member(set, RUNTIME_UNFINISHED);
     unfinished = unfinished != NULL ? unfinished : cJSON_AddObjectToObject(set, RUNTIME_UNFINISHED);
@@ -138,7 +123,7 @@ int runtime_take_out_done(cJSON *set, const cJSON *acted_on, const cJSON *done) 
         return 0;
     }
     cJSON_ArrayForEach(part, done) {
-        if (!settle_part(set, unfinished, acted_on, part)) {
+        if (!settle_rows(set, unfinished, acted_on, part)) {
             return 0;
         }
     }
@@ -155,16 +140,15 @@ int runtime_is_host_unfinished(const cJSON *set, const char *id) {
     return 0;
 }
 
-int runtime_finish_native_row_held(const char *cache, const char *id, const char *version, cJSON **refusal) {
+int runtime_finish_native_row_held(const char *cache, const char *id, cJSON **refusal) {
     int out_of_memory = 0;
     char *problem = NULL;
     *refusal = NULL;
     cJSON *set = runtime_read_active_set(cache, &out_of_memory);
     cJSON *rows = member(member(set, RUNTIME_UNFINISHED), RUNTIME_UNFINISHED_NATIVE_HOSTS);
     cJSON *row = row_of(rows, id);
-    const char *active = runtime_active_version(set, id);
     int is_done = !out_of_memory;
-    if (is_done && row != NULL && active != NULL && strcmp(active, version) == 0) {
+    if (is_done && row != NULL) {
         cJSON_Delete(cJSON_DetachItemViaPointer(rows, row));
         drop_emptied(set);
         is_done = runtime_replace_active_set(cache, set, &problem);

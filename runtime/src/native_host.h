@@ -7,7 +7,7 @@
  * @file
  * The manifest of a native host, a program of its own that an install stores and starts. Its author writes
  *
- *     {id, version, label, closing?, commands?: [<name>], frontDoor?: <plugin>, servesInside?: true,
+ *     {id, version, label, closing?, commands?: [<name>], frontDoor?: <plugin>, servesInside?: <bool>,
  *      requires?: [<plugin>], libraries?: [<library>], pages?: <library>}
  *
  * and `stage-bundle native-host` adds kind, libraryForm, runtime and entry. `label` is what the user knows the host by,

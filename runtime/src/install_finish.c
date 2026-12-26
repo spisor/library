@@ -20,6 +20,7 @@
 #include "platform_key.h"
 #include "unfinished.h"
 
+#define UNLOCKED "the registry lock under the state folder could not be taken"
 #define STATE_FIX "check that SPISOR_STATE and SPISOR_CACHE name writable folders, then run spisor-host update"
 
 static cJSON *member(const cJSON *object, const char *name) {
@@ -32,7 +33,14 @@ typedef struct finishing {
     runtime_install_settings settings;
     const cJSON *unfinished;
     runtime_finished *finished;
+    int is_part_done;
 } finishing;
+
+/** Notes that the part at hand is done; 1. */
+static int part_done(finishing *finish) {
+    finish->is_part_done = 1;
+    return 1;
+}
 
 /** Reports refusal under id, what it is about staying for a later start; 0 when memory runs out. */
 static int refuse(finishing *finish, const char *id, cJSON *refusal) {
@@ -40,15 +48,10 @@ static int refuse(finishing *finish, const char *id, cJSON *refusal) {
     return refusal != NULL && runtime_install_report_refusal(finish->run->report, id, refusal);
 }
 
-static int note_done(finishing *finish, const char *part) {
-    return runtime_install_copy_into(finish->finished->done, part, member(finish->unfinished, part));
-}
-
 static int record_sources(finishing *finish) {
-    const cJSON *sources = member(finish->unfinished, "sources");
     cJSON *refusal = NULL;
-    return sources == NULL || runtime_install_record_sources(&finish->settings, sources, &refusal)
-               ? note_done(finish, "sources")
+    return runtime_install_record_sources(&finish->settings, member(finish->unfinished, "sources"), &refusal)
+               ? part_done(finish)
                : refuse(finish, "catalog", refusal);
 }
 
@@ -60,7 +63,7 @@ static int enable_plugins(finishing *finish) {
         !runtime_install_enable_plugins(&finish->settings, enabling, "portable", &refusal)) {
         return refuse(finish, enabling->child->valuestring, refusal);
     }
-    int reported = note_done(finish, "enable");
+    int reported = part_done(finish);
     const cJSON *id;
     cJSON_ArrayForEach(id, enabling) {
         reported = reported && runtime_install_add_text(member(finish->run->report, "enabled"), id->valuestring);
@@ -71,8 +74,8 @@ static int enable_plugins(finishing *finish) {
 static int use_javascript(finishing *finish) {
     const cJSON *found = member(finish->unfinished, "javascript");
     cJSON *refusal = NULL;
-    return found == NULL || runtime_use_javascript(finish->run->cache, found, &refusal)
-               ? note_done(finish, "javascript")
+    return runtime_use_javascript(finish->run->cache, found, &refusal)
+               ? part_done(finish)
                : refuse(finish, "node", refusal);
 }
 
@@ -111,19 +114,77 @@ static cJSON *versions_of(const finishing *finish) {
 
 static int register_ecosystem_host(finishing *finish) {
     runtime_install_run *run = finish->run;
-    if (member(finish->unfinished, RUNTIME_UNFINISHED_OWN_HOST) == NULL) {
-        return 1;
-    }
     const char *version = runtime_active_version(run->draft, RUNTIME_ECOSYSTEM_HOST_ID);
     cJSON *versions = versions_of(finish);
     cJSON *refusal = NULL;
     int registered = versions != NULL &&
                      (version == NULL || runtime_install_register_own_host(run->places, RUNTIME_ECOSYSTEM_HOST_ID,
-                                                                          version, NULL, &refusal)) &&
-                     runtime_install_replace_run(run->state, RUNTIME_ECOSYSTEM_HOST_ID, versions, &refusal);
+                                                                          version, NULL, 1, &refusal)) &&
+                     runtime_install_replace_run_held(run->state, RUNTIME_ECOSYSTEM_HOST_ID, versions, &refusal);
     cJSON_Delete(versions);
-    return registered ? note_done(finish, RUNTIME_UNFINISHED_OWN_HOST)
+    return registered ? part_done(finish)
                       : refuse(finish, RUNTIME_ECOSYSTEM_HOST_ID, refusal);
+}
+
+/** A part that is no host's: every finisher does it, holding the registry lock. */
+typedef struct shared_part {
+    const char *name;
+    int (*finish)(finishing *finish);
+} shared_part;
+
+static const shared_part SHARED_PARTS[] = {{"sources", record_sources},
+                                           {"enable", enable_plugins},
+                                           {"javascript", use_javascript},
+                                           {RUNTIME_UNFINISHED_OWN_HOST, register_ecosystem_host}};
+
+/** Does each shared part that set, the one in use, still keeps, and takes it out; 0 when memory runs out. */
+static int finish_kept_parts(finishing *finish, cJSON *set, int *is_changed) {
+    for (size_t index = 0; index < sizeof SHARED_PARTS / sizeof SHARED_PARTS[0]; index++) {
+        const shared_part *part = &SHARED_PARTS[index];
+        if (!runtime_is_part_left(set, finish->run->draft, member(finish->unfinished, part->name))) {
+            continue;
+        }
+        finish->is_part_done = 0;
+        if (!part->finish(finish)) {
+            return 0;
+        }
+        if (finish->is_part_done) {
+            runtime_take_out_part(set, part->name);
+            *is_changed = 1;
+        }
+    }
+    return 1;
+}
+
+static int finish_shared_held(finishing *finish) {
+    int out_of_memory = 0;
+    int is_changed = 0;
+    char *problem = NULL;
+    cJSON *set = runtime_read_active_set(finish->run->cache, &out_of_memory);
+    int finished = !out_of_memory && finish_kept_parts(finish, set, &is_changed);
+    if (finished && is_changed && !runtime_replace_active_set(finish->run->cache, set, &problem)) {
+        finished = problem != NULL &&
+                   refuse(finish, RUNTIME_ECOSYSTEM_HOST_ID, runtime_refusal(problem, STATE_FIX));
+    }
+    spisor_memory_release(problem);
+    cJSON_Delete(set);
+    return finished;
+}
+
+/**
+ * Does the shared parts under one hold of the registry lock, under which an install switches too, so that none is done
+ * for a set that is no longer in use.
+ */
+static int finish_shared(finishing *finish) {
+    spisor_lock *guard = NULL;
+    spisor_status locked = runtime_hosts_lock(finish->run->state, &guard);
+    if (locked != SPISOR_OK) {
+        return locked != SPISOR_OUT_OF_MEMORY &&
+               refuse(finish, RUNTIME_ECOSYSTEM_HOST_ID, runtime_refusal(UNLOCKED, STATE_FIX));
+    }
+    int finished = finish_shared_held(finish);
+    spisor_unlock(guard);
+    return finished;
 }
 
 typedef int (*finish_row)(runtime_install_run *run, const cJSON *row, int *done);
@@ -150,11 +211,10 @@ static int finish_each(finishing *finish, const char *name, finish_row step) {
 int runtime_finish_steps(runtime_install_run *run, const cJSON *unfinished, runtime_finish_scope scope,
                          runtime_finished *finished) {
     char *home = runtime_install_own_home(run->state, RUNTIME_ECOSYSTEM_HOST_ID);
-    finishing finish = {run, {home, run->portable, run->state}, unfinished, finished};
+    finishing finish = {run, {home, run->portable, run->state}, unfinished, finished, 0};
     finished->done = cJSON_CreateObject();
     finished->is_refused = 0;
-    int is_finished = home != NULL && finished->done != NULL && record_sources(&finish) && enable_plugins(&finish) &&
-                      use_javascript(&finish) && register_ecosystem_host(&finish) &&
+    int is_finished = home != NULL && finished->done != NULL && finish_shared(&finish) &&
                       finish_each(&finish, RUNTIME_UNFINISHED_LOADERS, runtime_install_finish_loader) &&
                       finish_each(&finish, RUNTIME_UNFINISHED_BACKGROUND, runtime_install_finish_background) &&
                       (scope == RUNTIME_FINISH_SHARED_STEPS ||
@@ -191,7 +251,7 @@ int runtime_settle_done(const runtime_install_run *run, const cJSON *done, cJSON
     if (locked != SPISOR_OK) {
         *refusal = locked == SPISOR_OUT_OF_MEMORY
                        ? NULL
-                       : runtime_refusal("the registry lock under the state folder could not be taken", STATE_FIX);
+                       : runtime_refusal(UNLOCKED, STATE_FIX);
         return 0;
     }
     int settled = settle_locked(run, done, &problem);

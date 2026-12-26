@@ -2,6 +2,7 @@
 #define RUNTIME_COMMANDS_H
 
 #include "cJSON.h"
+#include "hosts_lock.h"
 #include "spisor/status.h"
 
 /**
@@ -56,6 +57,8 @@ typedef struct runtime_command_request {
     int take_over;
     /** On Windows the launcher the shim is a copy of, NULL for the one beside runtime. */
     const char *launcher;
+    /** What has to hold once the lock is taken, or NULL. */
+    const runtime_lock_condition *condition;
 } runtime_command_request;
 
 /**

@@ -212,6 +212,8 @@ foreach(name loader_test native_host_test entry_template_test detect_test lists_
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 
+target_compile_definitions(native_host_test PRIVATE RUNTIME_CONTENT_PATH="${PROJECT_SOURCE_DIR}/CONTENT.md")
+
 add_executable(node_probe node_probe.c)
 spisor_strict_warnings(node_probe)
 
@@ -337,6 +339,14 @@ foreach(name install_test install_warnings_test install_methods_test install_ent
         add_dependencies(${name} runtime_launcher)
     endif()
 endforeach()
+add_executable(register_probe register_probe.c)
+spisor_strict_warnings(register_probe)
+if(WIN32)
+    target_compile_definitions(register_probe PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+target_compile_definitions(install_finish_test PRIVATE REGISTER_PROBE_PATH="$<TARGET_FILE:register_probe>"
+    INSTALL_FINISH_TEST_PATH="$<TARGET_FILE:install_finish_test>")
+add_dependencies(install_finish_test register_probe)
 if(WIN32)
     target_compile_definitions(install_finish_test PRIVATE RUNTIME_LAUNCHER_PATH="$<TARGET_FILE:runtime_launcher>")
 endif()
@@ -403,11 +413,6 @@ if(WIN32)
     add_dependencies(out_of_memory_test runtime_launcher)
 endif()
 
-add_executable(register_probe register_probe.c)
-spisor_strict_warnings(register_probe)
-if(WIN32)
-    target_compile_definitions(register_probe PRIVATE _CRT_SECURE_NO_WARNINGS)
-endif()
 runtime_test_with_allocator(out_of_memory_ecosystem_test spisor_allocator_counting ${runtime_install_test_objects})
 target_compile_definitions(out_of_memory_ecosystem_test PRIVATE REGISTER_PROBE_PATH="$<TARGET_FILE:register_probe>")
 add_dependencies(out_of_memory_ecosystem_test register_probe)
