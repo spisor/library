@@ -6,6 +6,9 @@
 #include "spisor/allocation.h"
 #include "text_builder.h"
 
+#define NO_ID "no"
+#define YES_ID "yes"
+#define ARE_YOU_SURE "Are you sure?"
 #define NOT_SET_LABEL "not set"
 #define OPTIONAL_ENDING " (may stay empty)"
 
@@ -26,6 +29,37 @@ void runtime_pages_paint_row(const terminal_writer *writer, const runtime_pages_
 void runtime_pages_paint_choice(const terminal_writer *writer, const char *id, const char *label, const char *enter) {
     runtime_pages_row row = {id, label, NULL, TERMINAL_ROLE_TEXT, NULL, enter};
     runtime_pages_paint_row(writer, &row);
+}
+
+void runtime_pages_paint_question(const terminal_writer *writer, const runtime_pages_question *question) {
+    writer->title(writer->context, question->title == NULL ? ARE_YOU_SURE : question->title, "");
+    writer->text(writer->context, question->question, question->role);
+    for (size_t index = 0; index < question->note_count; index++) {
+        writer->text(writer->context, question->notes[index].text, question->notes[index].role);
+    }
+}
+
+int runtime_pages_paint_answers(const terminal_writer *writer, const char *no, const char *yes) {
+    const char *no_parts[] = {"No, ", no};
+    const char *yes_parts[] = {"Yes, ", yes};
+    char *no_label = spisor_joined_text(no_parts, 2);
+    char *yes_label = spisor_joined_text(yes_parts, 2);
+    int is_made = no_label != NULL && yes_label != NULL;
+    if (is_made) {
+        writer->heading(writer->context, "");
+        runtime_pages_paint_choice(writer, NO_ID, no_label, no);
+        runtime_pages_paint_choice(writer, YES_ID, yes_label, yes);
+    }
+    spisor_memory_release(yes_label);
+    spisor_memory_release(no_label);
+    return is_made;
+}
+
+runtime_pages_answer runtime_pages_answer_of(const char *row) {
+    if (strcmp(row, YES_ID) == 0) {
+        return RUNTIME_PAGES_ANSWER_YES;
+    }
+    return strcmp(row, NO_ID) == 0 ? RUNTIME_PAGES_ANSWER_NO : RUNTIME_PAGES_ANSWER_NONE;
 }
 
 void runtime_pages_paint_text(const terminal_writer *writer, const char *text, uint32_t role) {

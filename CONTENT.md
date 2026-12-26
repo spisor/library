@@ -969,6 +969,9 @@ given and a prefix to `open`, and passes every page whose name begins with the p
   could not be taken out of the settings after it, is told with the setting it stands in.
 - **`close` waits five seconds at most** for all it still writes and takes back together. A save or a switch that waits longer
   is given up.
+- **Every yes or no looks alike**, on a program's own pages too: `ask` tells the question, `offer_answers` the two rows, the
+  harmless one first, and `read_answer` says what a key on them means. The program keeps its page and says what it likes
+  between the two.
 - A plugin's page goes by the name the catalog lists it under, and its settings by the id its manifest says.
 - `<prefix>plugin/<id>` opens for a plugin that is off or on offer too, so a program can send its user there and has its own
   page told again after.

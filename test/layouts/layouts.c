@@ -2015,10 +2015,23 @@ static void print_pages_layouts(void) {
     FIELD(runtime_pages_open_argument, environment_count);
     FIELD(runtime_pages_open_argument, host_id);
     SIZE(runtime_pages_open_argument);
+    FIELD(runtime_pages_note, text);
+    FIELD(runtime_pages_note, role);
+    SIZE(runtime_pages_note);
+    FIELD(runtime_pages_question, size);
+    FIELD(runtime_pages_question, title);
+    FIELD(runtime_pages_question, question);
+    FIELD(runtime_pages_question, role);
+    FIELD(runtime_pages_question, notes);
+    FIELD(runtime_pages_question, note_count);
+    SIZE(runtime_pages_question);
     FIELD(runtime_pages_definition, size);
     FIELD(runtime_pages_definition, context);
     FIELD(runtime_pages_definition, open);
     FIELD(runtime_pages_definition, close);
+    FIELD(runtime_pages_definition, ask);
+    FIELD(runtime_pages_definition, offer_answers);
+    FIELD(runtime_pages_definition, read_answer);
     FIELD(runtime_pages_definition, release_refusal);
     SIZE(runtime_pages_definition);
 }

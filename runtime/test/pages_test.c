@@ -504,7 +504,7 @@ static void asks_before_an_action_reaches_more(void) {
     check_text(book_page(book), AGREE_PAGE("add-place"), "the page of the question");
     book_expect(book, "Orchard may then reach ");
     book_expect(book, "ulm.test");
-    book_expect(book, "row No, leave it\nrow Yes: Add a place\n");
+    book_expect(book, "row No, leave it\nrow Yes, Add a place\n");
     book_choose(book, "no");
     check_text(book_page(book), ACTION_PAGE("add-place"), "the page after no");
     book_expect(book, "field name | ulm\n");
@@ -525,7 +525,7 @@ static void asks_an_action_s_own_question_each_time(void) {
     page_book *book = &world->book;
     open_plugin(world);
     book_choose(book, "action/forget");
-    book_expect(book, "text Forget everything?\nrow No, leave it\nrow Yes: Forget all\n");
+    book_expect(book, "text Forget everything?\nheading \nrow No, leave it\nrow Yes, Forget all\n");
     CHECK(!exists_in(scratch, "report.json"));
     book_choose(book, "no");
     check_text(book_page(book), PLUGIN_PAGE, "the page after no");
@@ -700,6 +700,88 @@ static void says_what_a_stopped_action_could_not_take_back(void) {
     close_world(world);
 }
 
+static page_book *a_page_of_one_s_own(void) {
+    static page_book book;
+    book_start(&book);
+    return &book;
+}
+
+static void a_program_asks_on_a_page_of_its_own(void) {
+    page_book *book = a_page_of_one_s_own();
+    runtime_pages_note notes[] = {{"tar -x orchard.tar", TERMINAL_ROLE_ACCENT_TEXT}, {"It is not undone.", TERMINAL_ROLE_WARNING_TEXT}};
+    runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+    question.title = "Install";
+    question.question = "Run this command?";
+    question.notes = notes;
+    question.note_count = 2;
+    CHECK(pages_service()->ask(NULL, &book->writer, &question, NULL) == SPISOR_OK);
+    CHECK(pages_service()->offer_answers(NULL, &book->writer, "leave it", "run it", NULL) == SPISOR_OK);
+    check_text(book->sheet,
+               "title Install\ntext Run this command?\ntext tar -x orchard.tar\ntext It is not undone.\n"
+               "heading \nrow No, leave it\nrow Yes, run it\n",
+               "the page that asks");
+    book_expect_keys(book, "no", "enter leave it");
+    book_expect_keys(book, "yes", "enter run it");
+}
+
+static void a_question_without_a_title_asks_whether_one_is_sure(void) {
+    page_book *book = a_page_of_one_s_own();
+    runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+    question.question = "Drop the harvest?";
+    question.role = TERMINAL_ROLE_DANGER_TEXT;
+    CHECK(pages_service()->ask(NULL, &book->writer, &question, NULL) == SPISOR_OK);
+    check_text(book->sheet, "title Are you sure?\ntext Drop the harvest?\n", "the page that asks");
+}
+
+static void expect_answer(const char *row, const char *key, uint32_t expected) {
+    uint32_t answer = 99;
+    CHECK(pages_service()->read_answer(NULL, row, key, &answer) == SPISOR_OK);
+    if (answer != expected) {
+        fprintf(stderr, "`%s` on `%s` is read as %u\n", key, row, answer);
+        check_failures++;
+    }
+}
+
+static void only_enter_on_an_answer_is_one(void) {
+    expect_answer("yes", "enter", RUNTIME_PAGES_ANSWER_YES);
+    expect_answer("no", "enter", RUNTIME_PAGES_ANSWER_NO);
+    expect_answer("yes", "y", RUNTIME_PAGES_ANSWER_NONE);
+    expect_answer("no", "n", RUNTIME_PAGES_ANSWER_NONE);
+    expect_answer("yesterday", "enter", RUNTIME_PAGES_ANSWER_NONE);
+}
+
+static void expect_refused(spisor_status status, spisor_refusal *refusal, const char *says) {
+    CHECK(status == SPISOR_MALFORMED && refusal->detail != NULL && strstr(refusal->detail, says) != NULL);
+    pages_service()->release_refusal(NULL, refusal);
+}
+
+static void refuses_a_question_out_of_shape(void) {
+    page_book *book = a_page_of_one_s_own();
+    const runtime_pages_definition *service = pages_service();
+    runtime_pages_question question = SPISOR_INIT(runtime_pages_question);
+    runtime_pages_note empty = {NULL, TERMINAL_ROLE_TEXT};
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    uint32_t answer = 0;
+    expect_refused(service->ask(NULL, &book->writer, NULL, &refusal), &refusal, "short");
+    expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "question");
+    question.question = "Run this command?";
+    expect_refused(service->ask(NULL, NULL, &question, &refusal), &refusal, "writer");
+    question.note_count = 1;
+    expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "notes");
+    question.notes = &empty;
+    expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "text");
+    question.note_count = 0;
+    question.size = 4;
+    expect_refused(service->ask(NULL, &book->writer, &question, &refusal), &refusal, "short");
+    expect_refused(service->offer_answers(NULL, NULL, "leave it", "run it", &refusal), &refusal, "writer");
+    expect_refused(service->offer_answers(NULL, &book->writer, NULL, "run it", &refusal), &refusal, "no");
+    expect_refused(service->offer_answers(NULL, &book->writer, "leave it", NULL, &refusal), &refusal, "yes");
+    CHECK(service->read_answer(NULL, NULL, "enter", &answer) == SPISOR_MALFORMED);
+    CHECK(service->read_answer(NULL, "yes", NULL, &answer) == SPISOR_MALFORMED);
+    CHECK(service->read_answer(NULL, "yes", "enter", NULL) == SPISOR_MALFORMED);
+    check_text(book->sheet, "", "the page after a refusal");
+}
+
 static void refuse_open(const runtime_pages_open_argument *argument, const char *says) {
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     runtime_pages_handle *pages = NULL;
@@ -766,5 +848,9 @@ int main(void) {
     closing_does_not_wait_for_an_action_that_waits();
     says_what_a_stopped_action_could_not_take_back();
     refuses_an_argument_out_of_shape();
+    a_program_asks_on_a_page_of_its_own();
+    a_question_without_a_title_asks_whether_one_is_sure();
+    only_enter_on_an_answer_is_one();
+    refuses_a_question_out_of_shape();
     return check_summary("pages_test");
 }
