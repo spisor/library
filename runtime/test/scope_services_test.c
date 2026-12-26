@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "check.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "held_secrets.h"
 #include "scope_fixture.h"
 #include "runtime/session.h"
@@ -188,18 +188,18 @@ static weivel_status write_log(const weivel_standard_log *log, uint32_t level, c
 
 /** The text of the one log file under the home, freed; NULL when there is not exactly one. */
 static char *read_only_log(void) {
-    runtime_directory_listing dates = {NULL, 0};
-    runtime_directory_listing files = {NULL, 0};
+    spisor_directory_listing dates = {NULL, 0};
+    spisor_directory_listing files = {NULL, 0};
     char *logs = joined_path(place.home, "logs");
     char *date = NULL;
     char *path = NULL;
     uint8_t *bytes = NULL;
     char *text = NULL;
     size_t length = 0;
-    if (runtime_list_directory(logs, &dates) == SPISOR_OK && dates.count == 1) {
+    if (spisor_list_directory(logs, &dates) == SPISOR_OK && dates.count == 1) {
         date = joined_path(logs, dates.entries[0].name);
     }
-    if (date != NULL && runtime_list_directory(date, &files) == SPISOR_OK && files.count == 1) {
+    if (date != NULL && spisor_list_directory(date, &files) == SPISOR_OK && files.count == 1) {
         path = joined_path(date, files.entries[0].name);
     }
     if (path != NULL) {
@@ -212,8 +212,8 @@ static char *read_only_log(void) {
         text[length] = '\0';
     }
     spisor_memory_release(bytes);
-    runtime_free_directory_listing(&dates);
-    runtime_free_directory_listing(&files);
+    spisor_free_directory_listing(&dates);
+    spisor_free_directory_listing(&files);
     spisor_memory_release(logs);
     spisor_memory_release(date);
     spisor_memory_release(path);

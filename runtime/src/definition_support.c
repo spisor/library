@@ -9,7 +9,7 @@
 #include "spisor/json_value.h"
 #include "paths.h"
 #include "spisor/path.h"
-#include "user_home.h"
+#include "environment_names.h"
 
 spisor_status runtime_serve_answered(cJSON *answered, cJSON *json_refusal, runtime_answer_filler fill, void *answer,
                                      size_t answer_shape, spisor_refusal *refusal) {
@@ -151,7 +151,7 @@ int runtime_is_environment(const runtime_variable *environment, size_t count) {
             return 0;
         }
         for (size_t earlier = 0; earlier < index; earlier++) {
-            if (runtime_environment_names_match(RUNTIME_HOST_IS_WINDOWS, environment[earlier].name,
+            if (spisor_environment_names_match(RUNTIME_HOST_IS_WINDOWS, environment[earlier].name,
                                                 environment[index].name)) {
                 return 0;
             }

@@ -20,7 +20,7 @@
 #include "check.h"
 #include "commands_call.h"
 #include "commands.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "file_times.h"
 #include "holders.h"
 #include "host_references.h"
@@ -434,8 +434,8 @@ static void put_file(const char *base, const char *rest, const char *text) {
 
 /** Adds the text of every file below folder to files by its path, but the locks, which hold nothing. */
 static void add_files(cJSON *files, const char *folder) {
-    runtime_directory_listing listing = {NULL, 0};
-    CHECK(runtime_list_directory(folder, &listing) == SPISOR_OK);
+    spisor_directory_listing listing = {NULL, 0};
+    CHECK(spisor_list_directory(folder, &listing) == SPISOR_OK);
     for (size_t index = 0; index < listing.count; index++) {
         char *path = joined_path(folder, listing.entries[index].name);
         size_t length = strlen(path);
@@ -451,7 +451,7 @@ static void add_files(cJSON *files, const char *folder) {
         }
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static cJSON *files_of(const hosts_scratch *place) {

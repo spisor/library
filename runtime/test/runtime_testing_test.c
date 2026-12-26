@@ -13,6 +13,7 @@
 #include "catalog_call.h"
 #include "check.h"
 #include "config.h"
+#include "directory_listing.h"
 #include "holders.h"
 #include "links.h"
 #include "hosts_layers.h"
@@ -174,9 +175,9 @@ static void no_holder_writes_no_processes_record(void) {
     laid_out result = lay_out(base, NULL, 0);
     CHECK(result.status == SPISOR_OK);
     if (result.status == SPISOR_OK) {
-        runtime_directory_listing listing = {NULL, 0};
-        CHECK(runtime_list_directory(result.answer.processes, &listing) == SPISOR_OK && listing.count == 0);
-        runtime_free_directory_listing(&listing);
+        spisor_directory_listing listing = {NULL, 0};
+        CHECK(spisor_list_directory(result.answer.processes, &listing) == SPISOR_OK && listing.count == 0);
+        spisor_free_directory_listing(&listing);
     }
     release(&result);
     finish_parent();

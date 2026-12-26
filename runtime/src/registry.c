@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "hosts_lock.h"
 #include "json_service.h"
@@ -562,7 +563,7 @@ static cJSON *listed_host(cJSON *registration) {
     return entry;
 }
 
-static int is_registration_file(const runtime_directory_entry *entry) {
+static int is_registration_file(const spisor_directory_entry *entry) {
     size_t length = strlen(entry->name);
     return !entry->is_directory && length > REGISTRATION_SUFFIX_LENGTH &&
            strcmp(entry->name + length - REGISTRATION_SUFFIX_LENGTH, REGISTRATION_SUFFIX) == 0;
@@ -606,7 +607,7 @@ static int list_one(const registry_request *request, const char *id, cJSON *host
     return loaded != RUNTIME_REGISTRY_OUT_OF_MEMORY;
 }
 
-static int list_each(const registry_request *request, const runtime_directory_listing *listing, cJSON *hosts,
+static int list_each(const registry_request *request, const spisor_directory_listing *listing, cJSON *hosts,
                      cJSON *unreadable) {
     int complete = 1;
     for (size_t index = 0; complete && index < listing->count; index++) {
@@ -627,11 +628,11 @@ static cJSON *refuse_unlistable(const char *state, cJSON **refusal) {
 
 static cJSON *list_hosts(const registry_request *request, cJSON **refusal) {
     char *directory = runtime_joined(request->state, "hosts");
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     if (directory == NULL) {
         return out_of_memory(refusal);
     }
-    spisor_status listed = runtime_list_directory(directory, &listing);
+    spisor_status listed = spisor_list_directory(directory, &listing);
     spisor_memory_release(directory);
     if (listed != SPISOR_OK) {
         return listed == SPISOR_OUT_OF_MEMORY ? out_of_memory(refusal) : refuse_unlistable(request->state, refusal);
@@ -640,7 +641,7 @@ static cJSON *list_hosts(const registry_request *request, cJSON **refusal) {
     cJSON *hosts = result == NULL ? NULL : cJSON_AddArrayToObject(result, "hosts");
     cJSON *unreadable = hosts == NULL ? NULL : cJSON_AddArrayToObject(result, "unreadable");
     int complete = unreadable != NULL && list_each(request, &listing, hosts, unreadable);
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     if (!complete) {
         cJSON_Delete(result);
         result = NULL;

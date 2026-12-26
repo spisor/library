@@ -10,6 +10,7 @@
 #include "check.h"
 #include "spisor/allocation.h"
 #include "definition_fixture.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "http_fixture.h"
 #include "download/sha256.h"
@@ -115,8 +116,8 @@ static void release(answer *result) {
 static int has_no_partial_file(void) {
     char parent[1200];
     snprintf(parent, sizeof parent, "%s/cache/bundles", scratch);
-    runtime_directory_listing listing;
-    if (runtime_list_directory(parent, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(parent, &listing) != SPISOR_OK) {
         return 0;
     }
     int clean = 1;
@@ -126,7 +127,7 @@ static int has_no_partial_file(void) {
             clean = 0;
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return clean;
 }
 

@@ -14,6 +14,7 @@
 #endif
 
 #include "cache_place.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "file_replacement.h"
 #include "file_stream.h"
@@ -653,7 +654,7 @@ static long staging_owner(const deployment *plan, const char *name) {
     return strcmp(random + STAGING_RANDOM_DIGITS, STAGING_SUFFIX) == 0 ? owner : -1;
 }
 
-static int is_interrupted_staging(const deployment *plan, const runtime_directory_entry *entry) {
+static int is_interrupted_staging(const deployment *plan, const spisor_directory_entry *entry) {
     long owner = entry->is_directory ? staging_owner(plan, entry->name) : -1;
     return owner >= 0 && !runtime_process_is_alive((double)owner);
 }
@@ -666,15 +667,15 @@ static int is_interrupted_staging(const deployment *plan, const runtime_director
  * plugin's code; its staging folder is the evidence of which deploy it was, so it is finished rather than refused.
  */
 static int settled_interrupted_deploys(deployment *plan) {
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = runtime_list_directory(plan->plugin_directory, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = spisor_list_directory(plan->plugin_directory, &listing);
     plan->out_of_memory = plan->out_of_memory || listed == SPISOR_OUT_OF_MEMORY;
     int settled = listed != SPISOR_OUT_OF_MEMORY;
     for (size_t index = 0; settled && listed == SPISOR_OK && index < listing.count; index++) {
         settled = !is_interrupted_staging(plan, &listing.entries[index]) ||
                   settled_staging(plan, listing.entries[index].name);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return settled;
 }
 

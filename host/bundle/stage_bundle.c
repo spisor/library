@@ -13,6 +13,7 @@
 #include "shared_library.h"
 #include "catalog_patterns.h"
 #include "text_builder.h"
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "hosts_layers.h"
 #include "loader.h"
@@ -138,13 +139,13 @@ static int copy_tree_into(const char *source, const char *directory, const char 
     if (kind != RUNTIME_ENTRY_DIRECTORY) {
         return copy_into(source, directory, name);
     }
-    runtime_directory_listing listing = {NULL, 0};
-    int copied = runtime_list_directory(source, &listing) == SPISOR_OK;
+    spisor_directory_listing listing = {NULL, 0};
+    int copied = spisor_list_directory(source, &listing) == SPISOR_OK;
     if (!copied) {
         fprintf(stderr, "stage-bundle: %s could not be listed\n", source);
     }
     for (size_t index = 0; copied && index < listing.count; index++) {
-        const runtime_directory_entry *entry = &listing.entries[index];
+        const spisor_directory_entry *entry = &listing.entries[index];
         char *from = runtime_joined(source, entry->name);
         char *to = runtime_joined(name, entry->name);
         if (!entry->is_directory && !entry->is_file) {
@@ -156,7 +157,7 @@ static int copy_tree_into(const char *source, const char *directory, const char 
         spisor_memory_release(to);
         spisor_memory_release(from);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return copied;
 }
 
@@ -432,9 +433,9 @@ static char *bundle_folder(const char *directory) {
 
 /** Whether the real folder path is empty or holds host.json as a real file, as every bundle stage-bundle writes. */
 static int holds_a_manifest_or_nothing(const char *path) {
-    runtime_directory_listing listing = {NULL, 0};
-    int empty = runtime_list_directory(path, &listing) == SPISOR_OK && listing.count == 0;
-    runtime_free_directory_listing(&listing);
+    spisor_directory_listing listing = {NULL, 0};
+    int empty = spisor_list_directory(path, &listing) == SPISOR_OK && listing.count == 0;
+    spisor_free_directory_listing(&listing);
     char *manifest = empty ? NULL : runtime_joined(path, "host.json");
     int manifested = manifest != NULL && runtime_is_real_file(manifest);
     spisor_memory_release(manifest);

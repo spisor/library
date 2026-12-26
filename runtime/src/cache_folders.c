@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "paths.h"
 #include "spisor/path.h"
 #include "host_path.h"
@@ -21,8 +21,8 @@ static cJSON *listed_or_dropped(cJSON *names, spisor_status listed) {
 cJSON *runtime_cache_folder_names(const char *const *segments, size_t count) {
     char *path = runtime_joined_segments(segments, count);
     cJSON *names = path == NULL ? NULL : cJSON_CreateArray();
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = names == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(path, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = names == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(path, &listing);
     names = listed_or_dropped(names, listed);
     if (listed == SPISOR_OK) {
         for (size_t index = 0; names != NULL && index < listing.count; index++) {
@@ -33,7 +33,7 @@ cJSON *runtime_cache_folder_names(const char *const *segments, size_t count) {
                 names = NULL;
             }
         }
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(path);
     return names;
@@ -48,8 +48,8 @@ static int is_json_name(const char *name) {
 cJSON *runtime_cache_json_names(const char *const *segments, size_t count) {
     char *folder = runtime_joined_segments(segments, count);
     cJSON *names = folder == NULL ? NULL : cJSON_CreateArray();
-    runtime_directory_listing listing = {NULL, 0};
-    spisor_status listed = names == NULL ? SPISOR_OUT_OF_MEMORY : runtime_list_directory(folder, &listing);
+    spisor_directory_listing listing = {NULL, 0};
+    spisor_status listed = names == NULL ? SPISOR_OUT_OF_MEMORY : spisor_list_directory(folder, &listing);
     names = listed_or_dropped(names, listed);
     if (listed == SPISOR_OK) {
         for (size_t index = 0; names != NULL && index < listing.count; index++) {
@@ -61,7 +61,7 @@ cJSON *runtime_cache_json_names(const char *const *segments, size_t count) {
                 names = NULL;
             }
         }
-        runtime_free_directory_listing(&listing);
+        spisor_free_directory_listing(&listing);
     }
     spisor_memory_release(folder);
     return names;

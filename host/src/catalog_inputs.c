@@ -11,7 +11,7 @@
 #include "catalog_patterns.h"
 #include "text_builder.h"
 #include "config_conversion.h"
-#include "directory_tree.h"
+#include "directory_listing.h"
 #include "host_context.h"
 #include "import_name.h"
 #include "json_members.h"
@@ -231,13 +231,13 @@ static int compare_names(const void *left, const void *right) {
 
 /** Adds every file under directory as {key: path}, the key relative with / separators. */
 static int add_every_file(cJSON *keys, const char *directory, const char *prefix) {
-    runtime_directory_listing listing;
-    if (runtime_list_directory(directory, &listing) != SPISOR_OK) {
+    spisor_directory_listing listing;
+    if (spisor_list_directory(directory, &listing) != SPISOR_OK) {
         return 0;
     }
     int complete = 1;
     for (size_t index = 0; complete && index < listing.count; index++) {
-        const runtime_directory_entry *entry = &listing.entries[index];
+        const spisor_directory_entry *entry = &listing.entries[index];
         char *path = runtime_joined(directory, entry->name);
         char *key = spisor_memory_allocate(strlen(prefix) + strlen(entry->name) + 2);
         complete = path != NULL && key != NULL;
@@ -250,7 +250,7 @@ static int add_every_file(cJSON *keys, const char *directory, const char *prefix
         spisor_memory_release(key);
         spisor_memory_release(path);
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     return complete;
 }
 

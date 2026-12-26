@@ -73,7 +73,7 @@ int host_open_context(host_context *context, cJSON **refusal) {
     memset(context, 0, sizeof *context);
     context->places = empty;
     *refusal = NULL;
-    context->environment = runtime_process_environment();
+    context->environment = spisor_process_environment();
     if (context->environment == NULL || !runtime_resolve_places_answer(context->environment, &context->places, refusal)) {
         return 0;
     }

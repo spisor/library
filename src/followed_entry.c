@@ -35,12 +35,12 @@ static DWORD followed_attributes(const char *path, int *out_of_memory) {
     return attributes;
 }
 
-int runtime_is_followed_directory(const char *path, int *out_of_memory) {
+int spisor_is_followed_directory(const char *path, int *out_of_memory) {
     DWORD attributes = followed_attributes(path, out_of_memory);
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
-int runtime_is_followed_file(const char *path, int require_execute_bit, int *out_of_memory) {
+int spisor_is_followed_file(const char *path, int require_execute_bit, int *out_of_memory) {
     (void)require_execute_bit;
     DWORD attributes = followed_attributes(path, out_of_memory);
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
@@ -48,13 +48,13 @@ int runtime_is_followed_file(const char *path, int require_execute_bit, int *out
 #else
 #include <sys/stat.h>
 
-int runtime_is_followed_directory(const char *path, int *out_of_memory) {
+int spisor_is_followed_directory(const char *path, int *out_of_memory) {
     struct stat status;
     *out_of_memory = 0;
     return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
 }
 
-int runtime_is_followed_file(const char *path, int require_execute_bit, int *out_of_memory) {
+int spisor_is_followed_file(const char *path, int require_execute_bit, int *out_of_memory) {
     struct stat status;
     *out_of_memory = 0;
     return stat(path, &status) == 0 && S_ISREG(status.st_mode) &&

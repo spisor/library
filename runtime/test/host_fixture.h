@@ -4,6 +4,7 @@
 #include <weivel/host.h>
 #include <weivel/scope.h>
 
+#include "directory_listing.h"
 #include "directory_tree.h"
 #include "holders.h"
 #include "host_run.h"
@@ -267,12 +268,12 @@ static inline void hold_the_loader(void) {
 
 /** How many run records the loader has, which a start writes and its stop removes. */
 static inline size_t run_record_count(void) {
-    runtime_directory_listing listing = {NULL, 0};
+    spisor_directory_listing listing = {NULL, 0};
     char *directory = runtime_joined(state, "bundles/runs/" LOADER);
     size_t count;
-    CHECK(runtime_list_directory(directory, &listing) == SPISOR_OK);
+    CHECK(spisor_list_directory(directory, &listing) == SPISOR_OK);
     count = listing.count;
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
     spisor_memory_release(directory);
     return count;
 }
@@ -326,7 +327,7 @@ static inline void lay_out_exporting_front_door(const char *label) {
 
 /** The fixture-one front door's session start, run directly so its run record and the session's crossings stay. */
 static inline cJSON *front_door_started(void) {
-    cJSON *environment = runtime_process_environment();
+    cJSON *environment = spisor_process_environment();
     cJSON *libraries = parsed("{\"runtime\": \"0.2.0\"}");
     runtime_hosts_start_request request = {environment, LOADER, "fixture-one-host", "2.0.0", libraries, 1, 0,
                                            "fixture-one", NULL, 0};

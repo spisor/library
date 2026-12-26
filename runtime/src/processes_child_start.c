@@ -31,7 +31,7 @@
 #define CANCEL_HELD_MESSAGE "the cancel is given to another action that is still running"
 #define CANCEL_HELD_FIX "open a cancel for each action that runs at the same time"
 #define EXIT_SENTENCE_SIZE 96
-/** What of a character cut in two runtime_utf8_text drops at most. */
+/** What of a character cut in two spisor_utf8_text drops at most. */
 #define LONGEST_CHARACTER_CUT 3
 
 static int is_same_text(const char *left, const char *right) {

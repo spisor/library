@@ -1,4 +1,5 @@
 #include "host_fixture.h"
+#include "directory_listing.h"
 #include "old_starter.h"
 #include "spisor/allocation.h"
 
@@ -619,9 +620,9 @@ static int is_one_of(const char *name, const char *const *allowed, size_t count)
 }
 
 static void expect_only(const char *directory, const char *const *allowed, size_t count, const char *label) {
-    runtime_directory_listing listing;
+    spisor_directory_listing listing;
     if (spisor_probe_file(directory) != SPISOR_FILE_PRESENT ||
-        runtime_list_directory(directory, &listing) != SPISOR_OK) {
+        spisor_list_directory(directory, &listing) != SPISOR_OK) {
         return;
     }
     for (size_t index = 0; index < listing.count; index++) {
@@ -630,7 +631,7 @@ static void expect_only(const char *directory, const char *const *allowed, size_
             check_failures++;
         }
     }
-    runtime_free_directory_listing(&listing);
+    spisor_free_directory_listing(&listing);
 }
 
 static void expect_no_strays(const host_world *world, const char *label) {
